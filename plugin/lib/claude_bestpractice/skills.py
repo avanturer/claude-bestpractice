@@ -43,8 +43,9 @@ _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 _KEY = re.compile(r"^(?P<indent>\s*)(?P<key>[A-Za-z0-9_.-]+):\s*(?P<value>.*)$")
 _BLOCK_SCALARS = {"|", ">", "|-", ">-", "|+", ">+"}
-# What a YAML plain scalar may not start with (YAML 1.2, c-indicator); quotes are read as quoting.
-_PLAIN_CANNOT_OPEN = set("[]{}#&*!%@`,")
+# What a YAML plain scalar may not hold (`: `, ` #`, a closing `:`) or open on (a c-indicator, or
+# `- ` and `? `). Quotes are read as quoting before this is asked.
+_NOT_PLAIN = re.compile(r": | #|:$|^[\[\]{}#&*!%@`,]|^[-?] ")
 
 
 @dataclass(frozen=True)
@@ -162,13 +163,10 @@ def not_yaml(text: str) -> list[str]:
     """
     head, sep, _ = text[3:].partition("\n---") if text.startswith("---") else ("", "", "")
     found = []
-    for found_key in filter(None, map(_KEY.match, head.splitlines() if sep else [])):
-        value = found_key["value"].strip()
-        if not value or value[0] in "\"'" or value in _BLOCK_SCALARS:
-            continue
-        if (": " in value or " #" in value or value.endswith(":")
-                or value[0] in _PLAIN_CANNOT_OPEN or value[:2] in ("- ", "? ")):
-            found.append(f"`{found_key['key']}` is not valid YAML unquoted, so the skill loads "
+    for entry in filter(None, map(_KEY.match, head.splitlines() if sep else [])):
+        value = entry["value"].strip()
+        if value[:1] not in ("", '"', "'") and value not in _BLOCK_SCALARS and _NOT_PLAIN.search(value):
+            found.append(f"`{entry['key']}` is not valid YAML unquoted, so the skill loads "
                          f"with no frontmatter: write it in double quotes")
     return found
 
