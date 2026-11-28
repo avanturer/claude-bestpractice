@@ -20,12 +20,16 @@ import unittest
 from helpers import RepoCase, git
 
 # A latin-1 'é'. Undecodable as UTF-8, and entirely ordinary in a European codebase.
-LATIN1_NAME = os.fsdecode(b"caf\xe9.py")
+# Only a POSIX filename is bytes. Windows names a file in UTF-16, its os.fsdecode raises on
+# this byte, and a raise here kept the whole module from loading — every case below unrun.
+LATIN1_NAME = "" if os.name == "nt" else os.fsdecode(b"caf\xe9.py")
 LATIN1_SOURCE = b"# caf\xe9 module\ndef f():\n    pass\n"
 
 
 class TestUndecodableFilenames(RepoCase):
     def make_it(self) -> None:
+        if os.name == "nt":
+            self.skipTest("a Windows filename is UTF-16 and cannot carry an undecodable byte")
         path = os.path.join(str(self.repo), LATIN1_NAME)
         os.close(os.open(path, os.O_CREAT | os.O_WRONLY))
 
