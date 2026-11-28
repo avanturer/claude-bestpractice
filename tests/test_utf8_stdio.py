@@ -17,7 +17,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, sid
 
-from claude_bestpractice import migrate, plan, sessions
+from claude_bestpractice import drafts, migrate, plan, redact, sessions
 
 # No capital И: its second UTF-8 byte, 0x98, is the one cp1251 leaves undefined, and an older
 # hook given it raised instead of keeping it wrong.
@@ -26,6 +26,13 @@ SAID = "не надо +merge — продолжи всё…"
 
 def as_cp1251_read_it(text: str) -> str:
     return text.encode("utf-8").decode("cp1251")
+
+
+def as_prompt_capture_kept_it(text: str, truncated: bool = False) -> str:
+    """What an older `prompt-capture` stored: the reading, less what `strip_control` drops,
+    with its own marker written right after a statement it cut."""
+    kept = redact.strip_control(as_cp1251_read_it(text))
+    return kept + drafts.TRUNCATED if truncated else kept
 
 
 def a_cp1251_machine() -> dict:
@@ -71,7 +78,10 @@ class TestWhatAnOlderVersionKeptWrongIsPutBack(RepoCase):
         return sessions.get(self.ctx(), "s1").task_statement
 
     def repaired(self, page: str = "cp1251") -> list[str]:
-        with mock.patch("locale.getpreferredencoding", return_value=page):
+        for key in ("0054-mend-words-read-in-the-wrong-code-page",
+                    "0055-mend-the-words-0054-left-wrong"):
+            migrate._mark(self.ctx(), key, 0, "")
+        with mock.patch.object(migrate, "_ansi_code_page", return_value=page):
             return migrate.repair(self.ctx())
 
     def test_a_task_statement_and_a_card_title(self):
@@ -91,9 +101,42 @@ class TestWhatAnOlderVersionKeptWrongIsPutBack(RepoCase):
         for right in ("продолжи всё", "Fix — the login", "café"):
             with self.subTest(right=right):
                 self.session_saying(right)
-                migrate._mark(self.ctx(), "0054-mend-words-read-in-the-wrong-code-page", 0, "")
                 self.repaired()
                 self.assertEqual(right, self.statement_now())
+
+    def test_what_prompt_capture_stored_beside_the_reading(self):
+        """A capital Р or Э lost its second byte to `strip_control`, and a long statement
+        carried the plugin's own `…`: 0054 read either whole, failed, and left it wrong."""
+        for said, truncated in (
+            ("Релиз не ставил, сказал Родион", False),
+            ("Это надо починить. ЭТО — нет, РФ и ПОРТ", False),
+            ("продолжи всё " * 30, True),
+        ):
+            with self.subTest(said=said[:20]):
+                self.session_saying(as_prompt_capture_kept_it(said, truncated))
+                self.repaired()
+                want = said + drafts.TRUNCATED if truncated else said
+                if "ЭТО" in said:
+                    want = said.replace("ЭТО", "РТО")  # all capitals: Э is not told from Р
+                self.assertEqual(want, self.statement_now())
+
+    def test_a_repair_does_not_say_the_session_is_alive(self):
+        self.session_saying(as_cp1251_read_it(SAID))
+        before = sessions.get(self.ctx(), "s1").heartbeat_at
+        with mock.patch("time.time", return_value=before + 10 * 86400):
+            self.repaired()
+        self.assertEqual(SAID, self.statement_now())
+        self.assertEqual(before, sessions.get(self.ctx(), "s1").heartbeat_at)
+
+    def test_the_code_page_is_the_locales_in_utf8_mode_too(self):
+        """`locale.getpreferredencoding` says utf-8 under `PYTHONUTF8=1` on any machine."""
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+                "from claude_bestpractice import migrate; print(migrate._ansi_code_page())")
+        env = {**os.environ, "PYTHONUTF8": "1", "LC_ALL": "C", "LANG": "C"}
+        ran = subprocess.run([sys.executable, "-c", code, str(BIN.parent / "lib")],
+                             capture_output=True, text=True, env=env, timeout=60)
+        if sys.version_info >= (3, 11) or os.name == "nt":
+            self.assertNotIn("utf", ran.stdout.lower().replace("-", ""), ran.stderr)
 
     def test_nothing_is_read_again_where_the_locale_is_utf8(self):
         wrong = as_cp1251_read_it(SAID)

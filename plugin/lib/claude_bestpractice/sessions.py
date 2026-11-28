@@ -814,7 +814,8 @@ def get(ctx: GitContext, session_id: str) -> SessionRecord | None:
         return None
 
 
-def _rewrite(ctx: GitContext, session_id: str, change) -> SessionRecord | None:
+def _rewrite(ctx: GitContext, session_id: str, change,
+             beat: bool = True) -> SessionRecord | None:
     """Read this session's record, apply `change`, stamp the heartbeat, write it back.
 
     Under the record's own lock, re-read inside it. Each session owns its file, and that
@@ -829,7 +830,8 @@ def _rewrite(ctx: GitContext, session_id: str, change) -> SessionRecord | None:
         if rec is None:
             return None
         change(rec)
-        rec.heartbeat_at = time.time()
+        if beat:
+            rec.heartbeat_at = time.time()
         store.write_json(path, rec.to_dict())
     return rec
 
@@ -862,6 +864,16 @@ def _assign(rec: SessionRecord, updates: dict[str, Any]) -> None:
 def touch(ctx: GitContext, session_id: str, **updates: Any) -> SessionRecord | None:
     """Refresh the heartbeat and apply field updates, without losing a concurrent hook's."""
     return _rewrite(ctx, session_id, lambda rec: _assign(rec, updates))
+
+
+def amend(ctx: GitContext, session_id: str, **updates: Any) -> SessionRecord | None:
+    """Apply field updates to a record and leave its heartbeat where it was, for a repair.
+
+    `touch` is the session saying it is alive. A repair run from another session's start
+    is not: on Windows, where no pid can be probed, the heartbeat alone tells an ended
+    session from a live one, and a touched record read live again for 36 hours.
+    """
+    return _rewrite(ctx, session_id, lambda rec: _assign(rec, updates), beat=False)
 
 
 def count(ctx: GitContext, session_id: str, counter: str, ceiling: int = 0,
