@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.23.4
+
+- **On Windows a killed hook's lock is taken back at once, not after two minutes.** The probe
+  that tells a dead holder from a live one answered "alive" for every pid there, as `os.kill`
+  would end the process it asks about, so a lock a killed hook left stood for the whole 120 s
+  mtime backstop. Every hook of that session waited its ten seconds, raised `LockTimeout` and,
+  in `pre-tool`, refused the call it was judging (#406, #407). `store._windows_pid_alive`
+  asks Windows through a handle that can only query: `OpenProcess` and `GetExitCodeProcess`,
+  from `ctypes`. A pid Windows will not answer for, or one reused, still reads alive.
+
 ## v2.23.2
 
 - **The suite files nothing at GitHub on Windows.** A test's `gh` was a shell script, which
