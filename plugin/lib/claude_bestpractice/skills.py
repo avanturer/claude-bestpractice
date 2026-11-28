@@ -43,6 +43,8 @@ _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 _KEY = re.compile(r"^(?P<indent>\s*)(?P<key>[A-Za-z0-9_.-]+):\s*(?P<value>.*)$")
 _BLOCK_SCALARS = {"|", ">", "|-", ">-", "|+", ">+"}
+# What a YAML plain scalar may not start with (YAML 1.2, c-indicator); quotes are read as quoting.
+_PLAIN_CANNOT_OPEN = set("[]{}#&*!%@`,")
 
 
 @dataclass(frozen=True)
@@ -130,13 +132,15 @@ def ours() -> list[Skill]:
 
 
 def malformed(path: Path, today: datetime.date) -> list[str]:
-    """What is wrong with how this shipped skill dates itself, one line each; empty when
-    nothing is. A skill with no date cannot be told stale, and a date in the future never is."""
+    """What is wrong with how this shipped skill dates itself or reads as YAML, one line each;
+    empty when nothing is. A skill with no date cannot be told stale, and a date in the future
+    never is."""
     try:
-        fields = meta(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         return [f"{path}: cannot be read ({exc})"]
-    found: list[str] = []
+    fields = meta(text)
+    found = [f"{path}: {problem}" for problem in not_yaml(text)]
     reviewed = _date(fields.get(REVIEWED, ""))
     if reviewed is None:
         found.append(f"{path}: `{REVIEWED}` is missing or not YYYY-MM-DD")
@@ -145,6 +149,28 @@ def malformed(path: Path, today: datetime.date) -> list[str]:
     if RECHECK in fields and _days(fields[RECHECK]) <= 0:
         found.append(f"{path}: `{RECHECK}` must be a whole number of days above 0")
     return found + _provenance(path, fields)
+
+
+def not_yaml(text: str) -> list[str]:
+    """Each frontmatter line a YAML parser refuses for an unquoted value, one line each.
+
+    `meta` reads `description: Make video repeatably: clips ...` as one string, and YAML does
+    not: a plain scalar may not hold `: ` or ` #`, nor open on an indicator. Claude Code
+    2.1.332 then loads the skill with every frontmatter field dropped, its description too, so
+    nothing tells a session when to use it; seven pack skills shipped that way, and only
+    `claude plugin validate` said so. A quoted value, a block scalar and a map open are fine.
+    """
+    head, sep, _ = text[3:].partition("\n---") if text.startswith("---") else ("", "", "")
+    found = []
+    for found_key in filter(None, map(_KEY.match, head.splitlines() if sep else [])):
+        value = found_key["value"].strip()
+        if not value or value[0] in "\"'" or value in _BLOCK_SCALARS:
+            continue
+        if (": " in value or " #" in value or value.endswith(":")
+                or value[0] in _PLAIN_CANNOT_OPEN or value[:2] in ("- ", "? ")):
+            found.append(f"`{found_key['key']}` is not valid YAML unquoted, so the skill loads "
+                         f"with no frontmatter: write it in double quotes")
+    return found
 
 
 def _provenance(path: Path, fields: dict[str, str]) -> list[str]:

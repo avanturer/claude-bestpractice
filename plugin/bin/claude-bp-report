@@ -38,7 +38,7 @@ from claude_bestpractice import __version__, defects, hookio, sessions, store, u
 from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
 
 
-def newer_version() -> str:
+def newer_version(gh: str = "gh") -> str:
     """A version past this one, installed beside it or released, else empty.
 
     A report filed from an old version asks for a fix a newer one may already have. On
@@ -50,7 +50,7 @@ def newer_version() -> str:
         return newer
     try:
         proc = subprocess.run(
-            ["gh", "release", "view", "--repo", defects.REPORT_REPO,
+            [gh, "release", "view", "--repo", defects.REPORT_REPO,
              "--json", "tagName", "--jq", ".tagName"],
             capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30,
         )
@@ -127,11 +127,14 @@ def send_unsent(ctx) -> int:
         if held:
             print(held)
         return 0
-    if not shutil.which("gh"):
+    # The program PATH names, as a shell would run it: Windows starts a bare "gh" only as
+    # gh.exe, so a stub or a scoop shim ahead of it on PATH was passed over (#398).
+    gh = shutil.which("gh")
+    if not gh:
         print("gh is not installed, so nothing can be filed. The reports are above.",
               file=sys.stderr)
         return 1
-    newer = newer_version()
+    newer = newer_version(gh)
     if newer:
         print(f"nothing sent: this is {__version__}, and {newer} is out, which may have "
               f"fixed what these report. Update with `{upgrade.update_command()}`: every "
@@ -142,7 +145,7 @@ def send_unsent(ctx) -> int:
     sent = 0
     for report in waiting:
         proc = subprocess.run(
-            ["gh", "issue", "create", "--repo", defects.REPORT_REPO,
+            [gh, "issue", "create", "--repo", defects.REPORT_REPO,
              "--title", defects.title(report), "--body", defects.body(report),
              "--label", "bug"],
             capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=120,

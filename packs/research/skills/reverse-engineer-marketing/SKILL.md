@@ -1,11 +1,11 @@
 ---
 name: reverse-engineer-marketing
-description: How a competitor grew, from public evidence: their moves dated against traffic, reviews and funnel, then plays to run. Use when studying a competitor's growth.
+description: "How a competitor grew, from public evidence: their moves dated against traffic, reviews and funnel, then plays to run. Use when studying a competitor's growth."
 metadata:
-  reviewed: "2026-11-14"
+  reviewed: "2026-11-28"
   recheck-after-days: "90"
   upstream: "github.com/coreyhaines31/marketingskills/skills/reverse-engineer-marketing"
-  commit: "1f837447b20bb6f0e72d87b80ece1c221c362c7d"
+  commit: "2bf95edb4ebd37198ab7fd18b99ba95c2145ec64"
   license: "MIT"
 ---
 
@@ -28,6 +28,8 @@ Gather this context (ask for anything missing before the first paid call):
 4. **The user's company.** Domain, category, stage (pre-launch, early revenue, scaling), and the channels they have capacity to run. Plays are filtered by fit.
 5. **The user's data.** Which of their own sources are connected: Search Console, GA4 or another analytics tool, ad accounts, social accounts. These power the gap step.
 6. **Data tools and budget.** Which paid sources they have (see [references/data-sources.md](references/data-sources.md)) and a cap for paid calls (default $5).
+
+   **What a run costs.** Quick mode can stay at $0 if it uses only the bundled script and manual checks. A full teardown's paid calls (traffic history, keywords by URL, backlinks, ad and social pulls) should be quoted as a range before the first paid call, then tracked against the cap (default $5). Tell the user the expected paid-call count and a dollar range for this target before Stage 2. If the range would exceed the cap, switch to Quick or ask to raise it. The typical range is left blank until it is filled in from a measured run on a named site, one Quick with free collectors only and one Teardown with a connected SEO tool, with the actual vendor cost recorded. Do not guess a figure.
 7. **Country.** For traffic and keyword estimates. Default: US.
 
 ### Modes
@@ -128,22 +130,7 @@ How to read the output, including the confounders to name, is in [references/tim
 
 ## Stage 8: Your Gap
 
-Compare the target with the user's own company, stage by stage, so the plays address what the user is actually missing.
-
-- **Compare like with like.** Put the target's third-party estimate next to the **same vendor's** estimate of the user's domain. Never compare a vendor estimate with the user's GA4 numbers.
-- **Then use the user's real data for depth.** Search Console: which of the target's winning page families the user has, and their impressions. Analytics: the user's channel mix and signup conversion. Ad accounts: which networks the user runs.
-- **Fill a gap table:**
-
-| Funnel stage | Target (evidence) | User | Gap |
-|---|---|---|---|
-| Acquisition: search | 480 `/templates/*` pages, ~41% of non-brand traffic (Observed) | 12 template pages, 900 impressions/mo (GSC) | Page family missing |
-| Referral | "Made with" badge on free outputs since 2024-12 (Observed) | No badge | Loop missing |
-
-If the user has no data connected, run the same third-party checks on their domain and mark the comparison as estimate vs estimate. `teardown.mjs compare target.com --you yours.com` plus one more competitor gives a quick signal-by-signal list of what the target has that the user doesn't.
-
-### Where They're Weak
-
-Then turn it around: where is the target losing? Mine 1-2 star reviews (`reviews`), "switched from" and alternative posts, price rises, search families they dropped, markets they left, and slow support from stage 3. Group the complaints into themes with counts and dates, and check which line up with a dated move. Each theme the user can solve becomes a play: an alternative page, a switching offer, a positioning angle, a battle card. Method, sources, and the rules for comparative claims are in [references/weak-spots.md](references/weak-spots.md).
+Read `references/stage-8-your-gap.md` for this part.
 
 ## Stage 9: Plays
 
@@ -154,6 +141,8 @@ Each play includes:
 - **The skill that runs it** and, for repeat work, **the loop that keeps it going** (see [references/play-routing.md](references/play-routing.md))
 - Effort (a day, a week, a quarter), time to first result, the metric to watch, and cost to try
 - **A paste-ready prompt** that invokes that skill with the specifics filled in: the pages to build, the posts to write using the formula from stage 6, the events to track
+
+Before the plays, list **what won't transfer**: advantages that aren't a play you can run, such as brand searches, years of accumulated links, or an audience and funding the user doesn't have. If most of the target's search traffic is its brand name, say so here, and don't treat total traffic as the model.
 
 Also list **plays to skip**: ones that look good but the evidence doesn't support, or that worked because of something the user doesn't have (a big round, an existing audience, a famous founder). End with **the one play to start this week**. The output template is in [references/playbook-template.md](references/playbook-template.md).
 
@@ -167,7 +156,7 @@ Read `references/watch-mode.md` for this part.
 
 In `teardowns/<target>/`:
 
-1. **`playbook.md`** (`content.md` in Content mode, `watch-<month>.md` in Watch mode, `teardowns/landscape/landscape.md` in Landscape mode): summary, curve and inflection, timeline, funnel findings, inside-the-product storyboard, team claims, hidden signals, content patterns, gap table, where they're weak, plays with prompts, plays to skip, method notes
+1. **`playbook.md`** (`content.md` in Content mode, `watch-<month>.md` in Watch mode, `teardowns/landscape/landscape.md` in Landscape mode): summary, scorecard, curve and inflection, timeline, funnel findings, inside-the-product storyboard, team claims, hidden signals, content patterns, gap table, where they're weak, plays with prompts, plays to skip, method notes
 2. **Data**: `traffic.csv`, `moves.csv`, `moves-vs-growth.csv`, `urls.csv`, `voices.csv`, `jobs.csv`, `reviews.csv`, `inside/emails.csv`, posts per channel
 3. **Screenshots**: `inside/screens/`, numbered in flow order
 4. **Contact sheets**: top vs bottom thumbnails per channel

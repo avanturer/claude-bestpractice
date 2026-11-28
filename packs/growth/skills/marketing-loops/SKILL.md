@@ -1,11 +1,11 @@
 ---
 name: marketing-loops
-description: A recurring marketing job an agent runs on a schedule: what it checks, acts on, remembers and when it stops. Use when automating a weekly or daily marketing check.
+description: "A recurring marketing job an agent runs on a schedule: what it checks, acts on, remembers and when it stops. Use when automating a weekly or daily marketing check."
 metadata:
-  reviewed: "2026-11-14"
+  reviewed: "2026-11-28"
   recheck-after-days: "90"
   upstream: "github.com/coreyhaines31/marketingskills/skills/marketing-loops"
-  commit: "1f837447b20bb6f0e72d87b80ece1c221c362c7d"
+  commit: "2bf95edb4ebd37198ab7fd18b99ba95c2145ec64"
   license: "MIT"
 ---
 
@@ -85,7 +85,7 @@ Default to time-of-day cron for review-style loops (weekly review, ranking watch
 
 ## The Catalog
 
-`references/loop-catalog.md` holds the full library — 60 marketing loops with thorough funnel coverage: SEO & Content, Paid, Earned/Social/Partnerships, Outbound, Activation, Retention, Revenue, Referral & Advocacy, and Ongoing Ops. Each is a complete, adaptable spec. Start there, pick the closest match, and tune it to the user's product, stage, and tooling.
+`references/loop-catalog.md` holds the full library — 61 marketing loops with thorough funnel coverage: SEO & Content, Paid, Earned/Social/Partnerships, Outbound, Activation, Retention, Revenue, Referral & Advocacy, and Ongoing Ops. Each is a complete, adaptable spec. Start there, pick the closest match, and tune it to the user's product, stage, and tooling.
 
 ## Running a whole channel: the SEO operator
 

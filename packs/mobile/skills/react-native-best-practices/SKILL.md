@@ -1,6 +1,6 @@
 ---
 name: react-native-best-practices
-description: React Native performance: FPS, startup time, bundle size, memory leaks, re-renders and animations. Use when a React Native screen is slow, janky or heavy, or when profiling one.
+description: "React Native performance: FPS, startup time, bundle size, memory leaks, re-renders and animations. Use when a React Native screen is slow, janky or heavy, or when profiling one."
 metadata:
   reviewed: "2026-11-14"
   recheck-after-days: "90"

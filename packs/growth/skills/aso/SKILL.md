@@ -1,6 +1,6 @@
 ---
 name: aso
-description: Audit and improve an App Store or Google Play listing: title, subtitle, keywords, screenshots and ratings. Use when choosing listing text or images, or when downloads are low.
+description: "Audit and improve an App Store or Google Play listing: title, subtitle, keywords, screenshots and ratings. Use when choosing listing text or images, or when downloads are low."
 metadata:
   reviewed: "2026-11-14"
   recheck-after-days: "90"

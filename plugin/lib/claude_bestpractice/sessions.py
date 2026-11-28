@@ -1331,16 +1331,25 @@ def elsewhere_on(ctx: GitContext, relpath: str, session_id: str) -> list[str]:
     Not a refusal and never one: they are editing a different file with the same name, on
     a different branch, and what comes of that is a merge. It is worth knowing before the
     merge rather than after it, which is a fact, and facts travel by the inbox (#163).
+
+    Never one of this chat's own: an agent it sent off with `isolation: "worktree"` edits in
+    its own tree under the chat's harness id, and each file it shared with the chat woke the
+    chat with a notice about itself, a dozen in ten minutes from nine agents (#386). The chat
+    merges what its agents bring back; a `claude -p` it started is passed over the same way.
     """
     table = _lease_table(store.read_json(_leases_path(ctx), default={}))
     now = time.time()
     mine = str(ctx.worktree_root)
+    harness = hookio.harness_of(session_id, mine)
     out = []
     for key, holder in table.items():
         tree, path = split_lease_key(key)
         if path != relpath or tree == mine:
             continue
-        if holder.get("session_id") == session_id or not _holder_stands(ctx, holder, now):
+        held_by = str(holder.get("session_id"))
+        if held_by == session_id or not _holder_stands(ctx, holder, now):
             continue
-        out.append(str(holder.get("session_id")))
+        if harness and hookio.composed_from(held_by, harness):
+            continue
+        out.append(held_by)
     return sorted(set(out))

@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN, RepoCase
+from helpers import BIN, RepoCase, stub_program
 
 from claude_bestpractice import __version__, defects, store
 
@@ -28,16 +28,15 @@ class SeenOnVersionsCase(RepoCase):
         self.calls = self.stubs / "calls"
         # `gh` first on PATH: logs every call, prints `$FAKE_RELEASE` for `release view`,
         # and an issue link for `issue create`.
-        (self.stubs / "gh").write_text(
+        stub_program(self.stubs, "gh",
             "#!/bin/sh\n"
-            f"echo \"$*\" >> {self.calls}\n"
+            f"echo \"$*\" >> '{self.calls.as_posix()}'\n"
             'case "$1 $2" in\n'
             '  "release view") [ -n "$FAKE_RELEASE" ] || exit 1; echo "$FAKE_RELEASE";'
             ' exit "${FAKE_RELEASE_EXIT:-0}";;\n'
             '  "issue create") echo "https://github.invalid/issues/1";;\n'
             "esac\n"
         )
-        (self.stubs / "gh").chmod(0o755)
         self.released(f"v{__version__}")
 
     def released(self, tag: str, exit_code: int = 0) -> None:

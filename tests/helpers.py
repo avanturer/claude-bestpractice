@@ -60,6 +60,13 @@ _os.environ[_sessions.NO_AGENTS_ENV] = "1"
 for _token in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
     _os.environ.pop(_token, None)
 _os.environ["GH_CONFIG_DIR"] = _os.path.join(_os.environ["CLAUDE_BP_TEST_HOME"], "gh")
+# And no github.com for a real `gh` that a test's stub failed to shadow. A stub is a shell
+# script, which Windows never finds on PATH, so the real `gh.exe` ran there; a test writing a
+# hosts.yml that names the owner was all it needed to take the owner's token from the keyring,
+# and one run filed three fixtures at the reports' repository (#398, #399, #400). `--repo
+# owner/name` resolves against this host, which answers nobody. `stub_program` is how a test's
+# own program runs on Windows too.
+_os.environ["GH_HOST"] = "github.invalid"
 
 # And nothing of the Claude Code session the suite may run under: every variable it exports,
 # as CI has none of them. Named one by one, the list was always one short. Every process a test
@@ -72,6 +79,26 @@ for _inherited in [name for name in _os.environ
                    if name.startswith("CLAUDE")
                    and not name.startswith(("CLAUDE_BP_", "CLAUDE_BESTPRACTICE_"))]:
     _os.environ.pop(_inherited, None)
+
+
+def stub_program(directory: Path, name: str, script: str) -> Path:
+    """Write the shell script `name` into `directory`, found on PATH on every platform.
+
+    Windows looks a bare name up through PATHEXT, so a file with no extension is never what
+    `shutil.which` or `CreateProcess` finds there: the real program ran instead. Beside the
+    script goes `name.cmd`, which hands it to Git's `sh`. cmd.exe ends an argument at its first
+    newline, so a stub there sees a multi-line argument only up to it. With no `sh` the stub
+    cannot run, and the test is skipped rather than left to reach the real program.
+    """
+    path = directory / name
+    path.write_bytes(script.encode("utf-8"))
+    path.chmod(0o755)
+    if _os.name == "nt":
+        shell = shutil.which("sh")
+        if not shell:
+            raise unittest.SkipTest(f"no sh on PATH to run the {name} stub with")
+        (directory / f"{name}.cmd").write_text(f'@"{shell}" "%~dp0{name}" %*\r\n', newline="")
+    return path
 
 
 def harness_matches(matcher: str, value: str) -> bool:
