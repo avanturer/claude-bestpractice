@@ -8,8 +8,8 @@ test instead of a gate in a founder's session. Field names only, never their val
 It runs one headless session on a throwaway repository, with a probe plugin on every event that
 session reaches: it needs the founder's login and spends a few cents. Standard library only.
 
-`--code-mode` answers what decision 0103 left open: whether PostToolUse and a mod's `tool.call`
-reach a call a Code Mode script makes. Code Mode starts in no `-p`, no cloud session and no IDE
+`--code-mode` measures again what decision 0116 recorded on 2.1.332: whether PostToolUse and a
+mod's `tool.call` reach a call a Code Mode script makes. Code Mode starts in no `-p`, no cloud session and no IDE
 panel, so this one runs an interactive `claude` in the terminal it is started from, and writes
 `tests/fixtures/code-mode-payloads.json` with its verdict.
 """

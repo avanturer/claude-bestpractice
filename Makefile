@@ -108,7 +108,7 @@ skills:
 payloads:
 	@$(PY) tools/capture_payloads.py
 
-# Whether PostToolUse and a mod's `tool.call` reach a Code Mode script's calls (decision 0103).
+# Whether PostToolUse and a mod's `tool.call` still reach a Code Mode script's calls (decision 0116).
 # Interactive: Code Mode starts in no `-p`, no cloud session and no IDE panel, only a terminal.
 payloads-code-mode:
 	@$(PY) tools/capture_payloads.py --code-mode
