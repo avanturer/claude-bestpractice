@@ -135,7 +135,8 @@ def started(copy: Path, env: dict, session: str) -> list[str]:
     except (ValueError, KeyError, TypeError):
         board = done.stdout
     lines = [f"exit {done.returncode} in {time.time() - began:.1f}s, "
-             f"board {len(board)} chars, stderr {len(done.stderr)} chars"]
+             f"board {len(board)} chars, {len(board.encode('utf-8'))} bytes, "
+             f"stderr {len(done.stderr)} chars"]
     lines += [f"  stderr: {line[:220]}" for line in done.stderr.strip().splitlines()[-12:]]
     lines += [f"  | {line[:220]}" for line in board.strip().splitlines()[:40]]
     return lines

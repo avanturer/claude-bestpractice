@@ -50,6 +50,14 @@ MEMORY_LIMIT_LINES = 200
 # were 16.3k tokens. Bytes, not characters: Cyrillic is two bytes a character and close to
 # twice the tokens, so a character count understated those files by about a third.
 BYTES_PER_TOKEN = 3.55
+
+# Past this many always-on tokens of the founder's own, `status`, `rules` and the board point at
+# `/bestpractice:scope-rules` (decision 0114).
+SCOPE_RULES_AT = 8_000
+# An always-on file past this is listed by its sections when the layer is past `SCOPE_RULES_AT`:
+# one file of the founder's was 43 KB, most of it about one area of the code or one command each,
+# and `rules` said `PROBLEMS none` over it (#395).
+SECTIONED_FROM_BYTES = 8_000
 # A session's record outlives it by this much, then the next session start removes it.
 KEEP_DAYS = 7
 # The words a line carries when its author meant it for every session. Moved from a file
@@ -373,6 +381,49 @@ def refusal(needed: list[Rule], subject: str) -> str:
 
 def tokens(size_bytes: int) -> int:
     return round(size_bytes / BYTES_PER_TOKEN)
+
+
+def sections(text: str) -> list[tuple[str, int]]:
+    """A file's `##` and `###` sections with their bytes, heading included, in file order; what
+    comes before the first is `(before the first heading)`. Frontmatter and a fenced block's
+    lines are not headings."""
+    out: list[tuple[str, int]] = []
+    heading, size, fenced = "(before the first heading)", 0, False
+    for line in _without_frontmatter(text).splitlines(keepends=True):
+        fenced = fenced != line.lstrip().startswith("```")
+        if not fenced and re.match(r"#{2,3} ", line):
+            if size:
+                out.append((heading, size))
+            heading, size = line.strip().lstrip("#").strip(), 0
+        size += len(line.encode("utf-8"))
+    if size:
+        out.append((heading, size))
+    return out
+
+
+def _without_frontmatter(text: str) -> str:
+    if not text.startswith("---"):
+        return text
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines[1:], start=1):
+        if line.strip() == "---":
+            return "".join(lines[index + 1:])
+    return text
+
+
+def over_budget(ctx: GitContext) -> list[tuple[str, int, list[tuple[str, int]]]]:
+    """When the always-on layer is past `SCOPE_RULES_AT`: each always-on file past
+    `SECTIONED_FROM_BYTES`, its bytes, and its sections largest first. Empty under the line."""
+    total, files = cost(ctx)
+    if tokens(total) <= SCOPE_RULES_AT:
+        return []
+    out = []
+    for name, size in files:
+        if size < SECTIONED_FROM_BYTES:
+            continue
+        path = Path.home() / name[2:] if name.startswith("~/") else ctx.worktree_root / name
+        out.append((name, size, sorted(sections(_read(path)), key=lambda part: -part[1])))
+    return out
 
 
 def memory_index(ctx: GitContext) -> Path | None:

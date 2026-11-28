@@ -1,5 +1,31 @@
 # Changelog
 
+## v2.23.0
+
+A session's start, measured where it is billed (decision 0115).
+
+- **`claude-bp rules` itemises the first request.** Read off the newest transcript here: the
+  total, then each SessionStart hook, the skill listing, each MCP server's instructions, the
+  instruction files, the agent and deferred-tool listings, the system prompt, and the rest. The
+  plugin counted under a third of an 85,000-token start on the founder's product repository.
+  It also names the listed skills nobody here read, by whose they are and with the switch that
+  keeps each off the list, and the MCP servers no session here called in 30 days, with
+  `deniedMcpServers`. Past 8,000 tokens it names the largest sections of the largest always-on
+  files, for `/bestpractice:scope-rules`. `status` carries one line of it.
+- **A session start adds at most 1,000 tokens.** It added 8.2 KB there: the board's cap counted
+  characters, which is half a Cyrillic byte count, and twenty lines after it had none. Now one
+  budget in bytes, fence included: the board fits what the start's own lines leave, dropping
+  what was tried, then the open items, then the plan, and naming where each is read; the
+  housekeeping notices take turns, the one shown longest ago first, and `claude-bp status`
+  prints those left off. A run of paused cards waiting on the same thing says it once.
+- **A pull request is named once.** One on the OPEN PULL REQUESTS line is not named again under
+  NOBODY IS COMING BACK.
+- **The knowledge-layer line counts what `rules` counts**: in tokens, the founder's
+  `~/.claude` files and MEMORY.md included, where it said 71,332 bytes of another set.
+- **A skill in every session's listing is not called gone.** `update-config`, Claude Code's own,
+  is on no disk the plugin reads; the newest session's listing now counts as loadable.
+- **`tools/drill.py` prints each start's size in bytes.**
+
 ## v2.22.2
 
 - **A pull request that has not reached GitHub is not reported as open.** `git push && gh pr

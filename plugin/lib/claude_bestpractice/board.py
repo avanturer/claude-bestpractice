@@ -19,17 +19,30 @@ Selection rules, each one a correction of an observed failure:
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from pathlib import Path
 from typing import Any
 
-from . import provenance, sessions, store
+from . import provenance, rulescope, sessions, store
 from .gitctx import GitContext, known_branches
 from .sessions import SessionRecord
 
-# Roughly 800 tokens. The budget exists because this is injected once per session and
-# again after every compaction, and because subagent spawns re-pay a related cost.
-BOARD_CHAR_BUDGET = 3_200
+# What a session start may put in front of the model, all of it: the board below and the lines
+# `session-start` adds after it, in bytes, at the rate `rulescope.BYTES_PER_TOKEN` measured on
+# mixed Russian and English (1,000 tokens). Injected once per session and after every compaction.
+# The board alone had a character cap, and characters read Cyrillic as half its bytes, while the
+# lines added after it had none: 8.2 KB, about 2,300 tokens, on the founder's product repository
+# (#393). Decision 0115.
+SESSION_START_BYTES = 3_550
+# The board's own share, the rest going to `session-start`'s lines.
+BOARD_BYTES = 2_600
+# Kept free for the line that says what was left off, and where it is.
+LEFT_OFF_LINE = 220
+# The least the board is given when `session-start`'s own lines leave less: its alerts and its
+# sessions block are what it is for.
+BOARD_FLOOR = 1_200
+NOTICES_FILE = "board-notices.json"
 
 # An open item older than this is not context, it is archaeology.
 OPEN_ITEM_MAX_AGE_SECONDS = 14 * 24 * 3600
@@ -408,17 +421,20 @@ def render(
     others: list[SessionRecord],
     reaped: int,
     leases: dict[str, list[str]] | None = None,
-    budget: int = BOARD_CHAR_BUDGET,
+    budget: int = BOARD_BYTES,
 ) -> str:
-    """Build the board, health footer last and guaranteed present."""
+    """Build the board, health footer last and guaranteed present, in `budget` bytes.
+
+    Over it, whole parts go, least needed first: what was tried here (unfiltered at a start,
+    where no subject exists yet), then the open items, then the plan. A line says which went and
+    where each is read in full. Only then is the rest cut, at a line.
+    """
     leases = leases or {}
     others = sessions.one_per_session(_siblings(ctx, me, others))
     now = time.time()
-    lines: list[str] = []
-
-    lines.append(f"repo {ctx.worktree_root.name} | branch {me.branch} | baseline {me.baseline_commit[:12] or 'unborn'}")
-
-    lines.extend(_alerts(ctx))
+    head = [f"repo {ctx.worktree_root.name} | branch {me.branch} | baseline {me.baseline_commit[:12] or 'unborn'}",
+            *_alerts(ctx)]
+    parts: dict[str, list[str]] = {}
 
     # Before anything else this session might redo: dead ends on the files it is about
     # to touch. Keyed on subject, so a billing dead end never reaches a landing-page turn.
@@ -426,40 +442,139 @@ def render(
 
     tried = attempts.render_for_board(ctx, me.last_touched + me.task_paths)
     if tried:
-        lines.append("")
-        lines.append(tried)
+        parts["tried"] = ["", tried]
 
-    lines.append("")
-    lines.extend(_sessions_block(ctx, others, leases, now))
+    parts["sessions"] = ["", *_sessions_block(ctx, others, leases, now)]
 
     # Suppressed, not deleted. A claim whose subject was rewritten underneath it is
     # usually still mostly right, and stale context is measurably worse than none —
     # so it stops being asserted, and the count in the health line says it exists.
-    items = [i for i in open_items(ctx, branch=me.branch) if i.get("provenance") == provenance.FRESH]
+    items = _items_part(ctx, me.branch, now)
     if items:
-        lines.append("")
-        lines.append("OPEN ITEMS on this branch:")
-        for item in items:
-            # The repeat count replaces the repeats. It is also the more useful signal:
-            # a finding re-derived thirty times is one that thirty reviews agreed on.
-            seen = int(item.get("seen", 1))
-            again = f" (seen {seen}×, first {_age(now - float(item.get('created_at', now)))})" if seen > 1 else ""
-            lines.append(f"  - [{item['id'][:8]}] {item.get('text', '')[:160]}{again}")
+        parts["items"] = items
 
     from . import plan
 
     ledger = plan.render_for_board(ctx)
     if ledger:
-        lines.append("")
-        lines.append(ledger)
+        parts["ledger"] = ["", ledger]
 
-    footer = health_line(ctx, len(others) + 1, reaped)
+    return _fitted(head, parts, health_line(ctx, len(others) + 1, reaped), budget)
 
-    body = "\n".join(lines)
-    room = budget - len(footer) - 2
-    if len(body) > room:
-        body = body[: max(0, room - 24)] + "\n<elided reason=\"budget\" />"
+
+def _items_part(ctx: GitContext, branch: str, now: float) -> list[str]:
+    """The board's OPEN ITEMS lines for `branch`, or none."""
+    items = [i for i in open_items(ctx, branch=branch) if i.get("provenance") == provenance.FRESH]
+    if not items:
+        return []
+    lines = ["", "OPEN ITEMS on this branch:"]
+    for item in items:
+        # The repeat count replaces the repeats. It is also the more useful signal:
+        # a finding re-derived thirty times is one that thirty reviews agreed on.
+        seen = int(item.get("seen", 1))
+        again = f" (seen {seen}×, first {_age(now - float(item.get('created_at', now)))})" if seen > 1 else ""
+        lines.append(f"  - [{item['id'][:8]}] {item.get('text', '')[:160]}{again}")
+    return lines
+
+
+def _fitted(head: list[str], parts: dict[str, list[str]], footer: str, budget: int) -> str:
+    """The board in `budget` bytes, footer last: whole parts dropped in `_DROPPED_FIRST`'s order
+    and named, then the rest cut at a line."""
+    room = budget - size(footer) - 2
+    left: list[str] = []
+    for part in _DROPPED_FIRST:
+        if size(_joined(head, parts)) <= room:
+            break
+        if parts.pop(part, None):
+            left.append(_LEFT_OFF[part])
+    if left:
+        head = [*head, f"left off for room: {'; '.join(left)}"]
+    body = _joined(head, parts)
+    if size(body) > room:
+        body = cut(body, room - 24) + "\n<elided reason=\"budget\" />"
     return f"{body}\n\n{footer}"
+
+
+# The parts of the board that go when it is over its budget, in this order, and where each is
+# read whole. The sessions and the alerts are what the board is for, and never go.
+_DROPPED_FIRST = ("tried", "items", "ledger")
+_LEFT_OFF = {"tried": "what was tried here (`claude-bp-attempt list`)",
+             "items": "this branch's open items (`claude-bp status`)",
+             "ledger": "the plan (`claude-bp-plan list`)"}
+
+
+def _joined(head: list[str], parts: dict[str, list[str]]) -> str:
+    return "\n".join([*head, *[line for part in ("tried", "sessions", "items", "ledger")
+                               for line in parts.get(part, [])]])
+
+
+def size(text: str) -> int:
+    """Bytes, which is what a token is measured from (`rulescope.BYTES_PER_TOKEN`)."""
+    return len(text.encode("utf-8"))
+
+
+def cut(text: str, limit: int) -> str:
+    """`text` at its last whole line inside `limit` bytes, a character never split."""
+    shortened = text.encode("utf-8")[:max(limit, 0)].decode("utf-8", errors="ignore")
+    return shortened.rsplit("\n", 1)[0] if "\n" in shortened else shortened
+
+
+def _notice_key(note: str) -> str:
+    """A notice by what it is about, not what it counts: its words before the first colon,
+    numbers taken out, so `AUTO MODE REFUSED 20 call(s)` is one notice at 20 and at 21."""
+    words = note.strip().split(":", 1)[0][:60]
+    return re.sub(r"\d+", "#", words)
+
+
+def fit_notices(ctx: GitContext, notices: list[str], room: int, now: float | None = None) -> str:
+    """As many of `notices` as fit in `room` bytes, the ones shown longest ago first, a notice
+    never shown before them all; the rest are kept for `claude-bp status` and named by count.
+
+    These are `session-start`'s lines about the repository's housekeeping (trees nobody is in,
+    branches nobody comes back to, what auto mode refused, the instruction layer's cost): true
+    at every start, and each acted on at one. All of them at every start were most of the 8.2 KB
+    (#393); in turn, each still reaches a session within a few starts. Decision 0115.
+    """
+    now = time.time() if now is None else now
+    said = [note for note in notices if note.strip()]
+    with store.guarded_json(store.tier_b(ctx, NOTICES_FILE), default={}) as box:
+        state = box[0] if isinstance(box[0], dict) else {}
+        held = state.get("shown")
+        shown: dict = held if isinstance(held, dict) else {}
+        kept = _chosen(said, shown, room)
+        for index in kept:
+            shown[_notice_key(said[index])] = now
+        left = [said[index].strip() for index in range(len(said)) if index not in kept]
+        state.update(shown=shown, left=left, at=now)
+        box[0] = state
+    out = "".join(said[index] for index in sorted(kept))
+    if left:
+        out += (f"\n{len(left)} more notice(s), ~{rulescope.tokens(sum(map(size, left))):,} tokens, "
+                "left off this start for room: `claude-bp status` prints them, and the next start "
+                "shows the ones held back longest.")
+    return out
+
+
+def _chosen(said: list[str], shown: dict, room: int) -> list[int]:
+    """The indexes of `said` that fit in `room`, shown longest ago first; room for the line
+    naming the rest is kept while anything would be left."""
+    order = sorted(range(len(said)), key=lambda index: float(shown.get(_notice_key(said[index]), 0)))
+    total = sum(map(size, said))
+    kept: list[int] = []
+    used = 0
+    for index in order:
+        reserve = 0 if total - used - size(said[index]) <= 0 else LEFT_OFF_LINE
+        if used + size(said[index]) + reserve <= room:
+            kept.append(index)
+            used += size(said[index])
+    return kept
+
+
+def notices_left_off(ctx: GitContext) -> list[str]:
+    """The notices the last session start here left off the board, for `claude-bp status`."""
+    state = store.read_json(store.tier_b(ctx, NOTICES_FILE), default={})
+    left = state.get("left") if isinstance(state, dict) else None
+    return [str(note) for note in left] if isinstance(left, list) else []
 
 
 DISMISSED = "review-dismissed.json"

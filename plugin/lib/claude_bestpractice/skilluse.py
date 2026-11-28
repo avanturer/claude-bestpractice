@@ -135,11 +135,15 @@ def _by_file(reads: int) -> str:
     return f" (+{reads} by file)" if reads else ""
 
 
-def vanished(ctx: GitContext, listed: list[skills.Listed]) -> list[tuple[str, str]]:
+def vanished(ctx: GitContext, listed: list[skills.Listed], served: frozenset[str] = frozenset()
+             ) -> list[tuple[str, str]]:
     """Each skill read since the count began that no source lists any longer, with where it
     went: (name, `moved to … pack: <command>` or `last loaded from <file>`). One this plugin
-    moved into a pack that is enabled here is loadable under its new name, and is not gone."""
-    loadable = {item.name for item in listed} | set(ours())
+    moved into a pack that is enabled here is loadable under its new name, and is not gone.
+    Nor is one in `served`, the listing the newest session here was given: Claude Code's own
+    skills are on no disk this reads, and `update-config` was called gone while it was in
+    every session's list (#396)."""
+    loadable = {item.name for item in listed} | set(ours()) | served
     table = _table(ctx)
     origins = table.get("from") if isinstance(table.get("from"), dict) else {}
     gone: list[tuple[str, str]] = []
@@ -177,8 +181,9 @@ def report(ctx: GitContext, home: Path | None = None) -> list[str]:
     by expansion and by file; what was read and can no longer be loaded; the skills of a
     claude.ai account this machine stopped syncing; and what is due for a fresh look."""
     listed = skills.inventory(ctx.worktree_root, home)
-    lines = [_loadable_line(listed), _read_line(ctx), _unread_line(ctx, listed)]
-    lines += [f"gone: {name}, {where}" for name, where in vanished(ctx, listed)]
+    given = served(ctx, home)
+    lines = [_loadable_line(listed, given), _read_line(ctx), _unread_line(ctx, listed)]
+    lines += [f"gone: {name}, {where}" for name, where in vanished(ctx, listed, given)]
     lines += [f"left behind: {', '.join(account.names)}, synced from a claude.ai account until "
               f"{_day(account.synced_at)}, load in no session now ({account.folder})"
               for account in skills.left_behind(home)]
@@ -198,10 +203,24 @@ def inventory_lines(ctx: GitContext, home: Path | None = None) -> list[str]:
     return out
 
 
-def _loadable_line(listed: list[skills.Listed]) -> str:
+def served(ctx: GitContext, home: Path | None = None) -> frozenset[str]:
+    """The skill names the newest session start here was listed, or none where no transcript
+    holds one."""
+    from . import startup
+
+    found = startup.latest(ctx, home)
+    return frozenset(name for name, _size in found.skills) if found else frozenset()
+
+
+def _loadable_line(listed: list[skills.Listed], given: frozenset[str] = frozenset()) -> str:
+    """How many skills a session here can load, by source, and how many the newest session's
+    listing carried: a skill on disk can be kept off the list (`disable-model-invocation`), and
+    Claude Code adds its own, so the two counts differ, 80 and 67 on the founder's (#396)."""
     counted = Counter(item.kind for item in listed)
     by_kind = ", ".join(f"{counted[kind]} {kind}" for kind in _KINDS if counted[kind])
-    return f"{len(listed)} loadable" + (f": {by_kind}" if by_kind else "")
+    shown = f"{len(listed)} loadable" + (f": {by_kind}" if by_kind else "")
+    return shown + (f"; the newest session here was listed {len(given)}, Claude Code's own "
+                    "included, and `claude-bp rules` says what the listing costs" if given else "")
 
 
 def _read_line(ctx: GitContext) -> str:
@@ -240,7 +259,8 @@ def notice(ctx: GitContext, home: Path | None = None) -> str:
     change and no session noticed for four weeks (#364).
     """
     found = {f"gone:{name}": f"{name} ({where})"
-             for name, where in vanished(ctx, skills.inventory(ctx.worktree_root, home))}
+             for name, where in vanished(ctx, skills.inventory(ctx.worktree_root, home),
+                                         served(ctx, home))}
     found.update({f"behind:{name}": f"{name} (synced from a claude.ai account until "
                                     f"{_day(account.synced_at)})"
                   for account in skills.left_behind(home) for name in account.names})
