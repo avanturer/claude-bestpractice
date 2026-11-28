@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import rulescope, spend
+from . import rulescope, spend, store
 from .gitctx import GitContext
 
 # The rows before a session's first answer are a few dozen; one further in is not a start.
@@ -241,10 +241,29 @@ def called_servers(ctx: GitContext, days: float = USED_WITHIN_DAYS, home: Path |
     every server's tools in every session and is not a call, so rows other than answers are
     passed by.
     """
-    called: set[str] = set()
-    for path in spend.transcripts(ctx, days=days, home=home):
-        called |= _called_in(path)
-    return called
+    paths = spend.transcripts(ctx, days=days, home=home)
+    with store.guarded_json(store.tier_b(ctx, CALLS_FILE), default={}) as box:
+        before = box[0] if isinstance(box[0], dict) else {}
+        after = {str(path): _calls_of(path, before.get(str(path))) for path in paths}
+        box[0] = after
+    return {key for entry in after.values() for key in entry[2]}
+
+
+# What each transcript's answers called, by path, with the size and time it was read at: a
+# transcript is read again only once it has changed, and one past the window drops out. Read
+# whole, 5.1 GB of a founder's transcripts took `claude-bp rules` ten seconds (decision 0115).
+CALLS_FILE = "mcp-calls.json"
+
+
+def _calls_of(path: Path, known: object) -> list:
+    """`[size, mtime, keys]` for `path`: `known` where the file has not changed since."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return [0, 0.0, []]
+    if isinstance(known, list) and len(known) == 3 and known[:2] == [stat.st_size, stat.st_mtime]:
+        return known
+    return [stat.st_size, stat.st_mtime, sorted(_called_in(path))]
 
 
 def _called_in(path: Path) -> set[str]:

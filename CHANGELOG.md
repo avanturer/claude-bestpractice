@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.23.1
+
+- **The notices' turns are kept only for what a start can say now.** Each notice ever shown
+  stayed in `board-notices.json` for good; one that stops holding now drops out.
+- **`claude-bp rules` reads a transcript once.** What its answers called is kept with its size
+  and time, and read again only once it changed: 5.1 GB of the founder's transcripts took ten
+  seconds at every run.
+
 ## v2.23.0
 
 A session's start, measured where it is billed (decision 0115).

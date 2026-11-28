@@ -119,6 +119,23 @@ class TestAServerIsCalledOnlyByACall(StartupCase):
                          "named only by the deferred-tools listing, which every session gets")
 
 
+class TestATranscriptIsReadOnce(StartupCase):
+    def test_an_unchanged_transcript_is_not_read_again_and_a_grown_one_is(self):
+        from claude_bestpractice import startup
+
+        call = json.dumps({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "mcp__claude_ai_Exa__web_search_exa", "input": {}}]}})
+        path = self.transcript("s1", _start(call))
+        self.assertTrue(startup.was_called("claude.ai Exa", startup.called_servers(self.ctx(), home=self.home)))
+        with mock.patch.object(startup, "_called_in", side_effect=AssertionError("read again")):
+            self.assertTrue(startup.was_called("claude.ai Exa",
+                                               startup.called_servers(self.ctx(), home=self.home)))
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(call.replace("claude_ai_Exa", "claude_ai_GitHub") + "\n")
+        self.assertTrue(startup.was_called("claude.ai GitHub",
+                                           startup.called_servers(self.ctx(), home=self.home)))
+
+
 class TestAListedSkillIsNotGone(StartupCase):
     def test_a_skill_the_newest_session_was_listed_is_loadable_though_no_disk_has_it(self):
         from claude_bestpractice import skilluse
@@ -179,6 +196,15 @@ class TestNoticesTakeTurns(StartupCase):
         again = board.fit_notices(ctx, [first, second.replace("20", "21")], room, now=200.0)
         self.assertIn(second.replace("20", "21"), again)
         self.assertNotIn(first, again)
+
+    def test_a_notice_that_stopped_holding_is_forgotten(self):
+        from claude_bestpractice import board, store
+
+        ctx = self.ctx()
+        board.fit_notices(ctx, ["\nTREE fuddy-a: gone"], 1_000, now=1.0)
+        board.fit_notices(ctx, ["\nTREE fuddy-b: gone"], 1_000, now=2.0)
+        state = store.read_json(store.tier_b(ctx, board.NOTICES_FILE), default={})
+        self.assertEqual(list(state["shown"]), ["TREE fuddy-b"])
 
     def test_everything_that_fits_is_shown_with_no_line_about_room(self):
         from claude_bestpractice import board
