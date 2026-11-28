@@ -542,8 +542,7 @@ def fit_notices(ctx: GitContext, notices: list[str], room: int, now: float | Non
         held = state.get("shown")
         shown: dict = held if isinstance(held, dict) else {}
         kept = _chosen(said, shown, room)
-        for index in kept:
-            shown[_notice_key(said[index])] = now
+        shown = _remembered(said, shown, kept, now)
         left = [said[index].strip() for index in range(len(said)) if index not in kept]
         state.update(shown=shown, left=left, at=now)
         box[0] = state
@@ -568,6 +567,16 @@ def _chosen(said: list[str], shown: dict, room: int) -> list[int]:
             kept.append(index)
             used += size(said[index])
     return kept
+
+
+def _remembered(said: list[str], shown: dict, kept: list[int], now: float) -> dict:
+    """When each notice said now was last shown, the ones in `kept` at `now`. Only these are
+    remembered: one that stopped holding drops out, so the file stays as long as the list of
+    things a start can say, and a notice that comes back is new again."""
+    keys = {_notice_key(note) for note in said}
+    out = {key: stamp for key, stamp in shown.items() if key in keys}
+    out.update({_notice_key(said[index]): now for index in kept})
+    return out
 
 
 def notices_left_off(ctx: GitContext) -> list[str]:
