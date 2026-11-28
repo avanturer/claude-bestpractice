@@ -2044,6 +2044,62 @@ def _withdraw_skill_cards_filed_in_error(ctx: GitContext) -> str:
             "as the checker now reads them" if taken else "")
 
 
+def _read_back_as_utf8(text: str, page: str) -> str:
+    """`text` as it was before a reader decoded its UTF-8 bytes with `page`, or `text` itself
+    where it is no such reading: ASCII, outside `page`, or bytes that are no UTF-8."""
+    if text.isascii():
+        return text
+    try:
+        raw = text.encode(page)
+    except UnicodeError:
+        return text
+    # A cut by characters can split a character's two or three UTF-8 bytes.
+    for end in (len(raw), len(raw) - 1, len(raw) - 2):
+        try:
+            return raw[:end].decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+    return text
+
+
+def _mend_words_read_in_the_locales_code_page(ctx: GitContext) -> str:
+    """The founder's words an older version read through the locale's code page, put back.
+
+    Until the package spoke UTF-8 on its own streams (`_speak_utf8`), every hook decoded what
+    Claude Code sent it with the locale's code page where that was not UTF-8. On a Russian
+    Windows «продолжи всё» was kept as «РїСЂРѕРґРѕР»Р¶Рё РІСЃС‘»: in each session's task statement,
+    and in the title of each card a message opened. Text that encodes back into that code page
+    and then decodes as UTF-8 is such a reading; Russian written right does neither, since its
+    cp1251 bytes are no UTF-8. A title cut inside a character loses that half.
+    """
+    import codecs
+    import locale
+
+    from . import plan, sessions
+
+    page = locale.getpreferredencoding(False)
+    try:
+        if codecs.lookup(page).name == "utf-8":
+            return ""
+    except LookupError:
+        return ""
+    statements = 0
+    for rec in sessions.load_all(ctx):
+        fixed = _read_back_as_utf8(rec.task_statement, page)
+        if fixed != rec.task_statement:
+            sessions.touch(ctx, rec.session_id, task_statement=fixed)
+            statements += 1
+    titles = 0
+    for task in plan.load_all(ctx):
+        fixed = _read_back_as_utf8(task.title, page)
+        if fixed != task.title and plan.amend(ctx, task.id, title=fixed)[0] is not None:
+            titles += 1
+    if not statements and not titles:
+        return ""
+    return (f"{statements} task statement(s) and {titles} card title(s) read in the {page} code "
+            "page put back as the founder wrote them")
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2103,6 +2159,7 @@ _REPAIRS = {
     "0052-drop-our-state-from-a-git-dir-that-is-no-repository":
         (1, _drop_our_state_from_a_git_dir_that_is_no_repository),
     "0053-withdraw-skill-cards-filed-in-error": (1, _withdraw_skill_cards_filed_in_error),
+    "0054-mend-words-read-in-the-wrong-code-page": (1, _mend_words_read_in_the_locales_code_page),
 }
 
 
