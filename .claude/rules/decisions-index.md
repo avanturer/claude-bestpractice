@@ -1,6 +1,5 @@
 # Decisions
 
-- [0104] A clone's trees are made one at a time, and worktree-create answers with a path or a reason — `decisions/0104-trees-are-made-one-at-a-time-and-a-tree-not-made-is-said.md`
 - [0105] A tree list git cannot give is no list, and each reader says what not knowing means — `decisions/0105-a-tree-list-git-cannot-give-is-no-list.md`
 - [0106] A card only a linked tree holds is carried home before the tree goes — `decisions/0106-a-card-only-a-linked-tree-holds-is-carried-home-before-the-tree-goes.md`
 - [0107] An agent that reads no tree is counted apart from the fan-out ceiling — `decisions/0107-an-agent-that-reads-no-tree-is-counted-apart.md`
@@ -11,4 +10,5 @@
 - [0112] An edit is read by the project's own linter, on the lines it wrote — `decisions/0112-an-edit-is-read-by-the-projects-own-linter.md`
 - [0113] A scoped rule is in the conversation before the act it governs — `decisions/0113-a-scoped-rule-is-in-the-conversation-before-the-act-it-governs.md`
 - [0114] The founder asks, and their instruction layer is scoped line for line — `decisions/0114-the-founder-asks-and-the-layer-is-scoped-line-for-line.md`
-- ... 99 older, see `decisions/`
+- [0115] A session's start is measured from its transcript, and what this plugin adds fits one budget — `decisions/0115-a-start-is-measured-from-its-transcript-and-fits-one-budget.md`
+- ... 100 older, see `decisions/`

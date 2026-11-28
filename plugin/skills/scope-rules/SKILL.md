@@ -3,7 +3,7 @@ name: scope-rules
 description: "Use when every turn carries instruction files only some work needs (`claude-bp rules` names them): moves them beside their files, every line kept, and proves they still load. The founder runs it; it rewrites their instruction files."
 disable-model-invocation: true
 metadata:
-  reviewed: "2026-11-23"
+  reviewed: "2026-11-28"
   recheck-after-days: 90
 ---
 
@@ -27,7 +27,9 @@ file; this plugin's gate (decision 0113) asks for it before a new file or a comm
 
 ## 1. Plan, before writing
 
-For each always-on file, and for each section of the large ones (`##`/`###`), decide one of:
+For each always-on file, and for each section of the large ones (`##`/`###`), decide one of.
+Past 8,000 tokens `claude-bp rules` lists the largest sections of the largest files with their
+tokens: start from the top of that list, where one decision moves the most.
 
 - **stays** — needed before any file is opened, in every session, or must survive compaction:
   prohibitions (secrets, production, pushes), how work is done (worktrees, PR flow, parallel

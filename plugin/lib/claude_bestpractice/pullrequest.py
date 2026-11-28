@@ -1705,19 +1705,28 @@ def open_demand(branch: str, base: str, asked: bool = True, accepted: bool = Fal
     )
 
 
+# How many open pull requests the board names by number; the rest are counted.
+BOARD_ROWS = 3
+
+
+def on_board(ctx: GitContext) -> list[dict[str, Any]]:
+    """The open pull requests the board names, newest first."""
+    return outstanding(ctx)[:BOARD_ROWS]
+
+
 def line(ctx: GitContext) -> str:
     """The board's reminder that a pull request is still waiting. Empty when none is."""
     live = outstanding(ctx)
     if not live:
         return ""
     shown = []
-    for row in live[:3]:
+    for row in on_board(ctx):
         named = f"#{row['number']}" if row.get("number") else str(row.get("branch", ""))
         state = "blocked" if row.get("blockers") else "ready to merge"
         if row.get("draft"):
             state = "draft"
         shown.append(f"{named} on {row.get('branch', '')} ({state}){opened_by(ctx, row)}")
-    more = f" (+{len(live) - 3} more)" if len(live) > 3 else ""
+    more = f" (+{len(live) - BOARD_ROWS} more)" if len(live) > BOARD_ROWS else ""
     return "OPEN PULL REQUESTS: " + "; ".join(shown) + more
 
 

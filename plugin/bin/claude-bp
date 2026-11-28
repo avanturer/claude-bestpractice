@@ -26,7 +26,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 _upgrade.handover(Path(__file__))
 
 from claude_bestpractice import __version__, board, ci, conflicts, defects, delivery, drafts, hookio, knowledge, onboard, pullrequest  # noqa: E402
-from claude_bestpractice import config, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, skillcheck, skills, skilluse, spend, stage, upgrade, vouch  # noqa: E402
+from claude_bestpractice import config, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, skillcheck, skills, skilluse, spend, stage, startup, upgrade, vouch  # noqa: E402
 from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
 
 BOLD = "\033[1m" if sys.stdout.isatty() else ""
@@ -34,8 +34,6 @@ DIM = "\033[2m" if sys.stdout.isatty() else ""
 OFF = "\033[0m" if sys.stdout.isatty() else ""
 
 
-# Past this many always-on tokens of the founder's own, `status` points at the scoping skill.
-SCOPE_RULES_AT = 8_000
 
 
 def heading(text: str) -> None:
@@ -110,6 +108,23 @@ def cmd_status(ctx) -> int:
                 print(f"      holds: {', '.join(held[:4])}")
     else:
         print("  none live")
+
+    # What the last session start here held back for room, said in full where the founder
+    # and a session asking look (decision 0115).
+    # The board leaves these off first when it is over its budget, and names this as where
+    # they are read (decision 0115).
+    mine = [item for item in items if item.get("provenance") == provenance.FRESH
+            and item.get("branch") in (None, "", ctx.branch)]
+    if mine:
+        heading(f"OPEN ITEMS on {ctx.branch}")
+        for item in mine:
+            print(f"  [{str(item.get('id', ''))[:8]}] {str(item.get('text', ''))[:200]}")
+
+    held_back = board.notices_left_off(ctx)
+    if held_back:
+        heading("LEFT OFF THE LAST SESSION START FOR ROOM")
+        for note in held_back:
+            print(f"  {note}")
 
     # Never injected into a session — a defect in the tooling is not the agent's problem
     # to read about mid-task. It appears here, where the founder is already looking.
@@ -248,6 +263,10 @@ def cmd_rules(ctx, since: str, accept_dropped: bool, probe: bool, only: str) -> 
               "against it. `git rev-parse HEAD` before the change gives the one to pass.",
               file=sys.stderr)
         return 2
+    for title, said in startup.report(ctx):
+        heading(title)
+        for line in said:
+            print(f"  {line}")
     total, files = rulescope.cost(ctx)
     heading(f"LOADED INTO EVERY TURN: ~{rulescope.tokens(total):,} tokens, {total / 1024:.0f} KB")
     for name, size in files:
@@ -255,6 +274,16 @@ def cmd_rules(ctx, since: str, accept_dropped: bool, probe: bool, only: str) -> 
     overflow = rulescope.memory_overflow(ctx)
     if overflow:
         print(f"  {overflow}")
+    large = rulescope.over_budget(ctx)
+    if large:
+        heading(f"PAST {rulescope.SCOPE_RULES_AT:,} TOKENS: THE LARGEST SECTIONS OF THE LARGEST FILES")
+        for name, size, parts in large:
+            print(f"  {name}, ~{rulescope.tokens(size):,} tokens:")
+            for title, part in parts[:6]:
+                print(f"    ~{rulescope.tokens(part):>5,}  {title}")
+        print("  The founder's `/bestpractice:scope-rules` moves a section only some files or "
+              "commands need beside them, every line kept, and a reference read only while "
+              "doing one kind of work into a skill.")
     scoped = [rule for rule in rulescope.rules(ctx) if rule.paths or rule.commands]
     records = [rule for rule in scoped if "/decisions/" in rule.shown]
     heading(f"SCOPED: {len(scoped)} rule(s)")
@@ -413,7 +442,10 @@ def _instruction_cost(ctx, theirs: list) -> list[str]:
     if overflow:
         lines.append(overflow)
     lines += rulescope.duplicate_servers(ctx)
-    if rulescope.tokens(total) > SCOPE_RULES_AT:
+    measured = startup.status_line(ctx)
+    if measured:
+        lines.append(measured)
+    if rulescope.tokens(total) > rulescope.SCOPE_RULES_AT:
         lines.append("`claude-bp rules` names what each rule costs and what is wrong with the "
                      "scoping; the founder's `/bestpractice:scope-rules` moves what only some "
                      "files need to load beside them, every line kept")

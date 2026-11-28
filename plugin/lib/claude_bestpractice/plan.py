@@ -2084,6 +2084,23 @@ def _section(heading: str, tasks: list[Task], note) -> list[str]:
     return [heading] + [f"  - {t.id} {t.title[:80]}{note(t)}" for t in tasks]
 
 
+def _paused_section(paused: list[Task], limit: int) -> list[str]:
+    """The board's PAUSED lines: the few set down last, and how many there are. Listed whole, a
+    founder's 132 paused cards, the oldest first, took the board's budget at every session start
+    and after every compaction, and NEXT, which is what a session can begin, was cut off behind
+    them. What they wait on is said once where it is the same for every card shown: a sweep's own
+    blocker on four cards was a quarter of the plan's bytes on a founder's board (#393)."""
+    heading = "PAUSED:" if len(paused) <= limit else (
+        f"PAUSED ({len(paused)}; the {limit} set down last, `claude-bp-plan list` for all):")
+    shown = sorted(paused, key=moved_at, reverse=True)[:limit]
+    shared = {task.blocker[:60] for task in shown}
+    if len(shown) < 2 or len(shared) != 1:
+        return _section(heading, shown, lambda task: f" [waiting: {task.blocker[:60]}]")
+    each = f"each waiting: {shared.pop()}"
+    heading = f"{heading[:-2]}; {each}):" if heading.endswith("):") else f"PAUSED, {each}:"
+    return _section(heading, shown, lambda task: "")
+
+
 def render_for_board(ctx: GitContext, limit: int = 4) -> str:
     """The plan, compressed for injection.
 
@@ -2105,14 +2122,7 @@ def render_for_board(ctx: GitContext, limit: int = 4) -> str:
         "IN FLIGHT:", doing, lambda task: f" [{activity(ctx, task) or 'unclaimed'}]")
     # Separated from NEXT deliberately: these are not work to pick up, they are work
     # waiting on something, and mixing them sends sessions at tasks that cannot move.
-    #
-    # The few set down last, and how many there are. Listed whole, a founder's 132 paused
-    # cards, the oldest first, took the board's budget at every session start and after every
-    # compaction, and NEXT, which is what a session can begin, was cut off behind them.
-    heading = "PAUSED:" if len(paused) <= limit else (
-        f"PAUSED ({len(paused)}; the {limit} set down last, `claude-bp-plan list` for all):")
-    lines += _section(heading, sorted(paused, key=moved_at, reverse=True)[:limit],
-                      lambda task: f" [waiting: {task.blocker[:60]}]")
+    lines += _paused_section(paused, limit)
     lines += _section("NEXT:", upcoming, lambda task: "")
     if done:
         # Shown even when nothing is in flight. A board that goes blank the moment work
