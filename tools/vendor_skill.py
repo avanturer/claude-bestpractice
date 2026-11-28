@@ -203,7 +203,7 @@ def vendor(name: str, checkout: Path) -> Path:
     body = move_sections(bring_outside_files(captioned(body), source, target),
                          entry.get("move_sections", []), target)
     guard = entry.get("guard", "").strip()
-    front = [f"name: {name}", f"description: {entry['description']}", *kept_lines(lines),
+    front = [f"name: {name}", f"description: {json.dumps(entry['description'], ensure_ascii=False)}", *kept_lines(lines),
              "metadata:", f'  reviewed: "{datetime.date.today().isoformat()}"',
              f'  recheck-after-days: "{entry["recheck_days"]}"',
              f'  upstream: "github.com/{entry["repo"]}/{entry["path"].strip("/")}"',

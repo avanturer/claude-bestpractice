@@ -1,5 +1,32 @@
 # Changelog
 
+## v2.23.2
+
+- **The suite files nothing at GitHub on Windows.** A test's `gh` was a shell script, which
+  Windows never finds on PATH, so the real `gh.exe` ran; a test's hosts.yml naming the owner was
+  enough for it to take the owner's token from the keyring, and one run filed three fixtures as
+  defects (#398, #399, #400). `tests/helpers.py` points `GH_HOST` at `github.invalid` for every
+  test, and `stub_program` puts a `.cmd` beside a stub that runs it with Git's `sh`.
+  `claude-bp-report send` runs the `gh` PATH names, as a shell would: a `.cmd` shim of it, a
+  scoop install's among them, was passed over.
+- **A chat is not told its own agent is editing a file too.** An agent with `isolation:
+  "worktree"` edits in its own tree under the chat's harness id, and each file it shared with the
+  chat woke the chat with a notice about itself (#386). `sessions.elsewhere_on` passes over every
+  record composed from the asking session's harness id.
+- **Seven pack skills load with their descriptions again.** Each carried an unquoted `: ` in
+  `description`, which YAML refuses, and Claude Code 2.1.332 loaded them with every frontmatter
+  field dropped, so nothing told a session when to use them: `aso`, `influencer-marketing`,
+  `marketing-loops`, `video`, `react-native-best-practices`, `analytics`,
+  `reverse-engineer-marketing`. The descriptions are quoted, `tools/vendor_skill.py` writes
+  every one quoted, and `make skills` refuses a frontmatter value YAML cannot read unquoted
+  (`skills.not_yaml`); mobile 1.0.2 carries the fix.
+- **Five skills refreshed from upstream (#391)**, growth 1.0.1 and research 1.0.1:
+  `influencer-marketing`, `marketing-loops` (the reply-fed expansion loop, outliers by the
+  author's median), `video` (models and HeyGen plans as of 2026-11-19, a brand file read first),
+  `analytics`, `reverse-engineer-marketing` (a scorecard, page families, strongest links and what
+  won't transfer). Grown past 5,000 tokens, `video` moves "Video Production Workflows" and
+  `reverse-engineer-marketing` "Stage 8: Your Gap" into `references/`.
+
 ## v2.23.1
 
 - **The notices' turns are kept only for what a start can say now.** Each notice ever shown

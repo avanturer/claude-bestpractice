@@ -1,11 +1,11 @@
 ---
 name: influencer-marketing
-description: Paid creator and influencer partnerships: vetting, pay, rights, briefs, disclosure and payoff. Use when planning, paying for or judging a creator deal.
+description: "Paid creator and influencer partnerships: vetting, pay, rights, briefs, disclosure and payoff. Use when planning, paying for or judging a creator deal."
 metadata:
-  reviewed: "2026-11-14"
+  reviewed: "2026-11-28"
   recheck-after-days: "90"
   upstream: "github.com/coreyhaines31/marketingskills/skills/influencer-marketing"
-  commit: "1f837447b20bb6f0e72d87b80ece1c221c362c7d"
+  commit: "2bf95edb4ebd37198ab7fd18b99ba95c2145ec64"
   license: "MIT"
 ---
 

@@ -323,6 +323,35 @@ class TestCrossWorktree(RepoCase):
                          sessions.elsewhere_on(wt_ctx, "src/shared.py", "wt-sess"))
         self.assertEqual([], sessions.elsewhere_on(wt_ctx, "src/other.py", "wt-sess"))
 
+    def test_the_chats_own_agent_in_another_tree_is_not_reported(self):
+        """An agent with a tree of its own works under its chat's harness id: telling the chat
+        it is editing the file "too" woke the chat about itself, once a file per agent (#386)."""
+        from claude_bestpractice import hookio
+        from claude_bestpractice.gitctx import resolve
+
+        main_ctx = self.ctx()
+        wt_ctx = resolve(self.add_worktree("agent"))
+        chat = hookio.compose_session_id("chat-1", str(main_ctx.worktree_root))
+        agent = hookio.compose_session_id("chat-1", str(wt_ctx.worktree_root))
+        self.assertNotEqual(chat, agent)
+        self.assertIsNone(sessions.acquire_lease(main_ctx, chat, "src/shared.py"))
+        self.assertIsNone(sessions.acquire_lease(wt_ctx, agent, "src/shared.py"))
+        self.assertEqual([], sessions.elsewhere_on(wt_ctx, "src/shared.py", agent))
+        self.assertEqual([], sessions.elsewhere_on(main_ctx, "src/shared.py", chat))
+
+    def test_another_chat_in_another_tree_is_still_reported(self):
+        """The other half, so the fix cannot be "a composed id is never named"."""
+        from claude_bestpractice import hookio
+        from claude_bestpractice.gitctx import resolve
+
+        main_ctx = self.ctx()
+        wt_ctx = resolve(self.add_worktree("sibling"))
+        chat = hookio.compose_session_id("chat-1", str(main_ctx.worktree_root))
+        other = hookio.compose_session_id("chat-2", str(wt_ctx.worktree_root))
+        self.assertIsNone(sessions.acquire_lease(main_ctx, chat, "src/shared.py"))
+        self.assertIsNone(sessions.acquire_lease(wt_ctx, other, "src/shared.py"))
+        self.assertEqual([chat], sessions.elsewhere_on(wt_ctx, "src/shared.py", other))
+
     def test_two_sessions_in_one_tree_are_still_refused(self):
         """There the second write really does land on the first one's file."""
         self.assertIsNone(sessions.acquire_lease(self.ctx(), "a", "src/shared.py"))

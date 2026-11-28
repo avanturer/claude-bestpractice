@@ -65,6 +65,28 @@ class TestEveryShippedSkillIsDated(unittest.TestCase):
         self.assertIn("navigation", row)
 
 
+class TestTheFrontmatterIsYaml(unittest.TestCase):
+    """`meta` reads more than YAML does: seven pack skills carried a description Claude Code
+    2.1.332 could not parse, and it loaded each with every field dropped."""
+
+    def test_an_unquoted_colon_is_refused(self):
+        self.assertTrue(skills.not_yaml("---\nname: v\ndescription: Make video: clips\n---\n"))
+
+    def test_a_comment_mark_or_an_indicator_is_refused(self):
+        self.assertTrue(skills.not_yaml("---\ndescription: a # b\n---\n"))
+        self.assertTrue(skills.not_yaml("---\ndescription: *star\n---\n"))
+
+    def test_quoted_block_and_map_values_pass(self):
+        text = ('---\nname: v\ndescription: "Make video: clips"\nother: \'a: b\'\n'
+                'body: |\n  free: text\nmetadata:\n  reviewed: "2026-11-14"\n---\n')
+        self.assertEqual([], skills.not_yaml(text))
+
+    def test_the_vendor_writes_a_description_quoted(self):
+        source = (Path(__file__).resolve().parent.parent / "tools" / "vendor_skill.py"
+                  ).read_text(encoding="utf-8")
+        self.assertIn("json.dumps(entry['description']", source)
+
+
 class TestADateIsHeldToItsFormat(unittest.TestCase):
     def setUp(self) -> None:
         self.folder = Path(tempfile.mkdtemp())

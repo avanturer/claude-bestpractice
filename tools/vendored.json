@@ -82,6 +82,7 @@
     "move_sections": [
       "Stage 1:",
       "Stage 2:",
+      "Stage 8:",
       "Watch Mode"
     ],
     "patch": "tools/vendor_patches/reverse-engineer-marketing.patch"
@@ -101,6 +102,9 @@
     "pack": "growth",
     "license": "MIT",
     "recheck_days": 90,
-    "description": "Make video repeatably: clips rendered from data with Remotion or Hyperframes, product demos, AI generation and editing. Use when producing videos or choosing how to make them."
+    "description": "Make video repeatably: clips rendered from data with Remotion or Hyperframes, product demos, AI generation and editing. Use when producing videos or choosing how to make them.",
+    "move_sections": [
+      "Video Production Workflows"
+    ]
   }
 }
