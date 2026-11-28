@@ -549,6 +549,8 @@ def _pid_alive(pid: int) -> bool:
     # "Cannot tell" resolves to ALIVE, which is this module's rule everywhere else: the
     # cost of a wrong reap is a disarmed session, and the heartbeat ceiling is the backstop
     # for a record that outlived its process.
+    if os.name == "nt":
+        return _windows_pid_alive(pid)
     if os.name != "posix":
         return True
     try:
@@ -558,6 +560,44 @@ def _pid_alive(pid: int) -> bool:
     except (PermissionError, OSError):
         return True
     return True
+
+
+# What OpenProcess leaves in GetLastError for a pid no process holds, the exit code
+# GetExitCodeProcess reports for one still running, and the one right a query needs.
+_ERROR_INVALID_PARAMETER = 87
+_STILL_ACTIVE = 259
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+def _windows_pid_alive(pid: int) -> bool:
+    """Windows' own answer, read through a handle that can only query the process.
+
+    Answered "alive" for every pid until 2.23.4, as no probe that leaves the process alone
+    was written: a lock a killed hook left stood for the whole mtime backstop, and every
+    hook of that session waited its ten seconds, raised LockTimeout and, in `pre-tool`,
+    refused the call it was judging (#406, #407). A reused pid reads alive and waits out
+    the backstop as before; anything Windows will not say reads alive too.
+    """
+    try:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    except (ImportError, OSError, AttributeError):
+        return True
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+    kernel32.GetExitCodeProcess.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32))
+    kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+    if not handle:
+        return ctypes.get_last_error() != _ERROR_INVALID_PARAMETER
+    try:
+        code = ctypes.c_uint32()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return True
+        return code.value == _STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 # How long a reclaim may hold its own guard before a sibling takes the guard for abandoned.

@@ -449,6 +449,12 @@ class TestLocks(RepoCase):
                 proc.join(60)
         self.assertEqual(workers * rounds * each, store.read_json(counter, default={})["n"])
 
+    def test_the_kernel_tells_a_finished_process_from_a_running_one(self):
+        """On Windows too, where every pid read alive and a killed hook's lock stood 120 s
+        while each hook of its session failed closed on LockTimeout (#406, #407)."""
+        self.assertTrue(store._pid_alive(os.getpid()))
+        self.assertFalse(store._pid_alive(self.dead_pid()))
+
     def test_fresh_lock_is_not_stolen(self):
         ctx = self.ctx()
         lock = store.tier_b(ctx, "fresh.lock")
