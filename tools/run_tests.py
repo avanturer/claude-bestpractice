@@ -96,7 +96,7 @@ def default_shards() -> int:
 
 def run(bucket: list[str]) -> subprocess.Popen:
     return subprocess.Popen(
-        [sys.executable, "-m", "unittest", *bucket, "-q"],
+        [sys.executable, "-X", "utf8", "-m", "unittest", *bucket, "-q"],
         cwd=str(ROOT), env=shard_env(), stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True,
     )

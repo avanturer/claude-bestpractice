@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.23.3
+
+- **Every command reads and writes UTF-8 on Windows.** Python decoded a hook's stdin and encoded
+  its stdout with the locale's code page, cp1251 on a Russian Windows, while Claude Code and the
+  hooks module speak UTF-8. The founder's «продолжи всё» was kept as «РїСЂРѕРґРѕР»Р¶Рё РІСЃС‘» in
+  the session's task and in the title of each card their message opened; the commit gate counted
+  a 66-character Russian subject as 107 and refused it; a digest and `claude-bp-plan list`
+  reached the session with U+FFFD. The package now sets its own streams to UTF-8 at import.
+  **Repair 0054** puts back the task statements and card titles an older version kept wrong.
+  The test runners start with `-X utf8`, so the suite reads what the gates now write.
+
 ## v2.23.2
 
 - **The suite files nothing at GitHub on Windows.** A test's `gh` was a shell script, which

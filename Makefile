@@ -61,7 +61,7 @@ knowledge:
 	@$(PY) plugin/bin/claude-bp-knowledge validate
 
 test: needs-pytest
-	@$(PY) -m unittest discover -s tests -t tests
+	@$(PY) -X utf8 -m unittest discover -s tests -t tests
 
 # The plugin imports only the standard library; its SUITE does not. Several tests build a
 # throwaway project and require the Stop gate to drive `python3 -m pytest` over it, which is
