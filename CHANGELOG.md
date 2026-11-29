@@ -60,18 +60,21 @@
   refused. Repair 0056 starts a running chat's record from its task statement.
 - **A merge is judged by its own head and diff (decision 0120).** `gh pr merge` is refused
   until the repository's suite passed on the very commit it takes (a green of an earlier commit
-  no longer stands for it); while GitHub has another head, or a check that ran on it failed or
-  still runs — a job GitHub refused to start for billing is noted, never a blocker; while the
-  branch lacks commits of `origin/<base>`, fetched at the merge; past 100 lines of logic (lock
+  no longer stands for it); while GitHub has another head — its checks hold nothing, failed,
+  running or never started for billing, `--auto` included, and are one note with no call spent
+  on them; while the branch lacks commits of `origin/<base>`, fetched at the merge (a fetch out
+  of time is sent SIGTERM, so git leaves no `.lock` behind); past 100 lines of logic (lock
   files, generated code, snapshots, assets, docs and tests not counted) or into auth, routes,
   payments, SQL, env or migrations, until an `independent-reviewer` has started on that diff;
-  on a migration whose forward half drops, truncates, or deletes or updates rows with no WHERE,
-  until `+migration`. Other data migrations are noted after the merge. A change to CI
+  on a migration whose forward half drops, truncates, or deletes or updates rows with no WHERE
+  before the statement's `;` (in a `.sql` file; in code, before the string literal holding it
+  ends), until `+migration`. Other data migrations are noted after the merge. A change to CI
   workflows, Makefiles or runner configs merges on the founder's `+merge` after the refusal
-  named it. Their `+merge` now keeps the diff it was said about (`git patch-id --stable`): a
-  rebase or base merge that changes no code keeps it, a code change asks again; repair 0056
-  stamps the words already on record. Merges go one at a time per repository (a lane freed
-  once the merge runs, or after 15 minutes), and the pre-push hook's checks run one per machine
+  named it. Their `+merge` now keeps the diff it was said about (`git patch-id --stable` over
+  `git diff -U0`, so a trunk change beside a hunk changes nothing): a rebase or base merge that
+  changes no code keeps it, a code change asks again; repair 0057 stamps the words already on
+  record. Merges go one at a time per repository (a lane taken by the last gate a merge meets,
+  freed once the merge runs, or after 15 minutes), and the pre-push hook's checks run one per machine
   (`claude-bp-ci one-at-a-time`, `fcntl.flock`), the second waiting and saying for whom.
 
 ## v2.23.6

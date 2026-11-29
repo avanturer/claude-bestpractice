@@ -2028,6 +2028,8 @@ def main() -> None:
     # one point where every check this plugin has can still be applied. Both halves of
     # that live here: the obligation is written down, and the merge is judged.
     pr_vouch = ""
+    # The tree and record of a merge the merge gate let through, whose lane is taken last.
+    merge_lane = None
     if cfg.manage_pull_requests:
         command = str(ti.get("command", "")) if event.tool_name == "Bash" else ""
         # Everything below judges ONE merge, read off the line. The second of two merges went
@@ -2178,11 +2180,11 @@ def main() -> None:
                     refuse = deny if pullrequest.the_sessions_to_clear(problems) else \
                         deny_for_founder
                     refuse(ctx, rec, pullrequest.merge_refusal(gated, problems))
-                # One merge at a time per repository, taken only by a merge with nothing in its
-                # way, and given back by `pr-opened` once it has run.
-                lane = mergecheck.take_the_lane(here, event.session_id, gated)
-                if lane:
-                    deny(ctx, rec, lane)
+                # One merge at a time per repository: taken at the end of this file, once every
+                # gate below has let the call through, and given back by `pr-opened` once it has
+                # run. Taken here, a merge a later gate refused never ran, no PostToolUse gave
+                # the lane back, and it stood fifteen minutes against every other session.
+                merge_lane = (here, gated)
                 merge["mergecheck"] = judged.held()
                 # Bound to this pull request once its blockers are judged, and never before:
                 # the refusal above promises the merge "as soon as the list is empty", so a
@@ -2989,6 +2991,13 @@ def main() -> None:
     if cfg.leases_enabled and event.tool_name == "Bash" and \
             gitpolicy.commits(str(ti.get("command", ""))):
         sessions.release_all(ctx, event.session_id)
+
+    # The merge lane, last of the gates: no `deny` follows, so a merge that takes it is a
+    # merge that goes, and `pr-opened` gives it back once it has run (decision 0120).
+    if merge_lane is not None:
+        lane = mergecheck.take_the_lane(merge_lane[0], event.session_id, merge_lane[1])
+        if lane:
+            deny(ctx, rec, lane)
 
     # Reached only when every gate allowed the call, so this records what was actually
     # written rather than what was attempted — and, for the same reason, what was actually

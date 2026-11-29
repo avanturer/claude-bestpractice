@@ -2200,7 +2200,8 @@ def _keep_what_running_chats_were_told(ctx: GitContext) -> str:
 def _stamp_the_diff_each_merge_word_named(ctx: GitContext) -> str:
     """Each open pull request a `+merge` named before the word kept its diff, given the diff it
     had at the commit the word named (decision 0120): without it a code change pushed after the
-    word would merge on it, as every merge did before."""
+    word would merge on it, as every merge did before. Revision 2 stamps again the ids read with
+    three lines of context, which a clean rebase beside a hunk changed."""
     from . import pullrequest
 
     stamped = pullrequest.stamp_the_accepted_diffs(ctx)
@@ -2272,7 +2273,7 @@ _REPAIRS = {
     # marked itself done there all the same, so the run-by-run reading needs its own key.
     "0055-mend-the-words-0054-left-wrong": (1, _mend_words_read_in_the_locales_code_page),
     "0056-keep-what-running-chats-were-told": (1, _keep_what_running_chats_were_told),
-    "0057-stamp-the-diff-each-merge-word-named": (1, _stamp_the_diff_each_merge_word_named),
+    "0057-stamp-the-diff-each-merge-word-named": (2, _stamp_the_diff_each_merge_word_named),
 }
 
 

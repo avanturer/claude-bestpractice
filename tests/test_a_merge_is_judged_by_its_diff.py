@@ -87,55 +87,75 @@ class TestTheSuiteMustHavePassedOnTheHead(DiffCase):
 
 
 class GitHubCase(DiffCase):
-    """`gh` first on PATH, answering `pr view` and the annotations of a check run."""
+    """`gh` first on PATH, answering `pr view` and logging every call it is asked."""
 
     def setUp(self) -> None:
         super().setUp()
         self.stubs = self.tmp / "stubs"
         self.stubs.mkdir()
+        self.calls = self.tmp / "gh-calls.log"
         stub_program(self.stubs, "gh",
                      "#!/bin/sh\n"
+                     'printf \'%s\\n\' "$*" >> "$FAKE_GH_LOG"\n'
                      'if [ "$1" = pr ] && [ "$2" = view ]; then printf \'%s\' "$FAKE_GH_VIEW"; '
                      "exit 0; fi\n"
-                     'case "$*" in *annotations*) printf \'%s\' "$FAKE_GH_ANNOTATIONS"; '
-                     "exit 0;; esac\n"
                      "exit 1\n")
 
-    def github(self, checks: list[dict], annotations: list | None = None, head: str = ""):
+    def github(self, checks: list[dict], head: str = ""):
         view = {"headRefOid": head or git(["rev-parse", "HEAD"], self.repo),
                 "statusCheckRollup": checks}
         return mock.patch.dict(os.environ, {
             "PATH": f"{self.stubs}{os.pathsep}{os.environ.get('PATH', '')}",
             "FAKE_GH_VIEW": json.dumps(view),
-            "FAKE_GH_ANNOTATIONS": json.dumps(annotations or []),
+            "FAKE_GH_LOG": str(self.calls),
         })
+
+    def asked(self) -> list[str]:
+        """Every `gh` call made, in order."""
+        return self.calls.read_text().splitlines() if self.calls.exists() else []
+
+    def judged(self):
+        return mergecheck.judge(self.ctx(), pullrequest.outstanding(self.ctx())[0], "main",
+                                "feat/x", "s1", "")
 
     FAILED = {"__typename": "CheckRun", "name": "check", "status": "COMPLETED",
               "conclusion": "FAILURE",
               "detailsUrl": "https://github.com/o/r/actions/runs/1/job/77"}
 
+    def jobs(self, count: int) -> list[dict]:
+        """`count` failed jobs of one workflow run, as GitHub lists billing-refused ones."""
+        return [{**self.FAILED, "name": f"job{n}",
+                 "detailsUrl": f"https://github.com/o/r/actions/runs/1/job/{70 + n}"}
+                for n in range(count)]
 
-class TestGitHubChecksAreRequiredWhereTheyRan(GitHubCase):
-    def test_a_check_that_ran_and_failed_holds_the_merge(self):
-        self.ready()
-        with self.github([self.FAILED]):
-            said = self.refused()
-        self.assertIn(mergecheck.CHECK_FAILED, said)
-        self.assertIn("check", said)
 
-    def test_a_check_github_refused_to_start_for_billing_is_no_blocker(self):
+class TestGitHubChecksHoldNothing(GitHubCase):
+    """> мы вообще не должны упираться в github action мы же все локально всегда делаем"""
+
+    def test_five_failed_jobs_merge_and_are_one_note(self):
+        """Five billing-refused jobs read as `failed: [job3, job4]` past a three-read
+        allowance, a refusal the founder's `+merge` did not clear."""
         self.ready()
-        billing = [{"message": "The job was not started because recent account payments have "
-                               "failed or your spending limit needs to be increased."}]
-        with self.github([self.FAILED], billing):
+        with self.github(self.jobs(5)):
             self.assert_merges()
+            notes = self.judged().notes
+        said = [note for note in notes if mergecheck.CHECKS_NOT_REQUIRED in note]
+        self.assertEqual(1, len(said), notes)
+        self.assertIn("job0", said[0])
 
-    def test_a_check_still_running_is_waited_for(self):
+    def test_no_network_is_spent_on_the_checks(self):
+        self.ready()
+        with self.github(self.jobs(5)):
+            self.judged()
+        self.assertEqual([], [call for call in self.asked() if not call.startswith("pr view")])
+
+    def test_a_check_still_running_holds_nothing_and_neither_does_auto(self):
         self.ready()
         running = {**self.FAILED, "status": "IN_PROGRESS", "conclusion": ""}
         with self.github([running]):
-            said = self.refused()
-        self.assertIn(mergecheck.CHECK_PENDING, said)
+            self.assert_merges()
+            proc = self.tool("Bash", {"command": "gh pr merge 48 --auto --squash"})
+        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
 
     def test_a_head_github_has_that_this_clone_did_not_judge_holds_the_merge(self):
         self.ready()
@@ -143,11 +163,12 @@ class TestGitHubChecksAreRequiredWhereTheyRan(GitHubCase):
             said = self.refused()
         self.assertIn(mergecheck.GITHUB_MOVED, said)
 
-    def test_passing_checks_on_the_head_merge(self):
+    def test_passing_checks_are_not_noted(self):
         self.ready()
         passed = {**self.FAILED, "conclusion": "SUCCESS"}
         with self.github([passed]):
-            self.assert_merges()
+            notes = self.judged().notes
+        self.assertEqual([], [note for note in notes if mergecheck.CHECKS_NOT_REQUIRED in note])
 
 
 class TestABranchBehindItsBaseIsBroughtUpToDateFirst(DiffCase):
@@ -204,6 +225,18 @@ class TestOneMergeAtATimePerRepository(DiffCase):
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
         self.assertIsNone(mergecheck.lane_holder(self.ctx()), "the merge that ran kept the lane")
 
+    def test_a_merge_a_later_gate_refuses_leaves_the_lane_free(self):
+        """Refused after the merge gate let it through, it never runs, and no PostToolUse
+        gives the lane back: held, it stood fifteen minutes against every other session."""
+        self.ready()
+        proc = self.merge_with(" --body '\n<<<<<<< ours\nkept\n=======\ntheirs\n>>>>>>> b\n'")
+        self.assertEqual("deny", self.decision(proc), "the conflict markers went through")
+        self.assertIn("conflict markers", self.reason(proc))
+        self.assertIsNone(mergecheck.lane_holder(self.ctx()), "a refused merge holds the lane")
+
+    def merge_with(self, tail: str):
+        return self.tool("Bash", {"command": MERGE + tail})
+
 
 class TestHeavyRunsAreOnePerMachine(DiffCase):
     def run_one(self, *command: str) -> subprocess.Popen:
@@ -251,6 +284,35 @@ class TestTheWordSurvivesARebaseThatChangesNoCode(DiffCase):
         self.assertIn(mergecheck.CODE_CHANGED, said)
         self.accept()
         self.assert_merges()
+
+    LINES = [f"line_{n} = {n}\n" for n in range(1, 11)]
+
+    def near_the_hunk(self) -> None:
+        """The word on a change to line 5 of a file the trunk has; then the trunk adds a line
+        after line 7, inside the three lines of context `git diff` shows by default, and the
+        branch is rebased onto it cleanly."""
+        git(["checkout", "-q", "main"], self.repo)
+        self.write("src/app.py", "".join(self.LINES))
+        self.commit("the module")
+        git(["checkout", "-q", "feat/x"], self.repo)
+        git(["rebase", "-q", "main"], self.repo)
+        changed = self.LINES[:4] + ["line_5 = 50\n"] + self.LINES[5:]
+        self.ready({"src/app.py": "".join(changed)})
+        git(["checkout", "-q", "main"], self.repo)
+        self.write("src/app.py", "".join(self.LINES[:7] + ["added = 1\n"] + self.LINES[7:]))
+        self.commit("the trunk adds a line near the hunk")
+        git(["checkout", "-q", "feat/x"], self.repo)
+        git(["rebase", "-q", "main"], self.repo)
+        self.green()
+
+    def test_a_clean_rebase_over_a_trunk_change_near_the_hunk_keeps_the_word(self):
+        self.near_the_hunk()
+        self.assert_merges()
+
+    def test_a_code_change_after_such_a_rebase_does_not_keep_it(self):
+        self.near_the_hunk()
+        self.change("src/app.py", (self.repo / "src/app.py").read_text() + "late = 1\n")
+        self.assertIn(mergecheck.CODE_CHANGED, self.refused())
 
 
 class TestWhatDecidesGreenMergesOnTheFoundersWord(DiffCase):
@@ -332,6 +394,37 @@ class TestAMigrationsWholeDiffIsRead(DiffCase):
         judged = mergecheck.judge(ctx, pullrequest.outstanding(ctx)[0], "main", "feat/x", "s1", "")
         self.assertTrue(any(mergecheck.DATA_NOTED in note for note in judged.notes), judged.notes)
 
+    def test_an_update_whose_values_are_quoted_is_read_to_its_where(self):
+        """`'g', source` ended the statement at the quote and comma: 20 of fuddy's 248 SQL
+        migrations were held for a WHERE they have."""
+        self.migrated("UPDATE foods SET unit = 'g', source = 'usda' WHERE id = 1;\n"
+                      "UPDATE foods SET name = COALESCE(name, '') WHERE name IS NULL;\n")
+        self.assert_merges()
+
+    def test_sql_statements_end_at_their_semicolon_only(self):
+        sql = "migrations/0003_x.sql"
+        for guarded in ("UPDATE foods SET unit = 'g', source = 'usda' WHERE id = 1;",
+                        "UPDATE foods SET name = COALESCE(name, '')\n\nWHERE name IS NULL;",
+                        "DELETE FROM x WHERE (a, b) = ('1', '2');"):
+            self.assertFalse(mergecheck._unguarded(guarded, sql), guarded)
+        for losing in ("DELETE FROM x;\nSELECT 1 WHERE true;",
+                       "UPDATE foods SET unit = 'g', source = 'usda';\nDELETE FROM y WHERE id = 1;",
+                       "DELETE FROM x"):
+            self.assertTrue(mergecheck._unguarded(losing, sql), losing)
+
+    def test_python_sql_ends_at_its_semicolon_or_its_string_literal(self):
+        py = "alembic/versions/0003_x.py"
+        for guarded in ('op.execute("UPDATE foods SET unit = \'g\', source = \'usda\' WHERE id = 1")',
+                        'op.execute("""\nUPDATE foods SET name = COALESCE(name, \'\')\n'
+                        'WHERE name IS NULL\n""")',
+                        "op.execute('DELETE FROM x WHERE id = 1')"):
+            self.assertFalse(mergecheck._unguarded(guarded, py), guarded)
+        for losing in ('op.execute("DELETE FROM x")\nop.execute("SELECT 1 WHERE true")',
+                       'op.execute("""\nUPDATE foods SET unit = \'g\', source = \'usda\'\n""")\n'
+                       'op.execute("DELETE FROM y WHERE id = 1")',
+                       'op.execute("DELETE FROM x; SELECT 1 WHERE true")'):
+            self.assertTrue(mergecheck._unguarded(losing, py), losing)
+
     def test_a_drop_only_in_the_rollback_half_merges(self):
         self.migrated("def upgrade():\n    op.create_table('t')\n\n\n"
                       "def downgrade():\n    op.drop_table('t')\n",
@@ -377,4 +470,32 @@ class TestTheRepairStampsWhatAnEarlierWordWasSaidAbout(DiffCase):
         self.assertEqual("1", pullrequest.stamp_the_accepted_diffs(self.ctx()))
         self.assertTrue(pullrequest.outstanding(self.ctx())[0].get(
             pullrequest.MERGE_ACCEPTED_PATCH))
+
+    def test_a_diff_stamped_with_three_lines_of_context_is_stamped_again(self):
+        """Stamped before the diff was read with no context, the id is another algorithm's,
+        and the next rebase would put the merge to the founder again."""
+        self.ready()
+        record = pullrequest.outstanding(self.ctx())[0]
+        pullrequest._write(self.ctx(), {**record, pullrequest.MERGE_ACCEPTED_PATCH: "0" * 40})
+        self.assertEqual("1", pullrequest.stamp_the_accepted_diffs(self.ctx()))
+        self.assertEqual(
+            mergecheck.patch_of(self.ctx(), record, record[pullrequest.MERGE_ACCEPTED_ON]),
+            pullrequest.outstanding(self.ctx())[0][pullrequest.MERGE_ACCEPTED_PATCH])
+        self.assertEqual("", pullrequest.stamp_the_accepted_diffs(self.ctx()))
+
+
+class TestAFetchOutOfTimeIsStoppedTheWayGitCleansUp(DiffCase):
+    def test_a_call_past_its_time_is_sent_sigterm_before_any_sigkill(self):
+        """SIGKILLed mid-update, `git fetch` leaves `<ref>.lock` behind and every later fetch
+        and push of the clone fails on it; on SIGTERM git removes its lock files."""
+        stubs = self.tmp / "stubs"
+        stubs.mkdir()
+        marker = self.tmp / "terminated"
+        slow = stub_program(stubs, "slow", "#!/bin/sh\n"
+                            f"trap 'echo term > \"{marker}\"; exit 143' TERM\n"
+                            "sleep 20 &\nwait\n")
+        started = time.monotonic()
+        self.assertIsNone(mergecheck._run(self.ctx(), [str(slow)], 0.5, None))
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertTrue(marker.exists(), "the call was killed, not terminated")
 

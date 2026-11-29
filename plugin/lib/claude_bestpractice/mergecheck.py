@@ -5,11 +5,11 @@ unverified finish, findings. This module asks what only the pull request itself 
 off git and GitHub when the merge is judged:
 
 * the repository's suite passed on the very commit the merge takes, not on an earlier one;
-* GitHub's checks passed on it, where they ran: a job GitHub never started for billing is no
-  verdict, and on a free plan whose minutes run out it is most of them;
+* GitHub has that same commit as the pull request's head; its checks hold nothing, whatever
+  they say ("мы же все локально всегда делаем"), and are one note;
 * the branch holds everything its base has, as just fetched;
 * the founder's `+merge` was said about this diff: a rebase or a base merge that changes no
-  code keeps it (`git patch-id --stable`), a code change puts the merge to them again;
+  code keeps it (`patch_of`), a code change puts the merge to them again;
 * a change to what decides green — CI workflows, Makefiles, test-runner configuration —
   merges on the founder's word, as a review finding does;
 * a diff past `FULL_PATH_LOGIC_LINES` lines of logic, or one touching a risky path, merges
@@ -54,6 +54,8 @@ LANE_FILE = "merge-lane.json"
 # up to five waiting for the founder's word.
 NETWORK_SECONDS = 6.0
 _ONE_CALL_SECONDS = 3.0
+# How long a call sent SIGTERM has to clean up before SIGKILL; inside the same fifteen.
+_STOP_SECONDS = 1.0
 
 # Where the reviews started on a branch are kept: the diffs (`patch_of`) each one began on.
 REVIEWS_DIR = "reviews"
@@ -63,8 +65,6 @@ REVIEWER = "independent-reviewer"
 # How each item begins on a merge's list, which is how the refusal knows whose it is.
 NOT_GREEN_AT_HEAD = "the suite has not passed on"
 GITHUB_MOVED = "GitHub has"
-CHECK_PENDING = "GitHub check(s) still running"
-CHECK_FAILED = "GitHub check(s) failed"
 BEHIND = "behind its base:"
 LANE_TAKEN = "another session is merging"
 CODE_CHANGED = "the code changed since the founder's `+merge`"
@@ -73,12 +73,12 @@ DESTRUCTIVE = "a migration here loses data"
 
 # Each of these the session clears with nothing asked of the founder: a run, a wait, a rebase,
 # a fetch, a review.
-_THE_SESSIONS = (NOT_GREEN_AT_HEAD, GITHUB_MOVED, CHECK_PENDING, BEHIND, LANE_TAKEN, UNREVIEWED)
+_THE_SESSIONS = (NOT_GREEN_AT_HEAD, GITHUB_MOVED, BEHIND, LANE_TAKEN, UNREVIEWED)
 
 # How the notes an allowed merge carries begin.
 NO_LOCAL_COMMAND = "no local CI command"
 DATA_NOTED = "data migration, noted"
-NOT_RUN_ON_GITHUB = "GitHub never ran"
+CHECKS_NOT_REQUIRED = "GitHub's checks are not required: on"
 NOT_FETCHED = "not fetched"
 
 # Lines that are no logic: lock files, generated code, migration snapshots, assets and prose.
@@ -125,14 +125,15 @@ _DECIDES_GREEN = re.compile(
 _DATA = re.compile(r"(?i)\b(?:INSERT\s+INTO|UPDATE\s+[\w.\"`]+\s+SET|DELETE\s+FROM|COPY\s+\w+"
                    r"|op\.(?:execute|bulk_insert)\s*\(|migrations\.Run(?:Python|SQL)\s*\()")
 _ROW_WRITE = re.compile(r"(?i)\b(?:DELETE\s+FROM|UPDATE\s+[\w.\"`]+\s+SET)\b")
-_STATEMENT_END = re.compile(r";|\"\"\"|'''|[\"']\s*[,)]|\n\s*\n")
 _WHERE = re.compile(r"(?i)\bWHERE\b")
-
-# A check run GitHub would not start for the account's billing, as its annotation says it.
-_NOT_STARTED = re.compile(r"(?i)job was not started because|spending limit|account payments"
-                          r"|billing issue|budget is preventing")
-_JOB_ID = re.compile(r"/job/(\d+)")
-_ANNOTATIONS_READ = 3
+# Where SQL ends. In a `.sql` file only at `;`: SQL quotes its values, so a quote and a comma
+# (`SET unit = 'g', source = 'usda' WHERE …`) is inside a statement, and ending there flagged 20
+# of fuddy's 248 migrations for a WHERE they have. In code the SQL is a string literal, and it
+# ends at `;` or where the literal holding it ends: the literals are matched whole, so a quote
+# of the other kind inside one is the SQL's own.
+_STATEMENT_END = re.compile(r";")
+_LITERAL = re.compile(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"'
+                      r"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`")
 
 
 @dataclass
@@ -225,10 +226,12 @@ def head_of(ctx: GitContext, record: dict[str, Any], branch: str) -> str:
 
 
 def patch_of(ctx: GitContext, record: dict[str, Any], head: str) -> str:
-    """The pull request's diff at `head` as one id, `git patch-id --stable`: the same for the
-    same change whatever it was rebased onto or merged with. "" where git cannot say."""
+    """The pull request's diff at `head` as one id, `git patch-id --stable` over the diff with
+    no context lines: the same for the same change whatever it was rebased onto or merged
+    with. With git's three lines of context a trunk change beside a hunk changed the id, and a
+    clean rebase put the merge to the founder again. "" where git cannot say."""
     trunk = _trunk(ctx, record, str(record.get("base") or "main"))
-    text = _git(ctx, ["diff", "--no-color", "--no-ext-diff", f"{trunk}...{head}"]) \
+    text = _git(ctx, ["diff", "-U0", "--no-color", "--no-ext-diff", f"{trunk}...{head}"]) \
         if trunk and head else None
     if not text:
         return ""
@@ -271,8 +274,9 @@ def _a_local_command(ctx: GitContext) -> bool:
 
 
 def _github(ctx: GitContext, number: int, head: str, deadline: float, judged: Judged) -> None:
-    """GitHub's checks on `head`, where GitHub answers: a check that ran and failed holds the
-    merge, one still running is waited for, one GitHub never started is noted."""
+    """GitHub's head of the pull request must be `head`, so that what merges is what passed
+    here. Its checks hold nothing: everything is run locally, and on a free plan whose minutes
+    run out most jobs never start. What they said is one note, read off the same call."""
     view = _gh_json(ctx, ["pr", "view", str(number), "--json", "headRefOid,statusCheckRollup"],
                     deadline) if number else None
     if not isinstance(view, dict):
@@ -283,64 +287,26 @@ def _github(ctx: GitContext, number: int, head: str, deadline: float, judged: Ju
             f"{GITHUB_MOVED} {theirs[:8]} as the head of #{number}, and this clone would judge "
             f"{head[:8]}: fetch the branch, or push it, so that what is judged is what merges")
         return
-    _say_the_checks(number, head, _verdicts(ctx, view.get("statusCheckRollup"), deadline), judged)
+    _note_the_checks(head, view.get("statusCheckRollup"), judged)
 
 
-def _verdicts(ctx: GitContext, rollup: Any, deadline: float) -> dict[str, list[str]]:
-    """The names of the checks in `rollup` (`statusCheckRollup`), by what each says."""
-    verdicts: dict[str, list[str]] = {"failed": [], "pending": [], "not run": []}
-    reads = [_ANNOTATIONS_READ]
-    for check in rollup if isinstance(rollup, list) else []:
-        if isinstance(check, dict):
-            name = str(check.get("name") or check.get("context") or "a check")
-            verdicts.setdefault(_verdict(ctx, check, deadline, reads), []).append(name)
-    return verdicts
-
-
-def _verdict(ctx: GitContext, check: dict[str, Any], deadline: float, reads: list[int]) -> str:
-    """One check of `statusCheckRollup`: "failed", "pending", "not run" or "passed". `reads` is
-    how many more annotations may be asked for, which a failed check spends."""
-    state = str(check.get("conclusion") or check.get("state") or "").upper()
-    if str(check.get("status") or "COMPLETED").upper() != "COMPLETED" or \
-            state in ("PENDING", "EXPECTED"):
-        return "pending"
-    if state in ("STARTUP_FAILURE", "CANCELLED", "STALE"):
-        return "not run"
-    if state not in ("FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "ERROR"):
-        return "passed"
-    return "not run" if _never_started(ctx, check, deadline, reads) else "failed"
-
-
-def _never_started(ctx: GitContext, check: dict[str, Any], deadline: float,
-                   reads: list[int]) -> bool:
-    """Did GitHub refuse to start this job, for billing, as its annotation says? Asked of the
-    first few failed checks only, each a call of its own; a job it started has none such."""
-    found = _JOB_ID.search(str(check.get("detailsUrl") or ""))
-    if not found or reads[0] <= 0:
-        return False
-    reads[0] -= 1
-    said = _gh_json(ctx, ["api", f"repos/{{owner}}/{{repo}}/check-runs/{found[1]}/annotations"],
-                    deadline)
-    return isinstance(said, list) and any(
-        isinstance(row, dict) and _NOT_STARTED.search(str(row.get("message") or ""))
-        for row in said)
-
-
-def _say_the_checks(number: int, head: str, verdicts: dict[str, list[str]],
-                    judged: Judged) -> None:
-    """Put what GitHub's checks said on the list or among the notes."""
-    if verdicts["failed"]:
-        judged.problems.append(
-            f"{CHECK_FAILED} on {head[:8]}: {', '.join(verdicts['failed'][:4])} — "
-            f"`gh pr checks {number}` names them")
-    if verdicts["pending"]:
-        judged.problems.append(
-            f"{CHECK_PENDING} on {head[:8]}: {', '.join(verdicts['pending'][:4])} — wait for "
-            f"them (`gh pr checks {number} --watch`) and merge again")
-    if verdicts["not run"]:
+def _note_the_checks(head: str, rollup: Any, judged: Judged) -> None:
+    """The checks of `rollup` (`statusCheckRollup`) that did not pass, as one note."""
+    unpassed = sorted({str(check.get("name") or check.get("context") or "a check")
+                       for check in rollup if isinstance(check, dict) and not _passed(check)}) \
+        if isinstance(rollup, list) else []
+    if unpassed:
         judged.notes.append(
-            f"{NOT_RUN_ON_GITHUB} {', '.join(verdicts['not run'][:4])} on {head[:8]} (refused "
-            "at start, as for billing): not required of this merge")
+            f"{CHECKS_NOT_REQUIRED} {head[:8]} did not pass or has not finished: "
+            f"{', '.join(unpassed[:4])}{' …' if len(unpassed) > 4 else ''} (the local green on "
+            "this commit is what was required)")
+
+
+def _passed(check: dict[str, Any]) -> bool:
+    """Did this check of `statusCheckRollup` finish and pass, or was it skipped?"""
+    state = str(check.get("conclusion") or check.get("state") or "").upper()
+    return str(check.get("status") or "COMPLETED").upper() == "COMPLETED" and \
+        state in ("SUCCESS", "NEUTRAL", "SKIPPED")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -532,7 +498,7 @@ def _migrations(ctx: GitContext, diff: _Diff) -> tuple[list[str], list[str]]:
         if not stage.is_migration_path(path):
             continue
         body = stage.forward_half(_written(ctx, diff, path), [path])
-        if stage.DESTRUCTIVE_DDL.search(body) or _unguarded(body):
+        if stage.DESTRUCTIVE_DDL.search(body) or _unguarded(body, path):
             losing.append(path)
         elif _DATA.search(body):
             data.append(path)
@@ -549,12 +515,17 @@ def _written(ctx: GitContext, diff: _Diff, path: str) -> str:
                      if line.startswith("+") and not line.startswith("+++"))
 
 
-def _unguarded(body: str) -> bool:
-    """Does `body` DELETE or UPDATE rows with no WHERE in the same statement?"""
-    for found in _ROW_WRITE.finditer(body):
-        end = _STATEMENT_END.search(body, found.end())
-        if not _WHERE.search(body[found.start():end.start() if end else len(body)]):
-            return True
+def _unguarded(body: str, path: str) -> bool:
+    """Does `body`, the migration `path` writes, DELETE or UPDATE rows with no WHERE in the
+    same statement? The SQL of a `.sql` file is the file; any other's is its string literals,
+    each read as SQL of its own."""
+    texts = [body] if path.lower().endswith(".sql") else \
+        [found[0] for found in _LITERAL.finditer(body)]
+    for text in texts:
+        for found in _ROW_WRITE.finditer(text):
+            end = _STATEMENT_END.search(text, found.end())
+            if not _WHERE.search(text[found.start():end.start() if end else len(text)]):
+                return True
     return False
 
 
@@ -648,11 +619,35 @@ def _run(ctx: GitContext, argv: list[str], timeout: float,
     if timeout <= 0:
         return None
     try:
-        return subprocess.run(argv, cwd=str(ctx.worktree_root), input=given, capture_output=True,
-                              encoding="utf-8", errors="surrogateescape", timeout=timeout,
-                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"})
+        proc = subprocess.Popen(
+            argv, cwd=str(ctx.worktree_root), stdin=subprocess.PIPE if given is not None else None,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
+            errors="surrogateescape",
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"})
     except (OSError, subprocess.SubprocessError):
         return None
+    try:
+        out, err = proc.communicate(given, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _stop(proc)
+        return None
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    """End a call that outran its time. SIGTERM first, which git answers by removing its lock
+    files; `subprocess.run`'s SIGKILL left `<ref>.lock` or `packed-refs.lock` from a `git
+    fetch` cut mid-update, and every fetch and push of the clone failed on it after. SIGKILL
+    only past `_STOP_SECONDS`. Its pipes are closed, not read: a child it left may hold them."""
+    proc.terminate()
+    try:
+        proc.wait(timeout=_STOP_SECONDS)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    for pipe in (proc.stdin, proc.stdout, proc.stderr):
+        if pipe is not None:
+            pipe.close()
 
 
 def _left(deadline: float) -> float:

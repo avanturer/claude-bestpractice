@@ -2737,22 +2737,22 @@ def _note_the_commits(ctx: GitContext, named: set[str],
 
 
 def stamp_the_accepted_diffs(ctx: GitContext) -> str:
-    """Repair: give each open record that names the commit a `+merge` was said about, and no
-    diff, the diff it had there. How many were stamped, "" for none.
+    """Repair: give each open record that names the commit a `+merge` was said about the diff
+    it had there, as `mergecheck.patch_of` reads it now. How many were stamped, "" for none.
 
     Written before the word kept its diff, such a record would otherwise be judged with no diff
     to compare (`mergecheck._since_the_word` then asks nothing), and a code change pushed after
-    the word would merge on it. A commit this clone no longer has stamps nothing.
+    the word would merge on it. One stamped while the id was read with three lines of context
+    holds another algorithm's id, and the next rebase would put the merge to the founder again.
+    A commit this clone no longer has stamps nothing.
     """
     from . import mergecheck
 
     stamped = 0
     for record in outstanding(ctx):
         head = str(record.get(MERGE_ACCEPTED_ON) or "")
-        if not head or record.get(MERGE_ACCEPTED_PATCH):
-            continue
-        patch = mergecheck.patch_of(ctx, record, head)
-        if patch:
+        patch = mergecheck.patch_of(ctx, record, head) if head else ""
+        if patch and patch != record.get(MERGE_ACCEPTED_PATCH):
             _write(ctx, {**record, MERGE_ACCEPTED_PATCH: patch})
             stamped += 1
     return str(stamped) if stamped else ""
