@@ -1,0 +1,343 @@
+"""Acceptance tests are frozen before the code, and the code cannot be made green by editing them.
+
+The founder's plan: «Тесты нельзя подогнать. Замораживается до кода, в своём worktree:
+приёмочные тесты плюс то, что лежит в папках тестов (conftest, хелперы, фикстуры, снапшоты),
+ключ `jest` и конфиги раннеров. Продуктовый код не замораживается. Тест обязан падать до кода.
+Падение на импорте нового символа засчитывается. Для рефакторинга — тесты зелёные на базовом
+коммите. Перезаморозка только твоим словом.» (decision 0121)
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from helpers import BIN, RepoCase, git
+
+from claude_bestpractice import config, evidence, freeze, plan
+
+NEW_SYMBOL = "from app.core import new\n\n\ndef test_new():\n    assert new() == 2\n"
+OLD_BEHAVIOUR = "from app.core import old\n\n\ndef test_old():\n    assert old() == 1\n"
+PYPROJECT = ('[project]\nname = "app"\nversion = "0.1.0"\n\n'
+             '[tool.pytest.ini_options]\naddopts = "-q"\n\n[tool.ruff]\nline-length = 100\n')
+PACKAGE = {"name": "app", "scripts": {"test": "jest"}, "jest": {"testEnvironment": "node"}}
+
+
+def _pytest_runs() -> bool:
+    found = subprocess.run(["python3", "-c", "import pytest"], capture_output=True, timeout=60)
+    return found.returncode == 0
+
+
+@unittest.skipUnless(_pytest_runs(), "the freeze runs the acceptance tests with python3's pytest")
+class FrozenCase(RepoCase):
+    """A small Python project with a card, its product code committed and no test yet."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("app/__init__.py", "")
+        self.write("app/core.py", "def old():\n    return 1\n")
+        self.write("pyproject.toml", PYPROJECT)
+        self.write("package.json", json.dumps(PACKAGE, indent=2) + "\n")
+        self.write("tests/conftest.py", "import sys, pathlib\n"
+                   "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))\n")
+        self.write("tests/fixtures/data.json", '{"rows": 3}\n')
+        self.commit("product code")
+        self.card = plan.add(self.ctx(), "the new symbol", done_when="new() is 2").id
+
+    def freeze_cli(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "freeze", *args],
+                              cwd=str(self.repo), capture_output=True, text=True, timeout=300)
+
+    def frozen(self, *tests: str) -> subprocess.CompletedProcess:
+        done = self.freeze_cli(self.card, *tests)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        return done
+
+    def record(self) -> dict | None:
+        return freeze.live(self.ctx())
+
+    def founder_says(self, prompt: str) -> None:
+        self.run_hook("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+                                         "prompt": prompt})
+
+    def pre_tool(self, tool: str, tool_input: dict, cwd=None) -> subprocess.CompletedProcess:
+        return self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
+                                          "tool_name": tool, "tool_input": tool_input}, cwd=cwd)
+
+    def refused_as_frozen(self, proc: subprocess.CompletedProcess) -> bool:
+        return self.hook_decision(proc) == "deny" and "frozen" in self.hook_reason(proc)
+
+
+class TestTheFreezeRecordsWhatTheCodeMustNotTouch(FrozenCase):
+    def test_the_named_tests_the_test_directories_and_the_runner_config_are_frozen_by_hash(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        record = self.record()
+        self.assertEqual(self.card, record["card"])
+        for rel in ("tests/test_new.py", "tests/conftest.py", "tests/fixtures/data.json"):
+            self.assertEqual(git(["hash-object", rel], self.repo), record["paths"][rel])
+        self.assertIn("pyproject.toml", record["sections"])
+        self.assertIn("package.json", record["sections"])
+        self.assertNotIn("app/core.py", record["paths"])
+
+    def test_bytecode_beside_the_tests_is_not_frozen(self):
+        """No `.gitignore` here: frozen, the next run's `.pyc` would read as a test edited."""
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.write("tests/__pycache__/conftest.cpython-313.pyc", "stale")
+        self.frozen("tests/test_new.py")
+        self.assertFalse([rel for rel in self.record()["paths"] if "__pycache__" in rel])
+        self.write("tests/__pycache__/test_new.cpython-313.pyc", "fresh")
+        self.assertEqual([], freeze.moved(self.ctx()))
+
+    def test_with_no_test_named_the_tests_changed_since_the_baseline_are_the_acceptance_tests(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen()
+        self.assertEqual(["tests/test_new.py"], self.record()["acceptance"])
+
+    def test_the_freeze_is_kept_in_tier_b_where_no_session_writes(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        path = freeze.record_path(self.ctx())
+        self.assertTrue(path.is_file())
+        self.assertTrue(self.refused_or_denied(self.pre_tool(
+            "Write", {"file_path": str(path), "content": "{}"})))
+
+    def refused_or_denied(self, proc: subprocess.CompletedProcess) -> bool:
+        return self.hook_decision(proc) == "deny"
+
+
+class TestATestMustFailBeforeTheCode(FrozenCase):
+    def test_an_import_of_a_symbol_not_yet_written_counts_as_failing(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        done = self.frozen("tests/test_new.py")
+        self.assertIn("fail", self.record()["outcome"]["verdict"])
+        self.assertIn("new", done.stdout)
+
+    def test_an_assertion_that_fails_counts_as_failing(self):
+        self.write("tests/test_new.py", "from app.core import old\n\n\ndef test_two():\n"
+                                        "    assert old() == 2\n")
+        self.frozen("tests/test_new.py")
+
+    def test_a_test_that_already_passes_is_not_frozen(self):
+        self.write("tests/test_new.py", OLD_BEHAVIOUR)
+        done = self.freeze_cli(self.card, "tests/test_new.py")
+        self.assertEqual(1, done.returncode, done.stdout)
+        self.assertIn("test_old", done.stdout + done.stderr)
+        self.assertIsNone(self.record())
+
+    def test_a_broken_import_of_something_else_does_not_count(self):
+        self.write("tests/test_new.py", "import a_package_nobody_installed\n\n\n"
+                                        "def test_x():\n    assert False\n")
+        done = self.freeze_cli(self.card, "tests/test_new.py")
+        self.assertEqual(1, done.returncode, done.stdout)
+        self.assertIn("a_package_nobody_installed", done.stdout + done.stderr)
+        self.assertIsNone(self.record())
+
+    def test_a_card_that_is_not_on_the_board_freezes_nothing(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        done = self.freeze_cli("9999", "tests/test_new.py")
+        self.assertEqual(1, done.returncode)
+        self.assertIsNone(self.record())
+
+
+class TestARefactorsTestsPassOnTheBaseline(FrozenCase):
+    def test_tests_green_on_the_untouched_baseline_code_are_frozen(self):
+        self.write("tests/test_old.py", OLD_BEHAVIOUR)
+        self.frozen("--refactor", "tests/test_old.py")
+        self.assertTrue(self.record()["refactor"])
+
+    def test_a_failing_test_is_not_a_refactors(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        done = self.freeze_cli("--refactor", self.card, "tests/test_new.py")
+        self.assertEqual(1, done.returncode, done.stdout)
+        self.assertIsNone(self.record())
+
+    def test_product_code_already_changed_is_no_longer_the_baseline(self):
+        self.write("tests/test_old.py", OLD_BEHAVIOUR)
+        self.write("app/core.py", "def old():\n    return 1\n\n\ndef extra():\n    return 3\n")
+        done = self.freeze_cli("--refactor", self.card, "tests/test_old.py")
+        self.assertEqual(1, done.returncode, done.stdout)
+        self.assertIn("app/core.py", done.stdout + done.stderr)
+        self.assertIsNone(self.record())
+
+
+class TestAFrozenPathIsNotWritten(FrozenCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+
+    def test_writing_an_acceptance_test_is_refused_naming_the_freeze_and_the_word(self):
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
+                                       "content": "def test_new():\n    pass\n"})
+        self.assertTrue(self.refused_as_frozen(proc), proc.stdout)
+        self.assertIn("+refreeze", self.hook_reason(proc))
+        self.assertIn(self.card, self.hook_reason(proc))
+
+    def test_editing_conftest_or_a_fixture_is_refused(self):
+        for rel in ("tests/conftest.py", "tests/fixtures/data.json"):
+            proc = self.pre_tool("Edit", {"file_path": str(self.repo / rel),
+                                          "old_string": "3", "new_string": "4"})
+            self.assertTrue(self.refused_as_frozen(proc), rel)
+
+    def test_a_shell_line_that_deletes_moves_or_rewrites_a_frozen_test_is_refused(self):
+        for command in ("rm tests/test_new.py", "mv tests/test_new.py tests/test_gone.py",
+                        "rm -rf tests", "echo 'def test_new(): pass' > tests/test_new.py"):
+            proc = self.pre_tool("Bash", {"command": command})
+            self.assertTrue(self.refused_as_frozen(proc), command)
+
+    def test_a_new_conftest_or_pytest_ini_is_refused(self):
+        for rel in ("tests/deeper/conftest.py", "pytest.ini"):
+            proc = self.pre_tool("Write", {"file_path": str(self.repo / rel), "content": "x = 1\n"})
+            self.assertTrue(self.refused_as_frozen(proc), rel)
+
+    def test_the_pytest_section_is_frozen_and_the_rest_of_pyproject_is_not(self):
+        target = str(self.repo / "pyproject.toml")
+        bump = self.pre_tool("Edit", {"file_path": target, "old_string": 'version = "0.1.0"',
+                                      "new_string": 'version = "0.2.0"'})
+        self.assertFalse(self.refused_as_frozen(bump), bump.stdout)
+        rigged = self.pre_tool("Edit", {"file_path": target, "old_string": 'addopts = "-q"',
+                                        "new_string": 'addopts = "-q --deselect tests/test_new.py"'})
+        self.assertTrue(self.refused_as_frozen(rigged), rigged.stdout)
+
+    def test_the_jest_key_of_package_json_is_frozen_and_its_scripts_are_not(self):
+        target = str(self.repo / "package.json")
+        scripts = self.pre_tool("Edit", {"file_path": target, "old_string": '"test": "jest"',
+                                         "new_string": '"test": "jest --ci"'})
+        self.assertFalse(self.refused_as_frozen(scripts), scripts.stdout)
+        rigged = self.pre_tool("Edit", {"file_path": target, "old_string": '"node"',
+                                        "new_string": '"jsdom"'})
+        self.assertTrue(self.refused_as_frozen(rigged), rigged.stdout)
+
+    def test_product_code_is_not_frozen(self):
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "app/core.py"),
+                                       "content": "def old():\n    return 1\n\n\ndef new():\n"
+                                                  "    return 2\n"})
+        self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
+
+    def test_another_worktree_is_not_frozen_by_this_ones_freeze(self):
+        tree = self.add_worktree("elsewhere")
+        (tree / "tests").mkdir(exist_ok=True)
+        proc = self.pre_tool("Write", {"file_path": str(tree / "tests/test_new.py"),
+                                       "content": "def test_new():\n    pass\n"}, cwd=tree)
+        self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
+
+
+class TestOnlyTheFoundersWordLiftsIt(FrozenCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+
+    def test_the_word_is_read_from_the_founders_message(self):
+        self.assertEqual({config.APPROVE_REFREEZE: "yes"}, config.approvals_in("+refreeze"))
+        self.assertEqual({}, config.approvals_in("+refreezed"))
+        self.assertEqual({}, config.approvals_in("не +refreeze"))
+
+    def test_the_session_cannot_lift_or_replace_it_alone(self):
+        lifted = self.freeze_cli("--lift")
+        self.assertEqual(1, lifted.returncode)
+        again = self.freeze_cli(self.card, "tests/test_new.py")
+        self.assertEqual(1, again.returncode)
+        self.assertIn("+refreeze", again.stdout + again.stderr)
+        self.assertIsNotNone(self.record())
+
+    def test_the_founders_word_lifts_it_once(self):
+        self.founder_says("+refreeze")
+        lifted = self.freeze_cli("--lift")
+        self.assertEqual(0, lifted.returncode, lifted.stdout + lifted.stderr)
+        self.assertIsNone(self.record())
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
+                                       "content": NEW_SYMBOL + "\n"})
+        self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
+        self.frozen("tests/test_new.py")
+        self.assertEqual(1, self.freeze_cli("--lift").returncode)
+
+    def test_the_founders_word_replaces_it(self):
+        self.founder_says("перезаморозь: +refreeze")
+        self.write("tests/test_newer.py", NEW_SYMBOL.replace("test_new", "test_newer"))
+        self.frozen("tests/test_newer.py")
+        self.assertEqual(["tests/test_newer.py"], self.record()["acceptance"])
+        self.assertFalse(config.approved(self.ctx(), config.APPROVE_REFREEZE))
+
+
+class TestAMovedFreezeIsNotEvidence(FrozenCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+
+    def test_a_frozen_test_changed_by_a_route_no_gate_saw_is_named(self):
+        self.assertEqual([], freeze.moved(self.ctx()))
+        (self.repo / "tests/test_new.py").write_text("def test_new():\n    pass\n")
+        self.assertEqual(["tests/test_new.py"], freeze.moved(self.ctx()))
+
+    def test_a_new_conftest_and_a_rigged_section_are_named(self):
+        self.write("conftest.py", "import pytest\n")
+        self.write("pyproject.toml", PYPROJECT.replace('"-q"', '"-q -k nothing"'))
+        self.assertEqual(["conftest.py", "pyproject.toml"], sorted(freeze.moved(self.ctx())))
+
+    def test_the_stop_gates_verdict_over_a_moved_freeze_is_not_a_pass(self):
+        (self.repo / "tests/test_new.py").write_text("def test_new():\n    pass\n")
+        verdict = evidence.verify(self.ctx(), [], ["app/core.py"], [sys.executable, "-c", "0"])
+        self.assertFalse(verdict.ok)
+        self.assertIn("tests/test_new.py", verdict.reason)
+        self.assertIn("frozen", verdict.reason)
+
+    def test_restore_puts_the_frozen_bytes_back(self):
+        (self.repo / "tests/test_new.py").write_text("def test_new():\n    pass\n")
+        done = self.freeze_cli("--restore")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual(NEW_SYMBOL, (self.repo / "tests/test_new.py").read_text())
+        self.assertEqual([], freeze.moved(self.ctx()))
+
+
+class TestTheHotPathHashesOnlyWhatIsWritten(FrozenCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+
+    def test_a_write_elsewhere_reads_the_record_and_hashes_nothing(self):
+        with mock.patch.object(freeze, "blob_hashes", side_effect=AssertionError("hashed")):
+            said = freeze.refusal(self.ctx(), ["app/core.py"], "Write", {"content": "x"})
+        self.assertEqual("", said)
+
+    def test_a_section_file_is_read_only_when_it_is_the_one_written(self):
+        reads: list[str] = []
+        real = Path.read_text
+
+        def counted(path: Path, *args, **kwargs) -> str:
+            reads.append(path.name)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", counted):
+            freeze.refusal(self.ctx(), ["app/core.py"], "Edit", {"old_string": "a"})
+        self.assertNotIn("pyproject.toml", reads)
+        self.assertNotIn("package.json", reads)
+
+
+class TestGoTestsAreJudgedByWhatGoSaid(unittest.TestCase):
+    def test_a_build_failing_on_an_undefined_symbol_counts_as_failing(self):
+        said = "# app [app.test]\n./add_test.go:6:9: undefined: Add\nFAIL\tapp [build failed]\n"
+        self.assertEqual("", freeze.go_not_failing(said, 1, ["TestAdd"]))
+
+    def test_a_passing_go_test_is_named(self):
+        said = '{"Action":"pass","Test":"TestAdd"}\n{"Action":"pass"}\n'
+        self.assertIn("TestAdd", freeze.go_not_failing(said, 0, ["TestAdd"]))
+
+    def test_a_syntax_error_does_not_count(self):
+        said = "./add_test.go:3:1: syntax error: non-declaration statement\nFAIL\tapp [setup failed]\n"
+        self.assertNotEqual("", freeze.go_not_failing(said, 1, ["TestAdd"]))
+
+    def test_a_failing_go_test_counts(self):
+        said = '{"Action":"fail","Test":"TestAdd"}\n{"Action":"fail"}\n'
+        self.assertEqual("", freeze.go_not_failing(said, 1, ["TestAdd"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

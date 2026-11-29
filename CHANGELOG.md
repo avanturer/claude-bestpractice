@@ -25,6 +25,16 @@
   against criteria, security and data); `web-researcher` runs at high. A spawn naming another
   model or effort than its role's is refused, as are `max` for an agent that only reads and
   Haiku or Sonnet for one that can write. The founder-defaults skill carries the table.
+- **A card's acceptance tests are frozen before the code (decision 0121).** `claude-bp freeze
+  <card> [tests]` records in this tree the tests (named, or changed since the baseline), every
+  file under the test directories, the runner files and the pytest section / `jest` key of the
+  shared configs, by hash — only once each pytest or go test fails now, an import of a symbol
+  the project lacks counting; `--refactor` asks for green on the untouched baseline code.
+  `pre-tool` then refuses writes, removals and new runner files there; the Stop gate's verdict
+  over a moved freeze is a refusal, and `--restore` puts the frozen bytes back. Only the
+  founder's `+refreeze` lifts or replaces it. The planner freezes as its last step; the
+  reviewer looks for `TESTING`/`PYTEST_CURRENT_TEST` checks, mocks of the project's own package
+  and `dependency_overrides`.
 
 ## v2.23.6
 
