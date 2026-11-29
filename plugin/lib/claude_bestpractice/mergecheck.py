@@ -518,7 +518,10 @@ def _a_verdict(ctx: GitContext, agent_id: str, blocking: int,
     blocking verdict here merge (found reviewing 2.25.0)."""
     branch, began = _started_on(ctx, agent_id)
     if not branch:
-        branch, began = ctx.branch, (_began_at_head(ctx, at) if ctx.branch else {})
+        # Only where a review of this tree's branch started: heard from any tree, an unrecorded
+        # reply was filed under whichever branch heard it.
+        here = bool(ctx.branch) and _reviews_file(ctx, ctx.branch).is_file()
+        branch, began = ctx.branch, (_began_at_head(ctx, at) if here else {})
     held = store.read_json(_reviews_file(ctx, branch), default={}) if branch else {}
     held = held if isinstance(held, dict) else {}
     if not began.get("patch") or (_kept(held, VERDICTS).get(agent_id) or {}).get("blocking") == blocking:

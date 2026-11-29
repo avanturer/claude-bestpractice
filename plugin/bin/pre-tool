@@ -320,7 +320,8 @@ def _quoted_substitutions(body: str) -> str:
 def _may_name_state(command: str) -> bool:
     """Whether the line can name this plugin's state at all: its name, as written or as a brace
     spells it. `rm -rf .claude/claude-{bestpractice,x}` names it in no word as written."""
-    low = command.casefold()
+    # As bash hands it on: `claude-best''practice` and `claude-bes\\tpractice` are its name too.
+    low = re.sub(r"[\"'\\\\]", "", command.casefold())
     if "claude-bestpractice" in low:
         return True
     return "{" in low and "claude" in low and any(
@@ -331,7 +332,9 @@ def _may_name_state(command: str) -> bool:
 
 # A path under `.claude/` as one run of a line: a brace past the cap inside it is a pattern; one in
 # a heredoc's code beside it is not (the replay's own find, reviewing 2.25.0).
-_CLAUDE_RUN = re.compile(r"[^\s'\"]*\.claude/[^\s'\"]*")
+# A linked tree's own `.claude/worktrees/` prefix, put before every word of a line run there, is
+# not that: `mkdir -p src/{a,…}/{1,…}` in it was a pattern of the state.
+_CLAUDE_RUN = re.compile(r"[^\s'\"]*\.claude/(?!worktrees/)[^\s'\"]*")
 
 
 def _uses(word: str, held: set[str]) -> bool:

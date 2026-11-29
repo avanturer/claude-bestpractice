@@ -872,8 +872,8 @@ def _spelled(low: str, high: str, step: str | None) -> list[str]:
         return []
     first, last = (int(low), int(high)) if numeric[0] else (ord(low), ord(high))
     way = 1 if last >= first else -1
-    span = range(first, last + way, way * (abs(int(step or 1)) or 1))
-    return [str(n) if numeric[0] else chr(n) for n in span][:_MAX_EXPANSIONS]
+    span = range(first, last + way, way * (abs(int(step or 1)) or 1))[:_MAX_EXPANSIONS]
+    return [str(n) if numeric[0] else chr(n) for n in span]
 
 
 def _brace_list(text: str) -> tuple[int, int, list[str]] | None:

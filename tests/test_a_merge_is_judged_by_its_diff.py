@@ -387,6 +387,27 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
             "tool_response": {"status": "completed", "agentId": agent, "agentType": REVIEWER,
                               "content": [{"type": "text", "text": text}]}})
 
+    def replied_in_the_background(self, reply: str) -> None:
+        """Reviewer a1, sent to the background, came back with `reply`: the entries Claude Code
+        2.1.331 writes to the transcript, its task notification the last, which no hook is handed."""
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 1))
+        entries = [
+            {"type": "assistant", "timestamp": now, "message": {"content": [
+                {"type": "tool_use", "id": "toolu_1", "name": "Agent",
+                 "input": {"subagent_type": REVIEWER, "run_in_background": True}}]}},
+            {"type": "user", "timestamp": now,
+             "toolUseResult": {"isAsync": True, "status": "async_launched", "agentId": "a1"},
+             "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1",
+                                      "content": "launched"}]}},
+            {"type": "queue-operation", "operation": "enqueue", "timestamp": now,
+             "content": "<task-notification>\n<task-id>a1</task-id>\n"
+                        "<tool-use-id>toolu_1</tool-use-id>\n<status>completed</status>\n"
+                        f"<result>{reply}</result>\n</task-notification>"},
+        ]
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            for entry in entries:
+                handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
+
     BLOCKING = "1. src/app.py:1 divides by zero on an empty cart.\n\nVERDICT: 2 blocking, 1 worth fixing"
 
     def test_a_blocking_verdict_holds_the_merge(self):
@@ -445,24 +466,7 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
         self.ready()
         self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
                                      "agent_id": "a1", "agent_type": REVIEWER})
-        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 1))
-        entries = [
-            {"type": "assistant", "timestamp": now, "message": {"content": [
-                {"type": "tool_use", "id": "toolu_1", "name": "Agent",
-                 "input": {"subagent_type": REVIEWER, "run_in_background": True}}]}},
-            {"type": "user", "timestamp": now,
-             "toolUseResult": {"isAsync": True, "status": "async_launched", "agentId": "a1"},
-             "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1",
-                                      "content": "launched"}]}},
-            {"type": "queue-operation", "operation": "enqueue", "timestamp": now,
-             "content": "<task-notification>\n<task-id>a1</task-id>\n"
-                        "<tool-use-id>toolu_1</tool-use-id>\n<status>completed</status>\n"
-                        "<result>Two bugs.\nVERDICT: 3 blocking, 0 worth fixing</result>\n"
-                        "</task-notification>"},
-        ]
-        with self.transcript.open("a", encoding="utf-8") as handle:
-            for entry in entries:
-                handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
+        self.replied_in_the_background("Two bugs.\nVERDICT: 3 blocking, 0 worth fixing")
         said = self.refused()
         self.assertIn(pullrequest.REVIEW_BLOCKING, said)
         self.assertIn("3 blocking", said)
@@ -514,11 +518,22 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
                                      "agent_id": "a1", "agent_type": REVIEWER})
         other = self.tmp / "on-main"
         git(["worktree", "add", "-q", "-b", "feat/elsewhere", str(other)], self.repo)
-        with mock.patch("claude_bestpractice.subagents.came_back",
-                        return_value=[("a1", "VERDICT: 4 blocking", time.time() + 1)]):
-            self.assertEqual(1, mergecheck.hear_the_reviews(resolve(other), str(self.transcript)))
+        self.replied_in_the_background("VERDICT: 4 blocking")
+        self.assertEqual(1, mergecheck.hear_the_reviews(resolve(other), str(self.transcript)))
         record = pullrequest._records(self.ctx())["feat/x"]
         self.assertTrue(mergecheck.blocking_review(self.ctx(), record, "feat/x"))
+
+    def test_an_unrecorded_reply_is_not_filed_where_no_review_started(self):
+        """Re-review finding on 2.25.0: a reply whose start no branch recorded, heard from a tree
+        whose branch no review started on, was filed there and held its pull request."""
+        self.ready()
+        self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
+                                     "agent_id": "a1", "agent_type": REVIEWER})
+        other = self.tmp / "on-y"
+        git(["worktree", "add", "-q", "-b", "feat/y", str(other)], self.repo)
+        self.assertFalse(mergecheck.heard_a_review(resolve(other), "a9", "VERDICT: 3 blocking",
+                                                   time.time() + 5))
+        self.assertFalse(mergecheck._reviews_file(self.ctx(), "feat/y").exists())
 
     def test_the_last_verdict_line_is_the_one_read(self):
         self.assertEqual(1, mergecheck.verdict_in("VERDICT: 5 blocking\n…\n**VERDICT: 1 blocking, 2 worth fixing**"))

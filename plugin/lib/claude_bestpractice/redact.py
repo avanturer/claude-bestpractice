@@ -42,12 +42,14 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # Spaces and tabs around the separator, and a line break only into an indented line: `LLM_API_KEY=`
     # left empty in an `.env.example` took the next line, `LLM_MODEL=`, for its value, and every
     # example file that leaves its secrets for the reader to fill in was refused (#421). A value
-    # YAML or JSON puts on the next line is indented, `password:\n  <value>`, and is still one.
+    # YAML or JSON puts on the next line is indented, `password:\n  <value>`, and is still one, where
+    # it stands alone there: `password:\n  description: …` and `token_file:\n    x = f.read()` are
+    # a key and a statement, not a value (found reviewing 2.25.0).
     (
         "assigned-secret",
         re.compile(
             r"(?i)\b(?P<name>[A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|APIKEY|API_KEY|PRIVATE_KEY|CREDENTIAL)[A-Z0-9_]*)"
-            r"[\"']?[ \t]*[:=][ \t]*(?:\r?\n[ \t]+)?(?P<quote>[\"'`]?)(?P<value>[^\s\"'`,;]{8,})"
+            r"[\"']?[ \t]*[:=][ \t]*(?:\r?\n[ \t]+(?=[\"'`]?[^\s\"'`,;:=(]{8,}[\"'`]?[ \t]*[,}]?[ \t]*(?:\r?\n|$)))?(?P<quote>[\"'`]?)(?P<value>[^\s\"'`,;]{8,})"
         ),
     ),
     # Connection strings leak credentials in the authority component. The scheme starts only

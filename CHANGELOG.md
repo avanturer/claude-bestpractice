@@ -16,7 +16,10 @@ the ones this release's own session met, and what keeps the next ones from shipp
   (`c{o..o}nfig.json`) or a brace list past 64 spellings named the plugin's state unrefused; a
   reviewer's verdict is filed under the branch its start was recorded on, wherever its reply is
   heard, so another branch's clean verdict clears nothing here; a secret on the next, indented
-  line (`password:\n  <value>`) is caught again.
+  line (`password:\n  <value>`) is caught again, where it stands alone there. The second review:
+  quotes or a backslash inside the name (`claude-best''practice`) no longer slip past the line's
+  first look, a long sequence is spelled no further than its cap, and a linked tree's own
+  `.claude/worktrees/` path no longer makes a long brace list a pattern of the state.
 - **`tools/drill.py` reads the clone's calls through `replay.harvest`**, each line asked in the
   tree it ran in: from the main checkout, #417's lines passed the drill, and a `git push` of a
   worktree's own branch read as a push of the copy's trunk.

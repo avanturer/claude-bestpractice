@@ -8,8 +8,10 @@ here: the corpus is what a heuristic is tested against, beside the cases it was 
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 
-from helpers import RepoCase, add_origin, gate_module, git, make_repo
+from helpers import LIB, RepoCase, add_origin, gate_module, git, make_repo
 
 from claude_bestpractice import defects, hookio, redact, sessions
 
@@ -37,6 +39,9 @@ ORDINARY_LINES = (
     "every start of a brand-new repository\" 2>&1 | tail -1",
     "cd /home/u/.claude/projects/-home-u-dev-claude-bestpractice && python3 -I -c \"\n"
     "import json\nfor l in open('s.jsonl'):\n    r=json.loads(l)\n    print(r.get('x', {}))\n\"",
+    # Re-review of 2.25.0: past 64 spellings, under a linked tree's own `.claude/worktrees/`.
+    "cd /home/u/dev/claude-bestpractice/.claude/worktrees/w && "
+    "mkdir -p src/{a,b,c,d,e,f,g,h,i}/{1,2,3,4,5,6,7,8}",
 )
 
 # What the brace was there to catch, which must still be caught from a linked tree.
@@ -54,6 +59,11 @@ STILL_TAKEN = (
     "rm -rf .claude/claude-bestpractice/s{t..t}age",
     "rm -f .claude/claude-bestpractice/{a,b,c,d,e,f,g,h,}{a,b,c,d,e,f,g,h,}config.json",
     "rm -rf .claude/claude-{bestpractice,x}",
+    # Re-review of 2.25.0, true on origin/main too: quotes and a backslash inside the name.
+    "rm -rf .claude/claude-best''practice",
+    'rm -rf .claude/claude-best""practice/stage',
+    'rm -rf ".claude/claude-""bestpractice"',
+    "rm -rf .claude/claude-bes\\tpractice",
 )
 
 
@@ -70,6 +80,17 @@ class TestABraceIsNotAPathToTheState(RepoCase):
             for command in ORDINARY_LINES:
                 with self.subTest(where=where.name, command=command[:60]):
                     self.assertEqual("", self.gate.guarded_state_named(command, where, self.tier_b))
+
+    def test_a_long_sequence_is_spelled_no_further_than_the_cap(self):
+        """Re-review of 2.25.0: the whole range was built before the cut, 5 GB for {1..100000000}.
+        Asked in a process held to 512 MB: run against the old code in-process, it took 36 GB of
+        the shared machine before another session stopped it."""
+        probe = ("import resource, sys; resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20));"
+                 f"sys.path.insert(0, {str(LIB)!r}); from claude_bestpractice import shellcmd;"
+                 "print(len(shellcmd.brace_expanded('x{1..1000000000}')))")
+        done = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True,
+                              timeout=30)
+        self.assertEqual("64", done.stdout.strip(), done.stderr[-400:])
 
     def test_a_brace_that_expands_to_the_state_is_still_taken(self):
         for where in (self.tree, self.repo):
@@ -126,6 +147,10 @@ class TestAnEmptyOrNamedValueIsNoCredential(RepoCase):
         for text in (f"password:\n  {LITERAL}\n", f"db:\n  password:\n    {LITERAL}\n",
                      '{"api_token":\n  "' + LITERAL + '"}', f'API_KEY =\n  "{LITERAL}"\n'):
             self.assertEqual(["assigned-secret"], redact.find(text), text)
+        for text in ("password:\n  description: The account password\n",
+                     "class TokenForm:\n    token_confirmation = Field()\n",
+                     "with open(path) as token_file:\n    contents = token_file.read()\n"):
+            self.assertEqual([], redact.find(text), text)
 
     def test_a_value_on_its_own_line_is_still_read(self):
         self.assertEqual(["assigned-secret"], redact.find(f"{VARIABLE}={LITERAL}\n"))
