@@ -47,6 +47,13 @@ STILL_TAKEN = (
     f"cd {STATE} && rm {{config,failing-suite}}.json",
     "rm -rf $(git rev-parse --git-common-dir)/claude-bestpractice/sessions",
     "echo $(rm -f .claude/claude-bestpractice/config.json)",
+    # Found reviewing 2.25.0: a sequence spells any one character, and a list past the cap was
+    # read as written; each deletes or writes the state in bash.
+    "echo '{}' > .claude/claude-bestpractice/c{o..o}nfig.json",
+    "cp /tmp/x .claude/claude-bestpractice/c{o..o}nfig.json",
+    "rm -rf .claude/claude-bestpractice/s{t..t}age",
+    "rm -f .claude/claude-bestpractice/{a,b,c,d,e,f,g,h,}{a,b,c,d,e,f,g,h,}config.json",
+    "rm -rf .claude/claude-{bestpractice,x}",
 )
 
 
@@ -115,7 +122,10 @@ class TestAnEmptyOrNamedValueIsNoCredential(RepoCase):
     def test_an_empty_assignment_takes_nothing_from_the_next_line(self):
         self.assertEqual([], redact.find(ENV_EXAMPLE))
         self.assertEqual([], redact.find(VARIABLE + "=\nPUBLIC_BASE_URL=http://127.0.0.1:8080\n"))
-        self.assertEqual([], redact.find('{"api_key":\n  "x"}'))
+        # Found reviewing 2.25.0: a value on the next, indented line is still the key's.
+        for text in (f"password:\n  {LITERAL}\n", f"db:\n  password:\n    {LITERAL}\n",
+                     '{"api_token":\n  "' + LITERAL + '"}', f'API_KEY =\n  "{LITERAL}"\n'):
+            self.assertEqual(["assigned-secret"], redact.find(text), text)
 
     def test_a_value_on_its_own_line_is_still_read(self):
         self.assertEqual(["assigned-secret"], redact.find(f"{VARIABLE}={LITERAL}\n"))

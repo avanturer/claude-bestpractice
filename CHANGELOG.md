@@ -12,6 +12,11 @@ the ones this release's own session met, and what keeps the next ones from shipp
   let through fails it. On the founder's machine `origin/main` refused 57 of 26,156 calls, this
   release 14, none new; it caught one this release's own change made before it was pushed. The
   inputs of every filed wrong refusal are in `tests/test_ordinary_calls_are_not_refused.py`.
+- **Found by the independent review of this release, fixed before it shipped.** A brace sequence
+  (`c{o..o}nfig.json`) or a brace list past 64 spellings named the plugin's state unrefused; a
+  reviewer's verdict is filed under the branch its start was recorded on, wherever its reply is
+  heard, so another branch's clean verdict clears nothing here; a secret on the next, indented
+  line (`password:\n  <value>`) is caught again.
 - **`tools/drill.py` reads the clone's calls through `replay.harvest`**, each line asked in the
   tree it ran in: from the main checkout, #417's lines passed the drill, and a `git push` of a
   worktree's own branch read as a push of the copy's trunk.

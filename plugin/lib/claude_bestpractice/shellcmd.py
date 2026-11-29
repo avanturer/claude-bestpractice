@@ -828,21 +828,52 @@ _MAX_EXPANSIONS = 64
 def brace_expanded(word: str) -> list[str]:
     """The words bash makes of `word` by brace expansion, or `word` alone where it makes none.
 
-    Only a comma list expands (`a{b,c}d`, nested ones too). A brace with no comma at its own
-    level, `{}`, `{x}`, `${VAR}` and one never closed stay as written, as bash leaves them. A
-    sequence, `{1..3}`, is left as well: no name this plugin guards is spelled with one.
+    A comma list (`a{b,c}d`, nested ones too) and a sequence (`{1..3}`, `{a..c}`, with a step
+    or not). A brace with no comma at its own level, `{}`, `{x}`, `${VAR}` and one never closed
+    stay as written, as bash leaves them. Past `_MAX_EXPANSIONS` the rest is returned as written,
+    and `still_expands` says so: a caller judging a path reads such a word as a pattern.
+    A sequence spells any one character, `c{o..o}nfig.json`, and was once left as written: a
+    write of the state through it went unrefused (found reviewing 2.25.0).
     """
     done: list[str] = []
     pending = [word]
     while pending and len(done) + len(pending) <= _MAX_EXPANSIONS:
         current = pending.pop(0)
-        found = _brace_list(current)
+        found = _brace_list(current) or _sequence(current)
         if found is None:
             done.append(current)
             continue
         start, end, items = found
         pending.extend(current[:start] + item + current[end + 1:] for item in items)
     return done + pending
+
+
+def still_expands(word: str) -> bool:
+    """Whether bash would expand a brace in `word`: one `brace_expanded` left past its cap."""
+    return _brace_list(word) is not None or _sequence(word) is not None
+
+
+# `{1..9}`, `{a..z}`, `{10..1..3}`: bash's sequence, not after `$`.
+_SEQUENCE = re.compile(r"(?<!\$)\{(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?\}")
+
+
+def _sequence(text: str) -> tuple[int, int, list[str]] | None:
+    """The first sequence brace in `text`: where it opens and closes, and what it spells, at
+    most `_MAX_EXPANSIONS` of it."""
+    found = _SEQUENCE.search(text)
+    items = _spelled(found.group(1), found.group(2), found.group(3)) if found else None
+    return (found.start(), found.end() - 1, items) if found and items else None
+
+
+def _spelled(low: str, high: str, step: str | None) -> list[str]:
+    """What `{low..high..step}` spells: numbers or letters, never one end of each (none)."""
+    numeric = [end.lstrip("-").isdigit() for end in (low, high)]
+    if numeric[0] != numeric[1]:
+        return []
+    first, last = (int(low), int(high)) if numeric[0] else (ord(low), ord(high))
+    way = 1 if last >= first else -1
+    span = range(first, last + way, way * (abs(int(step or 1)) or 1))
+    return [str(n) if numeric[0] else chr(n) for n in span][:_MAX_EXPANSIONS]
 
 
 def _brace_list(text: str) -> tuple[int, int, list[str]] | None:

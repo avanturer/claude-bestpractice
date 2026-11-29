@@ -39,14 +39,15 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # note quoting `self.out_of_tokens = out_of_tokens` read the closing one as the value's
     # last character, so the name handed on no longer equalled itself (#336). Opening the
     # value it is a template literal's quote, and `` token = `…` `` stays a literal.
-    # Spaces and tabs around the separator, never a line break: `LLM_API_KEY=` left empty in an
-    # `.env.example` took the next line, `LLM_MODEL=`, for its value, and every example file
-    # that leaves its secrets for the reader to fill in was refused (#421).
+    # Spaces and tabs around the separator, and a line break only into an indented line: `LLM_API_KEY=`
+    # left empty in an `.env.example` took the next line, `LLM_MODEL=`, for its value, and every
+    # example file that leaves its secrets for the reader to fill in was refused (#421). A value
+    # YAML or JSON puts on the next line is indented, `password:\n  <value>`, and is still one.
     (
         "assigned-secret",
         re.compile(
             r"(?i)\b(?P<name>[A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|APIKEY|API_KEY|PRIVATE_KEY|CREDENTIAL)[A-Z0-9_]*)"
-            r"[\"']?[ \t]*[:=][ \t]*(?P<quote>[\"'`]?)(?P<value>[^\s\"'`,;]{8,})"
+            r"[\"']?[ \t]*[:=][ \t]*(?:\r?\n[ \t]+)?(?P<quote>[\"'`]?)(?P<value>[^\s\"'`,;]{8,})"
         ),
     ),
     # Connection strings leak credentials in the authority component. The scheme starts only

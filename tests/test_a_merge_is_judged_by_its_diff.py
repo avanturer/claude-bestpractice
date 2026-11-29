@@ -27,6 +27,7 @@ from helpers import BIN, add_origin, another_clone, git, stub_program
 from test_a_merge_takes_the_pushed_commit import MERGE, MergeCase
 
 from claude_bestpractice import ci, config, evidence, mergecheck, pullrequest, store
+from claude_bestpractice.gitctx import resolve
 
 REVIEWER = "bestpractice:independent-reviewer"
 
@@ -487,6 +488,37 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
             for entry in entries:
                 handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
         self.assertIn("5 blocking", self.refused())
+
+    def test_another_branchs_clean_verdict_clears_nothing_here(self):
+        """Review finding on 2.25.0: a reviewer whose start was recorded on another branch came
+        back clean, and was filed against this branch's diff, which then merged."""
+        self.ready()
+        self.came_back(self.BLOCKING, "a1")
+        elsewhere = mergecheck._reviews_file(self.ctx(), "feat/other")
+        store.write_json(elsewhere, {"branch": "feat/other", mergecheck.STARTED: {
+            "a7": {"patch": "0" * 40, "head": "1" * 40}}})
+        self.gate("pr-opened", {
+            "session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "Agent",
+            "tool_use_id": "toolu_a7", "tool_input": {"subagent_type": REVIEWER},
+            "tool_response": {"status": "completed", "agentId": "a7", "agentType": REVIEWER,
+                              "content": [{"type": "text", "text": "VERDICT: 0 blocking"}]}})
+        self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
+        held = store.read_json(elsewhere, default={})
+        self.assertIn("a7", held.get(mergecheck.VERDICTS) or {})
+
+    def test_a_verdict_is_heard_from_a_tree_on_another_branch(self):
+        """Review finding on 2.25.0: a background reviewer's reply, read back where the merge
+        runs, was filed only under that tree's branch, and the branch it reviewed merged."""
+        self.ready()
+        self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
+                                     "agent_id": "a1", "agent_type": REVIEWER})
+        other = self.tmp / "on-main"
+        git(["worktree", "add", "-q", "-b", "feat/elsewhere", str(other)], self.repo)
+        with mock.patch("claude_bestpractice.subagents.came_back",
+                        return_value=[("a1", "VERDICT: 4 blocking", time.time() + 1)]):
+            self.assertEqual(1, mergecheck.hear_the_reviews(resolve(other), str(self.transcript)))
+        record = pullrequest._records(self.ctx())["feat/x"]
+        self.assertTrue(mergecheck.blocking_review(self.ctx(), record, "feat/x"))
 
     def test_the_last_verdict_line_is_the_one_read(self):
         self.assertEqual(1, mergecheck.verdict_in("VERDICT: 5 blocking\n…\n**VERDICT: 1 blocking, 2 worth fixing**"))

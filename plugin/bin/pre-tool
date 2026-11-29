@@ -159,7 +159,12 @@ def _names_guarded_state(word: str, tier_b: str) -> bool:
     name = word.replace("\\", "/").casefold()
     if tier_b.casefold() in name or _STATE_BY_NAME.search(name):
         return True
-    return any(_names_protected(spelled) for spelled in shellcmd.brace_expanded(name))
+    spellings = shellcmd.brace_expanded(name)
+    # One bash would still expand past the cap is a pattern, as every brace once was.
+    if any(shellcmd.still_expands(run.group()) for spelled in spellings
+           for run in _CLAUDE_RUN.finditer(spelled)):
+        return True
+    return any(_names_protected(spelled) for spelled in spellings)
 
 
 _PATH_RUN = re.compile(r"[^\s'\"`()<>|;&,]*")
@@ -253,7 +258,7 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
     ran in a week, nearly all of them looking at why a gate had refused. A command the name
     is handed to in its environment (`T=<state> python3 …`) is one that names it.
     """
-    if "claude-bestpractice" not in command.casefold():
+    if not _may_name_state(command):
         return ""
     where = str(tier_b)
     held: set[str] = set()
@@ -310,6 +315,23 @@ def _quoted_substitutions(body: str) -> str:
         bare = f"$({inner})"
         body = re.sub(rf'(?<!")({re.escape(bare)})', lambda found: f'"{found.group(1)}"', body)
     return body
+
+
+def _may_name_state(command: str) -> bool:
+    """Whether the line can name this plugin's state at all: its name, as written or as a brace
+    spells it. `rm -rf .claude/claude-{bestpractice,x}` names it in no word as written."""
+    low = command.casefold()
+    if "claude-bestpractice" in low:
+        return True
+    return "{" in low and "claude" in low and any(
+        "claude-bestpractice" in spelled
+        or any(shellcmd.still_expands(run.group()) for run in _CLAUDE_RUN.finditer(spelled))
+        for spelled in shellcmd.brace_expanded(low))
+
+
+# A path under `.claude/` as one run of a line: a brace past the cap inside it is a pattern; one in
+# a heredoc's code beside it is not (the replay's own find, reviewing 2.25.0).
+_CLAUDE_RUN = re.compile(r"[^\s'\"]*\.claude/[^\s'\"]*")
 
 
 def _uses(word: str, held: set[str]) -> bool:

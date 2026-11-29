@@ -492,34 +492,50 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) 
     start was not recorded (before 2.24.3, or a lock that timed out) is about the tree's HEAD,
     where it came back after HEAD was committed; else nobody can say what it read."""
     blocking = verdict_in(reply)
-    if blocking is None or not ctx.branch or not agent_id:
+    if blocking is None or not agent_id:
         return False
-    row = _a_verdict(ctx, agent_id, blocking, at or time.time())
+    branch, row = _a_verdict(ctx, agent_id, blocking, at or time.time())
     if row is None:
         return False
     try:
-        with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
+        with store.guarded_json(_reviews_file(ctx, branch), default={}) as box:
             held = box[0] if isinstance(box[0], dict) else {}
-            box[0] = {**held, "branch": ctx.branch,
+            box[0] = {**held, "branch": branch,
                       VERDICTS: _last({**_kept(held, VERDICTS), agent_id: row})}
     except (store.LockTimeout, OSError):
         return False
     return True
 
 
-def _a_verdict(ctx: GitContext, agent_id: str, blocking: int, at: float) -> dict[str, Any] | None:
-    """The row `agent_id`'s verdict of `blocking`, come back at `at`, is kept as: the diff and
-    commit it began on and the count. None where it is on record already or nobody can say what
-    it read."""
-    held = store.read_json(_reviews_file(ctx, ctx.branch), default={})
+def _a_verdict(ctx: GitContext, agent_id: str, blocking: int,
+               at: float) -> tuple[str, dict[str, Any] | None]:
+    """The branch `agent_id`'s verdict of `blocking`, come back at `at`, is about, and the row
+    it is kept as there: the diff and commit it began on and the count. The branch its start was
+    recorded on, wherever the reply is heard; this tree's, at its HEAD, only for a review whose
+    start no branch recorded. No row where it is on record already or nobody can say what it read.
+
+    A clean reply of a review started on another branch, filed against this one's HEAD, let a
+    blocking verdict here merge (found reviewing 2.25.0)."""
+    branch, began = _started_on(ctx, agent_id)
+    if not branch:
+        branch, began = ctx.branch, (_began_at_head(ctx, at) if ctx.branch else {})
+    held = store.read_json(_reviews_file(ctx, branch), default={}) if branch else {}
     held = held if isinstance(held, dict) else {}
-    if (_kept(held, VERDICTS).get(agent_id) or {}).get("blocking") == blocking:
-        return None
-    began = _kept(held, STARTED).get(agent_id) or _began_at_head(ctx, at)
-    if not began.get("patch"):
-        return None
-    return {"patch": str(began["patch"]), "head": str(began.get("head") or ""),
-            "blocking": blocking, "at": at}
+    if not began.get("patch") or (_kept(held, VERDICTS).get(agent_id) or {}).get("blocking") == blocking:
+        return branch, None
+    return branch, {"patch": str(began["patch"]), "head": str(began.get("head") or ""),
+                    "blocking": blocking, "at": at}
+
+
+def _started_on(ctx: GitContext, agent_id: str) -> tuple[str, dict[str, Any]]:
+    """The branch whose reviews record `agent_id`'s start, and what it began on; ("", {})."""
+    folder = store.tier_b(ctx, REVIEWS_DIR)
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        held = store.read_json(path, default={})
+        began = _kept(held, STARTED).get(agent_id) if isinstance(held, dict) else None
+        if began and held.get("branch"):
+            return str(held["branch"]), began
+    return "", {}
 
 
 def _began_at_head(ctx: GitContext, at: float) -> dict[str, str]:
@@ -532,12 +548,16 @@ def _began_at_head(ctx: GitContext, at: float) -> dict[str, str]:
 
 
 def hear_the_reviews(ctx: GitContext, transcript_path: str) -> int:
-    """Record every `independent-reviewer` verdict the chat's transcript holds for this tree's
-    branch that no hook recorded: a reviewer sent to the background replies in a task
-    notification, which no hook is handed. Read only where a review of the branch started."""
+    """Record every `independent-reviewer` verdict the chat's transcript holds that no hook
+    recorded, each under the branch it reviewed: a reviewer sent to the background replies in a
+    task notification, which no hook is handed. Read only where a review has started here; heard
+    from a tree on another branch, a verdict was filed under that one, and the branch it
+    reviewed merged past it (found reviewing 2.25.0)."""
     from . import subagents
 
-    if not transcript_path or not ctx.branch or not _reviews_file(ctx, ctx.branch).is_file():
+    # Wherever the merge or the Stop runs: each reply is filed under the branch it reviewed.
+    folder = store.tier_b(ctx, REVIEWS_DIR)
+    if not transcript_path or not folder.is_dir() or not any(folder.glob("*.json")):
         return 0
     return sum(heard_a_review(ctx, agent, reply, at)
                for agent, reply, at in subagents.came_back(transcript_path, REVIEWER))
