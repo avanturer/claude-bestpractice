@@ -7,6 +7,7 @@ Glass the navigation layer of its platforms. The file had not changed; the world
 from __future__ import annotations
 
 import datetime
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -72,9 +73,33 @@ class TestTheFrontmatterIsYaml(unittest.TestCase):
     def test_an_unquoted_colon_is_refused(self):
         self.assertTrue(skills.not_yaml("---\nname: v\ndescription: Make video: clips\n---\n"))
 
-    def test_a_comment_mark_or_an_indicator_is_refused(self):
-        self.assertTrue(skills.not_yaml("---\ndescription: a # b\n---\n"))
+    def test_an_indicator_is_refused(self):
         self.assertTrue(skills.not_yaml("---\ndescription: *star\n---\n"))
+        self.assertTrue(skills.not_yaml("---\ndescription: @at # with a comment\n---\n"))
+
+    def test_a_flow_collection_and_a_comment_are_yaml(self):
+        """Named, they were advised into quotes, which make `[Read, Grep]` a string. Read as YAML
+        reads them: a comment is no part of the value, and a list is skipped."""
+        text = ("---\nname: v\nallowed-tools: [Read, Grep]\nshape: {a: 1}\n"
+                "license: MIT # see LICENSE\ndescription: a # b\n"
+                'metadata:\n  tags: [x, y]\n  reviewed: "2026-11-14" # checked\n---\n')
+        self.assertEqual([], skills.not_yaml(text))
+        fields = skills.meta(text)
+        self.assertEqual("MIT", fields["license"])
+        self.assertEqual("a", fields["description"])
+        self.assertEqual("2026-11-14", fields["metadata.reviewed"])
+        self.assertNotIn("allowed-tools", fields)
+        self.assertNotIn("metadata.tags", fields)
+
+    def test_a_value_the_vendor_wrote_reads_back_as_it_was(self):
+        """`tools/vendor_skill.py` writes a description with `json.dumps`, which escapes `"` and
+        `\\`: read with only its outer quotes cut, it came back with the backslashes."""
+        said = 'say "hi" to C:\\temp\\ — then: go\tnow'
+        text = (f"---\nname: v\ndescription: {json.dumps(said, ensure_ascii=False)}\n"
+                "other: 'it''s'\n---\n")
+        self.assertEqual([], skills.not_yaml(text))
+        self.assertEqual(said, skills.meta(text)["description"])
+        self.assertEqual("it's", skills.meta(text)["other"])
 
     def test_quoted_block_and_map_values_pass(self):
         text = ('---\nname: v\ndescription: "Make video: clips"\nother: \'a: b\'\n'
