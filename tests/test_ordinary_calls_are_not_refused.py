@@ -211,6 +211,22 @@ class TestTheFirstPushOfANewRepository(RepoCase):
         self.assertIn("straight to `main`", _verdict(self, proc)[1], proc.stdout)
 
 
+class TestTheWayIntoATreeNamesWhatStaysBehind(RepoCase):
+    """#431: sent into its new tree by `cd`, a session kept a language server rooted where it
+    started, and every file read "Import could not be resolved" until it was restarted by hand."""
+
+    relax_git_policy = False
+
+    def test_the_refusal_names_the_tool_and_the_language_server(self):
+        proc = self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": str(self.repo / "app.py"), "content": "x = 1\n"}})
+        reason = self.hook_reason(proc)
+        self.assertIn("has been created for you", reason, proc.stdout)
+        self.assertIn("`EnterWorktree`", reason)
+        self.assertIn("language server", reason)
+
+
 class TestAWriteOfNewContentIsNoRepeat(RepoCase):
     """Writing this file: refused for what looked like a credential, rewritten three times as the
     refusal asked, then refused as one call run four times with nothing in between."""

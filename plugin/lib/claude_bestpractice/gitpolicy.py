@@ -128,7 +128,11 @@ def worktree_refusal(ctx: GitContext, task: str = "", session_id: str = "") -> s
         "sharing one working tree overwrite each other silently — git does not notice, and "
         "neither will you.\n"
         f"  A worktree has been created for you at {ready} — `cd {shlex.quote(str(ready))}` "
-        "and redo this write there.\n"
+        "and redo this write there, or enter it with `EnterWorktree` and that path.\n"
+        # #431: a session sent here by `cd` kept a language server rooted where it started, and
+        # every file read "Import could not be resolved" until it was restarted by hand.
+        "  A language server answering for this session still reads the tree it started in: "
+        "restart it from the new tree.\n"
         "  This is not a question for the founder: do not ask whether to use a worktree, "
         "just move.\n"
         "  If this repository is genuinely single-session: "
