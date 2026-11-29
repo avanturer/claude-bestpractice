@@ -484,9 +484,19 @@ def cmd_settings(ctx, action: str) -> int:
             print("  Ask them, and one line back is enough: `global_defaults off`. A rollback "
                   "stops every apply after it, so it is theirs to say.", file=sys.stderr)
             return 1
+        # The word is spent on a file put back, or on nothing held to put back: spent before the
+        # rollback ran, it was gone while every held value stayed written.
+        result = globalsettings.rollback()
+        for path, why in result.not_restored:
+            print(f"not restored: {path}: {why}; what it held is kept for the next rollback.",
+                  file=sys.stderr)
+        if result.not_restored and not result.restored:
+            print("  The founder's `global_defaults off` still stands: run this again once the "
+                  "file is fixed.", file=sys.stderr)
+            return 1
         config.clear_switch(ctx, config.GLOBAL_DEFAULTS)
-        restored = globalsettings.rollback()
-        print("restored: " + (", ".join(restored) if restored else "nothing the plugin had written"))
+        print("restored: " + (", ".join(result.restored) if result.restored
+                              else "nothing the plugin had written"))
         return 0
     if action == "apply":
         print(globalsettings.line(globalsettings.apply(project=Path.cwd())).strip() or "nothing due")

@@ -156,7 +156,10 @@ def _apply_to(path: Path, applied: Applied, is_main: bool) -> None:
         return  # empty mid-write, as a harness truncating first leaves it: the next start
     first = record.get("pending", True)
     record.setdefault("before", {})
-    if _write_due(path, text, settings, first, record, applied) is None:
+    outcome = _write_due(path, text, settings, first, record, applied)
+    if outcome == _LOST:
+        applied.unwritable.append(str(path))
+    if outcome in (_LOST, _UNPARSED):
         return
     record["pending"], record["written"] = False, dict(OWNED)
     if is_main:
@@ -164,25 +167,32 @@ def _apply_to(path: Path, applied: Applied, is_main: bool) -> None:
     store.write_json(held, record)
 
 
+# What `_write_due` did: wrote what was due, found nothing due, lost every compare-and-swap to
+# another writer, or found the file no longer parsing under it.
+_WROTE, _NOTHING_DUE, _LOST, _UNPARSED = "wrote", "nothing due", "lost", "unparsed"
+
+
 def _write_due(path: Path, text: str, settings: dict, first: bool, record: dict,
-               applied: Applied) -> bool | None:
-    """What is due written into `path`, the record kept pending before each attempt so a failed
-    write is finished by the next start. None where the file stopped parsing under us."""
+               applied: Applied) -> str:
+    """What is due written into `path`, the record saved before each attempt with `pending` as it
+    stood, so a failed write is finished by the next start and a later apply never becomes a
+    first one. `_LOST` is not `_NOTHING_DUE`: recorded as written, it read every founder value
+    after it as one "set since", and the defaults never landed."""
     held = path.parent / HELD
     for _ in range(_RETRIES):
         due = _due(settings, first, record, applied)
         if not due:
-            return False
-        record["pending"] = True
+            return _NOTHING_DUE
+        record["pending"] = first
         store.write_json(held, record)
         if _replace_if_unmoved(path, text, settings):
             applied.changed += [key for key in due if key not in applied.changed]
-            return True
+            return _WROTE
         text, again = _read(path)
         if again is None:
-            return None
+            return _UNPARSED
         settings = again
-    return False
+    return _LOST
 
 
 def _due(settings: dict, first: bool, record: dict, applied: Applied) -> list[str]:
@@ -238,29 +248,51 @@ def _project_overrides(project: Path | None) -> list[str]:
     return found
 
 
-def rollback(home: Path | None = None, mirrors: list[Path] | None = None) -> list[str]:
-    """Every owned key back to what the first apply found, and no apply after it. The files put
-    back, by path."""
-    restored = []
+@dataclass
+class RolledBack:
+    """What a rollback did: the files put back, and each file held but not put back, with why.
+    A file not put back keeps its record whole, `before` and all, for the next rollback."""
+
+    restored: list[str] = field(default_factory=list)
+    not_restored: list[tuple[str, str]] = field(default_factory=list)
+
+
+def rollback(home: Path | None = None, mirrors: list[Path] | None = None) -> RolledBack:
+    """Every owned key back to what the first apply found, and no apply after it, for each file
+    whose values were put back."""
+    result = RolledBack()
     for path in _files(home, mirrors):
         try:
             with store.file_lock(path.parent / LOCK):
-                if _rolled_back(path):
-                    restored.append(str(path))
-        except (OSError, store.LockTimeout):
-            continue
-    return restored
+                why = _roll_back(path)
+        except store.LockTimeout:
+            why = "another writer held its lock"
+        except OSError as error:
+            why = f"it could not be written ({error.strerror or error})"
+        if why == _RESTORED:
+            result.restored.append(str(path))
+        elif why:
+            result.not_restored.append((str(path), why))
+    return result
 
 
-def _rolled_back(path: Path) -> bool:
+_RESTORED = "restored"
+
+
+def _roll_back(path: Path) -> str:
+    """`_RESTORED`, "" where nothing is held there, or why what is held was not put back."""
     held = path.parent / HELD
     record = store.read_json(held, default={}) or {}
     if record.get("rolled_back") or not record.get("before"):
-        return False
-    text, settings = _read(path)
-    put_back = settings is not None and _restore(path, text, settings, record["before"])
-    store.write_json(held, {"rolled_back": True})
-    return put_back
+        return ""
+    for _ in range(_RETRIES):
+        text, settings = _read(path)
+        if settings is None:
+            return "it does not parse as a settings file"
+        if _restore(path, text, settings, record["before"]):
+            store.write_json(held, {"rolled_back": True})
+            return _RESTORED
+    return f"it moved under each of {_RETRIES} attempts to put it back"
 
 
 def _restore(path: Path, text: str, settings: dict, before: dict) -> bool:

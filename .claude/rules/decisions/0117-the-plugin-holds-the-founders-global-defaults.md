@@ -9,14 +9,15 @@ date: 2026-11-29
 into the account's own Windows profile's file: main-session effort per model (Opus and Sonnet
 medium, Fable high), `maxEffortLevel` xhigh, `autoCompactWindow` 600,000 with both compaction
 variables set empty, subagent fallbacks Opus/high. Nothing else is touched. **Only on the
-founder's machine** (the `gh` account owns `defects.REPORT_REPO`, as in 0092 and 0108). Each
-file's record — what it held before, what was said — is `claude-bestpractice-held.json` beside
-it, written before the file, so an uninstall leaves it.
+founder's machine** (`gh`'s account owns `defects.REPORT_REPO`, 0092, 0108). Each file's record
+(what it held, what was said) is `claude-bestpractice-held.json` beside it, written first.
 
-**The first apply writes over and keeps the old value**; `claude-bp settings rollback`, on the
-founder's `global_defaults off` (spent, as in 0006), restores every value and stops applying. **Afterwards a value set since is kept and said once** (`/effort`
-and hand edits save there); a removed key is put back. **`model` is not held**, only named once
-per value. Supersedes 0007, 0008 and 0085 for these keys alone.
+**The first apply writes over and keeps the old value**; a write lost three times stays due.
+`claude-bp settings rollback`, on `global_defaults off`, restores each file and stops applying
+there; one not put back keeps its record and is named, and the word is spent (0006) once a file
+is put back or none held anything. **Afterwards a value set since is kept and said once**
+(`/effort`, hand edits); a removed key is put back. **`model` is not held**, only named once per
+value. Supersedes 0007, 0008 and 0085 for these keys alone.
 
 ## Why
 > плагин должен глоабл настройки задавать что бы любой проект и задание работало лучшим образом
