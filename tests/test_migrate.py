@@ -1795,10 +1795,13 @@ class TestAGreenStampedOverAChangedTrackedFileIsRunAgain(RepoCase):
         self.commit("the app")
         evidence.record_green(self.ctx(), ["pytest"])
         self.assertTrue(evidence.green_covers_tree(self.ctx()), "precondition: stamped")
+        # As a gate from before 1.69.0 stamped it; a later gate's stamp is kept (decision 0120).
+        path = evidence._green_path(self.ctx())
+        store.write_json(path, {**store.read_json(path, default={}), "gate": "1.68.0"})
 
         changed = migrate.repair(self.ctx())
 
-        self.assertFalse(evidence.green_covers_tree(self.ctx()))
+        self.assertNotIn("tree", evidence.last_green(self.ctx()))
         self.assertEqual(["pytest"], evidence.last_green(self.ctx())["command"])
         self.assertTrue([line for line in changed if "green record" in line])
 

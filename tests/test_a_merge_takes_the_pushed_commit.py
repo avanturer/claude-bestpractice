@@ -225,6 +225,10 @@ class TestARepairThatUnstampsGreensTakesTheListToo(MergeCase):
         self.commit("one")
         evidence.record_green(self.ctx(), ["make", "test"])
         self.assertTrue(evidence.last_green(self.ctx())["passed_trees"], "the fixture")
+        # Stamped by a gate from before `tree_hash` was fixed: the repair leaves the stamps a
+        # later gate wrote, which cannot carry the defect (decision 0120).
+        path = evidence._green_path(self.ctx())
+        store.write_json(path, {**store.read_json(path, default={}), "gate": "1.68.0"})
         migrate.repair(self.ctx())
         green = evidence.last_green(self.ctx())
         self.assertEqual((None, None), (green.get("tree"), green.get("passed_trees")))
