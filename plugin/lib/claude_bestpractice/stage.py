@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -56,10 +57,54 @@ _PAYMENT_DEPS = (
     "adyen",
     "razorpay",
     "paypal",
+    "yookassa",
+    "cloudpayments",
+    "react-native-purchases",
+    "revenuecat",
 )
-_AUTH_DEPS = ("next-auth", "authlib", "passport", "devise", "supabase", "clerk", "auth0", "firebase")
+# A bank's name is not its SDK: `@tinkoff/utils` and `tinkoff-investments` would have raised a
+# repository to revenue for good, since the ratchet never lowers.
+_AUTH_DEPS = ("next-auth", "authlib", "passport", "devise", "supabase", "clerk", "auth0", "firebase",
+              "expo-auth-session", "expo-apple-authentication", "google-signin")
+# Not PyJWT, python-jose or jsonwebtoken: a service signs App Store Connect and GitHub App tokens
+# with them and has no users at all.
 _LIVE_KEY = re.compile(r"\b(?:sk|pk|rk)_live_[A-Za-z0-9]{8,}")
 _MIGRATION_DIRS = ("migrations", "db/migrate", "prisma/migrations", "alembic/versions")
+
+# The one definition of where migrations live. The write-time gate in `pre-tool`, this probe and
+# `migration_numbers` all build on it, so they cannot disagree. A prefix match against
+# `migrations/` missed fuddy's backend/src/fuddy/db/migrations/: the probe said prototype for a
+# product with users and store releases, which switched the migration gate off, and the gate
+# itself would not have seen the path anyway.
+MIGRATION_DIR_NAMES = ("migrations", "migration", "migrate", "drizzle")
+MIGRATION_DIR = "(?:" + "|".join(MIGRATION_DIR_NAMES) + "|alembic/versions)"
+MIGRATION_PATH = re.compile(rf"(?:^|/){MIGRATION_DIR}/")
+
+
+def is_migration_path(rel: str) -> bool:
+    """Whether `rel`, relative to the tree, is a migration file. Windows spells `str(Path)` with
+    backslashes, which a `/` pattern never matched."""
+    return bool(MIGRATION_PATH.search(rel.replace("\\", "/")))
+
+# Directories that hold someone else's code or the build's output, never the project's own
+# migrations or manifests. Hidden directories are skipped too, which keeps `.git` and every
+# sibling worktree under `.claude/worktrees/` out of the walk.
+_NOT_THE_PROJECT = frozenset({
+    "node_modules", "venv", "env", "site-packages", "dist", "build", "Pods", "vendor",
+    "__pycache__", "target", "coverage",
+    # Code that is not the product. Read as the product's, a fixture's users table or an
+    # example's Stripe dependency held a repository at traction or revenue for good.
+    "tests", "test", "fixtures", "examples", "example", "samples", "docs", "tmp",
+    "third_party", "deps", "_build", "experiments",
+})
+# Bounds on the walk for nested migration directories, counted in directory entries: a data
+# directory of a million files under a cap counted in directories cost seconds on every call.
+# It runs only while the ratchet holds below traction, and it starts no process
+# (`test_resolving_the_stage_starts_no_process`).
+_WALK_DEPTH = 6
+_WALK_ENTRIES = 30_000
+# The workspace level of a monorepo, apps/<name>/: read for manifests and deploy configs.
+_GRANDCHILDREN = 80
 _MIGRATIONS_READ = 200
 _USER_TABLE = re.compile(r"(?i)\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?[\"`']?(users?|accounts?|sessions?)\b")
 
@@ -100,13 +145,79 @@ def _read(path: Path, limit: int = 200_000) -> str:
         return ""
 
 
+_MANIFESTS = ("package.json", "requirements.txt", "pyproject.toml", "Gemfile", "go.mod", "Cargo.toml")
+
+
+def _project_dirs(root: Path) -> list[Path]:
+    """The root and the directories two levels under it that can hold a project's own files.
+
+    A monorepo keeps its manifests at backend/pyproject.toml and mobile/package.json, or at
+    apps/<name>/package.json, which a root-only look never read. A few directory listings and
+    stats on every tool call, the second level capped at `_GRANDCHILDREN`.
+    """
+    children = _listing(root)[0]
+    grandchildren = [sub for child in children for sub in _listing(child)[0]]
+    return [root, *children, *grandchildren[:_GRANDCHILDREN]]
+
+
+def _listing(where: Path) -> tuple[list[Path], int]:
+    """(the directories directly under `where` that can hold the project's own files, sorted;
+    how many entries `where` holds).
+
+    `os.walk` lists them and passes by a directory it cannot read or one already gone, so
+    a sibling's reinstall mid-call ends nothing here (#340).
+    """
+    _, names, files = next(os.walk(where), (None, [], []))
+    dirs = sorted(where / name for name in names
+                  if not name.startswith(".") and name not in _NOT_THE_PROJECT
+                  and not (where / name).is_symlink())
+    return dirs, len(names) + len(files)
+
+
+def _is_migration_dir(path: Path) -> bool:
+    return path.name in MIGRATION_DIR_NAMES or (path.name == "versions" and path.parent.name == "alembic")
+
+
 def _manifest_text(root: Path) -> str:
     chunks = []
-    for name in ("package.json", "requirements.txt", "pyproject.toml", "Gemfile", "go.mod", "Cargo.toml"):
-        p = root / name
-        if p.exists():
-            chunks.append(_read(p).lower())
+    for where in _project_dirs(root):
+        for name in _MANIFESTS:
+            p = where / name
+            if p.is_file():
+                chunks.append(_read(p).lower())
     return "\n".join(chunks)
+
+
+def _migration_dirs(root: Path) -> list[Path]:
+    """Every directory holding the project's migrations, at any depth up to `_WALK_DEPTH`.
+
+    Breadth first, so the source tree near the root is reached before the budget of
+    `_WALK_ENTRIES` is spent deep in a data directory; a migrations directory found is not
+    walked into.
+    """
+    found: list[Path] = []
+    level, budget = [root], _WALK_ENTRIES
+    for _depth in range(_WALK_DEPTH):
+        below: list[Path] = []
+        for where in level:
+            dirs, entries = _listing(where)
+            budget -= entries
+            if budget < 0:
+                return found
+            below += dirs
+        found += [sub for sub in below if _is_migration_dir(sub)]
+        level = [sub for sub in below if not _is_migration_dir(sub)]
+        if not level:
+            break
+    return found
+
+
+def _migration_dirs_to_look_at(root: Path, held: str | None) -> list[Path]:
+    """Held where a users table cannot move the stage, the root-level look is enough to say
+    migrations exist, and the walk for nested ones is not spent on every call (decision 0081)."""
+    if ORDER.get(held or "", 0) >= ORDER[TRACTION]:
+        return [root / rel for rel in _MIGRATION_DIRS if (root / rel).is_dir()]
+    return _migration_dirs(root)
 
 
 def _migrations(root: Path, sig: StageSignals, held: str | None) -> None:
@@ -117,7 +228,7 @@ def _migrations(root: Path, sig: StageSignals, held: str | None) -> None:
     table` — Django's `CreateModel`, Alembic's `create_table(` — every migration was read on
     every tool call (decision 0081).
     """
-    dirs = [root / rel for rel in _MIGRATION_DIRS if (root / rel).is_dir()]
+    dirs = _migration_dirs_to_look_at(root, held)
     if not dirs:
         return
     sig.has_migrations = True
@@ -144,10 +255,12 @@ def probe(ctx: GitContext, held: str | None = None) -> StageSignals:
         sig.has_ci = True
         sig.reasons.append("CI config present")
 
-    for name in ("vercel.json", "fly.toml", "railway.json", "Procfile", "Dockerfile", "render.yaml"):
-        if (root / name).exists():
+    for where in _project_dirs(root):
+        name = next((name for name in ("vercel.json", "fly.toml", "railway.json", "Procfile",
+                                       "Dockerfile", "render.yaml") if (where / name).exists()), None)
+        if name:
             sig.has_deploy_config = True
-            sig.reasons.append(f"deploy config {name}")
+            sig.reasons.append(f"deploy config {(where / name).relative_to(root).as_posix()}")
             break
 
     _migrations(root, sig, held)

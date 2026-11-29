@@ -1,5 +1,30 @@
 # Changelog
 
+## v2.23.6
+
+- **The migration gate sees migrations wherever a project keeps them.** `pre-tool` matched
+  only paths starting with `migrations/` and only the first file a command wrote, so a `DROP`
+  written to fuddy's `backend/src/fuddy/db/migrations/` went through unasked. One definition,
+  `stage.MIGRATION_DIR`, now serves the gate, the stage probe and `migration_numbers` (which
+  gains drizzle), every file a call writes is checked, and Windows backslash paths match.
+  Alembic `op.drop_table/drop_column/rename_table` and Django `RemoveField/DeleteModel` are
+  destructive; dropping a constraint, a default or NOT NULL is not. Only the forward half is
+  read: Alembic `downgrade()`, dbmate/goose/sql-migrate down sections, `*.down.sql` and SQL
+  comments are left out, so an ordinary additive migration with its rollback passes. On
+  fuddy's 244 migrations 10 ask for `+migration`: nine drop tables or columns, one defines a
+  truncate trigger.
+- **A monorepo is no longer taken for a prototype.** The stage probe read manifests, deploy
+  configs and migration directories only at the root, so fuddy — users table, auth, store
+  releases — resolved to prototype and its migration gate and clean-rerun were off. Manifests
+  and deploy configs are read two levels down (`backend/pyproject.toml`,
+  `apps/web/package.json`, `backend/Dockerfile`), and migration directories are found by a
+  breadth-first walk bounded at depth 6 and 30,000 directory entries (11 ms on fuddy) that runs
+  only while the ratchet holds below traction and starts no process. Tests, fixtures, examples,
+  docs, tmp and experiments are not read as the product, since the ratchet never lowers.
+  YooKassa, CloudPayments and RevenueCat count as payments; Expo and Apple sign-in as auth —
+  not a bank's name or a JWT library. Nothing to repair: the stage is resolved on every call,
+  so a repository rises on its first call after the update.
+
 ## v2.23.5
 
 - **Repair 0055 puts back the words 0054 left as cp1251.** 0054 decoded a stored statement

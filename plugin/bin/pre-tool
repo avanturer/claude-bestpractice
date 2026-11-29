@@ -385,14 +385,51 @@ def _founders_state(ctx, absolute: list) -> list:
             if any(_protected_state(rel) for rel in _relative_in(path, home))]
 
 
-MIGRATION_DIRS = ("migrations/", "db/migrate/", "prisma/migrations/", "alembic/versions/")
 
 # Irreversible and data-shaped: the tests pass either way, and corruption only shows up
 # under production concurrency long after the change looked fine.
 DESTRUCTIVE_DDL = re.compile(
     r"(?i)\b(?:DROP\s+(?:TABLE|COLUMN|SCHEMA|DATABASE)|TRUNCATE\b|"
-    r"ALTER\s+(?:TABLE\s+\w+\s+)?(?:DROP|ALTER\s+COLUMN\s+\w+\s+TYPE)|RENAME\s+COLUMN)"
+    # Dropping a constraint, a default or NOT NULL loses no row: fuddy drops a CHECK to add a
+    # wider one in 14 of its migrations.
+    r"ALTER\s+(?:TABLE\s+\w+\s+)?(?:DROP(?!\s+(?:CONSTRAINT|DEFAULT|NOT\s+NULL)\b)|"
+    r"ALTER\s+COLUMN\s+\w+\s+TYPE)|RENAME\s+COLUMN|"
+    # The same loss spelled in Python: Alembic operations and Django's migration ops.
+    r"op\.(?:drop_(?:table|column)|rename_table)\s*\(|"
+    r"migrations\.(?:RemoveField|DeleteModel)\s*\()"
 )
+
+# The rollback half of a migration, which undoes the change and is not the change. Alembic writes
+# `downgrade()` beside every `upgrade()`, and for an added table it drops it; dbmate, goose and
+# sql-migrate keep theirs under a marker in the same file. Read whole, every ordinary additive
+# migration was refused. A Python rollback ends at the next line at column 0 (the next definition,
+# or a heredoc's terminator); an SQL one at the next forward marker or a heredoc's terminator.
+# An Edit whose new text is only lines inside `downgrade()` is still read as the change.
+_PY_ROLLBACK = re.compile(r"def\s+downgrade\b")
+_SQL_COMMENT = re.compile(r"--.*$")
+_SQL_ROLLBACK = re.compile(r"(?i)\s*--\s*(?:migrate:down|\+goose\s+down|\+migrate\s+down)\b")
+_SQL_FORWARD = re.compile(r"(?i)\s*--\s*(?:migrate:up|\+goose\s+up|\+migrate\s+up)\b|[A-Za-z_]+\s*$")
+
+
+def forward_half(body: str, paths: list[str]) -> str:
+    """`body` without its rollback sections; nothing for a write of rollback files alone
+    (`000012_orders.down.sql`)."""
+    if paths and all(path.endswith(".down.sql") for path in paths):
+        return ""
+    kept, skipping = [], ""
+    for line in body.splitlines():
+        if skipping == "py" and line[:1].strip():
+            skipping = ""
+        elif skipping == "sql" and _SQL_FORWARD.match(line):
+            skipping = ""
+        if skipping:
+            continue
+        skipping = "py" if _PY_ROLLBACK.match(line) else "sql" if _SQL_ROLLBACK.match(line) else ""
+        if not skipping:
+            # An SQL comment says what a statement does; it is not one. fuddy's 0116 explains
+            # in a comment that `TRUNCATE products` clears the index, and it truncates nothing.
+            kept.append(_SQL_COMMENT.sub("", line))
+    return "\n".join(kept)
 
 # Promotion is the one-way door. Preview deploys stay free; rollback is fully automatic
 # precisely because its failure mode is returning to what already worked.
@@ -2370,9 +2407,11 @@ def main() -> None:
             # `DROP TABLE` through Write while allowing the identical bytes through
             # `cat > migrations/x.sql <<EOF` is a gate the agent routes around by
             # accident on its first heredoc.
-            rel = touched[0] if touched else ""
-            if rel and any(rel.startswith(d) for d in MIGRATION_DIRS):
-                body = proposed_content(event)
+            # Every file this call writes, not the first: a command writing a README and then
+            # a migration was read by its README.
+            migrations_now = [rel for rel in writing_now if stage.is_migration_path(rel)]
+            if migrations_now:
+                body = forward_half(proposed_content(event), migrations_now)
                 if DESTRUCTIVE_DDL.search(body):
                     # The literal used to live IN THE MIGRATION, which the session writes,
                     # so the gate on irreversible data loss was openable by the party it
