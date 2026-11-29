@@ -9,6 +9,15 @@
   project's transcripts of the last seven days replayed locally (about a second, no model
   call), against the ceiling in effect. Shown at one start and kept beside the plugin's data
   (`spend-week.json`), so it costs the always-on context nothing the rest of the week.
+  Ceilings above the one in effect are not replayed: sessions that compacted lower in fact
+  read 800k as dearer than no ceiling.
+- **The plugin holds the founder's global defaults (decision 0117).** A session start writes
+  `globalsettings.OWNED` into ~/.claude/settings.json and the Windows side's under WSL: effort
+  per main-session model (Opus and Sonnet medium, Fable high), `maxEffortLevel` xhigh, the
+  600k ceiling with both compaction variables empty (an empty one is ignored, so a shell export
+  no longer beats the file), and subagents' fallbacks Opus at high. The first apply keeps what
+  it replaced for `claude-bp settings rollback`; a value set since — `/effort` saves itself
+  there — is kept and said once. `model` is not held: the model new chats open on is said.
 
 ## v2.23.6
 

@@ -26,7 +26,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import board, ci, config, evidence, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, selfupdate, sessions, skillcheck, skilluse, spend, stage, store, upgrade, worktree  # noqa: E402
+from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, selfupdate, sessions, skillcheck, skilluse, spend, stage, store, upgrade, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -613,6 +613,10 @@ def main() -> None:
         body += skilluse.notice(ctx)
     with contextlib.suppress(Exception):
         body += skillcheck.board_line(ctx)
+    # The founder's global defaults, held by the plugin (decision 0117): written where due, and
+    # said only when something moved.
+    with contextlib.suppress(Exception):
+        body += globalsettings.line(globalsettings.apply())
     # Once a week, every project's spend replayed at lower ceilings: local, no model call.
     with contextlib.suppress(Exception):
         body += spend.weekly_line(ctx)

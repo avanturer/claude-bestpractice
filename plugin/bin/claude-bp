@@ -26,7 +26,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 _upgrade.handover(Path(__file__))
 
 from claude_bestpractice import __version__, board, ci, conflicts, defects, delivery, drafts, hookio, knowledge, onboard, pullrequest  # noqa: E402
-from claude_bestpractice import config, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, skillcheck, skills, skilluse, spend, stage, startup, upgrade, vouch  # noqa: E402
+from claude_bestpractice import config, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, skillcheck, skills, skilluse, spend, stage, startup, upgrade, vouch  # noqa: E402
 from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
 
 BOLD = "\033[1m" if sys.stdout.isatty() else ""
@@ -474,6 +474,21 @@ def cmd_sweep(ctx) -> int:
     return 0
 
 
+def cmd_settings(action: str) -> int:
+    """The founder's global defaults the plugin holds (decision 0117): `show` them, `apply` them
+    now, or `rollback` every one to what the first apply found, after which none is applied."""
+    if action == "rollback":
+        restored = globalsettings.rollback()
+        print("restored: " + (", ".join(restored) if restored else "nothing the plugin had written"))
+        return 0
+    if action == "apply":
+        print(globalsettings.line(globalsettings.apply()).strip() or "nothing due")
+        return 0
+    for key, value in globalsettings.OWNED.items():
+        print(f"{key} = {json.dumps(value)}")
+    return 0
+
+
 def cmd_spend(ctx, days: float, everywhere: bool = False) -> int:
     """What this repository's sessions spent, or with `--all` every project's on the machine,
     and what a ceiling on the context would have left of it. Read off the transcripts on this
@@ -830,6 +845,9 @@ def main() -> int:
                        help="transcripts written to in the last N days (default 14; 0 for all)")
     spent.add_argument("--all", dest="everywhere", action="store_true",
                        help="every project's sessions on this machine, not only this repository's")
+    held = sub.add_parser(
+        "settings", help="the global defaults the plugin holds in ~/.claude/settings.json")
+    held.add_argument("action", nargs="?", default="show", choices=("show", "apply", "rollback"))
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")
     switch.add_argument("key", help="a config key, e.g. scope_drift_block")
@@ -854,6 +872,8 @@ def main() -> int:
         return cmd_dismiss(ctx, args.detector, args.path)
     if args.command == "sweep":
         return cmd_sweep(ctx)
+    if args.command == "settings":
+        return cmd_settings(args.action)
     if args.command == "spend":
         return cmd_spend(ctx, args.days, args.everywhere)
     if args.command == "verify":
