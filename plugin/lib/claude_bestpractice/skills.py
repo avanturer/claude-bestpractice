@@ -46,10 +46,14 @@ _BLOCK_SCALARS = {"|", ">", "|-", ">-", "|+", ">+"}
 # What a YAML plain scalar may not hold (`: `, a closing `:`) or open on (a c-indicator, or `- `
 # and `? `), asked once its comment is cut. A quoted value and a flow collection (`[Read, Grep]`,
 # `{a: 1}`) are no plain scalars, and are never asked.
-_NOT_PLAIN = re.compile(r": |:$|^[\]}&*!%@`,]|^[-?] ")
+_NOT_PLAIN = re.compile(r": |:$|^[\[\]{}&*!%@`,]|^[-?] ")
 # A comment: `#` opening the value or after a space. The `#` of `C#` is text.
 _COMMENT = re.compile(r"(?:^|\s)#.*$")
-_FLOW = ("[", "{")
+def _is_flow(value: str) -> bool:
+    """A whole flow collection, `[Read, Grep]` or `{a: 1}`, its comment already cut. Only
+    opening on a bracket is no collection: `[Beta] Weekly reports` is a plain scalar YAML
+    refuses, and Claude Code loads its skill with no description."""
+    return (value[:1], value[-1:]) in (("[", "]"), ("{", "}"))
 # A quoted value, and the comment it may carry after its closing quote.
 _DOUBLE_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
 _SINGLE_QUOTED = re.compile(r"'((?:[^']|'')*)'\s*(?:#.*)?$")
@@ -101,7 +105,7 @@ def _entry(found: re.Match[str], parent: str) -> tuple[str, str, str]:
     key, value = found["key"], _scalar(raw)
     if value in _BLOCK_SCALARS:
         return "", "", ""
-    if raw.startswith(_FLOW):
+    if _is_flow(_COMMENT.sub("", raw).rstrip()):
         return (parent if found["indent"] else ""), "", ""
     if not found["indent"]:
         return ("", key, value) if value else (key, "", "")
@@ -199,7 +203,7 @@ def not_yaml(text: str) -> list[str]:
     found = []
     for entry in filter(None, map(_KEY.match, head.splitlines() if sep else [])):
         value = _COMMENT.sub("", entry["value"].strip()).rstrip()
-        if value[:1] in ("", '"', "'", *_FLOW) or value in _BLOCK_SCALARS:
+        if value[:1] in ("", '"', "'") or _is_flow(value) or value in _BLOCK_SCALARS:
             continue
         if _NOT_PLAIN.search(value):
             found.append(f"`{entry['key']}` is not valid YAML unquoted, so the skill loads "

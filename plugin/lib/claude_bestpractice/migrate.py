@@ -2059,20 +2059,25 @@ def _second_byte_lost_after_d0(raw: bytes, at: int) -> int:
     return _LOST_AFTER_D0["Э" if following in _CONSONANTS else "Р"]
 
 
-def _with_lost_second_bytes(raw: bytes) -> bytes:
-    """`raw` with each D0 that `strip_control` left alone given its second byte back. A D0 at
-    the very end is a cut, and the cut is left for the decoder to drop."""
+def _with_lost_second_bytes(raw: bytes) -> tuple[bytes, int]:
+    """`raw` with each D0 that `strip_control` left alone given its second byte back, and how
+    many were guessed. A D0 at the very end is a cut, and the cut is left for the decoder."""
     mended = bytearray()
+    guessed = 0
     for at, byte in enumerate(raw):
         mended.append(byte)
         if byte == 0xD0 and at + 1 < len(raw) and not 0x80 <= raw[at + 1] <= 0xBF:
             mended.append(_second_byte_lost_after_d0(raw, at))
-    return bytes(mended)
+            guessed += 1
+    return bytes(mended), guessed
 
 
-def _decodes_nearly_whole(read: str) -> bool:
-    """At least one character decoded, and at most one byte in five left as it was."""
-    kept = sum(1 for ch in read if ord(ch) in _ESCAPED)
+def _decodes_nearly_whole(read: str, unproven: int) -> bool:
+    """At least one character decoded, and at most one in five of them unproven: a byte left
+    as it was, a second byte guessed, a cut dropped. Counting the last two is what keeps a
+    right «Deploy to РФ» as written: its Р took a guessed byte and its Ф was dropped as a cut,
+    and with neither counted it read as one decoded character and nothing kept."""
+    kept = sum(1 for ch in read if ord(ch) in _ESCAPED) + unproven
     decoded = sum(1 for ch in read if ord(ch) > 0x7F and ord(ch) not in _ESCAPED)
     return bool(decoded) and kept * 4 <= decoded
 
@@ -2093,21 +2098,29 @@ def _read_back_as_utf8(text: str, page: str) -> str:
     that cp1251 shows as unprintable. A byte no UTF-8 takes stays the character it was; a D0
     with its second byte gone gets one back. Russian written right is told from a reading by
     count: its cp1251 bytes are almost never UTF-8, while a reading decodes nearly whole, so
-    it is taken only where at most one byte in five stays as it was. A title cut inside a
-    character loses that half.
+    it is taken only where at most one byte in five stays as it was. A statement or title cut
+    inside a character loses that half, before `drafts.TRUNCATED` where the plugin added it.
     """
     import codecs
 
+    from .drafts import TRUNCATED
+
     if text.isascii():
         return text
+    head, marker = (text[:-len(TRUNCATED)], TRUNCATED) if text.endswith(TRUNCATED) else (text, "")
     try:
-        raw = text.encode(page)
+        raw = head.encode(page)
     except UnicodeError:
         return text
+    guessed = 0
     if page.replace("-", "").lower() in ("cp1251", "windows1251"):
-        raw = _with_lost_second_bytes(raw)
-    read = codecs.getincrementaldecoder("utf-8")("surrogateescape").decode(raw, final=False)
-    return _unescaped(read, page) if _decodes_nearly_whole(read) else text
+        raw, guessed = _with_lost_second_bytes(raw)
+    decoder = codecs.getincrementaldecoder("utf-8")("surrogateescape")
+    read = decoder.decode(raw, final=False)
+    cut = len(decoder.getstate()[0])
+    if not _decodes_nearly_whole(read, guessed + cut):
+        return text
+    return _unescaped(read, page) + marker
 
 
 def _ansi_code_page() -> str:

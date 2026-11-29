@@ -120,6 +120,28 @@ class TestWhatAnOlderVersionKeptWrongIsPutBack(RepoCase):
                     want = said.replace("ЭТО", "РТО")  # all capitals: Э is not told from Р
                 self.assertEqual(want, self.statement_now())
 
+    def test_a_statement_cut_inside_a_character_before_the_marker(self):
+        """`prompt-capture` cut the reading by characters, then added its marker: the half
+        pair before it is dropped, not read as a stray Р or С."""
+        said = "Сделай релиз и проверь всё"
+        for cut in (11, 14, 16, 18):
+            with self.subTest(cut=cut):
+                kept = redact.strip_control(as_cp1251_read_it(said))[:cut] + drafts.TRUNCATED
+                self.session_saying(kept)
+                self.repaired()
+                got = self.statement_now()
+                self.assertTrue(got.endswith(drafts.TRUNCATED), got)
+                self.assertTrue(said.startswith(got[:-len(drafts.TRUNCATED)]), got)
+
+    def test_a_few_right_letters_are_no_reading(self):
+        """A right Р at the end of a statement took a guessed byte, and the letter after it
+        was dropped as a cut: counted as decoded, «РФ» came back as «Р»."""
+        for right in ("Deploy to РФ", "Support payments in РФ", "Fix: Ра"):
+            with self.subTest(right=right):
+                self.session_saying(right)
+                self.repaired()
+                self.assertEqual(right, self.statement_now())
+
     def test_a_repair_does_not_say_the_session_is_alive(self):
         self.session_saying(as_cp1251_read_it(SAID))
         before = sessions.get(self.ctx(), "s1").heartbeat_at

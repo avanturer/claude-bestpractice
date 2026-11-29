@@ -91,6 +91,12 @@ class TestTheFrontmatterIsYaml(unittest.TestCase):
         self.assertNotIn("allowed-tools", fields)
         self.assertNotIn("metadata.tags", fields)
 
+    def test_a_value_that_only_opens_on_a_bracket_is_refused(self):
+        """`[Beta] Weekly reports` is no list: YAML refuses it, and the skill loads bare."""
+        for value in ("[Beta] Weekly reports", "{x} thing"):
+            with self.subTest(value=value):
+                self.assertTrue(skills.not_yaml(f"---\nname: v\ndescription: {value}\n---\n"))
+
     def test_a_value_the_vendor_wrote_reads_back_as_it_was(self):
         """`tools/vendor_skill.py` writes a description with `json.dumps`, which escapes `"` and
         `\\`: read with only its outer quotes cut, it came back with the backslashes."""
