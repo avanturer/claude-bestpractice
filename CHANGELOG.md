@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.24.1
+
+- **`bestpractice:web-researcher` takes any web-only work**: one question, a fact-check of
+  many claims, a survey. Its description said "one question", so a session with four
+  fact-checks of 25–40 claims each sent four `general-purpose` agents instead: every tool
+  loaded, about four times the starting context (11k against 41k measured in a Fuddy clone),
+  on Opus rather than Sonnet. The founder-defaults role table says the same.
+
 ## v2.24.0
 
 - **`claude-bp spend` prices each model by its tier and reads every project with `--all`.**

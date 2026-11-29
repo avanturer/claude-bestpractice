@@ -104,7 +104,9 @@ the body when the subject cannot carry the reason.
     - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for. Split by
       module so none passes about 250k of context; backend and mobile are two implementers
       and an integration card with its own e2e test.
-    - `bestpractice:web-researcher` (Sonnet, high) — one question from the web.
+    - `bestpractice:web-researcher` (Sonnet, high) — anything only the web answers: a question,
+      a fact-check of many claims, a competitor survey. Never `general-purpose` for that: it
+      starts at about four times the context, every tool loaded, on Opus.
 - **The fuse** (decision 0123, `claude-bp spend --fuse`): when the last ten cards cost past the
   first twenty's median, rung 1 runs the planner at `effort: "high"` — pass it; the gate sends a
   planner call with no effort back for it. Rung 2 also asks the second review pass only on auth,
