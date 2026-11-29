@@ -14,7 +14,9 @@ green on the baseline code, with no product file changed since the baseline.
 
 Binding three ways: `pre-tool` refuses a write to a frozen path (`refusal`, one small Tier B read,
 hashing only a section file that is itself being written); the Stop gate's verdict over a moved
-freeze is not a pass (`moved`); and only the founder's `+refreeze` lifts or replaces it. Only
+freeze is not a pass (`moved`); and only the founder's `+refreeze`, said to the chat holding it,
+lifts or replaces it — until the card is done or withdrawn, which ends it (`ended`, `applying`).
+What the trunk carried in since the freeze is the trunk's, not an edit (`_reconciled`). Only
 pytest and go tests are run here; other runners' tests are frozen by hash and answered for by the
 repository's own `make ci` (decision 0121).
 """
@@ -33,7 +35,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from . import config, plan, store, witness
-from .gitctx import GitContext, changed_files, quiet_env
+from .gitctx import GitContext, changed_files, quiet_env, trunk_ref
 
 DIRNAME = "freezes"
 
@@ -141,17 +143,30 @@ def _byproduct(rel: str) -> bool:
 
 
 def blob_hashes(ctx: GitContext, rels: list[str], write: bool = False) -> dict[str, str]:
-    """Git's blob hash of each file of `rels` that is there; a missing one is left out, so it
-    reads as moved. `write` also stores the blobs, which is what `restore` puts back."""
+    """Git's blob hash of each file of `rels` that is there; a missing or unreadable one is left
+    out, so it reads as moved. `write` also stores the blobs, which is what `restore` puts back.
+
+    One git call for all of them; where its answers do not pair up with the names (a file it
+    could not read, a newline in a name), each is hashed alone, so one bad file does not make
+    every frozen path read as moved."""
     present = [rel for rel in rels if (ctx.worktree_root / rel).is_file()]
     if not present:
         return {}
-    proc = subprocess.run(["git", "hash-object", *(["-w"] if write else []), "--stdin-paths"],
-                          cwd=str(ctx.worktree_root), input="\n".join(present) + "\n",
-                          capture_output=True, encoding="utf-8", errors="surrogateescape",
-                          timeout=120, env=quiet_env())
-    hashes = proc.stdout.split()
-    return dict(zip(present, hashes)) if len(hashes) == len(present) else {}
+    flag = ["-w"] if write else []
+    code, said = _git(ctx, ["hash-object", *flag, "--stdin-paths"], "\n".join(present) + "\n")
+    hashes = said.split()
+    if code == 0 and len(hashes) == len(present):
+        return dict(zip(present, hashes))
+    alone = {rel: _git(ctx, ["hash-object", *flag, "--", rel]) for rel in present}
+    return {rel: said.strip() for rel, (code, said) in alone.items() if code == 0 and said.strip()}
+
+
+def _git(ctx: GitContext, args: list[str], given: str | None = None) -> tuple[int, str]:
+    """Exit status and output of one git command in this tree."""
+    proc = subprocess.run(["git", "--literal-pathspecs", *args], cwd=str(ctx.worktree_root),
+                          input=given, capture_output=True, encoding="utf-8",
+                          errors="surrogateescape", timeout=120, env=quiet_env())
+    return proc.returncode, proc.stdout
 
 
 def section_hash(rel: str, text: str) -> str:
@@ -253,9 +268,10 @@ def _refused(record: dict[str, Any], rel: str) -> str:
         "what makes them pass. Product code is not frozen: write that instead.\n"
         "  A test that seems wrong is not yours to fix. Say which criterion it contradicts, and "
         "stop on it. New tests in new files are yours to add.\n"
-        "  Only the founder lifts this, with `+refreeze` in their own message; then "
-        "`claude-bp freeze --lift`, or `claude-bp freeze <card> <tests>` again to replace it. "
-        "A frozen file changed by another route: `claude-bp freeze --restore`."
+        "  It ends with the card, done or withdrawn. Before that only the founder lifts it, with "
+        "`+refreeze` in their own message to this chat; then `claude-bp freeze --lift`, or "
+        "`claude-bp freeze <card> <tests>` again to replace it. A frozen file changed by another "
+        "route: `claude-bp freeze --restore`."
     )
 
 
@@ -265,16 +281,139 @@ def _refused(record: dict[str, Any], rel: str) -> str:
 
 def moved(ctx: GitContext) -> list[str]:
     """Every frozen path whose bytes or runner section no longer match, and every runner file
-    added since, in this tree. Empty where nothing is frozen here."""
+    added since, in this tree. Empty where nothing is frozen here, or the card is finished."""
+    record = applying(ctx)
+    return _reconciled(ctx, record)[1] if record is not None else []
+
+
+def applying(ctx: GitContext) -> dict[str, Any] | None:
+    """`live`, and only while its card is still open: next, doing or paused. A freeze whose card
+    is done, withdrawn or gone guards nothing, and is lifted here. Reads the ledger, so it is
+    asked at the Stop and by the command, never on the write path."""
     record = live(ctx)
     if record is None:
-        return []
+        return None
+    card = plan.find(ctx, str(record.get("card") or ""))
+    if card is not None and card.state != plan.DONE:
+        return record
+    record_path(ctx).unlink(missing_ok=True)
+    return None
+
+
+def ended(ctx: GitContext, card_id: str) -> list[str]:
+    """Lift every tree's freeze of `card_id`, which has just gone to done or been withdrawn: the
+    work it guarded is finished, and no word of the founder's is owed for that. The trees whose
+    freeze went, by the worktree each was made in."""
+    lifted: list[str] = []
+    folder = store.tier_b(ctx, DIRNAME)
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        record = store.read_json(path, default=None)
+        if isinstance(record, dict) and str(record.get("card") or "") == card_id:
+            path.unlink(missing_ok=True)
+            lifted.append(str(record.get("worktree") or path.stem))
+    return lifted
+
+
+def _reconciled(ctx: GitContext, record: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """(the record, every path moved) once what the trunk carried in is stamped as frozen.
+
+    A worktree takes the trunk in after every merge, and another session's merged card may
+    have edited a test this one froze. That edit was made and reviewed on its own card; it is
+    not this session's. So a path whose bytes (or section) are now the trunk's own, where the
+    trunk changed it since the freeze, is re-stamped to them rather than named."""
+    found, sections = _moved_now(ctx, record)
+    files, parts = _taken_in(ctx, record, found, sections)
+    if files or parts:
+        record = _restamped(ctx, record, files, parts)
+    return record, sorted((found - set(files)) | (sections - set(parts)))
+
+
+def _moved_now(ctx: GitContext, record: dict[str, Any]) -> tuple[set[str], set[str]]:
+    """(frozen files whose bytes moved and runner files added, section files whose runner
+    section moved), against the record as it stands."""
     paths = record.get("paths") or {}
     now = blob_hashes(ctx, list(paths))
-    found = {rel for rel, sha in paths.items() if now.get(rel) != sha}
     listing = _listed(ctx)
+    found = {rel for rel, sha in paths.items() if now.get(rel) != sha}
     found |= {rel for rel in listing if frozen_by_name(rel) and rel not in paths}
-    return sorted(found | _sections_moved_now(ctx, record, listing))
+    return found, _sections_moved_now(ctx, record, listing)
+
+
+def _taken_in(ctx: GitContext, record: dict[str, Any], found: set[str],
+              sections: set[str]) -> tuple[dict[str, str | None], dict[str, str]]:
+    """What of `found` and `sections` the trunk carried in since the freeze (`_files_taken_in`,
+    `_sections_taken_in`). Nothing where no trunk resolves: then every change is this tree's."""
+    if not (found or sections):
+        return {}, {}
+    # A freeze recorded before the trunk was stamped on it is measured from its baseline.
+    trunk, then = _trunk(ctx), str(record.get("trunk") or record.get("baseline") or "")
+    # Unreadable, the freeze's trunk would make every path the trunk holds read as changed by it.
+    if not trunk or _git(ctx, ["cat-file", "-e", f"{then}^{{commit}}"])[0] != 0:
+        return {}, {}
+    return (_files_taken_in(ctx, trunk, then, sorted(found)),
+            _sections_taken_in(ctx, trunk, then, sorted(sections)))
+
+
+def _trunk(ctx: GitContext) -> str:
+    """The trunk as this clone last fetched it, or the local default branch where there is no
+    remote and this tree is not on it; "" where neither is. Not this tree's own branch: its
+    commits would be read as the trunk's."""
+    from .gitpolicy import default_branch
+
+    found = trunk_ref(ctx)
+    local = "" if found else default_branch(ctx)
+    return found or (local if local != ctx.branch else "")
+
+
+def _blobs_at(ctx: GitContext, commit: str, rels: list[str]) -> dict[str, str]:
+    """The blob of each of `rels` at `commit`; one it does not have is left out."""
+    code, said = _git(ctx, ["ls-tree", "-r", "-z", commit, "--", *rels])
+    found: dict[str, str] = {}
+    for entry in said.split("\0") if code == 0 else []:
+        meta, _, rel = entry.partition("\t")
+        kind = meta.split()
+        if rel and len(kind) == 3 and kind[1] == "blob":
+            found[rel] = kind[2]
+    return found
+
+
+def _files_taken_in(ctx: GitContext, trunk: str, then: str,
+                    rels: list[str]) -> dict[str, str | None]:
+    """Of `rels`, each whose bytes here are the trunk's where the trunk changed it since `then`:
+    its hash now, or None where the trunk removed it and so did this tree."""
+    if not rels:
+        return {}
+    here, theirs, was = (blob_hashes(ctx, rels), _blobs_at(ctx, trunk, rels),
+                         _blobs_at(ctx, then, rels))
+    return {rel: here.get(rel) for rel in rels
+            if here.get(rel) == theirs.get(rel) and theirs.get(rel) != was.get(rel)}
+
+
+def _sections_taken_in(ctx: GitContext, trunk: str, then: str, rels: list[str]) -> dict[str, str]:
+    """Of the section files `rels`, each whose runner section here is the trunk's where the
+    trunk changed it since `then`: its section hash now."""
+    taken: dict[str, str] = {}
+    for rel in rels:
+        text = _read(ctx.worktree_root / rel)
+        current = _blank(rel) if text is None else section_hash(rel, text)
+        if current == _section_at(ctx, trunk, rel) != _section_at(ctx, then, rel):
+            taken[rel] = current
+    return taken
+
+
+def _section_at(ctx: GitContext, commit: str, rel: str) -> str:
+    code, text = _git(ctx, ["show", f"{commit}:{rel}"])
+    return section_hash(rel, text) if code == 0 else _blank(rel)
+
+
+def _restamped(ctx: GitContext, record: dict[str, Any], files: dict[str, str | None],
+               parts: dict[str, str]) -> dict[str, Any]:
+    """The record with what the trunk carried in stamped as frozen, written back."""
+    paths = {rel: sha for rel, sha in (record.get("paths") or {}).items() if rel not in files}
+    paths.update({rel: sha for rel, sha in files.items() if sha})
+    record = {**record, "paths": paths, "sections": {**(record.get("sections") or {}), **parts}}
+    store.write_json(record_path(ctx), record)
+    return record
 
 
 def _sections_moved_now(ctx: GitContext, record: dict[str, Any], listing: list[str]) -> set[str]:
@@ -306,15 +445,15 @@ def not_evidence(ctx: GitContext, paths: list[str]) -> str:
 
 
 def show(ctx: GitContext) -> tuple[int, list[str]]:
-    record = live(ctx)
+    record = applying(ctx)
     if record is None:
         return 0, ["nothing is frozen in this tree"]
+    record, shifted = _reconciled(ctx, record)
     lines = [f"frozen for card {record.get('card')} since "
              f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(float(record.get('at') or 0)))}",
              f"  acceptance: {', '.join(record.get('acceptance') or [])}",
              f"  {len(record.get('paths') or {})} file(s) by hash; runner sections of "
              f"{', '.join(sorted(record.get('sections') or {})) or 'none'}"]
-    shifted = moved(ctx)
     if shifted:
         lines.append(f"  CHANGED since: {', '.join(shifted)}")
     return 0, lines
@@ -326,24 +465,50 @@ def _standing(record: dict[str, Any]) -> str:
             "showing what would change in the tests and why; then run this again.")
 
 
+def _chat() -> str:
+    """The harness id of the chat this command runs in, or "" outside one."""
+    return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+
+
+def _word_for(ctx: GitContext, record: dict[str, Any]) -> str:
+    """The `+refreeze` this freeze may spend, by the chat it was said to, or "" for none.
+
+    The word said to the chat holding the freeze — for a freeze made outside any chat, the chat
+    asking — or one said where no chat was known. Another chat's word is about the freeze in
+    front of that chat, and is left for it."""
+    said = (config.asked_for(ctx, config.APPROVE_REFREEZE) or "").split()
+    holder = str(record.get("chat") or "") or _chat()
+    if not holder:
+        return said[0] if said else ""
+    return holder if holder in said else (config.ANY_CHAT if config.ANY_CHAT in said else "")
+
+
+def _awaited_word(ctx: GitContext, record: dict[str, Any]) -> str:
+    """`_word_for`, allowing the founder's word the grace a gate gives it to be recorded."""
+    return str(config.within_grace(lambda: _word_for(ctx, record)) or "")
+
+
 def lift(ctx: GitContext) -> tuple[int, list[str]]:
     """Take this tree's freeze away, on the founder's `+refreeze`. Spends the word."""
-    record = live(ctx)
+    record = applying(ctx)
     if record is None:
         return 0, ["nothing is frozen in this tree"]
-    if not config.awaited(ctx, config.APPROVE_REFREEZE):
+    word = _awaited_word(ctx, record)
+    if not word:
         return 1, [_standing(record)]
-    record_path(ctx).unlink()
-    config.clear_switch(ctx, config.APPROVE_REFREEZE)
+    record_path(ctx).unlink(missing_ok=True)
+    config.spend_word(ctx, config.APPROVE_REFREEZE, word)
     return 0, [f"lifted the freeze of card {record.get('card')}, on the founder's word"]
 
 
 def restore(ctx: GitContext) -> tuple[int, list[str]]:
     """Put each frozen file whose bytes moved back as it was frozen, from the blob the freeze
-    stored. A section or a new runner file is not restored: it is named."""
-    record = live(ctx)
+    stored. A file the trunk carried in is the trunk's, and stays. A section or a new runner
+    file is not restored: it is named."""
+    record = applying(ctx)
     if record is None:
         return 0, ["nothing is frozen in this tree"]
+    record = _reconciled(ctx, record)[0]
     paths = record.get("paths") or {}
     now = blob_hashes(ctx, list(paths))
     back = [rel for rel, sha in sorted(paths.items()) if now.get(rel) != sha and _put_back(ctx, rel, sha)]
@@ -370,8 +535,7 @@ def freeze(ctx: GitContext, card: str, named: list[str], refactor: bool,
     """Freeze `named` (or the tests changed since the baseline) and the rest of the frozen set,
     for `card`, once they fail now — or, with `refactor`, pass on the untouched baseline code.
     Replacing a standing freeze spends the founder's `+refreeze`; nothing is written on refusal."""
-    standing = live(ctx)
-    refused = _refused_outright(ctx, standing, card)
+    word, refused = _refused_outright(ctx, applying(ctx), card)
     if refused:
         return 1, [refused]
     baseline = _baseline(ctx, session_id)
@@ -384,18 +548,27 @@ def freeze(ctx: GitContext, card: str, named: list[str], refactor: bool,
         return 1, [f"nothing frozen: {why}"]
     record = _record(ctx, card, baseline, acceptance, refactor, outcome)
     store.write_json(record_path(ctx), record)
-    if standing is not None:
-        config.clear_switch(ctx, config.APPROVE_REFREEZE)
+    if word:
+        config.spend_word(ctx, config.APPROVE_REFREEZE, word)
     return 0, _frozen_lines(record)
 
 
-def _refused_outright(ctx: GitContext, standing: dict[str, Any] | None, card: str) -> str:
-    """Why no freeze is made here at all, before any test runs, or ""."""
-    if standing is not None and not config.awaited(ctx, config.APPROVE_REFREEZE):
-        return _standing(standing)
-    if plan.find(ctx, card) is None:
-        return (f"no card {card} is on the board. A freeze belongs to the card whose tests it "
-                "holds: `claude-bp-plan list` names them.")
+def _refused_outright(ctx: GitContext, standing: dict[str, Any] | None,
+                      card: str) -> tuple[str, str]:
+    """(the `+refreeze` replacing `standing` spends, why no freeze is made here at all before
+    any test runs). Each "" where there is none."""
+    if standing is None:
+        return "", _not_on_the_board(ctx, card)
+    word = _awaited_word(ctx, standing)
+    return word, (_not_on_the_board(ctx, card) if word else _standing(standing))
+
+
+def _not_on_the_board(ctx: GitContext, card: str) -> str:
+    """Why no freeze is made for `card` before any test runs, or ""."""
+    task = plan.find(ctx, card)
+    if task is None or task.state == plan.DONE:
+        return (f"no open card {card} is on the board. A freeze belongs to the card whose tests "
+                "it holds, and ends with it: `claude-bp-plan list` names them.")
     return ""
 
 
@@ -448,8 +621,14 @@ def _record(ctx: GitContext, card: str, baseline: str, acceptance: list[str], re
     sections = {rel: section_hash(rel, text) for rel in listing
                 if PurePosixPath(rel).name in _SECTIONS
                 for text in [_read(ctx.worktree_root / rel)] if text is not None}
+    trunk = _trunk(ctx)
+    # The trunk as it stood, so that what it changes afterwards is told from this tree's edits;
+    # and the chat holding the freeze, whose `+refreeze` alone lifts it.
+    stood = _git(ctx, ["rev-parse", "--verify", "--quiet", f"{trunk}^{{commit}}"])[1].strip() \
+        if trunk else ""
     return {"card": card, "worktree": ctx.worktree_root.as_posix(), "tree": _tree_id(ctx),
-            "branch": ctx.branch, "baseline": baseline, "at": time.time(), "refactor": refactor,
+            "branch": ctx.branch, "baseline": baseline, "trunk": stood, "chat": _chat(),
+            "at": time.time(), "refactor": refactor,
             "acceptance": acceptance, "paths": blob_hashes(ctx, whole, write=True),
             "sections": sections, "ids": outcome.get("ids") or [],
             "outcome": {"verdict": outcome.get("verdict") or "", "unrun": outcome.get("unrun") or []}}

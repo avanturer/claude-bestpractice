@@ -726,6 +726,32 @@ def clear_switch(ctx: GitContext, key: str) -> None:
             box[0].pop(key, None)
 
 
+# A word kept by the chat it was said to (`pool_word`) where no chat was known: one recorded
+# before words were kept so, or from a hook that could not name its chat. Any chat may spend it.
+ANY_CHAT = "yes"
+
+
+def pool_word(ctx: GitContext, key: str, chat: str) -> None:
+    """Record the founder's word on `key` as said to `chat` (a harness id, or `ANY_CHAT`), beside
+    the same word said to other chats: one chat spending its word leaves theirs standing."""
+    with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
+        record = box[0] if isinstance(box[0], dict) else {}
+        record[key] = " ".join(sorted(set(str(record.get(key) or "").split()) | {chat}))
+        box[0] = record
+
+
+def spend_word(ctx: GitContext, key: str, chat: str) -> None:
+    """Spend the word on `key` that `chat` was given (`pool_word`); the key goes with the last."""
+    with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
+        record = box[0] if isinstance(box[0], dict) else {}
+        left = [held for held in str(record.get(key) or "").split() if held != chat]
+        if left:
+            record[key] = " ".join(left)
+        else:
+            record.pop(key, None)
+        box[0] = record
+
+
 def spell(value: Any) -> str:
     """A value written the way the founder is asked to say it back.
 

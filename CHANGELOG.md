@@ -24,7 +24,8 @@
   founder's words and never the implementer's report, and takes a lens from its brief (tests
   against criteria, security and data); `web-researcher` runs at high. A spawn naming another
   model or effort than its role's is refused, as are `max` for an agent that only reads and
-  Haiku or Sonnet for one that can write. The founder-defaults skill carries the table.
+  Haiku or Sonnet for one that can write, a model judged by its family (`claude-opus-5-5[1m]`
+  is Opus). The founder-defaults skill carries the table.
 - **What `make ci` lacks of the safety net comes as cards, from traction up (decision 0122).** A
   session start, at most once a day, files one ledger card per missing piece: semgrep, gitleaks,
   a build with a smoke test; a 401-without-credentials test for a web backend; migration lint,
@@ -47,10 +48,12 @@
   shared configs, by hash — only once each pytest or go test fails now, an import of a symbol
   the project lacks counting; `--refactor` asks for green on the untouched baseline code.
   `pre-tool` then refuses writes, removals and new runner files there; the Stop gate's verdict
-  over a moved freeze is a refusal, and `--restore` puts the frozen bytes back. Only the
-  founder's `+refreeze` lifts or replaces it. The planner freezes as its last step; the
-  reviewer looks for `TESTING`/`PYTEST_CURRENT_TEST` checks, mocks of the project's own package
-  and `dependency_overrides`.
+  over a moved freeze is a refusal, and `--restore` puts the frozen bytes back. A frozen file
+  the trunk changed since the freeze and this tree took in as it is there is re-stamped, never
+  named or restored. The card's done or withdrawn ends the freeze; otherwise only the founder's
+  `+refreeze`, said to the chat holding it, lifts or replaces it. The planner freezes as its
+  last step; the reviewer looks for `TESTING`/`PYTEST_CURRENT_TEST` checks, mocks of the
+  project's own package and `dependency_overrides`.
 - **The founder's words reach the agents word for word (decision 0119).** Every message is kept
   whole, scrubbed of secrets, in Tier B per chat (20,000 characters a message, 200,000 a chat,
   the opening request kept), and a planner, implementer, reviewer or general-purpose agent is

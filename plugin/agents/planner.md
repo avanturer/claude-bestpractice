@@ -36,8 +36,8 @@ printed output is all that enters your context.
 5. **Map each criterion to its test ids** at the end of the spec.
 6. **Freeze them**: `claude-bp freeze <card> <test files>` (`--refactor` for tests of behaviour
    that stays). It runs them, refuses tests that do not fail now, and from then on no write in
-   this tree reaches them, their test directories or the runners' configuration until the
-   founder's `+refreeze`.
+   this tree reaches them, their test directories or the runners' configuration until the card
+   is done or withdrawn, or the founder's `+refreeze`.
 
 ## Output
 

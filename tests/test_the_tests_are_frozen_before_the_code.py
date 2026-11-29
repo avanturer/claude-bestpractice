@@ -10,13 +10,14 @@ The founder's plan: «Тесты нельзя подогнать. Замораж
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN, RepoCase, git
+from helpers import BIN, RepoCase, add_origin, another_clone, git, push_from
 
 from claude_bestpractice import config, evidence, freeze, plan
 
@@ -48,20 +49,23 @@ class FrozenCase(RepoCase):
         self.commit("product code")
         self.card = plan.add(self.ctx(), "the new symbol", done_when="new() is 2").id
 
-    def freeze_cli(self, *args: str) -> subprocess.CompletedProcess:
+    def freeze_cli(self, *args: str, chat: str = "") -> subprocess.CompletedProcess:
+        """`claude-bp freeze`, run from inside the chat `chat` names, or from no chat at all."""
+        env = {**os.environ, **({"CLAUDE_CODE_SESSION_ID": chat} if chat else {})}
         return subprocess.run([sys.executable, str(BIN / "claude-bp"), "freeze", *args],
-                              cwd=str(self.repo), capture_output=True, text=True, timeout=300)
+                              cwd=str(self.repo), capture_output=True, text=True, timeout=300,
+                              env=env)
 
-    def frozen(self, *tests: str) -> subprocess.CompletedProcess:
-        done = self.freeze_cli(self.card, *tests)
+    def frozen(self, *tests: str, chat: str = "") -> subprocess.CompletedProcess:
+        done = self.freeze_cli(self.card, *tests, chat=chat)
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         return done
 
     def record(self) -> dict | None:
         return freeze.live(self.ctx())
 
-    def founder_says(self, prompt: str) -> None:
-        self.run_hook("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+    def founder_says(self, prompt: str, chat: str = "s1") -> None:
+        self.run_hook("prompt-capture", {"session_id": chat, "hook_event_name": "UserPromptSubmit",
                                          "prompt": prompt})
 
     def pre_tool(self, tool: str, tool_input: dict, cwd=None) -> subprocess.CompletedProcess:
@@ -294,6 +298,139 @@ class TestAMovedFreezeIsNotEvidence(FrozenCase):
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertEqual(NEW_SYMBOL, (self.repo / "tests/test_new.py").read_text())
         self.assertEqual([], freeze.moved(self.ctx()))
+
+
+class TestWhatTheTrunkBroughtInIsNotAnEdit(FrozenCase):
+    """Another session merged a card that edits a test this tree froze, and this tree took the
+    trunk in, as the plugin tells every session to after a merge: the edit is the trunk's, made
+    and reviewed elsewhere, not this session's rigging."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        add_origin(self.repo, self.tmp)
+        self.other = another_clone(self.tmp / "origin.git", self.tmp / "other")
+        git(["checkout", "-q", "-b", "work"], self.repo)
+        self.write("tests/test_new.py", NEW_SYMBOL)
+
+    def trunk_takes(self, rel: str, text: str) -> None:
+        push_from(self.other, "main", rel, text)
+        git(["fetch", "-q", "origin"], self.repo)
+        git(["merge", "-q", "--no-edit", "origin/main"], self.repo)
+
+    def test_a_test_changed_on_the_trunk_and_taken_in_is_not_moved(self):
+        self.frozen("tests/test_new.py")
+        self.trunk_takes("tests/fixtures/data.json", '{"rows": 4}\n')
+        self.assertEqual([], freeze.moved(self.ctx()))
+        self.assertEqual(git(["hash-object", "tests/fixtures/data.json"], self.repo),
+                         self.record()["paths"]["tests/fixtures/data.json"])
+        verdict = evidence.verify(self.ctx(), [], ["app/core.py"], [sys.executable, "-c", "0"])
+        self.assertNotIn("frozen", verdict.reason)
+
+    def test_a_local_edit_of_the_same_file_is_still_moved(self):
+        self.frozen("tests/test_new.py")
+        self.trunk_takes("tests/fixtures/data.json", '{"rows": 4}\n')
+        freeze.moved(self.ctx())
+        self.write("tests/fixtures/data.json", '{"rows": 5}\n')
+        self.assertEqual(["tests/fixtures/data.json"], freeze.moved(self.ctx()))
+
+    def test_restore_never_writes_over_what_the_trunk_brought(self):
+        self.frozen("tests/test_new.py")
+        self.trunk_takes("tests/fixtures/data.json", '{"rows": 4}\n')
+        self.write("tests/test_new.py", "def test_new():\n    pass\n")
+        done = self.freeze_cli("--restore")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual('{"rows": 4}\n', (self.repo / "tests/fixtures/data.json").read_text())
+        self.assertEqual(NEW_SYMBOL, (self.repo / "tests/test_new.py").read_text())
+
+    def test_a_runner_file_and_a_section_the_trunk_brought_are_not_moved(self):
+        self.frozen("tests/test_new.py")
+        self.trunk_takes("tests/deeper/conftest.py", "import pytest\n")
+        self.trunk_takes("pyproject.toml", PYPROJECT.replace('"-q"', '"-q -ra"'))
+        self.assertEqual([], freeze.moved(self.ctx()))
+
+    def test_a_new_acceptance_test_removed_is_moved_though_the_trunk_never_had_it(self):
+        self.frozen("tests/test_new.py")
+        (self.repo / "tests/test_new.py").unlink()
+        self.assertEqual(["tests/test_new.py"], freeze.moved(self.ctx()))
+
+    def test_a_test_put_back_to_the_trunks_copy_is_moved_when_the_trunk_did_not_change_it(self):
+        self.write("tests/fixtures/data.json", '{"rows": 3, "case": "the card adds"}\n')
+        self.frozen("tests/test_new.py")
+        git(["checkout", "--", "tests/fixtures/data.json"], self.repo)
+        self.assertEqual(["tests/fixtures/data.json"], freeze.moved(self.ctx()))
+
+
+class TestAFreezeEndsWithItsCard(FrozenCase):
+    """The freeze guards one card's work: once the card is done or withdrawn, nothing is left
+    to guard, and the next card in the same tree freezes its own tests without the word."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+
+    def writable(self) -> bool:
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
+                                       "content": "def test_new():\n    pass\n"})
+        return not self.refused_as_frozen(proc)
+
+    def test_a_card_done_lifts_its_freeze(self):
+        landed, error = plan.complete(self.ctx(), self.card)
+        self.assertIsNotNone(landed, error)
+        self.assertIsNone(self.record())
+        self.assertTrue(self.writable())
+
+    def test_a_card_withdrawn_lifts_its_freeze(self):
+        taken = plan.withdraw_filed(self.ctx(), "", lambda task: task.id == self.card)
+        self.assertEqual([self.card], [task.id for task in taken])
+        self.assertIsNone(self.record())
+
+    def test_a_paused_card_keeps_its_freeze(self):
+        paused, error = plan.pause(self.ctx(), self.card, "waiting on the founder's answer")
+        self.assertIsNotNone(paused, error)
+        self.assertIsNotNone(self.record())
+        self.assertFalse(self.writable())
+        (self.repo / "tests/test_new.py").write_text("def test_new():\n    pass\n")
+        self.assertEqual(["tests/test_new.py"], freeze.moved(self.ctx()))
+
+    def test_a_freeze_whose_card_left_the_board_stops_applying_at_the_stop(self):
+        plan.find(self.ctx(), self.card).path.unlink()
+        (self.repo / "tests/test_new.py").write_text("def test_new():\n    pass\n")
+        self.assertEqual([], freeze.moved(self.ctx()))
+        self.assertIsNone(self.record())
+
+
+class TestTheWordIsTheChatsItWasSaidTo(FrozenCase):
+    """`+refreeze` is typed into one chat about the freeze in front of it: another chat's
+    `claude-bp freeze --lift` does not spend it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py", chat="chat-a")
+
+    def test_a_word_said_to_another_chat_does_not_lift_this_chats_freeze(self):
+        self.founder_says("+refreeze", chat="chat-b")
+        for caller in ("chat-a", "chat-b"):
+            self.assertEqual(1, self.freeze_cli("--lift", chat=caller).returncode, caller)
+        self.assertIsNotNone(self.record())
+        self.founder_says("+refreeze", chat="chat-a")
+        lifted = self.freeze_cli("--lift", chat="chat-a")
+        self.assertEqual(0, lifted.returncode, lifted.stdout + lifted.stderr)
+        self.assertIsNone(self.record())
+        self.assertTrue(config.approved(self.ctx(), config.APPROVE_REFREEZE))
+
+
+class TestAnUnreadableFileIsTheOnlyOneMoved(FrozenCase):
+    def test_one_frozen_file_git_cannot_hash_does_not_move_the_rest(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        locked = self.repo / "tests/fixtures/data.json"
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o644)
+        if os.access(locked, os.R_OK):
+            self.skipTest("this user reads a file whatever its mode")
+        self.assertEqual(["tests/fixtures/data.json"], freeze.moved(self.ctx()))
 
 
 class TestTheHotPathHashesOnlyWhatIsWritten(FrozenCase):

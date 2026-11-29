@@ -121,6 +121,22 @@ class TestACardCostsWhatItsHoldersSpentWhileHoldingIt(FuseCase):
         self.assertNotIn(task.id, self.state()["held"])
 
 
+class TestACountThatFailsLeavesTheLedgerStanding(FuseCase):
+    """The fuse counts; it never stops a close or a session start."""
+
+    def test_a_close_whose_cost_cannot_be_read_is_still_a_close(self):
+        task = self.claim_a_task("s1", "src/app.py")
+        with mock.patch.object(fuse, "closed", side_effect=OSError("a transcript went")):
+            landed, error = plan.complete(self.ctx(), task.id, sid(self.repo, "s1"))
+        self.assertIsNotNone(landed, error)
+        self.assertEqual(plan.DONE, plan.find(self.ctx(), task.id).state)
+
+    def test_the_board_line_says_nothing_while_the_record_is_held(self):
+        self.costed([100.0] * 20 + [200.0] * 10, start=10 * DAY)
+        with mock.patch.object(store, "guarded_json", side_effect=store.LockTimeout("held")):
+            self.assertEqual("", fuse.board_line(self.ctx()))
+
+
 class TestTheBaselineIsTheFirstTwentyCards(FuseCase):
     def test_before_twenty_the_fuse_is_off_and_spend_says_so(self):
         self.costed([100.0] * 19, start=10 * DAY)

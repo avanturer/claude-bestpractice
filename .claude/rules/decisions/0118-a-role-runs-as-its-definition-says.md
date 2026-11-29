@@ -42,4 +42,5 @@ production. Agents in fuddy started at 87k tokens of context, the rules of every
 
 ## Cost accepted
 A built-in agent sent to the web on Sonnet with every tool is refused once, naming the
-researcher. A role's call that spells its pinned values passes; any other value is refused.
+researcher. A role's call that spells its pinned values passes, a model read by its family as
+`spend.model_family` reads ids (`claude-opus-5-5[1m]` is Opus); any other value is refused.

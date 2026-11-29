@@ -174,8 +174,15 @@ def _moment(stamp: object) -> float:
 
 def model_tier(model: str) -> float:
     """What `model` costs against Sonnet, by the tier its id names."""
-    named = model.lower()
-    return next((price for tier, price in MODEL_TIERS if tier in named), 1.0)
+    family = model_family(model)
+    return next((price for tier, price in MODEL_TIERS if tier == family), 1.0)
+
+
+def model_family(model: str) -> str:
+    """The tier a model id or alias names — `claude-opus-5-5[1m]` and `opus` are both "opus" — or
+    "" where it names none of `MODEL_TIERS`."""
+    named = (model or "").lower()
+    return next((tier for tier, _ in MODEL_TIERS if tier in named), "")
 
 
 def _assistant_row(line: str) -> dict | None:

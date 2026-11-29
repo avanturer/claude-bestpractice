@@ -304,13 +304,18 @@ def board_line(ctx: GitContext) -> str:
     """At the first session start after the rung changed, one line; nothing otherwise."""
     if not _state(ctx).get("moves"):
         return ""
-    with store.guarded_json(_path(ctx), default={}) as box:
-        state = box[0] if isinstance(box[0], dict) else {}
-        moves = state.get("moves") or []
-        if int(state.get("said") or 0) >= len(moves):
-            return ""
-        state["said"] = len(moves)
-        box[0] = state
+    try:
+        with store.guarded_json(_path(ctx), default={}) as box:
+            state = box[0] if isinstance(box[0], dict) else {}
+            moves = state.get("moves") or []
+            if int(state.get("said") or 0) >= len(moves):
+                return ""
+            state["said"] = len(moves)
+            box[0] = state
+    except store.LockTimeout:
+        # A close holds the record past the wait: the move is said at the next start instead,
+        # and this one starts without waiting on a count.
+        return ""
     move = moves[-1]
     when = time.strftime("%Y-%m-%d", time.gmtime(move["at"]))
     return (f"\nfuse: rung {move['rung']} since {when} — {RUNG_SAYS[move['rung']]}; baseline "

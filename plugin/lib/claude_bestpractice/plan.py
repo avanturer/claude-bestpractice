@@ -24,6 +24,7 @@ ever committed.
 from __future__ import annotations
 
 import calendar
+import contextlib
 import hashlib
 import re
 import subprocess
@@ -599,6 +600,7 @@ def withdraw_filed(ctx: GitContext, source: str, answered) -> list[Task]:
             if (task.source == source and not task.owner and answered(task)
                     and _move_every(ctx, task.id, WITHDRAWN) is not None):
                 taken.append(task)
+                _unfreeze(ctx, task.id)
     return taken
 
 
@@ -629,6 +631,7 @@ def withdraw_unplanned(ctx: GitContext, opener: str) -> list[Task]:
             if (task.source == FROM_THE_FOUNDER and task.opened_by == opener
                     and _untouched(task) and _move_every(ctx, task.id, WITHDRAWN) is not None):
                 taken.append(task)
+                _unfreeze(ctx, task.id)
     return taken
 
 
@@ -1699,8 +1702,11 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
     from . import fuse
 
     # What its holders spent on it, booked against the baseline, outside the claim lock: it
-    # reads their transcripts (decision 0123).
-    fuse.closed(ctx, landed, time.time())
+    # reads their transcripts (decision 0123). A count, not the close: one that fails leaves the
+    # card done and the rest of a delivery's closes to run.
+    with contextlib.suppress(OSError, ValueError, store.LockTimeout):
+        fuse.closed(ctx, landed, time.time())
+    _unfreeze(ctx, landed.id)
 
     # Whoever was waiting on this is waiting right now, in a session that will not be
     # restarted for hours. `startable` already answers "what can begin"; nobody reads it
@@ -1716,6 +1722,15 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
                 sender=task_id,
             )
     return landed, ""
+
+
+def _unfreeze(ctx: GitContext, task_id: str) -> None:
+    """A card done or withdrawn ends the freeze of its tests in every tree: the work it guarded
+    is finished, and no word of the founder's is owed for that (decision 0121). A pause keeps it."""
+    from . import freeze
+
+    with contextlib.suppress(OSError):
+        freeze.ended(ctx, task_id)
 
 
 def _close_every_copy(ctx: GitContext, task_id: str, session_id: str) -> tuple[Task | None, str]:
