@@ -24,6 +24,7 @@ ever committed.
 from __future__ import annotations
 
 import calendar
+import contextlib
 import hashlib
 import re
 import subprocess
@@ -1699,8 +1700,10 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
     from . import fuse
 
     # What its holders spent on it, booked against the baseline, outside the claim lock: it
-    # reads their transcripts (decision 0123).
-    fuse.closed(ctx, landed, time.time())
+    # reads their transcripts (decision 0123). A count, not the close: one that fails leaves the
+    # card done and the rest of a delivery's closes to run.
+    with contextlib.suppress(OSError, ValueError, store.LockTimeout):
+        fuse.closed(ctx, landed, time.time())
 
     # Whoever was waiting on this is waiting right now, in a session that will not be
     # restarted for hours. `startable` already answers "what can begin"; nobody reads it
