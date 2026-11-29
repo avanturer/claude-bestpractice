@@ -433,7 +433,7 @@ def render(
     others = sessions.one_per_session(_siblings(ctx, me, others))
     now = time.time()
     head = [f"repo {ctx.worktree_root.name} | branch {me.branch} | baseline {me.baseline_commit[:12] or 'unborn'}",
-            *_alerts(ctx)]
+            *_alerts(ctx), *_held_lines(ctx, me)]
     parts: dict[str, list[str]] = {}
 
     # Before anything else this session might redo: dead ends on the files it is about
@@ -460,6 +460,31 @@ def render(
         parts["ledger"] = ["", ledger]
 
     return _fitted(head, parts, health_line(ctx, len(others) + 1, reaped), budget)
+
+
+# This session's own cards the head names, and how much of what finishes each.
+HELD_SHOWN = 2
+HELD_DONE_WHEN_CHARS = 160
+
+
+def _held_lines(ctx: GitContext, me: SessionRecord) -> list[str]:
+    """The cards this session holds, each with what finishes it (#432).
+
+    The plan part names a card by id and title and is the first to go for room, so a session
+    resumed or restarted on its card was never told the condition it had agreed on, and a card
+    filed with `--done-when` and no body came back as `(no detail)` in the restore. The body
+    stays in the ledger (`claude-bp-plan show`): it is the long half, and the restore carries it.
+    """
+    from . import plan
+
+    lines = []
+    for task in plan.held_by(ctx, me.session_id)[:HELD_SHOWN]:
+        condition = " ".join(task.done_when.split())
+        if len(condition) > HELD_DONE_WHEN_CHARS:
+            condition = condition[:HELD_DONE_WHEN_CHARS] + f" […`claude-bp-plan show {task.id}`]"
+        lines.append(f"this session holds {task.id} {task.title[:80]}"
+                     + (f"; done when: {condition}" if condition else ""))
+    return lines
 
 
 def _items_part(ctx: GitContext, branch: str, now: float) -> list[str]:
@@ -577,6 +602,86 @@ def _remembered(said: list[str], shown: dict, kept: list[int], now: float) -> di
     out = {key: stamp for key, stamp in shown.items() if key in keys}
     out.update({_notice_key(said[index]): now for index in kept})
     return out
+
+
+# What only the founder can settle here, said once (#427). A repository with no knowledge layer,
+# or one whose Tier A git cannot see, heard both at every start, in turn with the housekeeping:
+# to sessions that can answer neither what the product is nor an exclude rule they did not write.
+FOUNDERS_TODO = "FOR THE FOUNDER — only they can settle these; tell them once, then go on"
+
+
+def founders_todo(ctx: GitContext) -> dict[str, str]:
+    """What only the founder can resolve in this repository, by what each is about. Empty in
+    the steady state, which is every repository past its first starts."""
+    todo = {"knowledge": _no_layer(ctx), "hidden": _hidden(ctx)}
+    return {key: note for key, note in todo.items() if note}
+
+
+def _no_layer(ctx: GitContext) -> str:
+    """The layer is absent, not merely in another shape: `claude-bp init` leaves placeholders
+    only the founder can fill (decision 0007)."""
+    from . import onboard
+
+    if onboard.shape(ctx) != onboard.NONE:
+        return ""
+    return ("no knowledge layer here yet: run `claude-bp init`, then ASK THE FOUNDER for the "
+            "placeholders it leaves — what this is, who it is for, its non-goals. Those cannot "
+            "be derived from code and must not be invented.")
+
+
+def _hidden(ctx: GitContext) -> str:
+    """Git cannot see the layer this plugin calls committed (#66).
+
+    Undetectable from inside the plugin otherwise: every command asks the filesystem, which is
+    fine, and only git disagrees. The COUNT, because "eleven records die with this clone" is a
+    decision; measured from what git tracks, so a file committed before the rule is not lost.
+    """
+    where = store.hidden_from_git(ctx)
+    if not where:
+        return ""
+    lost = store.ignored_tier_a(ctx)
+    cost = f"{len(lost)} record(s) not in git" if lost else "nothing lost yet"
+    return (
+        f"GIT CANNOT SEE `{store.TIER_A_DIRNAME}/` — hidden by {where}; {cost}. The config the "
+        "gates read, the stage ratchet and the attempts a later session must not blindly redo "
+        f"are being written where nothing will ever commit them. Fix the rule in "
+        f"{where.split(':', 1)[0]}; the plugin does not edit it, because it did not write it. "
+        "(The task ledger is deliberately out of git and is not counted here — its files live "
+        "in the main checkout and outlive every worktree.)"
+    )
+
+
+def founders_todo_line(ctx: GitContext) -> str:
+    """The founder's to-do, at the first start that has it and again only at one where what an
+    item says changed, with only the items that changed. "" otherwise."""
+    todo = founders_todo(ctx)
+    fresh = said_once(ctx, todo)
+    if not fresh:
+        return ""
+    return (f"\n{FOUNDERS_TODO} (said once; `claude-bp status` lists it until done):"
+            + "".join(f"\n- {todo[key]}" for key in fresh))
+
+
+def said_once(ctx: GitContext, notes: dict[str, str]) -> list[str]:
+    """The keys of `notes` not said before in these words, remembered as said now.
+
+    Remembered by a fingerprint of the words, numbers taken out as `_notice_key` takes them,
+    so a count moving is not news and a different rule or a new item is. A key no longer
+    holding is forgotten, so an item that comes back after it was settled is said again.
+    """
+    marks = {key: _fingerprint(note) for key, note in notes.items() if note.strip()}
+    with store.guarded_json(store.tier_b(ctx, NOTICES_FILE), default={}) as box:
+        state = box[0] if isinstance(box[0], dict) else {}
+        held = state.get("once")
+        once = held if isinstance(held, dict) else {}
+        fresh = [key for key, mark in marks.items() if once.get(key) != mark]
+        state["once"] = marks
+        box[0] = state
+    return fresh
+
+
+def _fingerprint(note: str) -> str:
+    return hashlib.sha1(re.sub(r"\d+", "#", note.strip()).encode("utf-8")).hexdigest()[:16]
 
 
 def notices_left_off(ctx: GitContext) -> list[str]:

@@ -399,40 +399,30 @@ def _unfinished_line(ctx: GitContext, cfg) -> str:
 
 
 def _knowledge_line(ctx: GitContext) -> str:
-    """Say so when this repository has no knowledge layer. Once, and then never.
+    """Where a new rule belongs, in a repository whose instruction layer is the founder's own.
 
-    `Setup` fires on `--init`, and `claude-bp status` is a command the founder runs, so on
-    the ordinary install path nothing ever told a session the layer was missing. Verified:
-    a fresh session on a fresh repository went and edited code, and the layer was still
-    absent afterwards — the mechanism that asks the founder the three things only they know
-    was correct and never reached.
-
-    Costs nothing after the layer exists, which is every session but the first few.
+    A repository with NO layer is the founder's to settle, and `board.founders_todo_line` says
+    so once (#427): `Setup` fires on `--init`, and `claude-bp status` is a command the founder
+    runs, so on the ordinary install path nothing ever told a session the layer was missing,
+    and then the line said it at every start of a new repository.
     """
-    found = onboard.shape(ctx)
-    if found == onboard.OURS:
+    if onboard.shape(ctx) != onboard.ANOTHER:
         return ""
-    if found == onboard.ANOTHER:
-        # There IS a layer; it is in a different shape, in the same folder. Saying it is
-        # absent told a founder to start what they had finished months ago (#112).
-        # Counted as `claude-bp rules` and `status` count it, the founder's `~/.claude` files
-        # and MEMORY.md as loaded included, in tokens from bytes: the board said 71,332 bytes
-        # where `rules` said 46,800 tokens, of two different sets of files (#395).
-        total, files = rulescope.cost(ctx)
-        spent = rulescope.tokens(total)
-        over = (f" Past {rulescope.SCOPE_RULES_AT:,}: `claude-bp rules` names the largest "
-                "sections, and `/bestpractice:scope-rules` is how the founder has them moved "
-                "beside their files." if spent > rulescope.SCOPE_RULES_AT else "")
-        return (
-            f"\nknowledge layer: {len(files)} instruction file(s) here, ~{spent:,} tokens in "
-            "every turn, in the founder's own shape; a new rule belongs beside them, with "
-            "`paths:` naming the files it is about unless every session needs it, and "
-            f"`claude-bp init` would add a second layer, which is the founder's call.{over}"
-        )
+    # There IS a layer; it is in a different shape, in the same folder. Saying it is absent
+    # told a founder to start what they had finished months ago (#112). Counted as
+    # `claude-bp rules` and `status` count it, the founder's `~/.claude` files and MEMORY.md as
+    # loaded included, in tokens from bytes: the board said 71,332 bytes where `rules` said
+    # 46,800 tokens, of two different sets of files (#395).
+    total, files = rulescope.cost(ctx)
+    spent = rulescope.tokens(total)
+    over = (f" Past {rulescope.SCOPE_RULES_AT:,}: `claude-bp rules` names the largest "
+            "sections, and `/bestpractice:scope-rules` is how the founder has them moved "
+            "beside their files." if spent > rulescope.SCOPE_RULES_AT else "")
     return (
-        "\nno knowledge layer here yet: run `claude-bp init`, then ASK THE FOUNDER for the "
-        "placeholders it leaves — what this is, who it is for, its non-goals. Those cannot "
-        "be derived from code and must not be invented."
+        f"\nknowledge layer: {len(files)} instruction file(s) here, ~{spent:,} tokens in "
+        "every turn, in the founder's own shape; a new rule belongs beside them, with "
+        "`paths:` naming the files it is about unless every session needs it, and "
+        f"`claude-bp init` would add a second layer, which is the founder's call.{over}"
     )
 
 
@@ -491,37 +481,6 @@ def _worktree_line(ctx: GitContext, cfg, session_id: str = "") -> str:
         "Moving there is THIS PROJECT'S INSTRUCTION and needs no permission — use "
         "`EnterWorktree` with the path, or `cd`, and do not ask the founder about it. "
         "One tree per session."
-    )
-
-
-def _hidden_line(ctx: GitContext) -> str:
-    """Say it when git cannot see the layer this plugin calls committed.
-
-    The failure it reports is otherwise undetectable from inside the plugin: every command
-    reports success, because every command is asking the filesystem, and the filesystem is
-    fine. Only git disagrees, and nothing was looking. Reported as issue #66 after thirty
-    parked tasks turned out to be one `git worktree remove` from gone.
-
-    Costs nothing against the always-on budget in any repository where nothing hides it,
-    which is nearly all of them.
-    """
-    where = store.hidden_from_git(ctx)
-    if not where:
-        return ""
-    source = where.split(":", 1)[0]
-    # The COUNT, because "a layer is hidden" is an abstraction and "eleven records die with
-    # this clone" is a decision. Measured from what git actually tracks rather than from
-    # what the exclude rule says, so a file committed before the rule appeared is not
-    # counted as lost — several are, and reporting them would make the number untrustworthy.
-    lost = store.ignored_tier_a(ctx)
-    cost = f"{len(lost)} record(s) not in git" if lost else "nothing lost yet"
-    return (
-        f"\nGIT CANNOT SEE `{store.TIER_A_DIRNAME}/` — hidden by {where}; {cost}. The config "
-        "the gates read, the stage ratchet and the attempts a later session must not blindly "
-        f"redo are being written where nothing will ever commit them. Fix the rule in {source}; "
-        "the plugin does not edit it, because it did not write it. (The task ledger is "
-        "deliberately out of git and is not counted here — its files live in the main "
-        "checkout and outlive every worktree.)"
     )
 
 
@@ -611,6 +570,10 @@ def main() -> None:
     # one start it happened, and the rotation that left one off had nothing to show it again.
     with contextlib.suppress(Exception):
         body += skilluse.notice(ctx)
+    # What only the founder can settle — no knowledge layer, a Tier A git cannot see — said at
+    # the first start that has it and again when it changes, never at every start (#427).
+    with contextlib.suppress(Exception):
+        body += board.founders_todo_line(ctx)
     with contextlib.suppress(Exception):
         body += skillcheck.board_line(ctx)
     # What `make ci` lacks from traction up, filed as cards once a day at most (decision 0122).
@@ -671,7 +634,6 @@ def main() -> None:
                _stale_rules_line(ctx),
                # Silent until the layer actually grew, and silent again once it is trimmed back.
                knowledge.rules_growth(ctx),
-               _hidden_line(ctx),
                # A settings file that does not parse, or the founder's rules that do nothing.
                standing]
     body += board.fit_notices(ctx, notices, budget - board.size(body))
