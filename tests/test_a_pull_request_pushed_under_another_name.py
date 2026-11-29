@@ -15,7 +15,7 @@ import os
 import time
 from unittest import mock
 
-from helpers import add_origin, git
+from helpers import add_origin, git, stub_program
 from test_two_pull_requests_on_one_word import LINK, TwoPullRequestsCase
 
 from claude_bestpractice import board, delivery, migrate, pullrequest, store
@@ -176,9 +176,8 @@ class TestTheTreeOnTheLocalBranchFindsIt(PushedCase):
 
     def github_has_for(self, head: str, number: int) -> None:
         """A `gh` that lists the pull request only when asked about `head`."""
-        stub = self.stubs / "gh"
-        stub.write_text('#!/bin/sh\ncase "$*" in *"--head $WANTED "*) '
-                        'printf \'%s\' "$FAKE_GH_LIST";; *) printf "[]";; esac\n')
+        stub_program(self.stubs, "gh", '#!/bin/sh\ncase "$*" in *"--head $WANTED "*) '
+                     'printf \'%s\' "$FAKE_GH_LIST";; *) printf "[]";; esac\n')
         patched = mock.patch.dict(os.environ, {
             "PATH": f"{self.stubs}{os.pathsep}{os.environ.get('PATH', '')}", "WANTED": head,
             "FAKE_GH_LIST": json.dumps([{"number": number, "url": LINK.format(number),

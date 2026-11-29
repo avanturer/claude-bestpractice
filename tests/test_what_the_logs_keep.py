@@ -14,7 +14,7 @@ import threading
 import time
 from unittest import mock
 
-from helpers import RepoCase, git
+from helpers import RepoCase, git, stub_program
 
 from claude_bestpractice import board, evidence, migrate, plan, pullrequest, store
 
@@ -224,9 +224,8 @@ class TestANumberNoHookHeard(LogCase):
         stubs = self.tmp / "gh-stub"
         stubs.mkdir()
         self.asked_log = self.tmp / "gh-asked.log"
-        (stubs / "gh").write_text('#!/bin/sh\necho "$*" >> "$GH_ASKED_LOG"\n'
+        stub_program(stubs, "gh", '#!/bin/sh\necho "$*" >> "$GH_ASKED_LOG"\n'
                                   "printf '%s' \"$FAKE_GH_LIST\"\n")
-        (stubs / "gh").chmod(0o755)
         self.stubs = stubs
 
     def github_has(self, listed: list) -> None:

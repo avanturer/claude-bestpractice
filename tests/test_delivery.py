@@ -8,7 +8,7 @@ import subprocess
 import sys
 import unittest
 
-from helpers import BIN, RepoCase, git
+from helpers import BIN, RepoCase, git, stub_program
 
 
 class DeliveryCase(RepoCase):
@@ -225,8 +225,7 @@ class TestShipOpensAnObligation(DeliveryCase):
 
         stubs = self.tmp / "bin"
         stubs.mkdir()
-        (stubs / "gh").write_text(gh)
-        (stubs / "gh").chmod(0o755)
+        stub_program(stubs, "gh", gh)
         env = {**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}"}
         return subprocess.run([sys.executable, str(BIN / "claude-bp-ship"), "--pr"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=180, env=env)
