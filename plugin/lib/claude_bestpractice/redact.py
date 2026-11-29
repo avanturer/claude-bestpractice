@@ -30,6 +30,8 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         r"(?:[\s\S]{0,16384}?-----END[A-Z ]*PRIVATE KEY(?: BLOCK)?-----|[A-Za-z0-9+/=\s]{0,16384})")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b")),
     ("bearer", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{20,}")),
+    # A Telegram bot's token, as @BotFather hands it out: the bot's id, a colon, 35 characters.
+    ("telegram-bot-token", re.compile(r"(?<![A-Za-z0-9_])\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])")),
     # Assignment forms catch the long tail: FOO_TOKEN=..., "password": "..."
     # The optional quote before the separator matters: JSON keys are quoted, so
     # `"api_key": "..."` has a `"` between the name and the colon.
@@ -418,27 +420,86 @@ _NEVER_A_CREDENTIAL = (_is_indirection, _is_measurement, _is_address, _is_elided
 _CODE_WHEN_BARE = (_is_reference, _is_expression, _is_coordinate, _is_regex_literal, _is_constant)
 
 
+# Scrubbed and never refused, as a header is: a founder's message is kept whole for 14 days and
+# put in every writer's brief (decision 0119), and pastes of `.env` files and chat came back with
+# `DB_PASS=…`, `ENCRYPTION_KEY=<hex>`, a Sentry DSN's key, `export MY_PWD=…` and `пароль: …` in
+# them. Read wider than the write gate may read: a name holding PASS, PWD, KEY or DSN is in code
+# as often as in a secret (`SORT_KEY`, `$PWD`), and a refused write costs the turn.
+# - a name of the kind assigned a value, `export` or not, past the same tests of code the
+#   assignment form takes, and one that carries a digit or runs eight characters after `=`;
+# - the user part of a URL with no password, `https://<key>@o1.ingest.sentry.io/1`, unless it
+#   is a name in lower-case letters, as `git@` and a person's login are;
+# - the word for a password, then a separator or a space, then a value read as the name's is.
+#   "password reset flow" and "password: incorrect" stay prose.
+_NAMED_SECRET = re.compile(
+    r"(?i)\b(?P<name>[A-Z0-9_]*(?:PASS|PWD|SECRET|TOKEN|KEY|DSN|PRIVATE|CREDENTIAL)[A-Z0-9_]*)"
+    r"(?P<sep>[\"']?[ \t]*[:=][ \t]*)(?P<quote>[\"'`]?)(?P<value>[^\s\"'`,;]{6,})"
+)
+_URL_USER = re.compile(r"(?<![a-z0-9+.\-])\b(?P<scheme>[a-z][a-z0-9+.\-]*)://"
+                       r"(?P<user>[^\s:/@]+)@(?P<host>[^\s:/@]+)")
+_A_LOGIN = re.compile(r"[a-z][a-z._-]{0,31}")
+_PASSWORD_WORD = re.compile(
+    r"(?i)(?<![\w-])(?P<name>password|passwd|\u043f\u0430\u0440\u043e\u043b\u044c)"
+    r"(?P<sep>[ \t]*[:=][ \t]*|[ \t]+)(?P<quote>[\"'`]?)(?P<value>[^\s\"'`,;]{6,})"
+)
+
+
+def _a_value_worth_scrubbing(value: str, sep: str) -> bool:
+    """A literal by its look: no placeholder, no prose, no path, nothing scrubbed already. One
+    with no digit counts only after `=`: "password: required" is a message."""
+    if REDACTED in value or value.startswith("/") or _is_placeholder(value):
+        return False
+    if _is_indirection(value) or _is_prose(value) or _is_measurement(value):
+        return False
+    return any(ch.isdigit() for ch in value) or ("=" in sep and len(value) >= 8)
+
+
+def _scrub_named(match: "re.Match") -> str:
+    """`_NAMED_SECRET` and `_PASSWORD_WORD`: the value out, the name and its separator kept."""
+    worth = _a_value_worth_scrubbing(match.group("value"), match.group("sep"))
+    if not worth or _is_not_a_secret(match):
+        return match.group(0)
+    return f"{match.group('name')}{match.group('sep')}{REDACTED}"
+
+
+def _scrub_url_user(match: "re.Match") -> str:
+    user = match.group("user")
+    if REDACTED in user or _A_LOGIN.fullmatch(user) or _is_placeholder(user):
+        return match.group(0)
+    return f"{match.group('scheme')}://{REDACTED}@{match.group('host')}"
+
+
+def _scrub_assigned(match: "re.Match") -> str:
+    return match.group(0) if _is_not_a_secret(match) else f"{match.group('name')}={REDACTED}"
+
+
+def _scrub_url_credentials(match: "re.Match") -> str:
+    if _is_local_default(match.group("user"), match.group("secret"), match.group("host")):
+        return match.group(0)
+    return f"{match.group(1)}://{REDACTED}@{match.group('host')}"
+
+
+def _scrub_header(match: "re.Match") -> str:
+    return f"{match.group('name')}{match.group('sep')}{REDACTED}"
+
+
+# How a detector's match is replaced where the whole match is not simply the secret.
+_REPLACE = dict(zip(("assigned-secret", "url-credentials"), (_scrub_assigned, _scrub_url_credentials)))
+_SCRUBBED_ONLY = ((_HEADER_CREDENTIAL, _scrub_header), (_URL_USER, _scrub_url_user),
+                  (_NAMED_SECRET, _scrub_named), (_PASSWORD_WORD, _scrub_named))
+
+
 def scrub(text: str) -> str:
-    """Return `text` with anything that looks like a credential replaced."""
+    """Return `text` with anything that looks like a credential replaced: every detector `find`
+    refuses a write for, then the shapes only scrubbed (`_SCRUBBED_ONLY`)."""
     if not text:
         return text
     out = text
     for name, pattern in _PATTERNS:
-        if name == "assigned-secret":
-            out = pattern.sub(
-                lambda m: m.group(0) if _is_not_a_secret(m) else f"{m.group('name')}={REDACTED}",
-                out,
-            )
-        elif name == "url-credentials":
-            out = pattern.sub(
-                lambda m: m.group(0) if _is_local_default(
-                    m.group("user"), m.group("secret"), m.group("host")
-                ) else f"{m.group(1)}://{REDACTED}@{m.group('host')}",
-                out,
-            )
-        else:
-            out = pattern.sub(REDACTED, out)
-    return _HEADER_CREDENTIAL.sub(lambda m: f"{m.group('name')}{m.group('sep')}{REDACTED}", out)
+        out = pattern.sub(_REPLACE.get(name, REDACTED), out)
+    for pattern, replace in _SCRUBBED_ONLY:
+        out = pattern.sub(replace, out)
+    return out
 
 
 def find(text: str) -> list[str]:

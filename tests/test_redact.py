@@ -571,3 +571,63 @@ class TestTheTradeTheseNamesMake(unittest.TestCase):
         for line in ("password = correct_horse_battery", "DB_PASSWORD=CORRECT_HORSE_BATTERY",
                      'cfg = "token: abcdefghij"'):
             self.assertEqual([], redact.find(line), line)
+
+
+class TestWhatAPasteKeepsForTwoWeeks(unittest.TestCase):
+    """A founder's message is kept whole for 14 days and put in every writer's brief (decision
+    0119), so `scrub` meets pastes of `.env` files, shell lines and chat. Each of these came
+    back whole. Built here in pieces, so no file of the suite holds one."""
+
+    HEX = "9f8a" + "3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d"
+    BOT = "7123456789:" + "AAH" + "x9Kq2Lm4Np6Rt8Vw0Yz1Ab3Cd5Ef7Gh9"
+    SECRETS = (
+        ("DB_PASS=" + "Zq8vLx2pRt9wKm", "Zq8vLx2pRt9wKm"),
+        ("ENCRYPTION_KEY=" + HEX, HEX),
+        ("SENTRY_DSN=https://" + "4f3e2d1c0b9a8f7e6d5c4b3a29180716" + "@o1.ingest.sentry.io/1",
+         "4f3e2d1c0b9a8f7e6d5c4b3a29180716"),
+        ("бот: " + BOT, BOT.split(":")[1]),
+        ("export MY_PWD=" + "Zq8vLx2pRt9wKm", "Zq8vLx2pRt9wKm"),
+        ("password " + "Zq8vLx2pRt9wKm", "Zq8vLx2pRt9wKm"),
+        ("пароль: " + "Zq8vLx2pRt9wKm", "Zq8vLx2pRt9wKm"),
+        ("Пароль= " + "Zq8vLx2pRt9wKm", "Zq8vLx2pRt9wKm"),
+        ("db_password: " + "Zq8vLx2pRt9wKm", "Zq8vLx2pRt9wKm"),
+        ("PRIVATE=" + "Zq8vLx2pRt9wKm", "Zq8vLx2pRt9wKm"),
+        ("api_credential=" + "Zq8vLx2pRt9wKm", "Zq8vLx2pRt9wKm"),
+    )
+
+    PROSE = (
+        "the key insight is that the cache is cold",
+        "token budget 400, and the key: keep it short",
+        "password reset flow is broken on the login screen",
+        "пароль сбрасывается через почту, проверь форму входа",
+        "Key: the brief goes first",
+        "ssh://git@github.com/org/repo.git and https://alice@example.com/x",
+        "max_tokens=4000 and sort_keys=True",
+        "PWD=/home/hedge/dev/project",
+        "the password field must accept 64 characters",
+        "STRIPE_SECRET_KEY=[REDACTED] stays as it was",
+        "api_key = os.environ['API_KEY']",
+    )
+
+    def test_each_comes_back_without_its_value(self):
+        for text, value in self.SECRETS:
+            with self.subTest(text=text):
+                scrubbed = redact.scrub(text)
+                self.assertNotIn(value, scrubbed)
+                self.assertIn(redact.REDACTED, scrubbed)
+
+    def test_ordinary_prose_and_code_come_back_whole(self):
+        for text in self.PROSE:
+            with self.subTest(text=text):
+                self.assertEqual(text, redact.scrub(text))
+
+    def test_a_bot_token_is_refused_in_a_write_as_well(self):
+        self.assertIn("telegram-bot-token", redact.find("TG=" + self.BOT))
+
+    def test_what_is_only_scrubbed_is_never_refused(self):
+        """A name read wider than the write gate reads it: one word too many out of a note costs
+        nothing, a refused write costs the turn."""
+        for text in ("DB_PASS=" + "Zq8vLx2pRt9wKm", "SORT_KEY=updated_at_desc",
+                     "https://" + "4f3e2d1c0b9a8f7e6d5c4b3a29180716" + "@o1.ingest.sentry.io/1"):
+            with self.subTest(text=text):
+                self.assertEqual([], redact.find(text))
