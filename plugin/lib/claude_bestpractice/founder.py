@@ -327,6 +327,27 @@ def answered_beforehand_refusal(fields: list[str]) -> str:
     )
 
 
+# The questions one dialog puts to the founder, at most: their number, where the tool takes four
+# (decision 0119). Which option comes first is the session's to write, and only said here.
+MOST_QUESTIONS = 3
+
+
+def questions_asked(tool_input: Any) -> int:
+    """How many questions a dialog's call asks, as the session sent it."""
+    return len(_questions(tool_input, None))
+
+
+def too_many_questions_refusal(asked: int) -> str:
+    """Why a dialog of more than `MOST_QUESTIONS` is refused, and the dialog that asks instead."""
+    return (
+        f"claude-bestpractice: this {QUESTION_TOOL} call asks {asked} questions, and the founder "
+        "takes at most three in one dialog.\n"
+        "  Ask at most three: the ones only they can answer. Decide the rest yourself and say what "
+        "you chose. In each question put the default option first, its label ending "
+        "\"(Recommended)\"."
+    )
+
+
 def asked_without_answers(ctx: GitContext, call: str) -> None:
     """Note that PreToolUse saw this dialog's call, `call` its id, carry no answer of its own."""
     if not call:

@@ -2177,6 +2177,18 @@ def _mend_words_read_in_the_locales_code_page(ctx: GitContext) -> str:
             "page put back as the founder wrote them")
 
 
+def _keep_what_running_chats_were_told(ctx: GitContext) -> str:
+    """The founder's words of each chat that was running when they began to be kept.
+
+    Its agents would be told nothing of the ask until the founder spoke again; the session
+    record's task statement is what of it there is (decision 0119).
+    """
+    from . import verbatim
+
+    started = verbatim.keep_what_a_running_chat_was_told(ctx)
+    return f"kept the task statement of {started} running chat(s) as its words" if started else ""
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2240,6 +2252,7 @@ _REPAIRS = {
     # 0054 read a statement whole and missed what the plugin stored beside the reading; it
     # marked itself done there all the same, so the run-by-run reading needs its own key.
     "0055-mend-the-words-0054-left-wrong": (1, _mend_words_read_in_the_locales_code_page),
+    "0056-keep-what-running-chats-were-told": (1, _keep_what_running_chats_were_told),
 }
 
 

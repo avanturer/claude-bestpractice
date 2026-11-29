@@ -779,6 +779,7 @@ def carried_files(ctx: GitContext) -> list[str]:
 # sessions off one lock.
 CARRIED_DIRS = (
     "inbox",                  # inbox.DIRNAME — facts queued for a session, not yet read
+    "verbatim",               # verbatim.DIRNAME — the founder's words, said once (decision 0119)
 )
 
 

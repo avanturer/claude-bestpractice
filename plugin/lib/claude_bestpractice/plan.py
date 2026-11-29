@@ -51,7 +51,11 @@ STATES = (NEXT, DOING, PAUSED, DONE)
 WITHDRAWN = "withdrawn"
 
 MAX_TITLE_CHARS = 120
-MAX_BODY_CHARS = 2_000
+# Far past any handoff, so that what it bounds is the history the plugin appends move by move:
+# at 2,000 the spec a planner wrote from the founder's words lost its middle on the next move
+# (decision 0119). The board shows no body, so none of it is paid for there. As long as the
+# longest message of the founder's that `verbatim` keeps.
+MAX_BODY_CHARS = 20_000
 
 # Past `MAX_BODY_CHARS` a card's body loses its middle. The head is the handoff a session wrote;
 # the tail is the history the plugin appends — a reopen, a delivery in part, the agents a pause

@@ -153,7 +153,10 @@ def _carried(ctx, rec) -> list:
         for task in mine:
             out.append(f"- CLAIMED BY THIS SESSION: {task.id} {task.title}")
             if task.body:
-                out.append(f"  {task.body[:400]}")
+                # Cut here and never in the card, which keeps it whole: the cut says where the
+                # rest is, or the head of a spec reads as all of it (decision 0119).
+                rest = f" […the whole body: `claude-bp-plan show {task.id}`]"
+                out.append(f"  {task.body[:400]}{rest if len(task.body) > 400 else ''}")
             if task.paths:
                 out.append(_paths_line(task.paths, MAX_CARRIED_CHARS - len("\n".join(out))))
     except Exception:  # noqa: BLE001 - a checkpoint that dies saves nothing

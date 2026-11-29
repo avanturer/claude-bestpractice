@@ -120,6 +120,12 @@ the body when the subject cannot carry the reason.
 - **Delegate a QUESTION, not a chapter.** An agent that comes back with a conclusion has
   earned its context. One that comes back with the files it read has spent it.
 
+## Speaking to the founder
+
+- **Criteria in Russian, as what they will see** («в письме приходит код из шести цифр»); a pull
+  request body carries those criteria, never the chat. A dialog asks three questions at most,
+  the default option first, marked "(Recommended)" **[count enforced]**.
+
 ## When a gate here blocks you **[enforced]**
 
 A refusal from this plugin is yours to resolve, and the founder is not the next step.
