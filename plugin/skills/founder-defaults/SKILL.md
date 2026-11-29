@@ -105,6 +105,10 @@ the body when the subject cannot carry the reason.
       module so none passes about 250k of context; backend and mobile are two implementers
       and an integration card with its own e2e test.
     - `bestpractice:web-researcher` (Sonnet, high) — one question from the web.
+- **The fuse** (decision 0123, `claude-bp spend --fuse`): when the last ten cards cost past the
+  first twenty's median, rung 1 runs the planner at `effort: "high"` — pass it; the gate sends a
+  planner call with no effort back for it. Rung 2 also asks the second review pass only on auth,
+  payments and migrations. Tests, the reviewer's first pass and the merge check never move.
 - **A small, clear change outside the risky paths** is yours: the failing test, the code,
   then the reviewer.
 - **A built-in agent that can write runs on `opus`; nothing that only reads runs at `max`.**

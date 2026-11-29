@@ -748,6 +748,9 @@ CARRIED = (
     # safetynet.FILE — which safety-net pieces were filed as cards. Purged, the ledger still
     # keeps them from being filed twice; the record is what spares reading it.
     "safety-net.json",
+    # fuse.FILE — when each card was claimed and what each closed one cost (decision 0123).
+    # Purged, the baseline began again and the claim moments of the cards in flight were gone.
+    "fuse.json",
 )
 # `failing-suite.json` is deliberately absent: the red ledger is Tier A, committed, and
 # this function never reaches it.

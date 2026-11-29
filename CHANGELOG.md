@@ -33,6 +33,14 @@
   founder where there is a UI. Present means reached from `make ci`/`make check`; a piece is
   filed once per clone (`safety-net.json`), and a withdrawn or finished card is not filed again.
   `claude-bp safetynet` lists each piece, whether it applies, is present, and its card.
+- **A fuse on what each card costs (decision 0123).** A card's close books what its holding
+  sessions and their subagents spent between claim and done, read off their transcripts alone;
+  the first twenty costed cards set the baseline. When the last ten cost over 20% past it, at
+  most once per ten cards, rung 1 runs the planner at `high` (a planner call naming no effort is
+  sent back for it) and rung 2 asks the second review pass only on auth, payments and
+  migrations; back at the baseline it steps back. Fix and revert commits on a card's files
+  within 14 days are its escaped bugs, and a rung after which more escape is stepped back and
+  never taken again. `claude-bp spend --fuse` lists each card; the board says a move once.
 
 ## v2.23.6
 
