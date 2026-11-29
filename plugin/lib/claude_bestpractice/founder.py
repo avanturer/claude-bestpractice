@@ -792,11 +792,16 @@ def heard(ctx: GitContext, approvals: dict[str, str], session_id: str, *, at: fl
         granted = pullrequest.accept_merges(ctx, approvals, session_id, at=at)
     except Exception:  # noqa: BLE001 - the word outlives its pool
         granted = dict(approvals)
-    config.record_switches(ctx, granted)
+    harness = hookio.harness_of(session_id, str(ctx.worktree_root))
+    if config.APPROVE_REFREEZE in granted:
+        # Kept by the chat it was said to: a word about the freeze in front of one chat is not
+        # another chat's to spend on its own (decision 0121).
+        config.pool_word(ctx, config.APPROVE_REFREEZE, harness or config.ANY_CHAT)
+    config.record_switches(ctx, {key: value for key, value in granted.items()
+                                 if key != config.APPROVE_REFREEZE})
     _log(ctx)
     store.append_jsonl(store.tier_b(ctx, WORDS), {
-        "id": ident, "at": at, "source": source, "kinds": sorted(approvals),
-        "harness": hookio.harness_of(session_id, str(ctx.worktree_root)),
+        "id": ident, "at": at, "source": source, "kinds": sorted(approvals), "harness": harness,
     })
 
 

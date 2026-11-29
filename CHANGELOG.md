@@ -48,10 +48,12 @@
   shared configs, by hash — only once each pytest or go test fails now, an import of a symbol
   the project lacks counting; `--refactor` asks for green on the untouched baseline code.
   `pre-tool` then refuses writes, removals and new runner files there; the Stop gate's verdict
-  over a moved freeze is a refusal, and `--restore` puts the frozen bytes back. Only the
-  founder's `+refreeze` lifts or replaces it. The planner freezes as its last step; the
-  reviewer looks for `TESTING`/`PYTEST_CURRENT_TEST` checks, mocks of the project's own package
-  and `dependency_overrides`.
+  over a moved freeze is a refusal, and `--restore` puts the frozen bytes back. A frozen file
+  the trunk changed since the freeze and this tree took in as it is there is re-stamped, never
+  named or restored. The card's done or withdrawn ends the freeze; otherwise only the founder's
+  `+refreeze`, said to the chat holding it, lifts or replaces it. The planner freezes as its
+  last step; the reviewer looks for `TESTING`/`PYTEST_CURRENT_TEST` checks, mocks of the
+  project's own package and `dependency_overrides`.
 - **The founder's words reach the agents word for word (decision 0119).** Every message is kept
   whole, scrubbed of secrets, in Tier B per chat (20,000 characters a message, 200,000 a chat,
   the opening request kept), and a planner, implementer, reviewer or general-purpose agent is
