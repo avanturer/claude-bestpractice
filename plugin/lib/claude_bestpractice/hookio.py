@@ -405,7 +405,7 @@ def deny_tool(reason: str) -> NoReturn:
     raise SystemExit(OK)
 
 
-def allow_tool(reason: str) -> NoReturn:
+def allow_tool(reason: str, context: str = "") -> NoReturn:
     """Approve a tool call outright, so the founder is never shown a prompt for it.
 
     The counterpart to `deny_tool`, and the only way a plugin can pre-approve anything: a
@@ -422,13 +422,16 @@ def allow_tool(reason: str) -> NoReturn:
     decide; this ends it. So it is only ever returned for a call this plugin can vouch
     for, and everything else falls through untouched.
     """
-    payload = {
+    payload: dict[str, Any] = {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "allow",
             "permissionDecisionReason": reason,
         }
     }
+    # What `emit_context` would have said, had the call not been vouched for: one ends the hook.
+    if context:
+        payload["hookSpecificOutput"]["additionalContext"] = fence(context)
     sys.stdout.write(json.dumps(payload))
     sys.stdout.flush()
     raise SystemExit(OK)

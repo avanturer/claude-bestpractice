@@ -390,6 +390,79 @@ def at_work(transcript_path: str, since: float = 0.0, but: str = "") -> list[str
             if how == AT_WORK and not (but and agent == but)]
 
 
+# ---------------------------------------------------------------------------------------------
+# What a spawn said when it came back.
+
+_NOTIFIED_AGENT = re.compile(r"<task-id>([^<\s]+)</task-id>")
+_NOTIFIED_RESULT = re.compile(r"<result>(.*)</result>", re.S)
+
+
+def said(response: object) -> str:
+    """What an agent's reply said, off the result of its `Agent` call: the text blocks of its
+    `content` (Claude Code 2.1.331), the text itself where a result is one. "" for a spawn sent
+    to the background, whose result carries the prompt it was sent and no reply."""
+    if isinstance(response, str):
+        return response
+    content = response.get("content") if isinstance(response, dict) else response
+    if isinstance(content, str):
+        return content
+    blocks = content if isinstance(content, list) else []
+    return "\n".join(str(block.get("text") or "") for block in blocks
+                     if isinstance(block, dict) and block.get("type") == "text")
+
+
+def came_back(transcript_path: str, kind: str) -> list[tuple[str, str, float]]:
+    """Each reply a spawn of agent type `kind` (`bestpractice:` or not) came back with in the
+    chat's transcript, oldest first: the agent's id (its call's where none is given), what it
+    said, and when. A foreground spawn's is its call's `tool_result`; a background one's is
+    the `<task-notification>` the harness queued under the call's id when it ended, which no
+    hook is handed."""
+    calls: set[str] = set()
+    back: list[tuple[str, str, float]] = []
+    for raw in founder.lines(transcript_path):
+        if b'"tool_use"' in raw and _A_SPAWN.search(raw):
+            calls |= _spawns_of(_decoded(raw), kind)
+        elif calls and b'"tool_result"' in raw:
+            back += _replies(_decoded(raw), calls)
+        elif calls and b'"queue-operation"' in raw and _NOTIFICATION.encode() in raw:
+            back += _notified(_decoded(raw), calls)
+    return back
+
+
+def _spawns_of(entry: dict, kind: str) -> set[str]:
+    """The ids of this entry's calls that spawn an agent of type `kind`."""
+    if entry.get("type") != "assistant":
+        return set()
+    return {str(block["id"]) for block in _blocks(entry)
+            if block.get("type") == "tool_use" and block.get("name") in SPAWN_TOOLS
+            and block.get("id") and isinstance(block.get("input"), dict)
+            and str(block["input"].get("subagent_type") or "").rsplit(":", 1)[-1] == kind}
+
+
+def _replies(entry: dict, calls: set[str]) -> list[tuple[str, str, float]]:
+    """The replies of `calls` this `tool_result` entry holds; none for a launch or an error."""
+    returned = entry.get("toolUseResult") if isinstance(entry.get("toolUseResult"), dict) else {}
+    if returned.get("status") == "async_launched":
+        return []
+    return [(str(returned.get("agentId") or block["tool_use_id"]),
+             said(returned) or said(block.get("content")), founder.moment(entry.get("timestamp")))
+            for block in _blocks(entry)
+            if block.get("type") == "tool_result" and block.get("tool_use_id") in calls
+            and block.get("is_error") is not True]
+
+
+def _notified(entry: dict, calls: set[str]) -> list[tuple[str, str, float]]:
+    """The reply a background agent of `calls` ended with, as its notification carries it."""
+    text = str(entry.get("content") or "")
+    if entry.get("operation") != "enqueue" or not text.lstrip().startswith(_NOTIFICATION):
+        return []
+    called = [call for call in _REPORTED.findall(text) if call in calls]
+    agent, reply = _NOTIFIED_AGENT.search(text), _NOTIFIED_RESULT.search(text)
+    if not called or reply is None:
+        return []
+    return [(agent.group(1) if agent else called[0], reply.group(1),
+             founder.moment(entry.get("timestamp")))]
+
 # The agent this plugin ships for research on the web, which reads nothing of the tree.
 WEB_RESEARCHER = "bestpractice:web-researcher"
 

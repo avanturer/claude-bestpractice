@@ -244,6 +244,43 @@ class TestAFrozenPathIsNotWritten(FrozenCase):
         self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
 
 
+class TestARiskyPathWrittenUnplannedIsSaidOnce(FrozenCase):
+    """Issue #428. The defaults said the planner goes before code on every risky path, marked
+    enforced, and nothing said a word to a session writing a payments module itself. Advisory,
+    as the defaults now say: one note per tree, and the write goes through."""
+
+    def said(self, proc: subprocess.CompletedProcess) -> str:
+        out = json.loads(proc.stdout or "{}").get("hookSpecificOutput") or {}
+        return str(out.get("additionalContext") or "")
+
+    def write_payments(self, rel: str = "app/payments.py") -> subprocess.CompletedProcess:
+        return self.pre_tool("Write", {"file_path": str(self.repo / rel),
+                                       "content": "def charge():\n    return 1\n"})
+
+    def test_the_first_write_to_a_risky_path_with_no_freeze_names_the_planner(self):
+        proc = self.write_payments()
+        self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout)
+        said = self.said(proc)
+        self.assertIn("bestpractice:planner", said)
+        self.assertIn("claude-bp freeze", said)
+        self.assertIn("payments", said)
+
+    def test_it_is_said_once_per_tree(self):
+        self.write_payments()
+        self.assertEqual("", self.said(self.write_payments("app/billing.py")))
+
+    def test_a_tree_with_its_tests_frozen_is_told_nothing(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        self.assertEqual("", self.said(self.write_payments()))
+
+    def test_a_path_that_is_no_risk_is_told_nothing(self):
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "app/core.py"),
+                                       "content": "def old():\n    return 1\n"})
+        self.assertEqual("", self.said(proc))
+        self.assertIn("bestpractice:planner", self.said(self.write_payments()))
+
+
 class TestOnlyTheFoundersWordLiftsIt(FrozenCase):
     def setUp(self) -> None:
         super().setUp()

@@ -2107,6 +2107,8 @@ def main() -> None:
     pr_vouch = ""
     # The tree and record of a merge the merge gate let through, whose lane is taken last.
     merge_lane = None
+    # What a write to a risky path with nothing frozen is told, once the call goes (#428).
+    risk_noted = ""
     if cfg.manage_pull_requests:
         command = str(ti.get("command", "")) if event.tool_name == "Bash" else ""
         # Everything below judges ONE merge, read off the line. The second of two merges went
@@ -2231,6 +2233,8 @@ def main() -> None:
                 # The pull request's own head, not the tree this session is standing in, as this
                 # clone names it: GitHub may have it under the name it was pushed as (#325).
                 pr_branch = pullrequest.local_branch(gated)
+                # A reviewer sent to the background replied where no hook heard it (#426).
+                mergecheck.hear_the_reviews(here, event.transcript_path)
                 problems = pullrequest.blockers(here, base, pr_branch)
                 if pullrequest.awaits_the_founder(problems) or pullrequest.findings_in(problems):
                     # Their word on the finish, or on a finding, may be in the transcript and
@@ -2844,6 +2848,8 @@ def main() -> None:
         held = freeze.refusal(ctx, writing_now, event.tool_name, ti)
         if held:
             deny(ctx, rec, held)
+        # And a risky path written with nothing frozen: said once per tree, refused never (#428).
+        risk_noted = freeze.unplanned_risk(ctx, writing_now)
 
         protected = [rel for rel in writing_now if _protected_state(rel)]
         protected += _founders_state(ctx, absolute)
@@ -3104,9 +3110,14 @@ def main() -> None:
     # Second, never first: a pull request call that any gate above refused never reaches
     # this line, and one that reached it has been judged rather than merely tolerated.
     vouched = vouched or pr_vouch
+    # Said only here, once every gate has let the write through: one refused was told nothing.
+    if risk_noted:
+        freeze.advised(ctx)
     # Never in a server's place: its own tools keep the prompt the founder set for them.
     if vouched and not event.raw.get(servers.SERVED_BY):
-        hookio.allow_tool(vouched)
+        hookio.allow_tool(vouched, context=risk_noted)
+    if risk_noted:
+        hookio.emit_context("PreToolUse", risk_noted)
 
     hookio.emit_silent()
 

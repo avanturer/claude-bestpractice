@@ -98,6 +98,46 @@ def live(ctx: GitContext) -> dict[str, Any] | None:
     return record
 
 
+# Where a tree was told once that it writes a risky path with no tests frozen (#428).
+ADVISED_DIR = "risky-writes"
+
+
+def unplanned_risk(ctx: GitContext, writing: list[str]) -> str:
+    """What a write of `writing` (this tree's paths) to a risky place, as `mergecheck.risky_places`
+    names one, is told where no freeze stands in the tree and the tree was not told before; ""
+    otherwise. Advisory: the founder's defaults put `bestpractice:planner` first there, and
+    nothing refuses a session that writes the code itself (#428)."""
+    from . import mergecheck
+
+    places = mergecheck.risky_places(dict.fromkeys(writing, 0))
+    if not places or _advised(ctx) or live(ctx) is not None:
+        return ""
+    kind, paths = next(iter(places.items()))
+    return (f"{paths[0]} is a risky path ({kind}), and no acceptance tests are frozen in this "
+            "tree. On a risky path the founder's defaults put `bestpractice:planner` before the "
+            "code: the spec from their words, the criteria and failing acceptance tests, frozen "
+            "with `claude-bp freeze <card>`. Said once for this tree; nothing is refused, and the "
+            "merge still asks an `independent-reviewer` of this diff.")
+
+
+def _advised_path(ctx: GitContext) -> Path:
+    return store.tier_b(ctx, ADVISED_DIR, record_path(ctx).name)
+
+
+def _advised(ctx: GitContext) -> bool:
+    """Was this tree, as its `.git` is now, told `unplanned_risk` already?"""
+    found = store.read_json(_advised_path(ctx), default=None)
+    return isinstance(found, dict) and found.get("tree") == _tree_id(ctx)
+
+
+def advised(ctx: GitContext) -> None:
+    """Keep that this tree was told, so that it is told once. A write that fails tells it again."""
+    try:
+        store.write_json(_advised_path(ctx), {"tree": _tree_id(ctx), "at": time.time()})
+    except OSError:
+        return
+
+
 def frozen_by_name(rel: str) -> bool:
     """Whether `rel` is a runner's file by its name alone, wherever it is and whether or not it
     exists yet."""

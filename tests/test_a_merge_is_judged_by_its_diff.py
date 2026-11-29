@@ -368,6 +368,131 @@ class TestTheRouteIsReadOffTheDiff(DiffCase):
         self.assertIn(mergecheck.UNREVIEWED, said)
 
 
+class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
+    """Issue #426. `claude-bp status` said "ready to merge" while the `independent-reviewer` had
+    come back blocking four times on the same branch (5, 3, 2, 1 blocking): only its start was
+    recorded, and its `VERDICT:` line was read nowhere."""
+
+    def came_back(self, text: str, agent: str = "a1") -> None:
+        """The reviewer started on the diff as it stands and returned `text`, its PostToolUse
+        as Claude Code 2.1.331 hands one that ran in the foreground."""
+        self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
+                                     "agent_id": agent, "agent_type": REVIEWER})
+        self.gate("pr-opened", {
+            "session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "Agent",
+            "tool_use_id": f"toolu_{agent}",
+            "tool_input": {"subagent_type": REVIEWER, "description": "review the diff",
+                           "prompt": "End with VERDICT: 0 blocking if nothing blocks."},
+            "tool_response": {"status": "completed", "agentId": agent, "agentType": REVIEWER,
+                              "content": [{"type": "text", "text": text}]}})
+
+    BLOCKING = "1. src/app.py:1 divides by zero on an empty cart.\n\nVERDICT: 2 blocking, 1 worth fixing"
+
+    def test_a_blocking_verdict_holds_the_merge(self):
+        self.ready()
+        self.came_back(self.BLOCKING)
+        said = self.refused()
+        self.assertIn(pullrequest.REVIEW_BLOCKING, said)
+        self.assertIn("2 blocking", said)
+
+    def test_the_status_line_says_it_is_blocked(self):
+        self.ready()
+        record = pullrequest._records(self.ctx())["feat/x"]
+        pullrequest.hand_off(self.ctx(), record, [], "s1")
+        self.came_back(self.BLOCKING)
+        listed = pullrequest._records(self.ctx())["feat/x"].get("blockers") or []
+        self.assertTrue(any(pullrequest.REVIEW_BLOCKING in item for item in listed), listed)
+
+    def test_a_later_clean_verdict_on_the_same_diff_lets_it_through(self):
+        self.ready()
+        self.came_back(self.BLOCKING, "a1")
+        self.came_back("Nothing blocks.\nVERDICT: 0 blocking", "a2")
+        self.assert_merges()
+
+    def test_a_code_change_after_it_is_not_held_by_it(self):
+        self.ready()
+        self.came_back(self.BLOCKING)
+        self.change("src/app.py", "x = 2\n")
+        self.accept()
+        self.assert_merges()
+
+    def test_the_founders_word_after_it_was_shown_merges_past_it(self):
+        self.ready()
+        self.came_back(self.BLOCKING)
+        self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
+        self.accept()
+        self.assert_merges()
+
+    def test_a_reply_with_no_count_records_nothing(self):
+        self.ready()
+        self.came_back("Verdict: approve. Nothing blocks the change.")
+        self.assert_merges()
+
+    def test_the_sessions_prompt_quoting_the_format_is_not_its_verdict(self):
+        """Sent to the background, the call returns at once with the prompt and no reply."""
+        self.ready()
+        self.gate("pr-opened", {
+            "session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "Agent",
+            "tool_use_id": "toolu_a1",
+            "tool_input": {"subagent_type": REVIEWER, "run_in_background": True},
+            "tool_response": {"isAsync": True, "status": "async_launched", "agentId": "a1",
+                              "prompt": "End with VERDICT: 3 blocking or VERDICT: 0 blocking."}})
+        self.assert_merges()
+
+    def test_a_background_reviewers_verdict_is_read_from_the_transcript(self):
+        """Its reply reaches the chat as a task notification, which no hook is handed."""
+        self.ready()
+        self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
+                                     "agent_id": "a1", "agent_type": REVIEWER})
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 1))
+        entries = [
+            {"type": "assistant", "timestamp": now, "message": {"content": [
+                {"type": "tool_use", "id": "toolu_1", "name": "Agent",
+                 "input": {"subagent_type": REVIEWER, "run_in_background": True}}]}},
+            {"type": "user", "timestamp": now,
+             "toolUseResult": {"isAsync": True, "status": "async_launched", "agentId": "a1"},
+             "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1",
+                                      "content": "launched"}]}},
+            {"type": "queue-operation", "operation": "enqueue", "timestamp": now,
+             "content": "<task-notification>\n<task-id>a1</task-id>\n"
+                        "<tool-use-id>toolu_1</tool-use-id>\n<status>completed</status>\n"
+                        "<result>Two bugs.\nVERDICT: 3 blocking, 0 worth fixing</result>\n"
+                        "</task-notification>"},
+        ]
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            for entry in entries:
+                handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
+        said = self.refused()
+        self.assertIn(pullrequest.REVIEW_BLOCKING, said)
+        self.assertIn("3 blocking", said)
+
+    def test_a_reply_heard_before_its_start_was_kept_is_read_back_at_the_merge(self):
+        """The founder's own branch: four reviews came back under 2.24.2, which kept only that
+        each started. Their replies are in the transcript, after the commit they read."""
+        self.ready()
+        self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
+                                     "agent_type": REVIEWER})
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 1))
+        entries = [
+            {"type": "assistant", "timestamp": now, "message": {"content": [
+                {"type": "tool_use", "id": "toolu_9", "name": "Agent",
+                 "input": {"subagent_type": REVIEWER}}]}},
+            {"type": "user", "timestamp": now,
+             "toolUseResult": {"status": "completed", "agentId": "a9", "agentType": REVIEWER,
+                               "content": [{"type": "text", "text": "VERDICT: 5 blocking"}]},
+             "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_9",
+                                      "content": [{"type": "text", "text": "VERDICT: 5 blocking"}]}]}},
+        ]
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            for entry in entries:
+                handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
+        self.assertIn("5 blocking", self.refused())
+
+    def test_the_last_verdict_line_is_the_one_read(self):
+        self.assertEqual(1, mergecheck.verdict_in("VERDICT: 5 blocking\n…\n**VERDICT: 1 blocking, 2 worth fixing**"))
+        self.assertIsNone(mergecheck.verdict_in("Verdict: approve."))
+
+
 class TestAMigrationsWholeDiffIsRead(DiffCase):
     def migrated(self, body: str, name: str = "migrations/0002_change.sql") -> None:
         self.ready({name: body})

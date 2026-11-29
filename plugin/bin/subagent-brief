@@ -92,7 +92,9 @@ def main() -> None:
     ctx = hookio.repo(event.cwd or os.getcwd())
     # The one event that names the agent's kind: a reviewer starting here is the review a merge
     # past the short path waits for, on the diff the branch has now (decision 0120).
-    mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""))
+    # Under its id, which its verdict comes back under (#426).
+    mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""),
+                             str(event.raw.get("agent_id") or ""))
 
     parts = [knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET)]
     try:

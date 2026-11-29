@@ -14,6 +14,10 @@ off git and GitHub when the merge is judged:
   merges on the founder's word, as a review finding does;
 * a diff past `FULL_PATH_LOGIC_LINES` lines of logic, or one touching a risky path, merges
   once an `independent-reviewer` has started on the diff as it stands;
+* the reviewer's last `VERDICT: <n> blocking` on the diff as it stands, while n is above
+  zero, stands in the way (`blocking_review`, listed by `pullrequest.blockers`): a later
+  verdict of none, or new code, clears it, and the founder's `+merge` after seeing it merges
+  past it, as it does a review finding (#426);
 * a migration that loses data — DROP, TRUNCATE, DELETE or UPDATE with no WHERE, in its forward
   half — merges on `+migration`; any other data migration is only noted.
 
@@ -61,6 +65,11 @@ _STOP_SECONDS = 1.0
 REVIEWS_DIR = "reviews"
 REVIEWS_KEPT = 8
 REVIEWER = "independent-reviewer"
+# What each review began on, by the agent's id, and what each came back with.
+STARTED = "started"
+VERDICTS = "verdicts"
+# The line plugin/agents/independent-reviewer.md ends its reply with, bold or not; its last one.
+_VERDICT = re.compile(r"(?i)\bVERDICT\b\W{0,6}(\d+)\s+blocking")
 
 # How each item begins on a merge's list, which is how the refusal knows whose it is.
 NOT_GREEN_AT_HEAD = "the suite has not passed on"
@@ -406,24 +415,24 @@ def _route(ctx: GitContext, diff: _Diff, branch: str, patch: str, judged: Judged
         "changes the code after it asks for another")
 
 
-def note_a_review(ctx: GitContext, agent_type: str) -> None:
+def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> None:
     """Record that an `independent-reviewer` started in this tree on the diff its branch's pull
-    request has now. Called at SubagentStart, the one event that names the agent's kind."""
-    from . import evidence
-
+    request has now, and under its id what it began on, which its verdict is about. Called at
+    SubagentStart, the one event that names the agent's kind."""
     if agent_type.rsplit(":", 1)[-1] != REVIEWER or not ctx.branch:
         return
     # At the tree's own HEAD, which is what the agent reads; the pushed copy may be behind it.
     patch = patch_of(ctx, _record_here(ctx), "HEAD")
     if not patch:
         return
-    path = store.tier_b(ctx, REVIEWS_DIR, f"{evidence._record_name(ctx.branch)}.json")
+    began = {agent_id: {"patch": patch, "head": ctx.head}} if agent_id else {}
     try:
-        with store.guarded_json(path, default={}) as box:
-            kept = [p for p in box[0].get("patches") or [] if p != patch] \
-                if isinstance(box[0], dict) else []
-            box[0] = {"branch": ctx.branch, "at": time.time(),
-                      "patches": (kept + [patch])[-REVIEWS_KEPT:]}
+        with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
+            held = box[0] if isinstance(box[0], dict) else {}
+            kept = [p for p in held.get("patches") or [] if p != patch]
+            box[0] = {**held, "branch": ctx.branch, "at": time.time(),
+                      "patches": (kept + [patch])[-REVIEWS_KEPT:],
+                      STARTED: _last({**_kept(held, STARTED), **began})}
     except (store.LockTimeout, OSError):
         # The agent starts all the same (`subagent-brief` fails open); the merge then asks for
         # a review this record would have shown, which is one more spawn and nothing worse.
@@ -442,11 +451,129 @@ def _record_here(ctx: GitContext) -> dict[str, Any]:
 
 def _reviewed(ctx: GitContext, branch: str) -> list[str]:
     """The diffs an `independent-reviewer` started on, on `branch`."""
+    found = store.read_json(_reviews_file(ctx, branch), default={})
+    return [str(p) for p in found.get("patches") or []] if isinstance(found, dict) else []
+
+
+def _reviews_file(ctx: GitContext, branch: str):
+    """Where the reviews of `branch` are kept: what each began on and came back with."""
     from . import evidence
 
-    found = store.read_json(store.tier_b(ctx, REVIEWS_DIR, f"{evidence._record_name(branch)}.json"),
-                            default={})
-    return [str(p) for p in found.get("patches") or []] if isinstance(found, dict) else []
+    return store.tier_b(ctx, REVIEWS_DIR, f"{evidence._record_name(branch)}.json")
+
+
+def _kept(held: dict[str, Any], key: str) -> dict[str, dict[str, Any]]:
+    """The rows of `held[key]`, by agent id, that are rows."""
+    rows = held.get(key)
+    return {str(k): v for k, v in rows.items() if isinstance(v, dict)} if isinstance(rows, dict) else {}
+
+
+def _last(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The `REVIEWS_KEPT` newest of `rows`, in the order they were added."""
+    return dict(list(rows.items())[-REVIEWS_KEPT:])
+
+
+# ---------------------------------------------------------------------------------------------
+# What the reviewer came back with (#426).
+
+
+def verdict_in(text: str) -> int | None:
+    """How many blocking findings a reviewer's reply says it has: its last `VERDICT:` line.
+    None where it says none in that form ("Verdict: approve." is not a count)."""
+    found = _VERDICT.findall(text or "")
+    return int(found[-1]) if found else None
+
+
+def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) -> bool:
+    """Record the verdict of the `independent-reviewer` `agent_id`, which came back at `at`
+    (now, where 0) with `reply`, against the diff it began on. Whether that is new.
+
+    Heard twice, from its result and again from the transcript, it is recorded once. One whose
+    start was not recorded (before 2.24.3, or a lock that timed out) is about the tree's HEAD,
+    where it came back after HEAD was committed; else nobody can say what it read."""
+    blocking = verdict_in(reply)
+    if blocking is None or not ctx.branch or not agent_id:
+        return False
+    row = _a_verdict(ctx, agent_id, blocking, at or time.time())
+    if row is None:
+        return False
+    try:
+        with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
+            held = box[0] if isinstance(box[0], dict) else {}
+            box[0] = {**held, "branch": ctx.branch,
+                      VERDICTS: _last({**_kept(held, VERDICTS), agent_id: row})}
+    except (store.LockTimeout, OSError):
+        return False
+    return True
+
+
+def _a_verdict(ctx: GitContext, agent_id: str, blocking: int, at: float) -> dict[str, Any] | None:
+    """The row `agent_id`'s verdict of `blocking`, come back at `at`, is kept as: the diff and
+    commit it began on and the count. None where it is on record already or nobody can say what
+    it read."""
+    held = store.read_json(_reviews_file(ctx, ctx.branch), default={})
+    held = held if isinstance(held, dict) else {}
+    if (_kept(held, VERDICTS).get(agent_id) or {}).get("blocking") == blocking:
+        return None
+    began = _kept(held, STARTED).get(agent_id) or _began_at_head(ctx, at)
+    if not began.get("patch"):
+        return None
+    return {"patch": str(began["patch"]), "head": str(began.get("head") or ""),
+            "blocking": blocking, "at": at}
+
+
+def _began_at_head(ctx: GitContext, at: float) -> dict[str, str]:
+    """The diff at the tree's HEAD, as a review that came back at `at` read it: {} where HEAD
+    was committed after that."""
+    committed = (_git(ctx, ["log", "-1", "--format=%ct", "HEAD"]) or "").strip()
+    if not committed.isdigit() or int(committed) > at:
+        return {}
+    return {"patch": patch_of(ctx, _record_here(ctx), "HEAD"), "head": ctx.head}
+
+
+def hear_the_reviews(ctx: GitContext, transcript_path: str) -> int:
+    """Record every `independent-reviewer` verdict the chat's transcript holds for this tree's
+    branch that no hook recorded: a reviewer sent to the background replies in a task
+    notification, which no hook is handed. Read only where a review of the branch started."""
+    from . import subagents
+
+    if not transcript_path or not ctx.branch or not _reviews_file(ctx, ctx.branch).is_file():
+        return 0
+    return sum(heard_a_review(ctx, agent, reply, at)
+               for agent, reply, at in subagents.came_back(transcript_path, REVIEWER))
+
+
+def blocking_review(ctx: GitContext, record: dict[str, Any], branch: str) -> list[str]:
+    """The reviewer's verdict on `branch`'s pull request (its record `record`) while it blocks,
+    as one item of its blockers; none where it does not.
+
+    The newest verdict about the diff the merge takes: one on the same diff (`patch_of`, so a
+    rebase keeps it), or a blocking one on a commit the merge takes a part of, as when the
+    review read a commit not pushed yet. A clean one counts only on the same diff."""
+    from . import pullrequest
+
+    held = store.read_json(_reviews_file(ctx, branch), default={}) if branch else {}
+    verdicts = list(_kept(held, VERDICTS).values()) if isinstance(held, dict) else []
+    head = head_of(ctx, record, branch) if verdicts else ""
+    patch = patch_of(ctx, record, head) if head else ""
+    about = [row for row in verdicts if _about(ctx, row, head, patch)]
+    latest = max(about, key=lambda row: float(row.get("at") or 0), default=None)
+    if latest is None or int(latest.get("blocking") or 0) <= 0:
+        return []
+    return [f"{pullrequest.REVIEW_BLOCKING}{int(latest['blocking'])} blocking issue(s) in the "
+            f"diff it read ({str(latest.get('patch'))[:8]}). Fix them and spawn the "
+            "`independent-reviewer` again on the result: its `VERDICT: 0 blocking` clears this, "
+            "and so does new code. Or show the founder what it found: their `+merge` after "
+            "seeing this merges past it"]
+
+
+def _about(ctx: GitContext, row: dict[str, Any], head: str, patch: str) -> bool:
+    """Is the verdict `row` about the diff at `head` (`patch`)?"""
+    if patch and row.get("patch") == patch:
+        return True
+    then = str(row.get("head") or "")
+    return bool(head and then and int(row.get("blocking") or 0) > 0) and \
+        (then == head or _code(ctx, ["merge-base", "--is-ancestor", head, then]) == 0)
 
 
 # ---------------------------------------------------------------------------------------------

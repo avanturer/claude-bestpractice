@@ -914,10 +914,14 @@ def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
         list(delivery.ready(ctx, base, merging=True)) if branch == ctx.branch
         else _about_the_pull_request(ctx, base, branch)
     )
-    from . import migration_numbers
+    from . import mergecheck, migration_numbers
 
     problems = _with_the_founders_word(ctx, branch, problems)
     problems.extend(_not_merged_past(ctx, branch, _findings(ctx, base, branch)))
+    # What the `independent-reviewer` came back with, read nowhere before #426: four blocking
+    # verdicts on one branch, and the status line said "ready to merge".
+    problems.extend(_not_merged_past(ctx, branch, mergecheck.blocking_review(
+        ctx, _record_of(ctx, branch) or {"branch": branch, "base": base}, branch)))
     problems.extend(migration_numbers.clashes(ctx, base, branch))
     return problems
 
@@ -964,8 +968,12 @@ FINDINGS_ACCEPTED = "findings_accepted"
 # How `mergecheck` lists a change to the files that decide what a green run is. Decided by the
 # founder as a review finding is: their `+merge` after seeing it takes it off (decision 0120).
 DECIDES_GREEN = "changes what decides green: "
-# A review finding as `_findings` lists it among a merge's blockers, or such a change.
-_FINDING = re.compile(rf"^(?:\d+ review finding\(s\): |{re.escape(DECIDES_GREEN)})")
+# How `mergecheck.blocking_review` lists the `independent-reviewer`'s blocking verdict on the
+# diff as it stands, decided by the founder as a review finding is (#426).
+REVIEW_BLOCKING = "the independent review found "
+# A review finding as `_findings` lists it among a merge's blockers, or either of those.
+_FINDING = re.compile(rf"^(?:\d+ review finding\(s\): |{re.escape(DECIDES_GREEN)}"
+                      rf"|{re.escape(REVIEW_BLOCKING)})")
 
 
 def _finish_accepted(ctx: GitContext, branch: str, record: dict[str, Any]) -> bool:
@@ -1406,8 +1414,8 @@ def _how_findings_are_decided(problems: list[str]) -> str:
     """The word that takes the review findings a merge's list carries off it."""
     if not findings_in(problems):
         return ""
-    return ("\nA review finding, or a change to what decides green, listed here is theirs to merge "
-            "past as it stands: a `+merge` they send after seeing this takes it off this pull "
+    return ("\nA review finding, a change to what decides green, or the independent review's "
+            "blocking verdict, listed here is theirs to merge past as it stands: a `+merge` they send after seeing this takes it off this pull "
             "request's list. A finding they rule false "
             "for good is `claude-bp dismiss <rule> <path>`, run when they ask for it.")
 
