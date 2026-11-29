@@ -210,9 +210,11 @@ def _count(value: object) -> int:
     return value if isinstance(value, int) and value > 0 else 0
 
 
-def replay(history: list[Turn], ceiling: int) -> tuple[float, int]:
+def replay(history: list[Turn], ceiling: int, since: float = 0.0) -> tuple[float, int]:
     """What one conversation would have spent compacted whenever it passed `ceiling`, and how
-    many compactions that takes. 0 for no ceiling.
+    many compactions that takes. 0 for no ceiling. With `since`, only the requests from then on
+    are added up, the whole conversation still replayed: cut at the window, its first request
+    there was taken for the always-on part, and every ceiling under it compacted on each one.
 
     Each request adds what it added in fact. A compaction reads the whole context once,
     writes a summary, and leaves the always-on part (the first request's context) plus
@@ -225,12 +227,18 @@ def replay(history: list[Turn], ceiling: int) -> tuple[float, int]:
         added, context = _grown(turn, before, context, ceiling)
         floor = floor or turn.context
         before = turn.context
+        cost, counted = 0.0, in_window(turn, since)
         if ceiling and context > ceiling:
-            spent += turn.tier * ((context - added) * READ + SUMMARY_OUT * OUT + KEPT * WRITE_1H)
+            cost = turn.tier * ((context - added) * READ + SUMMARY_OUT * OUT + KEPT * WRITE_1H)
             context = floor + KEPT + added
-            count += 1
-        spent += _spent_on(turn, context, added)
+            count += counted
+        spent += (cost + _spent_on(turn, context, added)) * counted
     return spent, count
+
+
+def in_window(turn: Turn, since: float) -> bool:
+    """Whether a request counts from `since` on; one whose line names no time always does."""
+    return not since or not turn.at or turn.at >= since
 
 
 def _grown(turn: Turn, before: int, context: int, ceiling: int) -> tuple[int, int]:
@@ -262,13 +270,15 @@ def measure(files: list[Path], since: float = 0.0, ceiling: int = 0) -> Report:
         bands={band: 0.0 for band in BANDS},
         replayed=dict.fromkeys((0, *limits), 0.0), compactions=dict.fromkeys(limits, 0))
     for path in files:
-        history = [turn for turn in turns(path) if not since or not turn.at or turn.at >= since]
-        if history:
-            _add(report, history)
+        history = turns(path)
+        if any(in_window(turn, since) for turn in history):
+            _add(report, history, since)
     return report
 
 
-def _add(report: Report, history: list[Turn]) -> None:
+def _add(report: Report, whole: list[Turn], since: float = 0.0) -> None:
+    """One conversation: what of it falls from `since` on is counted, the whole of it replayed."""
+    history = [turn for turn in whole if in_window(turn, since)]
     own = [turn for turn in history if not turn.side]
     report.conversations += 1
     report.requests += len(history)
@@ -279,12 +289,19 @@ def _add(report: Report, history: list[Turn]) -> None:
         report.floors.append(own[0].context)
     for at, turn in enumerate(history):
         _count_turn(report, turn, first=at == 0)
-    # A subagent's transcript is a conversation of its own, under the same ceiling. Agent
-    # turns written into a session's own file are not one: they stay as they were spent.
-    one, beside = (own, history) if own else (history, [])
+    _replay_into(report, whole, history, since)
+
+
+def _replay_into(report: Report, whole: list[Turn], history: list[Turn], since: float) -> None:
+    """The conversation replayed under each ceiling, `history` being its part in the window.
+
+    A subagent's transcript is a conversation of its own, under the same ceiling. Agent turns
+    written into a session's own file are not one: they stay as they were spent."""
+    mine = [turn for turn in whole if not turn.side]
+    one, beside = (mine, history) if mine else (whole, [])
     apart = sum(turn.spend for turn in beside if turn.side)
     for ceiling in report.replayed:
-        spent, count = replay(one, ceiling)
+        spent, count = replay(one, ceiling, since)
         report.replayed[ceiling] += spent + apart
         if ceiling:
             report.compactions[ceiling] += count

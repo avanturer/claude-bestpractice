@@ -167,6 +167,21 @@ class TestTheWeek(RepoCase):
         week = spend.measure(files, since=time.time() - spend.WEEK)
         self.assertLess(week.replayed[0], everything.replayed[0])
 
+    def test_a_conversation_begun_before_the_week_is_replayed_from_its_start(self):
+        """Cut at the window, its first request in it was taken for the always-on part: 450k
+        of floor, compacted on every request under 600k, and 300k read as dearer than 600k."""
+        old, new = "2020-01-01T00:00:00.000Z", time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        lines = [line("m0", written=50_000, timestamp=old)]
+        lines += [line(f"m{n}", read=50_000 + 10_000 * (n - 1), written=10_000, out=100,
+                       timestamp=old if n < 40 else new) for n in range(1, 80)]
+        path = self.home / ".claude" / "projects" / "-home-x-one" / "a.jsonl"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        files = spend.transcripts(self.ctx(), home=self.home, everywhere=True)[:1]
+        week = spend.measure([path], since=time.time() - spend.WEEK)
+        self.assertLess(week.replayed[300_000], week.replayed[600_000])
+        self.assertEqual(40, week.requests)
+        self.assertTrue(files)
+
     def test_a_ceiling_off_the_list_is_the_base(self):
         """A founder at 700k: the deltas are measured from 700k, not from no ceiling."""
         (self.home / ".claude" / "settings.json").write_text(
