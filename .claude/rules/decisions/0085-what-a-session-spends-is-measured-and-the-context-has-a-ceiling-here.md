@@ -11,13 +11,17 @@ request, and what the same conversations would have cost compacted at 300k, 500k
 with the replay's own check beside it and what the replay leaves out said under it. It names
 the ceiling in effect and where it is set, and recommends none.
 
-**This repository's sessions compact at 850,000 tokens** (`autoCompactWindow` in
-`.claude/settings.json`): the large context is used on purpose. The plugin sets no ceiling
-anywhere else: the setting is the founder's.
+**This repository's sessions compact at 600,000 tokens** (`autoCompactWindow` in
+`.claude/settings.json`), the founder's figure of 2026-11-29; it was 850,000 before. The plugin
+sets no ceiling anywhere else: the setting is the founder's.
 
 **A session's older checkpoints go when it writes a new one**, and any left for a month.
 
 ## Why
+For 600,000, on 2026-11-29, no reason was given:
+> комить 600тыс
+
+For 850,000, on 2026-11-11:
 > давай вообще автокомпакт поставим в районе 800тыс-900тыс, иначе это бред мы просто не будем
 > пользоваться огромным контекстом
 
@@ -34,6 +38,6 @@ answer was that spend on this repository's own sessions is not what matters.
   writes facts there, and this is a preference.
 
 ## Cost accepted
-A long session here reads most of a million tokens on every request. The replay is a model,
+A long session here reads up to 600,000 tokens on every request. The replay is a model,
 and prints how far it is from what was spent. A directory beside the checkout whose name
 begins with the checkout's is counted with it.
