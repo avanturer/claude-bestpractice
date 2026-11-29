@@ -25,6 +25,13 @@
   against criteria, security and data); `web-researcher` runs at high. A spawn naming another
   model or effort than its role's is refused, as are `max` for an agent that only reads and
   Haiku or Sonnet for one that can write. The founder-defaults skill carries the table.
+- **The founder's words reach the agents word for word (decision 0119).** Every message is kept
+  whole, scrubbed of secrets, in Tier B per chat (20,000 characters a message, 200,000 a chat,
+  the opening request kept), and a planner, implementer, reviewer or general-purpose agent is
+  told them at its start: the newest first, then the opening request, up to 3,000 characters,
+  with the file that holds all. A card keeps a body up to 20,000 characters, and the checkpoint
+  says `claude-bp-plan show` where it cuts one. A dialog of more than three questions is
+  refused. Repair 0056 starts a running chat's record from its task statement.
 
 ## v2.23.6
 

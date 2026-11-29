@@ -1,0 +1,177 @@
+"""The founder's words reach the agents a session delegates to, word for word (decision 0119).
+
+«Твои слова сохраняются дословно, очищенными от секретов, не в git.» An agent was handed the
+session's retelling of the ask and nothing else: the task statement is cut at 600 characters,
+a card's body was cut at 2,000, and the brief at an agent's start carried neither. A reviewer
+then judged a change against a paraphrase of what was asked.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+from helpers import REPO_ROOT, RepoCase, git, sid
+
+from claude_bestpractice import plan, sessions, store, verbatim
+
+OPENING = "Сделай экран входа по коду из письма, без пароля; код живёт десять минут. OPENING-MARK"
+
+# Built here, so that no file of the suite holds one whole.
+A_KEY = "sk_" + "live_" + "a" * 24
+
+
+class WordsCase(RepoCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("src/app.py", "x = 1\n")
+        self.commit("add the app module")
+        self.hook("session-start", hook_event_name="SessionStart")
+
+    def hook(self, gate: str, session: str = "S", env: dict | None = None, **event):
+        return self.run_hook(gate, {"session_id": session, **event}, env=env)
+
+    def say(self, prompt: str, session: str = "S") -> None:
+        proc = self.hook("prompt-capture", session, hook_event_name="UserPromptSubmit",
+                         prompt=prompt)
+        self.assertEqual(0, proc.returncode, proc.stderr)
+
+    def brief(self, kind: str = "bestpractice:implementer", env: dict | None = None) -> str:
+        proc = self.hook("subagent-brief", env=env, hook_event_name="SubagentStart",
+                         agent_id="a1", agent_type=kind)
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        said = json.loads(proc.stdout or "{}")
+        return said.get("hookSpecificOutput", {}).get("additionalContext", "")
+
+
+class TestTheWordsAreKeptWhole(WordsCase):
+    def test_a_message_past_the_statement_is_kept_word_for_word(self):
+        long = OPENING + "\n" + "\n".join(f"критерий {i}: экран показывает то-то" for i in range(120))
+        self.assertGreater(len(long), 3_000, "the fixture proves nothing")
+        self.say(long)
+        self.assertEqual([long], verbatim.said(self.ctx(), "S"))
+
+    def test_the_statement_the_board_quotes_stays_as_short_as_it_was(self):
+        self.say(OPENING + " " + "x" * 2_000)
+        record = sessions.get(self.ctx(), sid(self.repo, "S"))
+        self.assertLess(len(record.task_statement), 700)
+
+    def test_a_secret_in_it_is_kept_redacted(self):
+        self.say(f"Задеплой с STRIPE_SECRET_KEY={A_KEY} и проверь вход")
+        kept = verbatim.said(self.ctx(), "S")[0]
+        self.assertNotIn(A_KEY, kept)
+        self.assertIn("[REDACTED]", kept)
+        self.assertIn("и проверь вход", kept)
+
+    def test_they_are_kept_out_of_git(self):
+        self.say(OPENING)
+        files = list(store.tier_b(self.ctx(), verbatim.DIRNAME).glob("*"))
+        self.assertTrue(files, "nothing was kept")
+        for path in files:
+            self.assertIn(self.ctx().common_dir.resolve(), path.resolve().parents)
+        self.assertEqual("", git(["status", "--porcelain", "--untracked-files=all"], self.repo))
+
+    def test_a_purge_of_what_can_be_rebuilt_keeps_them(self):
+        self.say(OPENING)
+        store.purge_tier_b(self.ctx())
+        self.assertEqual([OPENING], verbatim.said(self.ctx(), "S"))
+
+    def test_a_block_the_harness_wrote_is_not_the_founders(self):
+        self.say("<task-notification><task-id>b1</task-id><status>completed</status>"
+                 "</task-notification>")
+        self.assertEqual([], verbatim.said(self.ctx(), "S"))
+
+    def test_a_pasted_log_cannot_balloon_the_record(self):
+        self.say(OPENING)
+        self.say("лог: " + "E" * (verbatim.MESSAGE_CHARS * 3))
+        for i in range(40):
+            self.say(f"сообщение {i}: " + "y" * 9_000)
+        kept = verbatim.said(self.ctx(), "S")
+        self.assertEqual(OPENING, kept[0], "the opening request is never the one dropped")
+        self.assertTrue(kept[-1].startswith("сообщение 39:"), kept[-1][:40])
+        self.assertTrue(all(len(text) <= verbatim.MESSAGE_CHARS + 200 for text in kept))
+        path = next(store.tier_b(self.ctx(), verbatim.DIRNAME).glob("*.jsonl"))
+        self.assertLessEqual(path.stat().st_size, verbatim.CHAT_BYTES)
+
+
+class TestTheBriefCarriesThem(WordsCase):
+    def test_a_writer_and_a_reviewer_are_told_what_was_asked(self):
+        self.say(OPENING)
+        self.say("И ещё: код приходит только на подтверждённую почту. SECOND-MARK")
+        for kind in ("bestpractice:implementer", "bestpractice:planner",
+                     "bestpractice:independent-reviewer", "general-purpose"):
+            with self.subTest(kind=kind):
+                brief = self.brief(kind)
+                self.assertIn(OPENING, brief)
+                self.assertIn("SECOND-MARK", brief)
+
+    def test_an_agent_that_only_searches_is_not(self):
+        self.say(OPENING)
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(REPO_ROOT / "plugin")}
+        for kind in ("Explore", "claude-code-guide", "bestpractice:web-researcher"):
+            with self.subTest(kind=kind):
+                self.assertNotIn("OPENING-MARK", self.brief(kind, env=env))
+
+    def test_the_newest_and_the_opening_are_kept_when_the_cap_bites(self):
+        self.say(OPENING)
+        for i in range(12):
+            self.say(f"уточнение NUMBER-{i:02d}: " + "z" * 900)
+        brief = self.brief()
+        self.assertIn("NUMBER-11", brief)
+        self.assertIn("NUMBER-10", brief)
+        self.assertIn("OPENING-MARK", brief)
+        self.assertNotIn("NUMBER-01", brief)
+        self.assertLess(len(brief), 10_000)
+        self.assertIn(verbatim.DIRNAME, brief, "the brief says where the rest of them is")
+
+    def test_another_chats_words_are_not_told(self):
+        self.say(OPENING)
+        self.say("Совсем другая задача из соседнего чата. OTHER-CHAT", session="T")
+        self.assertNotIn("OTHER-CHAT", self.brief())
+
+
+class TestAChatRunningAtTheUpgradeKeepsWhatItWasTold(WordsCase):
+    STEP = "0056-keep-what-running-chats-were-told"
+
+    def repair(self) -> str:
+        from claude_bestpractice import migrate
+
+        return migrate._REPAIRS[self.STEP][1](self.ctx())
+
+    def test_its_agents_are_told_its_statement_until_the_founder_speaks_again(self):
+        self.say(OPENING)
+        store.tier_b(self.ctx(), verbatim.DIRNAME, "S.jsonl").unlink()
+        self.assertIn("1", self.repair())
+        self.assertIn("OPENING-MARK", self.brief())
+
+    def test_a_chat_whose_words_are_kept_is_left_as_it_is(self):
+        self.say(OPENING)
+        self.say("второе сообщение")
+        self.assertEqual("", self.repair())
+        self.assertEqual(2, len(verbatim.said(self.ctx(), "S")))
+
+
+class TestACardKeepsWhatWasWrittenOnIt(WordsCase):
+    def test_a_long_body_is_kept_whole_in_the_card(self):
+        body = "\n".join(f"слова основателя, строка {i}: " + "w" * 60 for i in range(120))
+        self.assertGreater(len(body), 2_000, "the fixture proves nothing")
+        task = plan.add(self.ctx(), "a card with the founder's words", body=body)
+        plan.claim(self.ctx(), task.id, sid(self.repo, "S"), self.ctx().branch)
+        self.assertEqual(body, plan.find(self.ctx(), task.id).body)
+
+    def test_a_checkpoint_that_shows_part_of_it_says_where_the_rest_is(self):
+        self.say(OPENING)
+        body = "\n".join(f"строка {i}: " + "w" * 60 for i in range(40))
+        task = plan.add(self.ctx(), "a card with a long body", body=body, paths=["src/app.py"],
+                        done_when="stated")
+        plan.claim(self.ctx(), task.id, sid(self.repo, "S"), self.ctx().branch)
+        proc = self.hook("checkpoint", hook_event_name="PreCompact", trigger="manual")
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        written = sorted(store.checkpoint_dir(self.ctx()).glob("*.md"))[-1].read_text()
+        self.assertIn(f"claude-bp-plan show {task.id}", written)
+
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()

@@ -1874,6 +1874,10 @@ def main() -> None:
         carried = founder.answered_beforehand(event.tool_input)
         if carried:
             hookio.deny_tool(founder.answered_beforehand_refusal(carried) + REFUSAL_IS_YOURS)
+        # The founder's number of questions in one dialog, counted off the call (decision 0119).
+        asked = founder.questions_asked(event.tool_input)
+        if asked > founder.MOST_QUESTIONS:
+            hookio.deny_tool(founder.too_many_questions_refusal(asked) + REFUSAL_IS_YOURS)
         founder.asked_without_answers(ctx, str(event.raw.get("tool_use_id") or ""))
         hookio.emit_silent()
 

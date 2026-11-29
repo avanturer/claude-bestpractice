@@ -1,6 +1,5 @@
 # Decisions
 
-- [0108] A defect reported outside every repository is kept on the machine — `decisions/0108-a-defect-outside-every-repository-is-kept-on-the-machine.md`
 - [0109] A stack lands one step a call, and a deletion that closes its pull request is refused — `decisions/0109-a-stack-lands-one-step-a-call.md`
 - [0110] A skill is checked where it stands, and a copy with its own licence is its upstream's — `decisions/0110-a-skill-is-checked-where-it-stands-and-a-copy-is-its-upstreams.md`
 - [0111] A merge waiting only on a run is the session's, and the passing run says to merge — `decisions/0111-a-merge-waiting-on-a-run-is-the-sessions-and-a-pass-says-to-merge.md`
@@ -11,4 +10,5 @@
 - [0116] A script's calls meet every hook a direct call meets, and nothing here is built for scripts — `decisions/0116-a-scripts-calls-meet-every-hook-a-direct-call-meets.md`
 - [0117] The plugin holds the founder's global defaults, and keeps what they change after it — `decisions/0117-the-plugin-holds-the-founders-global-defaults.md`
 - [0118] A role runs as its definition says, a writer runs on Opus, and a reader never at max — `decisions/0118-a-role-runs-as-its-definition-says.md`
-- ... 103 older, see `decisions/`
+- [0119] The founder's words reach the agents word for word, and a dialog asks three at most — `decisions/0119-the-founders-words-reach-the-agents-word-for-word.md`
+- ... 104 older, see `decisions/`
