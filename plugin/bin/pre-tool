@@ -2915,10 +2915,11 @@ def main() -> None:
         # moved on (#163). The overlap is still worth knowing about; it is a fact, and
         # facts go to the inbox rather than into a refusal.
         if cfg.leases_enabled and touched:
+            agent = str(event.raw.get("agent_id") or "")
             owner = sessions.acquire_lease(
-                ctx, event.session_id, touched[0], ttl=cfg.lease_ttl_seconds
+                ctx, event.session_id, touched[0], ttl=cfg.lease_ttl_seconds, agent_id=agent
             )
-            for neighbour in sessions.elsewhere_on(ctx, touched[0], event.session_id):
+            for neighbour in sessions.elsewhere_on(ctx, touched[0], event.session_id, agent):
                 other = sessions.get(ctx, neighbour)
                 where = f" on {other.branch}" if other else " in another tree"
                 inbox.post(ctx, neighbour,

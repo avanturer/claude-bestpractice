@@ -1287,12 +1287,14 @@ def _holder_stands(ctx: GitContext, holder: dict, now: float) -> bool:
     return pid_alive(int(holder.get("pid", -1)))
 
 
-def acquire_lease(ctx: GitContext, session_id: str, relpath: str, ttl: float = 1800.0) -> str | None:
+def acquire_lease(ctx: GitContext, session_id: str, relpath: str, ttl: float = 1800.0,
+                  agent_id: str = "") -> str | None:
     """Claim exclusive intent to edit a path.
 
     Returns None on success, or the owning session id on refusal. Re-acquiring your
     own lease is idempotent, and a lease whose owner is dead or whose TTL expired is
-    taken over rather than respected.
+    taken over rather than respected. `agent_id` is the hook's name for the agent making the
+    claim, "" for a chat's own call: `elsewhere_on` tells two agents of one chat apart by it.
     """
     now = time.time()
     pid, trust = resolve_owner()
@@ -1309,6 +1311,7 @@ def acquire_lease(ctx: GitContext, session_id: str, relpath: str, ttl: float = 1
             "pid_trust": trust,
             "acquired_at": now,
             "expires_at": now + ttl,
+            "agent_id": agent_id,
         }
         box[0] = table
     return None
@@ -1337,22 +1340,27 @@ def leases_held_by(ctx: GitContext, session_id: str, tree: Path | None = None) -
     return sorted(path for where, path in held if tree is None or where == str(tree))
 
 
-def elsewhere_on(ctx: GitContext, relpath: str, session_id: str) -> list[str]:
+def elsewhere_on(ctx: GitContext, relpath: str, session_id: str,
+                 agent_id: str = "") -> list[str]:
     """Live sessions in OTHER trees that have claimed this same path.
 
     Not a refusal and never one: they are editing a different file with the same name, on
     a different branch, and what comes of that is a merge. It is worth knowing before the
     merge rather than after it, which is a fact, and facts travel by the inbox (#163).
 
-    Never one of this chat's own: an agent it sent off with `isolation: "worktree"` edits in
+    Never a chat and its own hand: an agent it sent off with `isolation: "worktree"` edits in
     its own tree under the chat's harness id, and each file it shared with the chat woke the
     chat with a notice about itself, a dozen in ten minutes from nine agents (#386). The chat
     merges what its agents bring back; a `claude -p` it started is passed over the same way.
+    Two of its agents, or two `claude -p` it started, share that harness id too, and are
+    siblings each merging into the chat without the other: they still hear of each other.
+    `agent_id` is the hook's for the call asking, as `acquire_lease` takes it.
     """
     table = _lease_table(store.read_json(_leases_path(ctx), default={}))
     now = time.time()
     mine = str(ctx.worktree_root)
     harness = hookio.harness_of(session_id, mine)
+    asking: dict[str, Any] | None = None
     out = []
     for key, holder in table.items():
         tree, path = split_lease_key(key)
@@ -1362,6 +1370,31 @@ def elsewhere_on(ctx: GitContext, relpath: str, session_id: str) -> list[str]:
         if held_by == session_id or not _holder_stands(ctx, holder, now):
             continue
         if harness and hookio.composed_from(held_by, harness):
-            continue
+            if asking is None:
+                pid, trust = resolve_owner()
+                asking = {"pid": pid, "pid_trust": trust, "agent_id": agent_id}
+            if _a_chat_and_its_own(asking, holder):
+                continue
         out.append(held_by)
     return sorted(set(out))
+
+
+def _a_chat_and_its_own(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Of two claims under one harness id, is one the chat's and the other its own hand's, an
+    agent's or a `claude -p`'s, or are both the chat's? False for two siblings.
+
+    Two agent ids are two agents of the chat, and one id is one agent in two trees. Otherwise
+    the CLI process decides, as the claims recorded it: an agent runs inside its chat's, so one
+    process is the chat and its agent; a `claude -p` is a CLI of its own under the chat's, so
+    one process above the other is the chat and its `claude -p`, two side by side are siblings,
+    and an agent beside a `claude -p` is too. Where either pid is not a CLI's, nothing tells
+    them apart, and they are a chat and its own, as #386 asked.
+    """
+    agents = [str(claim.get("agent_id") or "") for claim in (one, other)]
+    if all(agents):
+        return agents[0] == agents[1]
+    pids = [int(claim.get("pid") or 0) if claim.get("pid_trust") == PID_TRUST_OWNER else 0
+            for claim in (one, other)]
+    if min(pids) <= 0 or pids[0] == pids[1]:
+        return True
+    return not any(agents) and _related(*pids)
