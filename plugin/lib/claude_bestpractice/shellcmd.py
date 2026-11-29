@@ -820,3 +820,51 @@ def runs_a_string(line: str) -> bool:
 def _awk_runs_none(line: str, at: int) -> bool:
     written = _AWK_PROGRAM.match(line, at)
     return written is not None and not _AWK_RUNS.search(written["program"])
+
+# How many spellings one word may be expanded to; past it, what is left is read as written.
+_MAX_EXPANSIONS = 64
+
+
+def brace_expanded(word: str) -> list[str]:
+    """The words bash makes of `word` by brace expansion, or `word` alone where it makes none.
+
+    Only a comma list expands (`a{b,c}d`, nested ones too). A brace with no comma at its own
+    level, `{}`, `{x}`, `${VAR}` and one never closed stay as written, as bash leaves them. A
+    sequence, `{1..3}`, is left as well: no name this plugin guards is spelled with one.
+    """
+    done: list[str] = []
+    pending = [word]
+    while pending and len(done) + len(pending) <= _MAX_EXPANSIONS:
+        current = pending.pop(0)
+        found = _brace_list(current)
+        if found is None:
+            done.append(current)
+            continue
+        start, end, items = found
+        pending.extend(current[:start] + item + current[end + 1:] for item in items)
+    return done + pending
+
+
+def _brace_list(text: str) -> tuple[int, int, list[str]] | None:
+    """The first brace in `text` bash would expand: where it opens and closes, and its items."""
+    for start, char in enumerate(text):
+        if char != "{" or text[start - 1:start] == "$":
+            continue
+        end, commas = _brace_closed(text, start)
+        if end >= 0 and commas:
+            cuts = [start, *commas, end]
+            return start, end, [text[a + 1:b] for a, b in zip(cuts, cuts[1:])]
+    return None
+
+
+def _brace_closed(text: str, start: int) -> tuple[int, list[int]]:
+    """Where the brace opened at `start` closes, -1 for never, and the commas at its level."""
+    depth, commas = 0, []
+    for at in range(start, len(text)):
+        if text[at] in "{}":
+            depth += 1 if text[at] == "{" else -1
+            if depth == 0:
+                return at, commas
+        elif text[at] == "," and depth == 1:
+            commas.append(at)
+    return -1, commas

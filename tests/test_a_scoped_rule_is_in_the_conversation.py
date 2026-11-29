@@ -132,6 +132,26 @@ class TestTheGate(ScopeCase):
         second = self.write_new("mobile/app/new.tsx")
         self.assertNotEqual("deny", self.hook_decision(second), self.hook_reason(second))
 
+    def test_a_rule_the_loop_wrote_is_one_it_has(self) -> None:
+        """Decision 0124 was refused to the session that had just written it, at the first edit of
+        a file it governs: the Write carried its text into the conversation."""
+        self.mod("rules-heard")
+        self.claim_a_task("h1", ".claude/rules/landing.md", "landing/new.tsx")
+        rule = '---\npaths: ["landing/**"]\n---\n\n# Landing\n\nOne hero per page.\n'
+        proc = self.call("Write", {"file_path": str(self.repo / ".claude/rules/landing.md"),
+                                   "content": rule})
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        (self.repo / ".claude/rules/landing.md").write_text(rule, encoding="utf-8")
+        proc = self.write_new("landing/new.tsx")
+        self.assertNotIn("landing.md", self.hook_reason(proc))
+
+    def test_a_rule_written_where_the_module_is_silent_turns_nothing_on(self) -> None:
+        self.claim_a_task("h1", ".claude/rules/landing.md", "mobile/app/new.tsx")
+        self.call("Write", {"file_path": str(self.repo / ".claude/rules/landing.md"),
+                            "content": "# Landing\n"})
+        proc = self.write_new("mobile/app/new.tsx")
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+
     def test_a_rule_the_module_saw_attached_is_not_asked_for(self) -> None:
         self.mod("rules-heard")
         said = self.mod("rules-loaded", loop="",

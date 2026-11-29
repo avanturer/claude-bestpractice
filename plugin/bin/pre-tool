@@ -148,25 +148,53 @@ _STATE_BY_NAME = re.compile(
 
 def _names_guarded_state(word: str, tier_b: str) -> bool:
     """Does this word of a shell line point at enforcement state: a protected file, a directory
-    holding one, a pattern that matches either, or Tier B by its path or by name?"""
-    import fnmatch
+    holding one, a pattern that matches either, or Tier B by its path or by name?
 
+    A brace is read as bash expands it, and only then: `{failing-suite,last-green}.json` is two
+    names, and `{}`, `{{.Names}}`, `{enclosingToolUseId:me}` and a Python dict are text. Any
+    brace at all used to answer yes, and from a linked tree, whose path holds `.claude/`, every
+    word of a line is read under that path: `find … -exec rm {} +`, `docker ps --format
+    '{{.Names}}'`, a `python3 -c` with a dict in it and a grep for minified JavaScript were
+    each refused as writing the plugin's state, 39 lines in a fortnight of one machine (#417)."""
     name = word.replace("\\", "/").casefold()
     if tier_b.casefold() in name or _STATE_BY_NAME.search(name):
         return True
+    return any(_names_protected(spelled) for spelled in shellcmd.brace_expanded(name))
+
+
+_PATH_RUN = re.compile(r"[^\s'\"`()<>|;&,]*")
+_LITERAL_OPENS = re.compile(r"[(\[,=]\s*['\"][^'\"\s]*$")
+
+
+def _a_literal_in_code(name: str, at: int) -> bool:
+    """Whether the path starting at `at` sits in a string literal handed to a call, an index
+    or an assignment: `Path('…`, `open("…`, `p = '…`."""
+    return bool(_LITERAL_OPENS.search(name, max(0, at - 200), at))
+
+
+def _names_protected(name: str) -> bool:
+    """`_names_guarded_state` for one spelling with no brace left to expand: from each
+    `.claude/` in it, a protected path, a directory holding one, or a pattern matching either.
+    Each, because a linked tree's own path is `…/.claude/worktrees/<name>/`."""
+    import fnmatch
+
     at = name.find(".claude/")
-    if at < 0:
-        return False
-    tail = name[at:].rstrip("/")
-    for path in PROTECTED_STATE:
-        guarded = path.rstrip("/")
-        if guarded in name or guarded.startswith(tail + "/"):
-            return True
-        if any(mark in tail for mark in "*?[{"):
-            parts = guarded.split("/")
-            holders = ["/".join(parts[:count]) for count in range(2, len(parts) + 1)]
-            if "{" in tail or any(fnmatch.fnmatchcase(holder, tail) for holder in holders):
+    while at >= 0:
+        tail = name[at:].rstrip("/")
+        # Code an interpreter reads names the directory as a string handed to a call,
+        # `Path('.claude/claude-bestpractice')`: the path as it runs to the quote that ends it.
+        # Only there: a sentence quoting the path in a report's argument names nothing.
+        spelled = _PATH_RUN.match(tail).group(0).rstrip("/") if _a_literal_in_code(name, at) else tail
+        for path in PROTECTED_STATE:
+            guarded = path.rstrip("/")
+            if guarded in name or guarded.startswith((tail + "/", spelled + "/")):
                 return True
+            if any(mark in tail for mark in "*?["):
+                parts = guarded.split("/")
+                holders = ["/".join(parts[:count]) for count in range(2, len(parts) + 1)]
+                if any(fnmatch.fnmatchcase(holder, tail) for holder in holders):
+                    return True
+        at = name.find(".claude/", at + 1)
     return False
 
 
@@ -239,6 +267,17 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
 
         body = _EDGE_BRACKETS.sub("", _HEREDOC.sub(lambda m: " " * len(m.group(0)), literal))
         parsed = shellcmd.segments(body)
+        if not parsed and "$(" in body:
+            # A bare `$(…)` is one the tokeniser declines, and the line was then judged as text:
+            # `ls $(git rev-parse --git-common-dir)/claude-bestpractice | head` was refused as a
+            # write. Its command is judged as a line of its own, and the word it stands in is
+            # read as the same word quoted, which still names what it names.
+            for inner in shellcmd.substitutions(body):
+                named = guarded_state_named(inner, here, tier_b)
+                if named:
+                    return named
+            body = _quoted_substitutions(body)
+            parsed = shellcmd.segments(body)
         if not parsed:
             if _names_guarded_state(literal, where) or _uses(literal, held):
                 return " ".join(literal.split())[:120]
@@ -263,6 +302,14 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
         if named and acts:
             return named
     return ""
+
+
+def _quoted_substitutions(body: str) -> str:
+    """`body` with each outermost `$(…)` that stands bare put in double quotes."""
+    for inner in shellcmd.substitutions(body):
+        bare = f"$({inner})"
+        body = re.sub(rf'(?<!")({re.escape(bare)})', lambda found: f'"{found.group(1)}"', body)
+    return body
 
 
 def _uses(word: str, held: set[str]) -> bool:
@@ -619,6 +666,12 @@ def signature(event: hookio.HookEvent) -> str:
     edits = ti.get("edits")
     if isinstance(edits, list):
         anchors.extend(str(e.get("old_string", "")) for e in edits if isinstance(e, dict))
+    # A Write's content is what it does: the whole file. Four writes of one file with four
+    # different bodies were refused as one call run four times, while each was the change a
+    # gate's refusal of the one before it had asked for (decision 0017). A retry that changes
+    # one character of an Edit's replacement is still the same call.
+    if event.tool_name == "Write":
+        anchors.append(str(ti.get("content") or ""))
     seed = "\u0000".join([str(target), *(a for a in anchors if a)])
     # `surrogatepass`, not `surrogateescape`: the second only round-trips the surrogates
     # that decoding bytes produces, and a paste can carry any lone one. `echo "\ud800"`
@@ -902,6 +955,24 @@ def deny(ctx, rec, reason: str) -> None:
     one place and the Stop gate can tell a turn that resolved a block from a turn that
     ended on one.
     """
+    remember_refusal(ctx, rec, reason)
+    hookio.deny_tool(reason + REFUSAL_IS_YOURS)
+
+
+# How many refusals a session's record keeps the first line of, newest last.
+RECENT_REFUSALS = 6
+
+
+def remember_refusal(ctx, rec, reason: str) -> None:
+    """Record the refusal the Stop gate asks about, and keep it among the session's last few.
+
+    The last few because a defect report is filed after the refusal it is about, and often after
+    another: #422 and #423 went out quoting a card refusal that came later, the only one the
+    report could see. `claude-bp-report` carries the one its words name (`defects.refusal_meant`).
+    """
+    said = reason.strip().splitlines()[0][:160]
+    current = sessions.get(ctx, rec.session_id) or rec
+    kept = [line for line in (current.refusals or []) if line != said]
     sessions.touch(ctx, rec.session_id, refusal={
         "at": time.time(),
         # What the session had done when it was refused. The Stop gate compares it
@@ -909,9 +980,8 @@ def deny(ctx, rec, reason: str) -> None:
         "calls": rec.tool_calls,
         # The first line only. The whole reason is already in front of the model; this
         # is so the Stop gate can name what it is asking about.
-        "said": reason.strip().splitlines()[0][:160],
-    })
-    hookio.deny_tool(reason + REFUSAL_IS_YOURS)
+        "said": said,
+    }, refusals=[*kept, said][-RECENT_REFUSALS:])
 
 
 def deny_for_founder(ctx, rec, reason: str) -> None:
@@ -1070,7 +1140,10 @@ _SEGMENTS = re.compile(r"&&|\|\||;|\n")
 # never on brackets, so `(cd x && git pull)` arrives as `(cd x ` and ` git pull)` — and a
 # bracket is the one piece of shell `shellcmd` declines outright. Trimmed at the edges only:
 # one anywhere else still makes it decline, which every caller here falls back from.
-_EDGE_BRACKETS = re.compile(r"^[\s({]+|[\s)}]+$")
+# A group's brace only where bash reads one, set apart by a space or closing after `;`: a brace
+# against the word is that word's own, and `rm -rf <state>/{stage,config.json}` lost its closing
+# one here, so the expansion it spells could not be read (#417).
+_EDGE_BRACKETS = re.compile(r"^(?:\s|\(|\{(?=\s))+|(?:\s|\)|(?<=[\s;])\})+$")
 
 # A path can be a variable the line itself set: `SP=/tmp/…/scratchpad; sed -i … $SP/x.py`.
 # Joined to the working directory unexpanded, that was refused as a write to
@@ -1734,14 +1807,18 @@ def _without_environment(literal: str, segment: str) -> str:
 def trunk_push(command: str, cwd: Path, ctx) -> str:
     """The trunk a `git push` on this line writes, or "" when none does: asked of each push
     in the tree it runs in, as its `cd`s and `-C`s place it."""
+    created = False
     for _segment, literal, here, _start in _segments_with_cwd(_blanked(command), cwd, command):
         for argv in _commands_in(literal):
+            # `gh repo create … --source .` makes the remote this line then pushes to: a remote
+            # made a moment ago has no trunk for the push to write over (#423).
+            created = created or _launched(argv, "gh")[1:3] == ["repo", "create"]
             pointed, verb, args = gitpolicy.split_git(_launched(argv, "git"))
             if verb != "push":
                 continue
             tree = _resolve(here, pointed[-1]) if pointed else here
             written = gitpolicy.pushes_the_trunk(ctx, tree or here, args)
-            if written:
+            if written and not gitpolicy.founds_the_remote(tree or here, args, created):
                 return written
     return ""
 
@@ -2342,6 +2419,9 @@ def main() -> None:
         harness = str(event.raw.get("session_id") or "")
         loop = str(event.raw.get("agent_id") or "")
         command = str(ti.get("command", "")) if event.tool_name == "Bash" else ""
+        if event.tool_name in WRITE_TOOLS:
+            for path in absolute:
+                rulescope.written(ctx, harness, loop, str(path))
         said = []
         for written in writing_now:
             for_path = rulescope.owed(ctx, harness, loop, relative=written)

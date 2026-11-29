@@ -308,6 +308,22 @@ def loaded(ctx: GitContext, harness: str, loop: str, *, text: str = "", path: st
     return found
 
 
+def written(ctx: GitContext, harness: str, loop: str, path: str) -> None:
+    """Record a rule the loop itself writes as one it has: the Write carries its text. The rule a
+    session had just written was refused to it as "not in this conversation" at the next edit of
+    a file it governs, the first time it was asked about after it existed."""
+    if _listening(ctx, harness) is None:
+        return
+    target = Path(os.path.realpath(path))
+    for directory, base, prefix in ((ctx.worktree_root / RULES_DIR, ctx.worktree_root, ""),
+                                    (_user_rules_dir(), _user_rules_dir(), "~/.claude/rules/")):
+        root = Path(os.path.realpath(directory))
+        if target.suffix == ".md" and root in target.parents:
+            _mark(ctx, harness, loop, [prefix + target.relative_to(Path(os.path.realpath(base))).as_posix()],
+                  "loaded")
+            return
+
+
 def _opening(rule: Rule) -> str:
     """The first words of a rule's body, frontmatter left out: what an attachment of it carries
     whatever framing the engine puts around it. Long enough that another rule naming this one

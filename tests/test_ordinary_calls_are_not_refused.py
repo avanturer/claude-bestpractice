@@ -1,0 +1,273 @@
+"""Ordinary calls from real sessions, each one a gate refused (#417, #420, #421, #422, #423).
+
+Every input here is the one a founder's session was refused for, kept as it was given, so the
+class it stands for cannot come back unnoticed. A fix to a refusal that was wrong adds its input
+here: the corpus is what a heuristic is tested against, beside the cases it was written for.
+"""
+
+from __future__ import annotations
+
+import os
+
+from helpers import RepoCase, add_origin, gate_module, git, make_repo
+
+from claude_bestpractice import defects, hookio, redact, sessions
+
+STATE = ".claude/claude-bestpractice"
+SCRATCH = "/tmp/claude-1000/-home-u-dev-claude-bestpractice/8c1fb747-62ba-4ecd-8295-9caf36bf56c3/scratchpad"
+
+# #417 and the rest of fourteen days of one machine's sessions: a brace in a word is code, a
+# format or `find`'s placeholder, and was read as a pattern that might name the state.
+ORDINARY_LINES = (
+    f"S={SCRATCH}; cat > $S/ext.py <<'EOF'\nimport sys,mmap\nEOF\n"
+    f"python3 -I $S/ext.py /home/u/.local/share/claude/versions/2.1.332 'export{{Foe as TOOL_CATALOG' "
+    f"120000 500 $S/tools.js",
+    f"B=/home/u/.local/share/claude/versions/2.1.332; S={SCRATCH}; python3 -I $S/ext.py $B "
+    f"'...ce()&&me!==void 0&&{{enclosingToolUseId:me}}' 60000 200 $S/ag2.js",
+    f"D=$(ls -td ~/.claude/projects/*fuddy-pilot* | head -1); ls -t \"$D\"/*.jsonl | head -1 | "
+    f"xargs -I{{}} sh -c 'stat -c \"%y %s\" {{}}'; find \"$D\" -newer {SCRATCH}/pilot_e2e.sh | head",
+    "find '/home/u/dev/claude-bestpractice/.claude/worktrees/w' -name __pycache__ -type d -prune "
+    "-exec rm -rf {} +",
+    "docker ps -a --format '{{.Names}} {{.Status}}' | head; "
+    "ls /home/u/dev/shop/.git/claude-bestpractice/ | head -30",
+    "python3 -c \"import json;d=json.load(open('/home/u/.claude/settings.json'));"
+    "print(d.get('enabledPlugins',{}).get('bestpractice@claude-bestpractice'))\"",
+    "ls $(git rev-parse --git-common-dir)/claude-bestpractice 2>/dev/null | head -50",
+    "claude-bp-report defect \"SessionStart reports 'GIT CANNOT SEE .claude/claude-bestpractice/' on "
+    "every start of a brand-new repository\" 2>&1 | tail -1",
+    "cd /home/u/.claude/projects/-home-u-dev-claude-bestpractice && python3 -I -c \"\n"
+    "import json\nfor l in open('s.jsonl'):\n    r=json.loads(l)\n    print(r.get('x', {}))\n\"",
+)
+
+# What the brace was there to catch, which must still be caught from a linked tree.
+STILL_TAKEN = (
+    f"rm -f {STATE}/{{failing-suite,last-green}}.json",
+    f"rm -rf {STATE}/{{stage,config.json}}",
+    f"rm -rf .claude/{{claude-bestpractice,other}}",
+    f"cd {STATE} && rm {{config,failing-suite}}.json",
+    "rm -rf $(git rev-parse --git-common-dir)/claude-bestpractice/sessions",
+    "echo $(rm -f .claude/claude-bestpractice/config.json)",
+)
+
+
+class TestABraceIsNotAPathToTheState(RepoCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.gate = gate_module("pre-tool")
+        self.tree = self.repo / ".claude" / "worktrees" / "w"
+        git(["worktree", "add", "-q", "-b", "feat/w", str(self.tree)], self.repo)
+        self.tier_b = self.repo / ".git" / "claude-bestpractice"
+
+    def test_an_ordinary_line_from_a_linked_tree_names_no_state(self):
+        for where in (self.tree, self.repo):
+            for command in ORDINARY_LINES:
+                with self.subTest(where=where.name, command=command[:60]):
+                    self.assertEqual("", self.gate.guarded_state_named(command, where, self.tier_b))
+
+    def test_a_brace_that_expands_to_the_state_is_still_taken(self):
+        for where in (self.tree, self.repo):
+            for command in STILL_TAKEN:
+                with self.subTest(where=where.name, command=command):
+                    self.assertNotEqual("", self.gate.guarded_state_named(command, where, self.tier_b))
+
+
+# #421, the file as it was written: every secret-named variable left empty for the reader.
+ENV_EXAMPLE = "\n".join([
+    "# Скопируйте в .env и заполните.",
+    "",
+    "LLM_BASE_URL=https://openrouter.ai/api/v1",
+    "LLM_API_KEY=",
+    "LLM_MODEL=",
+    "LLM_PRICE_IN_RUB_PER_MTOK=0",
+    "",
+    "YOOKASSA_MCP_URL=",
+    "YOOKASSA_MCP_TOKEN_CATERING=",
+    "YOOKASSA_MCP_TOKEN_PRINT=",
+    "",
+    "MANAGER_PASSWORD_CATERING=",
+    "MANAGER_PASSWORD_PRINT=",
+    "SESSION_SECRET=",
+    "",
+    "DOVODCHIK_MCP_TOKEN_CATERING=",
+    "DOVODCHIK_MCP_TOKEN_PRINT=",
+    "",
+    "PROFILES_DIR=profiles",
+    "DATABASE_PATH=data/dovodchik.sqlite3",
+    "PUBLIC_BASE_URL=http://127.0.0.1:8080",
+    "",
+])
+
+# #422: a profile names the variable its token is read from. Built here, and the literal below
+# too, because the gate this file is about read both as credentials when the file was written.
+_IS = " = "
+PROFILE = "\n".join([
+    'name = "Кейтеринг"',
+    "yookassa_token_env" + _IS + '"YOOKASSA_MCP_TOKEN_CATERING"',
+    "manager_password_env" + _IS + '"MANAGER_PASSWORD_CATERING"',
+    "agent_token_env" + _IS + '"DOVODCHIK_MCP_TOKEN_CATERING"',
+    "",
+])
+LITERAL = "Zx8Lq2Wv9" + "Rt4Yp1N"
+VARIABLE = "SESSION_" + "SECRET"
+
+
+class TestAnEmptyOrNamedValueIsNoCredential(RepoCase):
+    def test_an_empty_assignment_takes_nothing_from_the_next_line(self):
+        self.assertEqual([], redact.find(ENV_EXAMPLE))
+        self.assertEqual([], redact.find(VARIABLE + "=\nPUBLIC_BASE_URL=http://127.0.0.1:8080\n"))
+        self.assertEqual([], redact.find('{"api_key":\n  "x"}'))
+
+    def test_a_value_on_its_own_line_is_still_read(self):
+        self.assertEqual(["assigned-secret"], redact.find(f"{VARIABLE}={LITERAL}\n"))
+        self.assertEqual(["assigned-secret"],
+                         redact.find(ENV_EXAMPLE.replace(VARIABLE + "=", VARIABLE + "=" + LITERAL)))
+
+    def test_the_name_of_a_variable_is_not_its_value(self):
+        self.assertEqual([], redact.find(PROFILE))
+        self.assertEqual(PROFILE, redact.scrub(PROFILE))
+
+    def test_a_literal_under_such_a_name_is_still_a_credential(self):
+        for text in ("agent_token_env" + _IS + f'"{LITERAL}"\n', "token" + _IS + '"YOOKASSA_MCP_TOKEN_CATERING"\n'):
+            with self.subTest(text=text):
+                self.assertEqual(["assigned-secret"], redact.find(text))
+
+
+def _verdict(case, proc) -> tuple[str, str]:
+    return case.hook_decision(proc) or "", case.hook_reason(proc)
+
+
+class TestAWriteIntoARepositoryTheSessionIsNotIn(RepoCase):
+    """#420: a zip copied into `~/Downloads`, which happened to be somebody's git repository, had
+    the call judged there: refused as the main checkout, and a worktree made in it."""
+
+    relax_git_policy = False
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.project = self.tmp / "hacks"
+        self.project.mkdir()
+        (self.project / "out.zip").write_bytes(b"zip")
+        self.downloads = make_repo(self.tmp, "Downloads")
+        self.env = {**os.environ, "CLAUDE_PROJECT_DIR": str(self.project)}
+
+    def bash(self, command: str):
+        return self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_input": {"command": command}, "cwd": str(self.project)},
+            env=self.env, cwd=self.project)
+
+    def test_a_copy_into_it_is_not_judged_there(self):
+        proc = self.bash(f"cd {self.project} && cp out.zip {self.downloads}/")
+        self.assertNotEqual("deny", _verdict(self, proc)[0], proc.stdout + proc.stderr)
+        self.assertFalse((self.downloads / ".claude").exists())
+        self.assertFalse((self.downloads / ".git" / "claude-bestpractice").exists())
+
+    def test_a_repository_inside_the_project_is_still_judged(self):
+        inner = make_repo(self.project, "shop")
+        proc = self.bash(f"cp {self.project}/out.zip {inner}/out.zip")
+        self.assertEqual("deny", _verdict(self, proc)[0], proc.stdout + proc.stderr)
+
+    def test_one_where_a_session_started_is_still_judged(self):
+        self.run_hook("session-start", {"session_id": "s2", "hook_event_name": "SessionStart",
+                                        "source": "startup", "cwd": str(self.downloads)},
+                      cwd=self.downloads)
+        proc = self.bash(f"cp {self.project}/out.zip {self.downloads}/out.zip")
+        self.assertEqual("deny", _verdict(self, proc)[0], proc.stdout + proc.stderr)
+
+
+class TestTheFirstPushOfANewRepository(RepoCase):
+    """#423: `gh repo create --source .` then `git push -u origin main`. An empty remote has no
+    trunk to protect and no base for a pull request; refused, the work had no route at all."""
+
+    relax_git_policy = False
+
+    def push(self, command: str):
+        return self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_input": {"command": command}, "cwd": str(self.repo)})
+
+    def test_a_push_onto_an_empty_remote_goes_through(self):
+        empty = self.tmp / "empty.git"
+        git(["init", "-q", "--bare", str(empty)], self.tmp)
+        git(["remote", "add", "origin", str(empty)], self.repo)
+        proc = self.push("git push -u origin main")
+        self.assertNotIn("straight to", _verdict(self, proc)[1], proc.stdout)
+
+    def test_so_does_one_after_the_line_creates_the_repository(self):
+        proc = self.push("gh repo create acme/shop --private --source . --remote origin "
+                         "2>&1 | tail -3; git push -u origin main 2>&1 | tail -3")
+        self.assertNotIn("straight to", _verdict(self, proc)[1], proc.stdout)
+
+    def test_a_remote_that_has_a_trunk_is_still_protected(self):
+        add_origin(self.repo, self.tmp)
+        for command in ("git push -u origin main", "gh repo create acme/shop --source . ; git push origin main"):
+            with self.subTest(command=command):
+                proc = self.push(command)
+                self.assertIn("straight to `main`", _verdict(self, proc)[1], proc.stdout)
+
+    def test_a_remote_nobody_can_read_is_still_protected(self):
+        git(["remote", "add", "origin", str(self.tmp / "nowhere.git")], self.repo)
+        proc = self.push("git push -u origin main")
+        self.assertIn("straight to `main`", _verdict(self, proc)[1], proc.stdout)
+
+
+class TestAWriteOfNewContentIsNoRepeat(RepoCase):
+    """Writing this file: refused for what looked like a credential, rewritten three times as the
+    refusal asked, then refused as one call run four times with nothing in between."""
+
+    def test_each_new_body_is_a_new_call(self):
+        target = str(self.repo / "notes.txt")
+        for number in range(6):
+            proc = self.run_hook("pre-tool", {
+                "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
+                "tool_input": {"file_path": target, "content": f"draft {number}\n"}})
+            self.assertNotIn("in a row", self.hook_reason(proc), proc.stdout)
+
+    def test_the_same_body_is_still_a_repeat(self):
+        target = str(self.repo / "notes.txt")
+        said = [self.hook_reason(self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": target, "content": "same\n"}})) for _ in range(6)]
+        self.assertTrue(any("in a row" in reason for reason in said), said)
+
+
+class TestAReportCarriesTheRefusalItIsAbout(RepoCase):
+    """#422 and #423 were filed with `refused:` naming a card refusal that came after the one
+    they described, which was the only one the report could see."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.configure(report_defects="local")
+
+    def test_the_refusal_the_words_name_is_the_one_carried(self):
+        said = ["claude-bestpractice: refusing this write — it contains what looks like a credential (assigned-secret).",
+                "claude-bestpractice: this pushes straight to `main`, the trunk.",
+                "claude-bestpractice: nothing on the board says this session is working on tests/x.py."]
+        self.assertEqual(said[0], defects.refusal_meant(
+            "PreToolUse:Write assigned-secret refused a new .env.example whose values are empty", said))
+        self.assertEqual(said[1], defects.refusal_meant(
+            "protect_trunk refused the first push of a brand-new repository to main", said))
+
+    def test_words_that_name_none_carry_none_of_several(self):
+        said = ["claude-bestpractice: refused X", "claude-bestpractice: refused Y"]
+        self.assertEqual("", defects.refusal_meant("the gate was wrong about something else", said))
+        self.assertEqual(said[0], defects.refusal_meant("the gate was wrong", said[:1]))
+
+    def test_the_session_keeps_its_recent_refusals(self):
+        gate = gate_module("pre-tool")
+        sid = hookio.compose_session_id("s1", str(self.repo))
+        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
+                                        "source": "startup", "cwd": str(self.repo)})
+        rec = sessions.get(self.ctx(), sid)
+        for number in range(gate.RECENT_REFUSALS + 2):
+            gate.remember_refusal(self.ctx(), rec, f"claude-bestpractice: refusal {number}\nmore")
+        kept = sessions.get(self.ctx(), sid).refusals
+        self.assertEqual(gate.RECENT_REFUSALS, len(kept))
+        self.assertEqual(f"claude-bestpractice: refusal {gate.RECENT_REFUSALS + 1}", kept[-1])
+        self.assertEqual(kept[-1], sessions.get(self.ctx(), sid).refusal["said"])
+
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()

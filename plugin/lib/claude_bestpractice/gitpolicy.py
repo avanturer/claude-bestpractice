@@ -961,6 +961,39 @@ def pushes_the_trunk(ctx: GitContext, tree: Path, args: list[str]) -> str:
     return trunk_pushed(args, branch, trunks, default) if branch not in ("", "HEAD") else ""
 
 
+def founds_the_remote(tree: Path, args: list[str], created: bool) -> bool:
+    """Whether this push is the first a remote gets: one this clone has never fetched a branch
+    from, made on the same line by `gh repo create` or holding no branch when git asks it.
+
+    `gh repo create --source . --remote origin` and then `git push -u origin main` was refused
+    as a push to the trunk: an empty remote has no trunk, no base a pull request could be opened
+    against, and the refusal's `claude-bp-ship --pr` had nowhere to go (#423). A remote this
+    clone knows a branch of, one git cannot reach, or one that answers with any branch keeps the
+    refusal. The question goes to the remote only for a push that would otherwise be refused.
+    """
+    words = _push_words(args) or []
+    remote = words[0] if words else "origin"
+    try:
+        known = subprocess.run(["git", "for-each-ref", "--count=1", "--format=%(refname)",
+                                f"refs/remotes/{remote}/"], cwd=str(tree), capture_output=True,
+                               encoding="utf-8", errors="surrogateescape", timeout=10)
+        if known.returncode != 0 or known.stdout.strip():
+            return False
+        if created:
+            return True
+        asked = subprocess.run(["git", "ls-remote", "--heads", remote], cwd=str(tree),
+                               capture_output=True, encoding="utf-8", errors="surrogateescape",
+                               timeout=REMOTE_ASKED_SECONDS,
+                               env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return asked.returncode == 0 and not asked.stdout.strip()
+
+
+# How long the gate waits for a remote to say whether it holds any branch: past it, refused.
+REMOTE_ASKED_SECONDS = 6
+
+
 # The options of `git push` that take the next word as their value.
 _PUSH_VALUE_FLAGS = {"--repo", "-o", "--push-option", "--receive-pack", "--exec"}
 

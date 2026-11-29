@@ -39,11 +39,14 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # note quoting `self.out_of_tokens = out_of_tokens` read the closing one as the value's
     # last character, so the name handed on no longer equalled itself (#336). Opening the
     # value it is a template literal's quote, and `` token = `…` `` stays a literal.
+    # Spaces and tabs around the separator, never a line break: `LLM_API_KEY=` left empty in an
+    # `.env.example` took the next line, `LLM_MODEL=`, for its value, and every example file
+    # that leaves its secrets for the reader to fill in was refused (#421).
     (
         "assigned-secret",
         re.compile(
             r"(?i)\b(?P<name>[A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|APIKEY|API_KEY|PRIVATE_KEY|CREDENTIAL)[A-Z0-9_]*)"
-            r"[\"']?\s*[:=]\s*(?P<quote>[\"'`]?)(?P<value>[^\s\"'`,;]{8,})"
+            r"[\"']?[ \t]*[:=][ \t]*(?P<quote>[\"'`]?)(?P<value>[^\s\"'`,;]{8,})"
         ),
     ),
     # Connection strings leak credentials in the authority component. The scheme starts only
@@ -194,6 +197,28 @@ def _is_header_name(value: str) -> bool:
 # What a credential's NAME says it is not: the identifier of a key, not the key. App Store
 # Connect's key id and issuer id sit beside the path to the key itself in fuddy's `eas.json`.
 _IDENTIFIES = re.compile(r"(?i)(?:key|issuer)[_-]?id$")
+
+# A name that says it holds the NAME of an environment variable (`token_env`, `passwordVar`),
+# given one. A shop profile's `yookassa_token_env` set to "YOOKASSA_MCP_TOKEN_CATERING" says where
+# the token is read from, which is the practice the refusal itself asks for, and was refused
+# (#422). Quoted or not. A value in capitals, digits and `_` only: a literal under such a name
+# is still read, and so is that variable's name assigned under any other name.
+_HOLDS_A_VARIABLE = re.compile(
+    r"(?:[_-](?:[Ee][Nn][Vv](?:_?[Vv][Aa][Rr])?|[Vv][Aa][Rr](?:[Ii][Aa][Bb][Ll][Ee])?)"
+    r"|[a-z0-9](?:Env(?:Var)?|Var(?:iable)?))$")
+_VARIABLE_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+
+
+def _names_a_variable(name: str, value: str) -> bool:
+    return bool(_HOLDS_A_VARIABLE.search(name) and _VARIABLE_NAME.match(value.strip("\"'`")))
+
+
+def _named_as_no_secret(match: "re.Match") -> bool:
+    """What the name says the value is instead: a key's id, a variable's name, or a shell's
+    demand for the variable."""
+    name, value = match.group("name"), match.group("value")
+    return bool(_IDENTIFIES.search(name)) or _names_a_variable(name, value) or \
+        _is_required_variable(match)
 
 
 # A dotted code reference is not a literal, and only a literal can be a credential worth
@@ -403,7 +428,7 @@ def _is_not_a_secret(match: "re.Match") -> bool:
     protects nothing at all.
     """
     value, name = match.group("value"), match.group("name")
-    if _IDENTIFIES.search(name) or _is_required_variable(match):
+    if _named_as_no_secret(match):
         return True
     if any(rule(value) for rule in _NEVER_A_CREDENTIAL):
         return True

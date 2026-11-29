@@ -186,6 +186,34 @@ def record(ctx: GitContext | None, gate: str, exc: BaseException) -> None:
         return
 
 
+# Words every refusal and every report about one share, which tell none of them apart.
+_COMMON_STEMS = frozenset({
+    "clau", "best", "prac", "gate", "refu", "this", "that", "with", "from", "what", "when",
+    "whic", "wron", "sess", "here", "ther", "were", "into", "only", "pret", "tool", "expe",
+    "shou", "does", "have", "been", "call", "line", "comm", "plug", "said", "work",
+})
+_WORD = re.compile(r"[a-z0-9]+")
+
+
+def _stems(text: str) -> set[str]:
+    return {word[:4] for word in _WORD.findall(text.casefold()) if len(word) >= 4} - _COMMON_STEMS
+
+
+def refusal_meant(what: str, said: list[str]) -> str:
+    """The refusal of `said` (first lines, newest last) that a report's words `what` are about:
+    the one sharing the most words with them, the newest of equals. "" when they share none
+    with any of several, since a report carrying the wrong refusal misleads whoever fixes it:
+    #422 and #423 quoted a card refusal that came after the one each described."""
+    wanted = _stems(what)
+    scored = [(len(wanted & _stems(line)), at) for at, line in enumerate(said) if line]
+    if not scored:
+        return ""
+    best, at = max(scored)
+    if best == 0 and len({line for line in said if line}) > 1:
+        return ""
+    return said[at]
+
+
 def observed(ctx: GitContext | None, what: str, gate: str = "",
              refused: str = "") -> tuple[bool, str]:
     """A gate that refused the wrong thing, filed by the session it refused, with `refused`,

@@ -38,6 +38,15 @@ minutes for 3,086 tests on four cores (v2.14.0), and the cores are what bounds i
 is a process per hook call, about 115 ms each (12 the interpreter, about 55 its imports
 spread over 156 modules with none to single out, 15 compiling `pre-tool`, the rest the work).
 
+`make replay` is in it: this tree's gates and `origin/main`'s over every call this machine's
+sessions made in 14 days, in every project, each Bash line asked in the directory it ran in.
+A call refused here that the trunk let through fails the check (decision 0124). Read what it
+lists: a wrong refusal is fixed, and its input goes into
+`tests/test_ordinary_calls_are_not_refused.py`; a refusal that is meant is accepted by its id in
+`tools/replay-accepted.json`, with the reason. `python3 tools/replay.py --all` lists every call
+this tree refuses, the ones the trunk refuses too among them, for finding the wrong refusals both
+share. The suite holds the inputs filed so far; the replay holds the ones nobody has filed yet.
+
 The serial `make check` runs once, in the release workflow, before it cuts the tag. One
 process is what catches state leaking between tests, which shards hide; run locally as well
 it was twenty more minutes a release for the answer the workflow gives. Run it here only

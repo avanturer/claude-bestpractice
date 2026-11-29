@@ -463,19 +463,78 @@ def placed(event: HookEvent, written: Callable[[str], Iterable[Path]] = lambda _
     no repository, and the call went through unjudged.
     """
     cwd = event.cwd or os.getcwd()
-    tree = _tree_holding(cwd)
-    if tree:
-        return replace(event, place=cwd if os.path.isdir(cwd) and ".git" not in Path(cwd).parts
-                       else tree)
-    for target in written(cwd):
-        tree = _tree_holding(str(target))
-        if tree:
-            return replace(event, place=tree)
+    place = _where_the_shell_is(cwd) or _where_it_writes(written(cwd))
+    if place:
+        return replace(event, place=place)
     for where in (os.environ.get("CLAUDE_PROJECT_DIR", ""), _last_worked_in(event.transcript_path)):
         tree = _tree_holding(where)
         if tree:
             return replace(event, place=tree)
     return replace(event, place=cwd)
+
+
+# Tier A and Tier B by where they live, in any case: a folder named like the plugin is not them.
+def _where_the_shell_is(cwd: str) -> str:
+    """`placed`'s first answer: the shell's directory, or its tree from inside `.git`, where that
+    is in a repository the session works in (`the_sessions`); "" otherwise."""
+    tree = _tree_holding(cwd)
+    if not tree or (os.environ.get("CLAUDE_PROJECT_DIR") and not the_sessions(tree)):
+        return ""
+    return cwd if os.path.isdir(cwd) and ".git" not in Path(cwd).parts else tree
+
+
+def _where_it_writes(targets: Iterable[Path]) -> str:
+    """`placed`'s second: the tree of the first path written in a repository the session works
+    in, or in the plugin's own state wherever that is, since a config a session wrote into a
+    repository before any session started there would set its gates."""
+    for target in targets:
+        tree = _tree_holding(str(target))
+        if tree and (the_sessions(tree) or _PLUGIN_STATE.search(Path(target).as_posix().casefold())):
+            return tree
+    return ""
+
+
+_PLUGIN_STATE = re.compile(r"/\.(?:claude|git)/claude-bestpractice(?:/|$)")
+
+
+def the_sessions(tree: str) -> bool:
+    """Whether a call acting in `tree` is this plugin's to judge there: the tree is the project
+    the session was started in (`CLAUDE_PROJECT_DIR`), under it or holding it, or one the plugin
+    is already in use in, with its committed state there or a session's start recorded.
+
+    A zip copied into `~/Downloads`, which was somebody's git repository, had the call placed
+    there: refused as the main checkout, and a worktree, a branch and session records made in a
+    repository no session had ever worked in (#420). A repository is not the plugin's for being
+    on the same disk. One a session was started in, or that carries the plugin's config, still
+    is, wherever the call comes from: that is what a write by absolute path was placed for.
+    """
+    root = Path(tree)
+    project = os.environ.get("CLAUDE_PROJECT_DIR", "")
+    if project:
+        started = Path(project)
+        if started == root or root in started.parents or started in root.parents:
+            return True
+    if (root / ".claude" / "claude-bestpractice").is_dir():
+        return True
+    common = _common_dir(root)
+    return common is not None and (common / "claude-bestpractice" / "migrations.json").is_file()
+
+
+def _common_dir(root: Path) -> Path | None:
+    """The git common directory of the working tree at `root`, read off its `.git` as git
+    reads it; None where it cannot be read."""
+    dot_git = root / ".git"
+    if dot_git.is_dir():
+        return dot_git
+    try:
+        own = Path(dot_git.read_text(encoding="utf-8").split(":", 1)[1].strip())
+        if not own.is_absolute():
+            own = root / own
+        pointer = own / "commondir"
+        common = pointer.read_text(encoding="utf-8").strip() if pointer.is_file() else "."
+        return (own / common).resolve()
+    except (OSError, IndexError):
+        return None
 
 
 def _tree_holding(place: str) -> str:

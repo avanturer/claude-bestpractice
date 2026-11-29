@@ -1,5 +1,44 @@
 # Changelog
 
+## v2.24.2
+
+The wrong refusals filed in one day from several projects (#417, #420–#423), the ones this
+release's own session met, and what keeps the next ones from shipping.
+
+- **A brace is read as bash expands it (#417).** Any `{` in a word made it a pattern that might
+  name the plugin's state, and from a linked tree every word is read under `.claude/worktrees/…`:
+  `find … -exec rm {} +`, `docker ps --format '{{.Names}}'`, a `python3 -c` holding a dict and a
+  grep for minified JavaScript were refused as writes of it. Only a comma list expands now
+  (`shellcmd.brace_expanded`); a brace against a word is no longer trimmed as a group's, and a
+  bare `$(…)` is judged as its quoted form, so `ls $(git rev-parse --git-common-dir)/claude-bestpractice`
+  reads, and `rm -rf` of the same still does not.
+- **An empty assignment takes nothing from the next line (#421).** The credential pattern read
+  across the line break after `=`, so an `.env.example` leaving its keys empty was refused.
+- **The name of an environment variable is not its value (#422).** A key ending `_env`, `_var`,
+  `Env` or `Var` given a name in capitals, quoted or not, says where the secret is read from.
+- **A call is judged only where the session works (#420, decision 0124).** A zip copied into
+  `~/Downloads`, which was somebody's git repository, was refused as that repository's main
+  checkout and a worktree was made in it. Now the project the session started in, a tree under or
+  over it, or a repository the plugin is in use in; the plugin's own state wherever it is.
+- **The first push of a new repository goes through (#423).** A remote this clone has fetched no
+  branch from, made by `gh repo create` on the same line or answering `git ls-remote` with no
+  branch, has no trunk to protect.
+- **A report carries the refusal it is about.** #422 and #423 quoted a later card refusal. A
+  session keeps its last six (`refusals`) and `claude-bp-report defect` carries the one its words
+  name, or none of several when they name none.
+- **A rule the session writes is one it has.** Decision 0124 was refused to the session that had
+  just written it, as "not in this conversation", at the first edit of a file it governs. Counted
+  only where the hooks module is reporting loads, so it turns no gate on.
+- **Four writes of one file with four bodies are four calls.** The repeat detector hashed a
+  Write by its path alone, and refused the rewrite a refusal had just asked for.
+- **`make check-fast` runs `make replay`**: this tree's gates and `origin/main`'s over every call
+  of the last 14 days in every project on the machine, each Bash line in the directory it ran in.
+  A call refused here that the trunk let through fails it. On the founder's machine `origin/main`
+  refused 52 of 25,286 calls, this release 11. The inputs of every filed wrong refusal are in
+  `tests/test_ordinary_calls_are_not_refused.py`.
+
+No repair: the worktree, branch and records #420 left are in a repository no session starts in.
+
 ## v2.24.1
 
 - **`bestpractice:web-researcher` takes any web-only work**: one question, a fact-check of
