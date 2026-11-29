@@ -43,7 +43,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from . import __version__, hookio, provenance, redact, store, suites, testcount, witness
+from . import __version__, freeze, hookio, provenance, redact, store, suites, testcount, witness
 from .gitctx import GitContext, changed_files, quiet_env
 
 # Consecutive Stop blocks before we stop blocking and leave a durable marker instead.
@@ -621,6 +621,11 @@ def verify(ctx: GitContext, globs: list[str], changed: list[str], command: list[
     """
     if not changed:
         return Verdict(True, "no changes to verify")
+    # A run over acceptance tests changed since they were frozen proves what the edit made them
+    # say, not the code (decision 0121).
+    shifted = freeze.moved(ctx)
+    if shifted:
+        return Verdict(False, freeze.not_evidence(ctx, shifted))
 
     wide = list(command or ())
     if plan:
@@ -2992,6 +2997,9 @@ def _why_nothing_clears_it(ctx: GitContext, entry: dict) -> str:
     path = str(entry.get("path") or "")
     if path and not (ctx.worktree_root / path).is_dir():
         return f"{path} is no longer in this tree"
+    shifted = freeze.moved(ctx)
+    if shifted:
+        return f"the frozen tests {', '.join(shifted[:8])} differ from what was frozen"
     shed = _shed_tests(ctx, entry)
     if shed is None:
         return ""

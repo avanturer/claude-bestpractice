@@ -546,6 +546,24 @@ def cmd_verify(ctx) -> int:
     return 0
 
 
+def cmd_freeze(ctx, args) -> int:
+    """Freeze a card's acceptance tests in this tree before the code, or show, lift or restore
+    the freeze. Lifting and replacing are the founder's: `+refreeze` (decision 0121)."""
+    from claude_bestpractice import freeze
+
+    if args.lift:
+        code, lines = freeze.lift(ctx)
+    elif args.restore:
+        code, lines = freeze.restore(ctx)
+    elif args.card:
+        code, lines = freeze.freeze(ctx, args.card, args.tests, args.refactor,
+                                    hookio.current_session_id(os.getcwd()))
+    else:
+        code, lines = freeze.show(ctx)
+    print("\n".join(lines), file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
 def _stop_the_run_with_this_process() -> None:
     """End a suite this command started when the command itself is ended.
 
@@ -831,6 +849,17 @@ def main() -> int:
     sub.add_parser(
         "verify", help="run, now and where this plugin watches it, the run that clears this "
                        "tree's red suite record; it takes as long as that suite does")
+    frozen = sub.add_parser(
+        "freeze", help="freeze a card's acceptance tests in this tree before the code; lifted "
+                       "or replaced only on the founder's `+refreeze`")
+    frozen.add_argument("card", nargs="?", default="", help="the card whose tests these are")
+    frozen.add_argument("tests", nargs="*",
+                        help="the acceptance test files (default: tests changed since the baseline)")
+    frozen.add_argument("--refactor", action="store_true",
+                        help="tests of behaviour that stays: green now, on the baseline's code")
+    frozen.add_argument("--lift", action="store_true", help="take the freeze away (`+refreeze`)")
+    frozen.add_argument("--restore", action="store_true",
+                        help="put back each frozen file changed since, as it was frozen")
     dismiss = sub.add_parser(
         "dismiss", help="rule a review finding false, for good — it stops blocking merges")
     dismiss.add_argument("detector", help="the name in the finding, e.g. sql-interpolation")
@@ -903,6 +932,8 @@ def main() -> int:
         return cmd_spend(ctx, args.days, args.everywhere, args.fused)
     if args.command == "verify":
         return cmd_verify(ctx)
+    if args.command == "freeze":
+        return cmd_freeze(ctx, args)
     if args.command == "adopt":
         return cmd_adopt(ctx, args.dry_run, args.restore)
     if args.command == "answer":

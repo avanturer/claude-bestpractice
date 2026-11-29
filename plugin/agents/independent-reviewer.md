@@ -54,6 +54,8 @@ Report only what you can point at:
 - **Untested surface.** New behaviour with no test that would fail if it were removed.
   Check that by reading the tests, not by counting them.
 - **Silent failure.** An error path that discards the error.
+- **Test rigging.** Product code that checks `TESTING` or `PYTEST_CURRENT_TEST`, a mock of the
+  project's own package, FastAPI `dependency_overrides` in an acceptance test.
 
 ## What is not a finding
 

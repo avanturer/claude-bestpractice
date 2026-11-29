@@ -544,11 +544,11 @@ def _a_switch(key: str) -> bool:
 # a literal this plugin printed for them to repeat, recorded from THEIR message where no
 # session can write it, and consumed on use.
 #
-# Three of them, because they authorise different things. `+merge` says a branch has been
+# Four of them, because they authorise different things. `+merge` says a branch has been
 # looked at and may land — the assistant then opens, checks and merges on its own, which
 # is the whole point. `+release` says one promotion to production may happen, `+migration`
-# one destructive statement. Each is spent immediately, so none can become a standing
-# grant.
+# one destructive statement, `+refreeze` one change to a tree's frozen tests (decision
+# 0121). Each is spent immediately, so none can become a standing grant.
 #
 # Read where the founder writes it, in a sentence of theirs as on a line of its own, and as
 # many of them as they send in one message (decision 0047). Nothing the model writes reaches
@@ -557,6 +557,8 @@ def _a_switch(key: str) -> bool:
 APPROVE_MERGE = "approve:merge"
 APPROVE_RELEASE = "approve:release"
 APPROVE_MIGRATION = "approve:migration"
+# Lifts or replaces the freeze on a card's acceptance tests in a tree (decision 0121).
+APPROVE_REFREEZE = "approve:refreeze"
 # The pull requests one `+merge` accepted when the session it was said to had some open:
 # each of them, once, rather than whichever merge came next (`pullrequest.accept_merges`).
 MERGE_POOL = "approve:merge:pool"
@@ -574,7 +576,7 @@ MERGE_POOL = "approve:merge:pool"
 # and a file called `docs/+merge` in a line of this plugin's the founder pasted back. A colon
 # or a full stop in front ends a clause before this is asked, and «итог: +merge» is the word.
 _TOKEN = re.compile(
-    r"(?<![\w+/\\=@#~-])\+(?P<subject>merge|release|deploy|migration)(?![\w-])", re.I)
+    r"(?<![\w+/\\=@#~-])\+(?P<subject>merge|release|deploy|migration|refreeze)(?![\w-])", re.I)
 
 # What the founder quotes rather than says: code, a quotation, a quoted line, something pasted.
 # This plugin's own messages put every literal in backticks, so one pasted back is code here.
@@ -604,13 +606,14 @@ _WITHHELD = re.compile(
 
 # The word alone on its lines, as the founder types it under something pasted.
 _ONLY_TOKENS = re.compile(
-    r"^\s*(?:\+(?:merge|release|deploy|migration)[\s,;.!/]*)+$", re.I)
+    r"^\s*(?:\+(?:merge|release|deploy|migration|refreeze)[\s,;.!/]*)+$", re.I)
 
 _APPROVAL_KEYS = {
     "merge": APPROVE_MERGE,
     "release": APPROVE_RELEASE,
     "deploy": APPROVE_RELEASE,
     "migration": APPROVE_MIGRATION,
+    "refreeze": APPROVE_REFREEZE,
 }
 
 

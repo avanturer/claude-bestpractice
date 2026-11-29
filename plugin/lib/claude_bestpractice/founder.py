@@ -47,7 +47,7 @@ _MOST_BYTES = 64 * 1024 * 1024
 
 # A line worth decoding at all. Nearly none are, and this keeps a large transcript cheap: one
 # holding a word, or a message sent into a running turn, whose moment no hook records.
-_A_LITERAL = re.compile(rb"(?i)\+(?:merge|release|deploy|migration)")
+_A_LITERAL = re.compile(rb"(?i)\+(?:merge|release|deploy|migration|refreeze)")
 _QUEUED = b'"queued_command"'
 
 
@@ -410,7 +410,7 @@ TURN_TEXT = {"CronCreate": "prompt", "ScheduleWakeup": "prompt", "SendMessage": 
 # Each grant as a refusal names it: in backticks, as every message of this plugin's names the
 # founder's word, so that no line it prints is one that grants.
 _NAMED = {config.APPROVE_MERGE: "`+merge`", config.APPROVE_RELEASE: "`+release`",
-          config.APPROVE_MIGRATION: "`+migration`"}
+          config.APPROVE_MIGRATION: "`+migration`", config.APPROVE_REFREEZE: "`+refreeze`"}
 
 
 def written_for_a_turn(tool_name: str, tool_input: Any) -> list[str]:

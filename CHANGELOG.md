@@ -41,6 +41,16 @@
   migrations; back at the baseline it steps back. Fix and revert commits on a card's files
   within 14 days are its escaped bugs, and a rung after which more escape is stepped back and
   never taken again. `claude-bp spend --fuse` lists each card; the board says a move once.
+- **A card's acceptance tests are frozen before the code (decision 0121).** `claude-bp freeze
+  <card> [tests]` records in this tree the tests (named, or changed since the baseline), every
+  file under the test directories, the runner files and the pytest section / `jest` key of the
+  shared configs, by hash — only once each pytest or go test fails now, an import of a symbol
+  the project lacks counting; `--refactor` asks for green on the untouched baseline code.
+  `pre-tool` then refuses writes, removals and new runner files there; the Stop gate's verdict
+  over a moved freeze is a refusal, and `--restore` puts the frozen bytes back. Only the
+  founder's `+refreeze` lifts or replaces it. The planner freezes as its last step; the
+  reviewer looks for `TESTING`/`PYTEST_CURRENT_TEST` checks, mocks of the project's own package
+  and `dependency_overrides`.
 
 ## v2.23.6
 
