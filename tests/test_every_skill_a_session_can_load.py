@@ -191,6 +191,24 @@ class TestASkillThatGoesIsMissed(SkillsCase):
         self.assertEqual("", skilluse.notice(self.ctx(), self.home))
 
 
+class TestASkillLoadedFromNoFileIsNotGone(SkillsCase):
+    """#433: `claude-api`, a skill Claude Code bundles, was said to load in no session any longer,
+    in a session whose own listing carried it. It was expanded from no file, so no file of it
+    can have gone; and the listing that would have said it loads was filed under the folder the
+    session started in, above the repository, which no transcript search here reads."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.start()
+        skilluse.used(self.ctx(), "claude-api", source="bundled")
+
+    def test_it_is_not_gone_where_no_listing_was_read(self):
+        self.assertEqual([], skilluse.vanished(self.ctx(), skills.inventory(self.repo, self.home)))
+
+    def test_the_board_says_nothing_of_it(self):
+        self.assertEqual("", skilluse.notice(self.ctx(), self.home))
+
+
 class TestASkillThisPluginMovedIntoAPack(SkillsCase):
     """`landing-not-slop` left the plugin for the `design` pack: a repository that read it is
     told where it went and the one command that brings it back, once."""

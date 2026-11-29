@@ -173,7 +173,8 @@ class TestAListedSkillIsNotGone(StartupCase):
 
         ctx = self.ctx()
         skilluse.counting(ctx)
-        skilluse.used(ctx, "update-config")
+        # From a file: one loaded from none is never gone (#433), listed or not.
+        skilluse.used(ctx, "update-config", path="/elsewhere/update-config/SKILL.md")
         self.assertIn("update-config", [name for name, _where in skilluse.vanished(ctx, [])])
         self.assertEqual(skilluse.vanished(ctx, [], frozenset({"update-config"})), [])
 
