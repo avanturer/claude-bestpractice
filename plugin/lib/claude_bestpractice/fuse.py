@@ -113,10 +113,21 @@ def closed(ctx: GitContext, task: plan.Task, at: float) -> float | None:
     others = [window for card_id, rows in state.get("held", {}).items() if card_id in doing
               for window in _windows(rows, at)]
     others += [window for card in state.get("cards", []) for window in card.get("windows", [])]
-    cost = _cost(ctx, windows, others)
+    cost = _cost(windows, others)
     book(ctx, {"id": task.id, "title": task.title, "cost": cost, "done": at,
                "paths": list(task.paths), "windows": windows}, now=at)
     return cost
+
+
+def holders(ctx: GitContext) -> set[str]:
+    """The harness ids the record holds or booked a card for: this repository's sessions,
+    whichever folder each was started in and filed under."""
+    state = _state(ctx)
+    held = state.get("held") if isinstance(state.get("held"), dict) else {}
+    rows = [row for claims in held.values() if isinstance(claims, list) for row in claims]
+    rows += [row for card in state.get("cards") or [] if isinstance(card, dict)
+             for row in card.get("windows") or []]
+    return {row[0] for row in rows if isinstance(row, list) and row and isinstance(row[0], str)}
 
 
 def _windows(holders: list, until: float) -> list[list]:
@@ -127,13 +138,13 @@ def _windows(holders: list, until: float) -> list[list]:
             for n, (harness, since) in enumerate(rows)]
 
 
-def _cost(ctx: GitContext, windows: list[list], others: list[list]) -> float | None:
+def _cost(windows: list[list], others: list[list]) -> float | None:
     """What the requests inside `windows` spent, each split with the other cards its session
     held at that moment. None when no request in them could be read."""
     total, seen = 0.0, False
     for harness, since, until in windows:
         beside = [(low, high) for who, low, high in others if who == harness]
-        for path in spend.session_files(ctx, harness):
+        for path in spend.session_files(harness):
             for turn in spend.turns(path):
                 if turn.at and since <= turn.at <= until:
                     shared = 1 + sum(1 for low, high in beside if low <= turn.at <= high)

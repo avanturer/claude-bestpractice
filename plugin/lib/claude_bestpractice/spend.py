@@ -22,6 +22,7 @@ price's share, which is what a limit can at most be.
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -355,22 +356,42 @@ def transcripts(ctx: GitContext, days: float = 0, home: Path | None = None,
     not a letter or a digit written as `-`. A tree inside the checkout, and one beside it
     named `<checkout>-<topic>`, both begin with the checkout's own name, and so does a
     neighbour that only shares the prefix: its sessions are counted too.
+
+    A session started in a folder above the repository, one that is no repository itself, is
+    filed under that folder's name and matches none of these (#425). The sessions the fuse
+    holds or booked a card for are this repository's wherever they are filed, and their own
+    files are added by id; the folder's other sessions are not.
     """
     since = time.time() - days * 86400 if days else 0
-    return [path for project in _projects(ctx, home, everywhere)
-            for path in sorted(project.rglob("*.jsonl")) if _since(path, since)]
+    found = [path for project in _projects(ctx, home, everywhere)
+             for path in sorted(project.rglob("*.jsonl"))]
+    if not everywhere:
+        stems = {path.stem for path in found}
+        found += [path for harness in sorted(_fused(ctx) - stems)
+                  for path in session_files(harness, home)]
+    return [path for path in found if _since(path, since)]
 
 
-def session_files(ctx: GitContext, harness: str, home: Path | None = None) -> list[Path]:
-    """One session's own transcript and its subagents', by the harness id it is filed under,
-    in this repository's project directories: a glob each, never a walk of every session's."""
+def _fused(ctx: GitContext) -> set[str]:
+    from . import fuse
+
+    return fuse.holders(ctx)
+
+
+def session_files(harness: str, home: Path | None = None) -> list[Path]:
+    """One session's own transcript and its subagents', by the harness id it is filed under: a
+    glob each, never a walk of every session's. Under every project directory: the id is the
+    session's alone, and the directory is the folder it started in, which may be one above the
+    repository that is no repository itself (#425)."""
     if not harness or "/" in harness or "\\" in harness or harness.startswith("."):
         return []
-    found: list[Path] = []
-    for project in _projects(ctx, home, everywhere=False):
-        found += [path for path in [project / f"{harness}.jsonl"] if path.is_file()]
-        found += sorted((project / harness / "subagents").glob("*.jsonl"))
-    return found
+    projects, name = _config(home) / "projects", glob.escape(harness)
+    return (sorted(projects.glob(f"*/{name}.jsonl"))
+            + sorted(projects.glob(f"*/{name}/subagents/*.jsonl")))
+
+
+def _config(home: Path | None) -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or (home or Path.home()) / ".claude")
 
 
 def _projects(ctx: GitContext, home: Path | None, everywhere: bool) -> list[Path]:
@@ -378,10 +399,9 @@ def _projects(ctx: GitContext, home: Path | None, everywhere: bool) -> list[Path
     project's with `everywhere`."""
     from . import worktree
 
-    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or (home or Path.home()) / ".claude")
     key = re.sub(r"[^A-Za-z0-9]", "-", worktree.main_checkout(ctx).as_posix())
     try:
-        projects = sorted(base.joinpath("projects").iterdir())
+        projects = sorted(_config(home).joinpath("projects").iterdir())
     except OSError:
         return []
     return [project for project in projects

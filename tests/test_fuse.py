@@ -75,6 +75,18 @@ class TestACardCostsWhatItsHoldersSpentWhileHoldingIt(FuseCase):
         card = self.state()["cards"][-1]
         self.assertEqual(("0007", 350.0, ["src/a.py"]), (card["id"], card["cost"], card["paths"]))
 
+    def test_a_holder_started_above_the_repository_is_still_read(self):
+        """#425: a session started in a folder that is no repository, with the repository made
+        in a subfolder, is filed under the folder's name and not the checkout's."""
+        ctx = self.ctx()
+        above = self.config / "projects" / re.sub(r"[^A-Za-z0-9]", "-",
+                                                  self.repo.resolve().parent.as_posix())
+        above.mkdir(parents=True)
+        (above / "s1.jsonl").write_text(request("in", 1500) + "\n", encoding="utf-8")
+        fuse.claimed(ctx, "0007", sid(self.repo, "s1"), at=1000)
+        task = plan.Task("0007", "a card", plan.DONE, self.repo, paths=["src/a.py"])
+        self.assertEqual(100, fuse.closed(ctx, task, at=2000))
+
     def test_a_card_nothing_can_be_read_for_gets_no_cost_never_zero(self):
         ctx = self.ctx()
         fuse.claimed(ctx, "0008", sid(self.repo, "gone"), at=1000)
