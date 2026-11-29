@@ -3,8 +3,8 @@
 The failure this closes: an implementer "makes the tests pass" by editing the tests, a conftest,
 a fixture or the runner's configuration. So, before any product code, `claude-bp freeze` records
 in Tier B, for this worktree and one card, every file that decides what the tests check — the
-acceptance tests, everything under a test directory (`TEST_DIRS`), every runner file
-(`frozen_by_name`) — by git blob hash, and the runner sections of shared config files
+acceptance tests, the helpers and fixtures in a test directory (`TEST_DIRS`) changed since the
+baseline, every runner file (`frozen_by_name`) — by git blob hash, and the runner sections of shared config files
 (`_SECTIONS`) by the hash of the section alone. Product code is never frozen.
 
 A freeze is only recorded over tests that fail now (`_not_failing`): a test that passes before the
@@ -16,6 +16,9 @@ Binding three ways: `pre-tool` refuses a write to a frozen path (`refusal`, one 
 hashing only a section file that is itself being written); the Stop gate's verdict over a moved
 freeze is not a pass (`moved`); and only the founder's `+refreeze`, said to the chat holding it,
 lifts or replaces it — until the card is done or withdrawn, which ends it (`ended`, `applying`).
+One window before that: while no product file has changed since the freeze (`amendable`), the
+planner amends the card's tests after a review and freezes them again, still only over failing
+tests (#435).
 What the trunk carried in since the freeze is the trunk's, not an edit (`_reconciled`). Only
 pytest and go tests are run here; other runners' tests are frozen by hash and answered for by the
 repository's own `make ci` (decision 0121).
@@ -39,7 +42,8 @@ from .gitctx import GitContext, changed_files, quiet_env, trunk_ref
 
 DIRNAME = "freezes"
 
-# Directories whose every file is the tests' own: helpers, fixtures, snapshots, data.
+# Directories whose files are the tests' own: helpers, fixtures, snapshots, data. Frozen where
+# changed since the baseline; another open card's tests in the same tree are not this one's (#435).
 TEST_DIRS = frozenset({"tests", "test", "__tests__", "__snapshots__", "testdata", "fixtures",
                        "e2e"})
 
@@ -253,7 +257,9 @@ def refusal(ctx: GitContext, writing: list[str], tool_name: str, tool_input: dic
     if record is None:
         return ""
     hit = _touched(record, writing) or _section_moved(ctx, record, writing, tool_name, tool_input)
-    return _refused(record, hit) if hit else ""
+    # Only on a hit, so the write path stays one read: the planner amending its own tests before
+    # any code is the review loop working, not rigging (#435).
+    return _refused(record, hit) if hit and not amendable(ctx, record) else ""
 
 
 def _touched(record: dict[str, Any], writing: list[str]) -> str:
@@ -308,7 +314,9 @@ def _refused(record: dict[str, Any], rel: str) -> str:
         "what makes them pass. Product code is not frozen: write that instead.\n"
         "  A test that seems wrong is not yours to fix. Say which criterion it contradicts, and "
         "stop on it. New tests in new files are yours to add.\n"
-        "  It ends with the card, done or withdrawn. Before that only the founder lifts it, with "
+        "  Product code has changed since the freeze, so the tests are no longer the planner's "
+        "to amend. "
+        "It ends with the card, done or withdrawn. Before that only the founder lifts it, with "
         "`+refreeze` in their own message to this chat; then `claude-bp freeze --lift`, or "
         "`claude-bp freeze <card> <tests>` again to replace it. A frozen file changed by another "
         "route: `claude-bp freeze --restore`."
@@ -501,8 +509,9 @@ def show(ctx: GitContext) -> tuple[int, list[str]]:
 
 def _standing(record: dict[str, Any]) -> str:
     return (f"card {record.get('card')}'s tests are frozen in this tree, and only the founder "
-            "lifts or replaces a freeze: `+refreeze`, typed in their own message. Ask them, "
-            "showing what would change in the tests and why; then run this again.")
+            "lifts it, or replaces it once product code has changed since it was made or for "
+            "another card: `+refreeze`, typed in their own message. Ask them, showing what would "
+            "change in the tests and why; then run this again.")
 
 
 def _chat() -> str:
@@ -597,7 +606,8 @@ def _refused_outright(ctx: GitContext, standing: dict[str, Any] | None,
                       card: str) -> tuple[str, str]:
     """(the `+refreeze` replacing `standing` spends, why no freeze is made here at all before
     any test runs). Each "" where there is none."""
-    if standing is None:
+    if standing is None or (str(standing.get("card") or "") == card
+                            and amendable(ctx, standing)):
         return "", _not_on_the_board(ctx, card)
     word = _awaited_word(ctx, standing)
     return word, (_not_on_the_board(ctx, card) if word else _standing(standing))
@@ -653,11 +663,40 @@ def _test_side(rel: str) -> bool:
             or PurePosixPath(rel).name in _SECTIONS)
 
 
+def amendable(ctx: GitContext, record: dict[str, Any]) -> bool:
+    """Whether the card's tests are still its planner's to amend and freeze again without the
+    founder's word: no product file has changed since the freeze, committed or not (#435). The
+    loop planner -> independent reviewer -> planner runs before the code; once the implementer
+    has written any, an edit to the tests is what the freeze is for. A record from before the
+    snapshot was kept cannot tell, and stays the founder's."""
+    then = record.get("product")
+    return isinstance(then, dict) and _product_now(ctx, str(record.get("baseline") or "")) == then
+
+
+def _product_now(ctx: GitContext, baseline: str) -> dict[str, str]:
+    """Each product file changed since `baseline` by its blob hash, "" where it is gone: what the
+    freeze is measured against to tell whether the code has begun."""
+    rels = sorted(rel for rel in changed_files(ctx, baseline or None)
+                  if not (_bookkeeping(rel) or _byproduct(rel) or _test_side(rel)))
+    hashes = blob_hashes(ctx, rels)
+    return {rel: hashes.get(rel, "") for rel in rels}
+
+
+def _frozen_set(ctx: GitContext, baseline: str, acceptance: list[str],
+                listing: list[str]) -> list[str]:
+    """What a freeze holds by hash: the acceptance tests, the helpers and fixtures in the test
+    directories changed since the baseline — what this card's planner wrote, not another open
+    card's tests in the same tree (#435) — and every runner file, wherever it is."""
+    written = {rel for rel in changed_files(ctx, baseline or None)
+               if _in_test_dir(rel) and not _a_test_file(rel) and not _byproduct(rel)
+               and (ctx.worktree_root / rel).is_file()}
+    return sorted(set(acceptance) | written | {rel for rel in listing if frozen_by_name(rel)})
+
+
 def _record(ctx: GitContext, card: str, baseline: str, acceptance: list[str], refactor: bool,
             outcome: dict[str, Any]) -> dict[str, Any]:
     listing = _listed(ctx)
-    whole = sorted(set(acceptance) | {rel for rel in listing
-                                      if _in_test_dir(rel) or frozen_by_name(rel)})
+    whole = _frozen_set(ctx, baseline, acceptance, listing)
     sections = {rel: section_hash(rel, text) for rel in listing
                 if PurePosixPath(rel).name in _SECTIONS
                 for text in [_read(ctx.worktree_root / rel)] if text is not None}
@@ -670,7 +709,8 @@ def _record(ctx: GitContext, card: str, baseline: str, acceptance: list[str], re
             "branch": ctx.branch, "baseline": baseline, "trunk": stood, "chat": _chat(),
             "at": time.time(), "refactor": refactor,
             "acceptance": acceptance, "paths": blob_hashes(ctx, whole, write=True),
-            "sections": sections, "ids": outcome.get("ids") or [],
+            "sections": sections, "product": _product_now(ctx, baseline),
+            "ids": outcome.get("ids") or [],
             "outcome": {"verdict": outcome.get("verdict") or "", "unrun": outcome.get("unrun") or []}}
 
 
