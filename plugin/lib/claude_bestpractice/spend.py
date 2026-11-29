@@ -373,9 +373,15 @@ def transcripts(ctx: GitContext, days: float = 0, home: Path | None = None,
 
 
 def _fused(ctx: GitContext) -> set[str]:
-    from . import fuse
+    """The harness ids of the sessions this repository knows worked in it: those the fuse holds
+    or booked, and every one a record here names. A record is the plugin's own trace of a
+    session's calls in this clone, so its transcript is this repository's wherever it is filed:
+    the skill listing and the servers used were read off no transcript for a session started a
+    folder above the repository (#433)."""
+    from . import fuse, hookio, sessions
 
-    return fuse.holders(ctx)
+    named = {hookio.harness_of(rec.session_id, rec.worktree) for rec in sessions.load_all(ctx)}
+    return fuse.holders(ctx) | {harness for harness in named if harness}
 
 
 def session_files(harness: str, home: Path | None = None) -> list[Path]:

@@ -336,6 +336,21 @@ class TestWhereItLooks(RepoCase):
             self.assertEqual(sorted([own, agent]),
                              sorted(spend.session_files("s1", home=home)))
 
+    def test_a_session_that_worked_here_is_counted_where_it_was_started(self):
+        """#433: with no card held, a session started a folder above the repository read as none
+        of its own, and the start's skill listing came from no transcript. A record here names it."""
+        from claude_bestpractice import sessions as records
+
+        from helpers import session_record_for
+
+        home = self.home()
+        above = self.repo.parent
+        own = self.project(home, above, "s2.jsonl")
+        self.project(home, above, "somebody-else.jsonl")
+        records.register(self.ctx(), session_record_for(self.ctx(), sid(self.repo, "s2"), os.getpid()))
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": ""}):
+            self.assertEqual([own], spend.transcripts(self.ctx(), home=home))
+
     def test_only_the_days_asked_for(self):
         home = self.home()
         old = self.project(home, self.repo, "old.jsonl")
