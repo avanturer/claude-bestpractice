@@ -38,7 +38,7 @@ import re
 import time
 from pathlib import Path
 
-from . import founder, redact, search, store
+from . import founder, redact, search, spend, store
 from .gitctx import GitContext
 
 # Both spellings the harness has used for the spawn. The tool is `Agent` in current
@@ -164,7 +164,7 @@ def _moved_a_role(ctx: GitContext, kind: str, named: str, asked: str, home: Path
     pinned_model, pinned = pinned_tier(ctx, kind, home), pinned_effort(ctx, kind, home)
     if not pinned:
         return ""
-    same_model = named in ("", pinned_model)
+    same_model = _same_model(named, pinned_model)
     rung = _fused(ctx, kind) if same_model else 0
     if rung and not asked:
         return (f"claude-bestpractice: the fuse stands on rung {rung} (`claude-bp spend --fuse`): "
@@ -188,8 +188,19 @@ def _max_for_a_reader(ctx: GitContext, kind: str, asked: str, home: Path | None)
             "  Send it again with `effort: \"high\"`, or without `effort`.")
 
 
+def _same_model(named: str, pinned: str) -> bool:
+    """Whether a call naming `named` (or nothing) runs the model its definition pins."""
+    return not named or _family(named) == _family(pinned)
+
+
+def _family(model: str) -> str:
+    """The tier a model id or alias names, as the harness runs it (`claude-sonnet-5-5` is
+    Sonnet, `opus[1m]` Opus), or the word itself where it names no tier (`inherit`)."""
+    return spend.model_family(model) or model
+
+
 def _small_for_a_writer(ctx: GitContext, kind: str, named: str, home: Path | None) -> str:
-    if named not in BELOW_A_WRITER or not writes(ctx, kind, home):
+    if _family(named) not in BELOW_A_WRITER or not writes(ctx, kind, home):
         return ""
     return (f"claude-bestpractice: `{kind}` can write files, and an agent that writes code runs on "
             f"Opus: on {named} it special-cases tests several times as often.\n"

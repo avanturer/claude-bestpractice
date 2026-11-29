@@ -177,6 +177,30 @@ class ARoleRunsAsItsDefinitionSays(SpawnCase):
         decision, why = self.decision(self.gate({"subagent_type": "general-purpose", "model": "opus", "prompt": "x"}))
         self.assertNotEqual("deny", decision, why)
 
+    def test_a_full_model_id_is_judged_by_its_family(self):
+        """`claude-sonnet-5-5` is Sonnet and `claude-opus-5-5[1m]` is Opus, as the harness runs
+        them: the word on the call is not compared as a bare string."""
+        for kind, model in (("general-purpose", "claude-sonnet-5-5"),
+                            ("general-purpose", "claude-haiku-4-5"),
+                            ("implementer", "claude-sonnet-5-5")):
+            with self.subTest(kind=kind, model=model):
+                decision, why = self.decision(self.gate({"subagent_type": kind, "model": model,
+                                                         "prompt": "x"}))
+                self.assertEqual("deny", decision, why)
+        for kind, model in (("general-purpose", "claude-opus-5-5"),
+                            ("implementer", "claude-opus-5-5"), ("implementer", "opus[1m]")):
+            with self.subTest(kind=kind, model=model):
+                decision, why = self.decision(self.gate({"subagent_type": kind, "model": model,
+                                                         "prompt": "x"}))
+                self.assertNotEqual("deny", decision, why)
+
+    def test_a_role_pinned_by_full_id_takes_its_alias_on_the_call(self):
+        self.write(".claude/agents/pinned.md", self.ROLE.replace("model: opus",
+                                                                 "model: claude-opus-5-5"))
+        decision, why = self.decision(self.gate({"subagent_type": "pinned", "model": "opus",
+                                                 "prompt": "do it"}))
+        self.assertNotEqual("deny", decision, why)
+
     def test_a_reader_may_run_smaller(self):
         for kind, model in (("Explore", "sonnet"), ("reader", "")):
             with self.subTest(kind=kind):
