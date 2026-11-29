@@ -440,6 +440,10 @@ SWITCH_REQUESTS = "switch-requests.json"
 # and its key is the founder's word, read here like every other one (decision 0006).
 PUSH_GATE = "pre_push"
 
+# The other one: `claude-bp settings rollback` puts the founder's global defaults back and
+# stops every apply after it (decision 0117), so only `global_defaults off` from them opens it.
+GLOBAL_DEFAULTS = "global_defaults"
+
 # `scope_drift_block off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
 # narrow: the key is a literal this plugin printed for them to repeat, so there is no
 # prose to interpret and no way for an agent to phrase its way into a match.
@@ -531,8 +535,9 @@ def switches_in(text: str) -> dict[str, str]:
 
 
 def _a_switch(key: str) -> bool:
-    """A key the founder throws by saying it: a settable config key, or the push gate."""
-    return key == PUSH_GATE or (key in _EXPECTED and key not in EVIDENCE_KEYS)
+    """A key the founder throws by saying it: a settable config key, the push gate, or the
+    global defaults."""
+    return key in (PUSH_GATE, GLOBAL_DEFAULTS) or (key in _EXPECTED and key not in EVIDENCE_KEYS)
 
 
 # The founder's acceptance of work, in the same store and on the same terms as a switch:

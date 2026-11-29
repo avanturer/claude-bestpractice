@@ -13,8 +13,8 @@ founder's machine** (the `gh` account owns `defects.REPORT_REPO`, as in 0092 and
 file's record — what it held before, what was said — is `claude-bestpractice-held.json` beside
 it, written before the file, so an uninstall leaves it.
 
-**The first apply writes over and keeps the old value**; `claude-bp settings rollback` restores
-every value and stops applying. **Afterwards a value set since is kept and said once** (`/effort`
+**The first apply writes over and keeps the old value**; `claude-bp settings rollback`, on the
+founder's `global_defaults off` (spent, as in 0006), restores every value and stops applying. **Afterwards a value set since is kept and said once** (`/effort`
 and hand edits save there); a removed key is put back. **`model` is not held**, only named once
 per value. Supersedes 0007, 0008 and 0085 for these keys alone.
 

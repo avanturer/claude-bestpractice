@@ -474,10 +474,17 @@ def cmd_sweep(ctx) -> int:
     return 0
 
 
-def cmd_settings(action: str) -> int:
+def cmd_settings(ctx, action: str) -> int:
     """The founder's global defaults the plugin holds (decision 0117): `show` them, `apply` them
-    now, or `rollback` every one to what the first apply found, after which none is applied."""
+    now, or `rollback` every one to what the first apply found, after which none is applied —
+    the last on the founder's word alone, spent on use, as `claude-bp set` is (decision 0006)."""
     if action == "rollback":
+        if config.asked_for(ctx, config.GLOBAL_DEFAULTS) != "off":
+            print("the founder has not asked for global_defaults off.", file=sys.stderr)
+            print("  Ask them, and one line back is enough: `global_defaults off`. A rollback "
+                  "stops every apply after it, so it is theirs to say.", file=sys.stderr)
+            return 1
+        config.clear_switch(ctx, config.GLOBAL_DEFAULTS)
         restored = globalsettings.rollback()
         print("restored: " + (", ".join(restored) if restored else "nothing the plugin had written"))
         return 0
@@ -873,7 +880,7 @@ def main() -> int:
     if args.command == "sweep":
         return cmd_sweep(ctx)
     if args.command == "settings":
-        return cmd_settings(args.action)
+        return cmd_settings(ctx, args.action)
     if args.command == "spend":
         return cmd_spend(ctx, args.days, args.everywhere)
     if args.command == "verify":

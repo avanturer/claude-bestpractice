@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN  # noqa: F401  (sandbox HOME before anything reads it)
+from helpers import BIN, RepoCase  # (sandbox HOME before anything reads it)
 
+from claude_bestpractice import config
 from claude_bestpractice import globalsettings as gs
 
 
@@ -199,6 +202,28 @@ class TestRollback(SettingsCase):
         gs.rollback(home=self.home)
         self.apply()
         self.assertNotIn("autoCompactWindow", self.settings())
+
+
+class TestARollbackIsTheFoundersWord(RepoCase):
+    """`claude-bp settings rollback` stops every apply after it, so a session that only wants a
+    held value gone could otherwise spend the founder's way out for them (decision 0006)."""
+
+    def rollback(self) -> subprocess.CompletedProcess:
+        home = Path(self.repo).parent / "home"
+        (home / ".claude").mkdir(parents=True, exist_ok=True)
+        env = {**os.environ, "HOME": str(home), "CLAUDE_CONFIG_DIR": ""}
+        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "settings", "rollback"],
+                              cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+
+    def test_refused_without_the_word(self):
+        out = self.rollback()
+        self.assertEqual(1, out.returncode)
+        self.assertIn("global_defaults off", out.stderr)
+
+    def test_the_word_opens_it_once(self):
+        config.record_switches(self.ctx(), config.switches_in("global_defaults off"))
+        self.assertEqual(0, self.rollback().returncode)
+        self.assertEqual(1, self.rollback().returncode)
 
 
 class TestTheWindowsSide(SettingsCase):
