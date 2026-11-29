@@ -18,6 +18,13 @@
   no longer beats the file), and subagents' fallbacks Opus at high. The first apply keeps what
   it replaced for `claude-bp settings rollback`; a value set since — `/effort` saves itself
   there — is kept and said once. `model` is not held: the model new chats open on is said.
+- **Roles that pin their model and effort (decision 0118).** `bestpractice:planner` (Opus, xhigh)
+  writes the spec, criteria and failing acceptance tests before code; `bestpractice:implementer`
+  (Opus, high) the code they ask for; `independent-reviewer` is now Opus at high, reads the
+  founder's words and never the implementer's report, and takes a lens from its brief (tests
+  against criteria, security and data); `web-researcher` runs at high. A spawn naming another
+  model or effort than its role's is refused, as are `max` for an agent that only reads and
+  Haiku or Sonnet for one that can write. The founder-defaults skill carries the table.
 
 ## v2.23.6
 

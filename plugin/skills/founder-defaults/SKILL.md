@@ -92,13 +92,23 @@ the body when the subject cannot carry the reason.
 
 ## Delegating to a subagent **[enforced]**
 
-- **Name the tier on every spawn.** `model` is a field on the call, and a call that omits
-  it runs the subagent on this session's own model — the most expensive one in the room.
-  A tier pinned in the agent's own definition counts and needs nothing on the call.
-    - `haiku` — runs as `sonnet` here unless the founder lowered `subagent_min_model`.
-    - `sonnet` — ordinary implementation and review. Most delegated work belongs here.
-    - `opus` — design, ambiguity, a judgement the parent cannot make for itself.
-    - `fable` — a long autonomous run that has to investigate before it acts.
+- **Search the code yourself, through LSP and Code Mode**: no agent for a lookup.
+- **The roles pin their model and effort; call them with neither** (decision 0118):
+    - `bestpractice:planner` (Opus, xhigh) — before code on any card past a small, clear
+      change and on every risky path (auth, routes, migrations, payments, SQL, env): the
+      spec from the founder's words, the criteria, the failing acceptance tests; for a bug
+      with no known cause, the cause and the test that reproduces it.
+    - `bestpractice:independent-reviewer` (Opus, high) — the planner's tests against the
+      criteria before any code; then the change against the spec, never shown the
+      implementer's report; on a risky path a second pass with the security and data lens.
+    - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for. Split by
+      module so none passes about 250k of context; backend and mobile are two implementers
+      and an integration card with its own e2e test.
+    - `bestpractice:web-researcher` (Sonnet, high) — one question from the web.
+- **A small, clear change outside the risky paths** is yours: the failing test, the code,
+  then the reviewer.
+- **A built-in agent that can write runs on `opus`; nothing that only reads runs at `max`.**
+  `model` on the call for built-ins: `sonnet` to explore, `opus` for anything that writes.
 - **A fan-out needs a reason beyond speed.** Each agent pays for its own context of this
   repository before it reads a line of the answer, and three searching the same tree
   return the same answer three times. Three per turn is the ceiling; it is the founder's

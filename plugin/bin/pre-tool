@@ -1998,6 +1998,12 @@ def main() -> None:
             pinned = subagents.pinned_tier(ctx, kind)
             if not subagents.names_a_tier(pinned):
                 deny(ctx, rec, subagents.tier_refusal(kind, pinned))
+        # A role runs as its definition says, a writer on Opus, a reader never at max (0118).
+        # A fork runs on the session's model and effort whatever its call says (0068).
+        if not subagents.is_a_fork(kind):
+            moved = subagents.role_refusal(ctx, kind, named, str(ti.get("effort") or ""))
+            if moved:
+                deny(ctx, rec, moved)
         # Counted on the way through, because a PreToolUse hook never sees the result and
         # a spawn that is allowed is a spawn that is running. Refused ones are not
         # counted, for the same reason refused tool calls are not: a call this gate

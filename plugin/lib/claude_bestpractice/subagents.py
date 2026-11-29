@@ -69,12 +69,22 @@ def is_a_fork(subagent_type: str) -> bool:
 _MODEL_ID = re.compile(r"^claude-[a-z0-9.\-]+$", re.I)
 
 _FRONTMATTER_MODEL = re.compile(r"^model\s*:\s*(?P<model>[^\s#]+)", re.M)
+_FRONTMATTER_EFFORT = re.compile(r"^effort\s*:\s*(?P<effort>[^\s#]+)", re.M)
+
+# The tools an agent writes files with. One with none of them only reads, whatever its Bash does.
+WRITING_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
+# The built-in agents that cannot write a file. Every other built-in has every tool.
+READ_ONLY_BUILTINS = frozenset({"explore", "plan", "claude-code-guide"})
+# The tiers too small to write unreviewed code: on impossible tasks Sonnet 5.5 special-cases the
+# tests 21.7% of the time and Opus 5.5 2.8% (Truthgate, 2026).
+BELOW_A_WRITER = frozenset({"haiku", "sonnet"})
 
 WHAT_EACH_TIER_IS_FOR = (
     "    haiku   runs as `subagent_min_model` when that is higher, sonnet unless the founder "
     "lowered it\n"
-    "    sonnet  ordinary implementation and review — most delegated work belongs here\n"
-    "    opus    design, ambiguity, a judgement the parent cannot make for itself\n"
+    "    sonnet  an agent that only reads: exploring, research\n"
+    "    opus    anything that writes code, a review, a judgement the parent cannot make — "
+    "or a role (`bestpractice:planner`, `implementer`, `independent-reviewer`), which pins its own\n"
     "    fable   a long autonomous run that has to investigate before it acts\n"
 )
 
@@ -102,6 +112,66 @@ def pinned_tier(ctx: GitContext, subagent_type: str, home: Path | None = None) -
         if match:
             return match.group("model").strip().strip("\"'").lower()
     return ""
+
+
+def pinned_effort(ctx: GitContext, subagent_type: str, home: Path | None = None) -> str:
+    """The effort an agent's own definition pins, or "". A definition that pins one is a role."""
+    for text in _definitions(ctx, subagent_type, home)[:1]:
+        match = _FRONTMATTER_EFFORT.search(_frontmatter(text))
+        if match:
+            return match.group("effort").strip().strip("\"'").lower()
+    return ""
+
+
+def writes(ctx: GitContext, subagent_type: str, home: Path | None = None) -> bool:
+    """Whether an agent of `subagent_type` can write a file: a definition listing a writing tool
+    or listing none, or a built-in other than the read-only ones."""
+    if not _definitions(ctx, subagent_type, home):
+        return (subagent_type or "").strip().split(":")[-1].lower() not in READ_ONLY_BUILTINS
+    tools = tools_of(ctx, subagent_type, home)
+    return tools is None or any(tool in WRITING_TOOLS for tool in tools)
+
+
+def role_refusal(ctx: GitContext, subagent_type: str, model: str, effort: str,
+                 home: Path | None = None) -> str:
+    """Why this spawn runs other than its role says, or "" (decision 0118).
+
+    A role's model and effort are its definition's, and a call cannot move them. An agent that
+    can write runs on Opus or above when the call names its model: a definition that pins a
+    smaller one is somebody's decision (0051) and stands. Nothing that only reads runs at
+    `max`, which costs about five times `xhigh` for answers measured no better.
+    """
+    named, asked = (model or "").strip().lower(), (effort or "").strip().lower()
+    return (_moved_a_role(ctx, subagent_type, named, asked, home)
+            or _max_for_a_reader(ctx, subagent_type, asked, home)
+            or _small_for_a_writer(ctx, subagent_type, named, home))
+
+
+def _moved_a_role(ctx: GitContext, kind: str, named: str, asked: str, home: Path | None) -> str:
+    pinned_model, pinned = pinned_tier(ctx, kind, home), pinned_effort(ctx, kind, home)
+    if not pinned or (named in ("", pinned_model) and asked in ("", pinned)):
+        return ""
+    return (f"claude-bestpractice: `{kind}` is a role: its definition runs it on {pinned_model} at "
+            f"{pinned} effort, and this call asks for {named or pinned_model} at {asked or pinned}.\n"
+            "  Send it again without `model` and `effort`. A different model or effort is a "
+            "different role: write its definition, or use another agent.")
+
+
+def _max_for_a_reader(ctx: GitContext, kind: str, asked: str, home: Path | None) -> str:
+    if (asked or pinned_effort(ctx, kind, home)) != "max" or writes(ctx, kind, home):
+        return ""
+    return (f"claude-bestpractice: `{kind}` only reads, and `max` effort costs about five times "
+            "`xhigh` for answers measured no better on such work.\n"
+            "  Send it again with `effort: \"high\"`, or without `effort`.")
+
+
+def _small_for_a_writer(ctx: GitContext, kind: str, named: str, home: Path | None) -> str:
+    if named not in BELOW_A_WRITER or not writes(ctx, kind, home):
+        return ""
+    return (f"claude-bestpractice: `{kind}` can write files, and an agent that writes code runs on "
+            f"Opus: on {named} it special-cases tests several times as often.\n"
+            "  Send it again with `model: \"opus\"`; or, to search or read, use one that cannot "
+            "write: `Explore`, `bestpractice:independent-reviewer`, `bestpractice:web-researcher`.")
 
 
 def _definitions(ctx: GitContext, subagent_type: str, home: Path | None = None) -> list[str]:

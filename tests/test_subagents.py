@@ -135,6 +135,68 @@ class TierIsNamed(SpawnCase):
         self.assertEqual(decision, "deny")
 
 
+class ARoleRunsAsItsDefinitionSays(SpawnCase):
+    """A role pins its model and effort in its own definition (decision 0118): a call cannot
+    move it, an agent that writes code runs on Opus, and nothing that only reads runs at max."""
+
+    ROLE = ("---\nname: implementer\ndescription: writes\ntools: Read, Write, Edit, Bash\n"
+            "model: opus\neffort: high\n---\n\nWrite it.\n")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write(".claude/agents/implementer.md", self.ROLE)
+        self.write(".claude/agents/reader.md",
+                   "---\nname: reader\ndescription: reads\ntools: Read, Grep\nmodel: sonnet\n---\n\nRead.\n")
+        self.start()
+
+    def test_a_role_called_as_it_is_defined_passes(self):
+        decision, why = self.decision(self.gate({"subagent_type": "implementer", "prompt": "do it"}))
+        self.assertNotEqual("deny", decision, why)
+
+    def test_a_call_cannot_move_a_roles_model_or_effort(self):
+        for moved in ({"model": "sonnet"}, {"effort": "xhigh"}, {"model": "fable", "effort": "max"}):
+            with self.subTest(moved=moved):
+                decision, why = self.decision(self.gate(
+                    {"subagent_type": "implementer", "prompt": "do it", **moved}))
+                self.assertEqual("deny", decision)
+                self.assertIn("without `model` and `effort`", why)
+
+    def test_the_same_values_spelled_on_the_call_pass(self):
+        decision, why = self.decision(self.gate(
+            {"subagent_type": "implementer", "model": "opus", "effort": "high", "prompt": "do it"}))
+        self.assertNotEqual("deny", decision, why)
+
+    def test_an_agent_that_can_write_runs_on_opus(self):
+        """general-purpose has every tool: on Sonnet it special-cases tests on 21.7% of
+        impossible tasks against Opus's 2.8%."""
+        for kind, model in (("general-purpose", "sonnet"), ("general-purpose", "haiku"), ("claude", "sonnet")):
+            with self.subTest(kind=kind, model=model):
+                decision, why = self.decision(self.gate({"subagent_type": kind, "model": model, "prompt": "x"}))
+                self.assertEqual("deny", decision)
+                self.assertIn("Opus", why)
+        decision, why = self.decision(self.gate({"subagent_type": "general-purpose", "model": "opus", "prompt": "x"}))
+        self.assertNotEqual("deny", decision, why)
+
+    def test_a_reader_may_run_smaller(self):
+        for kind, model in (("Explore", "sonnet"), ("reader", "")):
+            with self.subTest(kind=kind):
+                call = {"subagent_type": kind, "prompt": "find it", **({"model": model} if model else {})}
+                decision, why = self.decision(self.gate(call))
+                self.assertNotEqual("deny", decision, why)
+
+    def test_nothing_that_only_reads_runs_at_max(self):
+        for kind in ("Explore", "reader"):
+            with self.subTest(kind=kind):
+                decision, why = self.decision(self.gate(
+                    {"subagent_type": kind, "model": "sonnet", "effort": "max", "prompt": "find it"}))
+                self.assertEqual("deny", decision)
+                self.assertIn("max", why)
+
+    def test_a_fork_is_not_judged(self):
+        decision, why = self.decision(self.gate({"subagent_type": "fork", "effort": "max", "prompt": "x"}))
+        self.assertNotEqual("deny", decision, why)
+
+
 class CountIsBounded(SpawnCase):
     def spawn(self, n: int, first: int = 0) -> list[tuple[str, str]]:
         """n spawns, each asking something different.
@@ -223,7 +285,7 @@ class ASpawnThatNeverStartedIsNotCounted(SpawnCase):
 
     def spawn(self, call: str, kind: str = "general-purpose") -> tuple[str, str]:
         return self.decision(self.gate(
-            {"subagent_type": kind, "model": "sonnet", "prompt": f"work {call}"},
+            {"subagent_type": kind, "model": "opus", "prompt": f"work {call}"},
             tool_use_id=call, transcript_path=str(self.transcript)))
 
     def came_back(self, call: str, **how) -> None:
