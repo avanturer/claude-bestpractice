@@ -328,6 +328,22 @@ class TestCheckingALayer(ScopeCase):
         self.assertNotIn("MEMORY.md (auto memory, as loaded)",
                          [name for name, _size in rulescope.cost(self.ctx())[1]])
 
+    def test_memory_past_the_line_is_listed_by_the_sections_that_load(self) -> None:
+        """Its entry was turned back into a path from its name, `MEMORY.md (auto memory, as
+        loaded)` under the root, which is no file, and printed with no sections at all."""
+        key = "".join(c if c.isalnum() else "-" for c in str(self.repo.resolve()))
+        index = self.home / "projects" / key / "memory" / "MEMORY.md"
+        index.parent.mkdir(parents=True)
+        fact = "- " + "f" * 97 + "\n"
+        index.write_text("## Billing\n" + fact * 119 + "## Deploy\n" + fact * 79
+                         + "## Never loaded\n" + fact * 50)
+        self.write(".claude/rules/big.md", "# Big\n" + fact * 120)
+        self.commit("big")
+        found = {name: parts for name, _size, parts in rulescope.over_budget(self.ctx())}
+        parts = found.get("MEMORY.md (auto memory, as loaded)")
+        self.assertIsNotNone(parts, found)
+        self.assertEqual(["Billing", "Deploy"], [title for title, _size in parts or []])
+
     def test_one_service_connected_twice_is_named(self) -> None:
         cache = self.tmp / "plugins"
         copy = cache / "cache" / "market" / "bestpractice" / "2.22.1"
