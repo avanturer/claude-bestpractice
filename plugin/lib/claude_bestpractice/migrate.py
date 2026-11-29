@@ -2059,6 +2059,30 @@ def _second_byte_lost_after_d0(raw: bytes, at: int) -> int:
     return _LOST_AFTER_D0["Э" if following in _CONSONANTS else "Р"]
 
 
+def _with_lost_second_bytes(raw: bytes) -> bytes:
+    """`raw` with each D0 that `strip_control` left alone given its second byte back. A D0 at
+    the very end is a cut, and the cut is left for the decoder to drop."""
+    mended = bytearray()
+    for at, byte in enumerate(raw):
+        mended.append(byte)
+        if byte == 0xD0 and at + 1 < len(raw) and not 0x80 <= raw[at + 1] <= 0xBF:
+            mended.append(_second_byte_lost_after_d0(raw, at))
+    return bytes(mended)
+
+
+def _decodes_nearly_whole(read: str) -> bool:
+    """At least one character decoded, and at most one byte in five left as it was."""
+    kept = sum(1 for ch in read if ord(ch) in _ESCAPED)
+    decoded = sum(1 for ch in read if ord(ch) > 0x7F and ord(ch) not in _ESCAPED)
+    return bool(decoded) and kept * 4 <= decoded
+
+
+def _unescaped(read: str, page: str) -> str:
+    """Each byte UTF-8 did not take, as the character `page` reads it."""
+    return "".join(bytes([ord(ch) - 0xDC00]).decode(page) if ord(ch) in _ESCAPED else ch
+                   for ch in read)
+
+
 def _read_back_as_utf8(text: str, page: str) -> str:
     """`text` as it was before a reader decoded its UTF-8 bytes with `page`, or `text` itself
     where it is no such reading.
@@ -2081,19 +2105,9 @@ def _read_back_as_utf8(text: str, page: str) -> str:
     except UnicodeError:
         return text
     if page.replace("-", "").lower() in ("cp1251", "windows1251"):
-        mended = bytearray()
-        for at, byte in enumerate(raw):
-            mended.append(byte)
-            if byte == 0xD0 and at + 1 < len(raw) and not 0x80 <= raw[at + 1] <= 0xBF:
-                mended.append(_second_byte_lost_after_d0(raw, at))
-        raw = bytes(mended)
+        raw = _with_lost_second_bytes(raw)
     read = codecs.getincrementaldecoder("utf-8")("surrogateescape").decode(raw, final=False)
-    kept = sum(1 for ch in read if ord(ch) in _ESCAPED)
-    decoded = sum(1 for ch in read if ord(ch) > 0x7F and ord(ch) not in _ESCAPED)
-    if not decoded or kept * 4 > decoded:
-        return text
-    return "".join(bytes([ord(ch) - 0xDC00]).decode(page) if ord(ch) in _ESCAPED else ch
-                   for ch in read)
+    return _unescaped(read, page) if _decodes_nearly_whole(read) else text
 
 
 def _ansi_code_page() -> str:
@@ -2105,15 +2119,12 @@ def _ansi_code_page() -> str:
     """
     import locale
 
-    if os.name == "nt":
-        try:
-            import ctypes
-
-            return f"cp{ctypes.windll.kernel32.GetACP()}"
-        except (AttributeError, OSError):
-            pass
     getencoding = getattr(locale, "getencoding", None)  # 3.11+
-    return getencoding() if getencoding else locale.getpreferredencoding(False)
+    if os.name != "nt":
+        return getencoding() if getencoding else locale.getpreferredencoding(False)
+    import ctypes
+
+    return f"cp{ctypes.windll.kernel32.GetACP()}"
 
 
 def _mend_words_read_in_the_locales_code_page(ctx: GitContext) -> str:
