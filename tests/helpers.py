@@ -52,6 +52,13 @@ from claude_bestpractice import sessions as _sessions  # noqa: E402
 
 _os.environ[_sessions.NO_AGENTS_ENV] = "1"
 
+# And no safety-net cards (decision 0122). A fixture past prototype would be filed them at its
+# first session start, numbered from 0001, ahead of the cards its own test files and names.
+# `test_the_safety_net_comes_as_cards.py` takes this away.
+from claude_bestpractice import safetynet as _safetynet  # noqa: E402
+
+_os.environ[_safetynet.OFF_ENV] = "1"
+
 # And no word with GitHub. The Stop gate asks `gh` whether a branch already has a pull
 # request before it demands one (#239), and a `gh` logged in where the suite runs would
 # answer about whatever repository a fixture's remote names. With no token and an empty

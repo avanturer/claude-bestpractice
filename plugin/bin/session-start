@@ -26,7 +26,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, selfupdate, sessions, skillcheck, skilluse, spend, stage, store, upgrade, worktree  # noqa: E402
+from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, skillcheck, skilluse, spend, stage, store, upgrade, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -613,6 +613,9 @@ def main() -> None:
         body += skilluse.notice(ctx)
     with contextlib.suppress(Exception):
         body += skillcheck.board_line(ctx)
+    # What `make ci` lacks from traction up, filed as cards once a day at most (decision 0122).
+    with contextlib.suppress(Exception):
+        body += safetynet.line(ctx, resolved_stage)
     # The founder's global defaults, held by the plugin (decision 0117): written where due, and
     # said only when something moved.
     with contextlib.suppress(Exception):
