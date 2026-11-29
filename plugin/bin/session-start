@@ -26,7 +26,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, selfupdate, sessions, skillcheck, skilluse, spend, stage, store, upgrade, worktree  # noqa: E402
+from claude_bestpractice import board, ci, config, evidence, fuse, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, selfupdate, sessions, skillcheck, skilluse, spend, stage, store, upgrade, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -620,6 +620,9 @@ def main() -> None:
     # Once a week, every project's spend replayed at lower ceilings: local, no model call.
     with contextlib.suppress(Exception):
         body += spend.weekly_line(ctx)
+    # The fuse's rung, at the first start after it moved and never otherwise (decision 0123).
+    with contextlib.suppress(Exception):
+        body += fuse.board_line(ctx)
     # Brought up to date here rather than named as a command, because the command was
     # refused by the classifier it exists to inform (#116). Writes nothing when nothing
     # moved, which is every session after the first.

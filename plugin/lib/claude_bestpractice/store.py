@@ -745,6 +745,9 @@ CARRIED = (
     # skillcheck.FILED — the findings each skill's card was filed for. Purged, every one of
     # those cards was filed a second time.
     "skill-findings.json",
+    # fuse.FILE — when each card was claimed and what each closed one cost (decision 0123).
+    # Purged, the baseline began again and the claim moments of the cards in flight were gone.
+    "fuse.json",
 )
 # `failing-suite.json` is deliberately absent: the red ledger is Tier A, committed, and
 # this function never reaches it.
