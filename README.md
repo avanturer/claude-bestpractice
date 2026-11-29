@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-2.23.6-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.24.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#verified)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#verified)
 [![python](https://img.shields.io/badge/python-3.9%2B-blue)](#requirements)
@@ -680,8 +680,10 @@ depends on no pack, so a pack that fails to load never disables a gate.
 | `claude-bp init` | Derive the knowledge layer from your code |
 | `claude-bp adopt` | Take over events another tool is contesting |
 | `claude-bp sweep` | Remove the trees nobody is in whose work is already in the trunk |
+| `claude-bp safetynet` | Each piece of the safety net `make ci` should carry past prototype (semgrep, gitleaks, a 401 test, migration round trips, smoke, e2e, screenshots): whether it applies here, whether it is there, and the card filed for it |
 | `claude-bp spend` | Where this repository's sessions spent their tokens, read off their transcripts, how much of the context the cache served (and which conversations it stopped serving), and what a ceiling on the context would have left of it |
 | `claude-bp verify` | Make, where the plugin watches it, the run that clears a red suite record: your own test command where you declared one |
+| `claude-bp freeze` | Freeze a card's acceptance tests, test directories and runner config in this tree before the code; they must fail first, and until the card is done or withdrawn only your `+refreeze` lifts it |
 | `claude-bp database` | Create this worktree's own database, if the server has not got it (needs `psql`; otherwise `worktree_setup`) |
 | `claude-bp set` | Change a gate switch you asked for in your own words |
 | `claude-bp policy` | Tell auto mode what this repository is; name rules that no longer fire |

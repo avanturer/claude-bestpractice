@@ -14,6 +14,7 @@ forward scored 41% worse by collapsing exactly the constraints that carry weight
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import sys
@@ -218,11 +219,28 @@ def main() -> None:
         # id this session has, because the Stop gate reads whichever one it ends as.
         sessions.instruct(ctx, event.session_id, fresh, statement, MAX_TASK_PATHS)
     # And the fan-out budget starts again. The founder asking a second question is a new
-    # piece of work, not a continuation of the delegation the last one needed.
+    # piece of work, not a continuation of the delegation the last one needed. Before the
+    # record below, whose lock could otherwise end this hook first and leave the new turn's
+    # spawns counted against the last one's budget.
     sessions.touch(ctx, event.session_id, spawns_this_turn=0, spawn_calls=[],
                    research_spawns_this_turn=0, research_spawn_calls=[])
+    if prompt:
+        _keep_the_words(ctx, event, safe)
 
     hookio.emit_silent()
+
+
+def _keep_the_words(ctx, event, safe: str) -> None:
+    """The message whole, beside the statement cut above: what an agent this chat sends off is
+    shown of the ask (decision 0119). Last, so that nothing waits on it, and never at the cost
+    of the turn: a record held past half a second goes without this message. Keyed by the
+    harness id, which a move into a worktree does not change."""
+    from claude_bestpractice import store, verbatim
+
+    if verbatim.the_founders(safe):
+        with contextlib.suppress(store.LockTimeout, OSError):
+            verbatim.keep(ctx, str(event.raw.get("session_id") or ""), safe, at=time.time(),
+                          ident=str(event.raw.get("prompt_id") or ""))
 
 
 if __name__ == "__main__":

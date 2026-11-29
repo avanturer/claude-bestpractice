@@ -27,7 +27,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import hookio, knowledge, repomap  # noqa: E402
+from claude_bestpractice import hookio, knowledge, mergecheck, repomap  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
 
 # Deliberately small. This is re-paid on every spawn, and at several parallel sessions
@@ -37,6 +37,25 @@ BRIEF_CHAR_BUDGET = 2_000
 # The cards of the spawning session an agent is told of, and how much of each.
 CARDS_TOLD = 2
 CARD_CHARS = 400
+
+# What of the founder's own words an agent is told, at most (decision 0119): half again of the
+# brief, so that a chat of long messages still starts its agents small.
+WORDS_CHARS = 3_000
+
+# The agents that are sent to find something, not to make or judge the change: the founder's
+# words are not theirs to hold the work to, and each would pay for them on every search.
+SEARCHERS = frozenset({"explore", "claude-code-guide"})
+
+
+def hears_the_founder(ctx, kind: str) -> bool:
+    """Is an agent of `kind` one that makes or judges the work, and so told what was asked?
+
+    A fork has the chat's own context, the words in it. One that reads no tree is sent to the
+    web (decision 0107)."""
+    from claude_bestpractice import subagents
+
+    return not (subagents.is_a_fork(kind) or kind.strip().split(":")[-1].lower() in SEARCHERS
+                or subagents.reads_no_tree(ctx, kind))
 
 
 def the_card_it_works_under(ctx, session_id: str) -> str:
@@ -71,12 +90,22 @@ def the_card_it_works_under(ctx, session_id: str) -> str:
 def main() -> None:
     event = hookio.read_event()
     ctx = hookio.repo(event.cwd or os.getcwd())
+    # The one event that names the agent's kind: a reviewer starting here is the review a merge
+    # past the short path waits for, on the diff the branch has now (decision 0120).
+    mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""))
 
     parts = [knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET)]
     try:
         parts.append(the_card_it_works_under(ctx, event.session_id))
     except Exception:  # noqa: BLE001 - the card is a hint; never fail a spawn over one
         pass
+    # Before the map, which the fence cuts first when the brief runs over: what was asked is
+    # worth more to the agent than where the code is, which it can search for.
+    if hears_the_founder(ctx, str(event.raw.get("agent_type") or "")):
+        from claude_bestpractice import verbatim
+
+        parts.append(verbatim.for_an_agent(ctx, str(event.raw.get("session_id") or ""),
+                                           WORDS_CHARS))
 
     # The map for the subagent's own task is added by the hooks module when it is spawned,
     # where its prompt is known (`repomap.for_a_task`). This event carries neither the prompt
@@ -92,7 +121,7 @@ def main() -> None:
     if not brief.strip():
         hookio.emit_silent()
 
-    hookio.emit_context("SubagentStart", brief, limit=BRIEF_CHAR_BUDGET + 2_000)
+    hookio.emit_context("SubagentStart", brief, limit=BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000)
 
 
 if __name__ == "__main__":

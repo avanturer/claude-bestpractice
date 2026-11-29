@@ -1,5 +1,91 @@
 # Changelog
 
+## v2.24.0
+
+- **`claude-bp spend` prices each model by its tier and reads every project with `--all`.**
+  A request is counted in Sonnet-input-token equivalents: Haiku 0.05, Sonnet 1, Opus 2, Fable 4,
+  a model none of these names as Sonnet. Replays at 300k, 400k, 500k, 600k and 800k.
+- **Once a week a session start says what the week would have cost at lower ceilings**: every
+  project's transcripts of the last seven days replayed locally (about a second, no model
+  call), against the ceiling in effect. Shown at one start and kept beside the plugin's data
+  (`spend-week.json`), so it costs the always-on context nothing the rest of the week.
+  Ceilings above the one in effect are not replayed: sessions that compacted lower in fact
+  read 800k as dearer than no ceiling.
+- **The plugin holds the founder's global defaults (decision 0117).** A session start writes
+  `globalsettings.OWNED` into ~/.claude/settings.json and the Windows side's under WSL: effort
+  per main-session model (Opus and Sonnet medium, Fable high), `maxEffortLevel` xhigh, the
+  600k ceiling with both compaction variables empty (an empty one is ignored, so a shell export
+  no longer beats the file), and subagents' fallbacks Opus at high. The first apply keeps what
+  it replaced for `claude-bp settings rollback`; a value set since — `/effort` saves itself
+  there — is kept and said once. `model` is not held: the model new chats open on is said. A
+  write lost to another writer three times stays due for the next start; a rollback keeps
+  what a file held until that file is put back, names each one it could not, and spends
+  `global_defaults off` only once one is.
+- **Roles that pin their model and effort (decision 0118).** `bestpractice:planner` (Opus, xhigh)
+  writes the spec, criteria and failing acceptance tests before code; `bestpractice:implementer`
+  (Opus, high) the code they ask for; `independent-reviewer` is now Opus at high, reads the
+  founder's words and never the implementer's report, and takes a lens from its brief (tests
+  against criteria, security and data); `web-researcher` runs at high. A spawn naming another
+  model or effort than its role's is refused, as are `max` for an agent that only reads and
+  Haiku or Sonnet for one that can write, a model judged by its family (`claude-opus-5-5[1m]`
+  is Opus). The founder-defaults skill carries the table.
+- **What `make ci` lacks of the safety net comes as cards, from traction up (decision 0122).** A
+  session start, at most once a day, files one ledger card per missing piece: semgrep, gitleaks,
+  a build with a smoke test; a 401-without-credentials test for a web backend; migration lint,
+  expand/contract, up-down-up on a seeded database and a verified dump where migrations exist;
+  browser e2e, mobile e2e one flow and one emulator at a time, and 2-3 screenshots for the
+  founder where there is a UI. Present means reached from `make ci`/`make check`; a piece is
+  filed once per clone (`safety-net.json`), and a withdrawn or finished card is not filed again.
+  `claude-bp safetynet` lists each piece, whether it applies, is present, and its card.
+- **A fuse on what each card costs (decision 0123).** A card's close books what its holding
+  sessions and their subagents spent between claim and done, read off their transcripts alone;
+  the first twenty costed cards set the baseline. When the last ten cost over 20% past it, at
+  most once per ten cards, rung 1 runs the planner at `high` (a planner call naming no effort is
+  sent back for it) and rung 2 asks the second review pass only on auth, payments and
+  migrations; back at the baseline it steps back. Fix and revert commits on a card's files
+  within 14 days are its escaped bugs, and a rung after which more escape is stepped back and
+  never taken again. `claude-bp spend --fuse` lists each card; the board says a move once.
+- **A card's acceptance tests are frozen before the code (decision 0121).** `claude-bp freeze
+  <card> [tests]` records in this tree the tests (named, or changed since the baseline), every
+  file under the test directories, the runner files and the pytest section / `jest` key of the
+  shared configs, by hash — only once each pytest or go test fails now, an import of a symbol
+  the project lacks counting; `--refactor` asks for green on the untouched baseline code.
+  `pre-tool` then refuses writes, removals and new runner files there; the Stop gate's verdict
+  over a moved freeze is a refusal, and `--restore` puts the frozen bytes back. A frozen file
+  the trunk changed since the freeze and this tree took in as it is there is re-stamped, never
+  named or restored. The card's done or withdrawn ends the freeze; otherwise only the founder's
+  `+refreeze`, said to the chat holding it, lifts or replaces it. The planner freezes as its
+  last step; the reviewer looks for `TESTING`/`PYTEST_CURRENT_TEST` checks, mocks of the
+  project's own package and `dependency_overrides`.
+- **The founder's words reach the agents word for word (decision 0119).** Every message is kept
+  whole, scrubbed of secrets by pattern, in Tier B per chat (20,000 characters a message, 200,000
+  a chat, the opening request kept) — not one a `claude -p` the session ran received, nor another
+  session's message or a hook's feedback by its opening line — and `redact.scrub` now also takes
+  `*_PASS`/`*_KEY`/`*_DSN`-style values, a URL's user part, a Telegram bot token and a value
+  after `password`/`пароль`. A planner, implementer, reviewer or general-purpose agent is
+  told them at its start: the newest first, then the opening request, up to 3,000 characters,
+  with the file that holds all. A card keeps a body up to 20,000 characters, and the checkpoint
+  says `claude-bp-plan show` where it cuts one. A dialog of more than three questions is
+  refused. Repair 0056 starts a running chat's record from its task statement.
+- **A merge is judged by its own head and diff (decision 0120).** `gh pr merge` is refused
+  until the repository's suite passed on the very commit it takes (a green of an earlier commit
+  no longer stands for it); while GitHub has another head — its checks hold nothing, failed,
+  running or never started for billing, `--auto` included, and are one note with no call spent
+  on them; while the branch lacks commits of `origin/<base>`, fetched at the merge (a fetch out
+  of time is sent SIGTERM, so git leaves no `.lock` behind); past 100 lines of logic (lock
+  files, generated code, snapshots, assets, docs and tests not counted) or into auth, routes,
+  payments, SQL, env or migrations, until an `independent-reviewer` has started on that diff;
+  on a migration whose forward half drops, truncates, or deletes or updates rows with no WHERE
+  before the statement's `;` (in a `.sql` file; in code, before the string literal holding it
+  ends), until `+migration`. Other data migrations are noted after the merge. A change to CI
+  workflows, Makefiles or runner configs merges on the founder's `+merge` after the refusal
+  named it. Their `+merge` now keeps the diff it was said about (`git patch-id --stable` over
+  `git diff -U0`, so a trunk change beside a hunk changes nothing): a rebase or base merge that
+  changes no code keeps it, a code change asks again; repair 0057 stamps the words already on
+  record. Merges go one at a time per repository (a lane taken by the last gate a merge meets,
+  freed once the merge runs, or after 15 minutes), and the pre-push hook's checks run one per machine
+  (`claude-bp-ci one-at-a-time`, `fcntl.flock`), the second waiting and saying for whom.
+
 ## v2.23.6
 
 - **The migration gate sees migrations wherever a project keeps them.** `pre-tool` matched

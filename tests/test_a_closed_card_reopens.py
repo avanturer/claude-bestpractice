@@ -143,7 +143,7 @@ class TestAClosedCardReopens(LedgerCase):
         """Every move cut the body to its first 2,000 characters, so a line the plugin added to
         a long card — this one, a delivery in part, the agents a pause stopped — went first."""
         ctx = self.ctx()
-        handoff = "\n".join(f"what is known, step {i}: " + "x" * 70 for i in range(30))
+        handoff = "\n".join(f"what is known, step {i}: " + "x" * 70 for i in range(300))
         self.assertGreater(len(handoff), plan.MAX_BODY_CHARS, "the fixture proves nothing")
         task = plan.add(ctx, "a long one", body=handoff, paths=["src/app.py"], done_when="stated")
         plan.claim(ctx, task.id, "s1", "main")

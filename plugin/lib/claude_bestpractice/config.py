@@ -440,6 +440,10 @@ SWITCH_REQUESTS = "switch-requests.json"
 # and its key is the founder's word, read here like every other one (decision 0006).
 PUSH_GATE = "pre_push"
 
+# The other one: `claude-bp settings rollback` puts the founder's global defaults back and
+# stops every apply after it (decision 0117), so only `global_defaults off` from them opens it.
+GLOBAL_DEFAULTS = "global_defaults"
+
 # `scope_drift_block off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
 # narrow: the key is a literal this plugin printed for them to repeat, so there is no
 # prose to interpret and no way for an agent to phrase its way into a match.
@@ -531,19 +535,20 @@ def switches_in(text: str) -> dict[str, str]:
 
 
 def _a_switch(key: str) -> bool:
-    """A key the founder throws by saying it: a settable config key, or the push gate."""
-    return key == PUSH_GATE or (key in _EXPECTED and key not in EVIDENCE_KEYS)
+    """A key the founder throws by saying it: a settable config key, the push gate, or the
+    global defaults."""
+    return key in (PUSH_GATE, GLOBAL_DEFAULTS) or (key in _EXPECTED and key not in EVIDENCE_KEYS)
 
 
 # The founder's acceptance of work, in the same store and on the same terms as a switch:
 # a literal this plugin printed for them to repeat, recorded from THEIR message where no
 # session can write it, and consumed on use.
 #
-# Three of them, because they authorise different things. `+merge` says a branch has been
+# Four of them, because they authorise different things. `+merge` says a branch has been
 # looked at and may land — the assistant then opens, checks and merges on its own, which
 # is the whole point. `+release` says one promotion to production may happen, `+migration`
-# one destructive statement. Each is spent immediately, so none can become a standing
-# grant.
+# one destructive statement, `+refreeze` one change to a tree's frozen tests (decision
+# 0121). Each is spent immediately, so none can become a standing grant.
 #
 # Read where the founder writes it, in a sentence of theirs as on a line of its own, and as
 # many of them as they send in one message (decision 0047). Nothing the model writes reaches
@@ -552,6 +557,8 @@ def _a_switch(key: str) -> bool:
 APPROVE_MERGE = "approve:merge"
 APPROVE_RELEASE = "approve:release"
 APPROVE_MIGRATION = "approve:migration"
+# Lifts or replaces the freeze on a card's acceptance tests in a tree (decision 0121).
+APPROVE_REFREEZE = "approve:refreeze"
 # The pull requests one `+merge` accepted when the session it was said to had some open:
 # each of them, once, rather than whichever merge came next (`pullrequest.accept_merges`).
 MERGE_POOL = "approve:merge:pool"
@@ -569,7 +576,7 @@ MERGE_POOL = "approve:merge:pool"
 # and a file called `docs/+merge` in a line of this plugin's the founder pasted back. A colon
 # or a full stop in front ends a clause before this is asked, and «итог: +merge» is the word.
 _TOKEN = re.compile(
-    r"(?<![\w+/\\=@#~-])\+(?P<subject>merge|release|deploy|migration)(?![\w-])", re.I)
+    r"(?<![\w+/\\=@#~-])\+(?P<subject>merge|release|deploy|migration|refreeze)(?![\w-])", re.I)
 
 # What the founder quotes rather than says: code, a quotation, a quoted line, something pasted.
 # This plugin's own messages put every literal in backticks, so one pasted back is code here.
@@ -599,13 +606,14 @@ _WITHHELD = re.compile(
 
 # The word alone on its lines, as the founder types it under something pasted.
 _ONLY_TOKENS = re.compile(
-    r"^\s*(?:\+(?:merge|release|deploy|migration)[\s,;.!/]*)+$", re.I)
+    r"^\s*(?:\+(?:merge|release|deploy|migration|refreeze)[\s,;.!/]*)+$", re.I)
 
 _APPROVAL_KEYS = {
     "merge": APPROVE_MERGE,
     "release": APPROVE_RELEASE,
     "deploy": APPROVE_RELEASE,
     "migration": APPROVE_MIGRATION,
+    "refreeze": APPROVE_REFREEZE,
 }
 
 
@@ -716,6 +724,32 @@ def clear_switch(ctx: GitContext, key: str) -> None:
     with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
         if isinstance(box[0], dict):
             box[0].pop(key, None)
+
+
+# A word kept by the chat it was said to (`pool_word`) where no chat was known: one recorded
+# before words were kept so, or from a hook that could not name its chat. Any chat may spend it.
+ANY_CHAT = "yes"
+
+
+def pool_word(ctx: GitContext, key: str, chat: str) -> None:
+    """Record the founder's word on `key` as said to `chat` (a harness id, or `ANY_CHAT`), beside
+    the same word said to other chats: one chat spending its word leaves theirs standing."""
+    with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
+        record = box[0] if isinstance(box[0], dict) else {}
+        record[key] = " ".join(sorted(set(str(record.get(key) or "").split()) | {chat}))
+        box[0] = record
+
+
+def spend_word(ctx: GitContext, key: str, chat: str) -> None:
+    """Spend the word on `key` that `chat` was given (`pool_word`); the key goes with the last."""
+    with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
+        record = box[0] if isinstance(box[0], dict) else {}
+        left = [held for held in str(record.get(key) or "").split() if held != chat]
+        if left:
+            record[key] = " ".join(left)
+        else:
+            record.pop(key, None)
+        box[0] = record
 
 
 def spell(value: Any) -> str:

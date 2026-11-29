@@ -14,8 +14,10 @@ The replay is the least a ceiling costs in quality and the most it saves: after 
 a session reads again what it needs, which the replay does not count, and works from a
 summary of what it had read. The founder runs the large context on purpose (decision 0085).
 
-Spend is in input-token equivalents at list-price ratios: fresh input 1, a cache write 1.25
-(five minutes) or 2 (one hour), a cache read 0.1, output 5.
+Spend is in Sonnet-input-token equivalents at list-price ratios: fresh input 1, a cache write
+1.25 (five minutes) or 2 (one hour), a cache read 0.1, output 5, each times its model's tier
+(`MODEL_TIERS`). A subscription's limits are not published per model, so this is the list
+price's share, which is what a limit can at most be.
 """
 
 from __future__ import annotations
@@ -27,12 +29,24 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import store
 from .gitctx import GitContext
 
 READ, WRITE_5M, WRITE_1H, FRESH, OUT = 0.1, 1.25, 2.0, 1.0, 5.0
 
 # The ceilings a history is replayed under. `autoCompactWindow` takes 100,000 to 1,000,000.
-CEILINGS = (300_000, 500_000, 800_000)
+CEILINGS = (300_000, 400_000, 500_000, 600_000, 800_000)
+
+# A model's list price against Sonnet 5.5's ($2 / $10 per million): Haiku 5.5 $0.10, Opus 5.5
+# $4, Fable 5.2 $8. A tier, not a version: a price table by version goes stale with the next
+# release, while the tiers have kept their order. A model none of these names is priced as
+# Sonnet.
+MODEL_TIERS = (("haiku", 0.05), ("sonnet", 1.0), ("opus", 2.0), ("fable", 4.0))
+
+# The week's line at a session start: the file it is kept in, beside the plugin's other data
+# that outlives a version, and how often it is worked out again.
+WEEK_FILE = "spend-week.json"
+WEEK = 7 * 86400
 # Where a context's size is counted: under, between and past the ceilings above.
 BANDS = ((0, 100_000), (100_000, 200_000), (200_000, 400_000), (400_000, 0))
 
@@ -65,6 +79,9 @@ class Turn:
     read: int = 0
     out: int = 0
     side: bool = False
+    tier: float = 1.0
+    # When the request was made, epoch seconds; 0 where the line does not say.
+    at: float = 0.0
 
     @property
     def written(self) -> int:
@@ -76,8 +93,8 @@ class Turn:
 
     @property
     def spend(self) -> float:
-        return (self.fresh * FRESH + self.write_5m * WRITE_5M + self.write_1h * WRITE_1H
-                + self.read * READ + self.out * OUT)
+        return self.tier * (self.fresh * FRESH + self.write_5m * WRITE_5M
+                            + self.write_1h * WRITE_1H + self.read * READ + self.out * OUT)
 
 
 @dataclass
@@ -139,7 +156,33 @@ def _turn(line: str, seen: set, in_an_agents_file: bool) -> Turn | None:
     if ident in seen or str(message.get("model") or "").startswith("<"):
         return None
     seen.add(ident)
-    return _read_usage(message["usage"], in_an_agents_file or bool(row.get("isSidechain")))
+    turn = _read_usage(message["usage"], in_an_agents_file or bool(row.get("isSidechain")))
+    turn.tier = model_tier(str(message.get("model") or ""))
+    turn.at = _moment(row.get("timestamp"))
+    return turn
+
+
+def _moment(stamp: object) -> float:
+    """An ISO timestamp as Claude Code writes it (`…Z`), in epoch seconds; 0 for none."""
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def model_tier(model: str) -> float:
+    """What `model` costs against Sonnet, by the tier its id names."""
+    family = model_family(model)
+    return next((price for tier, price in MODEL_TIERS if tier == family), 1.0)
+
+
+def model_family(model: str) -> str:
+    """The tier a model id or alias names — `claude-opus-5-5[1m]` and `opus` are both "opus" — or
+    "" where it names none of `MODEL_TIERS`."""
+    named = (model or "").lower()
+    return next((tier for tier, _ in MODEL_TIERS if tier in named), "")
 
 
 def _assistant_row(line: str) -> dict | None:
@@ -174,9 +217,11 @@ def _count(value: object) -> int:
     return value if isinstance(value, int) and value > 0 else 0
 
 
-def replay(history: list[Turn], ceiling: int) -> tuple[float, int]:
+def replay(history: list[Turn], ceiling: int, since: float = 0.0) -> tuple[float, int]:
     """What one conversation would have spent compacted whenever it passed `ceiling`, and how
-    many compactions that takes. 0 for no ceiling.
+    many compactions that takes. 0 for no ceiling. With `since`, only the requests from then on
+    are added up, the whole conversation still replayed: cut at the window, its first request
+    there was taken for the always-on part, and every ceiling under it compacted on each one.
 
     Each request adds what it added in fact. A compaction reads the whole context once,
     writes a summary, and leaves the always-on part (the first request's context) plus
@@ -189,12 +234,18 @@ def replay(history: list[Turn], ceiling: int) -> tuple[float, int]:
         added, context = _grown(turn, before, context, ceiling)
         floor = floor or turn.context
         before = turn.context
+        cost, counted = 0.0, in_window(turn, since)
         if ceiling and context > ceiling:
-            spent += (context - added) * READ + SUMMARY_OUT * OUT + KEPT * WRITE_1H
+            cost = turn.tier * ((context - added) * READ + SUMMARY_OUT * OUT + KEPT * WRITE_1H)
             context = floor + KEPT + added
-            count += 1
-        spent += _spent_on(turn, context, added)
+            count += counted
+        spent += (cost + _spent_on(turn, context, added)) * counted
     return spent, count
+
+
+def in_window(turn: Turn, since: float) -> bool:
+    """Whether a request counts from `since` on; one whose line names no time always does."""
+    return not since or not turn.at or turn.at >= since
 
 
 def _grown(turn: Turn, before: int, context: int, ceiling: int) -> tuple[int, int]:
@@ -213,24 +264,28 @@ def _grown(turn: Turn, before: int, context: int, ceiling: int) -> tuple[int, in
 def _spent_on(turn: Turn, context: int, added: int) -> float:
     written = min(added, turn.written)
     price = WRITE_1H if turn.write_1h else WRITE_5M
-    return ((context - added) * READ + written * price + (added - written) * FRESH
-            + turn.out * OUT)
+    return turn.tier * ((context - added) * READ + written * price + (added - written) * FRESH
+                        + turn.out * OUT)
 
 
-def measure(files: list[Path]) -> Report:
-    """Every transcript in `files`, added up."""
+def measure(files: list[Path], since: float = 0.0, ceiling: int = 0) -> Report:
+    """Every transcript in `files`, added up: from `since` on where it is given, a file touched
+    in the window holding older requests too, and replayed at `ceiling` besides `CEILINGS`."""
+    limits = sorted({*CEILINGS, *([ceiling] if ceiling else [])})
     report = Report(transcripts=len(files), kinds=dict.fromkeys(
         ("fresh input", "cache write (5 min)", "cache write (1 h)", "cache read", "output"), 0.0),
         bands={band: 0.0 for band in BANDS},
-        replayed=dict.fromkeys((0, *CEILINGS), 0.0), compactions=dict.fromkeys(CEILINGS, 0))
+        replayed=dict.fromkeys((0, *limits), 0.0), compactions=dict.fromkeys(limits, 0))
     for path in files:
         history = turns(path)
-        if history:
-            _add(report, history)
+        if any(in_window(turn, since) for turn in history):
+            _add(report, history, since)
     return report
 
 
-def _add(report: Report, history: list[Turn]) -> None:
+def _add(report: Report, whole: list[Turn], since: float = 0.0) -> None:
+    """One conversation: what of it falls from `since` on is counted, the whole of it replayed."""
+    history = [turn for turn in whole if in_window(turn, since)]
     own = [turn for turn in history if not turn.side]
     report.conversations += 1
     report.requests += len(history)
@@ -241,12 +296,19 @@ def _add(report: Report, history: list[Turn]) -> None:
         report.floors.append(own[0].context)
     for at, turn in enumerate(history):
         _count_turn(report, turn, first=at == 0)
-    # A subagent's transcript is a conversation of its own, under the same ceiling. Agent
-    # turns written into a session's own file are not one: they stay as they were spent.
-    one, beside = (own, history) if own else (history, [])
+    _replay_into(report, whole, history, since)
+
+
+def _replay_into(report: Report, whole: list[Turn], history: list[Turn], since: float) -> None:
+    """The conversation replayed under each ceiling, `history` being its part in the window.
+
+    A subagent's transcript is a conversation of its own, under the same ceiling. Agent turns
+    written into a session's own file are not one: they stay as they were spent."""
+    mine = [turn for turn in whole if not turn.side]
+    one, beside = (mine, history) if mine else (whole, [])
     apart = sum(turn.spend for turn in beside if turn.side)
     for ceiling in report.replayed:
-        spent, count = replay(one, ceiling)
+        spent, count = replay(one, ceiling, since)
         report.replayed[ceiling] += spent + apart
         if ceiling:
             report.compactions[ceiling] += count
@@ -274,7 +336,7 @@ def _count_turn(report: Report, turn: Turn, first: bool) -> None:
     for name, value in zip(report.kinds, (
             turn.fresh * FRESH, turn.write_5m * WRITE_5M, turn.write_1h * WRITE_1H,
             turn.read * READ, turn.out * OUT)):
-        report.kinds[name] += value
+        report.kinds[name] += turn.tier * value
     for low, high in BANDS:
         if turn.context >= low and (not high or turn.context < high):
             report.bands[(low, high)] += turn.spend
@@ -284,28 +346,93 @@ def _count_turn(report: Report, turn: Turn, first: bool) -> None:
         report.rewritten += turn.written
 
 
-def transcripts(ctx: GitContext, days: float = 0, home: Path | None = None) -> list[Path]:
-    """The transcripts of this repository's sessions: its main checkout's and every tree's.
+def transcripts(ctx: GitContext, days: float = 0, home: Path | None = None,
+                everywhere: bool = False) -> list[Path]:
+    """The transcripts of this repository's sessions: its main checkout's and every tree's;
+    with `everywhere`, every project's on the machine, which is what one subscription pays.
 
     Claude Code files a session under the directory it started in, each character that is
     not a letter or a digit written as `-`. A tree inside the checkout, and one beside it
     named `<checkout>-<topic>`, both begin with the checkout's own name, and so does a
     neighbour that only shares the prefix: its sessions are counted too.
     """
+    since = time.time() - days * 86400 if days else 0
+    return [path for project in _projects(ctx, home, everywhere)
+            for path in sorted(project.rglob("*.jsonl")) if _since(path, since)]
+
+
+def session_files(ctx: GitContext, harness: str, home: Path | None = None) -> list[Path]:
+    """One session's own transcript and its subagents', by the harness id it is filed under,
+    in this repository's project directories: a glob each, never a walk of every session's."""
+    if not harness or "/" in harness or "\\" in harness or harness.startswith("."):
+        return []
+    found: list[Path] = []
+    for project in _projects(ctx, home, everywhere=False):
+        found += [path for path in [project / f"{harness}.jsonl"] if path.is_file()]
+        found += sorted((project / harness / "subagents").glob("*.jsonl"))
+    return found
+
+
+def _projects(ctx: GitContext, home: Path | None, everywhere: bool) -> list[Path]:
+    """The project directories Claude Code filed this repository's sessions under, or every
+    project's with `everywhere`."""
     from . import worktree
 
     base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or (home or Path.home()) / ".claude")
     key = re.sub(r"[^A-Za-z0-9]", "-", worktree.main_checkout(ctx).as_posix())
-    since = time.time() - days * 86400 if days else 0
-    found: list[Path] = []
     try:
         projects = sorted(base.joinpath("projects").iterdir())
     except OSError:
         return []
-    for project in projects:
-        if project.name == key or project.name.startswith(f"{key}-"):
-            found += [path for path in sorted(project.rglob("*.jsonl")) if _since(path, since)]
-    return found
+    return [project for project in projects
+            if everywhere or project.name == key or project.name.startswith(f"{key}-")]
+
+
+def week_file(home: Path | None = None) -> Path:
+    from . import selfupdate
+
+    return selfupdate.data_dir(home) / WEEK_FILE
+
+
+def weekly_line(ctx: GitContext, home: Path | None = None) -> str:
+    """At most once a week, at a session start: what the last seven days of every project cost
+    at the ceiling in effect, and at each lower one. Read off the transcripts on the machine,
+    about a second for a week of them, and never a call to the model. Empty the rest of the
+    week and where there is nothing to read.
+    """
+    path = week_file(home)
+    now = time.time()
+    # Claimed before the scan, so starts at the same moment do not each scan and each say it,
+    # and a start cut off mid-scan is not retried at every start after.
+    with store.file_lock(path.with_suffix(".lock")):
+        week = store.read_json(path, default={}) or {}
+        due = now - float(week.get("at") or 0) >= WEEK
+        if not due and week.get("shown"):
+            return ""
+        store.write_json(path, {**week, "at": now if due else week["at"], "shown": True})
+    if due:
+        # Every project's week under the founder's own ceiling, not this tree's.
+        ceiling = ceiling_in_effect(ctx, home, project=False)[0]
+        report = measure(transcripts(ctx, days=7, home=home, everywhere=True),
+                         since=now - WEEK, ceiling=ceiling)
+        week = {"at": now, "line": _week_text(report, ceiling), "shown": True}
+        store.write_json(path, week)
+    return f"\n{week['line']}" if week.get("line") else ""
+
+
+def _week_text(report: Report, ceiling: int) -> str:
+    """The week's line: each ceiling's share of what the one in effect cost."""
+    if not report.requests:
+        return ""
+    base = report.replayed.get(ceiling, 0.0) if ceiling else report.replayed[0]
+    current = f"{ceiling // 1000}k" if ceiling else "none"
+    shown = [limit for limit in CEILINGS if not ceiling or limit < ceiling]
+    deltas = ", ".join(f"{limit // 1000}k {100 * (report.replayed[limit] - base) / base:+.0f}%"
+                       for limit in shown) if base and shown else "none replayed"
+    return (f"spend, last 7 days, every project ({report.requests} requests, read from the "
+            f"transcripts, no model call): ceiling in effect {current}; compacted lower: {deltas}. "
+            "Re-reads after a compaction are not counted, so a lower ceiling saves less than "
+            "this. `claude-bp spend --all --days 7` breaks it down.")
 
 
 def _since(path: Path, since: float) -> bool:
@@ -319,7 +446,8 @@ def _since(path: Path, since: float) -> bool:
 MODEL_WINDOW = 1_000_000
 
 
-def ceiling_in_effect(ctx: GitContext, home: Path | None = None) -> tuple[int, str]:
+def ceiling_in_effect(ctx: GitContext, home: Path | None = None,
+                      project: bool = True) -> tuple[int, str]:
     """The context ceiling a session started here runs under, and where it is set. (0, "")
     for none, which is the model's own: near 967,000 on a model with a million-token window.
 
@@ -329,9 +457,10 @@ def ceiling_in_effect(ctx: GitContext, home: Path | None = None) -> tuple[int, s
     `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` then compacts at that share of it: the founder's 60 of a
     million was reported as a million, when their sessions compact at 600k.
     """
-    settings = [ctx.worktree_root / ".claude" / "settings.local.json",
-                ctx.worktree_root / ".claude" / "settings.json",
-                (home or Path.home()) / ".claude" / "settings.json"]
+    named = os.environ.get("CLAUDE_CONFIG_DIR")
+    user = Path(named) / "settings.json" if named else (home or Path.home()) / ".claude" / "settings.json"
+    settings = ([ctx.worktree_root / ".claude" / "settings.local.json",
+                 ctx.worktree_root / ".claude" / "settings.json"] if project else []) + [user]
     size, where = _window(settings)
     share = _share_override(settings)
     if share:
@@ -387,7 +516,7 @@ def render(report: Report, ceiling: tuple[int, str]) -> str:
     lines = [
         f"{report.conversations} conversation(s), a subagent's among them, "
         f"{report.requests} requests ({report.by_agents} by subagents), "
-        f"{_k(report.spend)} input-token equivalents.",
+        f"{_k(report.spend)} Sonnet-input-token equivalents (each model at its list price).",
         "", "Where it went:",
         *(f"  {name:<20} {_share(value, report.spend)}" for name, value in report.kinds.items()),
         "", "By how full the context was on the request:",
@@ -404,13 +533,23 @@ def render(report: Report, ceiling: tuple[int, str]) -> str:
         "", "The same conversations, compacted at a ceiling "
         f"(replayed with none: {_share(report.replayed[0], report.spend)} of the spend, "
         "the check on the replay):",
-        *(f"  at {limit // 1000}k: {_share(report.replayed[limit], report.spend)} of the spend, "
-          f"{report.compactions[limit]} compaction(s)" for limit in CEILINGS),
+        *(_replay_line(report, limit, ceiling[0]) for limit in CEILINGS),
         "What a session reads again after a compaction is not counted, so a ceiling saves "
         "less than this, and each compaction leaves the session a summary of what it had read.",
         "", _ceiling_line(ceiling),
     ]
     return "\n".join(lines)
+
+
+def _replay_line(report: Report, limit: int, in_effect: int) -> str:
+    """One ceiling's replay, or why there is none. Above the ceiling the sessions ran under,
+    they compacted in fact where the replay cannot say what they would have held instead, and
+    it read 800k as dearer than no ceiling at all."""
+    if in_effect and limit > in_effect:
+        return (f"  at {limit // 1000}k: not replayed, above the {in_effect // 1000}k these "
+                "sessions compacted at")
+    return (f"  at {limit // 1000}k: {_share(report.replayed[limit], report.spend)} of the spend, "
+            f"{report.compactions[limit]} compaction(s)")
 
 
 def _cache_lines(report: Report) -> list[str]:

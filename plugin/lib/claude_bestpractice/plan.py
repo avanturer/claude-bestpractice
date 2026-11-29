@@ -24,6 +24,7 @@ ever committed.
 from __future__ import annotations
 
 import calendar
+import contextlib
 import hashlib
 import re
 import subprocess
@@ -51,7 +52,11 @@ STATES = (NEXT, DOING, PAUSED, DONE)
 WITHDRAWN = "withdrawn"
 
 MAX_TITLE_CHARS = 120
-MAX_BODY_CHARS = 2_000
+# Far past any handoff, so that what it bounds is the history the plugin appends move by move:
+# at 2,000 the spec a planner wrote from the founder's words lost its middle on the next move
+# (decision 0119). The board shows no body, so none of it is paid for there. As long as the
+# longest message of the founder's that `verbatim` keeps.
+MAX_BODY_CHARS = 20_000
 
 # Past `MAX_BODY_CHARS` a card's body loses its middle. The head is the handoff a session wrote;
 # the tail is the history the plugin appends — a reopen, a delivery in part, the agents a pause
@@ -595,6 +600,7 @@ def withdraw_filed(ctx: GitContext, source: str, answered) -> list[Task]:
             if (task.source == source and not task.owner and answered(task)
                     and _move_every(ctx, task.id, WITHDRAWN) is not None):
                 taken.append(task)
+                _unfreeze(ctx, task.id)
     return taken
 
 
@@ -625,6 +631,7 @@ def withdraw_unplanned(ctx: GitContext, opener: str) -> list[Task]:
             if (task.source == FROM_THE_FOUNDER and task.opened_by == opener
                     and _untouched(task) and _move_every(ctx, task.id, WITHDRAWN) is not None):
                 taken.append(task)
+                _unfreeze(ctx, task.id)
     return taken
 
 
@@ -1666,9 +1673,14 @@ def claim(ctx: GitContext, task_id: str, session_id: str, branch: str) -> tuple[
             if task is None:
                 return None, error
             try:
-                return _move(task, DOING, owner=session_id, branch=branch), ""
+                taken = _move(task, DOING, owner=session_id, branch=branch)
             except FileNotFoundError:
                 continue
+            from . import fuse
+
+            # The start of the window its cost is read over (decision 0123).
+            fuse.claimed(ctx, task_id, session_id, time.time())
+            return taken, ""
     return None, f"task {task_id} kept moving while it was being claimed — claim it again"
 
 
@@ -1687,6 +1699,14 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
         landed, refused = _close_every_copy(ctx, task_id, session_id)
     if landed is None:
         return None, refused
+    from . import fuse
+
+    # What its holders spent on it, booked against the baseline, outside the claim lock: it
+    # reads their transcripts (decision 0123). A count, not the close: one that fails leaves the
+    # card done and the rest of a delivery's closes to run.
+    with contextlib.suppress(OSError, ValueError, store.LockTimeout):
+        fuse.closed(ctx, landed, time.time())
+    _unfreeze(ctx, landed.id)
 
     # Whoever was waiting on this is waiting right now, in a session that will not be
     # restarted for hours. `startable` already answers "what can begin"; nobody reads it
@@ -1702,6 +1722,15 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
                 sender=task_id,
             )
     return landed, ""
+
+
+def _unfreeze(ctx: GitContext, task_id: str) -> None:
+    """A card done or withdrawn ends the freeze of its tests in every tree: the work it guarded
+    is finished, and no word of the founder's is owed for that (decision 0121). A pause keeps it."""
+    from . import freeze
+
+    with contextlib.suppress(OSError):
+        freeze.ended(ctx, task_id)
 
 
 def _close_every_copy(ctx: GitContext, task_id: str, session_id: str) -> tuple[Task | None, str]:

@@ -24,7 +24,7 @@ READS = {
                    "transcript_path"},
     "PostToolUse": {"session_id", "cwd", "tool_name", "tool_input", "tool_response",
                     "tool_use_id"},
-    "SubagentStart": {"cwd"},
+    "SubagentStart": {"cwd", "session_id", "agent_type"},
     "PreCompact": {"session_id", "cwd", "transcript_path", "trigger"},
     "Stop": {"session_id", "cwd", "transcript_path", "stop_hook_active", "last_assistant_message"},
 }

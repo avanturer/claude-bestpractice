@@ -179,7 +179,18 @@ _reap() {{
 }}
 trap '_reap; exit 143' HUP INT TERM
 
+# One heavy run on the machine at a time: three to eight sessions pushing at once each ran the
+# whole suite beside the others, and the machine they share starved. The run waits for the one
+# before it and says for whom; with the plugin's runner gone it runs as before.
+_cbp_serial=""
+if __ONE_AT_A_TIME__ >/dev/null 2>&1; then
+    _cbp_serial=1
+fi
+
 _cbp_run() {{
+    if [ -n "$_cbp_serial" ]; then
+        set -- __ONE_AT_A_TIME__ "$@"
+    fi
     if [ -z "$_cbp_setsid" ]; then
         "$@"
         return $?
@@ -438,7 +449,83 @@ def hook_body(ctx: GitContext | None = None) -> str:
     body = body.replace("__RECORD_GREEN__", _recorder())
     body = body.replace("__RECORD_RUN__", _run_recorder())
     body = body.replace("__GREEN_COVERS__", _green_check())
+    body = body.replace("__ONE_AT_A_TIME__", _one_at_a_time())
     return body.replace("__VERSION__", __version__)
+
+
+# The verb that runs a command as the machine's one heavy run, waiting for the run before it.
+ONE_AT_A_TIME = "one-at-a-time"
+
+
+def _one_at_a_time() -> str:
+    """The command the hook puts in front of its checks, absolute as `_recorder` is. Run with
+    nothing after its `--`, it holds nothing and exits 0: the hook's probe that it can run."""
+    import sys
+    from shlex import quote
+
+    runner = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
+    return f"{quote(sys.executable)} {quote(str(runner))} {ONE_AT_A_TIME} --"
+
+
+def heavy_lock() -> Path:
+    """The machine's one lock for heavy runs, in the user's cache: one per machine, not per
+    clone, because the clones share the machine that starves."""
+    cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(cache) / "claude-bestpractice" / "heavy-run.lock"
+
+
+def one_at_a_time(command: list[str]) -> int:
+    """Run `command` once no other heavy run holds the machine, and return its exit status.
+
+    Waits rather than fails, saying on stderr for whom and, once it runs, how long it waited.
+    `fcntl.flock`, so a holder that dies frees it at once and no stale lock outlives a crash;
+    where there is no `fcntl` (Windows) it runs at once, as before this existed. The holder is
+    described beside the lock, for the next run to name.
+    """
+    import json
+    import sys
+    import time
+
+    command = command[1:] if command[:1] == ["--"] else command
+    if not command:
+        return 0
+    try:
+        import fcntl
+    except ImportError:
+        return subprocess.call(command)
+    lock = heavy_lock()
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    holder = lock.with_suffix(".json")
+    with open(lock, "a+b") as handle:
+        began = time.monotonic()
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"claude-bestpractice: waiting for the machine's heavy run: {_holder(holder)}",
+                  file=sys.stderr, flush=True)
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            print(f"claude-bestpractice: waited {time.monotonic() - began:.0f}s for it; running "
+                  "now", file=sys.stderr, flush=True)
+        holder.write_text(json.dumps({"pid": os.getpid(), "where": os.getcwd(),
+                                      "command": " ".join(command), "since": time.time()}),
+                          encoding="utf-8")
+        code = subprocess.call(command)
+    return code if code >= 0 else 128 - code
+
+
+def _holder(path: Path) -> str:
+    """The heavy run holding the machine, as the waiting one names it."""
+    import json
+    import time
+
+    try:
+        held = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "a run that did not say what it is"
+    if not isinstance(held, dict):
+        return "a run that did not say what it is"
+    ago = int(time.time() - float(held.get("since") or time.time()))
+    return f"`{held.get('command')}` in {held.get('where')} (pid {held.get('pid')}, {ago}s so far)"
 
 
 def _module_run(command: list[str]) -> str:

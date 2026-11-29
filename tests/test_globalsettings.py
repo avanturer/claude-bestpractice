@@ -1,0 +1,356 @@
+"""The founder's global defaults, held by the plugin in ~/.claude/settings.json (decision 0117).
+
+The plugin writes only its own keys, once over what was there before (kept for a rollback), and
+afterwards never over a value somebody else set: that is reported instead.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from helpers import BIN, RepoCase  # (sandbox HOME before anything reads it)
+
+from claude_bestpractice import config
+from claude_bestpractice import globalsettings as gs
+
+
+class SettingsCase(unittest.TestCase):
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.home = Path(scratch.name)
+        patcher = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "",
+                                               "CLAUDE_PLUGIN_DATA": str(self.home / "data")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        owner = mock.patch.object(gs, "founders_machine", return_value=True)
+        owner.start()
+        self.addCleanup(owner.stop)
+        self.file = self.home / ".claude" / "settings.json"
+        self.file.parent.mkdir(parents=True)
+
+    def settings(self) -> dict:
+        return json.loads(self.file.read_text(encoding="utf-8"))
+
+    def given(self, settings: dict) -> None:
+        self.file.write_text(json.dumps(settings), encoding="utf-8")
+
+    def apply(self, mirrors: list[Path] | None = None) -> gs.Applied:
+        return gs.apply(home=self.home, mirrors=mirrors or [])
+
+
+class TestTheFirstApply(SettingsCase):
+    def test_the_plugins_values_replace_whatever_was_there(self):
+        self.given({"theme": "dark", "effortLevel": "xhigh",
+                    "modelSettings": {"claude-opus-5-5": {"effortLevel": "low"},
+                                      "claude-haiku-5-5": {"effortLevel": "low"}},
+                    "env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "60", "OTHER": "1"}})
+        applied = self.apply()
+        got = self.settings()
+        self.assertEqual("medium", got["modelSettings"]["claude-opus-5-5"]["effortLevel"])
+        self.assertEqual("high", got["modelSettings"]["claude-fable-5-2"]["effortLevel"])
+        self.assertEqual(600_000, got["autoCompactWindow"])
+        self.assertEqual("xhigh", got["maxEffortLevel"])
+        self.assertEqual({"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "",
+                          "CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_EFFORT": "high",
+                          "OTHER": "1"}, got["env"])
+        # Nobody else's keys are touched.
+        self.assertEqual("dark", got["theme"])
+        self.assertEqual("xhigh", got["effortLevel"])
+        self.assertEqual("low", got["modelSettings"]["claude-haiku-5-5"]["effortLevel"])
+        self.assertTrue(applied.changed)
+
+    def test_a_missing_file_is_made(self):
+        self.apply()
+        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+
+    def test_a_second_apply_writes_nothing(self):
+        self.apply()
+        before = self.file.stat().st_mtime_ns
+        applied = self.apply()
+        self.assertEqual([], applied.changed)
+        self.assertEqual(before, self.file.stat().st_mtime_ns)
+
+    def test_a_file_that_does_not_parse_is_left_alone_and_said(self):
+        self.file.write_text("{ not json", encoding="utf-8")
+        applied = self.apply()
+        self.assertEqual("{ not json", self.file.read_text(encoding="utf-8"))
+        self.assertTrue(applied.unreadable)
+
+
+class TestAfterwards(SettingsCase):
+    def test_a_value_somebody_set_since_is_kept_and_reported(self):
+        """`/effort` saves itself here, and the founder's choice is theirs."""
+        self.apply()
+        got = self.settings()
+        got["modelSettings"]["claude-fable-5-2"]["effortLevel"] = "xhigh"
+        self.given(got)
+        applied = self.apply()
+        self.assertEqual("xhigh", self.settings()["modelSettings"]["claude-fable-5-2"]["effortLevel"])
+        self.assertIn("modelSettings.claude-fable-5-2.effortLevel", [key for key, _ in applied.kept])
+
+    def test_a_key_removed_since_is_put_back(self):
+        self.apply()
+        got = self.settings()
+        del got["autoCompactWindow"]
+        self.given(got)
+        self.apply()
+        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+
+    def test_the_line_says_what_was_set_once_and_what_was_kept_once(self):
+        self.given({"maxEffortLevel": "max"})
+        first = gs.line(self.apply())
+        self.assertIn("rollback", first)
+        got = self.settings()
+        got["maxEffortLevel"] = "max"
+        self.given(got)
+        kept = gs.line(self.apply())
+        self.assertIn("maxEffortLevel", kept)
+        self.assertEqual("", gs.line(self.apply()))
+
+
+class TestWhatGoesWrong(SettingsCase):
+    def test_another_persons_machine_is_left_alone(self):
+        """A public plugin that updates itself would rewrite strangers' settings in six hours."""
+        self.given({"theme": "dark"})
+        with mock.patch.object(gs, "founders_machine", return_value=False):
+            self.assertEqual([], self.apply().changed)
+        self.assertEqual({"theme": "dark"}, self.settings())
+
+    def test_a_mirror_that_cannot_be_written_keeps_the_main_files_record(self):
+        """Raised out of the loop, it lost the record, and every start was a first apply that
+        overwrote the founder's `/effort` again."""
+        mirror = self.home / "win" / ".claude" / "settings.json"
+        mirror.parent.mkdir(parents=True)
+        mirror.write_text("{}", encoding="utf-8")
+        mirror.chmod(0o444)
+        self.addCleanup(mirror.chmod, 0o644)
+        applied = self.apply(mirrors=[mirror])
+        self.assertIn(str(mirror), applied.unwritable)
+        got = self.settings()
+        got["modelSettings"]["claude-fable-5-2"]["effortLevel"] = "xhigh"
+        self.given(got)
+        self.apply(mirrors=[mirror])
+        self.assertEqual("xhigh", self.settings()["modelSettings"]["claude-fable-5-2"]["effortLevel"])
+        self.assertEqual("{}", mirror.read_text(encoding="utf-8"))
+
+    def test_the_record_is_kept_beside_the_file(self):
+        """The plugin's data directory goes with an uninstall."""
+        self.apply()
+        self.assertTrue((self.file.parent / gs.HELD).exists())
+
+    def test_a_bom_is_read_past(self):
+        self.file.write_bytes(b"\xef\xbb\xbf" + json.dumps({"theme": "dark"}).encode())
+        self.apply()
+        self.assertEqual("dark", self.settings()["theme"])
+        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+
+    def test_an_empty_file_is_left_for_the_next_start(self):
+        """A harness that truncates before it writes leaves one for a moment."""
+        self.file.write_text("", encoding="utf-8")
+        self.assertEqual([], self.apply().changed)
+        self.assertEqual("", self.file.read_text(encoding="utf-8"))
+
+    def test_a_file_that_moved_under_the_write_is_not_clobbered(self):
+        """`/effort` saving between the read and the rename keeps its value."""
+        self.given({"theme": "dark"})
+        real = gs._read
+        moved = {"n": 0}
+
+        def harness_writes_once(path):
+            if path == self.file and moved["n"] == 1:
+                path.write_text(json.dumps({"theme": "light"}), encoding="utf-8")
+            moved["n"] += 1
+            return real(path)
+
+        with mock.patch.object(gs, "_read", side_effect=harness_writes_once):
+            self.apply()
+        got = self.settings()
+        self.assertEqual("light", got["theme"])
+        self.assertEqual(600_000, got["autoCompactWindow"])
+
+    def test_what_beats_the_plugins_values_is_named(self):
+        project = self.home / "repo"
+        (project / ".claude").mkdir(parents=True)
+        (project / ".claude" / "settings.json").write_text(
+            json.dumps({"autoCompactWindow": 850000}), encoding="utf-8")
+        self.given({"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 300000}}})
+        text = gs.line(gs.apply(home=self.home, mirrors=[], project=project))
+        self.assertIn(".claude/settings.json autoCompactWindow", text)
+        self.assertIn("modelSettings.claude-opus-5-5.autoCompactWindow", text)
+
+
+class TestRollback(SettingsCase):
+    def test_every_value_goes_back_to_what_it_was(self):
+        original = {"modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}},
+                    "env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "60"}, "theme": "dark"}
+        self.given(original)
+        self.apply()
+        gs.rollback(home=self.home)
+        self.assertEqual(original, self.settings())
+
+    def test_after_a_rollback_nothing_is_applied_again(self):
+        """The founder's way out has to stay out."""
+        self.apply()
+        gs.rollback(home=self.home)
+        self.apply()
+        self.assertNotIn("autoCompactWindow", self.settings())
+
+    def held(self) -> dict:
+        return json.loads((self.file.parent / gs.HELD).read_text(encoding="utf-8"))
+
+    def test_a_file_that_does_not_parse_keeps_what_it_held(self):
+        """Marked rolled back all the same, it lost `before` for good: nothing could ever put
+        the founder's values back."""
+        original = {"theme": "dark", "autoCompactWindow": 300_000}
+        self.given(original)
+        self.apply()
+        written = self.file.read_text(encoding="utf-8")
+        self.file.write_text("{ half written", encoding="utf-8")
+        result = gs.rollback(home=self.home, mirrors=[])
+        self.assertEqual([], result.restored)
+        self.assertEqual([str(self.file)], [path for path, _ in result.not_restored])
+        self.assertIn("parse", result.not_restored[0][1])
+        self.assertIn("before", self.held())
+        self.assertNotIn("rolled_back", self.held())
+        self.file.write_text(written, encoding="utf-8")
+        self.assertEqual([str(self.file)], gs.rollback(home=self.home, mirrors=[]).restored)
+        self.assertEqual(original, self.settings())
+
+    def test_a_file_that_moves_under_every_restore_is_said_and_kept(self):
+        self.given({"theme": "dark"})
+        self.apply()
+        real = gs._replace_if_unmoved
+
+        def harness_writes_first(path, text, settings):
+            path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+            return real(path, text, settings)
+
+        with mock.patch.object(gs, "_replace_if_unmoved", side_effect=harness_writes_first):
+            result = gs.rollback(home=self.home, mirrors=[])
+        self.assertEqual([], result.restored)
+        self.assertIn("moved", result.not_restored[0][1])
+        self.assertIn("before", self.held())
+        gs.rollback(home=self.home, mirrors=[])
+        self.assertEqual({"theme": "dark"}, self.settings())
+
+
+class TestARaceLostIsNotAWrite(SettingsCase):
+    def test_a_file_that_moves_under_every_attempt_stays_pending(self):
+        """Lost three times, the apply recorded `written` as if it had landed, and every start
+        after it read each founder value as one "set since the plugin wrote it": the defaults
+        never landed."""
+        self.given({"theme": "dark", "autoCompactWindow": 300_000})
+        real = gs._replace_if_unmoved
+
+        def harness_writes_first(path, text, settings):
+            path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+            return real(path, text, settings)
+
+        with mock.patch.object(gs, "_replace_if_unmoved", side_effect=harness_writes_first):
+            applied = self.apply()
+        self.assertEqual([], applied.changed)
+        self.assertIn(str(self.file), applied.unwritable)
+        self.assertEqual(300_000, self.settings()["autoCompactWindow"])
+        record = json.loads((self.file.parent / gs.HELD).read_text(encoding="utf-8"))
+        self.assertTrue(record.get("pending"), record)
+        applied = self.apply()
+        self.assertEqual([], applied.kept)
+        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+
+    def test_a_later_apply_that_loses_keeps_what_the_founder_set(self):
+        """Pending again after a later apply lost, the next start was a first apply, and wrote
+        over the founder's `/effort`."""
+        self.apply()
+        got = self.settings()
+        got["maxEffortLevel"] = "high"
+        del got["autoCompactWindow"]
+        self.given(got)
+        real = gs._replace_if_unmoved
+
+        def harness_writes_first(path, text, settings):
+            path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+            return real(path, text, settings)
+
+        with mock.patch.object(gs, "_replace_if_unmoved", side_effect=harness_writes_first):
+            self.apply()
+        self.apply()
+        self.assertEqual("high", self.settings()["maxEffortLevel"])
+        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+
+
+class TestARollbackIsTheFoundersWord(RepoCase):
+    """`claude-bp settings rollback` stops every apply after it, so a session that only wants a
+    held value gone could otherwise spend the founder's way out for them (decision 0006)."""
+
+    def rollback(self) -> subprocess.CompletedProcess:
+        home = Path(self.repo).parent / "home"
+        (home / ".claude").mkdir(parents=True, exist_ok=True)
+        env = {**os.environ, "HOME": str(home), "CLAUDE_CONFIG_DIR": ""}
+        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "settings", "rollback"],
+                              cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+
+    def test_refused_without_the_word(self):
+        out = self.rollback()
+        self.assertEqual(1, out.returncode)
+        self.assertIn("global_defaults off", out.stderr)
+
+    def test_the_word_opens_it_once(self):
+        config.record_switches(self.ctx(), config.switches_in("global_defaults off"))
+        self.assertEqual(0, self.rollback().returncode)
+        self.assertEqual(1, self.rollback().returncode)
+
+    def test_the_word_is_kept_when_nothing_held_could_be_put_back(self):
+        """Spent before the rollback ran, it was gone while every held value stayed written."""
+        claude = Path(self.repo).parent / "home" / ".claude"
+        claude.mkdir(parents=True, exist_ok=True)
+        (claude / "settings.json").write_text("{ half written", encoding="utf-8")
+        (claude / gs.HELD).write_text(json.dumps(
+            {"pending": False, "before": {"autoCompactWindow": {"value": 300_000}}}), encoding="utf-8")
+        config.record_switches(self.ctx(), config.switches_in("global_defaults off"))
+        out = self.rollback()
+        self.assertEqual(1, out.returncode, out.stdout)
+        self.assertIn(str(claude / "settings.json"), out.stderr)
+        self.assertIn("parse", out.stderr)
+        self.assertEqual("off", config.asked_for(self.ctx(), config.GLOBAL_DEFAULTS))
+
+
+class TestTheWindowsSide(SettingsCase):
+    def test_a_mirror_gets_the_same_values(self):
+        mirror = self.home / "win" / ".claude" / "settings.json"
+        mirror.parent.mkdir(parents=True)
+        mirror.write_text("{}", encoding="utf-8")
+        self.apply(mirrors=[mirror])
+        self.assertEqual(600_000, json.loads(mirror.read_text(encoding="utf-8"))["autoCompactWindow"])
+
+    def test_a_sandbox_home_finds_no_mirror(self):
+        """Only the account's own home under WSL has a Windows side: a test's HOME must never
+        reach the founder's real C:\\Users settings."""
+        self.assertEqual([], gs.mirrors_for(self.home))
+
+
+class TestTheModelNewChatsOpenOn(SettingsCase):
+    def test_a_pick_saved_by_model_is_named_once(self):
+        """`/model` saves the pick as every new chat's model: said, never undone, since the file is
+        read live and another chat may be running on it."""
+        self.given({"model": "fable"})
+        text = gs.line(self.apply())
+        self.assertIn("fable", text)
+        self.assertNotIn("fable", gs.line(self.apply()))
+        self.assertEqual("fable", self.settings()["model"])
+
+    def test_opus_says_nothing(self):
+        self.given({"model": "opus"})
+        self.apply()
+        self.assertNotIn("new chats open", gs.line(self.apply()))
+
+
+if __name__ == "__main__":
+    unittest.main()

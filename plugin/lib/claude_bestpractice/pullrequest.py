@@ -279,6 +279,10 @@ def opened(ctx: GitContext, branch: str, base: str, session_id: str,
 # the same branch and commit are then opened as a new one: what the founder looked at, under a
 # number the word never named (#293).
 MERGE_ACCEPTED_ON = "merge_accepted_head"
+# And the pull request's diff at that commit, as `mergecheck.patch_of` names it: the word holds
+# across a rebase or a base merge that leaves the diff as it was, and not across a code change
+# (decision 0120).
+MERGE_ACCEPTED_PATCH = "merge_accepted_patch"
 
 
 def _carried(ctx: GitContext, existing: dict[str, Any], into: str) -> str:
@@ -957,8 +961,11 @@ SHOWN_TO = "shown_to"
 # founder's `+merge` after it took off this pull request's list.
 SHOWN_FINDINGS = "findings_shown"
 FINDINGS_ACCEPTED = "findings_accepted"
-# A review finding as `_findings` lists it among a merge's blockers.
-_FINDING = re.compile(r"^\d+ review finding\(s\): ")
+# How `mergecheck` lists a change to the files that decide what a green run is. Decided by the
+# founder as a review finding is: their `+merge` after seeing it takes it off (decision 0120).
+DECIDES_GREEN = "changes what decides green: "
+# A review finding as `_findings` lists it among a merge's blockers, or such a change.
+_FINDING = re.compile(rf"^(?:\d+ review finding\(s\): |{re.escape(DECIDES_GREEN)})")
 
 
 def _finish_accepted(ctx: GitContext, branch: str, record: dict[str, Any]) -> bool:
@@ -1322,11 +1329,12 @@ def _trees_at_work(ctx: GitContext, session_id: str, base: str,
 def the_sessions_to_clear(problems: list[str]) -> bool:
     """Is every item on a merge's list one the session clears with nothing changed in the code
     and nothing asked of the founder: files set aside, or a run made of the commit it merges?"""
-    from . import delivery, evidence
+    from . import delivery, evidence, mergecheck
 
     return bool(problems) and all(
         delivery.UNCOMMITTED in problem or problem.startswith(evidence.STOPPED_RUN)
-        or problem.startswith(evidence.NEVER_RUN) for problem in problems)
+        or problem.startswith(evidence.NEVER_RUN) or mergecheck.the_sessions(problem)
+        for problem in problems)
 
 
 # When a finish last said to merge a pull request whose merge was refused for want of a run.
@@ -1398,8 +1406,9 @@ def _how_findings_are_decided(problems: list[str]) -> str:
     """The word that takes the review findings a merge's list carries off it."""
     if not findings_in(problems):
         return ""
-    return ("\nA review finding listed here is theirs to merge past as it stands: a `+merge` they "
-            "send after seeing this takes it off this pull request's list. One they rule false "
+    return ("\nA review finding, or a change to what decides green, listed here is theirs to merge "
+            "past as it stands: a `+merge` they send after seeing this takes it off this pull "
+            "request's list. A finding they rule false "
             "for good is `claude-bp dismiss <rule> <path>`, run when they ask for it.")
 
 
@@ -2711,14 +2720,42 @@ def accept_merges(ctx: GitContext, approvals: dict[str, str],
 def _note_the_commits(ctx: GitContext, named: set[str],
                       still_open: dict[str, dict[str, Any]]) -> None:
     """Record, on each pull request the founder's word names, the commit its branch is at as
-    the one the word was said about (`MERGE_ACCEPTED_ON`). Read back from the record as it is
-    now, so what the word decided on it a moment ago stays."""
+    the one the word was said about (`MERGE_ACCEPTED_ON`), and its diff there
+    (`MERGE_ACCEPTED_PATCH`). Read back from the record as it is now, so what the word decided
+    on it a moment ago stays."""
+    from . import mergecheck
+
     for entry in sorted(named & still_open.keys()):
         branch = str(still_open[entry].get("branch") or "")
         head = _tip(ctx, branch)
         latest = _records(ctx).get(branch) or {}
-        if head and _entry(latest) == entry and latest.get(MERGE_ACCEPTED_ON) != head:
-            _write(ctx, {**latest, MERGE_ACCEPTED_ON: head})
+        if not head or _entry(latest) != entry:
+            continue
+        patch = mergecheck.patch_of(ctx, latest, head)
+        if (latest.get(MERGE_ACCEPTED_ON), latest.get(MERGE_ACCEPTED_PATCH)) != (head, patch):
+            _write(ctx, {**latest, MERGE_ACCEPTED_ON: head, MERGE_ACCEPTED_PATCH: patch})
+
+
+def stamp_the_accepted_diffs(ctx: GitContext) -> str:
+    """Repair: give each open record that names the commit a `+merge` was said about the diff
+    it had there, as `mergecheck.patch_of` reads it now. How many were stamped, "" for none.
+
+    Written before the word kept its diff, such a record would otherwise be judged with no diff
+    to compare (`mergecheck._since_the_word` then asks nothing), and a code change pushed after
+    the word would merge on it. One stamped while the id was read with three lines of context
+    holds another algorithm's id, and the next rebase would put the merge to the founder again.
+    A commit this clone no longer has stamps nothing.
+    """
+    from . import mergecheck
+
+    stamped = 0
+    for record in outstanding(ctx):
+        head = str(record.get(MERGE_ACCEPTED_ON) or "")
+        patch = mergecheck.patch_of(ctx, record, head) if head else ""
+        if patch and patch != record.get(MERGE_ACCEPTED_PATCH):
+            _write(ctx, {**record, MERGE_ACCEPTED_PATCH: patch})
+            stamped += 1
+    return str(stamped) if stamped else ""
 
 
 # The pull requests a chat put in front of the founder by number in the turn before they spoke:

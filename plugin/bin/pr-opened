@@ -56,6 +56,7 @@ from claude_bestpractice import (  # noqa: E402
     founder,
     gitpolicy,
     hookio,
+    mergecheck,
     pullrequest,
     subagents,
 )
@@ -151,6 +152,11 @@ def main() -> None:
         if merge is not None:
             pullrequest.complete(ctx, event.session_id, merge, event.transcript_path,
                                  str(event.raw.get("agent_id") or ""))
+            # The lane back, the `+migration` it was allowed on spent, and what it noted said
+            # once it has run (decision 0120).
+            noted = mergecheck.after_the_merge(ctx, merge)
+            if noted:
+                hookio.emit_context("PostToolUse", noted)
         hookio.emit_silent()
     if not pullrequest.opens_a_pull_request(event.tool_name, command):
         closed = pullrequest.closes(ctx, event.tool_name, command, event.tool_input,

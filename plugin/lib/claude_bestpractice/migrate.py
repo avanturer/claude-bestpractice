@@ -1636,11 +1636,21 @@ def _unstamp_greens_a_changed_tracked_file_could_hide(ctx: GitContext) -> str:
     record as green. Which stamps were written that way cannot be told from the stamp, so
     every stamp written before goes. The cost is one push-time run per branch, which is the
     direction the stamp is allowed to be wrong in.
+
+    Not a stamp a gate of 1.69.0 or later wrote, as its `gate` says: it cannot carry the
+    defect, and since decision 0120 the stamp is what tells a merge its head passed. Taken off
+    a green recorded in the minutes before the first session start, a correct pass of the very
+    commit being merged stood for nothing.
     """
+    from .upgrade import version_key
+
     unstamped = 0
     for path in sorted(store.tier_b(ctx, "green").glob("*.json")):
         record = store.read_json(path, default=None)
-        if isinstance(record, dict) and (record.get("tree") or record.get("passed_trees")):
+        if not isinstance(record, dict) or \
+                version_key(str(record.get("gate") or "0")) >= version_key("1.69.0"):
+            continue
+        if record.get("tree") or record.get("passed_trees"):
             store.write_json(path, {k: v for k, v in record.items()
                                     if k not in ("tree", "passed_trees")}, mode=0o644)
             unstamped += 1
@@ -2177,6 +2187,28 @@ def _mend_words_read_in_the_locales_code_page(ctx: GitContext) -> str:
             "page put back as the founder wrote them")
 
 
+def _keep_what_running_chats_were_told(ctx: GitContext) -> str:
+    """The founder's words of each chat that was running when they began to be kept.
+
+    Its agents would be told nothing of the ask until the founder spoke again; the session
+    record's task statement is what of it there is (decision 0119).
+    """
+    from . import verbatim
+
+    started = verbatim.keep_what_a_running_chat_was_told(ctx)
+    return f"kept the task statement of {started} running chat(s) as its words" if started else ""
+def _stamp_the_diff_each_merge_word_named(ctx: GitContext) -> str:
+    """Each open pull request a `+merge` named before the word kept its diff, given the diff it
+    had at the commit the word named (decision 0120): without it a code change pushed after the
+    word would merge on it, as every merge did before. Revision 2 stamps again the ids read with
+    three lines of context, which a clean rebase beside a hunk changed."""
+    from . import pullrequest
+
+    stamped = pullrequest.stamp_the_accepted_diffs(ctx)
+    return f"{stamped} pull request(s) given the diff the founder's word was said about" \
+        if stamped else ""
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2240,6 +2272,8 @@ _REPAIRS = {
     # 0054 read a statement whole and missed what the plugin stored beside the reading; it
     # marked itself done there all the same, so the run-by-run reading needs its own key.
     "0055-mend-the-words-0054-left-wrong": (1, _mend_words_read_in_the_locales_code_page),
+    "0056-keep-what-running-chats-were-told": (1, _keep_what_running_chats_were_told),
+    "0057-stamp-the-diff-each-merge-word-named": (2, _stamp_the_diff_each_merge_word_named),
 }
 
 

@@ -23,14 +23,14 @@ from claude_bestpractice import spend, store
 
 
 def line(ident: str, read: int = 0, written: int = 0, out: int = 0, fresh: int = 0,
-         hour: bool = True, **extra) -> str:
+         hour: bool = True, model: str = "claude-sonnet-5-5", **extra) -> str:
     """One transcript line of a reply, as Claude Code writes it."""
     usage = {"input_tokens": fresh, "cache_read_input_tokens": read,
              "cache_creation_input_tokens": written, "output_tokens": out,
              "cache_creation": {"ephemeral_1h_input_tokens": written if hour else 0,
                                 "ephemeral_5m_input_tokens": 0 if hour else written}}
     return json.dumps({"type": "assistant", "message": {
-        "id": ident, "model": "claude-fable-5-2", "usage": usage}, **extra})
+        "id": ident, "model": model, "usage": usage}, **extra})
 
 
 def growing(requests: int, floor: int = 50_000, step: int = 10_000) -> list[str]:
@@ -90,6 +90,128 @@ class TestARequestIsCountedOnce(TranscriptCase):
         report = spend.measure([agent])
         self.assertGreater(report.compactions[300_000], 0)
         self.assertLess(report.replayed[300_000], report.replayed[0])
+
+
+class TestAModelIsPricedByItsTier(TranscriptCase):
+    def test_a_request_costs_what_its_model_costs(self):
+        """Sonnet-input-token equivalents: Haiku a twentieth, Opus twice, Fable four times."""
+        path = self.transcript([line(f"m{n}", fresh=1000, model=model) for n, model in enumerate(
+            ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2",
+             "some-future-model"))])
+        self.assertEqual([50.0, 1000.0, 2000.0, 4000.0, 1000.0],
+                         [turn.spend for turn in spend.turns(path)])
+
+    def test_the_replay_prices_each_request_by_its_model(self):
+        history = spend.turns(self.transcript(growing(40)))
+        opus = spend.turns(self.transcript([text.replace("claude-sonnet-5-5", "claude-opus-5-5")
+                                            for text in growing(40)], "opus.jsonl"))
+        self.assertAlmostEqual(2 * spend.replay(history, 300_000)[0], spend.replay(opus, 300_000)[0])
+
+
+class TestTheWeek(RepoCase):
+    """One line at a session start, once a week, read off every project's transcripts on the
+    machine with no call to the model: what the week would have cost at each ceiling."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.home = Path(scratch.name)
+        for name, where in (("a.jsonl", "-home-x-one"), ("b.jsonl", "-home-x-two")):
+            path = self.home / ".claude" / "projects" / where / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("\n".join(growing(80)) + "\n", encoding="utf-8")
+        patcher = mock.patch.dict(os.environ, {
+            "CLAUDE_CONFIG_DIR": "", "CLAUDE_PLUGIN_DATA": str(self.home / "data"),
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": ""})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_ceiling_above_the_one_in_effect_is_not_replayed(self):
+        """Sessions that compacted at 600k in fact cannot say what they would have held at 800k:
+        replayed anyway, 800k read as dearer than no ceiling."""
+        report = spend.measure(spend.transcripts(self.ctx(), home=self.home, everywhere=True))
+        text = spend.render(report, (600_000, "settings"))
+        self.assertIn("at 800k: not replayed", text)
+        self.assertIn("at 500k:", text)
+        self.assertNotIn("at 500k: not replayed", text)
+
+    def test_every_project_is_read_when_asked(self):
+        self.assertEqual(2, len(spend.transcripts(self.ctx(), home=self.home, everywhere=True)))
+
+    def test_the_line_names_each_ceiling_against_the_one_in_effect(self):
+        (self.home / ".claude" / "settings.json").write_text(
+            json.dumps({"autoCompactWindow": 600000}), encoding="utf-8")
+        text = spend.weekly_line(self.ctx(), home=self.home)
+        self.assertIn("600k", text)
+        for ceiling in ("500k", "400k", "300k"):
+            self.assertIn(ceiling, text)
+        self.assertIn("no model call", text)
+
+    def test_said_once_a_week(self):
+        first = spend.weekly_line(self.ctx(), home=self.home)
+        self.assertTrue(first)
+        self.assertEqual("", spend.weekly_line(self.ctx(), home=self.home))
+        week = store.read_json(spend.week_file(self.home), default={})
+        week["at"] -= 8 * 86400
+        store.write_json(spend.week_file(self.home), week)
+        self.assertTrue(spend.weekly_line(self.ctx(), home=self.home))
+
+    def test_only_the_weeks_requests_are_counted(self):
+        """A file touched this week holds older requests too: those are left out."""
+        path = self.home / ".claude" / "projects" / "-home-x-one" / "a.jsonl"
+        old = line("old", read=900_000, out=100, timestamp="2020-01-01T00:00:00.000Z")
+        path.write_text("\n".join([old, *growing(80)]) + "\n", encoding="utf-8")
+        files = spend.transcripts(self.ctx(), home=self.home, everywhere=True)
+        everything = spend.measure(files)
+        week = spend.measure(files, since=time.time() - spend.WEEK)
+        self.assertLess(week.replayed[0], everything.replayed[0])
+
+    def test_a_conversation_begun_before_the_week_is_replayed_from_its_start(self):
+        """Cut at the window, its first request in it was taken for the always-on part: 450k
+        of floor, compacted on every request under 600k, and 300k read as dearer than 600k."""
+        old, new = "2020-01-01T00:00:00.000Z", time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        lines = [line("m0", written=50_000, timestamp=old)]
+        lines += [line(f"m{n}", read=50_000 + 10_000 * (n - 1), written=10_000, out=100,
+                       timestamp=old if n < 40 else new) for n in range(1, 80)]
+        path = self.home / ".claude" / "projects" / "-home-x-one" / "a.jsonl"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        files = spend.transcripts(self.ctx(), home=self.home, everywhere=True)[:1]
+        week = spend.measure([path], since=time.time() - spend.WEEK)
+        self.assertLess(week.replayed[300_000], week.replayed[600_000])
+        self.assertEqual(40, week.requests)
+        self.assertTrue(files)
+
+    def test_a_ceiling_off_the_list_is_the_base(self):
+        """A founder at 700k: the deltas are measured from 700k, not from no ceiling."""
+        (self.home / ".claude" / "settings.json").write_text(
+            json.dumps({"autoCompactWindow": 700000}), encoding="utf-8")
+        report = spend.measure(spend.transcripts(self.ctx(), home=self.home, everywhere=True),
+                               ceiling=700_000)
+        self.assertIn(700_000, report.replayed)
+        self.assertIn("700k", spend.weekly_line(self.ctx(), home=self.home))
+
+    def test_this_trees_ceiling_is_not_the_weeks(self):
+        """The week is every project's, so the ceiling is the founder's, not this checkout's."""
+        (self.home / ".claude" / "settings.json").write_text(
+            json.dumps({"autoCompactWindow": 600000}), encoding="utf-8")
+        local = self.ctx().worktree_root / ".claude" / "settings.json"
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_text(json.dumps({"autoCompactWindow": 850000}), encoding="utf-8")
+        self.assertEqual(600_000, spend.ceiling_in_effect(self.ctx(), self.home, project=False)[0])
+        self.assertIn("ceiling in effect 600k", spend.weekly_line(self.ctx(), home=self.home))
+
+    def test_a_start_cut_off_mid_scan_does_not_scan_again(self):
+        """The week is claimed before the scan: a start killed by its timeout leaves it claimed."""
+        with mock.patch.object(spend, "measure", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                spend.weekly_line(self.ctx(), home=self.home)
+        self.assertEqual("", spend.weekly_line(self.ctx(), home=self.home))
+
+    def test_no_transcripts_say_nothing(self):
+        empty = self.home / "empty"
+        empty.mkdir()
+        self.assertEqual("", spend.weekly_line(self.ctx(), home=empty))
 
 
 class TestTheReplayIsCheckedAgainstWhatWasSpent(TranscriptCase):

@@ -33,7 +33,7 @@ import json  # noqa: E402
 import re  # noqa: E402
 import shlex  # noqa: E402
 
-from claude_bestpractice import ci, config, evidence, founder, gitpolicy, hookio, inbox, plan, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, stage, store, subagents, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, stage, store, subagents, vouch, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -142,7 +142,8 @@ _SETS_A_NAME = re.compile(r"^[A-Za-z_]\w*=")
 _STATE_BY_NAME = re.compile(
     r"\.git/claude-bestpractice|(?:git-common-dir|--git-dir|git-path)\S*claude-bestpractice"
     r"|claude-bestpractice/(?:switch-requests|founder-words|merges-pending|pull-requests"
-    r"|sessions|leases|unverified|settled-drift|released-claims|migrations|green|runs)\b")
+    r"|sessions|leases|unverified|settled-drift|released-claims|migrations|green|runs"
+    r"|freezes|merge-lane|reviews)\b")
 
 
 def _names_guarded_state(word: str, tier_b: str) -> bool:
@@ -385,51 +386,6 @@ def _founders_state(ctx, absolute: list) -> list:
             if any(_protected_state(rel) for rel in _relative_in(path, home))]
 
 
-
-# Irreversible and data-shaped: the tests pass either way, and corruption only shows up
-# under production concurrency long after the change looked fine.
-DESTRUCTIVE_DDL = re.compile(
-    r"(?i)\b(?:DROP\s+(?:TABLE|COLUMN|SCHEMA|DATABASE)|TRUNCATE\b|"
-    # Dropping a constraint, a default or NOT NULL loses no row: fuddy drops a CHECK to add a
-    # wider one in 14 of its migrations.
-    r"ALTER\s+(?:TABLE\s+\w+\s+)?(?:DROP(?!\s+(?:CONSTRAINT|DEFAULT|NOT\s+NULL)\b)|"
-    r"ALTER\s+COLUMN\s+\w+\s+TYPE)|RENAME\s+COLUMN|"
-    # The same loss spelled in Python: Alembic operations and Django's migration ops.
-    r"op\.(?:drop_(?:table|column)|rename_table)\s*\(|"
-    r"migrations\.(?:RemoveField|DeleteModel)\s*\()"
-)
-
-# The rollback half of a migration, which undoes the change and is not the change. Alembic writes
-# `downgrade()` beside every `upgrade()`, and for an added table it drops it; dbmate, goose and
-# sql-migrate keep theirs under a marker in the same file. Read whole, every ordinary additive
-# migration was refused. A Python rollback ends at the next line at column 0 (the next definition,
-# or a heredoc's terminator); an SQL one at the next forward marker or a heredoc's terminator.
-# An Edit whose new text is only lines inside `downgrade()` is still read as the change.
-_PY_ROLLBACK = re.compile(r"def\s+downgrade\b")
-_SQL_COMMENT = re.compile(r"--.*$")
-_SQL_ROLLBACK = re.compile(r"(?i)\s*--\s*(?:migrate:down|\+goose\s+down|\+migrate\s+down)\b")
-_SQL_FORWARD = re.compile(r"(?i)\s*--\s*(?:migrate:up|\+goose\s+up|\+migrate\s+up)\b|[A-Za-z_]+\s*$")
-
-
-def forward_half(body: str, paths: list[str]) -> str:
-    """`body` without its rollback sections; nothing for a write of rollback files alone
-    (`000012_orders.down.sql`)."""
-    if paths and all(path.endswith(".down.sql") for path in paths):
-        return ""
-    kept, skipping = [], ""
-    for line in body.splitlines():
-        if skipping == "py" and line[:1].strip():
-            skipping = ""
-        elif skipping == "sql" and _SQL_FORWARD.match(line):
-            skipping = ""
-        if skipping:
-            continue
-        skipping = "py" if _PY_ROLLBACK.match(line) else "sql" if _SQL_ROLLBACK.match(line) else ""
-        if not skipping:
-            # An SQL comment says what a statement does; it is not one. fuddy's 0116 explains
-            # in a comment that `TRUNCATE products` clears the index, and it truncates nothing.
-            kept.append(_SQL_COMMENT.sub("", line))
-    return "\n".join(kept)
 
 # Promotion is the one-way door. Preview deploys stay free; rollback is fully automatic
 # precisely because its failure mode is returning to what already worked.
@@ -1874,6 +1830,10 @@ def main() -> None:
         carried = founder.answered_beforehand(event.tool_input)
         if carried:
             hookio.deny_tool(founder.answered_beforehand_refusal(carried) + REFUSAL_IS_YOURS)
+        # The founder's number of questions in one dialog, counted off the call (decision 0119).
+        asked = founder.questions_asked(event.tool_input)
+        if asked > founder.MOST_QUESTIONS:
+            hookio.deny_tool(founder.too_many_questions_refusal(asked) + REFUSAL_IS_YOURS)
         founder.asked_without_answers(ctx, str(event.raw.get("tool_use_id") or ""))
         hookio.emit_silent()
 
@@ -1998,6 +1958,12 @@ def main() -> None:
             pinned = subagents.pinned_tier(ctx, kind)
             if not subagents.names_a_tier(pinned):
                 deny(ctx, rec, subagents.tier_refusal(kind, pinned))
+        # A role runs as its definition says, a writer on Opus, a reader never at max (0118).
+        # A fork runs on the session's model and effort whatever its call says (0068).
+        if not subagents.is_a_fork(kind):
+            moved = subagents.role_refusal(ctx, kind, named, str(ti.get("effort") or ""))
+            if moved:
+                deny(ctx, rec, moved)
         # Counted on the way through, because a PreToolUse hook never sees the result and
         # a spawn that is allowed is a spawn that is running. Refused ones are not
         # counted, for the same reason refused tool calls are not: a call this gate
@@ -2062,6 +2028,8 @@ def main() -> None:
     # one point where every check this plugin has can still be applied. Both halves of
     # that live here: the obligation is written down, and the merge is judged.
     pr_vouch = ""
+    # The tree and record of a merge the merge gate let through, whose lane is taken last.
+    merge_lane = None
     if cfg.manage_pull_requests:
         command = str(ti.get("command", "")) if event.tool_name == "Bash" else ""
         # Everything below judges ONE merge, read off the line. The second of two merges went
@@ -2194,6 +2162,12 @@ def main() -> None:
                     # back (#268, #283).
                     founder.catch_up(ctx, event.session_id, event.transcript_path)
                     problems = pullrequest.blockers(here, base, pr_branch)
+                # And what the pull request's own head and diff say: green on that commit, its
+                # checks on GitHub, its base, the word against its diff, its size and places,
+                # its migrations (decision 0120).
+                judged = mergecheck.judge(here, gated, base, pr_branch, event.session_id,
+                                          event.transcript_path)
+                problems += judged.problems
                 # What the founder's status line says of it, as it stands now (#309).
                 pullrequest.refresh_blockers(here, pr_branch, problems)
                 if problems:
@@ -2206,6 +2180,12 @@ def main() -> None:
                     refuse = deny if pullrequest.the_sessions_to_clear(problems) else \
                         deny_for_founder
                     refuse(ctx, rec, pullrequest.merge_refusal(gated, problems))
+                # One merge at a time per repository: taken at the end of this file, once every
+                # gate below has let the call through, and given back by `pr-opened` once it has
+                # run. Taken here, a merge a later gate refused never ran, no PostToolUse gave
+                # the lane back, and it stood fifteen minutes against every other session.
+                merge_lane = (here, gated)
+                merge["mergecheck"] = judged.held()
                 # Bound to this pull request once its blockers are judged, and never before:
                 # the refusal above promises the merge "as soon as the list is empty", so a
                 # merge refused over them keeps the word exactly as it was.
@@ -2411,8 +2391,8 @@ def main() -> None:
             # a migration was read by its README.
             migrations_now = [rel for rel in writing_now if stage.is_migration_path(rel)]
             if migrations_now:
-                body = forward_half(proposed_content(event), migrations_now)
-                if DESTRUCTIVE_DDL.search(body):
+                body = stage.forward_half(proposed_content(event), migrations_now)
+                if stage.DESTRUCTIVE_DDL.search(body):
                     # The literal used to live IN THE MIGRATION, which the session writes,
                     # so the gate on irreversible data loss was openable by the party it
                     # gates — the same hole decision 0006 closed for config switches and
@@ -2778,6 +2758,13 @@ def main() -> None:
                     "own and run the rest without naming it."
                 )
 
+        # A card's acceptance tests, frozen in this tree before the code: the code makes them
+        # pass, an edit to them does not. One Tier B read; only a section file being written is
+        # hashed (decision 0121).
+        held = freeze.refusal(ctx, writing_now, event.tool_name, ti)
+        if held:
+            deny(ctx, rec, held)
+
         protected = [rel for rel in writing_now if _protected_state(rel)]
         protected += _founders_state(ctx, absolute)
         if protected:
@@ -3004,6 +2991,13 @@ def main() -> None:
     if cfg.leases_enabled and event.tool_name == "Bash" and \
             gitpolicy.commits(str(ti.get("command", ""))):
         sessions.release_all(ctx, event.session_id)
+
+    # The merge lane, last of the gates: no `deny` follows, so a merge that takes it is a
+    # merge that goes, and `pr-opened` gives it back once it has run (decision 0120).
+    if merge_lane is not None:
+        lane = mergecheck.take_the_lane(merge_lane[0], event.session_id, merge_lane[1])
+        if lane:
+            deny(ctx, rec, lane)
 
     # Reached only when every gate allowed the call, so this records what was actually
     # written rather than what was attempted — and, for the same reason, what was actually

@@ -374,17 +374,19 @@ def write_json(path: Path, obj: Any, mode: int = 0o600) -> None:
     atomic_write(path, dumps(obj, indent=2, sort_keys=True) + "\n", mode)
 
 
-def append_jsonl(path: Path, obj: Any, mode: int = 0o600, locked: bool = False) -> None:
+def append_jsonl(path: Path, obj: Any, mode: int = 0o600, locked: bool = False,
+                 timeout: float = LOCK_ACQUIRE_TIMEOUT) -> None:
     """Append one record. Append-only files never need a lock between writers.
 
     O_APPEND writes under the pipe-buffer size are atomic on POSIX, so concurrent
     sessions interleave records without tearing one.
 
     `locked` is for a log `compact_jsonl` rewrites: a row appended between its read and its
-    rename would be lost, so every writer of such a log appends under the lock it holds.
+    rename would be lost, so every writer of such a log appends under the lock it holds,
+    waiting `timeout` for it.
     """
     if locked:
-        with file_lock(_log_lock(path)):
+        with file_lock(_log_lock(path), timeout=timeout):
             append_jsonl(path, obj, mode)
         return
     ensure_dir(path.parent)
@@ -419,9 +421,10 @@ def rewrite_jsonl(path: Path, rows: list[Any], mode: int = 0o600) -> None:
     atomic_write(path, "".join(dumps(row, sort_keys=True) + "\n" for row in rows), mode)
 
 
-def compact_jsonl(path: Path, keep: Callable[[list[Any]], list[Any]], past_bytes: int = 0) -> int:
+def compact_jsonl(path: Path, keep: Callable[[list[Any]], list[Any]], past_bytes: int = 0,
+                  timeout: float = LOCK_ACQUIRE_TIMEOUT) -> int:
     """Rewrite an append-only log as what `keep` makes of its rows, once it is larger than
-    `past_bytes`. How many rows went.
+    `past_bytes`, waiting `timeout` for its lock. How many rows went.
 
     The log is appended to on every sighting and read whole on every lookup, so left alone it
     grows without limit: one clone's pull-request log held 1,016 rows for 281 branches, and its
@@ -433,7 +436,7 @@ def compact_jsonl(path: Path, keep: Callable[[list[Any]], list[Any]], past_bytes
             return 0
     except OSError:
         return 0
-    with file_lock(_log_lock(path)):
+    with file_lock(_log_lock(path), timeout=timeout):
         rows = read_jsonl(path)
         kept = keep(rows)
         if len(kept) >= len(rows):
@@ -745,6 +748,12 @@ CARRIED = (
     # skillcheck.FILED — the findings each skill's card was filed for. Purged, every one of
     # those cards was filed a second time.
     "skill-findings.json",
+    # safetynet.FILE — which safety-net pieces were filed as cards. Purged, the ledger still
+    # keeps them from being filed twice; the record is what spares reading it.
+    "safety-net.json",
+    # fuse.FILE — when each card was claimed and what each closed one cost (decision 0123).
+    # Purged, the baseline began again and the claim moments of the cards in flight were gone.
+    "fuse.json",
 )
 # `failing-suite.json` is deliberately absent: the red ledger is Tier A, committed, and
 # this function never reaches it.
@@ -773,6 +782,7 @@ def carried_files(ctx: GitContext) -> list[str]:
 # sessions off one lock.
 CARRIED_DIRS = (
     "inbox",                  # inbox.DIRNAME — facts queued for a session, not yet read
+    "verbatim",               # verbatim.DIRNAME — the founder's words, said once (decision 0119)
 )
 
 

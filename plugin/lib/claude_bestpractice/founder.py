@@ -47,7 +47,7 @@ _MOST_BYTES = 64 * 1024 * 1024
 
 # A line worth decoding at all. Nearly none are, and this keeps a large transcript cheap: one
 # holding a word, or a message sent into a running turn, whose moment no hook records.
-_A_LITERAL = re.compile(rb"(?i)\+(?:merge|release|deploy|migration)")
+_A_LITERAL = re.compile(rb"(?i)\+(?:merge|release|deploy|migration|refreeze)")
 _QUEUED = b'"queued_command"'
 
 
@@ -327,6 +327,27 @@ def answered_beforehand_refusal(fields: list[str]) -> str:
     )
 
 
+# The questions one dialog puts to the founder, at most: their number, where the tool takes four
+# (decision 0119). Which option comes first is the session's to write, and only said here.
+MOST_QUESTIONS = 3
+
+
+def questions_asked(tool_input: Any) -> int:
+    """How many questions a dialog's call asks, as the session sent it."""
+    return len(_questions(tool_input, None))
+
+
+def too_many_questions_refusal(asked: int) -> str:
+    """Why a dialog of more than `MOST_QUESTIONS` is refused, and the dialog that asks instead."""
+    return (
+        f"claude-bestpractice: this {QUESTION_TOOL} call asks {asked} questions, and the founder "
+        "takes at most three in one dialog.\n"
+        "  Ask at most three: the ones only they can answer. Decide the rest yourself and say what "
+        "you chose. In each question put the default option first, its label ending "
+        "\"(Recommended)\"."
+    )
+
+
 def asked_without_answers(ctx: GitContext, call: str) -> None:
     """Note that PreToolUse saw this dialog's call, `call` its id, carry no answer of its own."""
     if not call:
@@ -410,7 +431,7 @@ TURN_TEXT = {"CronCreate": "prompt", "ScheduleWakeup": "prompt", "SendMessage": 
 # Each grant as a refusal names it: in backticks, as every message of this plugin's names the
 # founder's word, so that no line it prints is one that grants.
 _NAMED = {config.APPROVE_MERGE: "`+merge`", config.APPROVE_RELEASE: "`+release`",
-          config.APPROVE_MIGRATION: "`+migration`"}
+          config.APPROVE_MIGRATION: "`+migration`", config.APPROVE_REFREEZE: "`+refreeze`"}
 
 
 def written_for_a_turn(tool_name: str, tool_input: Any) -> list[str]:
@@ -771,11 +792,16 @@ def heard(ctx: GitContext, approvals: dict[str, str], session_id: str, *, at: fl
         granted = pullrequest.accept_merges(ctx, approvals, session_id, at=at)
     except Exception:  # noqa: BLE001 - the word outlives its pool
         granted = dict(approvals)
-    config.record_switches(ctx, granted)
+    harness = hookio.harness_of(session_id, str(ctx.worktree_root))
+    if config.APPROVE_REFREEZE in granted:
+        # Kept by the chat it was said to: a word about the freeze in front of one chat is not
+        # another chat's to spend on its own (decision 0121).
+        config.pool_word(ctx, config.APPROVE_REFREEZE, harness or config.ANY_CHAT)
+    config.record_switches(ctx, {key: value for key, value in granted.items()
+                                 if key != config.APPROVE_REFREEZE})
     _log(ctx)
     store.append_jsonl(store.tier_b(ctx, WORDS), {
-        "id": ident, "at": at, "source": source, "kinds": sorted(approvals),
-        "harness": hookio.harness_of(session_id, str(ctx.worktree_root)),
+        "id": ident, "at": at, "source": source, "kinds": sorted(approvals), "harness": harness,
     })
 
 
