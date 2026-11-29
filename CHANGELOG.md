@@ -17,7 +17,10 @@
   600k ceiling with both compaction variables empty (an empty one is ignored, so a shell export
   no longer beats the file), and subagents' fallbacks Opus at high. The first apply keeps what
   it replaced for `claude-bp settings rollback`; a value set since — `/effort` saves itself
-  there — is kept and said once. `model` is not held: the model new chats open on is said.
+  there — is kept and said once. `model` is not held: the model new chats open on is said. A
+  write lost to another writer three times stays due for the next start; a rollback keeps
+  what a file held until that file is put back, names each one it could not, and spends
+  `global_defaults off` only once one is.
 - **Roles that pin their model and effort (decision 0118).** `bestpractice:planner` (Opus, xhigh)
   writes the spec, criteria and failing acceptance tests before code; `bestpractice:implementer`
   (Opus, high) the code they ask for; `independent-reviewer` is now Opus at high, reads the
@@ -55,8 +58,11 @@
   last step; the reviewer looks for `TESTING`/`PYTEST_CURRENT_TEST` checks, mocks of the
   project's own package and `dependency_overrides`.
 - **The founder's words reach the agents word for word (decision 0119).** Every message is kept
-  whole, scrubbed of secrets, in Tier B per chat (20,000 characters a message, 200,000 a chat,
-  the opening request kept), and a planner, implementer, reviewer or general-purpose agent is
+  whole, scrubbed of secrets by pattern, in Tier B per chat (20,000 characters a message, 200,000
+  a chat, the opening request kept) — not one a `claude -p` the session ran received, nor another
+  session's message or a hook's feedback by its opening line — and `redact.scrub` now also takes
+  `*_PASS`/`*_KEY`/`*_DSN`-style values, a URL's user part, a Telegram bot token and a value
+  after `password`/`пароль`. A planner, implementer, reviewer or general-purpose agent is
   told them at its start: the newest first, then the opening request, up to 3,000 characters,
   with the file that holds all. A card keeps a body up to 20,000 characters, and the checkpoint
   says `claude-bp-plan show` where it cuts one. A dialog of more than three questions is

@@ -203,6 +203,88 @@ class TestRollback(SettingsCase):
         self.apply()
         self.assertNotIn("autoCompactWindow", self.settings())
 
+    def held(self) -> dict:
+        return json.loads((self.file.parent / gs.HELD).read_text(encoding="utf-8"))
+
+    def test_a_file_that_does_not_parse_keeps_what_it_held(self):
+        """Marked rolled back all the same, it lost `before` for good: nothing could ever put
+        the founder's values back."""
+        original = {"theme": "dark", "autoCompactWindow": 300_000}
+        self.given(original)
+        self.apply()
+        written = self.file.read_text(encoding="utf-8")
+        self.file.write_text("{ half written", encoding="utf-8")
+        result = gs.rollback(home=self.home, mirrors=[])
+        self.assertEqual([], result.restored)
+        self.assertEqual([str(self.file)], [path for path, _ in result.not_restored])
+        self.assertIn("parse", result.not_restored[0][1])
+        self.assertIn("before", self.held())
+        self.assertNotIn("rolled_back", self.held())
+        self.file.write_text(written, encoding="utf-8")
+        self.assertEqual([str(self.file)], gs.rollback(home=self.home, mirrors=[]).restored)
+        self.assertEqual(original, self.settings())
+
+    def test_a_file_that_moves_under_every_restore_is_said_and_kept(self):
+        self.given({"theme": "dark"})
+        self.apply()
+        real = gs._replace_if_unmoved
+
+        def harness_writes_first(path, text, settings):
+            path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+            return real(path, text, settings)
+
+        with mock.patch.object(gs, "_replace_if_unmoved", side_effect=harness_writes_first):
+            result = gs.rollback(home=self.home, mirrors=[])
+        self.assertEqual([], result.restored)
+        self.assertIn("moved", result.not_restored[0][1])
+        self.assertIn("before", self.held())
+        gs.rollback(home=self.home, mirrors=[])
+        self.assertEqual({"theme": "dark"}, self.settings())
+
+
+class TestARaceLostIsNotAWrite(SettingsCase):
+    def test_a_file_that_moves_under_every_attempt_stays_pending(self):
+        """Lost three times, the apply recorded `written` as if it had landed, and every start
+        after it read each founder value as one "set since the plugin wrote it": the defaults
+        never landed."""
+        self.given({"theme": "dark", "autoCompactWindow": 300_000})
+        real = gs._replace_if_unmoved
+
+        def harness_writes_first(path, text, settings):
+            path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+            return real(path, text, settings)
+
+        with mock.patch.object(gs, "_replace_if_unmoved", side_effect=harness_writes_first):
+            applied = self.apply()
+        self.assertEqual([], applied.changed)
+        self.assertIn(str(self.file), applied.unwritable)
+        self.assertEqual(300_000, self.settings()["autoCompactWindow"])
+        record = json.loads((self.file.parent / gs.HELD).read_text(encoding="utf-8"))
+        self.assertTrue(record.get("pending"), record)
+        applied = self.apply()
+        self.assertEqual([], applied.kept)
+        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+
+    def test_a_later_apply_that_loses_keeps_what_the_founder_set(self):
+        """Pending again after a later apply lost, the next start was a first apply, and wrote
+        over the founder's `/effort`."""
+        self.apply()
+        got = self.settings()
+        got["maxEffortLevel"] = "high"
+        del got["autoCompactWindow"]
+        self.given(got)
+        real = gs._replace_if_unmoved
+
+        def harness_writes_first(path, text, settings):
+            path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+            return real(path, text, settings)
+
+        with mock.patch.object(gs, "_replace_if_unmoved", side_effect=harness_writes_first):
+            self.apply()
+        self.apply()
+        self.assertEqual("high", self.settings()["maxEffortLevel"])
+        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+
 
 class TestARollbackIsTheFoundersWord(RepoCase):
     """`claude-bp settings rollback` stops every apply after it, so a session that only wants a
@@ -224,6 +306,20 @@ class TestARollbackIsTheFoundersWord(RepoCase):
         config.record_switches(self.ctx(), config.switches_in("global_defaults off"))
         self.assertEqual(0, self.rollback().returncode)
         self.assertEqual(1, self.rollback().returncode)
+
+    def test_the_word_is_kept_when_nothing_held_could_be_put_back(self):
+        """Spent before the rollback ran, it was gone while every held value stayed written."""
+        claude = Path(self.repo).parent / "home" / ".claude"
+        claude.mkdir(parents=True, exist_ok=True)
+        (claude / "settings.json").write_text("{ half written", encoding="utf-8")
+        (claude / gs.HELD).write_text(json.dumps(
+            {"pending": False, "before": {"autoCompactWindow": {"value": 300_000}}}), encoding="utf-8")
+        config.record_switches(self.ctx(), config.switches_in("global_defaults off"))
+        out = self.rollback()
+        self.assertEqual(1, out.returncode, out.stdout)
+        self.assertIn(str(claude / "settings.json"), out.stderr)
+        self.assertIn("parse", out.stderr)
+        self.assertEqual("off", config.asked_for(self.ctx(), config.GLOBAL_DEFAULTS))
 
 
 class TestTheWindowsSide(SettingsCase):

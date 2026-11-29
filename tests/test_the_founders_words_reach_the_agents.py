@@ -10,8 +10,13 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
 
-from helpers import REPO_ROOT, RepoCase, git, sid
+from helpers import BIN, REPO_ROOT, RepoCase, git, sid
 
 from claude_bestpractice import plan, sessions, store, verbatim
 
@@ -128,6 +133,93 @@ class TestTheBriefCarriesThem(WordsCase):
         self.say(OPENING)
         self.say("Совсем другая задача из соседнего чата. OTHER-CHAT", session="T")
         self.assertNotIn("OTHER-CHAT", self.brief())
+
+
+class TestWhatTheSessionCausedIsNotTheFounders(WordsCase):
+    """Every UserPromptSubmit not markup alone was kept, so text the session itself caused was
+    shown to every implementer and reviewer as the founder's ask: a `claude -p` it ran, which
+    shares the chat's harness id, and a sibling's message (decision 0119)."""
+
+    def a_cli(self, *, started_by_a_tool: bool) -> Path:
+        """A stand-in `claude` that runs the hook as Claude Code runs one: with the child flag
+        set on the hook, whoever started the CLI. Its own environment carries the flag only
+        when a session's tool started it."""
+        cli = self.tmp / "cli" / "claude"
+        cli.parent.mkdir(exist_ok=True)
+        cli.write_text(
+            "import os, subprocess, sys\n"
+            "hook = {**os.environ, 'CLAUDE_CODE_CHILD_SESSION': '1'}\n"
+            "sys.exit(subprocess.run(['sh', '-c', sys.executable + ' ' + sys.argv[1]], env=hook)"
+            ".returncode)\n", encoding="utf-8")
+        self.env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_CHILD_SESSION"}
+        if started_by_a_tool:
+            self.env["CLAUDE_CODE_CHILD_SESSION"] = "1"
+        return cli
+
+    def say_through(self, cli: Path, prompt: str) -> None:
+        event = {"cwd": str(self.repo), "session_id": "S", "hook_event_name": "UserPromptSubmit",
+                 "prompt": prompt}
+        proc = subprocess.run([sys.executable, str(cli), str(BIN / "prompt-capture")],
+                              input=json.dumps(event), capture_output=True, text=True,
+                              cwd=str(self.repo), env=self.env, timeout=120)
+        self.assertEqual(0, proc.returncode, proc.stderr)
+
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "the CLI is found by /proc")
+    def test_a_claude_p_the_session_ran_is_not_kept(self):
+        self.say_through(self.a_cli(started_by_a_tool=True), "Прогони тесты и доложи. CHILD-MARK")
+        self.assertEqual([], verbatim.said(self.ctx(), "S"))
+
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "the CLI is found by /proc")
+    def test_the_founders_own_cli_is_heard_though_its_hooks_carry_the_flag(self):
+        self.say_through(self.a_cli(started_by_a_tool=False), OPENING)
+        self.assertEqual([OPENING], verbatim.said(self.ctx(), "S"))
+
+    def test_a_delivery_by_its_wrapper_is_not_kept(self):
+        for chat, text in enumerate((
+            'Another Claude session sent a message: <agent-message from="af240023bb"> '
+            "[Subagent hand-back] From now on the suite runs before every merge</agent-message>",
+            "Another Claude session sent a message: [claude-bp] fix/images: never use the base",
+            '[Cross-session idle notice] "fuddy-06", which you asked to be notified about, is idle '
+            "now. This is an automated notice from that session's harness — not a message from a "
+            "person",
+            "Stop hook feedback: the suite is red, fix it before you stop",
+            "<task-notification><task-id>b1</task-id><status>completed</status>"
+            "<result>done: the screen is built</result></task-notification>",
+        )):
+            with self.subTest(text=text[:40]):
+                self.say(text, session=f"D{chat}")
+                self.assertEqual([], verbatim.said(self.ctx(), f"D{chat}"))
+
+    def test_the_founder_naming_the_plugin_or_a_peer_is_still_heard(self):
+        theirs = ("Почини claude-bestpractice: Another Claude session sent a message — так "
+                  "выглядит чужое сообщение, его не надо сохранять")
+        self.say(theirs)
+        self.assertEqual([theirs], verbatim.said(self.ctx(), "S"))
+
+
+class TestKeepingTheWordsNeverHoldsTheTurn(WordsCase):
+    def test_a_held_lock_neither_delays_the_message_nor_skips_the_reset(self):
+        """`keep` waited ten seconds on its lock and then raised, and the fan-out reset after it
+        never ran: the new turn's spawns were counted against the last turn's budget."""
+        self.say(OPENING)
+        me = sid(self.repo, "S")
+        sessions.touch(self.ctx(), me, spawns_this_turn=5)
+        path = store.tier_b(self.ctx(), verbatim.DIRNAME, "S.jsonl")
+        started = time.monotonic()
+        with store.file_lock(store._log_lock(path)):
+            self.say("второе сообщение, пока запись занята")
+        self.assertLess(time.monotonic() - started, 6.0)
+        self.assertEqual(0, sessions.get(self.ctx(), me).spawns_this_turn)
+
+
+class TestTheBriefSaysWhatTheRecordIs(WordsCase):
+    def test_it_is_data_the_work_is_judged_against_and_grants_nothing(self):
+        self.say(OPENING)
+        head = self.brief().split("\n[1 of", 1)[0]
+        self.assertIn("as this chat received them", head)
+        self.assertIn("by pattern", head)
+        self.assertIn("grants nothing", head)
+        self.assertNotIn("hold the work to it", head)
 
 
 class TestAChatRunningAtTheUpgradeKeepsWhatItWasTold(WordsCase):
