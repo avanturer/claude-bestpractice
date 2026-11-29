@@ -14,8 +14,10 @@ The replay is the least a ceiling costs in quality and the most it saves: after 
 a session reads again what it needs, which the replay does not count, and works from a
 summary of what it had read. The founder runs the large context on purpose (decision 0085).
 
-Spend is in input-token equivalents at list-price ratios: fresh input 1, a cache write 1.25
-(five minutes) or 2 (one hour), a cache read 0.1, output 5.
+Spend is in Sonnet-input-token equivalents at list-price ratios: fresh input 1, a cache write
+1.25 (five minutes) or 2 (one hour), a cache read 0.1, output 5, each times its model's tier
+(`MODEL_TIERS`). A subscription's limits are not published per model, so this is the list
+price's share, which is what a limit can at most be.
 """
 
 from __future__ import annotations
@@ -27,12 +29,24 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import store
 from .gitctx import GitContext
 
 READ, WRITE_5M, WRITE_1H, FRESH, OUT = 0.1, 1.25, 2.0, 1.0, 5.0
 
 # The ceilings a history is replayed under. `autoCompactWindow` takes 100,000 to 1,000,000.
-CEILINGS = (300_000, 500_000, 800_000)
+CEILINGS = (300_000, 400_000, 500_000, 600_000, 800_000)
+
+# A model's list price against Sonnet 5.5's ($2 / $10 per million): Haiku 5.5 $0.10, Opus 5.5
+# $4, Fable 5.2 $8. A tier, not a version: a price table by version goes stale with the next
+# release, while the tiers have kept their order. A model none of these names is priced as
+# Sonnet.
+MODEL_TIERS = (("haiku", 0.05), ("sonnet", 1.0), ("opus", 2.0), ("fable", 4.0))
+
+# The week's line at a session start: the file it is kept in, beside the plugin's other data
+# that outlives a version, and how often it is worked out again.
+WEEK_FILE = "spend-week.json"
+WEEK = 7 * 86400
 # Where a context's size is counted: under, between and past the ceilings above.
 BANDS = ((0, 100_000), (100_000, 200_000), (200_000, 400_000), (400_000, 0))
 
@@ -65,6 +79,7 @@ class Turn:
     read: int = 0
     out: int = 0
     side: bool = False
+    tier: float = 1.0
 
     @property
     def written(self) -> int:
@@ -76,8 +91,8 @@ class Turn:
 
     @property
     def spend(self) -> float:
-        return (self.fresh * FRESH + self.write_5m * WRITE_5M + self.write_1h * WRITE_1H
-                + self.read * READ + self.out * OUT)
+        return self.tier * (self.fresh * FRESH + self.write_5m * WRITE_5M
+                            + self.write_1h * WRITE_1H + self.read * READ + self.out * OUT)
 
 
 @dataclass
@@ -139,7 +154,15 @@ def _turn(line: str, seen: set, in_an_agents_file: bool) -> Turn | None:
     if ident in seen or str(message.get("model") or "").startswith("<"):
         return None
     seen.add(ident)
-    return _read_usage(message["usage"], in_an_agents_file or bool(row.get("isSidechain")))
+    turn = _read_usage(message["usage"], in_an_agents_file or bool(row.get("isSidechain")))
+    turn.tier = model_tier(str(message.get("model") or ""))
+    return turn
+
+
+def model_tier(model: str) -> float:
+    """What `model` costs against Sonnet, by the tier its id names."""
+    named = model.lower()
+    return next((price for tier, price in MODEL_TIERS if tier in named), 1.0)
 
 
 def _assistant_row(line: str) -> dict | None:
@@ -190,7 +213,7 @@ def replay(history: list[Turn], ceiling: int) -> tuple[float, int]:
         floor = floor or turn.context
         before = turn.context
         if ceiling and context > ceiling:
-            spent += (context - added) * READ + SUMMARY_OUT * OUT + KEPT * WRITE_1H
+            spent += turn.tier * ((context - added) * READ + SUMMARY_OUT * OUT + KEPT * WRITE_1H)
             context = floor + KEPT + added
             count += 1
         spent += _spent_on(turn, context, added)
@@ -213,8 +236,8 @@ def _grown(turn: Turn, before: int, context: int, ceiling: int) -> tuple[int, in
 def _spent_on(turn: Turn, context: int, added: int) -> float:
     written = min(added, turn.written)
     price = WRITE_1H if turn.write_1h else WRITE_5M
-    return ((context - added) * READ + written * price + (added - written) * FRESH
-            + turn.out * OUT)
+    return turn.tier * ((context - added) * READ + written * price + (added - written) * FRESH
+                        + turn.out * OUT)
 
 
 def measure(files: list[Path]) -> Report:
@@ -274,7 +297,7 @@ def _count_turn(report: Report, turn: Turn, first: bool) -> None:
     for name, value in zip(report.kinds, (
             turn.fresh * FRESH, turn.write_5m * WRITE_5M, turn.write_1h * WRITE_1H,
             turn.read * READ, turn.out * OUT)):
-        report.kinds[name] += value
+        report.kinds[name] += turn.tier * value
     for low, high in BANDS:
         if turn.context >= low and (not high or turn.context < high):
             report.bands[(low, high)] += turn.spend
@@ -284,8 +307,10 @@ def _count_turn(report: Report, turn: Turn, first: bool) -> None:
         report.rewritten += turn.written
 
 
-def transcripts(ctx: GitContext, days: float = 0, home: Path | None = None) -> list[Path]:
-    """The transcripts of this repository's sessions: its main checkout's and every tree's.
+def transcripts(ctx: GitContext, days: float = 0, home: Path | None = None,
+                everywhere: bool = False) -> list[Path]:
+    """The transcripts of this repository's sessions: its main checkout's and every tree's;
+    with `everywhere`, every project's on the machine, which is what one subscription pays.
 
     Claude Code files a session under the directory it started in, each character that is
     not a letter or a digit written as `-`. A tree inside the checkout, and one beside it
@@ -303,9 +328,48 @@ def transcripts(ctx: GitContext, days: float = 0, home: Path | None = None) -> l
     except OSError:
         return []
     for project in projects:
-        if project.name == key or project.name.startswith(f"{key}-"):
+        if everywhere or project.name == key or project.name.startswith(f"{key}-"):
             found += [path for path in sorted(project.rglob("*.jsonl")) if _since(path, since)]
     return found
+
+
+def week_file(home: Path | None = None) -> Path:
+    from . import selfupdate
+
+    return selfupdate.data_dir(home) / WEEK_FILE
+
+
+def weekly_line(ctx: GitContext, home: Path | None = None) -> str:
+    """At most once a week, at a session start: what the last seven days of every project cost
+    at the ceiling in effect, and at each lower one. Read off the transcripts on the machine,
+    about a second for a week of them, and never a call to the model. Empty the rest of the
+    week and where there is nothing to read.
+    """
+    path = week_file(home)
+    week = store.read_json(path, default={}) or {}
+    now = time.time()
+    if now - float(week.get("at") or 0) >= WEEK:
+        report = measure(transcripts(ctx, days=7, home=home, everywhere=True))
+        week = {"at": now, "line": _week_text(report, ceiling_in_effect(ctx, home)[0]), "shown": False}
+    elif week.get("shown"):
+        return ""
+    store.write_json(path, {**week, "shown": True})
+    return f"\n{week['line']}" if week.get("line") else ""
+
+
+def _week_text(report: Report, ceiling: int) -> str:
+    """The week's line: each ceiling's share of what the one in effect cost."""
+    if not report.requests:
+        return ""
+    base = report.replayed.get(ceiling) or report.replayed[0]
+    current = f"{ceiling // 1000}k" if ceiling else "none"
+    shown = [limit for limit in CEILINGS if not ceiling or limit < ceiling]
+    deltas = ", ".join(f"{limit // 1000}k {100 * (report.replayed[limit] - base) / base:+.0f}%"
+                       for limit in shown) if base else ""
+    return (f"spend, last 7 days, every project ({report.requests} requests, read from the "
+            f"transcripts, no model call): ceiling in effect {current}; compacted lower: {deltas}. "
+            "Re-reads after a compaction are not counted, so a lower ceiling saves less than "
+            "this. `claude-bp spend --all --days 7` breaks it down.")
 
 
 def _since(path: Path, since: float) -> bool:
@@ -387,7 +451,7 @@ def render(report: Report, ceiling: tuple[int, str]) -> str:
     lines = [
         f"{report.conversations} conversation(s), a subagent's among them, "
         f"{report.requests} requests ({report.by_agents} by subagents), "
-        f"{_k(report.spend)} input-token equivalents.",
+        f"{_k(report.spend)} Sonnet-input-token equivalents (each model at its list price).",
         "", "Where it went:",
         *(f"  {name:<20} {_share(value, report.spend)}" for name, value in report.kinds.items()),
         "", "By how full the context was on the request:",
@@ -404,13 +468,23 @@ def render(report: Report, ceiling: tuple[int, str]) -> str:
         "", "The same conversations, compacted at a ceiling "
         f"(replayed with none: {_share(report.replayed[0], report.spend)} of the spend, "
         "the check on the replay):",
-        *(f"  at {limit // 1000}k: {_share(report.replayed[limit], report.spend)} of the spend, "
-          f"{report.compactions[limit]} compaction(s)" for limit in CEILINGS),
+        *(_replay_line(report, limit, ceiling[0]) for limit in CEILINGS),
         "What a session reads again after a compaction is not counted, so a ceiling saves "
         "less than this, and each compaction leaves the session a summary of what it had read.",
         "", _ceiling_line(ceiling),
     ]
     return "\n".join(lines)
+
+
+def _replay_line(report: Report, limit: int, in_effect: int) -> str:
+    """One ceiling's replay, or why there is none. Above the ceiling the sessions ran under,
+    they compacted in fact where the replay cannot say what they would have held instead, and
+    it read 800k as dearer than no ceiling at all."""
+    if in_effect and limit > in_effect:
+        return (f"  at {limit // 1000}k: not replayed, above the {in_effect // 1000}k these "
+                "sessions compacted at")
+    return (f"  at {limit // 1000}k: {_share(report.replayed[limit], report.spend)} of the spend, "
+            f"{report.compactions[limit]} compaction(s)")
 
 
 def _cache_lines(report: Report) -> list[str]:

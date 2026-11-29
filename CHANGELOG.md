@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.24.0
+
+- **`claude-bp spend` prices each model by its tier and reads every project with `--all`.**
+  A request is counted in Sonnet-input-token equivalents: Haiku 0.05, Sonnet 1, Opus 2, Fable 4,
+  a model none of these names as Sonnet. Replays at 300k, 400k, 500k, 600k and 800k.
+- **Once a week a session start says what the week would have cost at lower ceilings**: every
+  project's transcripts of the last seven days replayed locally (about a second, no model
+  call), against the ceiling in effect. Shown at one start and kept beside the plugin's data
+  (`spend-week.json`), so it costs the always-on context nothing the rest of the week.
+
 ## v2.23.6
 
 - **The migration gate sees migrations wherever a project keeps them.** `pre-tool` matched
