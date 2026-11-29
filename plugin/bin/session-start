@@ -616,7 +616,7 @@ def main() -> None:
     # The founder's global defaults, held by the plugin (decision 0117): written where due, and
     # said only when something moved.
     with contextlib.suppress(Exception):
-        body += globalsettings.line(globalsettings.apply())
+        body += globalsettings.line(globalsettings.apply(project=ctx.worktree_root))
     # Once a week, every project's spend replayed at lower ceilings: local, no model call.
     with contextlib.suppress(Exception):
         body += spend.weekly_line(ctx)

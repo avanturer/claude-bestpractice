@@ -80,6 +80,8 @@ class Turn:
     out: int = 0
     side: bool = False
     tier: float = 1.0
+    # When the request was made, epoch seconds; 0 where the line does not say.
+    at: float = 0.0
 
     @property
     def written(self) -> int:
@@ -156,7 +158,18 @@ def _turn(line: str, seen: set, in_an_agents_file: bool) -> Turn | None:
     seen.add(ident)
     turn = _read_usage(message["usage"], in_an_agents_file or bool(row.get("isSidechain")))
     turn.tier = model_tier(str(message.get("model") or ""))
+    turn.at = _moment(row.get("timestamp"))
     return turn
+
+
+def _moment(stamp: object) -> float:
+    """An ISO timestamp as Claude Code writes it (`…Z`), in epoch seconds; 0 for none."""
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
 
 
 def model_tier(model: str) -> float:
@@ -240,14 +253,16 @@ def _spent_on(turn: Turn, context: int, added: int) -> float:
                         + turn.out * OUT)
 
 
-def measure(files: list[Path]) -> Report:
-    """Every transcript in `files`, added up."""
+def measure(files: list[Path], since: float = 0.0, ceiling: int = 0) -> Report:
+    """Every transcript in `files`, added up: from `since` on where it is given, a file touched
+    in the window holding older requests too, and replayed at `ceiling` besides `CEILINGS`."""
+    limits = sorted({*CEILINGS, *([ceiling] if ceiling else [])})
     report = Report(transcripts=len(files), kinds=dict.fromkeys(
         ("fresh input", "cache write (5 min)", "cache write (1 h)", "cache read", "output"), 0.0),
         bands={band: 0.0 for band in BANDS},
-        replayed=dict.fromkeys((0, *CEILINGS), 0.0), compactions=dict.fromkeys(CEILINGS, 0))
+        replayed=dict.fromkeys((0, *limits), 0.0), compactions=dict.fromkeys(limits, 0))
     for path in files:
-        history = turns(path)
+        history = [turn for turn in turns(path) if not since or not turn.at or turn.at >= since]
         if history:
             _add(report, history)
     return report
@@ -346,14 +361,22 @@ def weekly_line(ctx: GitContext, home: Path | None = None) -> str:
     week and where there is nothing to read.
     """
     path = week_file(home)
-    week = store.read_json(path, default={}) or {}
     now = time.time()
-    if now - float(week.get("at") or 0) >= WEEK:
-        report = measure(transcripts(ctx, days=7, home=home, everywhere=True))
-        week = {"at": now, "line": _week_text(report, ceiling_in_effect(ctx, home)[0]), "shown": False}
-    elif week.get("shown"):
-        return ""
-    store.write_json(path, {**week, "shown": True})
+    # Claimed before the scan, so starts at the same moment do not each scan and each say it,
+    # and a start cut off mid-scan is not retried at every start after.
+    with store.file_lock(path.with_suffix(".lock")):
+        week = store.read_json(path, default={}) or {}
+        due = now - float(week.get("at") or 0) >= WEEK
+        if not due and week.get("shown"):
+            return ""
+        store.write_json(path, {**week, "at": now if due else week["at"], "shown": True})
+    if due:
+        # Every project's week under the founder's own ceiling, not this tree's.
+        ceiling = ceiling_in_effect(ctx, home, project=False)[0]
+        report = measure(transcripts(ctx, days=7, home=home, everywhere=True),
+                         since=now - WEEK, ceiling=ceiling)
+        week = {"at": now, "line": _week_text(report, ceiling), "shown": True}
+        store.write_json(path, week)
     return f"\n{week['line']}" if week.get("line") else ""
 
 
@@ -361,11 +384,11 @@ def _week_text(report: Report, ceiling: int) -> str:
     """The week's line: each ceiling's share of what the one in effect cost."""
     if not report.requests:
         return ""
-    base = report.replayed.get(ceiling) or report.replayed[0]
+    base = report.replayed.get(ceiling, 0.0) if ceiling else report.replayed[0]
     current = f"{ceiling // 1000}k" if ceiling else "none"
     shown = [limit for limit in CEILINGS if not ceiling or limit < ceiling]
     deltas = ", ".join(f"{limit // 1000}k {100 * (report.replayed[limit] - base) / base:+.0f}%"
-                       for limit in shown) if base else ""
+                       for limit in shown) if base and shown else "none replayed"
     return (f"spend, last 7 days, every project ({report.requests} requests, read from the "
             f"transcripts, no model call): ceiling in effect {current}; compacted lower: {deltas}. "
             "Re-reads after a compaction are not counted, so a lower ceiling saves less than "
@@ -383,7 +406,8 @@ def _since(path: Path, since: float) -> bool:
 MODEL_WINDOW = 1_000_000
 
 
-def ceiling_in_effect(ctx: GitContext, home: Path | None = None) -> tuple[int, str]:
+def ceiling_in_effect(ctx: GitContext, home: Path | None = None,
+                      project: bool = True) -> tuple[int, str]:
     """The context ceiling a session started here runs under, and where it is set. (0, "")
     for none, which is the model's own: near 967,000 on a model with a million-token window.
 
@@ -393,9 +417,10 @@ def ceiling_in_effect(ctx: GitContext, home: Path | None = None) -> tuple[int, s
     `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` then compacts at that share of it: the founder's 60 of a
     million was reported as a million, when their sessions compact at 600k.
     """
-    settings = [ctx.worktree_root / ".claude" / "settings.local.json",
-                ctx.worktree_root / ".claude" / "settings.json",
-                (home or Path.home()) / ".claude" / "settings.json"]
+    named = os.environ.get("CLAUDE_CONFIG_DIR")
+    user = Path(named) / "settings.json" if named else (home or Path.home()) / ".claude" / "settings.json"
+    settings = ([ctx.worktree_root / ".claude" / "settings.local.json",
+                 ctx.worktree_root / ".claude" / "settings.json"] if project else []) + [user]
     size, where = _window(settings)
     share = _share_override(settings)
     if share:

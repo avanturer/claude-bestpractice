@@ -482,7 +482,7 @@ def cmd_settings(action: str) -> int:
         print("restored: " + (", ".join(restored) if restored else "nothing the plugin had written"))
         return 0
     if action == "apply":
-        print(globalsettings.line(globalsettings.apply()).strip() or "nothing due")
+        print(globalsettings.line(globalsettings.apply(project=Path.cwd())).strip() or "nothing due")
         return 0
     for key, value in globalsettings.OWNED.items():
         print(f"{key} = {json.dumps(value)}")

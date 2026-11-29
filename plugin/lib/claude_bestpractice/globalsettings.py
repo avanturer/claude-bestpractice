@@ -1,9 +1,11 @@
 """The founder's global defaults, held by the plugin in ~/.claude/settings.json (decision 0117).
 
-The terminal and the VS Code extension under WSL read one file, ~/.claude/settings.json, and a
-VS Code opened on the Windows side reads C:\\Users\\<name>\\.claude\\settings.json: the same
-values go to both. `OWNED` is every key the plugin holds, and nothing else in the file is
-touched.
+The terminal and the VS Code extension under WSL read one file, ~/.claude/settings.json
+(`$CLAUDE_CONFIG_DIR/settings.json` where that is set), and a VS Code opened on the Windows side
+reads C:\\Users\\<name>\\.claude\\settings.json: the same values go to both. `OWNED` is every key
+the plugin holds, and nothing else in the file is touched. Only on the founder's machine: the
+account `gh` files as owns `defects.REPORT_REPO`. Anyone else who installs the plugin keeps their
+settings as they are.
 
 THE FIRST APPLY on a file writes every owned value over whatever was there, and keeps what was
 there for `rollback`: the founder asked for the plugin to set these, in those words. AFTERWARDS a
@@ -11,18 +13,23 @@ value somebody set since the plugin wrote it — `/effort` saves itself here, an
 founder's own edits — is kept and said once, never overwritten; a key removed is put back. After
 a rollback nothing is applied again.
 
+The record of a file lives beside it (`HELD`), not in the plugin's data directory, which an
+uninstall deletes and a native Windows install keeps apart. The record is written before the
+file: a write that then fails leaves the apply pending, and the next start finishes it.
+
 `model` is deliberately not held. `/model` saves its pick as every new chat's model, and putting
 the default back would mean writing a file Claude Code reads live, under a chat that may be
 running on that pick. The model new chats open on is said instead.
 
-The harness writes this file too, with no lock of its own, so a write re-reads it just before
-replacing it and starts again if it moved.
+The harness writes this file too, with no lock of its own: the new text is written and synced
+beside it first, the file read again, and replaced only if it has not moved.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -44,13 +51,17 @@ OWNED: dict[str, object] = {
     "env.CLAUDE_CODE_SUBAGENT_MODEL": "opus",
     "env.CLAUDE_CODE_SUBAGENT_EFFORT": "high",
 }
+# Keys that, set in a project's settings or per model, beat an owned one where Claude Code reads
+# them: said, never written.
+_OVERRIDES = ("autoCompactWindow", "maxEffortLevel", "effortLevel")
+_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2")
 
-RECORD = "global-settings.json"
-LOCK = "global-settings.lock"
+HELD = "claude-bestpractice-held.json"
+LOCK = "claude-bestpractice-held.lock"
 # The model a new chat opens on that needs no word: the plugin's own default.
 QUIET_MODELS = frozenset({"", "opus", "claude-opus-5-5", "default"})
 # Accounts every Windows install has, which are not the founder's.
-_NOT_A_PERSON = frozenset({"Default", "Default User", "Public", "All Users"})
+_NOT_A_PERSON = frozenset({"default", "default user", "public", "all users", "defaultapppool"})
 _RETRIES = 3
 
 
@@ -61,6 +72,8 @@ class Applied:
     changed: list[str] = field(default_factory=list)
     kept: list[tuple[str, object]] = field(default_factory=list)
     unreadable: list[str] = field(default_factory=list)
+    unwritable: list[str] = field(default_factory=list)
+    overridden: list[str] = field(default_factory=list)
     model: str = ""
 
 
@@ -69,15 +82,27 @@ def settings_path(home: Path | None = None) -> Path:
     return Path(named) / "settings.json" if named else (home or Path.home()) / ".claude" / "settings.json"
 
 
+def founders_machine() -> bool:
+    """Whether the account `gh` files as owns the plugin's repository: the founder's machine."""
+    from . import defects
+
+    return defects.gh_account().lower() == defects.REPORT_REPO.split("/")[0].lower()
+
+
 def mirrors_for(home: Path) -> list[Path]:
-    """The Windows side's settings files, for the account's own home under WSL and nothing else:
-    a test's or a sandbox's HOME must never reach C:\\Users."""
+    """The Windows side's settings file of this account, under WSL and for its own home only: a
+    test's or a sandbox's HOME never reaches C:\\Users, and neither does another person's profile.
+    One profile with Claude Code settings is this account's; of several, the one named as the
+    login is."""
     own = _accounts_home()
     if own is None or own.resolve() != home.resolve():
         return []
-    users = Path("/mnt/c/Users")
-    return sorted(path for path in users.glob("*/.claude/settings.json")
-                  if path.parent.parent.name not in _NOT_A_PERSON and path.is_file())
+    found = sorted(path for path in Path("/mnt/c/Users").glob("*/.claude/settings.json")
+                   if path.parent.parent.name.lower() not in _NOT_A_PERSON and path.is_file())
+    if len(found) <= 1:
+        return found
+    login = (os.environ.get("USER") or os.environ.get("LOGNAME") or "").lower()
+    return [path for path in found if path.parent.parent.name.lower() == login]
 
 
 def _accounts_home() -> Path | None:
@@ -94,96 +119,157 @@ def _accounts_home() -> Path | None:
     return Path(fields[5]) if fields and len(fields) > 5 else None
 
 
-def _record_path(home: Path | None) -> Path:
-    from . import selfupdate
-
-    return selfupdate.data_dir(home) / RECORD
+def _files(home: Path | None, mirrors: list[Path] | None) -> list[Path]:
+    return [settings_path(home), *(mirrors if mirrors is not None else mirrors_for(home or Path.home()))]
 
 
-def apply(home: Path | None = None, mirrors: list[Path] | None = None) -> Applied:
-    """Write the owned values where they are due, and return what to say about it."""
-    from . import selfupdate
-
+def apply(home: Path | None = None, mirrors: list[Path] | None = None,
+          project: Path | None = None) -> Applied:
+    """Write the owned values where they are due, and return what to say about it. `project` is
+    the tree the session starts in, whose own settings may beat these."""
     applied = Applied()
-    files = [settings_path(home), *(mirrors if mirrors is not None else mirrors_for(home or Path.home()))]
-    with store.file_lock(selfupdate.data_dir(home) / LOCK):
-        record = store.read_json(_record_path(home), default={}) or {}
-        if record.get("rolled_back"):
-            return applied
-        before = record.setdefault("before", {})
-        for path in files:
-            _apply_to(path, before.setdefault(str(path), None), record, applied)
-        record["written"] = dict(OWNED)
-        _say_once(record, applied, _model_of(files[0]))
-        store.write_json(_record_path(home), record)
+    if not founders_machine():
+        return applied
+    files = _files(home, mirrors)
+    for path in files:
+        try:
+            with store.file_lock(path.parent / LOCK):
+                _apply_to(path, applied, is_main=path == files[0])
+        except (OSError, store.LockTimeout):
+            applied.unwritable.append(str(path))
+    applied.overridden += _project_overrides(project)
     return applied
 
 
-def _apply_to(path: Path, kept_before: dict | None, record: dict, applied: Applied) -> None:
-    """One file: the owned values where due, the prior ones into `record["before"]`."""
-    first = kept_before is None
-    prior = {} if first else kept_before
+def _apply_to(path: Path, applied: Applied, is_main: bool) -> None:
+    """One file under its lock: what is due written, what to say noted on `applied`."""
+    held = path.parent / HELD
+    record = store.read_json(held, default={}) or {}
+    if record.get("rolled_back"):
+        return
+    text, settings = _read(path)
+    if settings is None:
+        _say(record, applied.unreadable, "unreadable", str(path))
+        store.write_json(held, record)
+        return
+    if not text and path.exists():
+        return  # empty mid-write, as a harness truncating first leaves it: the next start
+    first = record.get("pending", True)
+    record.setdefault("before", {})
+    if _write_due(path, text, settings, first, record, applied) is None:
+        return
+    record["pending"], record["written"] = False, dict(OWNED)
+    if is_main:
+        _say_model(record, applied, _read(path)[1] or {})
+    store.write_json(held, record)
+
+
+def _write_due(path: Path, text: str, settings: dict, first: bool, record: dict,
+               applied: Applied) -> bool | None:
+    """What is due written into `path`, the record kept pending before each attempt so a failed
+    write is finished by the next start. None where the file stopped parsing under us."""
+    held = path.parent / HELD
     for _ in range(_RETRIES):
-        text, settings = _read(path)
-        if settings is None:
-            applied.unreadable.append(str(path))
-            return
-        changed = _due(settings, first, prior, record.get("written") or {}, applied)
-        if not changed:
-            break
-        if _write_if_unmoved(path, text, settings):
-            applied.changed += [key for key in changed if key not in applied.changed]
-            break
-    record["before"][str(path)] = prior
+        due = _due(settings, first, record, applied)
+        if not due:
+            return False
+        record["pending"] = True
+        store.write_json(held, record)
+        if _replace_if_unmoved(path, text, settings):
+            applied.changed += [key for key in due if key not in applied.changed]
+            return True
+        text, again = _read(path)
+        if again is None:
+            return None
+        settings = again
+    return False
 
 
-def _due(settings: dict, first: bool, prior: dict, written: dict, applied: Applied) -> list[str]:
-    """The owned keys `settings` is given now, the value each had kept in `prior`."""
-    changed = []
+def _due(settings: dict, first: bool, record: dict, applied: Applied) -> list[str]:
+    """The owned keys `settings` is given now, the value each had kept in `record["before"]`."""
+    changed, written = [], record.get("written") or {}
     for key, want in OWNED.items():
         found, value = _get(settings, key)
         if found and value == want:
             continue
         if first or not found or written.get(key) == value:
-            prior.setdefault(key, {"value": value} if found else {})
+            record["before"].setdefault(key, {"value": value} if found else {})
             _set(settings, key, want)
             changed.append(key)
-        elif (key, value) not in applied.kept:
-            applied.kept.append((key, value))
+        else:
+            _say(record, applied.kept, key, (key, value), value)
     return changed
 
 
-def _say_once(record: dict, applied: Applied, model: str) -> None:
-    """What was kept and the model new chats open on, each said once per value."""
+def _say(record: dict, into: list, key: str, item: object, value: object = True) -> None:
+    """Put `item` on `into` once per value of `key`, as the record remembers it said."""
     said = record.setdefault("said", {})
-    applied.kept = [(key, value) for key, value in applied.kept if said.get(key) != value]
-    said.update({key: value for key, value in applied.kept})
-    applied.model = model if model not in QUIET_MODELS and said.get("model") != model else ""
+    if said.get(key) != value:
+        said[key] = value
+        into.append(item)
+
+
+def _say_model(record: dict, applied: Applied, settings: dict) -> None:
+    """The model new chats open on, once per value, and the per-model keys that replace a held
+    top-level one for that model."""
+    named = settings.get("model")
+    model = named if isinstance(named, str) else ""
+    said = record.setdefault("said", {})
+    if model not in QUIET_MODELS and said.get("model") != model:
+        applied.model = model
     said["model"] = model
+    for key in (f"modelSettings.{m}.{k}" for m in _MODELS for k in ("autoCompactWindow", "maxEffortLevel")):
+        found, value = _get(settings, key)
+        if found:
+            _say(record, applied.overridden, key, key, value)
 
 
-def rollback(home: Path | None = None) -> list[str]:
+def _project_overrides(project: Path | None) -> list[str]:
+    """A project's own settings that beat a held key in its sessions, by file and key."""
+    if project is None:
+        return []
+    found = []
+    for name in ("settings.json", "settings.local.json"):
+        settings = _read(project / ".claude" / name)[1] or {}
+        found += [f".claude/{name} {key}" for key in _OVERRIDES if key in settings]
+        env = settings.get("env")
+        found += [f".claude/{name} env.{key}" for key, value in (env.items() if isinstance(env, dict) else ())
+                  if f"env.{key}" in OWNED and value != OWNED[f"env.{key}"]]
+    return found
+
+
+def rollback(home: Path | None = None, mirrors: list[Path] | None = None) -> list[str]:
     """Every owned key back to what the first apply found, and no apply after it. The files put
     back, by path."""
-    from . import selfupdate
-
     restored = []
-    with store.file_lock(selfupdate.data_dir(home) / LOCK):
-        record = store.read_json(_record_path(home), default={}) or {}
-        for name, prior in (record.get("before") or {}).items():
-            path = Path(name)
-            text, settings = _read(path)
-            if settings is None or not prior:
-                continue
-            for key, was in prior.items():
-                if "value" in was:
-                    _set(settings, key, was["value"])
-                else:
-                    _drop(settings, key)
-            if _write_if_unmoved(path, text, settings):
-                restored.append(name)
-        store.write_json(_record_path(home), {"rolled_back": True})
+    for path in _files(home, mirrors):
+        try:
+            with store.file_lock(path.parent / LOCK):
+                if _rolled_back(path):
+                    restored.append(str(path))
+        except (OSError, store.LockTimeout):
+            continue
     return restored
+
+
+def _rolled_back(path: Path) -> bool:
+    held = path.parent / HELD
+    record = store.read_json(held, default={}) or {}
+    if record.get("rolled_back") or not record.get("before"):
+        return False
+    text, settings = _read(path)
+    put_back = settings is not None and _restore(path, text, settings, record["before"])
+    store.write_json(held, {"rolled_back": True})
+    return put_back
+
+
+def _restore(path: Path, text: str, settings: dict, before: dict) -> bool:
+    for key, was in before.items():
+        if "value" in was:
+            _set(settings, key, was["value"])
+        else:
+            _drop(settings, key)
+    return _replace_if_unmoved(path, text, settings)
 
 
 def line(applied: Applied) -> str:
@@ -192,28 +278,26 @@ def line(applied: Applied) -> str:
     if applied.changed:
         lines.append(f"global settings: the plugin set {', '.join(applied.changed)} in "
                      "~/.claude/settings.json; `claude-bp settings rollback` restores what was there.")
-    for key, value in applied.kept:
-        lines.append(f"global settings: kept {key}={json.dumps(value)}, set since the plugin wrote "
-                     f"{json.dumps(OWNED[key])}.")
+    lines += [f"global settings: kept {key}={json.dumps(value)}, set since the plugin wrote "
+              f"{json.dumps(OWNED[key])}." for key, value in applied.kept]
+    if applied.overridden:
+        lines.append("global settings: these beat the plugin's where Claude Code reads them: "
+                     f"{', '.join(applied.overridden)}.")
     if applied.model:
         lines.append(f"new chats open on {applied.model}: a /model pick saves itself as the "
                      "default; `/model opus` puts the plugin's back.")
     lines += [f"global settings: {path} does not parse; nothing was written to it."
               for path in applied.unreadable]
+    lines += [f"global settings: {path} could not be written; the next start tries again."
+              for path in applied.unwritable]
     return "".join(f"\n{text}" for text in lines)
 
 
-def _model_of(path: Path) -> str:
-    settings = _read(path)[1] or {}
-    model = settings.get("model")
-    return model if isinstance(model, str) else ""
-
-
 def _read(path: Path) -> tuple[str, dict | None]:
-    """(the file's text, its settings), `{}` for a file that is not there and None for one that
-    does not parse as an object."""
+    """(the file's text, its settings): `{}` for a file that is not there or is empty, None for
+    one that does not parse as an object. A BOM, which PowerShell 5 writes, is read past."""
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         return "", {}
     except OSError:
@@ -225,15 +309,28 @@ def _read(path: Path) -> tuple[str, dict | None]:
     return text, settings if isinstance(settings, dict) else None
 
 
-def _write_if_unmoved(path: Path, text: str, settings: dict) -> bool:
-    """Replace `path` with `settings` unless it changed since it read as `text`."""
-    if _read(path)[0] != text:
-        return False
-    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+def _replace_if_unmoved(path: Path, text: str, settings: dict) -> bool:
+    """Replace `path` with `settings` unless it changed since it read as `text`: the new text is
+    written and synced beside it first, so the window between the last read and the rename is
+    the rename. A file its owner made read-only stays as it is (`PermissionError`)."""
+    if path.exists() and not os.access(path, os.W_OK):
+        raise PermissionError(f"{path} is read-only")
     store.ensure_dir(path.parent)
-    store.atomic_write(path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n",
-                       mode=mode, follow_symlink=True)
-    return True
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    temp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    try:
+        with open(temp, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temp, mode)
+        if _read(path)[0] != text:
+            return False
+        os.replace(temp, path.resolve() if path.is_symlink() else path)
+        return True
+    finally:
+        if temp.exists():
+            temp.unlink()
 
 
 def _get(settings: dict, key: str) -> tuple[bool, object]:

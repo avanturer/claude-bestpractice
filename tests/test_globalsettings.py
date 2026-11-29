@@ -27,6 +27,9 @@ class SettingsCase(unittest.TestCase):
                                                "CLAUDE_PLUGIN_DATA": str(self.home / "data")})
         patcher.start()
         self.addCleanup(patcher.stop)
+        owner = mock.patch.object(gs, "founders_machine", return_value=True)
+        owner.start()
+        self.addCleanup(owner.stop)
         self.file = self.home / ".claude" / "settings.json"
         self.file.parent.mkdir(parents=True)
 
@@ -108,6 +111,77 @@ class TestAfterwards(SettingsCase):
         kept = gs.line(self.apply())
         self.assertIn("maxEffortLevel", kept)
         self.assertEqual("", gs.line(self.apply()))
+
+
+class TestWhatGoesWrong(SettingsCase):
+    def test_another_persons_machine_is_left_alone(self):
+        """A public plugin that updates itself would rewrite strangers' settings in six hours."""
+        self.given({"theme": "dark"})
+        with mock.patch.object(gs, "founders_machine", return_value=False):
+            self.assertEqual([], self.apply().changed)
+        self.assertEqual({"theme": "dark"}, self.settings())
+
+    def test_a_mirror_that_cannot_be_written_keeps_the_main_files_record(self):
+        """Raised out of the loop, it lost the record, and every start was a first apply that
+        overwrote the founder's `/effort` again."""
+        mirror = self.home / "win" / ".claude" / "settings.json"
+        mirror.parent.mkdir(parents=True)
+        mirror.write_text("{}", encoding="utf-8")
+        mirror.chmod(0o444)
+        self.addCleanup(mirror.chmod, 0o644)
+        applied = self.apply(mirrors=[mirror])
+        self.assertIn(str(mirror), applied.unwritable)
+        got = self.settings()
+        got["modelSettings"]["claude-fable-5-2"]["effortLevel"] = "xhigh"
+        self.given(got)
+        self.apply(mirrors=[mirror])
+        self.assertEqual("xhigh", self.settings()["modelSettings"]["claude-fable-5-2"]["effortLevel"])
+        self.assertEqual("{}", mirror.read_text(encoding="utf-8"))
+
+    def test_the_record_is_kept_beside_the_file(self):
+        """The plugin's data directory goes with an uninstall."""
+        self.apply()
+        self.assertTrue((self.file.parent / gs.HELD).exists())
+
+    def test_a_bom_is_read_past(self):
+        self.file.write_bytes(b"\xef\xbb\xbf" + json.dumps({"theme": "dark"}).encode())
+        self.apply()
+        self.assertEqual("dark", self.settings()["theme"])
+        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+
+    def test_an_empty_file_is_left_for_the_next_start(self):
+        """A harness that truncates before it writes leaves one for a moment."""
+        self.file.write_text("", encoding="utf-8")
+        self.assertEqual([], self.apply().changed)
+        self.assertEqual("", self.file.read_text(encoding="utf-8"))
+
+    def test_a_file_that_moved_under_the_write_is_not_clobbered(self):
+        """`/effort` saving between the read and the rename keeps its value."""
+        self.given({"theme": "dark"})
+        real = gs._read
+        moved = {"n": 0}
+
+        def harness_writes_once(path):
+            if path == self.file and moved["n"] == 1:
+                path.write_text(json.dumps({"theme": "light"}), encoding="utf-8")
+            moved["n"] += 1
+            return real(path)
+
+        with mock.patch.object(gs, "_read", side_effect=harness_writes_once):
+            self.apply()
+        got = self.settings()
+        self.assertEqual("light", got["theme"])
+        self.assertEqual(600_000, got["autoCompactWindow"])
+
+    def test_what_beats_the_plugins_values_is_named(self):
+        project = self.home / "repo"
+        (project / ".claude").mkdir(parents=True)
+        (project / ".claude" / "settings.json").write_text(
+            json.dumps({"autoCompactWindow": 850000}), encoding="utf-8")
+        self.given({"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 300000}}})
+        text = gs.line(gs.apply(home=self.home, mirrors=[], project=project))
+        self.assertIn(".claude/settings.json autoCompactWindow", text)
+        self.assertIn("modelSettings.claude-opus-5-5.autoCompactWindow", text)
 
 
 class TestRollback(SettingsCase):

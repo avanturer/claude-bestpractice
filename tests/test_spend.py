@@ -157,6 +157,42 @@ class TestTheWeek(RepoCase):
         store.write_json(spend.week_file(self.home), week)
         self.assertTrue(spend.weekly_line(self.ctx(), home=self.home))
 
+    def test_only_the_weeks_requests_are_counted(self):
+        """A file touched this week holds older requests too: those are left out."""
+        path = self.home / ".claude" / "projects" / "-home-x-one" / "a.jsonl"
+        old = line("old", read=900_000, out=100, timestamp="2020-01-01T00:00:00.000Z")
+        path.write_text("\n".join([old, *growing(80)]) + "\n", encoding="utf-8")
+        files = spend.transcripts(self.ctx(), home=self.home, everywhere=True)
+        everything = spend.measure(files)
+        week = spend.measure(files, since=time.time() - spend.WEEK)
+        self.assertLess(week.replayed[0], everything.replayed[0])
+
+    def test_a_ceiling_off_the_list_is_the_base(self):
+        """A founder at 700k: the deltas are measured from 700k, not from no ceiling."""
+        (self.home / ".claude" / "settings.json").write_text(
+            json.dumps({"autoCompactWindow": 700000}), encoding="utf-8")
+        report = spend.measure(spend.transcripts(self.ctx(), home=self.home, everywhere=True),
+                               ceiling=700_000)
+        self.assertIn(700_000, report.replayed)
+        self.assertIn("700k", spend.weekly_line(self.ctx(), home=self.home))
+
+    def test_this_trees_ceiling_is_not_the_weeks(self):
+        """The week is every project's, so the ceiling is the founder's, not this checkout's."""
+        (self.home / ".claude" / "settings.json").write_text(
+            json.dumps({"autoCompactWindow": 600000}), encoding="utf-8")
+        local = self.ctx().worktree_root / ".claude" / "settings.json"
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_text(json.dumps({"autoCompactWindow": 850000}), encoding="utf-8")
+        self.assertEqual(600_000, spend.ceiling_in_effect(self.ctx(), self.home, project=False)[0])
+        self.assertIn("ceiling in effect 600k", spend.weekly_line(self.ctx(), home=self.home))
+
+    def test_a_start_cut_off_mid_scan_does_not_scan_again(self):
+        """The week is claimed before the scan: a start killed by its timeout leaves it claimed."""
+        with mock.patch.object(spend, "measure", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                spend.weekly_line(self.ctx(), home=self.home)
+        self.assertEqual("", spend.weekly_line(self.ctx(), home=self.home))
+
     def test_no_transcripts_say_nothing(self):
         empty = self.home / "empty"
         empty.mkdir()

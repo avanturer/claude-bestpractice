@@ -11,6 +11,7 @@ request, and what the same conversations would have cost compacted at 300k, 500k
 with the replay's own check beside it and what the replay leaves out said under it. It names
 the ceiling in effect and where it is set, and recommends none.
 
+**Superseded for the ceiling by decision 0117: 600,000 here and in the founder's settings.**
 **This repository's sessions compact at 850,000 tokens** (`autoCompactWindow` in
 `.claude/settings.json`): the large context is used on purpose. The plugin sets no ceiling
 anywhere else: the setting is the founder's.
