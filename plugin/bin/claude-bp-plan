@@ -58,6 +58,11 @@ def cmd_add(ctx, title: str, body: str, paths: str = "", done_when: str = "",
         # difference is still cheap to fix.
         print("  no detail and no files — if another session picks this up, "
               "`claude-bp-plan park` carries what they will need")
+    if not done_when:
+        # The board and the restore after compaction say what finishes a card by this, and a
+        # card filed without it came back as "(no detail)" (#432, #434).
+        print(f"  no done-when — the board and the restore after a compaction say what finishes "
+              f"a card by it: claude-bp-plan update {task.id} --done-when \"…\"")
     return 0
 
 

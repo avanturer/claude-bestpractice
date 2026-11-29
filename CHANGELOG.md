@@ -1,41 +1,60 @@
 # Changelog
 
-## v2.24.2
+## v2.25.0
 
-The wrong refusals filed in one day from several projects (#417, #420–#423), the ones this
-release's own session met, and what keeps the next ones from shipping.
+The wrong refusals and wrong reports filed in one day from several projects (#417, #420–#434),
+the ones this release's own session met, and what keeps the next ones from shipping.
 
+### The next wrong refusal is found before it ships
+- **`make check-fast` runs `make replay`** (decision 0124): this tree's gates and `origin/main`'s
+  over every call of the last 14 days in every project on the machine, each Bash line in the
+  directory it ran in, each Write and Edit inside a repository. A call refused here that the trunk
+  let through fails it. On the founder's machine `origin/main` refused 57 of 26,156 calls, this
+  release 14, none new; it caught one this release's own change made before it was pushed. The
+  inputs of every filed wrong refusal are in `tests/test_ordinary_calls_are_not_refused.py`.
+- **`tools/drill.py` reads the clone's calls through `replay.harvest`**, each line asked in the
+  tree it ran in: from the main checkout, #417's lines passed the drill, and a `git push` of a
+  worktree's own branch read as a push of the copy's trunk.
+
+### Wrong refusals
 - **A brace is read as bash expands it (#417).** Any `{` in a word made it a pattern that might
   name the plugin's state, and from a linked tree every word is read under `.claude/worktrees/…`:
   `find … -exec rm {} +`, `docker ps --format '{{.Names}}'`, a `python3 -c` holding a dict and a
   grep for minified JavaScript were refused as writes of it. Only a comma list expands now
-  (`shellcmd.brace_expanded`); a brace against a word is no longer trimmed as a group's, and a
-  bare `$(…)` is judged as its quoted form, so `ls $(git rev-parse --git-common-dir)/claude-bestpractice`
-  reads, and `rm -rf` of the same still does not.
-- **An empty assignment takes nothing from the next line (#421).** The credential pattern read
-  across the line break after `=`, so an `.env.example` leaving its keys empty was refused.
+  (`shellcmd.brace_expanded`); a brace against a word is no longer trimmed as a group's; a bare
+  `$(…)` is judged as its quoted form, so `ls $(git rev-parse --git-common-dir)/claude-bestpractice`
+  reads, and `rm -rf` of the same still does not. A path quoted in prose names nothing; one
+  handed to a call in code (`Path('.claude/claude-bestpractice')`) still does.
+- **An empty assignment takes nothing from the next line (#421).**
 - **The name of an environment variable is not its value (#422).** A key ending `_env`, `_var`,
-  `Env` or `Var` given a name in capitals, quoted or not, says where the secret is read from.
+  `Env` or `Var` given a name in capitals says where the secret is read from.
 - **A call is judged only where the session works (#420, decision 0124).** A zip copied into
-  `~/Downloads`, which was somebody's git repository, was refused as that repository's main
-  checkout and a worktree was made in it. Now the project the session started in, a tree under or
-  over it, or a repository the plugin is in use in; the plugin's own state wherever it is.
-- **The first push of a new repository goes through (#423).** A remote this clone has fetched no
-  branch from, made by `gh repo create` on the same line or answering `git ls-remote` with no
-  branch, has no trunk to protect.
-- **A report carries the refusal it is about.** #422 and #423 quoted a later card refusal. A
-  session keeps its last six (`refusals`) and `claude-bp-report defect` carries the one its words
-  name, or none of several when they name none.
-- **A rule the session writes is one it has.** Decision 0124 was refused to the session that had
-  just written it, as "not in this conversation", at the first edit of a file it governs. Counted
-  only where the hooks module is reporting loads, so it turns no gate on.
-- **Four writes of one file with four bodies are four calls.** The repeat detector hashed a
-  Write by its path alone, and refused the rewrite a refusal had just asked for.
-- **`make check-fast` runs `make replay`**: this tree's gates and `origin/main`'s over every call
-  of the last 14 days in every project on the machine, each Bash line in the directory it ran in.
-  A call refused here that the trunk let through fails it. On the founder's machine `origin/main`
-  refused 52 of 25,286 calls, this release 11. The inputs of every filed wrong refusal are in
-  `tests/test_ordinary_calls_are_not_refused.py`.
+  `~/Downloads`, which was somebody's git repository, was refused as its main checkout and a
+  worktree was made in it.
+- **The first push of a new repository goes through (#423).**
+- **Four writes of one file with four bodies are four calls**, and **a rule the session writes
+  is one it has**: both were refused to this release's own session.
+
+### Wrong reports and missing ones
+- **A report carries the refusal it is about** (#422 and #423 quoted a later one), and **one that
+  is about no refusal is titled `plugin misbehaved:`** (#430).
+- **The restore after a compaction names the opening request**, a `/goal` as typed, from the
+  founder's words kept whole, and **a card says what finishes it** instead of `(no detail)`, at
+  the restore and on the board (#424, #432). `claude-bp-plan add` with no `--done-when` says how
+  to give one (#434).
+- **`claude-bp spend` and the fuse find a session started a folder above the repository** by its
+  id, and so do the start's skill listing and the servers used (#425, #433).
+- **A skill Claude Code ships is never reported gone** (#433).
+- **A blocking verdict of `independent-reviewer` holds the pull request** (#426, decision 0125):
+  read off the Agent call's result, or from the transcript for one run in the background; a clean
+  verdict, new code or the founder's `+merge` after it was shown lets it go.
+- **What only the founder can do is one line, said once** at the start that first has it, again
+  only when its words change; `claude-bp status` keeps listing it (#427).
+- **founder-defaults says what is enforced and what is advice** (#428, #434): the planner before
+  code, a failing test first and LSP over grep are marked `[advisory]`. A first write to a risky
+  path in a tree with no tests frozen is told so once, naming the planner and `claude-bp freeze`.
+- **The way into a new tree names `EnterWorktree` and the language server** left rooted where the
+  session started (#431).
 
 No repair: the worktree, branch and records #420 left are in a repository no session starts in.
 

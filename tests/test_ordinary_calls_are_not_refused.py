@@ -227,6 +227,28 @@ class TestTheWayIntoATreeNamesWhatStaysBehind(RepoCase):
         self.assertIn("language server", reason)
 
 
+class TestACardFiledWithNoConditionSaysHowToGiveIt(RepoCase):
+    """#432, #434: a card filed with no done-when came back as "(no detail)" at every start and
+    after compaction, and nothing said at the filing how to give it one."""
+
+    def add(self, *extra: str) -> str:
+        import subprocess
+        import sys
+
+        from helpers import BIN
+
+        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "add", "the work", *extra],
+                              capture_output=True, text=True, cwd=str(self.repo), timeout=120).stdout
+
+    def test_the_filing_names_the_command(self):
+        said = self.add("--body", "what it is")
+        self.assertIn("--done-when", said)
+        self.assertIn("claude-bp-plan update", said)
+
+    def test_a_card_with_one_is_told_nothing(self):
+        self.assertNotIn("no done-when", self.add("--done-when", "the founder sees X"))
+
+
 class TestAWriteOfNewContentIsNoRepeat(RepoCase):
     """Writing this file: refused for what looked like a credential, rewritten three times as the
     refusal asked, then refused as one call run four times with nothing in between."""

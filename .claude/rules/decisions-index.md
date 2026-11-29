@@ -1,6 +1,5 @@
 # Decisions
 
-- [0114] The founder asks, and their instruction layer is scoped line for line — `decisions/0114-the-founder-asks-and-the-layer-is-scoped-line-for-line.md`
 - [0115] A session's start is measured from its transcript, and what this plugin adds fits one budget — `decisions/0115-a-start-is-measured-from-its-transcript-and-fits-one-budget.md`
 - [0116] A script's calls meet every hook a direct call meets, and nothing here is built for scripts — `decisions/0116-a-scripts-calls-meet-every-hook-a-direct-call-meets.md`
 - [0117] The plugin holds the founder's global defaults, and keeps what they change after it — `decisions/0117-the-plugin-holds-the-founders-global-defaults.md`
@@ -11,4 +10,5 @@
 - [0122] What `make ci` lacks of the safety net past prototype comes as cards, once each — `decisions/0122-what-make-ci-lacks-past-prototype-comes-as-cards.md`
 - [0123] A card is costed against the first twenty, and a dearer repository steps down a fuse that bugs step back — `decisions/0123-a-card-is-costed-and-a-dearer-repository-steps-down-a-fuse.md`
 - [0124] A gate judges where the session works, and a release is asked about every call this machine's sessions made — `decisions/0124-a-gate-judges-where-the-session-works-and-a-release-replays-the-machine.md`
-- ... 109 older, see `decisions/`
+- [0125] A reviewer's blocking verdict holds the pull request until a clean one, new code, or the founder's word — `decisions/0125-a-reviewers-blocking-verdict-holds-the-pull-request.md`
+- ... 110 older, see `decisions/`

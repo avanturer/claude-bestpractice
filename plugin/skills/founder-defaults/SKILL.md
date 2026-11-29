@@ -12,7 +12,9 @@ with three date libraries and four error-handling styles, none of which is wrong
 own. Deviate when the task genuinely requires it, and say why in the code.
 
 Anything a gate already enforces is marked **[enforced]** — those are not advice, and
-arguing with them costs a blocked turn.
+arguing with them costs a blocked turn. **[advisory]** marks a step that is part of the way of
+working and that nothing refuses: skipping it costs quality, not a blocked turn. Unmarked lines
+are advice too.
 
 ## Language and style
 
@@ -50,8 +52,9 @@ measurement drove it. `Args:` / `Returns:` / `:param:` are banned; the types say
 
 - **Test the behaviour a user notices**, not the shape of the implementation. A test that
   breaks on a rename is a maintenance cost with no coverage.
-- **Every bug gets a failing test first.** It is the only way to know the fix works and
-  the only way it stays fixed.
+- **Every bug gets a failing test first.** **[advisory]** It is the only way to know the fix
+  works and the only way it stays fixed. Nothing refuses a source write with no test yet; what
+  holds a test once written is `claude-bp freeze`.
 - **No test asserting a mock was called.** That asserts the code you just wrote calls the
   code you just wrote.
 - **Skipped tests are not passing tests.** **[enforced]** A suite that executes nothing
@@ -100,6 +103,7 @@ and its blocking verdict holds the merge until a clean one, new code, or the fou
 path in a tree with no tests frozen is told so once.
 
 - **Search the code yourself, through LSP and Code Mode**: no agent for a lookup.
+  **[advisory]**: nothing counts whether a session used LSP or grep.
 - **The roles pin their model and effort; call them with neither** (decision 0118):
     - `bestpractice:planner` (Opus, xhigh) **[advisory]** — before code on any card past a
       small, clear change and on every risky path (auth, routes, migrations, payments, SQL, env): the

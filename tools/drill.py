@@ -39,6 +39,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "plugin" / "bin"
 sys.path.insert(0, str(ROOT / "plugin" / "lib"))
+sys.path.insert(0, str(ROOT / "tools"))
 
 from claude_bestpractice import defects, redact, spend, store  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
@@ -142,51 +143,36 @@ def started(copy: Path, env: dict, session: str) -> list[str]:
     return lines
 
 
-def shell_lines(files: list[Path]) -> Counter:
-    """Every command the transcripts' sessions gave the Bash tool, with how often."""
-    found: Counter = Counter()
-    for path in files:
-        try:
-            with path.open(encoding="utf-8", errors="replace") as lines:
-                for line in lines:
-                    if '"Bash"' in line and '"tool_use"' in line:
-                        found.update(_commands_on(line))
-        except OSError:
-            continue
-    return found
-
-
-def _commands_on(line: str) -> list[str]:
-    try:
-        content = (json.loads(line).get("message") or {}).get("content")
-    except (ValueError, AttributeError):
-        return []
-    return [str(block["input"]["command"]) for block in content or []
-            if isinstance(block, dict) and block.get("type") == "tool_use"
-            and block.get("name") == "Bash" and isinstance(block.get("input"), dict)
-            and block["input"].get("command")]
-
-
 def refused_anew(clone: Path, copy: Path, days: float) -> list[str]:
     """The shell lines the clone's sessions ran that this version's two parsers would refuse:
-    one naming the plugin's state outside a plain read, one pushing to the trunk."""
+    one naming the plugin's state outside a plain read, one pushing to the trunk.
+
+    Each line is asked in the directory its session ran it in, read off the transcript by
+    `replay.harvest`, the one reader of calls both tools share: asked from the main checkout,
+    a line that was refused only from a linked tree (#417) passed here."""
+    import replay
+
     loader = importlib.machinery.SourceFileLoader("pre_tool", str(BIN / "pre-tool"))
     gate = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(gate)
-    lines = shell_lines(spend.transcripts(resolve(clone), days))
+    calls = [call for call in replay.harvest(spend.transcripts(resolve(clone), days))
+             if call["kind"] == "bash"]
     ctx = resolve(copy)
     tier_b = clone / ".git" / "claude-bestpractice"
     state: Counter = Counter()
     pushes: Counter = Counter()
-    for command, times in lines.items():
+    for call in calls:
+        command, here = call["text"], Path(call["cwd"]) if call["cwd"] else clone
         try:
-            if gate.guarded_state_named(command, clone, tier_b):
-                state[command] += times
-            if gate.trunk_push(command, copy, ctx):
-                pushes[command] += times
+            if gate.guarded_state_named(command, here, tier_b):
+                state[command] += 1
+            # The branch a bare `git push` sends is the one its own tree stood on: read there,
+            # by git, which writes nothing; the copy stands on the trunk.
+            if gate.trunk_push(command, here if here.is_dir() else copy, ctx):
+                pushes[command] += 1
         except Exception as failed:  # noqa: BLE001 - a line the parser dies on is a finding
-            state[f"PARSER FAILED ({type(failed).__name__}: {failed}) on: {command}"] += times
-    said = [f"{sum(lines.values())} shell lines, {len(lines)} distinct, over the last "
+            state[f"PARSER FAILED ({type(failed).__name__}: {failed}) on: {command}"] += 1
+    said = [f"{len(calls)} distinct shell lines, each where it ran, over the last "
             f"{days:g} day(s) of transcripts"]
     for name, hits in (("name the plugin's state outside a plain read", state),
                        ("push to the trunk", pushes)):
