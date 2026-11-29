@@ -34,7 +34,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from . import config, plan, store, witness
+from . import config, plan, stage, store, witness
 from .gitctx import GitContext, changed_files, quiet_env, trunk_ref
 
 DIRNAME = "freezes"
@@ -642,7 +642,8 @@ def _frozen_lines(record: dict[str, Any]) -> list[str]:
              f"  {outcome['verdict']}: {', '.join(record['ids']) or 'nothing run'}"]
     if outcome["unrun"]:
         lines.append("  " + _NOT_RUN.format(", ".join(outcome["unrun"])))
-    lines.append("  Until the founder's `+refreeze`, no write in this tree reaches them.")
+    lines.append("  Until the card is done or withdrawn, or the founder's `+refreeze`, no write in "
+                 "this tree reaches them.")
     return lines
 
 
@@ -736,12 +737,14 @@ def _not_passing(cases: list[tuple[str, str, str]], code: int, said: str) -> str
 
 
 def _a_symbol_not_yet_written(root: Path, text: str) -> bool:
-    """Whether an error is an import of something the project itself does not have yet."""
+    """Whether an error is an import of something the project itself does not have yet. The
+    package is looked for where `stage` finds a project's own files, two levels down included:
+    fuddy's is `backend/src/fuddy`, and read from the root alone its new symbol was a third party's."""
+    bases = stage._project_dirs(root)
     for match in _MISSING.finditer(text):
         module = match.group("module") or match.group("missing") or match.group("owner")
         top = module.split(".")[0]
-        if any((base / top).is_dir() or (base / f"{top}.py").is_file()
-               for base in (root, root / "src")):
+        if any((base / top).is_dir() or (base / f"{top}.py").is_file() for base in bases):
             return True
     return False
 

@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import unittest
+import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -120,6 +121,18 @@ class TestATestMustFailBeforeTheCode(FrozenCase):
         done = self.frozen("tests/test_new.py")
         self.assertIn("fail", self.record()["outcome"]["verdict"])
         self.assertIn("new", done.stdout)
+
+    def test_a_package_a_level_or_two_down_is_the_projects_own(self):
+        """fuddy keeps its package at backend/src/fuddy: its new symbol was read as a third-party
+        import, and a failing acceptance test there could not be frozen."""
+        root = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        (root / "backend" / "src" / "fuddy" / "scoring").mkdir(parents=True)
+        (root / "backend" / "src" / "fuddy" / "scoring" / "formula.py").write_text("", "utf-8")
+        said = ("E   ImportError: cannot import name 'score_not_written_yet' from "
+                "'fuddy.scoring.formula' (/x/backend/src/fuddy/scoring/formula.py)")
+        self.assertTrue(freeze._a_symbol_not_yet_written(root, said))
+        self.assertFalse(freeze._a_symbol_not_yet_written(
+            root, "E   ModuleNotFoundError: No module named 'sqlalchemy'"))
 
     def test_an_assertion_that_fails_counts_as_failing(self):
         self.write("tests/test_new.py", "from app.core import old\n\n\ndef test_two():\n"
