@@ -45,6 +45,93 @@ class TestClassification(RepoCase):
         self.assertEqual(resolved, stage.REVENUE)
         self.assertTrue(signals.has_payment_dep)
 
+    def test_a_nested_migrations_directory_is_read(self):
+        """fuddy keeps them at backend/src/fuddy/db/migrations/: a root-only look said prototype
+        for a product with users and store releases, and switched its migration gate off."""
+        self.write("backend/src/app/db/migrations/0105_user_accounts.sql",
+                   "CREATE TABLE users (id uuid primary key);")
+        resolved, signals = stage.current(self.ctx())
+        self.assertEqual(stage.TRACTION, resolved)
+        self.assertTrue(signals.has_migrations and signals.has_user_table)
+
+    def test_migrations_inside_installed_packages_are_not_the_project(self):
+        self.write("node_modules/some-orm/migrations/0001.sql", "CREATE TABLE users (id int);")
+        self.write(".venv/lib/pkg/migrations/0001.sql", "CREATE TABLE users (id int);")
+        resolved, signals = stage.current(self.ctx())
+        self.assertEqual(stage.PROTOTYPE, resolved)
+        self.assertFalse(signals.has_migrations)
+
+    def test_a_manifest_one_level_down_is_read(self):
+        """A monorepo's manifests are backend/pyproject.toml and mobile/package.json."""
+        self.write("mobile/package.json", '{"dependencies": {"expo-apple-authentication": "1"}}')
+        resolved, signals = stage.current(self.ctx())
+        self.assertEqual(stage.TRACTION, resolved)
+        self.assertTrue(signals.has_auth_dep)
+
+    def test_payment_providers_beyond_stripe_reach_revenue(self):
+        for dep in ("yookassa", "react-native-purchases", "cloudpayments"):
+            with self.subTest(dep=dep):
+                self.write("backend/pyproject.toml", f'dependencies = ["{dep}>=1"]\n')
+                sig = stage.probe(self.ctx())
+                self.assertEqual(stage.REVENUE, stage.classify(sig))
+
+    def test_a_deploy_config_one_level_down_counts(self):
+        self.write(".github/workflows/ci.yml", "on: push\n")
+        self.write("backend/Dockerfile", "FROM python:3.12\n")
+        resolved, signals = stage.current(self.ctx())
+        self.assertEqual(stage.TRACTION, resolved)
+        self.assertTrue(signals.has_deploy_config)
+
+    def test_code_that_is_not_the_product_raises_nothing(self):
+        """The ratchet never lowers, so a fixture or an example read as the product would hold a
+        repository at traction or revenue for good."""
+        self.write("tests/fixtures/migrations/0001.sql", "CREATE TABLE users (id int);")
+        self.write("examples/shop/migrations/0001.sql", "CREATE TABLE users (id int);")
+        self.write("docs/migration/guide.sql", "CREATE TABLE users (id int);")
+        self.write("examples/shop/package.json", '{"dependencies": {"stripe": "1"}}')
+        resolved, signals = stage.current(self.ctx())
+        self.assertEqual(stage.PROTOTYPE, resolved)
+        self.assertFalse(signals.has_migrations or signals.has_payment_dep)
+
+    def test_a_banks_name_or_a_token_library_is_not_a_product_signal(self):
+        """`@tinkoff/utils`, `tinkoff-investments`, and PyJWT signing an App Store Connect token."""
+        self.write("package.json", '{"dependencies": {"@tinkoff/utils": "2", "jsonwebtoken": "9"}}')
+        self.write("requirements.txt", "tinkoff-investments\npyjwt\npython-jose\n")
+        resolved, _ = stage.current(self.ctx())
+        self.assertEqual(stage.PROTOTYPE, resolved)
+
+    def test_a_workspace_two_levels_down_is_read(self):
+        """turborepo and pnpm keep each app at apps/<name>/package.json."""
+        self.write("package.json", '{"devDependencies": {"turbo": "2"}}')
+        self.write("apps/web/package.json", '{"dependencies": {"next-auth": "4"}}')
+        resolved, signals = stage.current(self.ctx())
+        self.assertEqual(stage.TRACTION, resolved)
+        self.assertTrue(signals.has_auth_dep)
+
+    def test_held_at_traction_the_tree_is_not_walked(self):
+        """Decision 0081: a users table cannot move a stage held at traction, so the walk that
+        finds nested migrations is not spent on every call there."""
+        from unittest import mock
+
+        from claude_bestpractice import store
+
+        self.write("backend/src/app/db/migrations/0001.sql", "CREATE TABLE users (id int);")
+        store.write_json(store.tier_a(self.ctx(), stage.STAGE_DIR, "reached-traction.json"),
+                         {"stage": stage.TRACTION})
+        with mock.patch.object(stage, "_migration_dirs", side_effect=AssertionError("walked")):
+            resolved, _ = stage.current(self.ctx())
+        self.assertEqual(stage.TRACTION, resolved)
+
+    def test_the_walk_stops_at_its_entry_budget(self):
+        from unittest import mock
+
+        for n in range(40):
+            self.write(f"data/batch{n:02d}/item.json", "{}")
+        self.write("zz/app/migrations/0001.sql", "CREATE TABLE users (id int);")
+        with mock.patch.object(stage, "_WALK_ENTRIES", 20):
+            self.assertEqual([], stage._migration_dirs(self.ctx().worktree_root))
+        self.assertEqual(["migrations"], [d.name for d in stage._migration_dirs(self.ctx().worktree_root)])
+
     def test_live_key_shape_in_committed_config_reaches_revenue(self):
         self.write("fly.toml", 'STRIPE = "sk_live_abcdefghijklmnop"\n')
         resolved, _ = stage.current(self.ctx())

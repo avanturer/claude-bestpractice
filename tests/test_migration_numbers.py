@@ -6,6 +6,8 @@ A founder's clone held ten migration numbers twice over, each pair from two sess
 
 from __future__ import annotations
 
+import unittest
+
 from helpers import RepoCase, git
 
 from claude_bestpractice import migration_numbers, pullrequest
@@ -46,3 +48,13 @@ class TestAClashIsNamedAtMerge(RepoCase):
         self.commit("feedback migration")
         self.assertTrue(any("takes number 0187" in problem
                             for problem in pullrequest.blockers(self.ctx(), "main")))
+
+
+class TestOneDefinitionOfAMigration(unittest.TestCase):
+    def test_drizzle_and_the_shared_directory_names_are_read(self):
+        """The clash check kept its own list and missed drizzle-kit's `0000_x.sql`."""
+        from claude_bestpractice import migration_numbers
+
+        for path in ("drizzle/0003_orders.sql", "backend/src/app/db/migrations/0188_feedback.sql"):
+            with self.subTest(path=path):
+                self.assertIsNotNone(migration_numbers._MIGRATION.search(path))

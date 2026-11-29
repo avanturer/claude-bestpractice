@@ -13,12 +13,13 @@ import re
 import subprocess
 
 from .gitctx import GitContext
+from .stage import MIGRATION_DIR
 
 # A migration by its place and its name: a file under a `migrations`, `migrate` or `migration`
 # directory whose name starts with its number, as `0188_feedback.sql`, `0042_add_index.py`,
 # `V12__init.sql` or `000012_users.up.sql` do. A timestamp is a number nobody else draws.
 _MIGRATION = re.compile(
-    r"(?:^|/)(?:migrations?|migrate)/(?:[^/]+/)*?(?P<number>V?\d{1,6})(?:__|_)[^/]+$")
+    rf"(?:^|/){MIGRATION_DIR}/(?:[^/]+/)*?(?P<number>V?\d{{1,6}})(?:__|_)[^/]+$")
 
 
 def clashes(ctx: GitContext, base: str, head: str) -> list[str]:

@@ -194,6 +194,122 @@ class TestMigrationGate(GateCase):
         proc = self.migration("DROP TABLE users;")
         self.assertEqual(self.decision(proc), "deny")
 
+    def writing_to(self, rel: str, body: str) -> dict:
+        event = self.writing_a_migration(body)
+        event["tool_input"]["file_path"] = str(self.repo / rel)
+        return event
+
+    def test_destructive_ddl_in_a_nested_migrations_directory_is_denied(self):
+        """fuddy writes migrations to backend/src/fuddy/db/migrations/, which a prefix match
+        against `migrations/` never saw: DROP went through unasked."""
+        self.reach_traction()
+        self.start()
+        proc = self.gate("pre-tool", self.writing_to("backend/src/app/db/migrations/0300_x.sql",
+                                                     "ALTER TABLE users DROP COLUMN name;"))
+        self.assertTrue(self.refused_over_the_data(proc))
+
+    def test_an_alembic_drop_is_destructive(self):
+        self.reach_traction()
+        self.start()
+        for body in ('def upgrade():\n    op.drop_column("users", "name")\n',
+                     'def upgrade():\n    op.drop_table("orders")\n'):
+            with self.subTest(body=body):
+                proc = self.gate("pre-tool", self.writing_to("backend/alembic/versions/abc_x.py", body))
+                self.assertTrue(self.refused_over_the_data(proc))
+
+    def test_an_additive_alembic_migration_with_its_rollback_is_allowed(self):
+        """Alembic writes `downgrade()` beside every `upgrade()`, and for an added table or column
+        that rollback drops it: reading the whole file refused every ordinary migration."""
+        self.reach_traction()
+        self.start()
+        body = ('def upgrade():\n    op.add_column("users", sa.Column("nick", sa.Text()))\n'
+                '    op.create_table("orders", sa.Column("id", sa.Integer()))\n\n\n'
+                'def downgrade():\n    op.drop_table("orders")\n    op.drop_column("users", "nick")\n')
+        proc = self.gate("pre-tool", self.writing_to("backend/alembic/versions/abc_add.py", body))
+        self.assertFalse(self.refused_over_the_data(proc))
+
+    def test_a_drop_in_upgrade_is_still_refused_beside_its_rollback(self):
+        self.reach_traction()
+        self.start()
+        body = ('def upgrade():\n    op.drop_column("users", "name")\n\n\n'
+                'def downgrade():\n    op.add_column("users", sa.Column("name", sa.Text()))\n')
+        proc = self.gate("pre-tool", self.writing_to("backend/alembic/versions/abc_drop.py", body))
+        self.assertTrue(self.refused_over_the_data(proc))
+
+    def test_an_sql_rollback_section_is_not_the_change(self):
+        """dbmate, goose and sql-migrate keep the rollback in the same file under a marker."""
+        self.reach_traction()
+        self.start()
+        for up, down in (("-- migrate:up", "-- migrate:down"), ("-- +goose Up", "-- +goose Down"),
+                         ("-- +migrate Up", "-- +migrate Down")):
+            with self.subTest(marker=down):
+                body = f"{up}\nCREATE TABLE orders (id int);\n\n{down}\nDROP TABLE orders;\n"
+                proc = self.gate("pre-tool", self.writing_to("db/migrations/20260101_orders.sql", body))
+                self.assertFalse(self.refused_over_the_data(proc))
+        body = "-- migrate:up\nDROP TABLE orders;\n\n-- migrate:down\nCREATE TABLE orders (id int);\n"
+        proc = self.gate("pre-tool", self.writing_to("db/migrations/20260102_drop.sql", body))
+        self.assertTrue(self.refused_over_the_data(proc))
+
+    def test_a_statement_named_in_a_comment_is_not_run(self):
+        self.reach_traction()
+        self.start()
+        body = "-- deleting a product or TRUNCATE products clears its row through the trigger\nCREATE INDEX i ON products (name);"
+        proc = self.gate("pre-tool", self.writing_to("backend/src/app/db/migrations/0303_x.sql", body))
+        self.assertFalse(self.refused_over_the_data(proc))
+
+    def test_a_down_file_is_a_rollback(self):
+        self.reach_traction()
+        self.start()
+        proc = self.gate("pre-tool", self.writing_to("migrations/000012_orders.down.sql",
+                                                     "DROP TABLE orders;"))
+        self.assertFalse(self.refused_over_the_data(proc))
+
+    def test_swapping_a_constraint_or_default_loses_no_data(self):
+        """14 of fuddy's real migrations drop a CHECK to add a wider one."""
+        self.reach_traction()
+        self.start()
+        for body in ("ALTER TABLE auth_codes DROP CONSTRAINT auth_codes_purpose_check;\n"
+                     "ALTER TABLE auth_codes ADD CONSTRAINT auth_codes_purpose_check "
+                     "CHECK (purpose IN ('login', 'email'));",
+                     "ALTER TABLE users ALTER COLUMN plan DROP DEFAULT;",
+                     "ALTER TABLE users ALTER COLUMN bio DROP NOT NULL;"):
+            with self.subTest(body=body):
+                proc = self.gate("pre-tool", self.writing_to("backend/src/app/db/migrations/0301_x.sql", body))
+                self.assertFalse(self.refused_over_the_data(proc))
+
+    def test_python_removals_and_renames_are_destructive(self):
+        self.reach_traction()
+        self.start()
+        for rel, body in (("app/migrations/0007_x.py", "operations = [migrations.RemoveField('user', 'bio')]\n"),
+                          ("app/migrations/0008_x.py", "operations = [migrations.DeleteModel('Order')]\n"),
+                          ("alembic/versions/r_x.py", 'def upgrade():\n    op.rename_table("a", "b")\n')):
+            with self.subTest(rel=rel):
+                self.assertTrue(self.refused_over_the_data(self.gate("pre-tool", self.writing_to(rel, body))))
+
+    def test_a_migration_written_second_in_one_command_is_seen(self):
+        """The gate read only the first file a command wrote."""
+        self.reach_traction()
+        self.start()
+        command = ("cat > backend/README.md <<'EOF'\nnotes\nEOF\n"
+                   "cat > backend/alembic/versions/x_drop.py <<'EOF'\n"
+                   "def upgrade():\n    op.drop_column(\"users\", \"name\")\nEOF\n")
+        self.assertTrue(self.refused_over_the_data(self.bash(command)))
+
+    def test_a_windows_path_is_seen(self):
+        """`str(Path)` spells backslashes on Windows, which a `/`-only pattern never matched."""
+        self.reach_traction()
+        self.start()
+        proc = self.gate("pre-tool", self.writing_to("backend\\src\\app\\db\\migrations\\0302_x.sql",
+                                                     "DROP TABLE users;"))
+        self.assertTrue(self.refused_over_the_data(proc))
+
+    def test_additive_nested_migration_is_allowed(self):
+        self.reach_traction()
+        self.start()
+        proc = self.gate("pre-tool", self.writing_to("backend/src/app/db/migrations/0300_x.sql",
+                                                     "ALTER TABLE users ADD COLUMN nickname text;"))
+        self.assertFalse(self.refused_over_the_data(proc))
+
     def test_additive_migration_is_allowed(self):
         self.reach_traction()
         self.start()
