@@ -6,6 +6,8 @@
     claude-bp-ci github     switch the hosted workflow on
     claude-bp-ci github --off
     claude-bp-ci off        remove the pre-push hook
+    claude-bp-ci one-at-a-time -- <command>
+                            run it as the machine's one heavy run, waiting for the one before
 
 The reasoning behind the default is in `claude_bestpractice.ci`.
 """
@@ -30,6 +32,11 @@ from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
 
 
 def main() -> int:
+    # `claude-bp-ci one-at-a-time -- <command>`: the pre-push hook's checks, run as the machine's
+    # one heavy run (decision 0120). Read before argparse, which would take the command's own
+    # flags for this program's.
+    if sys.argv[1:2] == [ci.ONE_AT_A_TIME]:
+        return ci.one_at_a_time(sys.argv[2:])
     parser = argparse.ArgumentParser(description="Choose where the checks run.")
     # The version the founder is actually running, from the one place that holds it.
     # `claude-bp-plan --version` printed nothing and exited 2, so a bug report

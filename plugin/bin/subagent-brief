@@ -27,7 +27,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import hookio, knowledge, repomap  # noqa: E402
+from claude_bestpractice import hookio, knowledge, mergecheck, repomap  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
 
 # Deliberately small. This is re-paid on every spawn, and at several parallel sessions
@@ -71,6 +71,9 @@ def the_card_it_works_under(ctx, session_id: str) -> str:
 def main() -> None:
     event = hookio.read_event()
     ctx = hookio.repo(event.cwd or os.getcwd())
+    # The one event that names the agent's kind: a reviewer starting here is the review a merge
+    # past the short path waits for, on the diff the branch has now (decision 0120).
+    mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""))
 
     parts = [knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET)]
     try:
