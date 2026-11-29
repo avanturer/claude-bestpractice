@@ -111,6 +111,9 @@ the body when the subject cannot carry the reason.
   payments and migrations. Tests, the reviewer's first pass and the merge check never move.
 - **A small, clear change outside the risky paths** is yours: the failing test, the code,
   then the reviewer.
+- **Solo when the founder says so** ("сам", "без агентов"): the planner's and implementer's
+  steps are yours, the failing test still first. The merge check still asks for the
+  independent reviewer on a large or risky diff: an author misses their own mistakes.
 - **A built-in agent that can write runs on `opus`; nothing that only reads runs at `max`.**
   `model` on the call for built-ins: `sonnet` to explore, `opus` for anything that writes.
 - **A fan-out needs a reason beyond speed.** Each agent pays for its own context of this
