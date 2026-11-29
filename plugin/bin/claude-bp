@@ -127,6 +127,14 @@ def cmd_status(ctx) -> int:
         for note in held_back:
             print(f"  {note}")
 
+    # What only the founder can settle. A session start says it once (#427); this says it
+    # for as long as it holds, because this is where the founder looks.
+    todo = board.founders_todo(ctx)
+    if todo:
+        heading(board.FOUNDERS_TODO)
+        for note in todo.values():
+            print(f"  {note}")
+
     # Never injected into a session — a defect in the tooling is not the agent's problem
     # to read about mid-task. It appears here, where the founder is already looking.
     captured = defects.line(ctx)

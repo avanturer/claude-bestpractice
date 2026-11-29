@@ -679,6 +679,82 @@ class TestWhatCompactionDestroysIsHandedBack(GateCase):
         self.start()
         self.assertNotIn("RESTORED AFTER COMPACTION", self.context(self.compacted()))
 
+    def opening_restored(self, transcript=None) -> str:
+        event = {"session_id": "s1", "hook_event_name": "PreCompact", "trigger": "auto",
+                 "cwd": str(self.repo)}
+        if transcript is not None:
+            event["transcript_path"] = str(transcript)
+        self.gate("checkpoint", event)
+        restored = self.context(self.compacted()).split("RESTORED AFTER COMPACTION")[1]
+        return restored.split("## Opening request", 1)[1].split("## Recent turns", 1)[0]
+
+    @staticmethod
+    def said(text: str, at: str = "2026-11-29T10:00:00.000Z") -> dict:
+        return {"type": "user", "timestamp": at, "message": {"role": "user", "content": text}}
+
+    def test_the_opening_request_is_the_first_though_the_transcript_read_starts_later(self):
+        """#424. The transcript is read from its last 8 MiB, and a session long enough to be
+        compacted is far longer, so its first message there was a later chat question — named
+        as the opening request, with the `/goal` the session was started with gone. The
+        founder's words are kept whole from the first (decision 0119), so they name it."""
+        from helpers import a_transcript
+
+        self.start()
+        self.gate("prompt-capture", {
+            "session_id": "s1", "hook_event_name": "UserPromptSubmit", "cwd": str(self.repo),
+            "prompt": "/goal довести v4 до готовности: тесты, релиз",
+        })
+        tail = a_transcript(self.tmp / "tail.jsonl", self.said("а тесты зелёные?"))
+        opening = self.opening_restored(tail)
+        self.assertIn("/goal довести v4 до готовности", opening)
+        self.assertNotIn("а тесты зелёные", opening)
+
+    def test_a_slash_command_read_from_the_transcript_is_named_as_typed(self):
+        """The harness files `/goal X` as three elements; the restore quoted them raw."""
+        from helpers import a_transcript
+
+        self.start()
+        typed = a_transcript(self.tmp / "t.jsonl", self.said(
+            "<command-message>goal</command-message>\n<command-name>/goal</command-name>\n"
+            "<command-args>довести v4 до готовности</command-args>"),
+            self.said("а тесты зелёные?", "2026-11-29T11:00:00.000Z"))
+        opening = self.opening_restored(typed)
+        self.assertIn("/goal довести v4 до готовности", opening)
+        self.assertNotIn("command-", opening)
+
+    def test_a_session_starting_on_its_card_is_told_what_finishes_it(self):
+        """#432. A card filed with `claude-bp-plan add --done-when` and no body: the start of
+        the session holding it named its id and title, and never the condition agreed on."""
+        from claude_bestpractice import plan
+
+        self.start()
+        ctx = self.ctx()
+        task = plan.add(ctx, "restore the agreed condition", paths=["plugin/bin/checkpoint"],
+                        done_when="the board names it at every start of the session holding it")
+        plan.claim(ctx, task.id, sid(self.repo, "s1"), "fix/restore")
+        said = self.context(self.gate("session-start", {
+            "session_id": "s1", "hook_event_name": "SessionStart", "source": "resume",
+            "cwd": str(self.repo)}))
+        self.assertIn("done when: the board names it at every start of the session holding it",
+                      said)
+        self.assertNotIn(plan.NO_DETAIL, said)
+
+    def test_a_card_filed_without_a_body_comes_back_with_what_finishes_it(self):
+        """#424. A card filed with no body printed `(no detail)` as its detail, and the one
+        line saying when the work is finished was never carried."""
+        from claude_bestpractice import plan
+
+        self.long_session()
+        ctx = self.ctx()
+        task = plan.add(ctx, "the restore names the opening request", paths=["plugin/bin/checkpoint"],
+                        done_when="a compacted /goal session is restored with its /goal")
+        plan.claim(ctx, task.id, sid(self.repo, "s1"), "fix/restore")
+        self.gate("checkpoint", {"session_id": "s1", "hook_event_name": "PreCompact",
+                                 "trigger": "auto", "cwd": str(self.repo)})
+        restored = self.context(self.compacted()).split("RESTORED AFTER COMPACTION")[1]
+        self.assertNotIn(plan.NO_DETAIL, restored)
+        self.assertIn("done when: a compacted /goal session is restored with its /goal", restored)
+
 
 class TestEverySourceThatStartsASessionReachesTheGate(GateCase):
     """A source missing from the matcher is not a conservative default — it is this gate
@@ -2000,6 +2076,41 @@ class TestTheBoardAsksForWhatOnlyAFounderKnows(GateCase):
 
         onboard.write(self.ctx())
         self.assertNotIn("no knowledge layer here yet", self.board())
+
+    def hide_the_layer(self) -> None:
+        from claude_bestpractice import store
+
+        exclude = self.ctx().common_dir / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a", encoding="utf-8") as handle:
+            handle.write(f"\n{store.TIER_A_DIRNAME}/\n")
+
+    def test_what_only_the_founder_can_do_is_one_line_said_once(self):
+        """#427. Both were said at every start of a new repository, to sessions that can
+        resolve neither: a session cannot answer what the product is, nor edit an exclude
+        rule it did not write."""
+        self.hide_the_layer()
+        first = self.board()
+        self.assertIn("no knowledge layer here yet", first)
+        self.assertIn("GIT CANNOT SEE", first)
+        again = self.board()
+        self.assertNotIn("no knowledge layer here yet", again)
+        self.assertNotIn("GIT CANNOT SEE", again)
+
+    def test_it_is_said_again_when_what_it_says_changes(self):
+        self.board()
+        self.hide_the_layer()
+        changed = self.board()
+        self.assertIn("GIT CANNOT SEE", changed)
+        self.assertNotIn("no knowledge layer here yet", changed, "said already, and unchanged")
+
+    def test_status_lists_it_after_the_start_that_said_it(self):
+        self.hide_the_layer()
+        self.board()
+        status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+                                capture_output=True, text=True, cwd=str(self.repo), timeout=120)
+        self.assertIn("no knowledge layer here yet", status.stdout)
+        self.assertIn("GIT CANNOT SEE", status.stdout)
 
 
 class TestAdoptDoesNotWriteADeadProductNameIntoYourSettings(GateCase):
