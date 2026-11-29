@@ -123,11 +123,19 @@ def holders(ctx: GitContext) -> set[str]:
     """The harness ids the record holds or booked a card for: this repository's sessions,
     whichever folder each was started in and filed under."""
     state = _state(ctx)
-    held = state.get("held") if isinstance(state.get("held"), dict) else {}
-    rows = [row for claims in held.values() if isinstance(claims, list) for row in claims]
-    rows += [row for card in state.get("cards") or [] if isinstance(card, dict)
-             for row in card.get("windows") or []]
+    rows = _held_rows(state) + [row for card in _dicts(state.get("cards"))
+                                for row in card.get("windows") or []]
     return {row[0] for row in rows if isinstance(row, list) and row and isinstance(row[0], str)}
+
+
+def _held_rows(state: dict) -> list:
+    held = state.get("held")
+    return [row for claims in (held.values() if isinstance(held, dict) else [])
+            if isinstance(claims, list) for row in claims]
+
+
+def _dicts(items) -> list[dict]:
+    return [item for item in items or [] if isinstance(item, dict)]
 
 
 def _windows(holders: list, until: float) -> list[list]:
