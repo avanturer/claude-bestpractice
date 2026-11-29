@@ -181,8 +181,7 @@ def is_synthetic(turn: str) -> bool:
     record, where the harness puts its own prefixes, so a founder quoting one of these
     phrases mid-sentence is still heard.
     """
-    stripped = turn.lstrip()
-    return bool(_SYNTHETIC.match(stripped)) or _OWN_VOICE in turn.lower()
+    return a_delivery(turn) or _OWN_VOICE in turn.lower()
 
 
 @dataclass
@@ -304,6 +303,13 @@ def record(ctx: GitContext, drafts: list[Draft]) -> int:
 
 # A command's or a skill's text as the harness expands it into the turn: `# /loop — …`.
 _EXPANDED_COMMAND = re.compile(r"^#{1,2}\s*/[\w:.-]+")
+
+
+def a_delivery(text: str) -> bool:
+    """Whether a turn opens as the harness opens what it delivers, not as a person types: another
+    session's message, a hook's feedback, a compaction's summary, a notice (`_SYNTHETIC`). Read at
+    the start only, so a founder quoting one of these lines mid-message is still heard."""
+    return bool(_SYNTHETIC.match(str(text).lstrip()))
 
 
 def nobodys_words(quote: str) -> bool:

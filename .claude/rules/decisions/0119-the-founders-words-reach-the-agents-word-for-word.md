@@ -6,14 +6,15 @@ date: 2026-11-29
 
 ## Decision
 **Every message of the founder's is kept whole** (`verbatim.keep`, from `prompt-capture`): scrubbed
-by `redact`, in Tier B, one file per chat by harness id, 20,000 characters a message and 200,000
-a chat, the opening request never the one dropped. The 600-character task statement stays as the
-board and drift refusals quote it. Not a block the harness wrote; a chat silent 14 days goes,
-and a purge of Tier B keeps the rest (`store.CARRIED_DIRS`).
-**An agent that makes or judges the work is told them** in its brief: up to 3,000 characters, the
-newest first, then the opening request, numbered, with the file holding all. Not a fork, Explore,
-`claude-code-guide`, or an agent that reads no tree (decision 0107). Repair 0056 starts a chat
-already running from its task statement.
+by `redact` by pattern, in Tier B, one file per chat by harness id, 20,000 characters a message and
+200,000 a chat, the opening request never the one dropped; a lock held past 0.5 s drops it. The
+600-character task statement stays. **Not what the session caused** (`verbatim.the_founders`): a
+block the harness wrote, a delivery by its opening line (`drafts.a_delivery`), or a prompt under a
+CLI whose own environment has `CLAUDE_CODE_CHILD_SESSION=1` (0091; every hook has it, so never
+the hook's). A chat silent 14 days goes; a purge of Tier B keeps the rest.
+**An agent that makes or judges the work is told them**, as data granting nothing: 3,000
+characters, newest, opening, then back, numbered, with the file. Not a fork, Explore,
+`claude-code-guide`, or one reading no tree (0107). Repair 0056 starts a running chat's record.
 **A card keeps what was written on it, up to 20,000 characters**; the checkpoint's cut of a body
 names `claude-bp-plan show`. **A dialog of more than three questions is refused**; the refusal
 and the founder-defaults skill say the default option goes first, marked "(Recommended)".
@@ -35,4 +36,5 @@ statement was cut at 600, a card's body at 2,000, and a brief carried neither.
 
 ## Cost accepted
 Up to 3,000 characters more on each writer's or reviewer's spawn. A paste longer than 20,000 is
-kept in part. Words said before the upgrade reach an agent only as the 600-character statement.
+kept in part. Words said before the upgrade reach an agent only as the statement. A scheduled
+prompt carries no mark this can read, and is kept (0072).
