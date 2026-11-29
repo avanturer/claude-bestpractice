@@ -1,5 +1,37 @@
 # Changelog
 
+## v2.23.5
+
+- **Repair 0055 puts back the words 0054 left as cp1251.** 0054 decoded a stored statement
+  whole, but `prompt-capture` had not stored a bare reading: `strip_control` dropped the half
+  of a capital Р or Э that cp1251 shows as unprintable, and a long statement carried the
+  plugin's own `…`, which no UTF-8 takes. Such a statement stayed garbled and 0054 marked
+  itself done. `migrate._read_back_as_utf8` now reads run by run: a byte UTF-8 refuses stays
+  the character it was, a D0 that lost its second byte gets Р back, or Э before a small
+  consonant. Russian written right is told apart by count and left alone. The code page is
+  the locale's own (`GetACP`, `locale.getencoding`), not `getpreferredencoding`, which says
+  utf-8 in UTF-8 mode on any machine. A repair edits a record through `sessions.amend`, which
+  leaves the heartbeat alone: on Windows a touched record of an ended session read live again.
+- **`claude-bp-report send` hands the body to `gh` on stdin.** Where `gh` is a `.cmd` shim,
+  cmd.exe ended an argument at its first newline, so a filed defect kept only its first line
+  and lost `--label bug`; `%VAR%` expanded and `"&` could run a command. The title is quoted
+  for cmd.exe (`claude-bp-report.for_cmd`).
+- **Siblings hear each other again.** The #386 fix silenced every holder composed from the
+  asking session's harness id, so two worktree agents of one chat, or `claude -p` workers
+  sharing one id, were not told they edit the same file. Only a chat and its own agent stay
+  silent; a lease records the hook's `agent_id`.
+- **A skill's frontmatter is read as YAML reads it.** `skills.not_yaml` no longer refuses flow
+  lists, flow maps or a trailing comment, and a double-quoted value has its escapes undone.
+- **A notice said once is never held back for room.** `skillcheck.board_line` and what
+  `policy.refresh` changed went into the rotation, which assumes each notice holds at every
+  start; one left off was lost. `claude-bp status` lists this branch's open items itself,
+  rather than this branch's share of the five newest. `claude-bp rules` reads transcripts
+  with the lock free, and lists MEMORY.md by the sections that load.
+- **The suite on Windows.** `tests/test_encoding.py` loads there (its undecodable file name
+  is POSIX only), and every `gh` stub is made by `stub_program`. `tools/check_stdlib_only.py`
+  knows `ctypes`, `codecs` and `locale`, whose absence kept `make check` red on 3.9 and
+  v2.23.3 unreleased; its notes are above.
+
 ## v2.23.4
 
 - **On Windows a killed hook's lock is taken back at once, not after two minutes.** The probe
