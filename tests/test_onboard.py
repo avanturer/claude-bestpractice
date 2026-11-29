@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 import unittest
+from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase
 
@@ -478,6 +480,21 @@ class TestStatusCommand(RepoCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         for section in ("SESSIONS", "PLAN", "KNOWLEDGE", "MEMORY HEALTH", "NEXT ACTION"):
             self.assertIn(section, proc.stdout)
+
+    def test_this_branchs_items_are_listed_however_many_are_newer_elsewhere(self):
+        """The board sends a session here for this branch's open items when it leaves them off.
+        Status took the five newest of every branch and kept this branch's of those: under
+        five newer items about another branch, it listed none."""
+        from claude_bestpractice import board
+
+        subprocess.run(["git", "-C", str(self.repo), "branch", "other"], check=True)
+        ctx = self.ctx()
+        # A minute older than the rest, so they are the newer on any clock's resolution.
+        with mock.patch.object(board.time, "time", return_value=time.time() - 60):
+            board.add_open_item(ctx, "mine-1", "a question about this branch", ctx.branch, "s0", [])
+        for n in range(board.MAX_OPEN_ITEMS):
+            board.add_open_item(ctx, f"other-{n}", f"about the other branch {n}", "other", "s0", [])
+        self.assertIn("a question about this branch", self.status().stdout)
 
     def test_points_at_unanswered_placeholders_first(self):
         self.write("models.py", "class Invoice:\n    pass\n")

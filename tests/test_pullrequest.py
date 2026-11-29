@@ -13,7 +13,7 @@ from unittest import mock
 
 from helpers import (BIN, RepoCase, a_gate_underway, add_origin, another_clone, answer_of,
                      git, harness_matches, queued, real_acceptance_grace, session_record_for,
-                     sid)
+                     sid, stub_program)
 
 from claude_bestpractice import board, config, delivery, evidence, pullrequest, store
 
@@ -2610,13 +2610,12 @@ class TestAPullRequestOpenedElsewhereIsAskedOfGitHub(PRCase):
         self.stubs = self.tmp / "gh-stub"
         self.stubs.mkdir()
         self.asked_log = self.tmp / "gh-asked.log"
-        (self.stubs / "gh").write_text(
+        stub_program(self.stubs, "gh",
             "#!/bin/sh\n"
             'echo "$*" >> "$GH_ASKED_LOG"\n'
             "printf '%s' \"$FAKE_GH_LIST\"\n"
             'exit "${FAKE_GH_EXIT:-0}"\n'
         )
-        (self.stubs / "gh").chmod(0o755)
 
     def github_has(self, listed, exit_code: int = 0) -> None:
         """A `gh` first on PATH, answering `pr list` with `listed` and exiting `exit_code`."""
@@ -2708,11 +2707,12 @@ class TestAPullRequestOpenedElsewhereIsAskedOfGitHub(PRCase):
                 self.github_has(printed)
                 self.assertIsNone(pullrequest.on_github(self.ctx(), "feat/x"))
 
+    @unittest.skipIf(os.name == "nt", "a hung stub is no test there: the timeout kills cmd.exe, "
+                     "and run() then waits on the pipes its sh still holds")
     def test_a_gh_that_never_answers_is_no_answer(self):
         hung = self.tmp / "hung-gh"
         hung.mkdir()
-        (hung / "gh").write_text("#!/bin/sh\nexec sleep 600\n")
-        (hung / "gh").chmod(0o755)
+        stub_program(hung, "gh", "#!/bin/sh\nexec sleep 600\n")
         path = {"PATH": f"{hung}{os.pathsep}{os.environ.get('PATH', '')}"}
         with mock.patch.dict(os.environ, path), \
                 mock.patch.object(pullrequest, "_GH_LOOK_SECONDS", 1):

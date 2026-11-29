@@ -109,17 +109,18 @@ def cmd_status(ctx) -> int:
     else:
         print("  none live")
 
-    # What the last session start here held back for room, said in full where the founder
-    # and a session asking look (decision 0115).
     # The board leaves these off first when it is over its budget, and names this as where
-    # they are read (decision 0115).
-    mine = [item for item in items if item.get("provenance") == provenance.FRESH
-            and item.get("branch") in (None, "", ctx.branch)]
+    # they are read (decision 0115). Asked for this branch's, as the board asks: the newest of
+    # every branch, kept to this one's after, were all about other branches and listed none.
+    mine = [item for item in board.open_items(ctx, branch=ctx.branch)
+            if item.get("provenance") == provenance.FRESH]
     if mine:
         heading(f"OPEN ITEMS on {ctx.branch}")
         for item in mine:
             print(f"  [{str(item.get('id', ''))[:8]}] {str(item.get('text', ''))[:200]}")
 
+    # What the last session start here held back for room, said in full where the founder
+    # and a session asking look (decision 0115).
     held_back = board.notices_left_off(ctx)
     if held_back:
         heading("LEFT OFF THE LAST SESSION START FOR ROOM")

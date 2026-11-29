@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN, REPO_ROOT, RepoCase, git
+from helpers import BIN, REPO_ROOT, RepoCase, git, stub_program
 
 CLI = BIN / "claude-bp-ci"
 
@@ -345,6 +345,8 @@ class TestHostedCICostsNothingUntilAskedFor(CICase):
         self.assertFalse(ci.installed(self.ctx()), "asked with --off, it installed the hook")
         self.assertIn("claude-bp-ci off", proc.stderr)
 
+    @unittest.skipIf(os.name == "nt", "a hung stub is no test there: the timeout kills cmd.exe, "
+                     "and run() then waits on the pipes its sh still holds")
     def test_a_gh_that_never_answers_is_unknown_and_not_a_traceback(self):
         """`claude-bp status` waited a minute on a hung `gh`, then printed a TimeoutExpired
         traceback and nothing else. What it cannot find out, it says it cannot."""
@@ -353,8 +355,7 @@ class TestHostedCICostsNothingUntilAskedFor(CICase):
         self.workflow(gated=True)
         stub = self.repo.parent / "hung-gh"
         stub.mkdir()
-        (stub / "gh").write_text("#!/bin/sh\nexec sleep 600\n")
-        (stub / "gh").chmod(0o755)
+        stub_program(stub, "gh", "#!/bin/sh\nexec sleep 600\n")
         path = {"PATH": f"{stub}{os.pathsep}{os.environ.get('PATH', '')}"}
         with mock.patch.dict(os.environ, path), \
                 mock.patch.object(ci, "_GH_LOOK_SECONDS", 1, create=True), \

@@ -606,9 +606,18 @@ def main() -> None:
     body += f"\n{leveled}" if leveled else ""
     body += _reclaimed_line(returned)
     # Silent until a skill that was read goes, or an account's synced skills are left behind;
-    # said once each (#364), so never held back for room.
+    # said once each (#364), so never held back for room. So are the cards just filed for
+    # skills that cannot be followed, and what the refresh below changed: each is true at the
+    # one start it happened, and the rotation that left one off had nothing to show it again.
     with contextlib.suppress(Exception):
         body += skilluse.notice(ctx)
+    with contextlib.suppress(Exception):
+        body += skillcheck.board_line(ctx)
+    # Brought up to date here rather than named as a command, because the command was
+    # refused by the classifier it exists to inform (#116). Writes nothing when nothing
+    # moved, which is every session after the first.
+    changed, standing = policy.refresh(ctx, cfg.test_command)
+    body += changed
     line = _worktree_line(ctx, cfg, event.session_id)
     body += line
     # Only alongside the rule itself, and only for a tree outside `.claude/worktrees/`: empty
@@ -649,15 +658,9 @@ def main() -> None:
                _stale_rules_line(ctx),
                # Silent until the layer actually grew, and silent again once it is trimmed back.
                knowledge.rules_growth(ctx),
-               _hidden_line(ctx)]
-    with contextlib.suppress(Exception):
-        notices.append(skillcheck.board_line(ctx))
-    # Empty in every repository whose tasks already live in the ledger, which is the
-    # steady state — this only speaks while a workaround is still lying around.
-    # Brought up to date here rather than named as a command, because the command was
-    # refused by the classifier it exists to inform (#116). Writes nothing when nothing
-    # moved, which is every session after the first.
-    notices.append(policy.refresh(ctx, cfg.test_command))
+               _hidden_line(ctx),
+               # A settings file that does not parse, or the founder's rules that do nothing.
+               standing]
     body += board.fit_notices(ctx, notices, budget - board.size(body))
     # After compaction only, with a ceiling of its own: it is the work in flight, not a notice.
     body += _restored_line(ctx, event)

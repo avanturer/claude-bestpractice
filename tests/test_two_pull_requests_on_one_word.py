@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timezone
 from unittest import mock
 
-from helpers import git, sid
+from helpers import git, sid, stub_program
 from test_pullrequest import PRCase
 
 from claude_bestpractice import evidence, pullrequest
@@ -35,8 +35,7 @@ class TwoPullRequestsCase(PRCase):
         git(["remote", "add", "origin", "https://github.com/o/r.git"], self.repo)
         self.stubs = self.tmp / "gh-stub"
         self.stubs.mkdir()
-        (self.stubs / "gh").write_text("#!/bin/sh\nprintf '%s' \"$FAKE_GH_LIST\"\n")
-        (self.stubs / "gh").chmod(0o755)
+        stub_program(self.stubs, "gh", "#!/bin/sh\nprintf '%s' \"$FAKE_GH_LIST\"\n")
 
     def github_has(self, listed: list[dict]) -> None:
         """A `gh` first on PATH, answering `pr list` with `listed`."""

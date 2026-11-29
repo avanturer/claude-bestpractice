@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN, LIB
+from helpers import BIN, LIB, stub_program
 from test_defects_seen_on_this_version import SeenOnVersionsCase
 
 from claude_bestpractice import defects
@@ -141,8 +141,8 @@ class TestAReportIsFiledWhenItIsCaptured(FiledAsTheyComeCase):
     def test_two_senders_at_once_file_each_report_once(self):
         for n in range(3):
             self.captured(f"report {n}: the gate refused something it should have allowed")
-        slow = self.stubs / "gh"
-        slow.write_text(slow.read_text().replace(
+        slow = (self.stubs / "gh").read_text(encoding="utf-8")
+        stub_program(self.stubs, "gh", slow.replace(
             '"issue create") echo', '"issue create") sleep 0.3; echo'))
         senders = [subprocess.Popen([sys.executable, str(BIN / "claude-bp-report"), "send"],
                                     cwd=str(self.repo), stdout=subprocess.DEVNULL,

@@ -194,9 +194,9 @@ class TestItConverges(PolicyCase):
     def test_the_board_does_not_claim_a_refresh_it_did_not_write(self):
         """It said "refreshed 4 fact(s)" over a file it had just declined to touch."""
         self.settings.write_text("{ not json", encoding="utf-8")
-        said = policy.refresh(self.ctx(), self.checks(), self.home)
-        self.assertNotIn("refreshed", said)
-        self.assertIn("not valid JSON", said)
+        changed, standing = policy.refresh(self.ctx(), self.checks(), self.home)
+        self.assertEqual("", changed)
+        self.assertIn("not valid JSON", standing)
 
     def test_a_byte_order_mark_is_read_and_carried_through(self):
         """How several Windows editors save UTF-8. The founder's keys survive the write."""
@@ -215,15 +215,26 @@ class TestItConverges(PolicyCase):
         self.assertEqual("{ not json", self.settings.read_text(encoding="utf-8"))
 
     def test_the_board_says_nothing_once_it_is_current(self):
-        self.assertNotEqual("", policy.refresh(self.ctx(), self.checks(), self.home))
-        self.assertEqual("", policy.refresh(self.ctx(), self.checks(), self.home))
+        self.assertNotEqual(("", ""), policy.refresh(self.ctx(), self.checks(), self.home))
+        self.assertEqual(("", ""), policy.refresh(self.ctx(), self.checks(), self.home))
+
+    def test_what_it_changed_is_said_once_and_what_the_founder_owns_every_time(self):
+        """A session start never holds back the first line for room, because no later start
+        has it to show; the second is true at every start until the founder deletes the rules,
+        so it takes its turn with the other notices (decision 0115)."""
+        self.hand_written()
+        changed, standing = policy.refresh(self.ctx(), self.checks(), self.home)
+        self.assertIn("refreshed", changed)
+        self.assertNotIn("permissions.allow", changed)
+        self.assertIn("2 rule(s) in the founder's permissions.allow", standing)
+        self.assertEqual(("", standing), policy.refresh(self.ctx(), self.checks(), self.home))
 
     def test_the_refresh_writes_rather_than_asking_for_a_command_to_be_run(self):
         """The command was refused by the classifier it exists to inform, so the founder
         could only reach it by hand-editing the file it exists to stop them editing (#116).
         A hook runs where no classifier stands."""
         self.assertFalse(self.settings.exists())
-        said = policy.refresh(self.ctx(), self.checks(), self.home)
+        said, _standing = policy.refresh(self.ctx(), self.checks(), self.home)
         self.assertIn("refreshed", said)
         self.assertTrue(self.settings.exists())
         mine = [e for e in self.read()["autoMode"]["environment"]
@@ -400,7 +411,7 @@ class TestABlockForARepositoryThatIsGone(PolicyCase):
         reached 2.6 MB across 8,712 entries, and every session start parsed all of it to
         print one line about itself."""
         self.written("/tmp/definitely-not-here-12345", "/tmp/also-gone-98765")
-        said = policy.refresh(self.ctx(), self.checks(), self.home)
+        said, _standing = policy.refresh(self.ctx(), self.checks(), self.home)
 
         self.assertNotIn("yourself", said, "still asking the founder to do it")
         self.assertIn("dropped 2 block(s)", said)
@@ -411,7 +422,7 @@ class TestABlockForARepositoryThatIsGone(PolicyCase):
         """Silent in the steady state, which is every session after the first."""
         self.written(str(self.repo))
         policy.refresh(self.ctx(), self.checks(), self.home)
-        self.assertEqual("", policy.refresh(self.ctx(), self.checks(), self.home))
+        self.assertEqual(("", ""), policy.refresh(self.ctx(), self.checks(), self.home))
 
     def test_a_drop_is_never_silent_just_because_the_facts_were_current(self):
         """The interesting state is in-sync AND something dropped. Writing to the
@@ -419,14 +430,14 @@ class TestABlockForARepositoryThatIsGone(PolicyCase):
         edited their file on a whim, which is the rule `repaired_line` exists for."""
         self.written(str(self.repo))
         policy.refresh(self.ctx(), self.checks(), self.home)
-        self.assertEqual("", policy.refresh(self.ctx(), self.checks(), self.home))
+        self.assertEqual(("", ""), policy.refresh(self.ctx(), self.checks(), self.home))
 
         settings = self.read()
         settings["autoMode"]["environment"].append(
             "[claude-bestpractice /tmp/definitely-not-here-12345] a fact about it")
         self.settings.write_text(json.dumps(settings), encoding="utf-8")
 
-        self.assertIn("dropped 1 block(s)", policy.refresh(self.ctx(), self.checks(), self.home))
+        self.assertIn("dropped 1 block(s)", policy.refresh(self.ctx(), self.checks(), self.home)[0])
 
     def test_the_founders_own_lines_survive_a_session_start(self):
         """The prune became automatic; the line it must never cross did not move."""

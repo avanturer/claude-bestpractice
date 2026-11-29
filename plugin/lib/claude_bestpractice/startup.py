@@ -242,11 +242,27 @@ def called_servers(ctx: GitContext, days: float = USED_WITHIN_DAYS, home: Path |
     passed by.
     """
     paths = spend.transcripts(ctx, days=days, home=home)
-    with store.guarded_json(store.tier_b(ctx, CALLS_FILE), default={}) as box:
-        before = box[0] if isinstance(box[0], dict) else {}
-        after = {str(path): _calls_of(path, before.get(str(path))) for path in paths}
+    calls = store.tier_b(ctx, CALLS_FILE)
+    # Read with the lock free: re-reading every changed transcript took seconds, and a second
+    # `claude-bp rules` waiting that long for the lock died on `LockTimeout`. Taken only to
+    # merge and write, keeping whichever read of a transcript is the later.
+    known = store.read_json(calls, default={})
+    before = known if isinstance(known, dict) else {}
+    read = {str(path): _calls_of(path, before.get(str(path))) for path in paths}
+    with store.guarded_json(calls, default={}) as box:
+        now = box[0] if isinstance(box[0], dict) else {}
+        after = {key: _later(entry, now.get(key)) for key, entry in read.items()}
         box[0] = after
     return {key for entry in after.values() for key in entry[2]}
+
+
+def _later(ours: list, theirs: object) -> list:
+    """Of two `_calls_of` reads of one transcript, the one taken after it last changed:
+    `theirs`, written by a caller running beside this one, when it saw a newer file."""
+    if (isinstance(theirs, list) and len(theirs) == 3 and isinstance(theirs[2], list)
+            and isinstance(theirs[1], (int, float)) and theirs[1] > ours[1]):
+        return theirs
+    return ours
 
 
 # What each transcript's answers called, by path, with the size and time it was read at: a

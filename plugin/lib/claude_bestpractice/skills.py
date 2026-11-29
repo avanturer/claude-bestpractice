@@ -43,9 +43,26 @@ _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 _KEY = re.compile(r"^(?P<indent>\s*)(?P<key>[A-Za-z0-9_.-]+):\s*(?P<value>.*)$")
 _BLOCK_SCALARS = {"|", ">", "|-", ">-", "|+", ">+"}
-# What a YAML plain scalar may not hold (`: `, ` #`, a closing `:`) or open on (a c-indicator, or
-# `- ` and `? `). Quotes are read as quoting before this is asked.
-_NOT_PLAIN = re.compile(r": | #|:$|^[\[\]{}#&*!%@`,]|^[-?] ")
+# What a YAML plain scalar may not hold (`: `, a closing `:`) or open on (a c-indicator, or `- `
+# and `? `), asked once its comment is cut. A quoted value and a flow collection (`[Read, Grep]`,
+# `{a: 1}`) are no plain scalars, and are never asked.
+_NOT_PLAIN = re.compile(r": |:$|^[\[\]{}&*!%@`,]|^[-?] ")
+# A comment: `#` opening the value or after a space. The `#` of `C#` is text.
+_COMMENT = re.compile(r"(?:^|\s)#.*$")
+def _is_flow(value: str) -> bool:
+    """A whole flow collection, `[Read, Grep]` or `{a: 1}`, its comment already cut. Only
+    opening on a bracket is no collection: `[Beta] Weekly reports` is a plain scalar YAML
+    refuses, and Claude Code loads its skill with no description."""
+    return (value[:1], value[-1:]) in (("[", "]"), ("{", "}"))
+# A quoted value, and the comment it may carry after its closing quote.
+_DOUBLE_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
+_SINGLE_QUOTED = re.compile(r"'((?:[^']|'')*)'\s*(?:#.*)?$")
+# YAML's escapes in a double-quoted scalar; `json.dumps`, which `tools/vendor_skill.py` writes
+# descriptions with, emits a subset of them.
+_ESCAPE = re.compile(r"\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)")
+_ESCAPED = {"0": "\0", "a": "\a", "b": "\b", "t": "\t", "\t": "\t", "n": "\n", "v": "\v",
+            "f": "\f", "r": "\r", "e": "\x1b", " ": " ", '"': '"', "/": "/", "\\": "\\",
+            "N": "\x85", "_": "\xa0", "L": "\N{LINE SEPARATOR}", "P": "\N{PARAGRAPH SEPARATOR}"}
 
 
 @dataclass(frozen=True)
@@ -68,8 +85,8 @@ def meta(text: str) -> dict[str, str]:
     `<map>.<key>`: `metadata.reviewed`.
 
     The subset of YAML skills are written in, read without a YAML library (the plugin is
-    standard library only): scalars, quoted or not, and one level of nesting. A list or a
-    block scalar is skipped, not misread.
+    standard library only): scalars, quoted or not, a comment after one, and one level of
+    nesting. A list or a block scalar is skipped, not misread.
     """
     head, sep, _ = text[3:].partition("\n---") if text.startswith("---") else ("", "", "")
     out: dict[str, str] = {}
@@ -84,18 +101,38 @@ def meta(text: str) -> dict[str, str]:
 def _entry(found: re.Match[str], parent: str) -> tuple[str, str, str]:
     """One frontmatter line: the map open after it, the name it is filed under ("" for a line
     that files nothing), and its value."""
-    key, value = found["key"], _unquoted(found["value"].strip())
+    raw = found["value"].strip()
+    key, value = found["key"], _scalar(raw)
     if value in _BLOCK_SCALARS:
         return "", "", ""
+    if _is_flow(_COMMENT.sub("", raw).rstrip()):
+        return (parent if found["indent"] else ""), "", ""
     if not found["indent"]:
         return ("", key, value) if value else (key, "", "")
     return (parent, f"{parent}.{key}", value) if parent and value else (parent, "", "")
 
 
-def _unquoted(value: str) -> str:
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-        return value[1:-1]
-    return value
+def _scalar(value: str) -> str:
+    """A value as YAML reads it: a quoted one without its quotes, its escapes undone (`\\"` is
+    `"`, `''` is `'`), a plain one without the comment after it. A quote left open is read as
+    written. Cut at the quotes alone, `description: "say \\"hi\\""`, as the vendor tool writes
+    it, read back with its backslashes.
+    """
+    found = _DOUBLE_QUOTED.match(value)
+    if found:
+        return _ESCAPE.sub(_unescaped, found[1])
+    found = _SINGLE_QUOTED.match(value)
+    if found:
+        return found[1].replace("''", "'")
+    return _COMMENT.sub("", value).rstrip()
+
+
+def _unescaped(found: re.Match[str]) -> str:
+    code = found[1]
+    if code[0] in "xuU" and len(code) > 1:
+        point = int(code[1:], 16)
+        return chr(point) if point <= 0x10FFFF else found[0]
+    return _ESCAPED.get(code, found[0])
 
 
 def read(path: Path) -> Skill | None:
@@ -156,16 +193,19 @@ def not_yaml(text: str) -> list[str]:
     """Each frontmatter line a YAML parser refuses for an unquoted value, one line each.
 
     `meta` reads `description: Make video repeatably: clips ...` as one string, and YAML does
-    not: a plain scalar may not hold `: ` or ` #`, nor open on an indicator. Claude Code
-    2.1.332 then loads the skill with every frontmatter field dropped, its description too, so
-    nothing tells a session when to use it; seven pack skills shipped that way, and only
-    `claude plugin validate` said so. A quoted value, a block scalar and a map open are fine.
+    not: a plain scalar may not hold `: `, nor open on an indicator. Claude Code 2.1.332 then
+    loads the skill with every frontmatter field dropped, its description too, so nothing tells
+    a session when to use it; seven pack skills shipped that way, and only `claude plugin
+    validate` said so. A quoted value, a block scalar, a map open, a flow collection and a
+    comment after a value are YAML, and are not named: quoted, `[Read, Grep]` is a string.
     """
     head, sep, _ = text[3:].partition("\n---") if text.startswith("---") else ("", "", "")
     found = []
     for entry in filter(None, map(_KEY.match, head.splitlines() if sep else [])):
-        value = entry["value"].strip()
-        if value[:1] not in ("", '"', "'") and value not in _BLOCK_SCALARS and _NOT_PLAIN.search(value):
+        value = _COMMENT.sub("", entry["value"].strip()).rstrip()
+        if value[:1] in ("", '"', "'") or _is_flow(value) or value in _BLOCK_SCALARS:
+            continue
+        if _NOT_PLAIN.search(value):
             found.append(f"`{entry['key']}` is not valid YAML unquoted, so the skill loads "
                          f"with no frontmatter: write it in double quotes")
     return found

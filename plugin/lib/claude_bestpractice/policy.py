@@ -350,8 +350,14 @@ def apply(ctx: GitContext, test_command: list[str], home: Path | None = None) ->
     return found
 
 
-def refresh(ctx: GitContext, test_command: list[str], home: Path | None = None) -> str:
+def refresh(ctx: GitContext, test_command: list[str], home: Path | None = None) -> tuple[str, str]:
     """Bring the generated facts up to date here, and say what changed. Usually silent.
+
+    Two lines, said differently at a session start (decision 0115): what this call changed,
+    facts refreshed and blocks dropped, is true at this start only and is never held back for
+    room; what holds until the founder acts, a file that does not parse or rules of theirs
+    that do nothing, is true at every start and takes its turn with the other notices. Each
+    is "" when there is nothing to say.
 
     Done IN THE HOOK rather than named as a command, because a command is a thing the
     classifier gets to refuse — and it refused this one: `claude-bp policy --apply` was
@@ -378,10 +384,8 @@ def refresh(ctx: GitContext, test_command: list[str], home: Path | None = None) 
     dropped = prune(home)
     found = apply(ctx, test_command, home)
     if found.unreadable:
-        return (f"\nauto-mode policy: {settings_path(home)} is not valid JSON, so nothing was "
-                "written to it. Claude Code names the error at its next start.")
-    if found.in_sync and not found.dead and not dropped:
-        return ""
+        return "", (f"\nauto-mode policy: {settings_path(home)} is not valid JSON, so nothing "
+                    "was written to it. Claude Code names the error at its next start.")
     parts = []
     if not found.in_sync:
         parts.append(f"refreshed {len(found.add)} fact(s) about this repository")
@@ -389,9 +393,8 @@ def refresh(ctx: GitContext, test_command: list[str], home: Path | None = None) 
         parts.append(
             f"dropped {len(dropped)} block(s) naming a repository that is gone"
         )
-    if found.dead:
-        parts.append(
-            f"{len(found.dead)} rule(s) in the founder's permissions.allow no longer do "
-            "anything — `claude-bp policy` names them; deleting them is theirs"
-        )
-    return f"\nauto-mode policy: {'; '.join(parts)}."
+    changed = f"\nauto-mode policy: {'; '.join(parts)}." if parts else ""
+    standing = (f"\nauto-mode policy: {len(found.dead)} rule(s) in the founder's permissions.allow "
+                "no longer do anything — `claude-bp policy` names them; deleting them is theirs."
+                if found.dead else "")
+    return changed, standing

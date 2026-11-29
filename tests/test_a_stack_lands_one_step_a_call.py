@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from helpers import BIN, RepoCase, git
+from helpers import BIN, RepoCase, git, stub_program
 
 from claude_bestpractice import pullrequest
 
@@ -61,8 +61,12 @@ class StackCase(RepoCase):
         ]})
         stubs = self.tmp / "stubs"
         stubs.mkdir()
-        (stubs / "gh").write_text(GH % str(self.state_file))
-        (stubs / "gh").chmod(0o755)
+        # The answers are Python, handed to it by a shell stub: `stub_program` makes that one
+        # found on Windows too, where a bare `gh` file never is.
+        answers = stubs / "gh_answers.py"
+        answers.write_text(GH % str(self.state_file), encoding="utf-8")
+        stub_program(stubs, "gh", f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" '
+                                  f'"{answers.as_posix()}" "$@"\n')
         self.env = {**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}"}
 
     def github(self, state: dict) -> None:

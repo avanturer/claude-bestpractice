@@ -65,6 +65,17 @@ class StartupCase(RepoCase):
         path.write_text("\n".join(rows) + "\n", encoding="utf-8")
         return path
 
+    def _crowd(self) -> None:
+        from claude_bestpractice import attempts, board, plan
+
+        ctx = self.ctx()
+        for n in range(12):
+            attempts.record(ctx, f"подход {n}", "не сработало, потому что " * 6, [f"src/m{n}.py"])
+            board.add_open_item(ctx, f"item-{n}", f"открытый вопрос {n} про модуль " * 5,
+                                ctx.branch, "s0", [])
+        for n in range(12):
+            plan.add(ctx, f"задача {n}: " + "описание " * 8, paths=[f"src/t{n}.py"], done_when="x")
+
 
 class TestTheFirstRequestIsItemised(StartupCase):
     def test_each_part_is_read_off_the_rows_before_the_first_answer(self):
@@ -135,6 +146,26 @@ class TestATranscriptIsReadOnce(StartupCase):
         self.assertTrue(startup.was_called("claude.ai GitHub",
                                            startup.called_servers(self.ctx(), home=self.home)))
 
+    def test_transcripts_are_read_with_the_lock_free(self):
+        """A second `claude-bp rules` waited for the lock while the first re-read every changed
+        transcript, seconds of a founder's 5.1 GB, and died on `LockTimeout`."""
+        from claude_bestpractice import startup, store
+
+        self.transcript("s1", _start())
+        calls = store.tier_b(self.ctx(), startup.CALLS_FILE)
+        lock = calls.with_suffix(calls.suffix + ".lock")
+
+        def read_beside_another_caller(_path: Path) -> set[str]:
+            with store.file_lock(lock, timeout=0.2):
+                return {"claude_ai_exa"}
+
+        with mock.patch.object(startup, "_called_in", side_effect=read_beside_another_caller):
+            found = startup.called_servers(self.ctx(), home=self.home)
+        self.assertTrue(startup.was_called("claude.ai Exa", found))
+        self.assertTrue(startup.was_called("claude.ai Exa",
+                                           startup.called_servers(self.ctx(), home=self.home)),
+                        "what was read outside the lock is still written down")
+
 
 class TestAListedSkillIsNotGone(StartupCase):
     def test_a_skill_the_newest_session_was_listed_is_loadable_though_no_disk_has_it(self):
@@ -148,17 +179,6 @@ class TestAListedSkillIsNotGone(StartupCase):
 
 
 class TestTheBoardFitsItsBudget(StartupCase):
-    def _crowd(self) -> None:
-        from claude_bestpractice import attempts, board, plan
-
-        ctx = self.ctx()
-        for n in range(12):
-            attempts.record(ctx, f"подход {n}", "не сработало, потому что " * 6, [f"src/m{n}.py"])
-            board.add_open_item(ctx, f"item-{n}", f"открытый вопрос {n} про модуль " * 5,
-                                ctx.branch, "s0", [])
-        for n in range(12):
-            plan.add(ctx, f"задача {n}: " + "описание " * 8, paths=[f"src/t{n}.py"], done_when="x")
-
     def test_whole_parts_go_least_needed_first_and_the_board_says_where_they_are(self):
         from claude_bestpractice import board
 
@@ -178,6 +198,30 @@ class TestTheBoardFitsItsBudget(StartupCase):
                                                "source": "startup"})
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertLessEqual(board.size(body), board.SESSION_START_BYTES)
+
+
+class TestWhatIsSaidOnceIsNeverHeldBack(StartupCase):
+    def test_a_card_filed_and_a_refresh_are_said_at_the_start_they_happened(self):
+        """Each is true at one start only. In the rotation they came last among the notices
+        never shown, were left off for room, and no later start had them to show."""
+        from claude_bestpractice import board, store
+
+        from test_a_skill_followed_as_written import BROKEN
+
+        self._crowd()
+        self.write(".claude/skills/stack/SKILL.md", BROKEN)
+        ctx = self.ctx()
+        store.write_json(store.tier_b(ctx, "auto-mode-denials.json"),
+                         [{"tool": "Bash", "detail": "rm -rf build"}] * 4)
+        proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
+                                               "source": "startup"})
+        body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("auto-mode policy: refreshed", body)
+        self.assertIn("cannot be followed as written", body)
+        self.assertLessEqual(board.size(body), board.SESSION_START_BYTES)
+        left = " ".join(board.notices_left_off(ctx))
+        self.assertNotIn("auto-mode policy", left)
+        self.assertNotIn("cannot be followed", left)
 
 
 class TestNoticesTakeTurns(StartupCase):

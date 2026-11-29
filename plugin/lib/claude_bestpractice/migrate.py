@@ -28,6 +28,7 @@ command.
 from __future__ import annotations
 
 import calendar
+import os
 import re
 import subprocess
 import time
@@ -2044,22 +2045,99 @@ def _withdraw_skill_cards_filed_in_error(ctx: GitContext) -> str:
             "as the checker now reads them" if taken else "")
 
 
+# What `redact.strip_control` dropped from a cp1251 reading of Cyrillic: the second byte of
+# a capital Р (D0 A0, read as a no-break space) and of a capital Э (D0 AD, a soft hyphen).
+_LOST_AFTER_D0 = {"Р": 0xA0, "Э": 0xAD}
+_CONSONANTS = set("бвгджзйклмнпрстфхцчшщ")
+_ESCAPED = range(0xDC80, 0xDD00)
+
+
+def _second_byte_lost_after_d0(raw: bytes, at: int) -> int:
+    """The byte `strip_control` took from the D0 at `at`: Э before a small consonant, as in
+    «Это», «Эх», «Экран»; Р everywhere else, as in «Релиз», «РФ», «ПРИВЕТ»."""
+    following = raw[at + 1:at + 3].decode("utf-8", "replace")[:1]
+    return _LOST_AFTER_D0["Э" if following in _CONSONANTS else "Р"]
+
+
+def _with_lost_second_bytes(raw: bytes) -> tuple[bytes, int]:
+    """`raw` with each D0 that `strip_control` left alone given its second byte back, and how
+    many were guessed. A D0 at the very end is a cut, and the cut is left for the decoder."""
+    mended = bytearray()
+    guessed = 0
+    for at, byte in enumerate(raw):
+        mended.append(byte)
+        if byte == 0xD0 and at + 1 < len(raw) and not 0x80 <= raw[at + 1] <= 0xBF:
+            mended.append(_second_byte_lost_after_d0(raw, at))
+            guessed += 1
+    return bytes(mended), guessed
+
+
+def _decodes_nearly_whole(read: str, unproven: int) -> bool:
+    """At least one character decoded, and at most one in five of them unproven: a byte left
+    as it was, a second byte guessed, a cut dropped. Counting the last two is what keeps a
+    right «Deploy to РФ» as written: its Р took a guessed byte and its Ф was dropped as a cut,
+    and with neither counted it read as one decoded character and nothing kept."""
+    kept = sum(1 for ch in read if ord(ch) in _ESCAPED) + unproven
+    decoded = sum(1 for ch in read if ord(ch) > 0x7F and ord(ch) not in _ESCAPED)
+    return bool(decoded) and kept * 4 <= decoded
+
+
+def _unescaped(read: str, page: str) -> str:
+    """Each byte UTF-8 did not take, as the character `page` reads it."""
+    return "".join(bytes([ord(ch) - 0xDC00]).decode(page) if ord(ch) in _ESCAPED else ch
+                   for ch in read)
+
+
 def _read_back_as_utf8(text: str, page: str) -> str:
     """`text` as it was before a reader decoded its UTF-8 bytes with `page`, or `text` itself
-    where it is no such reading: ASCII, outside `page`, or bytes that are no UTF-8."""
+    where it is no such reading.
+
+    Read run by run, never whole, since what was stored is not a bare reading: the plugin
+    wrote its own words right beside it (the `…` of `drafts.TRUNCATED` is cp1251 byte 0x85,
+    which no UTF-8 takes there), and `strip_control` dropped the half of a capital Р or Э
+    that cp1251 shows as unprintable. A byte no UTF-8 takes stays the character it was; a D0
+    with its second byte gone gets one back. Russian written right is told from a reading by
+    count: its cp1251 bytes are almost never UTF-8, while a reading decodes nearly whole, so
+    it is taken only where at most one byte in five stays as it was. A statement or title cut
+    inside a character loses that half, before `drafts.TRUNCATED` where the plugin added it.
+    """
+    import codecs
+
+    from .drafts import TRUNCATED
+
     if text.isascii():
         return text
+    head, marker = (text[:-len(TRUNCATED)], TRUNCATED) if text.endswith(TRUNCATED) else (text, "")
     try:
-        raw = text.encode(page)
+        raw = head.encode(page)
     except UnicodeError:
         return text
-    # A cut by characters can split a character's two or three UTF-8 bytes.
-    for end in (len(raw), len(raw) - 1, len(raw) - 2):
-        try:
-            return raw[:end].decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-    return text
+    guessed = 0
+    if page.replace("-", "").lower() in ("cp1251", "windows1251"):
+        raw, guessed = _with_lost_second_bytes(raw)
+    decoder = codecs.getincrementaldecoder("utf-8")("surrogateescape")
+    read = decoder.decode(raw, final=False)
+    cut = len(decoder.getstate()[0])
+    if not _decodes_nearly_whole(read, guessed + cut):
+        return text
+    return _unescaped(read, page) + marker
+
+
+def _ansi_code_page() -> str:
+    """The code page an older version's streams spoke, which is the locale's own.
+
+    Not `locale.getpreferredencoding`: in UTF-8 mode (`PYTHONUTF8=1`, and the default from
+    Python 3.15, which the `.cmd` shims' `py -3` picks once installed) it answers utf-8 on
+    any machine, and the repair would mark itself done having read nothing.
+    """
+    import locale
+
+    getencoding = getattr(locale, "getencoding", None)  # 3.11+
+    if os.name != "nt":
+        return getencoding() if getencoding else locale.getpreferredencoding(False)
+    import ctypes
+
+    return f"cp{ctypes.windll.kernel32.GetACP()}"
 
 
 def _mend_words_read_in_the_locales_code_page(ctx: GitContext) -> str:
@@ -2073,11 +2151,10 @@ def _mend_words_read_in_the_locales_code_page(ctx: GitContext) -> str:
     cp1251 bytes are no UTF-8. A title cut inside a character loses that half.
     """
     import codecs
-    import locale
 
     from . import plan, sessions
 
-    page = locale.getpreferredencoding(False)
+    page = _ansi_code_page()
     try:
         if codecs.lookup(page).name == "utf-8":
             return ""
@@ -2087,7 +2164,7 @@ def _mend_words_read_in_the_locales_code_page(ctx: GitContext) -> str:
     for rec in sessions.load_all(ctx):
         fixed = _read_back_as_utf8(rec.task_statement, page)
         if fixed != rec.task_statement:
-            sessions.touch(ctx, rec.session_id, task_statement=fixed)
+            sessions.amend(ctx, rec.session_id, task_statement=fixed)
             statements += 1
     titles = 0
     for task in plan.load_all(ctx):
@@ -2160,6 +2237,9 @@ _REPAIRS = {
         (1, _drop_our_state_from_a_git_dir_that_is_no_repository),
     "0053-withdraw-skill-cards-filed-in-error": (1, _withdraw_skill_cards_filed_in_error),
     "0054-mend-words-read-in-the-wrong-code-page": (1, _mend_words_read_in_the_locales_code_page),
+    # 0054 read a statement whole and missed what the plugin stored beside the reading; it
+    # marked itself done there all the same, so the run-by-run reading needs its own key.
+    "0055-mend-the-words-0054-left-wrong": (1, _mend_words_read_in_the_locales_code_page),
 }
 
 

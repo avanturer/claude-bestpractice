@@ -21,6 +21,8 @@ repository, or the founder wrote `"report_defects": "auto"`.
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -50,8 +52,8 @@ def newer_version(gh: str = "gh") -> str:
         return newer
     try:
         proc = subprocess.run(
-            [gh, "release", "view", "--repo", defects.REPORT_REPO,
-             "--json", "tagName", "--jq", ".tagName"],
+            gh_command(gh, ["release", "view", "--repo", defects.REPORT_REPO,
+                            "--json", "tagName", "--jq", ".tagName"]),
             capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -103,6 +105,36 @@ def cmd_list(ctx) -> int:
     return 0
 
 
+def gh_command(gh: str, args: list[str]) -> list[str] | str:
+    """`gh` and `args` as `subprocess.run` takes them, safe for whatever program PATH named.
+
+    PATH may name a `.cmd` or a `.bat`, a stub or a shim, and Windows runs one through
+    cmd.exe, which reads the command line Python quoted for a C program by rules of its own:
+    a newline ends the command, `%VAR%` expands inside quotes, and a `"` in an argument
+    leaves what follows it unquoted, so an `&` there runs a command. A report's body was cut
+    at its first line and its `--label bug` lost. So the body goes on stdin, never here, and
+    such a program gets the command line `for_cmd` writes.
+    """
+    if os.name == "nt" and gh.lower().endswith((".cmd", ".bat")):
+        return for_cmd([gh, *args])
+    return [gh, *args]
+
+
+def for_cmd(argv: list[str]) -> str:
+    """`argv` as one command line cmd.exe hands on unchanged: every argument in double quotes,
+    with nothing in it that cmd.exe reads inside them. A newline is a space, a `"` is a `'`,
+    a `%` is the full-width percent sign; backslashes before the closing quote are doubled,
+    as the C runtime of the program cmd.exe starts reads them. The program's path is quoted as
+    it is.
+    """
+    def quoted(arg: str) -> str:
+        return '"' + re.sub(r"(\\+)$", r"\1\1", arg) + '"'
+
+    inert = [re.sub(r"[\r\n]+", " ", arg).replace('"', "'").replace("%", "\uff05")
+             for arg in argv[1:]]
+    return " ".join([f'"{argv[0]}"', *map(quoted, inert)])
+
+
 def cmd_send(ctx) -> int:
     """File what is sendable, one sender at a time.
 
@@ -145,9 +177,10 @@ def send_unsent(ctx) -> int:
     sent = 0
     for report in waiting:
         proc = subprocess.run(
-            [gh, "issue", "create", "--repo", defects.REPORT_REPO,
-             "--title", defects.title(report), "--body", defects.body(report),
-             "--label", "bug"],
+            gh_command(gh, ["issue", "create", "--repo", defects.REPORT_REPO,
+                            "--title", defects.title(report), "--body-file", "-",
+                            "--label", "bug"]),
+            input=defects.body(report),
             capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=120,
         )
         if proc.returncode != 0:

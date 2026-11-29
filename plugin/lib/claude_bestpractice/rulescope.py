@@ -421,9 +421,21 @@ def over_budget(ctx: GitContext) -> list[tuple[str, int, list[tuple[str, int]]]]
     for name, size in files:
         if size < SECTIONED_FROM_BYTES:
             continue
-        path = Path.home() / name[2:] if name.startswith("~/") else ctx.worktree_root / name
-        out.append((name, size, sorted(sections(_read(path)), key=lambda part: -part[1])))
+        out.append((name, size, sorted(sections(_text_of(ctx, name)), key=lambda part: -part[1])))
     return out
+
+
+def _text_of(ctx: GitContext, name: str) -> str:
+    """What `cost` counted under `name`: MEMORY.md as far as it loads, any other file whole.
+    MEMORY.md's name is no path, and turned into one it read as nothing, so its entry had no
+    sections."""
+    if name != MEMORY_AS_LOADED:
+        return _read(Path.home() / name[2:] if name.startswith("~/") else ctx.worktree_root / name)
+    index = memory_index(ctx)
+    try:
+        return _memory_loaded(index).decode("utf-8", errors="ignore") if index else ""
+    except OSError:
+        return ""
 
 
 def memory_index(ctx: GitContext) -> Path | None:
@@ -699,10 +711,14 @@ def _shown(ctx: GitContext, path: Path) -> str:
     return str(path)
 
 
-def _memory_as_loaded(index: Path) -> int:
-    """The bytes of MEMORY.md Claude Code loads: the first 200 lines, at most 25 KB."""
+# `cost`'s name for MEMORY.md, which is no path: `_text_of` reads it from `memory_index`.
+MEMORY_AS_LOADED = "MEMORY.md (auto memory, as loaded)"
+
+
+def _memory_loaded(index: Path) -> bytes:
+    """The part of MEMORY.md Claude Code loads: the first 200 lines, at most 25 KB."""
     head = b"".join(index.read_bytes().splitlines(keepends=True)[:MEMORY_LIMIT_LINES])
-    return min(len(head), MEMORY_LIMIT_BYTES)
+    return head[:MEMORY_LIMIT_BYTES]
 
 
 def cost(ctx: GitContext) -> tuple[int, list[tuple[str, int]]]:
@@ -724,7 +740,7 @@ def cost(ctx: GitContext) -> tuple[int, list[tuple[str, int]]]:
         files.append((_shown(ctx, path), path.stat().st_size))
     index = memory_index(ctx) if auto_memory_on(ctx) else None
     if index is not None:
-        files.append(("MEMORY.md (auto memory, as loaded)", _memory_as_loaded(index)))
+        files.append((MEMORY_AS_LOADED, len(_memory_loaded(index))))
     files.sort(key=lambda item: -item[1])
     return sum(size for _name, size in files), files
 

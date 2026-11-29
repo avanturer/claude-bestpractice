@@ -12,10 +12,11 @@ import os
 import shutil
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN, RepoCase, stub_program
+from helpers import BIN, RepoCase, gate_module, stub_program
 
 from claude_bestpractice import __version__, defects, store
 
@@ -26,11 +27,13 @@ class SeenOnVersionsCase(RepoCase):
         self.stubs = self.tmp / "stubs"
         self.stubs.mkdir()
         self.calls = self.stubs / "calls"
-        # `gh` first on PATH: logs every call, prints `$FAKE_RELEASE` for `release view`,
-        # and an issue link for `issue create`.
+        self.body_sent = self.stubs / "body"
+        # `gh` first on PATH: logs every call, keeps what `issue create` reads on stdin, prints
+        # `$FAKE_RELEASE` for `release view`, and an issue link for `issue create`.
         stub_program(self.stubs, "gh",
             "#!/bin/sh\n"
             f"echo \"$*\" >> '{self.calls.as_posix()}'\n"
+            f'[ "$1 $2" = "issue create" ] && cat > \'{self.body_sent.as_posix()}\'\n'
             'case "$1 $2" in\n'
             '  "release view") [ -n "$FAKE_RELEASE" ] || exit 1; echo "$FAKE_RELEASE";'
             ' exit "${FAKE_RELEASE_EXIT:-0}";;\n'
@@ -128,6 +131,34 @@ class TestAReportFromAnOlderVersionIsHeldBack(SeenOnVersionsCase):
         self.assertIn("1 held back: last seen on ?,", self.report().stdout)
 
 
+class TestWhatIsFiledArrivesWhole(SeenOnVersionsCase):
+    """The body went as an argument, and a `gh` PATH named as a `.cmd` runs through cmd.exe,
+    which ended it at its first newline and lost `--label bug` after it. It goes on stdin."""
+
+    def test_the_body_and_the_label_arrive(self):
+        self.captured("the evidence gate refused a turn whose suite had passed")
+        body = defects.body(defects.unsent(self.ctx())[0])
+        self.assertIn("\n", body.strip())
+        proc = self.report("send")
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        filed = self.issues_filed()
+        self.assertEqual(1, len(filed), filed)
+        self.assertTrue(filed[0].endswith("--body-file - --label bug"), filed[0])
+        self.assertEqual(body, self.body_sent.read_text(encoding="utf-8"))
+
+    def test_a_title_cmd_exe_would_act_on_is_written_inert(self):
+        """Quoted whole, with no `"` to end the quoting early, no `%` to expand and no newline
+        to end the command: the `&` stays text."""
+        report = gate_module("claude-bp-report")
+        line = report.for_cmd(["C:\\stubs\\gh.cmd", "issue", 'a "b" & calc %PATH%\nnext', "ends\\"])
+        self.assertEqual('"C:\\stubs\\gh.cmd" "issue" "a \'b\' & calc \uff05PATH\uff05 next" "ends\\\\"',
+                         line)
+        with mock.patch.object(report.os, "name", "nt"):
+            self.assertIsInstance(report.gh_command("C:\\stubs\\GH.CMD", ["issue"]), str)
+            self.assertEqual(["C:\\gh\\gh.exe", "issue"],
+                             report.gh_command("C:\\gh\\gh.exe", ["issue"]))
+
+
 class TestNothingIsSentFromAVersionAReleasePassed(SeenOnVersionsCase):
     def test_a_newer_release_holds_every_report_and_names_the_update(self):
         self.captured("the evidence gate refused a turn whose suite had passed")
@@ -179,6 +210,4 @@ class TestNothingIsSentFromAVersionAReleasePassed(SeenOnVersionsCase):
 
 
 if __name__ == "__main__":
-    import unittest
-
     unittest.main()

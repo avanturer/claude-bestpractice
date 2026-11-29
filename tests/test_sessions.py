@@ -335,9 +335,58 @@ class TestCrossWorktree(RepoCase):
         agent = hookio.compose_session_id("chat-1", str(wt_ctx.worktree_root))
         self.assertNotEqual(chat, agent)
         self.assertIsNone(sessions.acquire_lease(main_ctx, chat, "src/shared.py"))
-        self.assertIsNone(sessions.acquire_lease(wt_ctx, agent, "src/shared.py"))
-        self.assertEqual([], sessions.elsewhere_on(wt_ctx, "src/shared.py", agent))
+        self.assertIsNone(sessions.acquire_lease(wt_ctx, agent, "src/shared.py", agent_id="a1"))
+        self.assertEqual([], sessions.elsewhere_on(wt_ctx, "src/shared.py", agent, "a1"))
         self.assertEqual([], sessions.elsewhere_on(main_ctx, "src/shared.py", chat))
+
+    def test_two_agents_of_one_chat_hear_of_each_other(self):
+        """Siblings: each merges into the chat, and neither knows the other edits the file too.
+        The #386 fix passed over every id of the chat's harness, and they went unheard."""
+        from claude_bestpractice import hookio
+        from claude_bestpractice.gitctx import resolve
+
+        main_ctx = self.ctx()
+        first, second = resolve(self.add_worktree("agent-1")), resolve(self.add_worktree("agent-2"))
+        chat = hookio.compose_session_id("chat-1", str(main_ctx.worktree_root))
+        one = hookio.compose_session_id("chat-1", str(first.worktree_root))
+        two = hookio.compose_session_id("chat-1", str(second.worktree_root))
+        self.assertIsNone(sessions.acquire_lease(main_ctx, chat, "src/shared.py"))
+        self.assertIsNone(sessions.acquire_lease(first, one, "src/shared.py", agent_id="a1"))
+        self.assertIsNone(sessions.acquire_lease(second, two, "src/shared.py", agent_id="a2"))
+        self.assertEqual([one], sessions.elsewhere_on(second, "src/shared.py", two, "a2"))
+        self.assertEqual([two], sessions.elsewhere_on(first, "src/shared.py", one, "a1"))
+        self.assertEqual([], sessions.elsewhere_on(main_ctx, "src/shared.py", chat))
+
+    @unittest.skipIf(sessions._ancestors(os.getpid()) is None, "no /proc to tell processes apart")
+    def test_two_claude_p_of_one_chat_hear_of_each_other_and_not_of_it(self):
+        """`claude -p` workers share the chat's harness id from its environment, each a CLI of
+        its own under the chat's: side by side, they are siblings."""
+        from claude_bestpractice import hookio
+        from claude_bestpractice.gitctx import resolve
+
+        workers = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+                   for _ in range(2)]
+        for worker in workers:
+            self.addCleanup(worker.wait)
+            self.addCleanup(worker.kill)
+
+        def in_cli(pid: int):
+            return mock.patch.object(sessions, "resolve_owner",
+                                     return_value=(pid, sessions.PID_TRUST_OWNER))
+
+        main_ctx = self.ctx()
+        trees = [resolve(self.add_worktree(f"worker-{n}")) for n in range(2)]
+        chat = hookio.compose_session_id("chat-1", str(main_ctx.worktree_root))
+        ids = [hookio.compose_session_id("chat-1", str(tree.worktree_root)) for tree in trees]
+        with in_cli(os.getpid()):
+            self.assertIsNone(sessions.acquire_lease(main_ctx, chat, "src/shared.py"))
+        for tree, held_by, worker in zip(trees, ids, workers):
+            with in_cli(worker.pid):
+                self.assertIsNone(sessions.acquire_lease(tree, held_by, "src/shared.py"))
+        with in_cli(workers[1].pid):
+            self.assertEqual([ids[0]], sessions.elsewhere_on(trees[1], "src/shared.py", ids[1]))
+        with in_cli(os.getpid()):
+            self.assertEqual([], sessions.elsewhere_on(main_ctx, "src/shared.py", chat))
 
     def test_another_chat_in_another_tree_is_still_reported(self):
         """The other half, so the fix cannot be "a composed id is never named"."""
