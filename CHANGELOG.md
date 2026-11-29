@@ -53,6 +53,9 @@ the ones this release's own session met, and what keeps the next ones from shipp
 - **founder-defaults says what is enforced and what is advice** (#428, #434): the planner before
   code, a failing test first and LSP over grep are marked `[advisory]`. A first write to a risky
   path in a tree with no tests frozen is told so once, naming the planner and `claude-bp freeze`.
+- **A freeze holds its own card's tests, and they may be amended until the code begins**
+  (#435, decision 0126): another open card's tests stay writable, and the planner's amended tests
+  go in without `+refreeze` until a product file changes.
 - **The way into a new tree names `EnterWorktree` and the language server** left rooted where the
   session started (#431).
 

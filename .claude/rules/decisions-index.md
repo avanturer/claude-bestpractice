@@ -1,6 +1,5 @@
 # Decisions
 
-- [0115] A session's start is measured from its transcript, and what this plugin adds fits one budget — `decisions/0115-a-start-is-measured-from-its-transcript-and-fits-one-budget.md`
 - [0116] A script's calls meet every hook a direct call meets, and nothing here is built for scripts — `decisions/0116-a-scripts-calls-meet-every-hook-a-direct-call-meets.md`
 - [0117] The plugin holds the founder's global defaults, and keeps what they change after it — `decisions/0117-the-plugin-holds-the-founders-global-defaults.md`
 - [0118] A role runs as its definition says, a writer runs on Opus, and a reader never at max — `decisions/0118-a-role-runs-as-its-definition-says.md`
@@ -11,4 +10,5 @@
 - [0123] A card is costed against the first twenty, and a dearer repository steps down a fuse that bugs step back — `decisions/0123-a-card-is-costed-and-a-dearer-repository-steps-down-a-fuse.md`
 - [0124] A gate judges where the session works, and a release is asked about every call this machine's sessions made — `decisions/0124-a-gate-judges-where-the-session-works-and-a-release-replays-the-machine.md`
 - [0125] A reviewer's blocking verdict holds the pull request until a clean one, new code, or the founder's word — `decisions/0125-a-reviewers-blocking-verdict-holds-the-pull-request.md`
-- ... 110 older, see `decisions/`
+- [0126] A freeze holds its own card's tests, and they may be amended until the code begins — `decisions/0126-a-freeze-holds-its-own-cards-tests-and-they-may-be-amended-until-the-code-begins.md`
+- ... 111 older, see `decisions/`
