@@ -25,6 +25,14 @@
   against criteria, security and data); `web-researcher` runs at high. A spawn naming another
   model or effort than its role's is refused, as are `max` for an agent that only reads and
   Haiku or Sonnet for one that can write. The founder-defaults skill carries the table.
+- **What `make ci` lacks of the safety net comes as cards, from traction up (decision 0122).** A
+  session start, at most once a day, files one ledger card per missing piece: semgrep, gitleaks,
+  a build with a smoke test; a 401-without-credentials test for a web backend; migration lint,
+  expand/contract, up-down-up on a seeded database and a verified dump where migrations exist;
+  browser e2e, mobile e2e one flow and one emulator at a time, and 2-3 screenshots for the
+  founder where there is a UI. Present means reached from `make ci`/`make check`; a piece is
+  filed once per clone (`safety-net.json`), and a withdrawn or finished card is not filed again.
+  `claude-bp safetynet` lists each piece, whether it applies, is present, and its card.
 
 ## v2.23.6
 

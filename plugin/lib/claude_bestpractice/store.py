@@ -745,6 +745,9 @@ CARRIED = (
     # skillcheck.FILED — the findings each skill's card was filed for. Purged, every one of
     # those cards was filed a second time.
     "skill-findings.json",
+    # safetynet.FILE — which safety-net pieces were filed as cards. Purged, the ledger still
+    # keeps them from being filed twice; the record is what spares reading it.
+    "safety-net.json",
 )
 # `failing-suite.json` is deliberately absent: the red ledger is Tier A, committed, and
 # this function never reaches it.

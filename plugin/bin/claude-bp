@@ -798,6 +798,16 @@ def cmd_database(ctx) -> int:
     return 0 if done else 1
 
 
+def cmd_safetynet(ctx) -> int:
+    """Each safety-net piece: whether it applies here, whether `make ci` has it, its card. Files
+    nothing and records no stage: a session start does that (decision 0122)."""
+    from claude_bestpractice import safetynet
+
+    held, _signals = stage.current(ctx, config.load(ctx).stage_override, record=False)
+    print("\n".join(safetynet.report(ctx, held)))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="claude-bp", description="claude-bestpractice control plane")
     # The version the founder is actually running, from the one place that holds it.
@@ -855,6 +865,8 @@ def main() -> int:
     held = sub.add_parser(
         "settings", help="the global defaults the plugin holds in ~/.claude/settings.json")
     held.add_argument("action", nargs="?", default="show", choices=("show", "apply", "rollback"))
+    sub.add_parser(
+        "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")
     switch.add_argument("key", help="a config key, e.g. scope_drift_block")
@@ -893,6 +905,8 @@ def main() -> int:
         return cmd_database(ctx)
     if args.command == "skills":
         return cmd_skills(ctx)
+    if args.command == "safetynet":
+        return cmd_safetynet(ctx)
     if args.command == "rules":
         return cmd_rules(ctx, args.since, args.accept_dropped, args.probe, args.rule)
     if args.command == "set":

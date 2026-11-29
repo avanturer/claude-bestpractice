@@ -392,6 +392,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp init` | 从你的代码推导出知识层 |
 | `claude-bp adopt` | 接管被其他工具争抢的事件 |
 | `claude-bp sweep` | 删除无人使用、工作已进入主干的 worktree |
+| `claude-bp safetynet` | 过了原型阶段后 `make ci` 应带的每一项安全网（semgrep、gitleaks、401 测试、迁移往返、smoke、e2e、截图）：此处是否适用、是否已有、为它建的卡片 |
 | `claude-bp spend` | 根据会话记录统计本仓库各会话的 token 花在了哪里，以及给上下文设上限后还会剩下多少 |
 | `claude-bp verify` | 在插件看得到的地方执行能清除红色套件记录的那次运行：如果你声明了测试命令，就用你自己的 |
 | `claude-bp database` | 为这个 worktree 创建它自己的数据库（如果服务器上还没有；需要 `psql`，否则用 `worktree_setup`） |
