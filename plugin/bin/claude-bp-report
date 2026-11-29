@@ -2,7 +2,7 @@
 """Defects this plugin hit here, and the one command that sends them.
 
     claude-bp-report            what was captured, and exactly what would be sent
-    claude-bp-report defect "…" record a gate that refused the wrong thing
+    claude-bp-report defect "…" record a gate that refused or did the wrong thing
     claude-bp-report send       file them as issues against the plugin's repository
 
 `defect` is what a blocked session does instead of interrupting the founder. A crash
@@ -217,8 +217,8 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("list", help="show captured defects (default)")
     sub.add_parser("send", help="file them against the plugin's repository")
-    filed = sub.add_parser("defect", help="record a gate that refused the wrong thing")
-    filed.add_argument("what", help="what it refused, and why that is wrong")
+    filed = sub.add_parser("defect", help="record a gate that refused or did the wrong thing")
+    filed.add_argument("what", help="what it refused or did, and why that is wrong")
     filed.add_argument("--gate", default="",
                        help="which gate said it, if the refusal named one")
     args = parser.parse_args()

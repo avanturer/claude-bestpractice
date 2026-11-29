@@ -142,18 +142,25 @@ def vanished(ctx: GitContext, listed: list[skills.Listed], served: frozenset[str
     moved into a pack that is enabled here is loadable under its new name, and is not gone.
     Nor is one in `served`, the listing the newest session here was given: Claude Code's own
     skills are on no disk this reads, and `update-config` was called gone while it was in
-    every session's list (#396)."""
+    every session's list (#396).
+
+    Nor is one loaded from no file: Claude Code's own (`claude-api`) expands with no path, and
+    no file of it can have gone. The listing that says it loads is not always read: a session
+    started in a folder above the repository is filed under that folder, and `claude-api` was
+    called gone in a session whose own listing carried it (#433)."""
     loadable = {item.name for item in listed} | set(ours()) | served
     table = _table(ctx)
     origins = table.get("from") if isinstance(table.get("from"), dict) else {}
     gone: list[tuple[str, str]] = []
     for name in sorted(counts(ctx)):
-        pack = skills.MOVED.get(name, "")
-        if name in loadable or f"{pack.partition('@')[0]}:{name}" in loadable:
+        pack = skills.MOVED.get(name, "").partition("@")[0]
+        if name in loadable or f"{pack}:{name}" in loadable:
             continue
-        gone.append((name, f"moved to the `{pack.partition('@')[0]}` pack: `claude plugin install "
-                           f"{skills.CURATED}` brings every pack" if pack else
-                           f"last loaded from {origins.get(name) or 'a file not recorded'}"))
+        if pack:
+            gone.append((name, f"moved to the `{pack}` pack: `claude plugin install "
+                               f"{skills.CURATED}` brings every pack"))
+        elif origins.get(name):
+            gone.append((name, f"last loaded from {origins[name]}"))
     return gone
 
 
