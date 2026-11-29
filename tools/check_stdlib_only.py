@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 _STDLIB_39 = {
     "abc", "argparse", "ast", "base64", "calendar", "codecs", "collections", "concurrent",
     "contextlib", "copy", "csv", "ctypes", "dataclasses", "datetime", "difflib", "enum", "errno",
-    "filecmp", "fnmatch", "functools", "glob", "hashlib", "heapq", "hmac", "html", "http",
+    "fcntl", "filecmp", "fnmatch", "functools", "glob", "hashlib", "heapq", "hmac", "html", "http",
     "importlib", "inspect", "io", "itertools", "json", "locale", "logging", "math", "os",
     "pathlib", "pickle", "platform", "pprint", "queue", "random", "re", "runpy", "secrets",
     "select", "shlex", "shutil", "signal", "socket", "sqlite3", "stat", "statistics",
