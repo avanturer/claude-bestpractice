@@ -426,6 +426,66 @@ class HowASpawnStandsIsReadOffTheTranscript(unittest.TestCase):
         self.assertEqual(set(), subagents.never_started("", ["c1"]))
 
 
+class WhatASpawnCameBackWithIsReadOffTheTranscript(unittest.TestCase):
+    """The reviewer's verdict, wherever the harness wrote it (#426): a foreground spawn's in its
+    call's result, a background one's in the notification queued when it ended."""
+
+    REVIEWER = "bestpractice:independent-reviewer"
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.path = Path(scratch.name) / "s1.jsonl"
+
+    def reviewer(self, call: str, at: float) -> dict:
+        entry = spawned(call, at, "review the diff")
+        entry["message"]["content"][0]["input"]["subagent_type"] = self.REVIEWER
+        return entry
+
+    def test_a_foreground_reply_and_a_background_one_are_both_read(self):
+        now = time.time()
+        answered = spawn_result("toolu_1", now)
+        answered["toolUseResult"] = {"status": "completed", "agentId": "a1",
+                                     "content": [{"type": "text", "text": "VERDICT: 2 blocking"}]}
+        ended = reported("toolu_2", now + 2, agent="a2")
+        ended["content"] = ended["content"].replace(
+            "</task-notification>", "<result>VERDICT: 0 blocking</result>\n</task-notification>")
+        a_transcript(self.path, self.reviewer("toolu_1", now), answered,
+                     self.reviewer("toolu_2", now + 1), spawn_result("toolu_2", now + 1, agent="a2"),
+                     ended)
+        back = subagents.came_back(str(self.path), "independent-reviewer")
+        self.assertEqual([("a1", "VERDICT: 2 blocking"), ("a2", "VERDICT: 0 blocking")],
+                         [(agent, said) for agent, said, _ in back])
+
+    def test_another_kind_of_agent_and_a_launch_are_no_reply(self):
+        now = time.time()
+        a_transcript(self.path, spawned("toolu_1", now), spawn_result("toolu_1", now),
+                     self.reviewer("toolu_2", now), spawn_result("toolu_2", now, agent="a2"))
+        self.assertEqual([], subagents.came_back(str(self.path), "independent-reviewer"))
+
+    def test_a_reply_is_its_text_and_a_launch_has_none(self):
+        self.assertEqual("one\ntwo", subagents.said(
+            {"content": [{"type": "text", "text": "one"}, {"type": "image"},
+                         {"type": "text", "text": "two"}]}))
+        self.assertEqual("", subagents.said(
+            {"status": "async_launched", "prompt": "End with VERDICT: 0 blocking"}))
+
+
+class TheFoundersDefaultsSayWhatIsEnforced(unittest.TestCase):
+    """Issue #428: delegation was marked enforced, planner first on every risky path included,
+    and nothing refused a session writing a payments module itself."""
+
+    def test_the_planner_before_code_is_called_advisory(self):
+        from helpers import REPO_ROOT
+
+        text = (REPO_ROOT / "plugin" / "skills" / "founder-defaults" / "SKILL.md").read_text(
+            encoding="utf-8")
+        section = text.split("## Delegating to a subagent", 1)[1].split("\n## ", 1)[0]
+        self.assertNotIn("**[enforced]**", section.splitlines()[0])
+        planner = next(line for line in section.splitlines() if "bestpractice:planner" in line)
+        self.assertIn("[advisory]", planner)
+
+
 class TheMatcherCarriesTheTool(unittest.TestCase):
     def test_hooks_json_sends_the_spawn_to_the_gate(self):
         """The rule is worth nothing if the harness never calls the hook for `Agent`."""

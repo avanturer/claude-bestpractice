@@ -44,7 +44,7 @@ Enforcement is unaffected either way: `evidence-gate` adopts a missing record
 at `branch_point`, never at HEAD, so an unregistered session is over-reported
 rather than let through. What a fork loses is awareness, not the gate.
 
-## PostToolUse: `TaskStop`, `AskUserQuestion`, the edit tools and the pull-request tools
+## PostToolUse: `TaskStop`, `AskUserQuestion`, `Agent`, the edit tools and the pull-request tools
 
 The only event that carries a pull request's NUMBER. PreToolUse records the
 obligation and never sees the response, so every record used to say 0 and the
@@ -73,6 +73,12 @@ the session as `additionalContext` (decision 0112). Here, not in an entry of its
 own, for the same budget. A process per edit, beside the one `pre-tool` already
 starts for it; the hooks module could answer with none, but no Claude Code this
 plugin is tested on shows what a module may add to an edit's result.
+
+`Agent` and `Task` because only this event holds what a spawn in the foreground said
+when it came back: an `independent-reviewer`'s `VERDICT: <n> blocking` line is recorded
+for the diff it read, and a blocking one stands in the pull request's way (#426). One sent
+to the background answers `async_launched` here; its reply is a task notification in the
+transcript, which the merge gate and the Stop gate read back. Here for the same budget.
 
 ## PostToolUse: `Bash`
 
