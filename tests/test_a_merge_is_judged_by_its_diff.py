@@ -412,6 +412,19 @@ class TestAMigrationsWholeDiffIsRead(DiffCase):
                        "DELETE FROM x"):
             self.assertTrue(mergecheck._unguarded(losing, sql), losing)
 
+    def test_a_semicolon_inside_a_quoted_value_ends_nothing(self):
+        """`summary = 'цепочка аминокислот; активный компонент'` ended the statement before its
+        WHERE: 12 of fuddy's 244 SQL migrations were held, none of them losing a row."""
+        sql = "migrations/0202_x.sql"
+        for guarded in ("UPDATE t SET summary = 'a; b', x = 'it''s; fine' WHERE code = 'e1';",
+                        "UPDATE t SET body = $$one; two$$ WHERE id = 1;",
+                        "UPDATE t SET body = $q$one; two$q$ WHERE id = 1;"):
+            self.assertFalse(mergecheck._unguarded(guarded, sql), guarded)
+        self.assertTrue(mergecheck._unguarded("UPDATE t SET summary = 'a; WHERE b';", sql))
+        py = "alembic/versions/0003_x.py"
+        self.assertFalse(mergecheck._unguarded(
+            'op.execute("UPDATE t SET s = \'a; b\' WHERE id = 1")', py))
+
     def test_python_sql_ends_at_its_semicolon_or_its_string_literal(self):
         py = "alembic/versions/0003_x.py"
         for guarded in ('op.execute("UPDATE foods SET unit = \'g\', source = \'usda\' WHERE id = 1")',

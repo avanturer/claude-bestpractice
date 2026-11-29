@@ -132,6 +132,10 @@ _WHERE = re.compile(r"(?i)\bWHERE\b")
 # ends at `;` or where the literal holding it ends: the literals are matched whole, so a quote
 # of the other kind inside one is the SQL's own.
 _STATEMENT_END = re.compile(r";")
+# An SQL value, blanked before a statement's end is looked for: a `;` inside one ends nothing
+# (`summary = 'цепочка аминокислот; активный компонент'` held 12 of fuddy's 244 migrations for a
+# WHERE they have). Single quotes with `''` inside them, and dollar quoting (`$$…$$`, `$tag$…$tag$`).
+_SQL_VALUE = re.compile(r"'(?:[^']|'')*'|\$(\w*)\$[\s\S]*?\$\1\$")
 _LITERAL = re.compile(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"'
                       r"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`")
 
@@ -520,8 +524,8 @@ def _unguarded(body: str, path: str) -> bool:
     same statement? The SQL of a `.sql` file is the file; any other's is its string literals,
     each read as SQL of its own."""
     texts = [body] if path.lower().endswith(".sql") else \
-        [found[0] for found in _LITERAL.finditer(body)]
-    for text in texts:
+        [found[0].strip("\"'`") for found in _LITERAL.finditer(body)]
+    for text in (_SQL_VALUE.sub("''", text) for text in texts):
         for found in _ROW_WRITE.finditer(text):
             end = _STATEMENT_END.search(text, found.end())
             if not _WHERE.search(text[found.start():end.start() if end else len(text)]):
