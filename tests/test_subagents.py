@@ -1,9 +1,7 @@
-"""A spawn names the model it runs as, and a turn cannot fan out without bound.
+"""A spawn goes as the call makes it, and how each spawn stands is read off the transcript.
 
-Driven through the real `pre-tool` executable rather than the module, because the whole
-rule depends on the harness sending the spawn to a PreToolUse hook at all: the tool is
-`Agent`, the matcher has to carry it, and a rule that only holds inside a unit test is a
-rule the founder pays for and does not have.
+Driven through the real `pre-tool` executable rather than the module, because the harness
+sends the spawn to a PreToolUse hook only where the matcher carries `Agent`.
 """
 
 from __future__ import annotations
@@ -63,302 +61,31 @@ class SpawnCase(RepoCase):
         return sessions.get(self.ctx(), sid(self.repo, session_id))
 
 
-class TierIsNamed(SpawnCase):
-    def test_spawn_without_a_model_is_refused(self):
+class ASpawnIsNotRefused(SpawnCase):
+    """Claude Code decides what a spawn runs on and how many a turn starts (decision 0142): the
+    call's `model`, the definition, `CLAUDE_CODE_SUBAGENT_MODEL`, the founder's global
+    defaults. 101 refusals of a spawn naming no model in a month were right none of the time."""
+
+    def test_a_spawn_naming_no_model_goes_through(self):
         self.start()
-        decision, why = self.decision(self.gate({"subagent_type": "Explore", "prompt": "find it"}))
-        self.assertEqual(decision, "deny")
-        self.assertIn("does not say what model it runs as", why)
-        # The refusal has to be actionable on its own: a session that has never read the
-        # skill still needs to know which tier answers for which work.
-        for tier in subagents.TIERS:
-            self.assertIn(tier, why)
-
-    def test_a_named_tier_passes(self):
-        self.start()
-        decision, _ = self.decision(
-            self.gate({"subagent_type": "Explore", "model": "haiku", "prompt": "find it"})
-        )
-        self.assertNotEqual(decision, "deny")
-
-    def test_a_full_model_id_is_a_named_tier(self):
-        self.start()
-        decision, _ = self.decision(
-            self.gate({"subagent_type": "Explore", "model": "claude-haiku-4-5-20251001"})
-        )
-        self.assertNotEqual(decision, "deny")
-
-    def test_inherit_on_the_call_is_not_a_choice(self):
-        """`inherit` IS the default, spelled out. Accepting it would make the gate a word."""
-        self.start()
-        decision, _ = self.decision(self.gate({"subagent_type": "Plan", "model": "inherit"}))
-        self.assertEqual(decision, "deny")
-
-    def test_a_definition_that_pins_a_tier_needs_nothing_on_the_call(self):
-        self.write(
-            ".claude/agents/reviewer.md",
-            "---\nname: reviewer\ndescription: reviews\nmodel: sonnet\n---\n\nReview it.\n",
-        )
-        self.start()
-        decision, _ = self.decision(self.gate({"subagent_type": "reviewer", "prompt": "review"}))
-        self.assertNotEqual(decision, "deny")
-
-    def test_a_definition_that_says_inherit_is_still_refused(self):
-        self.write(
-            ".claude/agents/helper.md",
-            "---\nname: helper\ndescription: helps\nmodel: inherit\n---\n\nHelp.\n",
-        )
-        self.start()
-        decision, why = self.decision(self.gate({"subagent_type": "helper"}))
-        self.assertEqual(decision, "deny")
-        self.assertIn("parent's model spelled out", why)
-
-    def test_a_directory_traversal_in_the_agent_name_reads_nothing(self):
-        self.assertEqual(subagents.pinned_tier(self.ctx(), "../../etc/passwd"), "")
-        self.assertEqual(subagents.pinned_tier(self.ctx(), ""), "")
-
-    def test_a_fork_is_not_asked_for_a_tier(self):
-        """Claude Code runs a fork on the parent's model and ignores `model` on the call.
-
-        Refused, the session added a field the harness throws away and spawned again: a round
-        trip on every fork, which is on by default in VS Code since 2.1.302.
-        """
-        self.start()
-        decision, why = self.decision(self.gate({"subagent_type": "fork", "prompt": "try the other half"}))
-        self.assertNotEqual(decision, "deny", why)
-        self.assertEqual(self.record().spawns_this_turn, 1)
-
-    def test_only_the_fork_is_spared(self):
-        """An agent of the founder's named `forked-review` is an agent like any other."""
-        self.start()
-        decision, _ = self.decision(self.gate({"subagent_type": "forked-review", "prompt": "review"}))
-        self.assertEqual(decision, "deny")
-
-
-class ARoleRunsAsItsDefinitionSays(SpawnCase):
-    """A role pins its model and effort in its own definition (decision 0118): a call cannot
-    move it, an agent that writes code runs on Opus, and nothing that only reads runs at max."""
-
-    ROLE = ("---\nname: implementer\ndescription: writes\ntools: Read, Write, Edit, Bash\n"
-            "model: opus\neffort: high\n---\n\nWrite it.\n")
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.write(".claude/agents/implementer.md", self.ROLE)
-        self.write(".claude/agents/reader.md",
-                   "---\nname: reader\ndescription: reads\ntools: Read, Grep\nmodel: sonnet\n---\n\nRead.\n")
-        self.start()
-
-    def test_a_role_called_as_it_is_defined_passes(self):
-        decision, why = self.decision(self.gate({"subagent_type": "implementer", "prompt": "do it"}))
-        self.assertNotEqual("deny", decision, why)
-
-    def test_a_call_cannot_move_a_roles_model_or_effort(self):
-        for moved in ({"model": "sonnet"}, {"effort": "xhigh"}, {"model": "fable", "effort": "max"}):
-            with self.subTest(moved=moved):
-                decision, why = self.decision(self.gate(
-                    {"subagent_type": "implementer", "prompt": "do it", **moved}))
-                self.assertEqual("deny", decision)
-                self.assertIn("without `model` and `effort`", why)
-
-    def test_the_same_values_spelled_on_the_call_pass(self):
-        decision, why = self.decision(self.gate(
-            {"subagent_type": "implementer", "model": "opus", "effort": "high", "prompt": "do it"}))
-        self.assertNotEqual("deny", decision, why)
-
-    def test_an_agent_that_can_write_runs_on_opus(self):
-        """general-purpose has every tool: on Sonnet it special-cases tests on 21.7% of
-        impossible tasks against Opus's 2.8%."""
-        for kind, model in (("general-purpose", "sonnet"), ("general-purpose", "haiku"), ("claude", "sonnet")):
-            with self.subTest(kind=kind, model=model):
-                decision, why = self.decision(self.gate({"subagent_type": kind, "model": model, "prompt": "x"}))
-                self.assertEqual("deny", decision)
-                self.assertIn("Opus", why)
-        decision, why = self.decision(self.gate({"subagent_type": "general-purpose", "model": "opus", "prompt": "x"}))
-        self.assertNotEqual("deny", decision, why)
-
-    def test_a_full_model_id_is_judged_by_its_family(self):
-        """`claude-sonnet-5-5` is Sonnet and `claude-opus-5-5[1m]` is Opus, as the harness runs
-        them: the word on the call is not compared as a bare string."""
-        for kind, model in (("general-purpose", "claude-sonnet-5-5"),
-                            ("general-purpose", "claude-haiku-4-5"),
-                            ("implementer", "claude-sonnet-5-5")):
-            with self.subTest(kind=kind, model=model):
-                decision, why = self.decision(self.gate({"subagent_type": kind, "model": model,
-                                                         "prompt": "x"}))
-                self.assertEqual("deny", decision, why)
-        for kind, model in (("general-purpose", "claude-opus-5-5"),
-                            ("implementer", "claude-opus-5-5"), ("implementer", "opus[1m]")):
-            with self.subTest(kind=kind, model=model):
-                decision, why = self.decision(self.gate({"subagent_type": kind, "model": model,
-                                                         "prompt": "x"}))
-                self.assertNotEqual("deny", decision, why)
-
-    def test_a_role_pinned_by_full_id_takes_its_alias_on_the_call(self):
-        self.write(".claude/agents/pinned.md", self.ROLE.replace("model: opus",
-                                                                 "model: claude-opus-5-5"))
-        decision, why = self.decision(self.gate({"subagent_type": "pinned", "model": "opus",
-                                                 "prompt": "do it"}))
-        self.assertNotEqual("deny", decision, why)
-
-    def test_a_reader_may_run_smaller(self):
-        for kind, model in (("Explore", "sonnet"), ("reader", "")):
+        for kind in ("general-purpose", "Explore", "fork"):
             with self.subTest(kind=kind):
-                call = {"subagent_type": kind, "prompt": "find it", **({"model": model} if model else {})}
-                decision, why = self.decision(self.gate(call))
-                self.assertNotEqual("deny", decision, why)
+                self.assertNotEqual("deny", self.decision(self.gate({"subagent_type": kind,
+                                                                     "prompt": "look"}))[0])
 
-    def test_nothing_that_only_reads_runs_at_max(self):
-        for kind in ("Explore", "reader"):
-            with self.subTest(kind=kind):
-                decision, why = self.decision(self.gate(
-                    {"subagent_type": kind, "model": "sonnet", "effort": "max", "prompt": "find it"}))
-                self.assertEqual("deny", decision)
-                self.assertIn("max", why)
-
-    def test_a_fork_is_not_judged(self):
-        decision, why = self.decision(self.gate({"subagent_type": "fork", "effort": "max", "prompt": "x"}))
-        self.assertNotEqual("deny", decision, why)
-
-
-class CountIsBounded(SpawnCase):
-    def spawn(self, n: int, first: int = 0) -> list[tuple[str, str]]:
-        """n spawns, each asking something different.
-
-        Different prompts on purpose: identical calls in a row are refused by the repeat
-        detector, which is a separate rule and would answer these tests instead of the
-        one they are about.
-        """
-        return [
-            self.decision(self.gate(
-                {"subagent_type": "Explore", "model": "haiku", "prompt": f"find {i}"}
-            ))
-            for i in range(first, first + n)
-        ]
-
-    def test_the_fourth_spawn_of_a_turn_is_refused(self):
+    def test_a_role_called_on_another_model_or_effort_goes_through(self):
         self.start()
-        allowed = self.spawn(3)
-        self.assertNotIn("deny", [d for d, _ in allowed])
-        decision, why = self.decision(self.gate(
-            {"subagent_type": "Explore", "model": "haiku", "prompt": "one more"}
-        ))
-        self.assertEqual(decision, "deny")
-        self.assertIn("ceiling is 3", why)
-        # Named as the founder's switch, never as something this session can raise.
-        self.assertIn("subagent_fanout", why)
+        self.write(".claude/agents/implementer.md",
+                   "---\nname: implementer\nmodel: opus\neffort: xhigh\n---\nBuild it.\n")
+        said = self.decision(self.gate({"subagent_type": "implementer", "model": "sonnet",
+                                        "effort": "max", "prompt": "build"}))
+        self.assertNotEqual("deny", said[0], said[1])
 
-    def test_a_refused_spawn_is_not_counted(self):
-        """A call this gate stopped is not work the session did, here as everywhere."""
+    def test_a_turn_starts_as_many_as_it_asks_for(self):
         self.start()
-        self.gate({"subagent_type": "Explore"})  # refused: no tier
-        self.assertEqual(self.record().spawns_this_turn, 0)
-
-    def test_the_founders_ceiling_is_read(self):
-        self.configure(subagent_fanout=1)
-        self.start()
-        self.spawn(1)
-        decision, why = self.decision(self.gate(
-            {"subagent_type": "Explore", "model": "haiku", "prompt": "and another"}
-        ))
-        self.assertEqual(decision, "deny")
-        self.assertIn("ceiling is 1", why)
-
-    def test_a_fork_counts_toward_the_ceiling(self):
-        """Spared the tier, not the count: a fork is still one more agent working at once."""
-        self.start()
-        self.spawn(3)
-        decision, why = self.decision(self.gate({"subagent_type": "fork", "prompt": "a fourth way"}))
-        self.assertEqual(decision, "deny")
-        self.assertIn("ceiling is 3", why)
-
-    def test_zero_switches_the_ceiling_off(self):
-        self.configure(subagent_fanout=0)
-        self.start()
-        decisions = self.spawn(5)
-        self.assertNotIn("deny", [d for d, _ in decisions])
-
-    def test_the_budget_starts_again_on_the_founders_next_message(self):
-        self.start()
-        self.spawn(3)
-        subprocess.run(
-            [sys.executable, str(BIN / "prompt-capture")],
-            input=json.dumps({
-                "cwd": str(self.repo), "session_id": "s1",
-                "hook_event_name": "UserPromptSubmit", "prompt": "now do the next thing",
-            }),
-            capture_output=True, text=True, cwd=str(self.repo), timeout=120,
-        )
-        self.assertEqual(self.record().spawns_this_turn, 0)
-        decision, _ = self.decision(self.gate(
-            {"subagent_type": "Explore", "model": "haiku", "prompt": "the next thing"}
-        ))
-        self.assertNotEqual(decision, "deny")
-
-
-class ASpawnThatNeverStartedIsNotCounted(SpawnCase):
-    """Three `Agent` calls for an agent type nobody had defined failed inside the tool: no agent
-    ran, and the next three spawns of the turn were refused as past the ceiling (#316). Claude
-    Code 2.1.322 files such a call's result under the call's id, `is_error`."""
-
-    def setUp(self):
-        super().setUp()
-        self.start()
-        self.transcript = self.tmp / "chat.jsonl"
-        self.lines: list[dict] = []
-
-    def spawn(self, call: str, kind: str = "general-purpose") -> tuple[str, str]:
-        return self.decision(self.gate(
-            {"subagent_type": kind, "model": "opus", "prompt": f"work {call}"},
-            tool_use_id=call, transcript_path=str(self.transcript)))
-
-    def came_back(self, call: str, **how) -> None:
-        now = time.time()
-        self.lines += [spawned(call, now), spawn_result(call, now, **how)]
-        a_transcript(self.transcript, *self.lines)
-
-    def test_the_spawns_after_three_that_failed_go_through(self):
-        for call in ("c1", "c2", "c3"):
-            self.assertNotEqual("deny", self.spawn(call, "seo-technical")[0])
-            self.came_back(call, error=True)
-        for call in ("c4", "c5", "c6"):
-            decision, why = self.spawn(call)
-            self.assertNotEqual("deny", decision, why)
-            self.came_back(call, agent=f"agent-{call}")
-        self.assertEqual(3, self.record().spawns_this_turn)
-        self.assertEqual(["c4", "c5", "c6"], self.record().spawn_calls)
-        decision, why = self.spawn("c7")
-        self.assertEqual("deny", decision)
-        self.assertIn("already started 3", why)
-
-    def test_spawns_that_started_still_count(self):
-        for call in ("c1", "c2", "c3"):
-            self.spawn(call)
-            self.came_back(call, agent=f"agent-{call}")
-        self.assertEqual("deny", self.spawn("c4")[0])
-
-    def test_a_failure_the_transcript_does_not_hold_yet_is_still_counted(self):
-        """The harness writes the transcript behind the conversation: what it does not say yet is
-        no answer, and the spawn is counted as it always was."""
-        for call in ("c1", "c2", "c3"):
-            self.spawn(call, "seo-technical")
-        self.assertEqual("deny", self.spawn("c4")[0])
-
-    def test_an_error_under_a_call_this_turn_never_counted_gives_nothing_back(self):
-        """Another turn's failed spawns were never this turn's to give back."""
-        for call in ("o1", "o2", "o3"):
-            self.came_back(call, error=True)
-        for call in ("c1", "c2", "c3"):
-            self.spawn(call)
-            self.came_back(call, agent=f"agent-{call}")
-        self.assertEqual("deny", self.spawn("c4")[0])
-
-    def test_the_founders_next_message_clears_the_calls_with_the_count(self):
-        self.spawn("c1")
-        self.assertEqual(["c1"], self.record().spawn_calls)
-        self.run_hook("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
-                                         "prompt": "now the next thing"})
-        self.assertEqual([], self.record().spawn_calls)
+        said = [self.decision(self.gate({"subagent_type": "Explore", "prompt": f"find {i}"}))
+                for i in range(6)]
+        self.assertEqual([], [why for verdict, why in said if verdict == "deny"])
 
 
 class HowASpawnStandsIsReadOffTheTranscript(unittest.TestCase):
@@ -415,15 +142,8 @@ class HowASpawnStandsIsReadOffTheTranscript(unittest.TestCase):
         self.assertEqual(["fix the parser", "write the docs"], subagents.at_work(str(path)))
         self.assertEqual(["fix the parser"], subagents.at_work(str(path), but="a2"))
 
-    def test_only_the_calls_asked_about_are_answered(self):
-        path = a_transcript(self.where / "chat.jsonl",
-                            spawned("c1", self.now), spawn_result("c1", self.now, error=True),
-                            spawned("c2", self.now), spawn_result("c2", self.now, error=True))
-        self.assertEqual({"c1"}, subagents.never_started(str(path), ["c1"]))
-
     def test_a_transcript_that_cannot_be_read_holds_no_spawn(self):
         self.assertEqual({}, subagents.standing(str(self.where / "missing.jsonl")))
-        self.assertEqual(set(), subagents.never_started("", ["c1"]))
 
 
 class WhatASpawnCameBackWithIsReadOffTheTranscript(unittest.TestCase):

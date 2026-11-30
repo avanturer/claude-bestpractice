@@ -146,15 +146,15 @@ class TestTheDoorTheModuleAsksThrough(RepoCase):
         self.assertIn("4000 passed", said["stdout"])
 
     def test_the_settings_say_what_the_founder_left_on(self):
-        self.configure(route_search=False, subagent_min_model="opus")
+        self.configure(compress_output=False, subagent_min_model="opus")
         said = self.door("settings", {})
-        self.assertEqual({"enabled": True, "compress_output": True, "route_search": False,
+        self.assertEqual({"enabled": True, "compress_output": False,
                           "subagent_min_model": "opus"}, said)
 
     def test_with_the_plugin_off_it_changes_nothing(self):
         self.configure(enabled=False)
         self.assertEqual({}, self.door("digest", {"command": "pytest -v", "stdout": VERBOSE_RUN}))
-        self.assertFalse(self.door("settings", {})["route_search"])
+        self.assertFalse(self.door("settings", {})["compress_output"])
 
 
 class TestWhoIsDoingWhat(RepoCase):
@@ -180,5 +180,7 @@ class TestWhoIsDoingWhat(RepoCase):
 
 class TestTheSwitches(RepoCase):
     def test_the_founder_switches_them_by_saying_so(self):
-        self.assertEqual({"compress_output": "off", "route_search": "off"},
-                         config.switches_in("compress_output off\nroute_search off"))
+        self.assertEqual({"compress_output": "off", "lint_on_edit": "off"},
+                         config.switches_in("compress_output off\nlint_on_edit off"))
+        self.assertEqual({}, config.switches_in("route_search off"),
+                         "a switch whose key is gone is no switch")

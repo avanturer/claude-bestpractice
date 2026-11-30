@@ -358,51 +358,6 @@ def database_of(tree: Path) -> str:
     return next(iter(databases_of(tree)), "")
 
 
-def session_on_this_database(ctx: GitContext, session_id: str = "") -> tuple[str, str] | None:
-    """A live session in ANOTHER tree already on this tree's database, as (id, name).
-
-    A tree that names no database collides with nothing: the comparison below requires a
-    NON-EMPTY match, so two repositories with no database configured are not each other's
-    collision. That truthiness is load-bearing, not defensive — without it every pair of
-    sessions in a repository that has no database at all refuses the other, and a gate
-    that fires where there is nothing to collide over is one the founder switches off for
-    every project.
-
-    ANOTHER tree, and that half was missing. Two sessions standing in one tree read one
-    `.env`, so they match every time, and the only advice a same-tree collision can be
-    given is "change this file" — which changes it for both of them. The refusal was
-    unanswerable rather than strict.
-
-    The registry and no `git worktree list`: this runs on every write, and the trees worth
-    asking about are the ones a session is standing in, which the registry already knows.
-    Trees nobody is in are `shared_database`'s question, and it is asked where the cost of
-    a git call is paid once rather than per tool call.
-
-    Never this session under an id it left behind. A session that started in the main
-    checkout and moved into its own tree leaves a live record there, and that record was
-    this gate's "session already using the database" — the session refused over itself,
-    for a tree whose `.env` was seeded from the checkout it had just walked out of.
-    """
-    from . import sessions
-
-    here = databases_of(ctx.worktree_root)
-    if not here:
-        return None
-    mine = ctx.worktree_root.resolve()
-    me = sessions.identities(ctx, session_id)
-    for other in sessions.live_sessions(ctx, exclude=session_id):
-        try:
-            tree = Path(other.worktree).resolve()
-        except (OSError, TypeError, ValueError):
-            continue
-        if tree == mine or other.session_id in me:
-            continue
-        both = _in_both(here, tree)
-        if both:
-            return other.session_id, split_dsn(both)[1] or both
-    return None
-
-
 def _in_both(here: list[str], tree: Path) -> str:
     """The first of `here` that `tree` is configured to use too, or ""."""
     theirs = databases_of(tree)

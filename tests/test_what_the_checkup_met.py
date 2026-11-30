@@ -104,14 +104,16 @@ class TestTheMainCheckoutRefusalSaysTheCardToo(RepoCase):
             "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
             "tool_input": {"file_path": str(self.repo / "export.py"), "content": "x = 1\n"}})
 
-    def test_with_no_card_the_one_refusal_names_the_card_command(self):
+    def test_with_no_card_the_refusal_is_the_main_checkouts_alone(self):
+        """No card refuses nothing any more (decision 0142): the main checkout's refusal no
+        longer carries a second one beside it."""
         self.working_on()
         proc = self.write_here()
         self.assertEqual("deny", self.hook_decision(proc), proc.stdout)
         reason = self.hook_reason(proc)
         self.assertIn("main checkout", reason)
-        self.assertIn("nothing on the board says this session is working", reason)
-        self.assertIn("claude-bp-plan claim", reason)
+        self.assertNotIn("claude-bp-plan claim", reason)
+
 
     def test_with_a_card_held_it_says_nothing_of_one(self):
         self.working_on()

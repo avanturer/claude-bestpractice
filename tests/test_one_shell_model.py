@@ -204,7 +204,9 @@ class TestARepositoryTheSessionDoesNotWorkInIsItsOwn(unittest.TestCase):
                 self.assertNotEqual("deny", self.decision(tool, given))
 
     def test_the_project_still_is(self):
-        self.assertEqual("deny", self.decision("Bash", {"command": "git commit -m wip"}))
+        written = "aws_" + "secret_access_key" + " = '" + "x" * 40 + "'\n"
+        self.assertEqual("deny", self.decision(
+            "Write", {"file_path": str(self.repo / "probe.py"), "content": written}))
 
 
 

@@ -1,4 +1,4 @@
-"""A write refused for "nothing on the board" names the card that already covers it (#368).
+"""A write no card of the session's covers goes on the card that already covers it (#368, 0142).
 
 The lead's card named `mobile/src/components/product` and waited in `next`: its `claim` had been
 refused for want of a plan, and `| tail -1` showed only the advice. The agent's edits passed while
@@ -78,28 +78,22 @@ class CoverCase(RepoCase):
         return tree, covering, other
 
 
-class TestTheCardOnTheBoardIsNamed(CoverCase):
-    def test_the_refusal_names_claim_of_the_card_naming_the_directory(self):
+class TestTheCardOnTheBoardIsClaimed(CoverCase):
+    """Decision 0142: rather than name the card to claim, the gate claims it for the write."""
+
+    def test_the_card_naming_the_directory_is_claimed(self):
         tree, covering, _ = self.the_incident(
             "Set up the APNs key and the Firebase project for push notifications yourself")
         proc = self.write_in(tree, "src/product/CosmeticNoRatingState.tsx")
-        self.assertEqual("deny", self.hook_decision(proc))
-        why = self.hook_reason(proc)
-        self.assertIn(f"claude-bp-plan claim {covering}", why)
-        self.assertNotIn("update", why.split("--")[0])
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertIn(f"card {covering}", proc.stdout)
+        self.assertEqual(plan.DOING, plan.find(self.ctx(), covering).state)
 
-    def test_the_command_it_names_runs_and_the_write_then_passes(self):
-        tree, covering, _ = self.the_incident("you can do it all yourself, you have every right")
-        self.assertEqual("deny", self.hook_decision(
-            self.write_in(tree, "src/product/CosmeticNoRatingState.tsx")))
-        self.assertEqual(0, self.cli("claim", covering).returncode)
-        self.assertNotEqual("deny", self.hook_decision(
-            self.write_in(tree, "src/product/CosmeticNoRatingState.tsx")))
-
-    def test_a_paused_card_naming_it_is_named_too(self):
+    def test_a_paused_card_naming_it_is_claimed_too(self):
         tree, _covering, other = self.the_incident("you can do it all yourself, you have every right")
         proc = self.write_in(tree, "docs/x.md")
-        self.assertIn(f"claude-bp-plan claim {other.id}", self.hook_reason(proc))
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertIn(f"card {other.id}", proc.stdout)
 
     def test_a_card_claim_would_refuse_is_not_offered(self):
         """Named with no condition, `claim` refuses it: a refusal names what runs (decision 0020)."""
@@ -112,21 +106,17 @@ class TestTheCardOnTheBoardIsNamed(CoverCase):
 
 
 class TestAPlannedCardIsNotShrunk(CoverCase):
-    def test_the_update_it_names_keeps_what_the_card_named(self):
+    def test_the_card_claimed_keeps_what_it_named(self):
         opened = self.opened
         self.assertIsNotNone(opened)
         self.assertEqual(0, self.cli("update", opened.id, "--title", "short notes",
                                      "--paths", "docs/x.md", "--done-when", "stated").returncode)
         proc = self.write_in(self.repo, "lib/new.py", agent=False)
-        self.assertEqual("deny", self.hook_decision(proc))
-        why = self.hook_reason(proc)
-        self.assertIn(f"claude-bp-plan update {opened.id} --paths docs/x.md,lib/new.py", why)
-        self.assertNotIn("--title", why.split("--\n")[0])
-        # And it runs as printed: the card then names both, its title as it was.
-        self.assertEqual(0, self.cli("update", opened.id, "--paths", "docs/x.md,lib/new.py").returncode)
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
         card = plan.find(self.ctx(), opened.id)
         self.assertEqual(["docs/x.md", "lib/new.py"], card.paths)
         self.assertEqual("short notes", card.title)
+        self.assertEqual("stated", card.done_when.strip())
 
 
 class TestARefusedClaimSaysSoLast(CoverCase):

@@ -363,32 +363,28 @@ class TestAPluginsAgentIsResolvedThroughThePlugin(RepoCase):
     def test_the_prefix_names_the_plugin_whose_agent_it_is(self):
         """The audit's input: `someplugin:reviewer` read the project's own reviewer."""
         self.install("someplugin", "opus")
-        self.assertEqual("opus", subagents.pinned_tier(self.ctx(), "someplugin:reviewer", self.home))
-        self.assertFalse(subagents.writes(self.ctx(), "someplugin:reviewer", self.home))
-        self.assertEqual("haiku", subagents.pinned_tier(self.ctx(), "reviewer", self.home))
+        self.assertEqual(["Read", "Grep"], subagents.tools_of(self.ctx(), "someplugin:reviewer", self.home))
+        self.assertIsNone(subagents.tools_of(self.ctx(), "reviewer", self.home))
 
     def test_a_plugin_not_installed_defines_nothing(self):
-        self.assertEqual("", subagents.pinned_tier(self.ctx(), "someplugin:reviewer", self.home))
-        self.assertTrue(subagents.writes(self.ctx(), "someplugin:reviewer", self.home))
+        self.assertIsNone(subagents.tools_of(self.ctx(), "someplugin:reviewer", self.home))
 
     def test_an_install_for_another_project_is_not_this_ones(self):
         self.install("someplugin", "opus", scope="project", projectPath=str(self.tmp / "elsewhere"))
-        self.assertEqual("", subagents.pinned_tier(self.ctx(), "someplugin:reviewer", self.home))
+        self.assertIsNone(subagents.tools_of(self.ctx(), "someplugin:reviewer", self.home))
         self.install("someplugin", "sonnet", scope="local", projectPath=str(self.repo))
-        self.assertEqual("sonnet", subagents.pinned_tier(self.ctx(), "someplugin:reviewer", self.home))
+        self.assertEqual(["Read", "Grep"], subagents.tools_of(self.ctx(), "someplugin:reviewer", self.home))
 
     def test_the_running_plugin_is_found_by_its_own_name(self):
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_ROOT": str(REPO_ROOT / "plugin")}):
-            self.assertEqual("opus", subagents.pinned_tier(self.ctx(), "bestpractice:planner", self.home))
-            self.assertEqual("", subagents.pinned_tier(self.ctx(), "planner", self.home),
-                             "a bare name read the plugin's agents")
+            self.assertIn("Write", subagents.tools_of(self.ctx(), "bestpractice:planner", self.home))
+            self.assertIsNone(subagents.tools_of(self.ctx(), "planner", self.home),
+                              "a bare name read the plugin's agents")
 
     def test_a_built_in_is_a_bare_name_only(self):
         self.assertTrue(subagents.searches("Explore"))
         self.assertFalse(subagents.searches("someplugin:explore"))
         self.assertFalse(subagents.searches("Plan"))
-        self.assertTrue(subagents.writes(self.ctx(), "someplugin:explore", self.home))
-        self.assertFalse(subagents.writes(self.ctx(), "Plan", self.home))
 
 
 if __name__ == "__main__":

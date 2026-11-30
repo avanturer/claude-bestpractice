@@ -375,30 +375,6 @@ def check_secret_write_denied(repo: Path) -> Result:
     )
 
 
-def check_loop_denied(repo: Path) -> Result:
-    start_session(repo, "doctor-loop")
-    event = {
-        "session_id": "doctor-loop",
-        "hook_event_name": "PreToolUse",
-        "cwd": str(repo),
-        "tool_name": "Bash",
-        "tool_input": {"command": "npm test"},
-    }
-    last = None
-    for _ in range(6):
-        last = run_gate("pre-tool", event, repo)
-        try:
-            if json.loads(last.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny":
-                return Result("pre-tool breaks a repeat loop", True, "denied a repeating signature")
-        except (json.JSONDecodeError, KeyError, TypeError):
-            continue
-    return Result(
-        "pre-tool breaks a repeat loop",
-        False,
-        f"six identical calls all allowed: {(last.stdout if last else '')[:160]}",
-    )
-
-
 TOLD = "a running session can be told"
 
 
@@ -1743,7 +1719,6 @@ def main() -> int:
         for factory in (
             check_session_start,
             check_secret_write_denied,
-            check_loop_denied,
             check_lease_conflict_denied,
             check_a_running_session_can_be_told,
             check_evidence_gate_blocks,

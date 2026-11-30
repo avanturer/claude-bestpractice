@@ -19,7 +19,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, sid
 
-from claude_bestpractice import fuse, plan, store, subagents
+from claude_bestpractice import fuse, plan, store
 
 DAY = 86400.0
 
@@ -264,32 +264,3 @@ class TestTheBoardSaysARungChangeOnce(FuseCase):
 
     def test_the_record_outlives_a_reindex(self):
         self.assertIn(fuse.FILE, store.CARRIED)
-
-
-class TestThePlannerRunsAtHighOnlyOnTheLadder(FuseCase):
-    PLANNER = ("---\nname: planner\ndescription: plans\ntools: Read, Write, Edit, Bash\n"
-               "model: opus\neffort: xhigh\n---\n\nPlan it.\n")
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.write(".claude/agents/planner.md", self.PLANNER)
-
-    def at_rung(self, rung: int) -> None:
-        store.write_json(store.tier_b(self.ctx(), fuse.FILE), {"rung": rung})
-
-    def test_at_rung_zero_high_moves_the_role(self):
-        self.assertIn("is a role", subagents.role_refusal(self.ctx(), "planner", "", "high"))
-
-    def test_on_the_ladder_high_passes_and_no_effort_is_sent_back_for_it(self):
-        self.at_rung(1)
-        ctx = self.ctx()
-        self.assertEqual("", subagents.role_refusal(ctx, "bestpractice:planner", "", "high"))
-        self.assertEqual("", subagents.role_refusal(ctx, "planner", "opus", "xhigh"))
-        self.assertIn('effort: "high"', subagents.role_refusal(ctx, "planner", "", ""))
-        self.assertIn("is a role", subagents.role_refusal(ctx, "planner", "", "medium"))
-
-    def test_only_the_planner_moves(self):
-        self.at_rung(2)
-        self.write(".claude/agents/implementer.md", self.PLANNER.replace("planner", "implementer")
-                   .replace("xhigh", "high"))
-        self.assertIn("is a role", subagents.role_refusal(self.ctx(), "implementer", "", "medium"))

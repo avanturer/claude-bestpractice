@@ -320,12 +320,6 @@ class TestTheCeilingCountsWorkRatherThanAttempts(GateCase):
         for n in range(12):
             self.assertEqual("allow", self.decide(f"git log --oneline -{n + 1}"))
 
-    def test_the_shape_detectors_still_hold_without_a_ceiling(self):
-        """What the ceiling was standing in for, done by the guards that read behaviour."""
-        self.start()
-        for _ in range(4):
-            self.decide("git status --short")
-        self.assertEqual("deny", self.decide("git status --short"))
 
     def test_a_number_somebody_chose_is_still_enforced(self):
         self.configure(max_tool_calls=2)
@@ -1180,12 +1174,13 @@ class TestPreTool(GateCase):
             "tool_input": {"command": command},
         }
 
-    def test_denies_a_repeated_signature(self):
-        """The identical command back to back with nothing in between is a stuck loop."""
+    def test_a_repeated_call_is_not_refused(self):
+        """Decision 0142: 303 refusals of the same call repeated in a month, none right."""
         self.start()
         event = self.bash_event("npm test")
         decisions = [self.decision(self.gate("pre-tool", event)) for _ in range(6)]
-        self.assertIn("deny", decisions)
+        self.assertNotIn("deny", decisions)
+
 
     def test_the_ordinary_fix_loop_is_never_denied(self):
         """Run the suite, fix a thing, run it again. That is the work, not a loop.
@@ -1202,19 +1197,6 @@ class TestPreTool(GateCase):
             self.assertNotEqual("deny", suite, f"the suite was refused on round {round_number}")
             self.gate("pre-tool", self.bash_event(f"grep -n thing_{round_number} src.py"))
 
-    def test_doing_anything_else_clears_the_streak(self):
-        """A count with no way down is a ratchet, and this one is not meant to be."""
-        self.start()
-        event = self.bash_event("npm test")
-        decisions = [self.decision(self.gate("pre-tool", event)) for _ in range(6)]
-        self.assertIn("deny", decisions, "precondition: the streak must trip first")
-
-        self.gate("pre-tool", self.bash_event("git status"))
-        self.assertNotEqual(
-            "deny",
-            self.decision(self.gate("pre-tool", event)),
-            "still refused after doing something else — the count never comes down",
-        )
 
     def test_a_registry_written_beside_the_ledger_is_refused_at_write_time(self):
         """End to end: the check that only ran at SessionStart now fires on the write.
@@ -1952,10 +1934,9 @@ class TestTheDoctorLeavesTheFoundersGitAlone(RepoCase):
 
 
 class TestTheBoardIsDemandedBeforeAShellWrite(RepoCase):
-    """Issue #141. The ledger gate only ever looked at `Write`/`Edit`, while the leases
-    and the secret scan in the same file already resolved what a `sed -i` or a heredoc
-    lands on — so a whole turn of shell edits happened with the board saying the files
-    were free, which is the one window the board exists to cover.
+    """Issue #141, and decision 0142. A shell edit lands on the board as a Write does, and goes:
+    the gate claims a card for it rather than refusing, so the board says the file is taken
+    while the edit happens, the one window the board exists to cover.
     """
 
     def writing(self, command: str):
@@ -1979,34 +1960,32 @@ class TestTheBoardIsDemandedBeforeAShellWrite(RepoCase):
             "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": statement,
         })
 
-    def test_a_shell_edit_with_no_card_is_refused(self):
+    def test_a_shell_edit_with_no_card_is_put_on_one(self):
         self.working_on()
-        proc = self.writing("sed -i 's/a/b/' src/billing.js")
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("nothing on the board", proc.stdout)
-
-    def test_a_heredoc_write_with_no_card_is_refused(self):
-        self.working_on()
-        proc = self.writing("cat > src/billing.js <<'EOF'\nexport const x = 1\nEOF")
-        self.assertEqual("deny", self.decision(proc))
+        for command in ("sed -i 's/a/b/' src/billing.js",
+                        "cat > src/report.js <<'EOF'\nexport const x = 1\nEOF"):
+            proc = self.writing(command)
+            self.assertNotEqual("deny", self.decision(proc), proc.stdout)
+        self.assertEqual(plan.DOING, plan.find(self.ctx(), "0001").state)
+        self.assertIn("src/billing.js", plan.find(self.ctx(), "0001").paths)
 
     def test_a_shell_edit_the_board_covers_is_allowed(self):
         self.working_on()
         self.claim_a_task("s1", "src/billing.js")
-        self.assertNotEqual("deny", self.decision(self.writing("sed -i 's/a/b/' src/billing.js")))
+        proc = self.writing("sed -i 's/a/b/' src/billing.js")
+        self.assertNotEqual("deny", self.decision(proc))
+        self.assertNotIn("claimed for this session", proc.stdout)
 
     def test_a_path_git_ignores_is_owed_no_card(self):
         """The board is how a sibling decides what is safe to touch, and no commit carries
-        an ignored file to one. A log `tee`d out of a test run was refused for want of a
-        card, and so was removing an ignored build directory that was not there yet — git
-        matches a `build/` rule only against what it can see is a directory."""
+        an ignored file to one."""
         self.write(".gitignore", "*.log\nbuild/\n")
         self.commit("ignore logs and builds")
         self.working_on()
         for command in ("pytest -q 2>&1 | tee test-output.log", "rm -rf build"):
-            self.assertNotEqual("deny", self.decision(self.writing(command)), command)
-        self.assertEqual("deny", self.decision(self.writing("rm -rf src")),
-                         "a path git would carry lost its card")
+            self.assertNotIn("claimed for this session", self.writing(command).stdout, command)
+        self.assertIn("src is on card", self.writing("rm -rf src").stdout,
+                      "a path git would carry lost its card")
 
     def test_a_scratch_file_a_variable_names_is_owed_no_card(self):
         """Issue #244, from a subdirectory as reported: `$SP` was joined to `backend/`."""
@@ -2017,9 +1996,10 @@ class TestTheBoardIsDemandedBeforeAShellWrite(RepoCase):
             "tool_input": {"command": f"SP={self.tmp / 'scratchpad'}; ls; "
                                       "sed -i 's/a/b/' $SP/shot_tiles.py; echo done"},
         }, cwd=self.repo / "backend")
-        self.assertNotEqual("deny", self.decision(proc), proc.stdout)
-        self.assertEqual("deny", self.decision(self.writing("D=src; sed -i 's/a/b/' $D/billing.js")),
-                         "a variable naming a file of the repository hid it from the board")
+        self.assertNotIn("claimed for this session", proc.stdout)
+        self.assertIn("src/billing.js is on card",
+                      self.writing("D=src; sed -i 's/a/b/' $D/billing.js").stdout,
+                      "a variable naming a file of the repository hid it from the board")
 
     def test_a_write_into_a_tree_beside_the_checkout_is_owed_its_card(self):
         """Measured live: a session made `../shop-x` with `git worktree add`, wrote a feature
@@ -2027,22 +2007,19 @@ class TestTheBoardIsDemandedBeforeAShellWrite(RepoCase):
         card. The tree is outside the checkout, so its writes were no writes at all."""
         beside = self.tmp / "shop-x"
         git(["worktree", "add", "-q", "-b", "feat/x", str(beside)], self.repo)
-        self.working_on()
-        calls = {
+        for what, (tool, tool_input) in {
             "a heredoc after a cd": ("Bash", {"command": f"cd {beside} && cat > src/billing.js "
                                                          "<<'EOF'\nx = 1\nEOF"}),
             "a sed by path": ("Bash", {"command": f"sed -i 's/a/b/' {beside}/src/billing.js"}),
             "the Write tool": ("Write", {"file_path": f"{beside}/src/billing.js", "content": "x"}),
-        }
-        for what, (tool, tool_input) in calls.items():
+        }.items():
+            for card in plan.load_all(self.ctx()):
+                card.path.unlink()
+            self.working_on(f"add a csv export ({what})")
             proc = self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
                                               "tool_name": tool, "tool_input": tool_input})
-            self.assertEqual("deny", self.decision(proc), what)
-            self.assertIn("working on src/billing.js", proc.stdout, what)
-
-        self.claim_a_task("s1", "src/billing.js")
-        self.assertNotEqual("deny", self.decision(
-            self.writing(f"sed -i 's/a/b/' {beside}/src/billing.js")))
+            self.assertNotEqual("deny", self.decision(proc), what)
+            self.assertIn("src/billing.js is on card", proc.stdout, what)
 
 
 if __name__ == "__main__":
@@ -2739,12 +2716,6 @@ class TestProgressIsNotARepeat(RepoCase):
             decision = self.edit("module.py", f"def step_{n}():", f"def step_{n}(arg):")
             self.assertNotEqual("deny", decision, f"edit {n} of six distinct regions was refused")
 
-    def test_repeating_one_edit_unchanged_is_still_a_loop(self):
-        """The line the detector wanted to draw, still drawn."""
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        decisions = [self.edit("module.py", "def same():", f"def same():  # try {n}")
-                     for n in range(6)]
-        self.assertIn("deny", decisions, "an unchanged retry was never caught")
 
     def test_two_heredocs_writing_different_files_are_not_a_loop(self):
         """Truncating at 160 characters made them identical, because the boilerplate that
@@ -2829,16 +2800,17 @@ class TestACardBeforeTheCode(RepoCase):
                   {"session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": task})
         return proc
 
-    def test_the_first_write_without_a_card_is_refused(self):
+    def test_the_first_write_without_a_card_takes_the_founders_card(self):
+        """Decision 0142: the founder's instruction is already a card, and the gate claims it
+        for the write, naming the file on it, rather than refusing."""
         self.start()
         proc = self.gate("pre-tool", self.write_event("backend/new.py"))
-        self.assertEqual("deny", self.decision(proc), proc.stdout)
-        # The founder's instruction is already a card, so the way through is that card, not
-        # a second one beside it.
-        self.assertIn("claude-bp-plan update 0001", proc.stdout,
-                      "a refusal must name the way through")
-        self.assertIn("claude-bp-plan claim 0001", proc.stdout)
-        self.assertNotIn("claude-bp-plan add", proc.stdout)
+        self.assertNotEqual("deny", self.decision(proc), proc.stdout)
+        self.assertIn("backend/new.py is on card 0001", proc.stdout)
+        card = plan.find(self.ctx(), "0001")
+        self.assertEqual(plan.DOING, card.state)
+        self.assertIn("backend/new.py", card.paths)
+
 
     def test_the_card_the_refusal_names_clears_it(self):
         self.start()
@@ -2925,11 +2897,12 @@ class TestDeliveryClosesTheCardEndToEnd(GateCase):
         self.assertIn("claude-bp-plan done", proc.stderr)
         self.assertIn("claude-bp-plan pause", proc.stderr)
 
-    def test_a_merge_with_no_card_is_refused_before_it_runs(self):
+    def test_a_merge_with_no_card_is_put_on_one(self):
         self.working_on()
         proc = self.running("git merge feat/theirs")
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("nothing on the board says this session is working", proc.stdout)
+        self.assertNotEqual("deny", self.decision(proc), proc.stdout)
+        self.assertIn("this work is on card", proc.stdout)
+
 
     def test_a_merge_is_free_once_the_board_says_who_is_doing_it(self):
         self.working_on()

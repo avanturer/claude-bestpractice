@@ -303,18 +303,16 @@ def cmd_rules(ctx, since: str, accept_dropped: bool, probe: bool, only: str) -> 
             print(f"  {name}, ~{rulescope.tokens(size):,} tokens:")
             for title, part in parts[:6]:
                 print(f"    ~{rulescope.tokens(part):>5,}  {title}")
-        print("  The founder's `/bestpractice:scope-rules` moves a section only some files or "
-              "commands need beside them, every line kept, and a reference read only while "
-              "doing one kind of work into a skill.")
-    scoped = [rule for rule in rulescope.rules(ctx) if rule.paths or rule.commands]
+        print("  The founder's `/bestpractice:scope-rules` moves a section only some files "
+              "need beside them, every line kept, and a reference read only while doing one "
+              "kind of work into a skill.")
+    scoped = [rule for rule in rulescope.rules(ctx) if rule.paths]
     records = [rule for rule in scoped if "/decisions/" in rule.shown]
     heading(f"SCOPED: {len(scoped)} rule(s)")
     for rule in scoped:
         if rule in records:
             continue
-        when = ", ".join(rule.paths) + (f"; commands: {', '.join(rule.commands)}"
-                                        if rule.commands else "")
-        print(f"  {rule.shown}  ({when})")
+        print(f"  {rule.shown}  ({', '.join(rule.paths)})")
     if records:
         print(f"  and {len(records)} decision record(s), each beside the files it names")
     failed = False
