@@ -157,17 +157,33 @@ def _names_guarded_state(word: str, tier_b: str) -> bool:
     '{{.Names}}'`, a `python3 -c` with a dict in it and a grep for minified JavaScript were
     each refused as writing the plugin's state, 39 lines in a fortnight of one machine (#417)."""
     name = word.replace("\\", "/").casefold()
-    if "/.." in name or name.startswith(".."):
-        # `.claude/worktrees/../claude-bestpractice` is the state, as the kernel resolves it.
-        name = os.path.normpath(name).replace("\\", "/")
-    if tier_b.casefold() in name or _STATE_BY_NAME.search(name):
+    if tier_b.casefold() in name or _STATE_BY_NAME.search(name) or _resolves_to_state(name):
         return True
     spellings = shellcmd.brace_expanded(name)
     # One bash would still expand past the cap is a pattern, as every brace once was.
     if any(shellcmd.still_expands(run.group()) for spelled in spellings
            for run in _CLAUDE_RUN.finditer(spelled)):
         return True
+    # A word that is one path names the state by name through a brace too, `.git/claude-{…}`;
+    # in code, whose text a brace splices across, only a path in a literal does (#417).
+    if not any(char.isspace() for char in name) and any(
+            _STATE_BY_NAME.search(spelled) for spelled in spellings):
+        return True
     return any(_names_protected(spelled) for spelled in spellings)
+
+
+def _resolves_to_state(name: str) -> bool:
+    """Whether a path in `name` through `..` is the state as the kernel resolves it:
+    `.claude/worktrees/../claude-bestpractice`. Each path apart: normalised whole, a later
+    `'../../x'` in code ate the state's name before it (found reviewing 2.25.0)."""
+    if "/.." not in name and not name.startswith(".."):
+        return False
+    return any(_STATE_BY_NAME.search(resolved) or _names_protected(resolved)
+               for resolved in (os.path.normpath(run).replace("\\", "/")
+                                for run in _BARE_RUN.findall(name) if ".." in run))
+
+
+_BARE_RUN = re.compile(r"[^\s'\"`()<>|;&,=]+")
 
 
 _PATH_RUN = re.compile(r"[^\s'\"`()<>|;&,]*")
@@ -324,16 +340,23 @@ def _may_name_state(command: str) -> bool:
     """Whether the line can name this plugin's state at all: its name, as written or as a brace
     spells it. `rm -rf .claude/claude-{bestpractice,x}` names it in no word as written."""
     # As bash hands it on: `claude-best''practice` and `claude-bes\\tpractice` are its name too.
-    low = re.sub(r"[\"'\\\\]", "", command.casefold())
-    if "claude-bestpractice" in low:
+    low = command.casefold()
+    if "claude-bestpractice" in _UNQUOTED.sub("", low):
         return True
-    # Each word apart, and only one that holds both: expanded whole, 13 KB of minified JSON in a
-    # heredoc took 22 s, past the hook's 15, and was refused for it (found reviewing 2.25.0).
+    if "{" not in low or "claude" not in low:
+        return False
+    # Each shell word apart, split where bash splits it (a quoted space joins), its quotes then
+    # gone: expanded whole, 13 KB of minified JSON in a heredoc took 22 s, past the hook's 15, and
+    # was refused for it; split after the quotes went, `{x,"a b",best}` was cut in two.
     return any(
         "claude-bestpractice" in spelled
         or any(shellcmd.still_expands(run.group()) for run in _CLAUDE_RUN.finditer(spelled))
-        for word in low.split() if "{" in word and "claude" in word
-        for spelled in shellcmd.brace_expanded(word))
+        for word in _SHELL_WORD.findall(low) if "{" in word
+        for spelled in shellcmd.brace_expanded(_UNQUOTED.sub("", word)))
+
+
+_UNQUOTED = re.compile(r"[\"'\\\\]")
+_SHELL_WORD = re.compile(r"(?:[^\s'\"]|'[^']*'|\"[^\"]*\")+")
 
 
 # A path under `.claude/` as one run of a line: a brace past the cap inside it is a pattern; one in

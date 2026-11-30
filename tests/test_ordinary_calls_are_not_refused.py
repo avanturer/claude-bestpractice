@@ -67,6 +67,16 @@ STILL_TAKEN = (
     "rm -rf .claude/claude-bes\\tpractice",
     # Final review of 2.25.0, true on origin/main too: a path through `..`.
     "rm -rf .claude/worktrees/../claude-bestpractice",
+    # Fourth review of 2.25.0: `..` later in code, a quoted space inside a brace, a brace inside
+    # the word `claude`, and Tier B through a brace.
+    "python3 -c \"import shutil; shutil.rmtree('.claude/claude-bestpractice'); print('../../x')\"",
+    "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('.claude/claude-bestpractice')\n"
+    "sys.path.insert(0, '../../lib')\nEOF",
+    'rm -rf .claude/claude-{x,"a b",best}practice',
+    "rm -rf .claude/claude-{x,'a b',best}practice",
+    "cd .claude && rm -rf cl{a,}ude-bestpractice",
+    "cd .claude && rm -rf c{laude,x}-bestpractice/stage",
+    "rm -rf .git/claude-{bestpractice,x}",
 )
 
 
