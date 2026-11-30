@@ -77,7 +77,7 @@ RULES = (
     ('authress-service-client-access-key', ('sc_', 'ext_', 'scauth_', 'authress_'), '\\b((?:sc|ext|scauth|authress)_(?i:[a-z0-9]{5,30}\\.[a-z0-9]{4,6}\\.(?-i:acc)[_-][a-z0-9-]{10,32}\\.[a-z0-9+/_=-]{30,120}))(?:[\\x60\'"\\s;]|\\\\[nr]|$)', 0, 2.0, (), ()),
     ('aws-access-token', ('a3t', 'akia', 'asia', 'abia', 'acca'), '\\b((?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16})\\b', 0, 3.0, ('.+EXAMPLE$',), ()),
     ('aws-amazon-bedrock-api-key-long-lived', ('absk',), '\\b(ABSK[A-Za-z0-9+/]{109,269}={0,2})(?:[\\x60\'"\\s;]|\\\\[nr]|$)', 0, 3.0, (), ()),
-    ('aws-amazon-bedrock-api-key-short-lived', ('bedrock-api-key-',), 'bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t', 0, 3.0, (), ()),
+    ('aws-amazon-bedrock-api-key-short-lived', ('bedrock-api-key-',), 'bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29[t]', 0, 3.0, (), ()),
     ('azure-ad-client-secret', ('q~',), '(?:^|[\\\\\'"\\x60\\s>=:(,)])([a-zA-Z0-9_~.]{3}\\dQ~[a-zA-Z0-9_~.-]{31,34})(?:$|[\\\\\'"\\x60\\s<),])', 0, 3.0, (), ()),
     ('clickhouse-cloud-api-secret-key', ('4b1d',), '\\b(4b1d[A-Za-z0-9]{38})\\b', 0, 3.0, (), ()),
     ('clojars-api-token', ('clojars_',), '(?i)CLOJARS_[a-z0-9]{60}', 0, 2.0, (), ()),

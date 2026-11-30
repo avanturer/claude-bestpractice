@@ -100,6 +100,11 @@ def rules(config: dict) -> list[tuple]:
         if not taken(rule):
             continue
         regex = _python(rule["regex"])
+        if re.search(regex, repr(regex)) or re.search(regex, regex):
+            # A rule that is one fixed key (Bedrock's short-lived prefix) would read its own line
+            # here as a key: its last letter goes in a class, the same language, no self-match.
+            last = max(i for i, char in enumerate(regex) if char.isalnum())
+            regex = f"{regex[:last]}[{regex[last]}]{regex[last + 1:]}"
         # An allowed value that is itself a key of the rule's format (gitleaks lists Google's
         # published sample keys) is dropped: a whole key in this repository is what GitHub's
         # push protection refuses, and the copy would be a leak to every other scanner.
