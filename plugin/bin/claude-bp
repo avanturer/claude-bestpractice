@@ -826,7 +826,7 @@ def cmd_database(ctx) -> int:
 
 def cmd_safetynet(ctx) -> int:
     """Each safety-net piece: whether it applies here, whether `make ci` has it, its card. Files
-    nothing: a session start does that (decisions 0122, 0141)."""
+    nothing: a session start does that (decisions 0122, 0143)."""
     from claude_bestpractice import safetynet
 
     print("\n".join(safetynet.report(ctx)))

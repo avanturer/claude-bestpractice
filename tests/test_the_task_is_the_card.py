@@ -71,7 +71,7 @@ class TestTheCardIsTheTask(TheCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
 
     def test_a_file_not_on_the_card_is_put_on_it_and_not_the_question(self):
-        """Decision 0141: the finish puts the file on the card the session holds, keeping what
+        """Decision 0144: the finish puts the file on the card the session holds, keeping what
         it named; nothing is refused, and the question is no part of it."""
         card = self.claim_a_task("s1", "src/score.py")
         self.say(QUESTION)

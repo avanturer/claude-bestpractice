@@ -284,7 +284,7 @@ class TestTheFinishPutsUnclaimedFilesOnACard(RepoCase):
     files no card names (decision 0144)."""
 
     def test_the_finish_demands_no_card_and_files_one(self):
-        """Decision 0141: the finish puts the files on a card instead of printing commands."""
+        """Decision 0144: the finish puts the files on a card instead of printing commands."""
         from claude_bestpractice import plan
 
         self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})

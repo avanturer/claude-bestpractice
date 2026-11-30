@@ -545,7 +545,7 @@ def main() -> None:
     # the first start that has it, once per clone (#427, decision 0143).
     with contextlib.suppress(Exception):
         body += board.founders_todo_line(ctx)
-    # What `make ci` lacks, filed as cards once a day at most (decisions 0122, 0141).
+    # What `make ci` lacks, filed as cards once a day at most (decisions 0122, 0143).
     with contextlib.suppress(Exception):
         body += safetynet.line(ctx)
     # The founder's global defaults, held by the plugin (decision 0117): written where due, and

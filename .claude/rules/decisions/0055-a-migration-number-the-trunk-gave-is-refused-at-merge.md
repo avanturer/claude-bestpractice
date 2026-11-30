@@ -5,7 +5,7 @@ date: 2026-10-30
 ---
 
 ## Decision
-*Superseded by decision 0141: no merge is refused over a migration number.*
+*Superseded by decision 0144: no merge is refused over a migration number.*
 
 **A merge is refused while the pull request adds a numbered migration whose number the trunk
 holds in another file of the same directory.** The refusal names both files and the next number

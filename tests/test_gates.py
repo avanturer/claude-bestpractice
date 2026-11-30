@@ -1421,7 +1421,7 @@ class TestEvidenceGate(GateCase):
 
     def test_unlisted_work_is_put_on_the_board_at_the_finish(self):
         """The board tells the truth about what the other sessions are doing: a session that
-        rewrote the importer with no card is given one at the finish, not refused (0141)."""
+        rewrote the importer with no card is given one at the finish, not refused (0144)."""
         self.start()
         self.write("feature.py", "x = 1\n")
         self.write("junit.xml", JUNIT_PASS)

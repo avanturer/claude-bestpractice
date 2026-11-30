@@ -1,4 +1,4 @@
-"""What a repository's `make ci` lacks arrives as cards (decisions 0122, 0141).
+"""What a repository's `make ci` lacks arrives as cards (decisions 0122, 0143).
 
 The founder's plan: semgrep and gitleaks, a test that a request with no credentials gets 401,
 migration lint with expand/contract, up-down-up on a filled database and a verified dump, a build

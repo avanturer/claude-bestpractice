@@ -5,7 +5,7 @@ date: 2026-11-29
 ---
 
 ## Decision
-*GitHub's head and checks, the base and the notes are gone (decision 0141).*
+*GitHub's head and checks, the base and the notes are gone (decision 0144).*
 
 **At `gh pr merge`, `mergecheck.judge` reads the pull request's head and diff.** The suite passed
 on the head's tree, not an earlier one. GitHub must have that head (`headRefOid`); **its checks

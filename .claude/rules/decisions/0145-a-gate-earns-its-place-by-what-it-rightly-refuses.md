@@ -13,15 +13,15 @@ match is told the rule files in one line (`rulescope.governing`); the refusal, t
 `commands:` are gone (supersedes 0113). A spawn naming no model, a role called off its definition
 and the fan-out ceilings are gone: Claude Code's own order decides (supersedes 0015, 0118, and the
 counting of 0098 and 0107). Search routing is gone from the hooks module (supersedes 0049); the
-query's credential check stays. The commit subject convention, the repeated call, and the
-database another session uses refuse nothing. A merge line whose status is another command's goes,
+query's credential check stays. The commit subject convention and the database another session
+uses refuse nothing; the same-call refusal (`max_repeat_signature`) is gone. A merge line whose status is another command's goes,
 and `pr-opened` finishes it on GitHub's word (`merged_as_held`); several merges on a line, a merge
 that cannot be read, and one named by branch are still refused (supersedes the masking half of
 0040). From the main checkout, `git worktree add/lock/unlock/repair/prune` and `git fetch` go.
 Another tree is somebody's only while a CLI still runs its occupant's conversation in Claude
 Code's registry (`sessions.works_now`). A removal that does more besides runs as written unless it
 leaves this shell in the tree. Kept: the founder's words, the trunk push, the shared checkout,
-the state gate, `ci_forged`, the Stop gate's run.
+the state gate, `ci_forged`, the Stop gate's run, the cycle detector (`loop_detect`).
 
 ## Why
 > Гейты с нулём настоящих срабатываний: выключить по умолчанию или удалить. Тут сам подумай как улчше всего

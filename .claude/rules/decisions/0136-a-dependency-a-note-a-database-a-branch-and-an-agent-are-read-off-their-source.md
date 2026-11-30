@@ -10,8 +10,7 @@ date: 2026-11-30
 tables by TOML (`tomllib`, below 3.11 `manifests._Toml`, held to `tomllib` by the tests), a
 requirements line by PEP 508's name, `go.mod`'s `require` without `/vN`, a Gemfile's `gem`. A
 signal matches an exact name or a namespace only its owner publishes into (an npm scope, a Go
-module's account). The stage and the safety net read the same names. The ratchet stays (0081);
-repair 0061 lets go of a marker only today's tree read as letters reaches.
+module's account). The safety net reads the same names.
 **A TODO note is adopted only where a transcript of this repository records the Write that created
 it** (`toolUseResult` `create`) and no commit held the path before that; the name only picks what
 to look for. Any other is `registries`' to report.
@@ -38,6 +37,5 @@ is said not isolated.
   session's old note and a person's cannot be told apart; each pointer says where its text is.
 
 ## Cost accepted
-A note older than its transcript is reported, never adopted. Repair 0061 lowers a stage whose real
-SDK was removed if letters in today's manifests still reach it. A project whose CI wants
+A note older than its transcript is reported, never adopted. A project whose CI wants
 `<type>/` branches renames before pushing.
