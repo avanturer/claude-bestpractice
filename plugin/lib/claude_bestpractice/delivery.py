@@ -138,8 +138,6 @@ def shipped(ctx: GitContext, base: str) -> str:
     the commit log alone, because "what was delivered" and "what was committed" are not
     the same question and only the first one is worth a founder's attention.
     """
-    from . import evidence
-
     lines = _work_sections(ctx, base)
 
     lines.append("")
