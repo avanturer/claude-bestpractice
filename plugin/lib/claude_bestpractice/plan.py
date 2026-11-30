@@ -26,6 +26,7 @@ from __future__ import annotations
 import calendar
 import contextlib
 import hashlib
+import posixpath
 import re
 import subprocess
 import time
@@ -1076,7 +1077,7 @@ def _still_on_it(ctx: GitContext, task: Task) -> bool:
     working = [record for record in records if record is not None]
     if not task.paths:
         return not all(sessions.is_idle(record) for record in working)
-    return any(touched in task.paths for record in working for touched in record.last_touched)
+    return bool(carried_by(task, [rel for record in working for rel in record.last_touched]))
 
 
 def sweep_idle(ctx: GitContext, hours: float = IDLE_HOURS) -> list[Task]:
@@ -1805,16 +1806,27 @@ def carried_by(task: Task, delivered: list[str]) -> list[str]:
     carried the change and not the fixture is still the delivery of that work. Demanding
     the whole list closes almost nothing, which is the failure this exists to end. A card
     entry that names a directory matches everything under it, because that is what gets
-    written when the work is a subsystem rather than a file.
+    written when the work is a subsystem rather than a file (`covers`).
     """
-    if not task.paths or not delivered:
-        return []
-    carried = []
-    for named in task.paths:
-        stem = named.rstrip("/")
-        if any(rel == stem or rel.startswith(stem + "/") for rel in delivered):
-            carried.append(named)
-    return carried
+    return [named for named in task.paths if any(covers(named, rel) for rel in delivered)]
+
+
+def covers(named: str, rel: str) -> bool:
+    """Does the path a card names take in the repository path `rel`? The one rule every
+    reader of a card's files uses, and every list of repository paths that names a file or
+    a folder: the same file, or one under the named folder, compared component by
+    component once `./`, a trailing `/` and `..` are read as a path reads them. `.` is
+    the whole tree; an empty name takes in nothing.
+
+    Three readers had three rules (card 0041): one took the file alone, so an owner touching
+    `src/app.py` under a card of `src` read as idle and the sweep handed the card back; one
+    took any name the path contained, so a card of `x.py` covered `src/box.py`.
+    """
+    named, rel = named.strip(), rel.strip()
+    if not named or not rel:
+        return False
+    named, rel = posixpath.normpath(named), posixpath.normpath(rel)
+    return named == "." or rel == named or rel.startswith(named + "/")
 
 
 def settle_delivered(ctx: GitContext, session_id: str, delivered: list[str],

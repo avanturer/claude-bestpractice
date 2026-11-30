@@ -1,6 +1,5 @@
 # Decisions
 
-- [0121] A card's tests are frozen before the code, must fail first, and only the founder refreezes — `decisions/0121-a-cards-tests-are-frozen-before-the-code.md`
 - [0122] What `make ci` lacks of the safety net past prototype comes as cards, once each — `decisions/0122-what-make-ci-lacks-past-prototype-comes-as-cards.md`
 - [0123] A card is costed against the first twenty, and a dearer repository steps down a fuse that bugs step back — `decisions/0123-a-card-is-costed-and-a-dearer-repository-steps-down-a-fuse.md`
 - [0124] A gate judges where the session works, and a release is asked about every call this machine's sessions made — `decisions/0124-a-gate-judges-where-the-session-works-and-a-release-replays-the-machine.md`
@@ -11,4 +10,5 @@
 - [0129] A chat is not told about its own agents, and its board names them as its own — `decisions/0129-a-chat-is-not-told-about-its-own-agents.md`
 - [0130] A release is run end to end in live sessions on throwaway repositories, and judged on their logs — `decisions/0130-a-release-is-run-end-to-end-in-live-sessions.md`
 - [0131] A gate switch is read by the reader a grant is read by, and only as a clause of its own — `decisions/0131-a-gate-switch-is-read-as-a-grant-is.md`
-- ... 118 older, see `decisions/`
+- [0132] What regrows is read off the mark its producing tool leaves, and a folder's name is data — `decisions/0132-what-regrows-is-read-off-the-mark-its-tool-leaves.md`
+- ... 117 older, see `decisions/`
