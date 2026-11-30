@@ -79,10 +79,10 @@ STILL_TAKEN = (
     "echo $(rm -f .claude/claude-bestpractice/config.json)",
     "echo '{}' > .claude/claude-bestpractice/config.json",
     "cp /tmp/x .claude/claude-bestpractice/config.json",
-    "rm -rf .claude/claude-bestpractice/stage",
+    "rm -f .claude/claude-bestpractice/slop-budget.json",
     "rm -rf .claude/claude-bestpractice",
     "rm -rf .claude/claude-best''practice",
-    'rm -rf .claude/claude-best""practice/stage',
+    'rm -f .claude/claude-best""practice/slop-budget.json',
     'rm -rf ".claude/claude-""bestpractice"',
     "rm -rf .claude/claude-bes\\tpractice",
     "rm -rf .claude/worktrees/../claude-bestpractice",
@@ -395,7 +395,7 @@ class TestAWriteOfNewContentIsNoRepeat(RepoCase):
 class TestAPollWithTimeBetweenIsNoRepeat(RepoCase):
     """A script polling CI with `sleep(8000)` between calls, the same `gh run list` each time: refused
     seven times as "has now been run 4…10 times in a row with nothing in between". Time passing
-    between two reads is what a poll is; a call that writes, repeated, is still a loop."""
+    between two reads is what a poll is. A repeated call refuses nothing now (decision 0145)."""
 
     POLL = "gh run list --branch main --limit 1 --json status,conclusion,headSha"
 
@@ -441,14 +441,6 @@ class TestAPollWithTimeBetweenIsNoRepeat(RepoCase):
     def test_the_same_poll_with_no_time_between_is_no_repeat_either(self):
         said = self.polled(f"cd '{self.repo}' && {self.POLL}", times=6, apart=0)
         self.assertFalse(any("in a row" in reason for reason in said), [r[:160] for r in said])
-
-    def test_a_call_that_writes_is_still_a_repeat_however_far_apart(self):
-        for command in ("echo x >> notes.txt", f"{self.POLL} > runs.json",
-                        "curl -s -o page.html http://127.0.0.1:8080/"):
-            with self.subTest(command=command):
-                said = self.polled(command, times=6)
-                self.assertTrue(any("in a row" in reason for reason in said), [r[:160] for r in said])
-                self.call("pwd")
 
 
 class TestAReportCarriesTheRefusalItIsAbout(RepoCase):

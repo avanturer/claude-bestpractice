@@ -25,6 +25,13 @@ class TestAMergeWithNoSuiteWaitsForNoRun(RepoCase):
         self.commit()
         self.assertTrue(mergecheck._has_a_suite(self.ctx()))
 
+    def test_a_make_check_fast_target_is_a_suite(self):
+        """The pre-push hook runs `make check-fast` where the Makefile has it and records its
+        green, so a repository with only that target has a run that can pass."""
+        self.write("Makefile", "check-fast:\n\ttrue\n")
+        self.commit()
+        self.assertTrue(mergecheck._has_a_suite(self.ctx()))
+
     def test_a_python_test_file_is_a_suite(self):
         self.write("tests/test_a.py", "def test_a():\n    assert True\n")
         self.commit()

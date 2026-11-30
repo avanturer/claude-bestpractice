@@ -2600,6 +2600,10 @@ class TestTheGateDoesNotAskWhatItForbade(GateCase):
     def test_the_same_refusal_on_an_unchanged_tree_is_recorded_not_repeated(self):
         self.committed_work_with_no_evidence()
         self.open_a_pr()
+        # A repository with no suite has nothing to be green, so its pull request is handed off
+        # once, first (decision 0144); the finish's own evidence is asked for after it.
+        handed = self.stop()
+        self.assertIn("waiting for the founder", handed.stderr)
 
         # A pull request blocked only by a run nobody has made is not handed to the founder: the
         # finish goes on to ask for the evidence itself (#381).

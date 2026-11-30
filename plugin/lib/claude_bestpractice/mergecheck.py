@@ -257,13 +257,15 @@ def _green_at_head(ctx: GitContext, branch: str, head: str, judged: Judged) -> N
 
 
 def _has_a_suite(ctx: GitContext) -> bool:
-    """A repository with no suite has nothing to be green: no `make check`, no declared command,
-    no runner found. Held for a run nothing can make, its merge would wait for good (0144)."""
+    """A repository with no suite has nothing to be green: no target the pre-push hook runs, no
+    declared command, no runner found. Held for a run nothing can make, its merge would wait for
+    good (0144). The targets are the hook's own (`ci.HOOK_TEMPLATE`): a green is recorded by it
+    or by the Stop gate's run of the command, and by nothing else."""
     from . import config, suites
 
     makefile = ctx.worktree_root / "Makefile"
-    if makefile.is_file() and any(line.startswith("check:") for line in makefile.read_text(
-            encoding="utf-8", errors="replace").splitlines()):
+    if makefile.is_file() and any(line.startswith(("check-fast:", "check:")) for line in
+                                  makefile.read_text(encoding="utf-8", errors="replace").splitlines()):
         return True
     cfg = config.load(ctx)
     return bool(cfg.test_command or suites.scoped(ctx, cfg))

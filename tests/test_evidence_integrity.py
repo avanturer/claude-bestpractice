@@ -194,12 +194,6 @@ class TestTheGatedPartyCannotAmendTheRules(RepoCase):
         proc = self.run_hook("pre-tool", self.write_event(".claude/claude-bestpractice/config.json"))
         self.assertEqual(self.decision(proc), "deny")
 
-    def test_the_stage_ratchet_is_refused(self):
-        proc = self.run_hook(
-            "pre-tool", self.write_event(".claude/claude-bestpractice/stage/reached-revenue.json")
-        )
-        self.assertEqual(self.decision(proc), "deny")
-
     def test_the_slop_budget_is_refused(self):
         proc = self.run_hook("pre-tool", self.write_event(".claude/claude-bestpractice/slop-budget.json"))
         self.assertEqual(self.decision(proc), "deny")

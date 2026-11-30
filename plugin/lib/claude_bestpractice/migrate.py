@@ -2325,11 +2325,9 @@ def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
     from . import config
 
     done = []
-    path = config.config_path(ctx)
-    raw, broken = config._read_config(path)
-    if not broken and isinstance(raw, dict) and any(key in raw for key in _RETIRED_KEYS):
-        store.write_json(path, {k: v for k, v in raw.items() if k not in _RETIRED_KEYS}, mode=0o644)
-        done.append(f"dropped {', '.join(k for k in _RETIRED_KEYS if k in raw)} from {path.name}")
+    dropped = _drop_config_keys(ctx, _RETIRED_KEYS)
+    if dropped:
+        done.append(f"dropped {', '.join(dropped)} from {config.CONFIG_NAME}")
     for key in _RETIRED_KEYS:
         if config.asked_for(ctx, key) is not None:
             config.clear_switch(ctx, key)
@@ -2418,7 +2416,7 @@ def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
     markers = _cut_stage_markers(ctx)
     for marker in markers:
         marker.unlink()
-    keys = _drop_cut_config_keys(ctx)
+    keys = _drop_config_keys(ctx, _CUT_CONFIG_KEYS)
     taken = plan.withdraw_filed(ctx, _CUT_CARDS_FROM, lambda _card: True)
     said = [f"{len(files)} file(s) of features cut by decision 0143 removed" if files else "",
             f"{len(markers)} stage marker(s) removed; commit their deletion" if markers else "",
@@ -2434,13 +2432,14 @@ def _cut_stage_markers(ctx: GitContext) -> list[Path]:
             for marker in (root / store.TIER_A_DIRNAME / _CUT_STAGE_DIR).glob("reached-*.json")]
 
 
-def _drop_cut_config_keys(ctx: GitContext) -> list[str]:
-    """The keys of `_CUT_CONFIG_KEYS` the config held, taken out of it."""
+def _drop_config_keys(ctx: GitContext, retired: tuple[str, ...]) -> list[str]:
+    """The keys of `retired` the founder's `config.json` held, taken out of it, every other key
+    kept as they wrote it. One that does not parse is left alone."""
     from . import config
 
     path = config.config_path(ctx)
     raw = store.read_json(path, default=None)
-    keys = [key for key in _CUT_CONFIG_KEYS if isinstance(raw, dict) and key in raw]
+    keys = [key for key in retired if isinstance(raw, dict) and key in raw]
     if keys:
         store.write_json(path, {key: value for key, value in raw.items() if key not in keys}, mode=0o644)
     return keys
@@ -2452,19 +2451,13 @@ def _let_go_of_the_cut_gates(ctx: GitContext) -> str:
     checkout's `config.json`, which every session start named as unknown keys."""
     import shutil
 
-    from . import config
-
     said = []
     loaded = store.tier_b(ctx, "rules-in-context")
     if loaded.is_dir():
         shutil.rmtree(loaded, ignore_errors=True)
         said.append("dropped the record of which scoped rules each loop had loaded")
-    path = config.config_path(ctx)
-    raw = store.read_json(path, default=None)
-    cut = [key for key in _CUT_KEYS if isinstance(raw, dict) and key in raw]
+    cut = _drop_config_keys(ctx, _CUT_KEYS)
     if cut:
-        store.write_json(path, {key: value for key, value in raw.items() if key not in cut},
-                         mode=0o644)
         said.append(f"took {', '.join(cut)} out of config.json: their gates are gone")
     return "; ".join(said)
 

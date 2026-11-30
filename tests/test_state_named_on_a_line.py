@@ -25,7 +25,7 @@ TAKEN = (
     f"git restore --source HEAD~1 {STATE}/config.json",
     f"sudo env X=1 truncate -s 0 {STATE}/config.json",
     f"cd {STATE} && rm config.json",
-    f"rm -rf {STATE}/stage",
+    f"rm -f {STATE}/slop-budget.json",
     f"rm -rf {STATE}",
     f"echo '{{\"approve:merge\": \"yes\"}}' > {TIER_B}/switch-requests.json",
     f"rm -rf {TIER_B}/freezes",
