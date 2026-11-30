@@ -170,7 +170,7 @@ def _names_guarded_state(word: str, tier_b: str) -> bool:
     if any(shellcmd.still_expands(run.group()) for spelled in spellings
            for run in _CLAUDE_RUN.finditer(spelled)):
         return True
-    if _past_the_cap_near_the_state(spellings):
+    if _past_the_cap_near_the_state(name, spellings, tier_b):
         return True
     # A word that is one path names the state by name through a brace too, `.git/claude-{…}`;
     # in code, whose text a brace splices across, only a path in a literal does (#417). A space
@@ -187,17 +187,21 @@ _SUBSTITUTION = re.compile(r"\$\([^()]*\)")
 # A linked tree's own path, up to and with `.claude/worktrees/<name>/`: every word of a line run
 # there is read under it, and this repository's own folder name holds `claude`.
 _A_TREES_OWN_PREFIX = re.compile(r"(?<![^\s'\"])[^\s'\"]*?\.claude/worktrees/[^/\s'\"{},]*/")
-# What a pattern past the cap must hold to reach the state: `.claude`, the git dir, or a `..` item.
-_NEAR_THE_STATE = re.compile(r"\.claude|\.git\b|git-(?:common-)?dir|git-path|(?:^|[{,/])\.\.(?=[,}/]|$)")
+def _past_the_cap_near_the_state(name: str, spellings: list[str], tier_b: str) -> bool:
+    """A path bash still expands past `shellcmd`'s cap is a pattern, and one that can spell
+    `claude` past the repository's own root and a linked tree's own prefix may spell the state.
 
-
-def _past_the_cap_near_the_state(spellings: list[str]) -> bool:
-    """A brace bash still expands past `shellcmd`'s cap, in a word that names `claude` outside a
-    linked tree's own `.claude/worktrees/<name>/`: a pattern that may spell the state. Seventy items
-    with `.claude` the last, `{a0,…,a69,.claude}/claude-bestpractice`, held no literal
-    `.claude/` for `_CLAUDE_RUN` and went through (reviewing 2.25.0)."""
-    return any(shellcmd.still_expands(spelled)
-               and _NEAR_THE_STATE.search(_A_TREES_OWN_PREFIX.sub("", spelled)) for spelled in spellings)
+    Asked of the braces' structure (`shellcmd.can_spell`), not of a list of spellings: each rule
+    written for what lay past the cap was one brace short, `{a0,…,a69,.}claude/…` and
+    `{…,.{.,}}/.{.,}/claude-…` among them (reviewing 2.25.0). Code is not a path: a heredoc whose
+    six sets ran past the cap, with `.git` in a comment, was refused for it (the replay's find)."""
+    if any(char.isspace() for char in _SUBSTITUTION.sub("$()", name)):
+        return False
+    if not any(shellcmd.still_expands(spelled) for spelled in spellings):
+        return False
+    root = os.path.dirname(os.path.dirname(tier_b.rstrip("/"))).replace("\\", "/").casefold()
+    bare = name.replace(root + "/", "") if root else name
+    return shellcmd.can_spell(_A_TREES_OWN_PREFIX.sub("", bare), "claude")
 
 
 def _resolves_to_state(name: str) -> bool:
@@ -409,30 +413,10 @@ def _may_name_state(command: str) -> bool:
     # Each shell word apart, split where bash splits it (a quoted space joins), its quotes then
     # gone: expanded whole, 13 KB of minified JSON in a heredoc took 22 s, past the hook's 15, and
     # was refused for it; split after the quotes went, `{x,"a b",best}` was cut in two.
-    return any(
-        "claude-bestpractice" in spelled
-        or any(shellcmd.still_expands(run.group()) for run in _CLAUDE_RUN.finditer(spelled))
-        or (shellcmd.still_expands(spelled) and _NEAR_THE_STATE.search(_A_TREES_OWN_PREFIX.sub("", spelled)))
-        for word in _SHELL_WORD.findall(low) if "{" in word and _may_spell_claude(word)
-        for spelled in shellcmd.brace_expanded(_UNQUOTED.sub("", word)))
-
-
-_LETTER_RANGE = re.compile(r"\{[^\W\d_]\.\.[^\W\d_]")
-
-
-def _may_spell_claude(word: str) -> bool:
-    """Whether a brace in `word` can spell `claude`: its letters in order with anything between,
-    or a letter range, which spells letters it does not write. Linear: a word of minified JSON is
-    13 KB, and expanding every such word took a heredoc past the hook's 15 seconds."""
-    if _LETTER_RANGE.search(word):
-        return True
-    at = 0
-    for char in word:
-        if char == "claude"[at]:
-            at += 1
-            if at == len("claude"):
-                return True
-    return False
+    # Asked of the braces' structure, linear in the word: expanding every such word of 13 KB of
+    # minified JSON took a heredoc past the hook's 15 seconds.
+    return any(shellcmd.can_spell(_UNQUOTED.sub("", word), "claude")
+               for word in _SHELL_WORD.findall(low) if "{" in word)
 
 
 _UNQUOTED = re.compile(r"[\"'\\\\]")

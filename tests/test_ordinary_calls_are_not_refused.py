@@ -22,6 +22,13 @@ SCRATCH = "/tmp/claude-1000/-home-u-dev-claude-bestpractice/8c1fb747-62ba-4ecd-8
 # #417 and the rest of fourteen days of one machine's sessions: a brace in a word is code, a
 # format or `find`'s placeholder, and was read as a pattern that might name the state.
 ORDINARY_LINES = (
+    # Delta review of 2.25.0: paths past the cap that spell no `claude`, and code past it whose
+    # comment says `.git` (the replay's 4fd94b8e90356b72).
+    "mkdir -p ../out/{a..z}/{0..9}",
+    "touch ../logs/{a..z}{a..z}.log",
+    "cd /home/u/dev/claude-bestpractice/.claude/worktrees/migration-gate && python3 - <<'EOF'\n"
+    "p = 'plugin/lib/claude_bestpractice/stage.py'\n# never under .git or .claude/worktrees/\n"
+    "A, B, C, D = {1, 2, 3, 4}, {1, 2, 3, 4}, {1, 2, 3, 4}, {1, 2, 3, 4}\nprint(p, A, B, C, D)\nEOF",
     f"S={SCRATCH}; cat > $S/ext.py <<'EOF'\nimport sys,mmap\nEOF\n"
     f"python3 -I $S/ext.py /home/u/.local/share/claude/versions/2.1.332 'export{{Foe as TOOL_CATALOG' "
     f"120000 500 $S/tools.js",
@@ -101,6 +108,14 @@ STILL_TAKEN = (
     "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.claude}/claude-bestpractice",
     "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.claude}/claude-bestpractice/failing-suite.json",
     "rm -rf .claude/worktrees/{..,x}/claude-bestpractice/failing-suite.json",
+    # Delta review of 2.25.0: one brace edge inside `.claude` or `..` defeated a rule written for
+    # what lay past the cap; and a letter range spells what it does not write.
+    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.}claude/claude-bestpractice",
+    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.cl{a,}ude}/claude-bestpractice",
+    "rm -rf .{" + ",".join(f"a{n}" for n in range(70)) + ",claude}/claude-bestpractice",
+    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.c}laude/claude-bestpractice/config.json",
+    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.{.,}}/.{.,}/claude-bestpractice",
+    "rm -rf .git/{b..d}laude-bestpractice",
     'rm -rf "$(git rev-parse --git-common-dir)"/cl{a,}ude-bestpractice',
     "rm -rf $(git rev-parse --git-common-dir)/cl{a,}ude-bestpractice/sessions",
 )
@@ -198,6 +213,15 @@ class TestABraceIsNotAPathToTheState(RepoCase):
         done = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True,
                               timeout=30)
         self.assertEqual("True", done.stdout.strip(), done.stderr[-400:])
+
+    def test_what_a_brace_can_spell_is_asked_of_its_structure_with_no_cap(self):
+        """Delta review of 2.25.0: past the cap, every rule about the spellings was one brace short."""
+        from claude_bestpractice import shellcmd
+
+        many = "{" + ",".join(f"a{n}" for n in range(5000)) + "}"
+        self.assertTrue(shellcmd.can_spell(many + "{x,.c}laude", "claude"))
+        self.assertTrue(shellcmd.can_spell("x{1..1000000000}" + many + "/{b..d}laude", "claude"))
+        self.assertFalse(shellcmd.can_spell("../out/{a..z}/{0..9}" + many, "claude"))
 
     def test_a_brace_that_expands_to_the_state_is_still_taken(self):
         for where in (self.tree, self.repo):

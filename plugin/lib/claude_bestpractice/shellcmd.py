@@ -855,6 +855,57 @@ def brace_expanded(word: str) -> list[str]:
     return done + pending
 
 
+def can_spell(word: str, needle: str) -> bool:
+    """Whether some word bash makes of `word` by brace expansion holds `needle`, with no cap.
+
+    Read off the braces' structure rather than their spellings: a KMP automaton for `needle` is
+    run over `word`, and a brace hands each of its items the set of automaton states it was
+    reached in, the set after it being their union. At most `len(needle) + 1` states, so the work
+    is linear in the word however many spellings it makes. `brace_expanded` stops at
+    `_MAX_EXPANSIONS`, and every rule written for what lay past it was one brace short:
+    `{a0,…,a69,.}claude/…` and `{…,.{.,}}/.{.,}/claude-…` went through (reviewing 2.25.0). A
+    sequence is cut at the cap too: past it, a number or a letter range spells nothing more of a
+    needle made of letters, as the ranges a cap cuts hold digits."""
+    fail = _kmp_failure(needle)
+    return len(needle) in _states_after(word, {0}, needle, fail, 0)
+
+
+def _kmp_failure(needle: str) -> list[int]:
+    fail = [0] * len(needle)
+    k = 0
+    for i in range(1, len(needle)):
+        while k and needle[i] != needle[k]:
+            k = fail[k - 1]
+        if needle[i] == needle[k]:
+            k += 1
+        fail[i] = k
+    return fail
+
+
+def _states_after(text: str, states: set[int], needle: str, fail: list[int], depth: int) -> set[int]:
+    """The automaton states `text` may leave `states` in; the needle found is a state kept."""
+    found = (_brace_list(text) or _sequence(text)) if depth < 32 else None
+    if found is None:
+        return {_step(state, text, needle, fail) for state in states}
+    start, end, items = found
+    before = {_step(state, text[:start], needle, fail) for state in states}
+    after: set[int] = set()
+    for item in items:
+        after |= _states_after(item, before, needle, fail, depth + 1)
+    return _states_after(text[end + 1:], after, needle, fail, depth)
+
+
+def _step(state: int, text: str, needle: str, fail: list[int]) -> int:
+    for char in text:
+        if state == len(needle):
+            return state
+        while state and char != needle[state]:
+            state = fail[state - 1]
+        if char == needle[state]:
+            state += 1
+    return state
+
+
 def still_expands(word: str) -> bool:
     """Whether bash would expand a brace in `word`: one `brace_expanded` left past its cap."""
     return _brace_list(word) is not None or _sequence(word) is not None
