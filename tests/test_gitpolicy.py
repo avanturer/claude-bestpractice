@@ -340,8 +340,8 @@ class TestTheRuleIsAboutTheTargetNotTheSession(PolicyCase):
         `cp -t /tmp/x <state>`: a founder's audit copying the plugin's logs out to read them."""
         mine = self.worktree("feat/mine")
         state = self.repo / ".git" / "claude-bestpractice"
-        for command in (f'W=$(mktemp -d); cp -a {state}/a.jsonl {state}/green "$W/copy/"',
-                        f"cp -a -t /tmp/copy {state}/a.jsonl {state}/green",
+        for command in (f'W=$(mktemp -d); cp -a {state}/a.jsonl {state}/verbatim "$W/copy/"',
+                        f"cp -a -t /tmp/copy {state}/a.jsonl {state}/verbatim",
                         f"cp --target-directory=/tmp/copy {state}/a.jsonl"):
             self.assertNotEqual(self.shell_in(mine, command), "deny", command)
 
@@ -1612,10 +1612,22 @@ class TestTheGateDoesNotRefuseTheTreeItHandedOver(PolicyCase):
         decision, reason = self.write_into(handed)
         self.assertEqual("deny", decision, reason)
         self.assertIn("working on pay.py", reason)
-        self.assertNotEqual("deny", self.write_into(handed, ".claude/notes.md")[0],
+        self.assertNotEqual("deny", self.write_into(handed, ".claude/claude-bestpractice/notes.md")[0],
                             "the tree's own bookkeeping lost its exemption")
         self.claim_a_task("s1", "pay.py")
         self.assertNotEqual("deny", self.write_into(handed)[0])
+
+    def test_only_the_plugins_own_folder_is_its_bookkeeping(self):
+        """Card 0048: everything under `.claude/` was the gate's own, so a skill, a setting or a
+        rule was written with no card. Only the plugin's folder is."""
+        from helpers import gate_module
+
+        gate = gate_module("pre-tool")
+        for rel in (".claude/settings.json", ".claude/skills/x/SKILL.md", ".claude/notes.md",
+                    ".claude/claude-bestpractice-x/y.md", ".claude/claude-bestpractice.md"):
+            self.assertFalse(gate._bookkeeping(rel), rel)
+        for rel in (".claude/claude-bestpractice/tasks/x.md", ".claude/claude-bestpractice"):
+            self.assertTrue(gate._bookkeeping(rel), rel)
 
 
 class TestEnteringAWorktreeIsNeverAQuestion(PolicyCase):
@@ -1662,6 +1674,13 @@ class TestEnteringAWorktreeIsNeverAQuestion(PolicyCase):
         handed = self.provisioned()
         self.assertIsNotNone(handed)
         self.assertEqual("allow", self.raw_decision({"path": str(handed)}))
+
+    def test_a_directory_named_like_a_tree_beside_the_repository_is_left_to_the_founder(self):
+        """Card 0048: `<repo>-<slug>` beside the repository was approved by its name. A tree of
+        this repository is what git lists; a copy or a backup named like one is not."""
+        beside = self.repo.parent / f"{self.repo.name}-backup"
+        beside.mkdir()
+        self.assertIsNone(self.raw_decision({"path": str(beside)}))
 
     def test_a_directory_outside_this_repository_is_left_to_the_founder(self):
         """Silence, not approval. Vouching for a directory this gate knows nothing about

@@ -1,6 +1,5 @@
 # Decisions
 
-- [0129] A chat is not told about its own agents, and its board names them as its own — `decisions/0129-a-chat-is-not-told-about-its-own-agents.md`
 - [0130] A release is run end to end in live sessions on throwaway repositories, and judged on their logs — `decisions/0130-a-release-is-run-end-to-end-in-live-sessions.md`
 - [0131] A gate switch is read by the reader a grant is read by, and only as a clause of its own — `decisions/0131-a-gate-switch-is-read-as-a-grant-is.md`
 - [0132] What regrows is read off the mark its producing tool leaves, and a folder's name is data — `decisions/0132-what-regrows-is-read-off-the-mark-its-tool-leaves.md`
@@ -11,4 +10,5 @@
 - [0137] The trunk is the branch git names, asked in one place — `decisions/0137-the-trunk-is-the-branch-git-names.md`
 - [0138] A credential is a literal its file's grammar finds, judged by thresholds fitted on data — `decisions/0138-a-credential-is-a-literal-its-grammar-finds-judged-by-fitted-thresholds.md`
 - [0139] A shell line is read once, as bash reads it, and every gate asks that reading — `decisions/0139-a-shell-line-is-read-once-as-bash-reads-it.md`
-- ... 124 older, see `decisions/`
+- [0140] The state gate guards the files that grant or disable, by their path, against an honest mistake — `decisions/0140-the-state-gate-guards-what-grants-by-its-path.md`
+- ... 125 older, see `decisions/`

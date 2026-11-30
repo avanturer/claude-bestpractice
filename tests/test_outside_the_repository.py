@@ -29,12 +29,13 @@ class TestACallIsJudgedWhereItActs(RepoCase):
                                           "cwd": str(self.outside), **event},
                              env=self.env, cwd=self.outside)
 
-    def test_the_red_record_cannot_be_deleted_from_outside(self):
-        red = store.tier_a(self.ctx(), evidence.RED_SUITE_FILE)
-        store.write_json(red, {"command": ["make", "test"], "tail": "FAILED", "executed": 1})
-        proc = self.from_outside("Bash", {"command": f"rm {red}"})
+    def test_the_config_cannot_be_deleted_from_outside(self):
+        """A guarded file (decision 0140); the red record, deleted, only makes the suite run again."""
+        guarded = store.tier_a(self.ctx(), "config.json")
+        store.write_json(guarded, {})
+        proc = self.from_outside("Bash", {"command": f"rm {guarded}"})
         self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
-        self.assertTrue(red.exists())
+        self.assertTrue(guarded.exists())
 
     def test_nor_the_config_written_with_a_tool(self):
         config = self.repo / ".claude" / "claude-bestpractice" / "config.json"
@@ -74,11 +75,11 @@ class TestACallIsJudgedWhereItActs(RepoCase):
 
     def test_a_shell_standing_inside_git_is_placed_in_its_tree(self):
         """Inside `.git` there is no working tree to ask git for, so the call went unjudged."""
-        red = store.tier_a(self.ctx(), evidence.RED_SUITE_FILE)
-        store.write_json(red, {"command": ["make", "test"], "tail": "FAILED", "executed": 1})
+        guarded = store.tier_a(self.ctx(), "config.json")
+        store.write_json(guarded, {})
         inside = self.repo / ".git"
         proc = self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
-                                          "tool_name": "Bash", "tool_input": {"command": f"rm {red}"},
+                                          "tool_name": "Bash", "tool_input": {"command": f"rm {guarded}"},
                                           "cwd": str(inside)}, env=self.env, cwd=inside)
         self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
 

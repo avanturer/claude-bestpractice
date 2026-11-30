@@ -30,29 +30,16 @@ COMMON = '"$(git rev-parse --git-common-dir)"'
 BARE = "$(git rev-parse --git-common-dir)"
 
 TAKEN = (
-    # Two words with one unquoted form.
-    f"rm -rf {COMMON}/{{c,'}}'}}laude-bestpractice; ls {COMMON}/{{c,}}}}laude-bestpractice",
-    "rm -rf .claude/{c,'}'}laude-bestpractice/failing-suite.json; "
-    "cat .claude/{c,}}laude-bestpractice/failing-suite.json",
-    # A substitution standing bare, and a word split where bash does not split it.
-    f"rm -rf {BARE}/{{c,'}}'}}laude-bestpractice",
-    f"rm -rf {BARE}/{{c,\\}}}}laude-bestpractice",
-    f"bash -c \"rm -rf {BARE}/{{c,'}}'}}laude-bestpractice\"",
-    # ANSI-C quoting, a quote with escapes of its own.
-    f"rm -rf {COMMON}/{{c,$'\\''}}laude-bestpractice",
-    "rm -rf .claude/{c,$'\\''}laude-bestpractice/failing-suite.json",
-    f"rm -rf {COMMON}/$'\\x63'laude-bestpractice",
-    # A backslash-newline, gone before anything is read.
-    f"rm -rf {COMMON}/{{b.\\\n.d}}laude-bestpractice",
-    f"rm -rf {COMMON}/c\\\nlaude-bestpractice",
-    # A shell's -c line and a document a shell reads, judged as lines.
-    f"bash -c 'rm -rf {COMMON}/cl{{a,}}ude-bestpractice'",
-    f"bash <<'EOF'\nrm -rf {COMMON}/cl{{a,}}ude-bestpractice\nEOF",
-    # A program the state gate called a plain read, through a door of its own.
+    # A program that writes what it is pointed at, whatever its name says about reading.
     "tree -o .claude/claude-bestpractice/config.json .",
-    "rg --pre=rm zz .claude/claude-bestpractice/",
     "git grep --open-files-in-pager=rm x -- .claude/claude-bestpractice",
     "git grep -Orm x -- .claude/claude-bestpractice",
+    # ANSI-C quoting and a backslash-newline, read as bash reads them.
+    "rm -rf .claude/$'\\x63'laude-bestpractice/config.json",
+    "rm -rf .claude/c\\\nlaude-bestpractice/config.json",
+    # A shell's -c line and a document a shell reads, judged as lines.
+    "bash -c 'rm -rf .claude/claude-bestpractice'",
+    "bash <<'EOF'\nrm -rf .claude/claude-bestpractice\nEOF",
 )
 
 
@@ -88,28 +75,12 @@ class TestEveryReaderReadsTheLineAsBashDoes(_Repository):
                 with self.subTest(command=command, where=where.name):
                     self.assertEqual("deny", self.decision(command, where)[0])
 
-    def test_a_cd_into_the_state_puts_the_rest_inside_it(self):
-        command = f'cd "{BARE}/claude-bestpractice" && rm fuse.json'
-        for where in (self.tree, self.repo):
-            with self.subTest(where=where.name):
-                self.assertEqual("deny", self.decision(command, where)[0])
-
     def test_the_cost_of_a_line_is_bounded_by_the_line(self):
         """Eight words of 1,500 braces took 10.4 s of the hook's 15: the budget is the line's."""
         for word in ("{" * 1500 + "claude", "{" * 1500 + "a,claude}", "{a," * 700 + "claude}"):
             command = "rm -f " + " ".join([word] * 8)
             with self.subTest(word=word[-12:]):
                 self.assertLess(self.decision(command, self.repo)[1], 6)
-
-
-class TestBracesAreBashs(unittest.TestCase):
-    def test_what_bash_spells(self):
-        for word, spelled in (("{01..03}", ["01", "02", "03"]), ("{-01..1}", ["-01", "000", "001"]),
-                              ("{Z..a}", ["Z", "[", "", "]", "^", "_", "\x60", "a"]),
-                              ("{,x}", ["x"]),
-                              ("x{a,b}{}c,}laude", ["xa{}c,}laude", "xb{}c,}laude"])):
-            with self.subTest(word=word):
-                self.assertEqual(spelled, shellcmd.brace_expanded(word, unquote=True))
 
 
 class TestOneReadingOfTheLine(unittest.TestCase):
