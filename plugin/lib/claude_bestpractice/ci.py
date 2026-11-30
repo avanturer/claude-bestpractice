@@ -506,11 +506,53 @@ def one_at_a_time(command: list[str]) -> int:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
             print(f"claude-bestpractice: waited {time.monotonic() - began:.0f}s for it; running "
                   "now", file=sys.stderr, flush=True)
+        spelled = " ".join(command)
         holder.write_text(json.dumps({"pid": os.getpid(), "where": os.getcwd(),
-                                      "command": " ".join(command), "since": time.time()}),
+                                      "command": spelled, "since": time.time()}),
                           encoding="utf-8")
+        started = time.monotonic()
         code = subprocess.call(command)
+        _timed(lock, spelled, time.monotonic() - started)
     return code if code >= 0 else 128 - code
+
+
+# How long each heavy command took the last time it ran to its end, kept beside the lock: what a
+# run waiting behind it is told to expect (#10 of the YooKassa audit: a push waited behind another
+# repository's `make check-fast` told only how long it had run so far). Written under the lock.
+_TIMES = "heavy-run-times.json"
+_TIMES_KEPT = 50
+
+
+def _times(lock: Path) -> dict:
+    from . import store
+
+    times = store.read_json(lock.parent / _TIMES, default={})
+    return times if isinstance(times, dict) else {}
+
+
+def _timed(lock: Path, command: str, seconds: float) -> None:
+    """Keep how long `command` took, and the newest `_TIMES_KEPT` commands' alone."""
+    import json
+    import time
+
+    from . import store
+
+    times = _times(lock)
+    times[command] = [round(seconds), time.time()]
+    newest = sorted(times.items(), key=lambda item: item[1][1] if isinstance(item[1], list)
+                    and len(item[1]) == 2 else 0)[-_TIMES_KEPT:]
+    with contextlib.suppress(OSError):
+        store.atomic_write(lock.parent / _TIMES, json.dumps(dict(newest)) + "\n")
+
+
+def _expected(lock: Path, command: str, ago: int) -> str:
+    """How long the run holding the machine may still take, from its last run to its end."""
+    took = _times(lock).get(command)
+    if not (isinstance(took, list) and took and isinstance(took[0], (int, float))):
+        return "no run of it has finished here before, so how long it takes is not known"
+    left = int(took[0]) - ago
+    return (f"its last run took {int(took[0])}s, so about {left}s more" if left > 0 else
+            f"its last run took {int(took[0])}s, and this one is past that")
 
 
 def _holder(path: Path) -> str:
@@ -525,7 +567,9 @@ def _holder(path: Path) -> str:
     if not isinstance(held, dict):
         return "a run that did not say what it is"
     ago = int(time.time() - float(held.get("since") or time.time()))
-    return f"`{held.get('command')}` in {held.get('where')} (pid {held.get('pid')}, {ago}s so far)"
+    return (f"`{held.get('command')}` in {held.get('where')} (pid {held.get('pid')}, {ago}s so far; "
+            f"{_expected(path.with_suffix('.lock'), str(held.get('command')), ago)}). One heavy run "
+            "at a time on this machine, whichever repository it is in: this one runs next")
 
 
 def _module_run(command: list[str]) -> str:

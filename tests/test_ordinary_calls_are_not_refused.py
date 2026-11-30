@@ -43,6 +43,19 @@ ORDINARY_LINES = (
     # Re-review of 2.25.0: past 64 spellings, under a linked tree's own `.claude/worktrees/`.
     "cd /home/u/dev/claude-bestpractice/.claude/worktrees/w && "
     "mkdir -p src/{a,b,c,d,e,f,g,h,i}/{1,2,3,4,5,6,7,8}",
+    # An Explore agent looking at the reviews: `bash -c`'s line is a line, and every command on
+    # it reads. Judged as one word of a program that is not a plain read, it was refused.
+    "cd '/home/u/dev/shop/.claude/worktrees/work-9db63f15' && bash -c 'ls "
+    ".claude/claude-bestpractice/reviews/; head -60 .claude/claude-bestpractice/reviews/*.md; "
+    "ls src/dovodchik/scenarios; sed -n 1,60p scenarios/expected.json'",
+    # A read-only scan of transcripts, from a linked tree: its pattern is text with a brace in it.
+    f"ulimit -v 2000000; python3 -I '{SCRATCH}'/scan.py 'claude-bestpractice: [a-z]|Stop hook|"
+    "hookErrors\": \\[\\{|preventedContinuation\": true|blocking error|PreToolUse:[A-Za-z]+ hook' "
+    "'/home/u/.claude/projects/-home-u-dev-shop/01e108e1.jsonl' > "
+    f"'{SCRATCH}'/hits.txt; wc -l '{SCRATCH}'/hits.txt",
+    # And one whose needle is the text of a path: a sentence handed to a script, not a path.
+    f"ulimit -v 2000000; python3 -I '{SCRATCH}'/find_cmd.py \"head -60 "
+    ".claude/claude-bestpractice/reviews\" /home/u/.claude/projects/-home-u-dev-shop/a.jsonl | head -60",
 )
 
 # What the brace was there to catch, which must still be caught from a linked tree.
@@ -77,6 +90,15 @@ STILL_TAKEN = (
     "cd .claude && rm -rf cl{a,}ude-bestpractice",
     "cd .claude && rm -rf c{laude,x}-bestpractice/stage",
     "rm -rf .git/claude-{bestpractice,x}",
+    # A shell's `-c` line is judged as the line it is, and what it is handed after it too.
+    "bash -c 'rm -rf .claude/claude-bestpractice'",
+    "sh -c 'ls; rm -f .claude/claude-bestpractice/config.json'",
+    "bash -c 'rm -f \"$1\"' _ .claude/claude-bestpractice/config.json",
+    "cd .claude && bash -c 'rm -rf claude-bestpractice'",
+    "C=.claude/claude-bestpractice; bash -c \"rm -rf $C\"",
+    "export C=.claude/claude-bestpractice; bash -c 'rm -rf \"$C\"'",
+    # A script handed a path of the state, with no space in it, is handed that path.
+    "python3 tools/wipe.py .claude/claude-bestpractice/config.json",
 )
 
 
@@ -339,6 +361,65 @@ class TestAWriteOfNewContentIsNoRepeat(RepoCase):
             "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
             "tool_input": {"file_path": target, "content": "same\n"}})) for _ in range(6)]
         self.assertTrue(any("in a row" in reason for reason in said), said)
+
+
+class TestAPollWithTimeBetweenIsNoRepeat(RepoCase):
+    """A script polling CI with `sleep(8000)` between calls, the same `gh run list` each time: refused
+    seven times as "has now been run 4…10 times in a row with nothing in between". Time passing
+    between two reads is what a poll is; a call that writes, repeated, is still a loop."""
+
+    POLL = "gh run list --branch main --limit 1 --json status,conclusion,headSha"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.gate = gate_module("pre-tool")
+        self.sid = hookio.compose_session_id("s1", str(self.repo))
+
+    def call(self, command: str) -> str:
+        return self.hook_reason(self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_input": {"command": command}, "cwd": str(self.repo)}))
+
+    def seconds_pass(self, seconds: float) -> None:
+        """The script's `sleep` between two calls: the last call is put back `seconds`."""
+        rec = sessions.get(self.ctx(), self.sid)
+        held = dict(rec.tool_signatures)
+        key = getattr(self.gate, "LAST_CALL_AT", "")
+        if key not in held:
+            return
+        held[key] = float(held[key]) - seconds
+        sessions.touch(self.ctx(), self.sid, tool_signatures=held)
+
+    def polled(self, command: str, times: int = 11, apart: float = 8.0) -> list[str]:
+        said = []
+        for _ in range(times):
+            said.append(self.call(command))
+            if apart:
+                self.seconds_pass(apart)
+        return said
+
+    def test_a_status_poll_with_time_between_is_not_refused(self):
+        for command in (f"cd '{self.repo}' && {self.POLL}",
+                        "gh pr checks 12; git status --short | wc -l",
+                        "git fetch -q origin main 2>&1 | tail -1; git log origin/main --oneline | head -3",
+                        "curl -s http://127.0.0.1:8080/health", "ls dist; cat VERSION"):
+            with self.subTest(command=command):
+                said = self.polled(command)
+                refused = [reason[:160] for reason in said
+                           if "in a row" in reason or "repeating cycle" in reason]
+                self.assertEqual([], refused)
+
+    def test_the_same_poll_with_no_time_between_is_still_a_repeat(self):
+        said = self.polled(f"cd '{self.repo}' && {self.POLL}", times=6, apart=0)
+        self.assertTrue(any("in a row" in reason for reason in said), [r[:160] for r in said])
+
+    def test_a_call_that_writes_is_still_a_repeat_however_far_apart(self):
+        for command in ("echo x >> notes.txt", f"{self.POLL} > runs.json",
+                        "curl -s -o page.html http://127.0.0.1:8080/"):
+            with self.subTest(command=command):
+                said = self.polled(command, times=6)
+                self.assertTrue(any("in a row" in reason for reason in said), [r[:160] for r in said])
+                self.call("pwd")
 
 
 class TestAReportCarriesTheRefusalItIsAbout(RepoCase):

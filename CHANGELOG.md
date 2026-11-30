@@ -48,6 +48,24 @@ the ones this release's own session met, and what keeps the next ones from shipp
 - **The first push of a new repository goes through (#423).**
 - **Four writes of one file with four bodies are four calls**, and **a rule the session writes
   is one it has**: both were refused to this release's own session.
+- **A status poll with time between its calls is not a repeat.** A script polling CI with
+  `sleep(8000)` between the same `gh run list` was refused seven times as "run 4…10 times in a
+  row". A line that writes nothing and only asks how something stands (`gh run`/`pr` reads, `git
+  status`/`log`/`fetch`, a `curl` that sends nothing, `ls`, `cat`), five seconds or more after
+  the call before it, is let through by the repeat and the cycle detectors; a write repeated is
+  still refused however far apart.
+- **A shell's `-c` line is judged as the line it is.** An Explore agent's `bash -c 'ls …/reviews/;
+  head …'` was refused as not a plain read, and `cd .claude && bash -c 'rm -rf claude-bestpractice'`
+  went through. A script's argument with a space in it (a pattern, a needle) is text, not a path.
+- **After `+refreeze` the tests are the founder's to replace.** A `cp` onto the frozen test was
+  refused, `claude-bp freeze --lift` was denied by Claude Code's classifier, and the freeze after a
+  lift by hand refused the amended tests as passing, so none was frozen. On the word the first
+  write to the tests goes through and spends it, and a freeze of that card after the code takes
+  its amended tests passing or not; no amend window reopens on it.
+- **`claude-bp settings` runs from a folder that is no repository** (decision 0117); only
+  `rollback` reads one, for the founder's word.
+- **A push waiting on the machine's heavy run says how long it may wait**: the run, how long it
+  has gone, and how long its last run to the end took, whichever repository it is in.
 
 ### Wrong reports and missing ones
 - **A report carries the refusal it is about** (#422 and #423 quoted a later one), and **one that

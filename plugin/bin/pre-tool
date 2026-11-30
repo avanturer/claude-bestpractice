@@ -38,6 +38,10 @@ from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SIGNATURE_HISTORY = 64
+# When the call before this one was made, kept among the signatures: a status poll repeated with
+# time between is waiting on something, not stuck (`_a_paced_poll`).
+LAST_CALL_AT = "_last_call_at"
+POLL_GAP = 5.0
 
 # The files that decide what the gates do. Everything else under .claude/claude-bestpractice/ is
 # the agent's to write — tasks, decisions, dead ends are all meant to be written by it.
@@ -250,6 +254,11 @@ def _may_be_written(run: list[str]) -> list[str]:
     writes its destination and only reads the rest. A session copies a record out to look at
     it, and that copy is a read of the record."""
     words = [str(word) for word in shellcmd.without_redirections(run[1:])]
+    if _INTERPRETER.match(run[0].rsplit("/", 1)[-1]) and not _inline(run) \
+            and run[0].rsplit("/", 1)[-1] not in ("sh", "bash", "zsh"):
+        # A script's arguments: one with a space in it is text it was handed, a pattern or a
+        # needle, not a path. `python3 -I scan.py "head -60 …/reviews" …` was refused.
+        return [word for word in words if not any(char.isspace() for char in word)]
     if run[0].rsplit("/", 1)[-1] != "cp":
         return words
     for at, word in enumerate(words):
@@ -315,6 +324,16 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
                     return target
             if not run:
                 continue
+            # A shell's `-c` line is a line: judged as one, and its command words after it.
+            # Judged as one word of a program that is not a plain read, an Explore agent's
+            # `bash -c 'ls …/reviews/; head …'` was refused; `cd .claude && bash -c 'rm -rf …'`
+            # was let through, its words read under no path.
+            code = _shell_code(run)
+            if code:
+                inner = guarded_state_named(code, here, tier_b) or (code if _uses(code, held) else "")
+                if inner:
+                    return " ".join(inner.split())[:120]
+                run = [run[0], *run[run.index("-c") + 2:]]
             reads = _reads_what_it_names(run)
             acts = acts or not reads
             named = named or handed
@@ -733,6 +752,55 @@ def signature(event: hookio.HookEvent) -> str:
     # raised here, before any rule had looked at the call, and a fail-closed gate turned
     # that into a refusal of a command that writes nothing.
     return f"{event.tool_name}:{hashlib.sha256(seed.encode('utf-8', 'surrogatepass')).hexdigest()[:24]}"
+
+
+# What a status poll runs: a read of CI, a pull request, the repository or a health URL, which
+# writes nothing however often it is asked (YooKassa audit #4).
+_GIT_POLLS = frozenset({"status", "log", "fetch", "show", "diff", "rev-parse", "describe",
+                        "rev-list", "ls-remote", "ls-files", "shortlog", "cat-file"})
+_GH_POLLS = frozenset({("run", "list"), ("run", "view"), ("run", "watch"), ("pr", "checks"),
+                       ("pr", "view"), ("pr", "status"), ("pr", "list"), ("pr", "diff"),
+                       ("issue", "view"), ("issue", "list"), ("repo", "view"),
+                       ("release", "view"), ("release", "list"), ("workflow", "view")})
+# A curl that writes a file, sends a body or a method, or reads a config: not a poll.
+_CURL_ACTS = re.compile(r"^-(?:-(?:output|remote-name|data|request|upload-file|form|json|"
+                        r"cookie-jar|dump-header|trace|config)|[^-]*[oOdXTFKcD])")
+_POLL_READERS = frozenset({"free", "uptime", "ps", "df", "uname", "whoami", "hostname"})
+_READ_AS_SPELLED = frozenset({"sed", "gsed", "find", "sort", "uniq", "awk", "gawk", "mawk"})
+
+
+def _a_paced_poll(event: hookio.HookEvent, written: list, cwd: Path, before) -> bool:
+    """Is this call a status poll made `POLL_GAP` seconds or more after the call before it: a
+    shell line that writes nothing, each of whose commands only asks how something stands?"""
+    if event.tool_name != "Bash" or written or not isinstance(before, (int, float)):
+        return False
+    if time.time() - before < POLL_GAP:
+        return False
+    command = str(event.tool_input.get("command", ""))
+    commands = [argv for _segment, literal, _here, _start in
+                _segments_with_cwd(_blanked(command), cwd, command)
+                for argv in (_commands_in(literal) or [[]])]
+    return bool(commands) and all(_polls(argv) for argv in commands)
+
+
+def _polls(argv: list[str]) -> bool:
+    """Does this one command only ask how something stands?"""
+    at = 0
+    while at < len(argv) and _SETS_A_NAME.match(argv[at]):
+        at += 1
+    run = argv[_past_what_stands_in_front(argv, at):]
+    if not run:
+        return bool(argv)
+    program = run[0].rsplit("/", 1)[-1]
+    words = [str(word) for word in shellcmd.without_redirections(run[1:])]
+    if program == "git":
+        return gitpolicy.split_git(run)[1] in _GIT_POLLS
+    if program == "gh":
+        return tuple(word for word in words if not word.startswith("-"))[:2] in _GH_POLLS
+    if program == "curl":
+        return not any(_CURL_ACTS.match(word) for word in words)
+    return program in _PLAIN_READERS or program in _POLL_READERS or (
+        program in _READ_AS_SPELLED and _reads_what_it_names(run))
 
 
 def _spawn_target(event: hookio.HookEvent) -> str:
@@ -2005,6 +2073,7 @@ def main() -> None:
     counts = {k: v for k, v in rec.tool_signatures.items()
               if k != "_history" and (isinstance(v, int) or k.startswith("_"))}
     counts[sig] = counts.get(sig, 0) + 1
+    called_before, counts[LAST_CALL_AT] = rec.tool_signatures.get(LAST_CALL_AT), time.time()
 
     ti = event.tool_input
     target = ""
@@ -2138,7 +2207,10 @@ def main() -> None:
         if previous != sig:
             break
         streak += 1
-    if streak > cfg.max_repeat_signature:
+    # A script polling CI with `sleep(8000)` between calls ran one `gh run list` eleven times and
+    # was refused seven: a read repeated with time between is a wait, and only a write is a loop.
+    paced = functools.partial(_a_paced_poll, event, absolute, session_cwd, called_before)
+    if streak > cfg.max_repeat_signature and not paced():
         deny(
             ctx, rec,
             f"claude-bestpractice: `{sig}` has now been run {streak} times in a row with nothing in "
@@ -2149,7 +2221,7 @@ def main() -> None:
 
     if cfg.loop_detect:
         loop = evidence.detect_loop(history)
-        if loop:
+        if loop and not paced():
             deny(
                 ctx, rec,
                 f"claude-bestpractice: detected a repeating cycle: {loop}. Break out of it — try a "
