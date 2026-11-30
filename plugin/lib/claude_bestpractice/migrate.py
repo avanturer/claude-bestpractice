@@ -2309,11 +2309,21 @@ def _restamp_freezes_by_their_grammar(ctx: GitContext) -> str:
     stays moved. A `vite.config.*`, a runner's file from now on, is frozen as it stands: whether
     it changed since the freeze cannot be known.
     """
+    restamped = 0
+    for path, record, tree in _standing_freezes(ctx):
+        fresh = _stamped_by_grammar(tree, record)
+        if fresh != record:
+            store.write_json(path, fresh)
+            restamped += 1
+    return f"re-stamped {restamped} test freeze(s) by their config files' grammar" if restamped else ""
+
+
+def _standing_freezes(ctx: GitContext):
+    """(file, record, tree) of each freeze not lifted whose tree is still there."""
     from . import freeze
     from .gitctx import GitError, resolve
 
     folder = store.tier_b(ctx, freeze.DIRNAME)
-    restamped = 0
     for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
         record = store.read_json(path, default=None)
         if not isinstance(record, dict) or record.get("lifted") or not record.get("worktree"):
@@ -2322,11 +2332,30 @@ def _restamp_freezes_by_their_grammar(ctx: GitContext) -> str:
             tree = resolve(str(record["worktree"]))
         except GitError:
             continue
-        fresh = _stamped_by_grammar(tree, record)
-        if fresh != record:
-            store.write_json(path, fresh)
-            restamped += 1
-    return f"re-stamped {restamped} test freeze(s) by their config files' grammar" if restamped else ""
+        yield path, record, tree
+
+
+def _take_tests_out_of_a_freezes_product(ctx: GitContext) -> str:
+    """Freezes recorded before one classifier said what a test is (card 0047, decision 0140).
+
+    Their `product` snapshot (decision 0126) holds a changed file only the runners' rules call a
+    test (`app/tests.py`, `src/FooTest.java`, `spec/models/user_spec.rb`) as product code, which
+    the freeze now leaves out: the snapshot never matched again, and the card's tests could not be
+    amended without `+refreeze`. Each such file is taken out of it; every other entry stands, so a
+    product file changed since the freeze still ends the amending.
+    """
+    from . import freeze
+
+    mended = 0
+    for path, record, tree in _standing_freezes(ctx):
+        then = record.get("product")
+        if not isinstance(then, dict):
+            continue
+        product = {rel: blob for rel, blob in then.items() if not freeze._test_side(tree, rel)}
+        if product != then:
+            store.write_json(path, {**record, "product": product})
+            mended += 1
+    return f"took tests out of {mended} test freeze(s)' product snapshot" if mended else ""
 
 
 _VITE_CONFIG = re.compile(r"^vite\.config\.[cm]?[jt]s$")
@@ -2454,6 +2483,7 @@ _REPAIRS = {
     "0060-restamp-freezes-by-their-grammar": (1, _restamp_freezes_by_their_grammar),
     "0061-let-go-of-a-stage-letters-in-a-name-raised": (1, _let_go_of_a_stage_letters_in_a_name_raised),
     "0062-scrub-the-founders-kept-words-again": (1, _scrub_the_founders_kept_words),
+    "0063-take-tests-out-of-a-freezes-product": (1, _take_tests_out_of_a_freezes_product),
 }
 
 

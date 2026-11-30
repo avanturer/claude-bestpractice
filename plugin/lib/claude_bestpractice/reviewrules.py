@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import testcount
+
 MAX_FILE_BYTES = 400_000
 
 # Each pattern is a class that is exact, cheap, and measured to be over-produced by
@@ -107,15 +109,13 @@ CHECKS: list[tuple[str, re.Pattern[str], str]] = [
 
 # Where a check reads at all: those that are only tampering inside a test. `sys.exit(0)` is how a
 # command-line program ends, and a test is the one place it decides what a run reports.
-TEST_FILE = re.compile(
-    r"(?:^|/)(?:tests?|__tests__|specs?)/|(?:^|/)test_[^/]*\.py$|_test\.(?:py|go)$"
-    r"|\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|/)conftest\.py$")
 IN_TESTS_ONLY = frozenset({"exit-in-test", "outcome-rewritten", "tautology", "early-return-in-test"})
 
 
-def reads(detector: str, relative: str) -> bool:
-    """Does `detector` read this file at all? Every check reads every file but the test-only ones."""
-    return detector not in IN_TESTS_ONLY or bool(TEST_FILE.search(relative.replace("\\", "/")))
+def reads(detector: str, relative: str, root: Path | None = None) -> bool:
+    """Does `detector` read this file at all? Every check reads every file but the test-only ones,
+    which read a test or its support as the runners of the tree at `root` collect them."""
+    return detector not in IN_TESTS_ONLY or testcount.a_test_path(relative, root)
 
 
 _BY_NAME = {name: pattern for name, pattern, _ in CHECKS}

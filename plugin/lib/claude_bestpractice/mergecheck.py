@@ -393,7 +393,7 @@ def _current(ctx: GitContext, record: dict[str, Any]) -> dict[str, Any]:
 def logic_lines(ctx: GitContext, diff: _Diff) -> int:
     """The changed lines that are logic: not a test's, not prose, and not what a tool wrote."""
     counted = {path: lines for path, lines in diff.changed.items()
-               if lines and not testcount.a_test_path(path) and not _not_logic_by_name(path)}
+               if lines and not testcount.a_test_path(path, ctx) and not _not_logic_by_name(path)}
     generated = _generated(ctx, diff, sorted(counted))
     return sum(lines for path, lines in counted.items() if path not in generated)
 
@@ -460,11 +460,12 @@ def _opening_comments(text: str) -> str:
     return "\n".join(kept)
 
 
-def risky_places(changed: dict[str, int]) -> dict[str, list[str]]:
-    """The risky kinds of place the diff touches, each with the files it touches there."""
+def risky_places(changed: dict[str, int], ctx: GitContext | None = None) -> dict[str, list[str]]:
+    """The risky kinds of place the diff touches, each with the files it touches there; a test
+    of `ctx`'s runners is none."""
     found: dict[str, list[str]] = {}
     for path in sorted(changed):
-        if testcount.a_test_path(path) or _not_code(path):
+        if testcount.a_test_path(path, ctx) or _not_code(path):
             continue
         kinds = _risky_kinds(path)
         kinds += ["migrations"] if stage.is_migration_path(path) else []
@@ -484,7 +485,7 @@ def _risky_kinds(path: str) -> list[str]:
 def _route(ctx: GitContext, diff: _Diff, branch: str, patch: str, judged: Judged) -> None:
     """A diff past the short path needs a review started on it as it stands."""
     lines = logic_lines(ctx, diff)
-    places = risky_places(diff.changed)
+    places = risky_places(diff.changed, ctx)
     if (lines <= FULL_PATH_LOGIC_LINES and not places) or (patch and patch in _reviewed(ctx, branch)):
         return
     why = [f"it changes {lines} lines of logic (the short path ends at "

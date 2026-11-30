@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import manifests, plan, stage, store
+from . import manifests, plan, stage, store, testcount
 from .gitctx import GitContext
 
 # What the cards are filed under, and what `plan.withdraw_filed` takes them back by.
@@ -60,8 +60,6 @@ _OTHER_BACKEND = frozenset({"fastapi", "django", "flask", "starlette", "litestar
                             "rails", "sinatra", "github.com/gin-gonic/gin", "github.com/labstack/echo",
                             "github.com/go-chi/chi", "github.com/gofiber/fiber"})
 
-_TEST_NAME = re.compile(r"(?:^test_.*\.py|_test\.py|\.(?:test|spec)\.[cm]?[jt]sx?|_test\.go|"
-                        r"_spec\.rb)$")
 _UNAUTHENTICATED = re.compile(r"(?i)unauth|no[ _-]?token|without[ _-]?(?:auth|token|credential)|"
                               r"anonymous|not[ _-]?authenticated|missing[ _-]?(?:auth|token)|"
                               r"no[ _-]?(?:auth|credential)")
@@ -314,13 +312,15 @@ def ci_text(root: Path) -> str:
 
 
 def _test_files(root: Path) -> list[Path]:
-    """The repository's test files, from a walk bounded in entries, outside other people's code."""
+    """The repository's test files (`testcount.a_test_path`), from a walk bounded in entries,
+    outside other people's code."""
     out: list[Path] = []
     budget = _TEST_WALK_ENTRIES
     for where, dirs, files in os.walk(root):
         dirs[:] = [name for name in dirs if not name.startswith(".") and name not in _NOT_SEARCHED]
         budget -= len(dirs) + len(files)
-        out += [Path(where) / name for name in files if _TEST_NAME.search(name)]
+        out += [path for path in (Path(where) / name for name in files)
+                if testcount.a_test_path(path.relative_to(root).as_posix(), root, support=False)]
         if budget < 0 or len(out) >= _TEST_FILES_READ:
             break
     return out[:_TEST_FILES_READ]

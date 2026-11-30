@@ -340,19 +340,12 @@ def _has_tests(root: Path) -> bool:
     tests ran", so every push out of that repository was refused — permanently, over a
     command naming no file in it. Found by installing into eleven real repositories and
     pushing from each.
+
+    A Python test is what its runners collect (`testcount.a_test_path`) declaring a test.
     """
-    for pattern in (
-        "test_*.py", "*_test.py",
-        "tests/**/test_*.py", "tests/**/*_test.py",
-        "test/**/test_*.py", "test/**/*_test.py",
-        "*/tests/**/test_*.py", "src/**/test_*.py",
-    ):
-        try:
-            if any(root.glob(pattern)):
-                return True
-        except OSError:
-            continue
-    return False
+    from . import testcount
+
+    return testcount.declares(root, ".py")
 
 
 def _make_has_test(root: Path) -> bool:
