@@ -127,6 +127,15 @@ class TestNestingIsReadAsUnreadable(BoundedCase):
                     self.assertNotEqual("", read["merge_line"])
                     self.assertEqual("", read["vouch"])
 
+    def test_a_guarded_file_named_in_a_line_too_deep_to_read_is_refused(self):
+        """Past the bound the state gate cannot tell which command names the file, so a line that
+        spells a guarded file anywhere is read as writing it (decision 0141's honest mistake);
+        a line too deep that names none is left to the other gates."""
+        named = "$(" * 40 + "rm .claude/claude-bestpractice/config.json" + ")" * 40
+        self.assertNotEqual("", self.gate.guarded_state_named(named, self.repo, self.tier_b, [self.repo]))
+        quiet = "$(" * 40 + "echo hi" + ")" * 40
+        self.assertEqual("", self.gate.guarded_state_named(quiet, self.repo, self.tier_b, [self.repo]))
+
     def test_nesting_within_the_bound_is_still_read(self):
         line = nested("substitution", shellcmd.MAX_DEPTH - 1)
         self.assertTrue(shellcmd.parse(line).complete)

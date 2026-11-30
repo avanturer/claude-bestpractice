@@ -143,7 +143,23 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path,
     for root in roots:
         real = os.path.realpath(root).casefold()
         guarded += [(f"{real}/{rel.rstrip('/')}", real) for rel in GUARDED_TIER_A]
+    if not shellcmd.parse(command).complete:
+        # Past shellcmd.MAX_DEPTH no command can be told from the next: a guarded file spelled
+        # anywhere on the line is taken as written (decision 0141 guards an honest mistake).
+        spelled = _guarded_spelled_in(command)
+        if spelled:
+            return spelled
     return _named_in(command, os.path.realpath(cwd), guarded, 0)
+
+
+def _guarded_spelled_in(command: str) -> str:
+    """The first guarded file whose name, under this plugin's state folder, the raw line holds."""
+    folded = command.casefold()
+    for name in [*GUARDED_TIER_A, *(f"claude-bestpractice/{name}" for name in GUARDED_TIER_B)]:
+        tail = name.rstrip("/").split("claude-bestpractice/", 1)[-1]
+        if f"claude-bestpractice/{tail}".casefold() in folded:
+            return name
+    return ""
 
 
 def _trees_of(common: Path) -> list[Path]:
