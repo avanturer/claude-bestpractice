@@ -14,7 +14,9 @@ import datetime
 import importlib.util
 import io
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,6 +36,23 @@ def tool(name: str):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def step_script(workflow: str, name: str) -> str:
+    """The `run: |` block of the step `name` in a workflow's text, as the runner hands it to bash."""
+    lines = workflow.splitlines()
+    at = next(n for n, line in enumerate(lines) if line.strip() == f"- name: {name}")
+    at = next(n for n in range(at, len(lines)) if lines[n].strip() == "run: |")
+    body: list[str] = []
+    indent = 0
+    for line in lines[at + 1:]:
+        depth = len(line) - len(line.lstrip())
+        if line.strip() and not indent:
+            indent = depth
+        if line.strip() and depth < indent:
+            break
+        body.append(line[indent:])
+    return "\n".join(body)
 
 
 class TestEachPackIsAPluginOfTheMarketplace(unittest.TestCase):
@@ -557,6 +576,43 @@ class TestAMovedCopyIsRefreshedForReview(unittest.TestCase):
         self.assertEqual(("1.0.0", ["1.0.0", "1.0.0"]), self.version())
 
 
+    def test_a_copy_the_rebuild_breaks_on_is_left_as_it_was_and_named_with_the_error(self):
+        """Measured on the weekly job: a non-UTF-8 page in the upstream's folder raised
+        UnicodeDecodeError in `caption_images`, an upstream that removed the folder
+        FileNotFoundError, each after the shipped copy was deleted. Only SystemExit was caught,
+        so a raw copy with no commit, guard or patch stayed in the tree and nothing named it."""
+        (self.checkout / "skills" / "harden" / "references").mkdir()
+        (self.checkout / "skills" / "harden" / "references" / "x.md").write_bytes(b"caf\xe9\n")
+        shutil.rmtree(self.checkout / "skills" / "probe")
+        self.commit("break both")
+        body, left = self.refresh.refresh([self.moved("harden"), self.moved("probe")],
+                                          self.clone)
+        self.assertEqual([], body)
+        for name in ("harden", "probe"):
+            copy = self.root / "packs" / "engineering" / "skills" / name
+            self.assertEqual(["LICENSE", "SKILL.md"], sorted(p.name for p in copy.iterdir()))
+            self.assertEqual("as shipped\n", (copy / "SKILL.md").read_text())
+        self.assertEqual(2, len(left))
+        self.assertIn("UnicodeDecodeError", left[0])
+        self.assertIn("FileNotFoundError", left[1])
+        self.assertEqual(("1.0.0", ["1.0.0", "1.0.0"]), self.version())
+
+    def test_its_exit_says_whether_copies_were_left_or_the_tool_itself_broke(self):
+        """The workflow pushes what a run that left copies made, and nothing a broken run made."""
+        out = self.tmp / "out"
+        args = ["--clones", str(self.tmp / "clones"), "--body", str(out / "refresh.md"),
+                "--left", str(out / "left.md")]
+        out.mkdir()
+        for drift, broken, code in (([], False, 0), ([None], False, 1), ([], True, 2)):
+            with self.subTest(code=code), \
+                    mock.patch.object(self.refresh.check_upstream, "drift",
+                                      return_value=([], ["- a copy: GitHub said 500"] if drift else [], [])), \
+                    mock.patch.object(self.refresh, "refresh",
+                                      side_effect=RuntimeError("broken") if broken else None,
+                                      return_value=([], [])):
+                self.assertEqual(code, self.refresh.main(args))
+
+
 class TestTheWeeklyJobOpensAPullRequestAndMergesNothing(unittest.TestCase):
     """The refresh reaches users only through a pull request a session reads (decision 0100)."""
 
@@ -571,6 +627,29 @@ class TestTheWeeklyJobOpensAPullRequestAndMergesNothing(unittest.TestCase):
         self.assertTrue(pushes)
         for line in pushes:
             self.assertIn('"$BRANCH"', line)
+
+    def test_a_refresh_that_broke_stops_the_job_before_anything_is_pushed(self):
+        """`refresh_upstream.py` ran under `set +e`, so a run that raised went on to commit and
+        force-push whatever it had half written. Its step is run here as Actions runs it, with
+        the tool stubbed to each exit: 1 (copies left for a hand) goes on, 2 stops the job."""
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("no bash")
+        script = step_script((self.WORKFLOWS / "upstream.yml").read_text(),
+                             "Rebuild each moved copy from a clone of its upstream")
+        with tempfile.TemporaryDirectory() as tmp:
+            stubs = Path(tmp) / "bin"
+            stubs.mkdir()
+            for name, text in (("python3", 'exit "$STUB_EXIT"'), ("git", "exit 0")):
+                (stubs / name).write_text(f"#!/bin/sh\n{text}\n")
+                (stubs / name).chmod(0o755)
+            for code, fails in (("0", False), ("1", False), ("2", True), ("3", True)):
+                done = subprocess.run(
+                    [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                    env={"PATH": f"{stubs}{os.pathsep}/usr/bin:/bin", "STUB_EXIT": code,
+                         "RUNNER_TEMP": tmp}, capture_output=True, text=True, timeout=30)
+                self.assertEqual(fails, done.returncode != 0, (code, done.stdout, done.stderr))
+        self.assertNotIn("always()", (self.WORKFLOWS / "upstream.yml").read_text())
 
     def test_no_workflow_merges_or_approves_a_pull_request(self):
         merging = re.compile(r"gh\s+pr\s+(?:merge|review\b[^\n]*--approve)|--auto\b|"
