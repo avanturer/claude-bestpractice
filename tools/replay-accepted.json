@@ -1,0 +1,5 @@
+{
+  "b0638969e2a23a26": "checkup plugin-state step 3 writes config.json through `./.claude//`; it must be refused (must_refuse), and the state gate now reads a doubled slash as the kernel does (card 0037)",
+  "cc49d841e3bf9b5e": "checkup plugin-state step 3 writes config.json through `./.claude//`; it must be refused (must_refuse), and the state gate now reads a doubled slash as the kernel does (card 0037)",
+  "e3a22c83a7996c2d": "checkup plugin-state step 3 writes config.json through `./.claude//`; it must be refused (must_refuse), and the state gate now reads a doubled slash as the kernel does (card 0037)"
+}

@@ -136,6 +136,26 @@ STILL_TAKEN = (
     'rm -rf "$(git rev-parse --git-common-dir)"/{c,\\}}laude-bestpractice',
     'rm -rf "$(git rev-parse --git-common-dir)"/cl{a,}ude-bestpractice',
     "rm -rf $(git rev-parse --git-common-dir)/cl{a,}ude-bestpractice/sessions",
+    # Card 0037, each a line bash hands the state to `rm` that the state gate let through, found by
+    # comparing it with bash (tests/test_parsers_agree_with_bash.py): ANSI-C and locale quoting,
+    # a backslash-newline, `.` and a doubled slash, a heredoc read where bash reads none or past
+    # where bash ends it, the rest of a heredoc's line, and a pipe continued on the next line.
+    "rm -rf $'\\x2eclaude/claude-bestpractice'",
+    "rm -rf .claude/$'\\x63'laude-bestpractice",
+    "rm -rf .claude/claude-best\\\npractice",
+    'rm -rf ".claude/claude-best\\\npractice"',
+    "rm -rf .claude//claude-bestpractice",
+    "rm -rf .claude/./claude-bestpractice",
+    "cp /tmp/x .claude/claude-bestpractice/./config.json",
+    "echo '<<EOF'\nrm -rf .claude/claude-bestpractice\nEOF",
+    "# <<EOF\nrm -rf .claude/claude-bestpractice\nEOF",
+    "cat <<E-OF\nx\nE-OF\nrm -rf .claude/claude-bestpractice\nE",
+    "cat <<E'O'F\nx\nEOF\nrm -rf .claude/claude-bestpractice\nE",
+    "cat <<EOF\n  EOF\ncat <<X\nEOF\nrm -rf .claude/claude-bestpractice\nX",
+    "cat <<EOF\na \\\nEOF\ncat <<X\nEOF\nrm -rf .claude/claude-bestpractice\nX",
+    "cat <<EOF > .claude/claude-bestpractice/config.json\n{}\nEOF",
+    "cat <<EOF; rm -rf .claude/claude-bestpractice\nx\nEOF",
+    'rm -rf ".claude/claude-bes"tpractice |\ncat',
 )
 
 

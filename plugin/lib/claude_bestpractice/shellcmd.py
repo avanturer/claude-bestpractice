@@ -170,7 +170,7 @@ def _separates(token: str) -> bool:
 
 
 def _tokens(line: str) -> list[str]:
-    text = _marked(_one_line(_without_substituted_documents(line)))
+    text = _marked(_as_shlex_reads(_one_line(_without_substituted_documents(line))))
     try:
         words = _lexed(_Lexer, text)
     except (TypeError, AttributeError):
@@ -178,6 +178,21 @@ def _tokens(line: str) -> list[str]:
         # stock lexer reads the line exactly the same, only in quadratic time.
         words = _lexed(shlex.shlex, text)
     return [_typed(word) for word in words]
+
+
+def _as_shlex_reads(text: str) -> str:
+    """`text` with each double-quoted span spelled so `shlex` reads the word bash does: inside one,
+    bash takes the backslash off a `$` and a backtick and drops one before a newline with the
+    newline, where `shlex` keeps both."""
+    return _PIECE.sub(_double_as_bash_reads, text)
+
+
+def _double_as_bash_reads(piece: re.Match) -> str:
+    text = piece.group()
+    if piece.lastgroup != "quoted" or not text.startswith('"'):
+        return text
+    return re.sub(r"\\(.)", lambda pair: pair[1] if pair[1] in "$`" else "" if pair[1] == "\n"
+                  else pair[0], text, flags=re.S)
 
 
 def _marked(text: str) -> str:
@@ -223,16 +238,18 @@ def _lexed(lexer_class: type, line: str) -> list[str]:
 
 
 # A line cut into the pieces that decide where a command ends: a quoted span, where a
-# newline is data; a backslash escape, where a newline joins two lines into one; a heredoc
-# operator, after which the next lines are a document and not commands; a comment, which
-# starts only where a word could; a newline; and everything else.
+# newline is data, ANSI-C's `$'…'` and the locale's `$"…"` among them; a backslash escape, where a
+# newline joins two lines into one; a heredoc operator and its delimiter, a whole word with its
+# quotes, after which the next lines are a document and not commands; a comment, which starts
+# only where a word could; a newline; and everything else.
 _PIECE = re.compile(
-    r"""(?P<quoted>'[^']*'?|"(?:\\.|[^"\\])*"?)"""
+    r"""(?P<ansi>\$'(?:\\.|[^'\\])*'?)|(?P<locale>\$"(?:\\.|[^"\\])*"?)"""
+    r"""|(?P<quoted>'[^']*'?|"(?:\\.|[^"\\])*"?)"""
     r"""|(?P<escape>\\.?)"""
-    r"""|(?P<heredoc><<-?[ \t]*(?:'[^'\n]*'|"[^"\n]*"|\\?[^\s;&|<>()'"]+))"""
+    r"""|(?P<heredoc><<-?[ \t]*(?:'[^'\n]*'|"(?:\\.|[^"\\\n])*"|\\.|[^\s;&|<>()'"\\])+)"""
     r"""|(?P<comment>(?<![^\s;&|()<>])#[^\n]*)"""
     r"""|(?P<newline>\n)"""
-    r"""|(?P<plain><<<|[^'"\\<#\n]+|[<#])""",
+    r"""|(?P<plain><<<|(?:[^'"\\<#\n$]|\$(?!['"]))+|[<#])""",
     re.S,
 )
 
@@ -293,52 +310,168 @@ def _read(line: str) -> tuple[str, list[tuple[str, str]]]:
     """`line` as `_one_line` gives it, and each document it took out, after the operator that
     opened it: `[("<<'EOF'", "gh pr merge 5\\n")]`."""
     out: list[str] = []
-    opened: list[str] = []
     documents: list[tuple[str, str]] = []
     last = ""
-    at = 0
-    while at < len(line):
-        piece = _PIECE.match(line, at)
-        at = piece.end()
-        text = _spoken(piece)
-        if piece.lastgroup == "newline":
+    for kind, start, end, read in _walked(line):
+        text = _spoken(kind, line[start:end])
+        if kind == "newline":
             text = " " if last.endswith(_CONTINUED) else " ; "
-            at, read = _past_documents(line, at, opened)
-            documents.extend(zip(opened, read))
-            opened = []
-        elif piece.lastgroup == "heredoc":
-            opened.append(text)
+            documents.extend((opener, line[at:until]) for opener, at, until, _ in read)
         out.append(text)
         last = text.rstrip() or last
     return "".join(out), documents
 
 
-def _spoken(piece: re.Match) -> str:
-    """One piece as `shlex` should read it: a comment and a `\\`-newline gone, and an escaped
+def _walked(line: str) -> Iterator[tuple[str, int, int, list[tuple[str, int, int, int]]]]:
+    """Each piece of `line` in order, as bash reads it: its kind and span, and after a newline each
+    document bash reads there, as the operator that opened it, where its text starts and ends,
+    and where the line goes on after its delimiter."""
+    opened: list[str] = []
+    at = 0
+    after = ""
+    while at < len(line):
+        piece = _PIECE.match(line, at)
+        kind, start, at = piece.lastgroup, piece.start(), piece.end()
+        # A `#` after an escaped character is in the middle of a word: `a\ #b` is one word.
+        if kind == "comment" and after == "escape":
+            kind, at = "plain", start + 1
+        read: list[tuple[str, int, int, int]] = []
+        if kind == "newline":
+            read = _past_documents(line, at, opened)
+            opened = []
+        elif kind == "heredoc":
+            opened.append(line[start:at])
+        yield kind, start, at, read
+        at = read[-1][3] if read else at
+        after = kind
+
+
+def plain_quoting(line: str) -> str:
+    """`line` as bash reads it, spelled with plain quotes: each `$'…'` and `$"…"` as the quoted
+    text bash makes of it, and each backslash-newline that joins two lines gone, its documents
+    and comments as they were. A reader of the raw line, as the gate on this plugin's state is,
+    read `rm -rf .claude/$'\\x63'laude-bestpractice`, and `claude-best` and `practice` joined by a
+    backslash-newline, as naming nothing."""
+    out: list[str] = []
+    for kind, start, end, read in _walked(line):
+        text = line[start:end]
+        if kind in ("ansi", "locale") or text == "\\\n":
+            text = _spoken(kind, text)
+        elif kind == "quoted" and text.startswith('"'):
+            text = re.sub(r"\\(.)", lambda pair: "" if pair[1] == "\n" else pair[0], text,
+                          flags=re.S)
+        out.append(text + (line[end:read[-1][3]] if read else ""))
+    return "".join(out)
+
+
+def heredocs(line: str) -> list[tuple[int, int, int, int]]:
+    """Each heredoc of `line` where bash reads one: where its operator starts and ends, and where
+    its document starts and the line goes on after its delimiter. Not one in quotes or a comment:
+    a pattern over the raw line hid the commands after `echo '<<EOF'` as a document, and the rest
+    of the line after a real one, `> .claude/claude-bestpractice/config.json` among it."""
+    found: list[tuple[int, int, int, int]] = []
+    openers: list[tuple[int, int]] = []
+    for kind, start, end, read in _walked(line):
+        if kind == "heredoc":
+            openers.append((start, end))
+        found.extend((*opener, at, after) for opener, (_, at, _, after) in zip(openers, read))
+        openers = openers if not read else []
+    return found
+
+
+def comments(line: str) -> list[tuple[int, int]]:
+    """Where each comment of `line` starts and ends, where bash reads one: not in quotes, a
+    document or the middle of a word. Its `;` ended a command to a reader that cut the raw line."""
+    return [(start, end) for kind, start, end, _ in _walked(line) if kind == "comment"]
+
+
+def _spoken(kind: str, text: str) -> str:
+    """One piece as `shlex` should read it: a comment and a `\\`-newline gone, an escaped
     character quoted instead — so a `|` left at the end of the text is always the operator,
-    never the `\\|` that is a character of a word."""
-    text = piece.group()
-    if piece.lastgroup == "comment" or text == "\\\n":
+    never the `\\|` that is a character of a word — and `$'…'` and `$"…"` as the plain quotes
+    holding what bash makes of them."""
+    if kind == "comment" or text == "\\\n":
         return ""
-    if piece.lastgroup == "escape" and len(text) == 2:
+    if kind == "escape" and len(text) == 2:
         return "\"'\"" if text[1] == "'" else f"'{text[1]}'"
+    if kind == "ansi":
+        inside = text[2:-1] if text.endswith("'") and len(text) > 2 else text[2:]
+        return "'" + _ansi_decoded(inside).replace("'", "'\"'\"'") + "'"
+    if kind == "locale":
+        return text[1:]
     return text
 
 
+# An escape inside `$'…'`, as bash 5 decodes it: a named one, up to three octal digits, up to two
+# hex ones, `\u` and `\U` with up to four and eight, `\c` and a control character, and any other
+# kept whole with its backslash.
+_ANSI_ESCAPE = re.compile(r"\\(?:([abeEfnrtv\\'\"?])|([0-7]{1,3})|x([0-9A-Fa-f]{1,2})"
+                          r"|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|c(.))", re.S)
+_ANSI_NAMED = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r",
+               "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+
+
+def _ansi_decoded(body: str) -> str:
+    """What bash makes of the inside of `$'…'`, ended at its first NUL as a C string is. Read as
+    written, `$'\\x2eclaude/claude-bestpractice'` named no state, and was the state to bash."""
+    return _ANSI_ESCAPE.sub(_ansi_one, body).split("\0", 1)[0]
+
+
+def _ansi_one(found: re.Match) -> str:
+    named, octal, *hexadecimal, control = found.groups()
+    if named:
+        return _ANSI_NAMED[named]
+    if octal:
+        return chr(int(octal, 8) & 0xFF)
+    code = next((int(digits, 16) for digits in hexadecimal if digits), None)
+    if code is not None:
+        return chr(code) if code < 0x110000 else found.group()
+    return chr(ord(control) & 0x1F)
+
+
 def _delimiter(heredoc: str) -> str:
-    """`<<-'EOF'` → `EOF`, the line that ends the document."""
-    return heredoc.lstrip("<").lstrip("-").strip().strip("'\"").lstrip("\\")
+    """`<<-'EOF'` → `EOF`, and `<<E'O'F` → `EOF`: the word after the operator, its quotes removed,
+    which a line of its own ends the document with."""
+    return unquoted(_delimiting_word(heredoc))
 
 
-def _past_documents(line: str, at: int, opened: list[str]) -> tuple[int, list[str]]:
-    """Where the commands resume after the documents the heredocs `opened` start at `at`, and
-    the text of each."""
-    read: list[str] = []
+def _delimiting_word(heredoc: str) -> str:
+    return heredoc.lstrip("<").removeprefix("-").strip()
+
+
+def _past_documents(line: str, at: int, opened: list[str]) -> list[tuple[str, int, int, int]]:
+    """The documents the heredocs `opened` start at `at`: each operator, where its text starts and
+    ends, and where the line goes on after its delimiter. Each ends where bash ends it, on a line
+    of its delimiter alone, after the tabs `<<-` strips and nothing else: a line of it with a space before or after is text, and
+    ending the document there read the lines after it as commands, and a later document over
+    the ones bash runs."""
+    read: list[tuple[str, int, int, int]] = []
     for heredoc in opened:
-        end = re.compile(rf"^[ \t]*{re.escape(_delimiter(heredoc))}[ \t]*$", re.M).search(line, at)
-        read.append(line[at:end.start()] if end else line[at:])
-        at = end.end() + 1 if end else len(line)
-    return at, read
+        end = _document_end(line, at, heredoc)
+        after = min(end.end() + 1, len(line)) if end else len(line)
+        read.append((heredoc, at, end.start() if end else len(line), after))
+        at = after
+    return read
+
+
+def _document_end(line: str, at: int, heredoc: str) -> re.Match | None:
+    """The line that ends the document `heredoc` opens at `at`. In one bash expands, a line ending
+    on a backslash runs on into the next, and a delimiter there is text: ended on it, the lines
+    after were read as commands, and a later document over the ones bash runs."""
+    tabs = "\t*" if heredoc.startswith("<<-") else ""
+    joins = not _delimited_by_a_quote(heredoc)
+    for end in re.compile(f"^{tabs}{re.escape(_delimiter(heredoc))}$", re.M).finditer(line, at):
+        if not (joins and end.start() > at and _ends_escaped(line, end.start() - 1)):
+            return end
+    return None
+
+
+def _ends_escaped(line: str, newline: int) -> bool:
+    """Is the newline at `newline` escaped, an odd run of backslashes before it?"""
+    before = newline
+    while before and line[before - 1] == "\\":
+        before -= 1
+    return (newline - before) % 2 == 1
 
 
 class _Token:
@@ -674,8 +807,9 @@ def _substituted(line: str, wanted: list[str]) -> bool:
 
 
 def _delimited_by_a_quote(heredoc: str) -> bool:
-    """`<<'EOF'`, `<<"EOF"` and `<<\\EOF`, whose document bash expands nothing in."""
-    return heredoc.lstrip("<").lstrip("-").strip()[:1] in ("'", '"', "\\")
+    """`<<'EOF'`, `<<"EOF"`, `<<\\EOF` and `<<E'O'F`, whose document bash expands nothing in: a
+    quote anywhere in the delimiter."""
+    return any(mark in _delimiting_word(heredoc) for mark in "'\"\\")
 
 
 # What decides where a substitution is: a single-quoted span, a backslash and what it escapes,

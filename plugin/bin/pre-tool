@@ -210,14 +210,27 @@ def _past_the_cap_near_the_state(name: str, spellings: list[str], tier_b: str) -
 
 
 def _resolves_to_state(name: str) -> bool:
-    """Whether a path in `name` through `..` is the state as the kernel resolves it:
-    `.claude/worktrees/../claude-bestpractice`. Each path apart: normalised whole, a later
-    `'../../x'` in code ate the state's name before it (found reviewing 2.25.0)."""
-    if "/.." not in name and not name.startswith(".."):
+    """Whether a path in `name` through `..`, `.` or a repeated slash is the state as the kernel
+    resolves it: `.claude/worktrees/../claude-bestpractice`, `.claude//claude-bestpractice`,
+    `.claude/claude-bestpractice/.`. Each path apart: normalised whole, a later `'../../x'` in code
+    ate the state's name before it (found reviewing 2.25.0)."""
+    if not _UNRESOLVED.search(name):
         return False
     return any(_STATE_BY_NAME.search(resolved) or _names_protected(resolved)
-               for resolved in (os.path.normpath(run).replace("\\", "/")
-                                for run in _BARE_RUN.findall(name) if ".." in run))
+               for resolved in (as_the_kernel_resolves(run) for run in _BARE_RUN.findall(name)
+                                if _UNRESOLVED.search(run)))
+
+
+# What the kernel takes out of a path: `..`, a `.` between slashes or at the end, a doubled slash.
+# Not a trailing slash alone: a sentence quoting `.claude/claude-bestpractice/` names nothing.
+_UNRESOLVED = re.compile(r"\.\.|/\.(?:/|$|(?=[\s'\"]))|//")
+
+
+def as_the_kernel_resolves(path: str) -> str:
+    """`path` with `.`, `..` and repeated slashes taken out as the kernel takes them, symlinks
+    aside: `os.path.normpath`, save that it keeps two leading slashes, which Linux reads as one."""
+    resolved = os.path.normpath(path)
+    return resolved[1:] if resolved.startswith("//") else resolved
 
 
 _BARE_RUN = re.compile(r"[^\s'\"`()<>|;&,=]+")
@@ -335,13 +348,17 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
     ran in a week, nearly all of them looking at why a gate had refused. A command the name
     is handed to in its environment (`T=<state> python3 …`) is one that names it.
     """
+    # As bash reads it: `$'\x63laude'` and a backslash-newline inside the name spell it.
+    command = shellcmd.plain_quoting(command)
     if not _may_name_state(command):
         return ""
     where = str(tier_b)
     # Each word holding a brace as typed, under the word the tokeniser hands on for it.
     typed = {shellcmd.unquoted(word): word for word in _SHELL_WORD.findall(command) if "{" in word}
     held: set[str] = set()
-    for _segment, literal, here, _start in _segments_with_cwd(_blanked(command), cwd, command):
+    plain = _without_documents(command)
+    documents = shellcmd.heredocs(command)
+    for _segment, literal, here, start in _segments_with_cwd(_blanked(command), cwd, command):
         inside = here.as_posix() if {".claude", ".git"} & set(here.parts) else ""
 
         def names(word: str) -> bool:
@@ -350,7 +367,7 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
                 inside and word[:1] not in ("-", "/", "~", "$")
                 and _names_guarded_state(f"{inside}/{word}", where, raw and f"{inside}/{raw}"))
 
-        body = _EDGE_BRACKETS.sub("", _HEREDOC.sub(lambda m: " " * len(m.group(0)), literal))
+        body = _EDGE_BRACKETS.sub("", plain[start:start + len(literal)])
         parsed = shellcmd.segments(body)
         if not parsed and "$(" in body:
             # A bare `$(…)` is one the tokeniser declines, and the line was then judged as text:
@@ -391,9 +408,10 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
             named = named or handed
             named = named or next((word for word in _may_be_written(run) if names(word)), "")
             if not named and not reads and _inline(run):
-                named = next((" ".join(found.group(0).split())[:120]
-                              for found in _HEREDOC.finditer(literal)
-                              if _names_guarded_state(found.group(0), where)), "")
+                named = next((" ".join(command[opened:after].split())[:120]
+                              for opened, _, _, after in documents
+                              if start <= opened < start + len(literal)
+                              and _names_guarded_state(command[opened:after], where)), "")
         if named and acts:
             return named
     return ""
@@ -1294,7 +1312,6 @@ BASH_COPIES = re.compile(
 # redirect to a file named `0`, and the guard duly refused a write to `<cwd>/0` — a path
 # that does not exist and was never named, so the message gave no way to find the real
 # problem. Blanked like quoted spans, and for the same reason.
-_HEREDOC = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1.*?^\s*(?P=tag)\s*$", re.S | re.M)
 _ARG = re.compile(r"[\w./@+~-]+")
 # An operand of those verbs, which may carry a variable. Stopping at `$` read `cp a $SP/b`
 # as a copy onto `a`, the one file it only reads.
@@ -1302,10 +1319,35 @@ _OPERAND = re.compile(r"[\w./@+~${}-]+")
 
 
 def _blanked(command: str) -> str:
-    """The command with heredoc bodies and quoted spans turned to spaces, its length kept."""
-    for pattern in (_HEREDOC, _QUOTED):
-        command = pattern.sub(lambda m: " " * len(m.group(0)), command)
-    return command
+    """The command with heredoc bodies and quoted spans turned to spaces, its length kept, and
+    a line break after a pipe a space: bash reads the next line as the rest of the pipeline, and
+    cut there, a command ending on a pipe was unreadable and judged as raw text, quotes and all."""
+    blanked = _QUOTED.sub(lambda m: " " * len(m.group(0)), _without_documents(command))
+    return _PIPED_ON.sub(lambda m: m.group(1) + " ", blanked)
+
+
+_PIPED_ON = re.compile(r"(\|&?[ \t]*)\n")
+
+
+def _without_documents(command: str) -> str:
+    """The command with each heredoc's operator and document, and each comment, turned to spaces,
+    its length kept, where bash reads them (`shellcmd.heredocs`, `shellcmd.comments`). The rest of
+    the operator's line stays, and the line break after the last delimiter, so the document is in
+    the segment of its command.
+
+    A pattern over the raw text took `echo '<<EOF'` for a heredoc and hid the commands after it,
+    hid `> .claude/claude-bestpractice/config.json` after a real one's operator, and ended one on
+    a delimiter with a space before it, where bash reads on."""
+    blank = shellcmd.comments(command)
+    for opened, closed, at, after in shellcmd.heredocs(command):
+        resumed = after - 1 if command[after - 1:after] == "\n" else after
+        blank += [(opened, closed), (at - 1, resumed)]
+    if not blank:
+        return command
+    text = list(command)
+    for start, end in blank:
+        text[start:end] = " " * (end - start)
+    return "".join(text)
 
 
 # `cd x && …` moves what a relative redirect means, and nothing here was reading it. A
@@ -1377,8 +1419,7 @@ def _assigned(piece: str, here: Path, known: dict[str, str | None]) -> dict[str,
     """The variables a segment sets for the rest of the line, and to what; None if unknowable."""
     if "=" not in piece:
         return {}
-    body = _HEREDOC.sub(lambda m: " " * len(m.group(0)), piece)
-    commands = shellcmd.segments(_EDGE_BRACKETS.sub("", body))
+    commands = shellcmd.segments(_EDGE_BRACKETS.sub("", _without_documents(piece)))
     if not commands:
         found = _ASSIGNS_AT_START.match(piece)
         return {found.group("name"): None} if found else {}
@@ -1501,8 +1542,7 @@ def _commands_in(segment: str) -> list[list[str]]:
     segment and a long quoted argument costs the tokeniser more than linear time. The lists
     are therefore shared: read them, never change them.
     """
-    body = _HEREDOC.sub(lambda m: " " * len(m.group(0)), segment)
-    return shellcmd.commands(_EDGE_BRACKETS.sub("", body))
+    return shellcmd.commands(_EDGE_BRACKETS.sub("", _without_documents(segment)))
 
 
 def _moves_to(segment: str, here: Path, known: dict[str, str | None]) -> str | None:
