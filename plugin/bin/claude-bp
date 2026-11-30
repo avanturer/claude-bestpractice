@@ -50,7 +50,12 @@ def cmd_status(ctx) -> int:
     # works in, and none whose process has moved to another conversation (#253).
     running = sessions.running()
     sessions.learn_names(ctx, running)
-    live = sessions.one_per_session(sessions.live_sessions(ctx, live=running))
+    everyone = sessions.live_sessions(ctx, live=running)
+    # Run inside a chat, its own agents' trees are said as theirs, never as rows of sessions
+    # of their own under the chat's name (decision 0129).
+    me = sessions.get(ctx, hookio.current_session_id(str(ctx.worktree_root)))
+    agents = board.this_chats_agents(ctx, me, everyone) if me else []
+    live = sessions.one_per_session([rec for rec in everyone if rec not in agents])
     items = board.open_items(ctx)
     prov = provenance.summarize(items)
     layer = knowledge.load(ctx)
@@ -100,7 +105,7 @@ def cmd_status(ctx) -> int:
     if live:
         for rec in live:
             held = sessions.leases_held_by(ctx, rec.session_id)
-            print(f"  {sessions.label(rec):<28} {rec.branch:<20} {Path(rec.worktree).name}")
+            print(f"  {sessions.as_seen_by(me, rec):<28} {rec.branch:<20} {Path(rec.worktree).name}")
             task = board.doing(ctx, rec)
             if task:
                 print(f"      task: {task[:100]}")
@@ -108,6 +113,8 @@ def cmd_status(ctx) -> int:
                 print(f"      holds: {', '.join(held[:4])}")
     else:
         print("  none live")
+    if agents:
+        print(f"  this chat's agents in: {', '.join(sorted({Path(a.worktree).name for a in agents}))}")
 
     # A status line that lists a merged pull request as waiting is the surface teaching the
     # founder to stop reading it. Settled before anything here is listed, the board's items

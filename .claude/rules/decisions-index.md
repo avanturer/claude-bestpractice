@@ -11,4 +11,5 @@
 - [0126] A freeze holds its own card's tests, and they may be amended until the code begins — `decisions/0126-a-freeze-holds-its-own-cards-tests-and-they-may-be-amended-until-the-code-begins.md`
 - [0127] The founder's word replaces frozen tests, and what is shown as ready is what merges — `decisions/0127-the-founders-word-replaces-frozen-tests-and-what-is-shown-ready-is-what-merges.md`
 - [0128] A hand-off a claude -p waits for is said as feedback, and a "no PR" of the founder's stands — `decisions/0128-a-hand-off-a-claude-p-waits-for-is-said-as-feedback.md`
+- [0129] A chat is not told about its own agents, and its board names them as its own — `decisions/0129-a-chat-is-not-told-about-its-own-agents.md`
 - ... 113 older, see `decisions/`
