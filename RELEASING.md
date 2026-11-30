@@ -158,8 +158,10 @@ Adding a skill to a pack:
    NAME --checkout <clone>`. It copies at the checkout's commit, from a licence in
    `skills.REDISTRIBUTABLE` only, with the licence text and the files the skill links outside
    its folder, and leaves images out under their captions. Read `git diff` before committing.
-   When the weekly upstream issue names a copy, the same command on a newer clone refreshes it,
-   moves and patch included; a patch that no longer applies stops it.
+   Weekly, `.github/workflows/upstream.yml` runs the same command on a newer clone of each moved
+   upstream (`tools/refresh_upstream.py`), bumps the packs and opens one pull request on
+   `upstream-refresh`: read its diff, then merge. A copy it could not rebuild (a patch that no
+   longer applies stops it) is named in the weekly issue with the command to run by hand.
 3. `make skills budget manifests` green: dated, followable, every own link present, the pack
    under 600 always-on tokens and all packs under 1,200, accepted by the CLI under `--strict`.
 

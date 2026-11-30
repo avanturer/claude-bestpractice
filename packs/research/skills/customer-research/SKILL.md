@@ -1,11 +1,11 @@
 ---
 name: customer-research
-description: What reviews, interviews and surveys really support, and how confidently. Use when mining reviews or feedback, or building personas.
+description: "What reviews, interviews and surveys really support, and how confidently. Use when mining reviews or feedback, or building personas."
 metadata:
-  reviewed: "2026-11-14"
+  reviewed: "2026-11-30"
   recheck-after-days: "90"
   upstream: "github.com/coreyhaines31/marketingskills/skills/customer-research"
-  commit: "1f837447b20bb6f0e72d87b80ece1c221c362c7d"
+  commit: "2bf95edb4ebd37198ab7fd18b99ba95c2145ec64"
   license: "MIT"
 ---
 

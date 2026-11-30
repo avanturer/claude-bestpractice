@@ -14,6 +14,7 @@ import datetime
 import importlib.util
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -287,6 +288,43 @@ class TestACopyIsMadeByTheVendorTool(unittest.TestCase):
             self.vendored(patch="tools/harden.patch")
         self.assertIn("no longer applies", str(raised.exception.code))
 
+    def test_a_link_that_leaves_the_checkout_is_refused_and_nothing_is_copied(self):
+        """#449: the weekly job vendors on a runner whose checkout holds its token. A symlink
+        in an upstream's skill (or its LICENSE) to a file outside the clone copied that file's
+        text into the pack, and into the pull request that ships it."""
+        secret = self.tmp / "outside" / "credentials.md"
+        secret.parent.mkdir()
+        secret.write_text("token-from-the-runner\n")
+        source = self.checkout / "skills" / "harden"
+        for link in (source / "references" / "notes.md", self.checkout / "LICENSE"):
+            original = link.read_bytes() if link.exists() else None
+            link.unlink(missing_ok=True)
+            link.symlink_to(secret)
+            with self.assertRaises(SystemExit) as raised:
+                self.vendored()
+            self.assertIn("outside the upstream's checkout", str(raised.exception.code))
+            self.assertFalse(self.copy.exists(), link.name)
+            link.unlink()
+            if original is not None:
+                link.write_bytes(original)
+
+    def test_a_link_inside_the_checkout_is_followed(self):
+        """addyosmani/agent-skills reached its shared checklist through such a link once."""
+        source = self.checkout / "skills" / "harden"
+        (source / "references" / "checklist.md").symlink_to(
+            self.checkout / "references" / "checklist.md")
+        self.assertEqual(0, self.vendored())
+        self.assertEqual("- [ ] one\n", self.text("references/checklist.md"))
+
+    def test_a_file_linked_by_a_path_that_leaves_the_checkout_is_refused(self):
+        (self.tmp / "loose.md").write_text("not the upstream's\n")
+        (self.checkout / "skills" / "harden" / "SKILL.md").write_text(
+            "---\nname: harden\ndescription: d\n---\n\nSee ../../../loose.md first.\n")
+        with self.assertRaises(SystemExit) as raised:
+            self.vendored()
+        self.assertIn("outside the upstream's checkout", str(raised.exception.code))
+        self.assertFalse(self.copy.exists())
+
     def test_a_licence_that_does_not_allow_a_changed_copy_is_refused(self):
         with self.assertRaises(SystemExit) as raised:
             self.vendored(license="CC-BY-NC-4.0")
@@ -384,3 +422,158 @@ class TestAnUpstreamThatMovedIsNamed(unittest.TestCase):
         self.assertTrue(copies)
         # And gitleaks' credential formats, vendored as `secretformats` (decision 0142).
         self.assertEqual(len(copies) + 1, len(asked))
+
+
+class TestAMovedCopyIsRefreshedForReview(unittest.TestCase):
+    """#449: the weekly job named four moved copies, and each took a session to clone, vendor
+    and bump by hand. `tools/refresh_upstream.py` does that part, for one pull request a
+    session reviews before merging; what it cannot take in stays named, with why."""
+
+    MARKETPLACE = ('{\n  "plugins": [\n    {\n      "name": "bestpractice",\n      "source": '
+                   '"./plugin",\n      "version": "1.0.0"\n    },\n    {\n      "name": '
+                   '"engineering",\n      "source": "./packs/engineering",\n      "version": '
+                   '"1.0.0",\n      "author": { "name": "a" }\n    }\n  ]\n}\n')
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.checkout = self.tmp / "upstream"
+        for name in ("harden", "probe"):
+            (self.checkout / "skills" / name).mkdir(parents=True)
+            (self.checkout / "skills" / name / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: d\n---\n\nStep one.\n")
+        (self.checkout / "LICENSE").write_text("MIT License\n")
+        self.git("init", "-q")
+        self.commit("base")
+        self.pinned = self.git("rev-parse", "HEAD")
+        for name in ("harden", "probe"):
+            (self.checkout / "skills" / name / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: d\n---\n\nStep one.\n\nStep two.\n")
+        self.commit("feat: step two ```\n@someone see https://example.com")
+        self.head = self.git("rev-parse", "HEAD")
+
+        self.root = self.tmp / "repo"
+        (self.root / ".claude-plugin").mkdir(parents=True)
+        (self.root / ".claude-plugin" / "marketplace.json").write_text(self.MARKETPLACE)
+        pack = self.root / "packs" / "engineering"
+        (pack / ".claude-plugin").mkdir(parents=True)
+        (pack / ".claude-plugin" / "plugin.json").write_text(
+            '{\n  "name": "engineering",\n  "version": "1.0.0"\n}\n')
+        (self.root / "tools").mkdir()
+        self.manifest = self.root / "tools" / "vendored.json"
+        self.entries = {name: {"repo": "acme/skills", "path": f"skills/{name}",
+                               "pack": "engineering", "license": "MIT", "recheck_days": 60,
+                               "description": "A copy."} for name in ("harden", "probe")}
+        self.manifest.write_text(json.dumps(self.entries))
+        for name in ("harden", "probe"):
+            copy = pack / "skills" / name
+            copy.mkdir(parents=True)
+            (copy / "SKILL.md").write_text("as shipped\n")
+            (copy / "LICENSE").write_text("MIT License\n")
+
+        self.refresh = tool("refresh_upstream")
+        for name, value in (("ROOT", self.root), ("MANIFEST", self.manifest)):
+            patched = mock.patch.object(self.refresh.vendor_skill, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.cloned = []
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.checkout, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def commit(self, message: str) -> None:
+        self.git("add", "-A")
+        self.git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", message)
+
+    def clone(self, slug: str) -> Path:
+        self.cloned.append(slug)
+        return self.checkout
+
+    def moved(self, name: str = "harden", path: Path | None = None):
+        path = path or self.root / "packs" / "engineering" / "skills" / name / "SKILL.md"
+        return self.refresh.check_upstream.Moved(
+            path, "acme", "skills", f"skills/{name}", self.pinned,
+            f"python3 tools/vendor_skill.py {name} --checkout <a clone of acme/skills>",
+            "changed")
+
+    def version(self) -> tuple[str, list[str]]:
+        plugin = json.loads((self.root / "packs" / "engineering" / ".claude-plugin"
+                             / "plugin.json").read_text())["version"]
+        listed = json.loads((self.root / ".claude-plugin" / "marketplace.json").read_text())
+        return plugin, [entry["version"] for entry in listed["plugins"]]
+
+    def test_a_moved_copy_is_rebuilt_from_its_upstream_and_its_pack_bumped_in_both_places(self):
+        body, left = self.refresh.refresh([self.moved()], self.clone)
+        self.assertEqual([], left)
+        shipped = (self.root / "packs" / "engineering" / "skills" / "harden" / "SKILL.md")
+        self.assertIn(f'commit: "{self.head}"', shipped.read_text())
+        self.assertIn("Step two.", shipped.read_text())
+        self.assertEqual(("1.0.1", ["1.0.0", "1.0.1"]), self.version())
+
+    def test_two_copies_of_one_pack_and_one_repository_clone_once_and_bump_once(self):
+        self.refresh.refresh([self.moved("harden"), self.moved("probe")], self.clone)
+        self.assertEqual(["acme/skills"], self.cloned)
+        self.assertEqual(("1.0.1", ["1.0.0", "1.0.1"]), self.version())
+
+    def test_the_body_names_the_copy_the_commits_upstream_and_the_diff_to_read(self):
+        body, _ = self.refresh.refresh([self.moved()], self.clone)
+        text = "\n".join(body)
+        self.assertIn("packs/engineering/skills/harden", text)
+        self.assertIn(f"https://github.com/acme/skills/compare/{self.pinned}...{self.head}", text)
+        self.assertIn(f"    {self.head[:7]} feat: step two", text)
+        # An upstream's commit message is its own text: it is quoted, never markup.
+        for line in text.splitlines():
+            if "@someone" in line or "```" in line:
+                self.assertTrue(line.startswith("    "), line)
+
+    def test_a_changed_licence_is_called_out(self):
+        (self.checkout / "LICENSE").write_text("Business Source License\n")
+        self.commit("relicense")
+        self.head = self.git("rev-parse", "HEAD")
+        body, _ = self.refresh.refresh([self.moved()], self.clone)
+        self.assertIn("LICENCE CHANGED", "\n".join(body))
+
+    def test_a_copy_the_vendor_tool_refuses_is_left_as_it_was_and_named_with_why(self):
+        self.entries["harden"]["license"] = "CC-BY-NC-4.0"
+        self.manifest.write_text(json.dumps(self.entries))
+        body, left = self.refresh.refresh([self.moved("harden"), self.moved("probe")],
+                                          self.clone)
+        harden = self.root / "packs" / "engineering" / "skills" / "harden"
+        self.assertEqual("as shipped\n", (harden / "SKILL.md").read_text())
+        self.assertEqual(1, len(left))
+        self.assertIn("packs/engineering/skills/harden/SKILL.md", left[0])
+        self.assertIn("does not allow a changed copy", left[0])
+        self.assertIn("probe", "\n".join(body))
+
+    def test_a_copy_that_is_not_a_pack_skill_is_left_for_a_hand(self):
+        formats = self.root / "plugin" / "lib" / "secretformats.py"
+        formats.parent.mkdir(parents=True)
+        formats.write_text("UPSTREAM = {}\n")
+        moved = self.moved()._replace(path=formats, refresh="python3 tools/vendor_gitleaks.py")
+        body, left = self.refresh.refresh([moved], self.clone)
+        self.assertEqual([], body)
+        self.assertEqual([], self.cloned)
+        self.assertIn("python3 tools/vendor_gitleaks.py", left[0])
+        self.assertEqual(("1.0.0", ["1.0.0", "1.0.0"]), self.version())
+
+
+class TestTheWeeklyJobOpensAPullRequestAndMergesNothing(unittest.TestCase):
+    """The refresh reaches users only through a pull request a session reads (decision 0100)."""
+
+    WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+
+    def test_it_refreshes_and_opens_or_updates_one_pull_request(self):
+        workflow = (self.WORKFLOWS / "upstream.yml").read_text()
+        self.assertIn("python3 tools/refresh_upstream.py", workflow)
+        self.assertIn("gh pr create", workflow)
+        self.assertIn("gh pr edit", workflow)
+        pushes = [line for line in workflow.splitlines() if "git push" in line]
+        self.assertTrue(pushes)
+        for line in pushes:
+            self.assertIn('"$BRANCH"', line)
+
+    def test_no_workflow_merges_or_approves_a_pull_request(self):
+        merging = re.compile(r"gh\s+pr\s+(?:merge|review\b[^\n]*--approve)|--auto\b|"
+                             r"enable-?auto-?merge|/pulls/[^\s/]+/merge|/merges\b")
+        for workflow in sorted(self.WORKFLOWS.glob("*.yml")):
+            self.assertIsNone(merging.search(workflow.read_text()), workflow.name)
