@@ -243,6 +243,8 @@ def _green_at_head(ctx: GitContext, branch: str, head: str, judged: Judged) -> N
     pre-push hook's: what the Stop gate asks of a finish, a merge asks of the commit it takes."""
     from . import evidence
 
+    if not _has_a_suite(ctx):
+        return
     tree = (_git(ctx, ["rev-parse", "--verify", "--quiet", f"{head}^{{tree}}"]) or "").strip()
     if not tree or evidence.suite_passed_on(ctx, tree, branch):
         return
@@ -252,6 +254,19 @@ def _green_at_head(ctx: GitContext, branch: str, head: str, judged: Judged) -> N
         "(`claude-bp-ci local` installs it). A run in the session's own shell is not one this "
         "plugin watched")
 
+
+
+def _has_a_suite(ctx: GitContext) -> bool:
+    """A repository with no suite has nothing to be green: no `make check`, no declared command,
+    no runner found. Held for a run nothing can make, its merge would wait for good (0144)."""
+    from . import config, suites
+
+    makefile = ctx.worktree_root / "Makefile"
+    if makefile.is_file() and any(line.startswith("check:") for line in makefile.read_text(
+            encoding="utf-8", errors="replace").splitlines()):
+        return True
+    cfg = config.load(ctx)
+    return bool(cfg.test_command or suites.scoped(ctx, cfg))
 
 
 # ---------------------------------------------------------------------------------------------

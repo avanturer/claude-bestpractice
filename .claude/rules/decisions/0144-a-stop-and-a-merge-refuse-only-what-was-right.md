@@ -14,7 +14,7 @@ one titled by their statement of work when `opens_a_card` reads it as work, held
 `plan.hold`); the turn ends, said in one line. **A runner missing from the
 committed tree's checkout** (`_missing_runner`) is unverified, not red. **One merge list**
 (`mergecheck.judge`, for the merge, the Stop's hand-off and the status line): the suite passed
-on the head's tree (asked of every repository, as the Stop gate asks it of every finish), code changed since `+merge`, `+migration` for data lost, an
+on the head's tree (where the repository has a suite: `make check`, a declared command or a runner found; one with none has nothing to be green), code changed since `+merge`, `+migration` for data lost, an
 `independent-reviewer` past 100 logic lines or on a risky path and its blocking verdict, CI and
 runner files named before the word. Gone: red records, UNVERIFIED finishes, stopped runs,
 uncommitted files, review findings and the dismiss command, migration-number clashes,
