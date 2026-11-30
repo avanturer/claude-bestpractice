@@ -11,8 +11,8 @@ Current diff:
 !`git --no-pager diff --stat ${1:-HEAD} | tail -30`
 
 Spawn the `independent-reviewer` agent against this diff. Give it the baseline ref, the
-list of changed files, and the task statement from `.claude/claude-bestpractice/plan/doing/` if
-one exists.
+list of changed files, and the id of the card the work is under, if one is; it reads the spec
+with `claude-bp-plan show <id>`.
 
 Do not review it yourself first and do not summarise your own opinion into the prompt —
 the whole value is that the reviewer has none of your context. Pass the facts and
