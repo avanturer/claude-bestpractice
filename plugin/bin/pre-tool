@@ -118,30 +118,14 @@ def _protected_state(relpath: str) -> bool:
 # the question is asked the other way round: a command that is not a plain read and names
 # this state is refused, whatever it would have done there.
 
-# Programs that only read what they are handed, whatever they are handed.
-_PLAIN_READERS = frozenset({
-    "cat", "head", "tail", "wc", "grep", "rg", "egrep", "fgrep", "nl", "cut", "column", "jq",
-    "diff", "cmp", "file", "stat", "basename", "dirname", "realpath", "readlink", "ls", "tree",
-    "du", "less", "more", "echo", "printf", "cd", "pwd", "pushd", "popd", "true", ":", "test",
-    "[", "sha256sum", "md5sum",
-    # Filters: each reads what it is given and writes its answer to stdout, never to a file
-    # it names. Not `tee`, `split` or `xxd`, which do.
-    "tr", "paste", "fold", "fmt", "rev", "tac", "od", "strings", "base64", "comm", "join",
-    "expand", "numfmt", "date", "seq", "sleep",
-})
 # Words that make a shell name a variable: what follows them is read as an assignment.
 _DECLARES = frozenset({"export", "local", "declare", "readonly", "typeset"})
-# git's subcommands that leave every file in the working tree as it is.
-_GIT_LEAVES_FILES = frozenset({
-    "log", "diff", "status", "show", "rev-parse", "ls-files", "blame", "describe", "shortlog",
-    "cat-file", "diff-tree", "rev-list", "whatchanged", "grep", "ls-tree", "add", "commit",
-    "push", "fetch", "check-ignore", "check-attr",
-})
+# git's subcommands that leave every file in the working tree as it is: its reads, and the ones
+# that write only the index, the object store or a remote.
+_GIT_LEAVES_FILES = shellcmd.GIT_READS | {"add", "commit", "push", "fetch"}
 _FIND_ACTS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf",
                         "-fls"})
 # What stands in front of a program on a line, with the options and numbers it takes.
-_IN_FRONT = frozenset({"sudo", "doas", "env", "command", "builtin", "nohup", "time", "timeout",
-                       "nice", "ionice", "setsid", "stdbuf", "xargs", "exec"})
 _SETS_A_NAME = re.compile(r"^[A-Za-z_]\w*=")
 # The Tier B directory as a line names it without knowing where it is: under the git
 # directory git is asked for, or by a file kept nowhere else.
@@ -279,7 +263,9 @@ def _reads_what_it_names(argv: list[str]) -> bool:
     to it? Its redirections are asked about apart."""
     program = argv[0].rsplit("/", 1)[-1]
     words = shellcmd.without_redirections(argv[1:])
-    if program in _PLAIN_READERS:
+    if shellcmd.opens_a_door(program, words):
+        return False
+    if program in shellcmd.READ_ONLY:
         return True
     if program == "git":
         return gitpolicy.split_git(argv)[1] in _GIT_LEAVES_FILES
@@ -555,18 +541,9 @@ def _named_so_far(argv: list[str], names, held: set[str]) -> tuple[int, str]:
 
 
 def _past_what_stands_in_front(argv: list[str], at: int) -> int:
-    """Where the program really run begins, past `sudo`, `env X=1`, `timeout 30` and their like."""
-    while at < len(argv) and argv[at].rsplit("/", 1)[-1] in _IN_FRONT:
-        at += 1
-        while at < len(argv) and (argv[at].startswith("-") or _SETS_A_NAME.match(argv[at])
-                                  or argv[at][:1].isdigit()):
-            at += 1
-    return at
-
-
-# `"bestpractice@claude-bestpractice": false`, or the key it had before 2.0.0, as it reads
-# in a file a session is part-way through writing. The JSON parse below is the real reader;
-# this catches the fragment an `Edit` or a heredoc carries, where there is no whole document.
+    """Where the program really run begins, past `sudo`, `env X=1`, `timeout 30` and their like
+    (`shellcmd.unwrapped`, the one list of what stands in front)."""
+    return len(argv) - len(shellcmd.unwrapped(argv[at:]))
 _SWITCHED_OFF = re.compile(
     r'"(?:' + "|".join(map(re.escape, config.PLUGIN_KEYS)) + r')"\s*:\s*false', re.I
 )
@@ -911,7 +888,6 @@ _GH_POLLS = frozenset({("run", "list"), ("run", "view"), ("run", "watch"), ("pr"
 # A curl that writes a file, sends a body or a method, or reads a config: not a poll.
 _CURL_ACTS = re.compile(r"^-(?:-(?:output|remote-name|data|request|upload-file|form|json|"
                         r"cookie-jar|dump-header|trace|config)|[^-]*[oOdXTFKcD])")
-_POLL_READERS = frozenset({"free", "uptime", "ps", "df", "uname", "whoami", "hostname"})
 _READ_AS_SPELLED = frozenset({"sed", "gsed", "find", "sort", "uniq", "awk", "gawk", "mawk"})
 
 
@@ -945,8 +921,7 @@ def _polls(argv: list[str]) -> bool:
         return tuple(word for word in words if not word.startswith("-"))[:2] in _GH_POLLS
     if program == "curl":
         return not any(_CURL_ACTS.match(word) for word in words)
-    return program in _PLAIN_READERS or program in _POLL_READERS or (
-        program in _READ_AS_SPELLED and _reads_what_it_names(run))
+    return shellcmd.only_reads(run) or (program in _READ_AS_SPELLED and _reads_what_it_names(run))
 
 
 def _spawn_target(event: hookio.HookEvent) -> str:
@@ -1341,8 +1316,9 @@ SED_IN_PLACE = re.compile(r"\bsed\s+(?:-\S+\s+|'[^']*'\s+|\"[^\"]*\"\s+)*(?P<pat
 
 # What stands in front of a program without changing what it does: sed's files are still
 # sed's under `sudo`, and `uv run python -c …` is still Python running inline code.
-_LAUNCHERS = {"sudo", "doas", "xargs", "uv", "poetry", "pipenv", "pdm", "hatch", "rye",
-              "npx", "pnpx", "bunx"}
+# Package runners that run a program named later among their words (`uv run X`, `npx X`). What
+# stands in front of a program (`sudo`, `xargs`, `exec`) is `shellcmd.unwrapped`'s.
+_LAUNCHERS = {"uv", "poetry", "pipenv", "pdm", "hatch", "rye", "npx", "pnpx", "bunx"}
 
 # A verb writes only when it is the command being RUN, and `\b` matched it as an ARGUMENT
 # too. `install` is a subcommand of nearly every package manager there is, so `pip install
@@ -1548,7 +1524,6 @@ _APPLY_REPORTS = {"--check", "--stat", "--numstat", "--summary"}
 
 # The session asking for the tree to go whatever is in it. Read rather than decided:
 # nothing in this plugin adds `--force` on its own.
-_WORKTREE_FORCE = re.compile(r"\bworktree\s+remove\b[^&|;\n]*\s(?:--force|-f)\b")
 
 # An interpreter is not statically analysable in general and this does not pretend to be.
 # It matches the literal one-liner form only — the shape actually used to reach around a
@@ -1742,11 +1717,18 @@ def _ignored_only(ctx, paths: list) -> bool:
 
 
 def _removal_alone(command: str) -> bool:
-    """Whether a line that removes a tree does nothing else: only moves into a directory first."""
-    scannable = _blanked(command)
-    parts = [part.strip() for part in _SEGMENTS.split(scannable) if part.strip()]
-    removals = [part for part in parts if not _CD.match(part)]
-    return len(removals) == 1 and not re.search(r"\||&(?!&)", scannable.replace("&&", "  "))
+    """Whether a line that removes a tree does nothing else: only moves into a directory first.
+    Counted on the line's commands as bash reads them: `2>&1` is the removal's own redirection,
+    and read as text its `&` was a command sent to the background."""
+    read = shellcmd.parse(command)
+    acting = [command for command in read.commands if command.argv()[:1] not in (["cd"], ["pushd"])]
+    return read.complete and len(acting) == 1 and not any(
+        command.joint in ("|", "|&", "&") or command.nested() for command in read.commands)
+
+
+def _forced_removal(command: str) -> bool:
+    """Does a `git worktree remove` on this line say `--force`, as git reads its options?"""
+    return any(_forces(_removal(found.argv())[0]) for found in shellcmd.parse(command).commands)
 
 
 def worktree_removals(command: str, cwd: Path) -> list[Path]:
@@ -1868,7 +1850,10 @@ def _fast_forwards(verb: str, args: list[str]) -> bool:
 def _launched(argv: list[str], *programs: str) -> list[str]:
     """`argv` from the first of `programs` on, run directly or behind one of `_LAUNCHERS`;
     nothing when it runs none of them."""
+    argv = shellcmd.unwrapped(argv)
     names = [word.rsplit("/", 1)[-1] for word in argv]
+    if not names:
+        return []
     if names[0] in programs:
         return argv
     if names[0] in _LAUNCHERS:
@@ -1889,7 +1874,10 @@ def _runs_inline_code(literal: str) -> bool:
 
 def _inline(argv: list[str]) -> bool:
     """Is this one command an interpreter running code it was given here, not a script?"""
+    argv = shellcmd.unwrapped(argv)
     names = [word.rsplit("/", 1)[-1] for word in argv]
+    if not names:
+        return False
     at = next((index for index, name in enumerate(names) if _INTERPRETER.match(name)), None)
     if at is None or (at > 0 and names[0] not in _LAUNCHERS):
         return False
@@ -2704,19 +2692,28 @@ def main() -> None:
     # half-finished work. Only ever raised over paths the coordination layer can NAME as
     # somebody else's, so the ordinary `git add -A` in a tree of one session's own — which
     # is what this plugin sends every session into — never meets it (#220).
-    if event.tool_name == "Bash" and gitpolicy.stages_everything(str(ti.get("command", ""))):
+    if event.tool_name == "Bash" and gitpolicy.stages(str(ti.get("command", ""))):
         # Asked of the tree the COMMAND will run in, which is the tree this plugin sent the
         # session into — the harness's working directory once the session stands in it, and
         # not while it works there from the shared checkout. Judged in the checkout, a
         # session staging its own clean tree would be refused over fifty files it cannot see.
-        foreign, mine = gitpolicy.whose_work_is_in_the_way(
-            worktree.working_context(ctx, event.session_id), rec.session_id)
+        # What the line stages is git's own answer (`git add --dry-run`, card 0045); a path of
+        # somebody else's the session names word for word is its own to add.
+        tree_ctx = worktree.working_context(ctx, event.session_id)
+        foreign, mine = gitpolicy.whose_work_is_in_the_way(tree_ctx, rec.session_id)
+        if foreign:
+            command = str(ti.get("command", ""))
+            staged = gitpolicy.staged_by(command, tree_ctx.worktree_root)
+            named = {word.value.removeprefix("./").rstrip("/")
+                     for each in shellcmd.parse(command).commands for word in each.words}
+            foreign = [path for path in foreign if path not in named
+                       and (staged is None or path in staged)]
         if foreign:
             shown = ", ".join(foreign[:4]) + (f" (+{len(foreign) - 4} more)" if len(foreign) > 4 else "")
             yours = " ".join(shlex.quote(path) for path in mine[:8]) if mine else ""
             deny(ctx, rec, (
-                f"claude-bestpractice: this stages the whole tree, and {len(foreign)} path(s) in "
-                f"it are not this session's: {shown}. In a checkout several sessions share, that "
+                f"claude-bestpractice: this stages {len(foreign)} path(s) that are not this "
+                f"session's: {shown}. In a checkout several sessions share, that "
                 "is how one commit carries somebody else's unfinished work — it happened in this "
                 "repository and was caught by hand, one `reset --soft` from being merged.\n"
                 + (f"  git add -- {yours}\n" if yours
@@ -2918,7 +2915,7 @@ def main() -> None:
                 # `--force` only where the session typed it: it is the session's own act
                 # being carried out somewhere it survives, not a judgement this gate makes
                 # about whose work may be discarded.
-                forced = bool(_WORKTREE_FORCE.search(str(ti.get("command", ""))))
+                forced = _forced_removal(str(ti.get("command", "")))
                 released = worktree.release_now(ctx, own, force=forced, kept=kept)
             except Exception:  # noqa: BLE001 - a refusal is better than a crashing gate
                 released = None

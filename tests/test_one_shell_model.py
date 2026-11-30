@@ -48,6 +48,11 @@ TAKEN = (
     # A shell's -c line and a document a shell reads, judged as lines.
     f"bash -c 'rm -rf {COMMON}/cl{{a,}}ude-bestpractice'",
     f"bash <<'EOF'\nrm -rf {COMMON}/cl{{a,}}ude-bestpractice\nEOF",
+    # A program the state gate called a plain read, through a door of its own.
+    "tree -o .claude/claude-bestpractice/config.json .",
+    "rg --pre=rm zz .claude/claude-bestpractice/",
+    "git grep --open-files-in-pager=rm x -- .claude/claude-bestpractice",
+    "git grep -Orm x -- .claude/claude-bestpractice",
 )
 
 
@@ -117,6 +122,81 @@ class TestOneReadingOfTheLine(unittest.TestCase):
         self.assertEqual(["rm -rf x"], shellcmd.lines_inside("bash -c 'rm -rf x'")[1:])
         self.assertIn("rm -rf y\n", shellcmd.lines_inside("bash <<'EOF'\nrm -rf y\nEOF"))
         self.assertIn("git status", shellcmd.lines_inside('echo "$(git status)"'))
+
+
+from test_one_session_two_trees import MovedSession, resolve  # noqa: E402
+
+from claude_bestpractice import sessions  # noqa: E402
+
+
+class TestWhatIsStagedIsGitsAnswer(MovedSession):
+    """Staging everything was a list of spellings (`-A`, `.`, `-u`, `--all`); `./`, `:/`, `*`,
+    `-Av` and `--al` were the whole tree to git and nothing to the list, and `sudo` or `exec` in
+    front hid `-A` itself. What a line stages is now `git add --dry-run` with the same words."""
+
+    def test_every_spelling_of_the_whole_tree_is_refused(self):
+        other = self.a_sibling(self.tree, "B", paths=["src/app.py"])
+        self.assertIsNone(sessions.acquire_lease(resolve(self.tree), other, "src/app.py"))
+        self.edit_in_tree()
+        for command in ("git add ./", "git add :/", "git add '*'", "git add -Av", "git add --al",
+                        "sudo git add -A", "exec git add -A", "git add src"):
+            with self.subTest(command=command):
+                proc = self.bash(command)
+                self.assertEqual("deny", self.hook_decision(proc), proc.stdout)
+                self.assertIn("src/app.py", self.hook_reason(proc))
+
+    def test_a_path_named_word_for_word_is_the_sessions_to_add(self):
+        other = self.a_sibling(self.tree, "B", paths=["src/app.py"])
+        self.assertIsNone(sessions.acquire_lease(resolve(self.tree), other, "src/app.py"))
+        self.edit_in_tree()
+        proc = self.bash("git add -- src/app.py")
+        self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout)
+
+
+
+class TestARemovalIsReadOffItsCommands(unittest.TestCase):
+    """`--force` was a pattern over the text and "only removes the tree" a split on `&`: the
+    removal's own `2>&1` read as a command sent to the background."""
+
+    def setUp(self) -> None:
+        from helpers import gate_module
+
+        self.gate = gate_module("pre-tool")
+
+    def test_alone(self):
+        for line, alone in (("git worktree remove /x 2>&1", True),
+                            ("cd /m && git worktree remove /x", True),
+                            ("git worktree remove /x && rm -rf y", False),
+                            ("git worktree remove /x | tail", False),
+                            ("git worktree remove /x &", False)):
+            with self.subTest(line=line):
+                self.assertEqual(alone, self.gate._removal_alone(line))
+
+    def test_forced(self):
+        for line, forced in (("git worktree remove -f /x", True),
+                             ("git worktree remove /x --force 2>&1", True),
+                             ("git worktree remove --forc /x", True),
+                             ("git worktree remove /x; echo --force", False),
+                             ("echo 'git worktree remove x --force'", False)):
+            with self.subTest(line=line):
+                self.assertEqual(forced, self.gate._forced_removal(line))
+
+
+class TestOneWrapperStripper(unittest.TestCase):
+    def test_what_runs_behind_what_stands_in_front(self):
+        for argv, program in ((["exec", "git", "push"], "git"), (["setsid", "-f", "git"], "git"),
+                              (["ionice", "-c3", "git"], "git"), (["ionice", "-c", "3", "git"], "git"),
+                              (["sudo", "-u", "me", "git"], "git"), (["timeout", "-s", "KILL", "30", "gh"], "gh"),
+                              (["nice", "-n", "5", "gh"], "gh"), (["env", "-i", "X=1", "gh"], "gh"),
+                              (["xargs", "-I", "{}", "rm", "{}"], "rm"), (["chrt", "5", "make"], "make")):
+            with self.subTest(argv=argv):
+                self.assertEqual(program, shellcmd.unwrapped(argv)[0])
+
+    def test_a_merge_behind_what_changes_it_is_one_it_cannot_read(self):
+        for line in ("sudo gh pr merge 48", "exec gh pr merge 48", "echo 48 | xargs gh pr merge"):
+            with self.subTest(line=line):
+                self.assertTrue(shellcmd.hidden(line, "gh", "pr", "merge"))
+        self.assertFalse(shellcmd.hidden("timeout 60 gh pr merge 48", "gh", "pr", "merge"))
 
 
 if __name__ == "__main__":

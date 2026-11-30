@@ -31,10 +31,41 @@ class _Quoted(str):
 class _Descriptor(str):
     """The number or `{name}` a redirection is written against, which no program receives."""
 
-# Programs that run their argument as the real command, so the thing being gated is one
-# position further along. The same list Claude Code itself strips, plus `env`, which takes
-# assignments before the program name.
-_WRAPPERS = {"timeout", "time", "nice", "nohup", "stdbuf", "command", "builtin", "noglob", "env"}
+# Programs that run the rest of their words as the command (card 0045: the one wrapper list, where
+# the state gate, the write rules and the git rules each kept their own and each was a wrapper
+# short: `exec git push origin HEAD:main`, `setsid` and `ionice -c3` in front were no trunk push,
+# `sudo git add -A` no staging of everything, `sudo git merge` no merge). Each with the options it
+# takes a value with as a separate word, and how many words of its own come before the command
+# (`timeout`'s duration, `chrt`'s priority, `taskset`'s mask). Any other option is one word.
+_WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
+    "sudo": (frozenset({"-u", "-g", "-C", "-h", "-p", "-D", "-r", "-t", "-U", "-T", "--user",
+                        "--group", "--host", "--prompt", "--chdir", "--role", "--type",
+                        "--other-user", "--close-from", "--command-timeout"}), 0),
+    "doas": (frozenset({"-u", "-C"}), 0),
+    "env": (frozenset({"-u", "-C", "--unset", "--chdir"}), 0),
+    "command": (frozenset(), 0),
+    "builtin": (frozenset(), 0),
+    "nohup": (frozenset(), 0),
+    "noglob": (frozenset(), 0),
+    "exec": (frozenset({"-a"}), 0),
+    "time": (frozenset({"-f", "-o", "--format", "--output"}), 0),
+    "timeout": (frozenset({"-s", "-k", "--signal", "--kill-after"}), 1),
+    "nice": (frozenset({"-n", "--adjustment"}), 0),
+    "ionice": (frozenset({"-c", "-n", "--class", "--classdata"}), 0),
+    "setsid": (frozenset(), 0),
+    "stdbuf": (frozenset({"-i", "-o", "-e", "--input", "--output", "--error"}), 0),
+    "chrt": (frozenset(), 1),
+    "taskset": (frozenset(), 1),
+    "xargs": (frozenset({"-I", "-n", "-P", "-d", "-E", "-s", "-L", "-a", "--max-args",
+                         "--max-procs", "--delimiter", "--arg-file", "--replace", "--max-lines",
+                         "--max-chars", "--eof"}), 0),
+}
+
+# The wrappers that change what runs, not only how: `xargs` adds words read from its input,
+# `sudo` and `doas` run it as somebody else with their credentials, `exec` replaces the shell that
+# would have gone on. A gate that must read a command exactly as it runs (a merge, decision 0040)
+# reads one behind these as one it cannot read; `unwrapped(argv, through_cover=False)` stops there.
+_COVERS = frozenset({"xargs", "sudo", "doas", "exec"})
 
 # `command -v gh` asks where gh is; it does not run it.
 _LOOKUP_FLAGS = {"-v", "-V", "-p"}
@@ -730,8 +761,9 @@ def _ansi_one(found: re.Match) -> str:
 
 
 
-def _unwrap(argv: list[str]) -> list[str]:
-    """Drop leading `FOO=bar` assignments and wrapper programs.
+def unwrapped(argv: list[str], through_cover: bool = True) -> list[str]:
+    """`argv` from the program that really runs: leading `FOO=bar` assignments, the wrappers of
+    `_WRAPPERS`, their options and the words they take, stripped.
 
     Bounded rather than recursive: a line wrapping a wrapper eight deep is not a shape any
     real command takes, and an unbounded walk over attacker-supplied argv is a loop.
@@ -740,17 +772,20 @@ def _unwrap(argv: list[str]) -> list[str]:
         if not argv:
             return []
         # `command -v gh` LOOKS UP gh rather than running it, so the strip must not turn a
-        # query into the thing being queried. Named exactly, because the general "a wrapper
-        # followed by an option is not a wrapper" reading also swallowed `nice -n 5 gh …`.
+        # query into the thing being queried.
         if argv[0] == "command" and len(argv) > 1 and argv[1] in _LOOKUP_FLAGS:
             return argv
+        name = argv[0].rsplit("/", 1)[-1]
         if _is_assignment(argv[0]):
             argv = argv[1:]
-        elif argv[0] in _WRAPPERS and len(argv) > 1:
-            argv = _past_wrapper_arguments(argv[1:])
+        elif name in _WRAPPERS and len(argv) > 1 and (through_cover or name not in _COVERS):
+            argv = _past_wrapper_arguments(argv[1:], *_WRAPPERS[name])
         else:
             return argv
     return argv
+
+
+_unwrap = unwrapped
 
 
 def _is_assignment(token: str) -> bool:
@@ -759,17 +794,22 @@ def _is_assignment(token: str) -> bool:
     return bool(sep) and bool(name) and "/" not in name
 
 
-# `timeout 30`, `nice -n 5`, `stdbuf -o0` — a wrapper carrying its own argument. Dropping
-# only the wrapper's name left `30` standing where the program should be, and
-# `timeout 30 gh pr merge` read as a command named 30. A missed detection is the dangerous
-# direction for every caller here, so these are consumed generously.
-_WRAPPER_ARGUMENT = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
-
-
-def _past_wrapper_arguments(argv: list[str]) -> list[str]:
-    while argv and (argv[0].startswith("-") or _WRAPPER_ARGUMENT.match(argv[0])):
-        argv = argv[1:]
-    return argv
+def _past_wrapper_arguments(argv: list[str], valued: frozenset[str], own: int) -> list[str]:
+    """`argv` past a wrapper's options, the values of those in `valued`, its assignments (`env`)
+    and the `own` words it takes before the command."""
+    at = 0
+    while at < len(argv):
+        word = argv[at]
+        if word == "--":
+            at += 1
+            break
+        if word.startswith("-") and word != "-":
+            at += 2 if word in valued else 1
+        elif _is_assignment(word):
+            at += 1
+        else:
+            break
+    return argv[min(at + own, len(argv)):]
 
 
 def runs(line: str, program: str, *subcommand: str) -> list[list[str]]:
@@ -820,14 +860,105 @@ def _subcommand_first(argv: list[str]) -> list[str]:
     return [argv[0], *words, *moved, *rest]
 
 
-# Programs whose arguments are data by construction. `echo` writes nothing, and the rest
-# read. A gate that matches flags anywhere in a line refused `echo "deploy --prod"` as a
-# production deploy — the same defect as #76, one gate over, and unreported because nobody
-# had tried to write about a deploy yet.
-READERS = {
-    "echo", "printf", "cat", "grep", "rg", "egrep", "fgrep", "less", "more",
-    "head", "tail", "wc", "sed", "awk", "cut", "sort", "uniq", "diff", "true",
+# What only reads (card 0045): one list and one function, asked by the state gate, the pacing of
+# polls, the vouch and the merge gate alike, where each kept its own list and each was a program
+# or a door short of the others: `tree -o`, `rg --pre=rm` and `git grep -O` wrote or ran through a
+# program the state gate's list called a plain read, while the vouch knew those doors.
+#
+# Programs that read what they are handed and write nothing they name, whatever they are handed,
+# save through a door below. Filters write their answer to stdout: not `tee`, `split`, `xxd`,
+# `sort` (`-o`), `sed` (`-i`), `awk` or `find`, whose writes are read off their arguments by the
+# gates that let them through.
+READ_ONLY = frozenset({
+    "cat", "head", "tail", "wc", "grep", "rg", "egrep", "fgrep", "nl", "cut", "column", "jq",
+    "diff", "cmp", "file", "stat", "basename", "dirname", "realpath", "readlink", "ls", "tree",
+    "du", "less", "more", "echo", "printf", "cd", "pwd", "pushd", "popd", "true", ":", "test",
+    "[", "sha256sum", "md5sum", "uniq",
+    "tr", "paste", "fold", "fmt", "rev", "tac", "od", "strings", "base64", "comm", "join",
+    "expand", "numfmt", "date", "seq", "sleep",
+    "free", "uptime", "ps", "df", "uname", "whoami", "hostname",
+})
+
+# git subcommands that cannot change a file, an index or a ref. `tag`, `branch -d`, `stash`
+# and `config` are absent because each of them writes when given the right argument.
+GIT_READS = frozenset({
+    "log", "diff", "status", "show", "rev-parse", "ls-files", "blame", "describe",
+    "shortlog", "cat-file", "diff-tree", "rev-list", "whatchanged", "grep", "ls-tree",
+    "check-ignore", "check-attr",
+})
+
+# Options that turn a program on the lists above into one that RUNS something, DELETES
+# something, or writes where it was asked to read. The program is whitelisted; these are the
+# doors its own flags open, named per program because the same letter is harmless anywhere
+# else — `-x` stops pytest at its first failure and hands tox a command to run. Read off each
+# program's own reference, and the first four run on a machine to see what they do:
+#
+#   rg --pre=rm zzz .               ran `rm` on every file it searched: the tracked tree, gone
+#   pytest --basetemp=DIR           emptied DIR the moment a test asked for `tmp_path`
+#   git grep --open-files=CMD       ran CMD on every matching file
+#   make --eval='check: ; CMD' check    ran CMD as the recipe of a target named `check`
+#
+# A long option matches by PREFIX, because git and make take any unambiguous abbreviation —
+# `--open-files` above is `--open-files-in-pager`. A single letter matches anywhere in a
+# cluster, because `-nOcmd` is `-n -Ocmd`. A bare word is a subcommand that runs whatever
+# follows it.
+DOORS = {
+    "rg": ("--pre", "--pre-glob", "--hostname-bin"),
+    "git": ("--output", "--open-files-in-pager", "-O"),
+    "tree": ("-o",),
+    "file": ("-C", "--compile"),
+    "pytest": ("--basetemp", "--override-ini", "-o", "-c", "--pastebin"),
+    "pylint": ("--init-hook",),
+    "mypy": ("--install-types",),
+    "tox": ("--override", "-x", "exec", "e"),
+    "make": ("--eval", "-E", "--file", "--makefile", "-f", "--directory", "-C",
+             "--include-dir", "-I"),
+    "go": ("-exec", "-toolexec", "-vettool", "-ldflags"),
+    "cargo": ("--config", "-Z"),
 }
+# What follows a bare `--`, and whatever a script runner passes on, is read by a program this
+# cannot see: `tox -e py -- --basetemp=src` is pytest's door opened through tox. So those
+# words are held to every long door above, whoever's it was.
+BLIND = tuple(sorted({door for doors in DOORS.values() for door in doors
+                       if door.startswith("--")}))
+
+
+def opens_a_door(name: str, args: list[str], blind: bool = False) -> bool:
+    """Does a word of `args` make the program `name` run, delete or write something (`DOORS`)?
+    `blind`: the program passes its words on to one this cannot see, held to every long door."""
+    doors = BLIND if blind else DOORS.get(name, ())
+    for index, token in enumerate(args):
+        if token == "--":
+            return any(is_door(word, BLIND) for word in args[index + 1:])
+        if is_door(token, doors):
+            return True
+    return False
+
+
+def is_door(token: str, doors: tuple[str, ...]) -> bool:
+    """Is this one word one of these doors, in any spelling its program accepts?"""
+    if not token.startswith("-"):
+        return token in doors
+    names = [door.lstrip("-") for door in doors if door.startswith("-")]
+    given = token.lstrip("-").partition("=")[0]
+    if token.startswith("--"):
+        return bool(given) and any(len(name) > 1 and name.startswith(given) for name in names)
+    # `-exec` is one option to go; `-Otouch` is `-O touch` to git.
+    return given in names or any(len(name) == 1 and name in token for name in names)
+
+
+def only_reads(argv: list[str]) -> bool:
+    """Does this command, its program first, only read: a program of `READ_ONLY`, or `git` with a
+    subcommand of `GIT_READS`, with no door of its own opened?"""
+    if not argv:
+        return False
+    name = argv[0].rsplit("/", 1)[-1]
+    args = without_redirections(argv[1:])
+    if name == "git":
+        from .gitpolicy import split_git
+
+        return split_git(argv)[1] in GIT_READS and not opens_a_door(name, args)
+    return name in READ_ONLY and not opens_a_door(name, args)
 
 
 def acting(line: str) -> list[list[str]]:
@@ -836,7 +967,7 @@ def acting(line: str) -> list[list[str]]:
     Empty for an unparseable line, which every caller treats as "decide the old way" —
     failing towards the previous behaviour rather than towards permission.
     """
-    return [argv for argv in commands(line) if argv[0].rsplit("/", 1)[-1] not in READERS]
+    return [argv for argv in commands(line) if not only_reads(argv)]
 
 
 # Programs that run a command line handed to them as ONE string, which is read again here.
@@ -923,8 +1054,9 @@ def _hidden(line: str, wanted: list[str], depth: int) -> bool:
     if depth > _MAX_DEPTH:
         return True
     for command in parse(line).commands:
-        names = [word.rsplit("/", 1)[-1] for word in _unwrap(command.argv())]
-        if names and names[0] not in READERS and \
+        argv = unwrapped(command.argv(), through_cover=False)
+        names = [word.rsplit("/", 1)[-1] for word in argv]
+        if names and not only_reads(argv) and \
                 any(_begins(names[at:], wanted) for at in range(1, len(names))):
             return True
     return any(_runs_text(inner, wanted, depth + 1) for inner in lines_inside(line))
@@ -1026,8 +1158,9 @@ def _printed_by(line: str) -> list[str]:
 def _a_shell_reads(commands_: list[Command], at: int) -> bool:
     """Is command `at` a script runner, or does its output reach one through pipes?"""
     for command in commands_[at:]:
-        names = [word.rsplit("/", 1)[-1] for word in _unwrap(command.argv())]
-        if names and names[0] not in READERS and any(name in _SCRIPT_RUNNERS for name in names):
+        argv = _unwrap(command.argv())
+        names = [word.rsplit("/", 1)[-1] for word in argv]
+        if names and not only_reads(argv) and any(name in _SCRIPT_RUNNERS for name in names):
             return True
         if command.joint not in _PIPES:
             return False
