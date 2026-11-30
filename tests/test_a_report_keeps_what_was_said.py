@@ -45,15 +45,18 @@ class TestAReportKeepsWhatWasSaid(RepoCase):
         self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
                                         "source": "startup", "cwd": str(self.repo)})
         sessions.touch(self.ctx(), hookio.compose_session_id("s1", str(self.repo)),
-                       refusal={"at": 0, "calls": 0, "said": "claude-bestpractice: refused X"})
+                       refusal={"at": 0, "calls": 0,
+                                "said": "claude-bestpractice: nothing on the board covers src/app.py"})
+        # Its words name what was refused: one that names none carries none (#424-#435).
         proc = subprocess.run(
             [sys.executable, str(BIN / "claude-bp-report"), "defect",
-             "the gate refused X, which the card covers by its directory"],
+             "the gate refused src/app.py, which the card covers by its directory"],
             cwd=str(self.repo), capture_output=True, text=True, timeout=60,
             env={**os.environ, "CLAUDE_CODE_SESSION_ID": "s1"},
         )
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
-        self.assertEqual("claude-bestpractice: refused X", defects.load(self.ctx())[0]["refused"])
+        self.assertEqual("claude-bestpractice: nothing on the board covers src/app.py",
+                         defects.load(self.ctx())[0]["refused"])
 
     def test_a_report_with_no_refusal_is_titled_as_what_went_wrong(self):
         """#430: status wording, spend and restored context were filed as "gate refused wrongly"

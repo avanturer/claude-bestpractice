@@ -779,7 +779,7 @@ def _frozen_lines(record: dict[str, Any]) -> list[str]:
 
 
 _VERDICTS = {"refactor": "passed on the baseline code", "new": "failed before the code",
-             "amended": "amended after the code, on the founder's +refreeze"}
+             "amended": "amended after the code, on the founder's `+refreeze`"}
 
 
 def _judge(ctx: GitContext, acceptance: list[str], mode: str) -> dict[str, Any]:

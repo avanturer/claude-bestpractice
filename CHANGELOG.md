@@ -5,6 +5,15 @@
 The wrong refusals and wrong reports filed in one day from several projects (#417, #420–#434),
 the ones this release's own session met, and what keeps the next ones from shipping.
 
+### What the board and the hand-off say is what the merge will do
+- **A merged pull request leaves the board**, settled with its hand-off item, and one merged while
+  the session stood on another branch is settled too (repair 0058 closes the items left behind).
+- **The baseline follows the branch**: switched onto a new branch off the trunk, a session no
+  longer lists the whole tree as changed since a commit the branch does not hold.
+- **The hand-off lists the merge gate's own items** (no independent review of this diff, CI or
+  runner files changed), so the founder's `+merge` after it covers what it was shown, and
+  "passes every check" is said only of what the merge lets through.
+
 ### The next wrong refusal is found before it ships
 - **`make check-fast` runs `make replay`** (decision 0124): this tree's gates and `origin/main`'s
   over every call of the last 14 days in every project on the machine, each Bash line in the
@@ -31,6 +40,12 @@ the ones this release's own session met, and what keeps the next ones from shipp
   worktree's own branch read as a push of the copy's trunk.
 
 ### Wrong refusals
+- **What one real session met, from a project's own chat (the YooKassa hackathon, 2.24.1).** A
+  placeholder in a test file (`test-session-secret`) is no credential, and a random one there
+  still is; a `printf` whose value a substitution fills at run time holds no literal secret, a
+  whole `ghp_` token still does; a refused write names the line it was refused for, a value on
+  the next line included; a report quotes no refusal its words do not name, and its scrubbed
+  prose keeps its words: an empty key followed by a newline, said in a sentence, stays a sentence.
 - **A brace is read as bash expands it (#417).** Any `{` in a word made it a pattern that might
   name the plugin's state, and from a linked tree every word is read under `.claude/worktrees/…`:
   `find … -exec rm {} +`, `docker ps --format '{{.Names}}'`, a `python3 -c` holding a dict and a
