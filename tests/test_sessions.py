@@ -15,7 +15,7 @@ from unittest import mock
 
 from helpers import BIN, LIB, RepoCase, add_origin, git, hooks_at_once, session_record_for, sid
 
-from claude_bestpractice import sessions, store, worktree
+from claude_bestpractice import claude_process, sessions, store, worktree
 
 
 record = session_record_for
@@ -339,9 +339,10 @@ class TestCrossWorktree(RepoCase):
         self.assertEqual([], sessions.elsewhere_on(wt_ctx, "src/shared.py", agent, "a1"))
         self.assertEqual([], sessions.elsewhere_on(main_ctx, "src/shared.py", chat))
 
-    def test_two_agents_of_one_chat_hear_of_each_other(self):
-        """Siblings: each merges into the chat, and neither knows the other edits the file too.
-        The #386 fix passed over every id of the chat's harness, and they went unheard."""
+    def test_two_agents_of_one_chat_are_not_told_of_each_other(self):
+        """Both run inside the chat's CLI, so a note to either is drained into the chat's own
+        socket: the agent never reads it, and the chat that sent both was told about itself
+        dozens of times a day (decision 0129). Two `claude -p` still hear, below."""
         from claude_bestpractice import hookio
         from claude_bestpractice.gitctx import resolve
 
@@ -353,11 +354,11 @@ class TestCrossWorktree(RepoCase):
         self.assertIsNone(sessions.acquire_lease(main_ctx, chat, "src/shared.py"))
         self.assertIsNone(sessions.acquire_lease(first, one, "src/shared.py", agent_id="a1"))
         self.assertIsNone(sessions.acquire_lease(second, two, "src/shared.py", agent_id="a2"))
-        self.assertEqual([one], sessions.elsewhere_on(second, "src/shared.py", two, "a2"))
-        self.assertEqual([two], sessions.elsewhere_on(first, "src/shared.py", one, "a1"))
+        self.assertEqual([], sessions.elsewhere_on(second, "src/shared.py", two, "a2"))
+        self.assertEqual([], sessions.elsewhere_on(first, "src/shared.py", one, "a1"))
         self.assertEqual([], sessions.elsewhere_on(main_ctx, "src/shared.py", chat))
 
-    @unittest.skipIf(sessions._ancestors(os.getpid()) is None, "no /proc to tell processes apart")
+    @unittest.skipIf(claude_process.ancestors(os.getpid()) is None, "no /proc to tell processes apart")
     def test_two_claude_p_of_one_chat_hear_of_each_other_and_not_of_it(self):
         """`claude -p` workers share the chat's harness id from its environment, each a CLI of
         its own under the chat's: side by side, they are siblings."""
@@ -518,10 +519,10 @@ class TestTheWatchedProcessIsTheRightOne(RepoCase):
     """
 
     def _shim(self, body: str) -> str:
-        """Run `body` under a process actually named `claude`, one shell down.
+        """Run `body` under a stand-in CLI, one shell down.
 
-        The ancestor has to genuinely be called `claude`, because that is what the walk
-        reads: `/proc/<pid>/cmdline`, first two arguments, basename.
+        The stand-in names itself in `CLAUDE_PID` to what it runs, as Claude Code does for
+        every hook, and that is what the hook reads (decision 0134). Its name says nothing.
 
         It is a script rather than a relocated interpreter, and that is the whole point of
         this helper. Copying `sys.executable` to a new name is how the first version did
@@ -529,11 +530,8 @@ class TestTheWatchedProcessIsTheRightOne(RepoCase):
         under a virtualenv, a copied interpreter has no `pyvenv.cfg` beside it and no way
         back to its own stdlib, so it cannot start at all. Reported as issue #50, and the
         second failure of this shape in this suite. A shebang script needs nothing
-        relocated: the kernel runs it as `sh <path-to-claude> …`, which puts the name in
-        argv exactly where the walk looks for it.
-
-        `exec` is deliberately absent. Exec'ing would replace the `claude`-named process
-        with the interpreter and erase the very name being tested.
+        relocated: the kernel runs it as `sh <path-to-claude> …`, and the shell's own pid is
+        the CLI's.
         """
         import os
         import subprocess
@@ -543,7 +541,7 @@ class TestTheWatchedProcessIsTheRightOne(RepoCase):
         shim = self.repo / "bin"
         shim.mkdir(exist_ok=True)
         claude = shim / "claude"
-        claude.write_text(f'#!/bin/sh\n"{sys.executable}" "$@"\n', encoding="utf-8")
+        claude.write_text(f'#!/bin/sh\nCLAUDE_PID=$$ "{sys.executable}" "$@"\n', encoding="utf-8")
         claude.chmod(0o755)
 
         script = self.repo / "probe.py"
@@ -1034,12 +1032,13 @@ class TestAWeekendAwayIsNotADeath(RepoCase):
     """
 
     def a_cli_left_running(self, harness_id: str) -> subprocess.Popen:
-        """A process named `claude` that registers through the real SessionStart, one shell
-        down as the harness runs hooks, and then simply stays up."""
+        """A stand-in CLI, naming itself in `CLAUDE_PID` as Claude Code does, that registers
+        through the real SessionStart, one shell down as the harness runs hooks, and then simply
+        stays up."""
         home = self.tmp / "cli"
         home.mkdir(exist_ok=True)
         cli = home / "claude"
-        cli.write_text(f'#!/bin/sh\n"{sys.executable}" "$@"\n', encoding="utf-8")
+        cli.write_text(f'#!/bin/sh\nCLAUDE_PID=$$ "{sys.executable}" "$@"\n', encoding="utf-8")
         cli.chmod(0o755)
         event = {"session_id": harness_id, "cwd": str(self.repo),
                  "hook_event_name": "SessionStart", "source": "startup"}
@@ -1205,9 +1204,8 @@ class TestAResumeDuringAReapStillFindsItsBaseline(RepoCase):
 class TestParallelHooksOfOneSessionAllCount(RepoCase):
     """`touch` read the record, changed it, and wrote it back — unlocked, on the reading
     that each session owns its file. But one session runs many hooks at once: parallel
-    tool calls, and every subagent, whose calls arrive under the parent's session id. Six
-    Agent calls in one message all read `spawns_this_turn` as 0 and a fan-out ceiling of
-    three allowed six (decision 0015); eight Bash calls moved `tool_calls` by two.
+    tool calls, and every subagent, whose calls arrive under the parent's session id: eight
+    Bash calls moved `tool_calls` by two.
     """
 
     def setUp(self) -> None:
@@ -1221,48 +1219,6 @@ class TestParallelHooksOfOneSessionAllCount(RepoCase):
             {"session_id": "fan", "hook_event_name": "PreToolUse", "tool_name": tool,
              "tool_input": tool_input} for tool, tool_input in calls
         ], self.repo)
-
-    def test_six_parallel_spawns_meet_a_fan_out_of_three(self):
-        said = self.at_once([("Agent", {"subagent_type": "Explore", "model": "haiku",
-                                        "prompt": f"look at part {i}"}) for i in range(6)])
-
-        self.assertEqual(3, sum('"deny"' not in out for out in said), said)
-        self.assertEqual(3, sessions.get(self.ctx(), self.me).spawns_this_turn)
-
-    def test_a_spawn_that_never_started_is_given_back_in_the_same_step(self):
-        """Only the calls named, and only the turn's own: a spawn that came back an error is no
-        agent at work (#316)."""
-        ctx = self.ctx()
-        for call in ("c1", "c2", "c3"):
-            sessions.spawn(ctx, self.me, call, 3)
-
-        self.assertEqual(2, sessions.spawn(ctx, self.me, "c4", 3, {"c2", "another-turns"}))
-
-        rec = sessions.get(ctx, self.me)
-        self.assertEqual((3, ["c1", "c3", "c4"]), (rec.spawns_this_turn, rec.spawn_calls))
-
-    def test_a_count_with_no_calls_beside_it_is_kept_as_it_stands(self):
-        """A count with no call ids beside it, from a spawn whose event named none, stays."""
-        ctx = self.ctx()
-        sessions.touch(ctx, self.me, spawns_this_turn=3, spawn_calls=[])
-
-        self.assertEqual(3, sessions.spawn(ctx, self.me, "c4", 3, {"c1"}))
-        self.assertEqual([], sessions.get(ctx, self.me).spawn_calls)
-
-    def test_a_call_with_no_id_is_counted_and_not_kept(self):
-        ctx = self.ctx()
-        sessions.touch(ctx, self.me, spawns_this_turn=0, spawn_calls=[])
-
-        self.assertEqual(0, sessions.spawn(ctx, self.me, "", 3))
-        rec = sessions.get(ctx, self.me)
-        self.assertEqual((1, []), (rec.spawns_this_turn, rec.spawn_calls))
-
-    def test_what_is_given_back_never_takes_the_count_below_nothing(self):
-        ctx = self.ctx()
-        sessions.touch(ctx, self.me, spawns_this_turn=0, spawn_calls=["c1", "c2"])
-
-        self.assertEqual(0, sessions.spawn(ctx, self.me, "c3", 3, {"c1", "c2"}))
-        self.assertEqual(1, sessions.get(ctx, self.me).spawns_this_turn)
 
     def test_eight_parallel_calls_are_eight_calls(self):
         before = sessions.get(self.ctx(), self.me).tool_calls
@@ -1289,3 +1245,89 @@ class TestParallelHooksOfOneSessionAllCount(RepoCase):
 
         self.assertEqual(before + 1, sessions.get(ctx, self.me).tool_calls)
         self.assertEqual(before + 1, kept.tool_calls)
+
+
+class TestTheBaselineFollowsTheBranch(RepoCase):
+    """A YooKassa session merged its pull request, fetched, and went on with
+    `git switch -c feat/safety-net origin/main`. Its baseline stayed at the commit it started on,
+    which the trunk no longer carried, and "Files changed since baseline" listed the whole tree
+    (audit item 8). A new branch is measured from where it left the trunk."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        add_origin(self.repo, self.tmp)
+        git(["checkout", "-q", "-b", "feat/work"], self.repo)
+        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
+        self.started = self.record().baseline_commit
+        self.write("src/work.py", "work = 1\n")
+        self.commit("the work")
+        git(["push", "-q", "origin", "feat/work"], self.repo)
+        self.upstream = self.tmp / "upstream"
+        git(["clone", "-q", str(self.tmp / "origin.git"), str(self.upstream)], self.tmp)
+        for key, value in (("user.email", "u@claude-bestpractice"), ("user.name", "u"),
+                           ("commit.gpgsign", "false")):
+            git(["config", key, value], self.upstream)
+
+    def record(self):
+        return sessions.get(self.ctx(), sid(self.repo, "s1"))
+
+    def merged_on_github(self) -> None:
+        git(["merge", "-q", "--no-ff", "-m", "Merge pull request #1 from o/feat/work",
+             "origin/feat/work"], self.upstream)
+        git(["push", "-q", "origin", "main"], self.upstream)
+
+    def history_rewritten_on_github(self) -> None:
+        """The trunk as one commit holding the work, on no history the session started on."""
+        git(["checkout", "-q", "origin/feat/work"], self.upstream)
+        git(["checkout", "-q", "--orphan", "fresh"], self.upstream)
+        git(["commit", "-qm", "the repository as GitHub has it"], self.upstream)
+        git(["push", "-q", "-f", "origin", "fresh:main"], self.upstream)
+
+    def on_the_next_branch(self) -> None:
+        git(["fetch", "-q", "--prune", "origin"], self.repo)
+        git(["switch", "-q", "-c", "feat/next", "origin/main"], self.repo)
+        self.write("src/next.py", "following = 1\n")
+
+    def compacted(self) -> None:
+        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
+                                        "source": "compact"})
+
+    def test_the_baseline_is_taken_again_where_the_new_branch_left_the_trunk(self):
+        self.merged_on_github()
+        self.on_the_next_branch()
+        self.compacted()
+        rec = self.record()
+        self.assertEqual("feat/next", rec.branch)
+        self.assertEqual(git(["merge-base", "HEAD", "origin/main"], self.repo), rec.baseline_commit)
+
+    def test_a_trunk_rewritten_under_the_old_baseline_is_not_the_sessions_work(self):
+        from claude_bestpractice.gitctx import changed_files
+
+        self.history_rewritten_on_github()
+        self.on_the_next_branch()
+        self.assertIn("src/work.py", changed_files(self.ctx(), self.started), "the fixture")
+        self.compacted()
+        self.assertEqual(["src/next.py"], changed_files(self.ctx(), self.record().baseline_commit))
+
+    def test_the_stop_gate_follows_the_branch_as_well(self):
+        self.history_rewritten_on_github()
+        self.on_the_next_branch()
+        self.run_hook("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop",
+                                        "stop_hook_active": False})
+        rec = self.record()
+        self.assertEqual(("feat/next", git(["rev-parse", "origin/main"], self.repo)),
+                         (rec.branch, rec.baseline_commit))
+
+    def test_a_branch_cut_from_the_sessions_own_commits_keeps_them(self):
+        """The commits a new branch carries over are still this session's: nothing on the trunk
+        stands past the baseline, so it stays."""
+        git(["switch", "-q", "-c", "feat/split"], self.repo)
+        self.compacted()
+        self.assertEqual(("feat/split", self.started),
+                         (self.record().branch, self.record().baseline_commit))
+
+    def test_a_branch_with_no_remote_trunk_keeps_the_baseline(self):
+        git(["remote", "remove", "origin"], self.repo)
+        git(["switch", "-q", "-c", "feat/local"], self.repo)
+        self.compacted()
+        self.assertEqual(self.started, self.record().baseline_commit)

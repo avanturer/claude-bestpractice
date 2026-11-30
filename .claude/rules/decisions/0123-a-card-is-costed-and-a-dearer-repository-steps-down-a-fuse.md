@@ -1,6 +1,6 @@
 ---
 title: A card is costed against the first twenty, and a dearer repository steps down a fuse that bugs step back
-paths: plugin/lib/claude_bestpractice/fuse.py, plugin/lib/claude_bestpractice/plan.py, plugin/lib/claude_bestpractice/subagents.py, plugin/lib/claude_bestpractice/spend.py, plugin/bin/claude-bp, plugin/bin/session-start, plugin/skills/founder-defaults/SKILL.md
+paths: plugin/lib/claude_bestpractice/plan.py, plugin/lib/claude_bestpractice/subagents.py, plugin/lib/claude_bestpractice/spend.py, plugin/bin/claude-bp, plugin/bin/session-start, plugin/skills/founder-defaults/SKILL.md
 date: 2026-11-29
 ---
 

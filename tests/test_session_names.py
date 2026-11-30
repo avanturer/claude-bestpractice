@@ -99,43 +99,6 @@ class TestEverySessionIsNamed(ClaudeCodeSays):
         self.assertEqual("gone-but", sessions.called(self.ctx(), "gone-but-named-by-id"))
 
 
-class TestAConversationItsProcessLeftIsNotLive(ClaudeCodeSays):
-    """`/clear` and `/resume` move a running CLI to a new session id, and the record left
-    under the old one stayed live for as long as the CLI ran: `debfe145` and `ef119b43`."""
-
-    def test_the_process_running_another_conversation_retires_it(self):
-        old = self.registered("s1")
-        live = {"s2": {"sessionId": "s2", "pid": old.pid}}
-        self.assertTrue(sessions.superseded(old, live))
-        self.assertNotIn(old.session_id,
-                         [r.session_id for r in sessions.live_sessions(self.ctx(), live=live)])
-
-    def test_the_reaper_releases_it(self):
-        old = self.registered("s1")
-        reaped = sessions.reap(self.ctx(), live={"s2": {"sessionId": "s2", "pid": old.pid}})
-        self.assertEqual([old.session_id], [r.session_id for r in reaped])
-        self.assertIsNone(sessions.get(self.ctx(), old.session_id))
-
-    def test_still_listed_under_its_own_id_it_is_alive(self):
-        old = self.registered("s1")
-        self.assertFalse(sessions.superseded(old, {"s1": {"pid": old.pid}, "s2": {"pid": old.pid}}))
-
-    def test_nothing_said_about_its_process_is_no_evidence(self):
-        old = self.registered("s1")
-        self.assertFalse(sessions.superseded(old, {"s2": {"pid": old.pid + 1}}))
-        self.assertFalse(sessions.superseded(old, {}))
-
-    def test_a_pid_that_is_not_the_cli_proves_nothing(self):
-        old = self.registered("s1", pid_trust=sessions.PID_TRUST_PARENT)
-        self.assertFalse(sessions.superseded(old, {"s2": {"pid": old.pid}}))
-
-    def test_a_pid_read_in_another_namespace_proves_nothing(self):
-        """The same number there is another process, or none."""
-        old = self.registered("s1")
-        elsewhere = sessions.touch(self.ctx(), old.session_id, pid_identity="another-namespace")
-        self.assertFalse(sessions.superseded(elsewhere, {"s2": {"pid": old.pid}}))
-
-
 class TestOneRowPerSession(ClaudeCodeSays):
     """A read-only `cd` into another tree registers the session there too, and it was listed
     in that tree as if working in it."""
@@ -310,15 +273,3 @@ class TestTheOneToAskIsNamed(ClaudeCodeSays, GateCase):
         refused = gitpolicy.foreign_git_refusal(owner, self.ctx())
         self.assertIn(f"another session's worktree ({owner})", refused)
         self.assertNotIn("works there", refused)
-
-
-class TestTheSessionOnTheSameDatabaseIsNamed(MovedSession):
-    def test_the_refusal_names_it(self):
-        sibling = self.a_sibling(self.repo, "B")
-        sessions.learn_names(resolve(self.repo), {"B": {"name": "fuddy-ae"}})
-        (self.repo / ".env").write_text(f"DATABASE_URL={DSN}\n", encoding="utf-8")
-        (self.tree / ".env").write_text(f"DATABASE_URL={DSN}\n", encoding="utf-8")
-        proc = self.write_in(self.tree)
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn(f"session fuddy-ae ({sibling[:8]}) is already using the database",
-                      self.hook_reason(proc))

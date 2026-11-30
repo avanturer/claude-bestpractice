@@ -28,6 +28,8 @@ command.
 from __future__ import annotations
 
 import calendar
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -699,9 +701,9 @@ def _close_cards_whose_work_shipped(ctx: GitContext) -> str:
     it watched happen, and this is inferring one from the state left behind.
     """
     from . import plan, sessions
-    from .gitctx import trunk_ref
+    from .gitctx import trunk as the_trunk
 
-    trunk = trunk_ref(ctx)
+    trunk = the_trunk(ctx).remote
     closed = 0
     for task in plan.load_all(ctx, plan.DOING):
         holder = sessions.get(ctx, task.owner) if task.owner else None
@@ -1703,6 +1705,18 @@ def _scrub_what_was_captured_with_a_secret_in_it(ctx: GitContext) -> str:
             "checkpoint file(s)") if rewritten else ""
 
 
+def _scrub_the_founders_kept_words(ctx: GitContext) -> str:
+    """The founder's messages kept for 14 days (decision 0119), scrubbed at capture by the rules
+    of their day, which knew ten formats of a key. Scrubbed again by today's, the formats
+    vendored from gitleaks (decision 0142); a clean record is left as it was."""
+    from . import verbatim
+
+    folder = store.tier_b(ctx, verbatim.DIRNAME)
+    fixed = sum(_scrub_field(path, "text") for path in sorted(folder.glob("*.jsonl"))) \
+        if folder.is_dir() else 0
+    return f"scrubbed again the founder's kept words of {fixed} chat(s)" if fixed else ""
+
+
 def _quote_the_status_line(_ctx: GitContext) -> str:
     """The status line of ours written unquoted from an install path with a space in it.
 
@@ -1928,6 +1942,45 @@ def _close_no_pull_request_items_a_pull_request_answered(ctx: GitContext) -> str
     return f"{closed} \"NO PULL REQUEST\" item(s) named a branch whose pull request is on record; closed"
 
 
+def _close_hand_offs_a_settled_pull_request_left(ctx: GitContext) -> str:
+    """"PULL REQUEST open on X" items on the board for a branch with no open pull request.
+
+    The Stop gate files one at the hand-off, and nothing closed it once the pull request merged:
+    the board said "ready to merge" about pull requests merged minutes before, for the fourteen
+    days an item is kept. Now settling one closes it; this closes the ones already there.
+    """
+    from . import pullrequest
+
+    closed = pullrequest.close_settled_hand_offs(ctx)
+    if not closed:
+        return ""
+    return f"{closed} \"PULL REQUEST open\" item(s) named a pull request already settled; closed"
+
+
+def _forget_switches_a_second_reader_recorded(ctx: GitContext) -> str:
+    """Gate switches asked for before a switch was read the way a grant is (card 0038).
+
+    The reader they were recorded by kept a question, a negation, a fenced block, a paste, a
+    quoted line and prose: «стоит ли нам ставить `enabled off`? я думаю не надо» recorded
+    `enabled off`, and `claude-bp set enabled off` then wrote it on the founder's word. Which
+    of those left standing were said cannot be told now, so every unspent switch goes; the
+    grants beside them (`approve:*`) were read by the founder's reader all along and stay.
+    """
+    from . import config
+
+    dropped: list[str] = []
+    with store.guarded_json(store.tier_b(ctx, config.SWITCH_REQUESTS), default={}) as box:
+        record = box[0] if isinstance(box[0], dict) else {}
+        dropped = sorted(key for key in record if config._a_switch(key))
+        for key in dropped:
+            record.pop(key)
+        box[0] = record
+    if not dropped:
+        return ""
+    return (f"forgot {len(dropped)} gate switch(es) a looser reader recorded, unspent: "
+            f"{', '.join(dropped)}; the founder says one again to throw it")
+
+
 def _forget_a_number_another_tree_opened(ctx: GitContext) -> str:
     """Open obligations stamped with the number of a pull request opened from another tree.
 
@@ -2037,22 +2090,6 @@ def _drop_our_state_from_a_git_dir_that_is_no_repository(ctx: GitContext) -> str
             said.append(f"this plugin's state taken out of {dot_git}, which git does not read "
                         "as a repository; the rest of it is not ours and was left")
     return "; ".join(said)
-
-
-def _withdraw_skill_cards_filed_in_error(ctx: GitContext) -> str:
-    """The cards `skillcheck` filed that the checker now finds nothing for, taken back (#364).
-
-    It looked for a skill's scripts in the repository alone, never in the skill's folder, and
-    read `./` and `../` paths as present directories: nine cards in one repository, over the
-    founder's copies of Anthropic's and an SEO toolkit's skills, five false and the rest the
-    upstream's to fix. A skill still broken keeps its card.
-    """
-    from . import skillcheck, skills
-
-    taken = skillcheck.withdraw_answered(
-        ctx, skillcheck.check(ctx, skills.inventory(ctx.worktree_root)))
-    return (f"{len(taken)} card(s) about skills taken back: nothing in those skills is broken "
-            "as the checker now reads them" if taken else "")
 
 
 # What `redact.strip_control` dropped from a cp1251 reading of Cyrillic: the second byte of
@@ -2209,6 +2246,227 @@ def _stamp_the_diff_each_merge_word_named(ctx: GitContext) -> str:
         if stamped else ""
 
 
+def _restamp_freezes_by_their_grammar(ctx: GitContext) -> str:
+    """Freezes recorded before a runner's config was read by its file's grammar (card 0044).
+
+    Their section stamps hash the lines a prefix reader kept, which `freeze.section_hash` no longer
+    makes, so a standing freeze over a `pyproject.toml`, `setup.cfg` or `tox.ini` read as moved
+    and the Stop gate refused its tree's every run. A stamp the old reader still agrees with is
+    stamped again by the new one; one it does not agree with was moved before the upgrade, and
+    stays moved. A `vite.config.*`, a runner's file from now on, is frozen as it stands: whether
+    it changed since the freeze cannot be known.
+    """
+    restamped = 0
+    for path, record, tree in _standing_freezes(ctx):
+        fresh = _stamped_by_grammar(tree, record)
+        if fresh != record:
+            store.write_json(path, fresh)
+            restamped += 1
+    return f"re-stamped {restamped} test freeze(s) by their config files' grammar" if restamped else ""
+
+
+def _standing_freezes(ctx: GitContext):
+    """(file, record, tree) of each freeze not lifted whose tree is still there."""
+    from . import freeze
+    from .gitctx import GitError, resolve
+
+    folder = store.tier_b(ctx, freeze.DIRNAME)
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        record = store.read_json(path, default=None)
+        if not isinstance(record, dict) or record.get("lifted") or not record.get("worktree"):
+            continue
+        try:
+            tree = resolve(str(record["worktree"]))
+        except GitError:
+            continue
+        yield path, record, tree
+
+
+def _take_tests_out_of_a_freezes_product(ctx: GitContext) -> str:
+    """Freezes recorded before one classifier said what a test is (card 0047, decision 0140).
+
+    Their `product` snapshot (decision 0126) holds a changed file only the runners' rules call a
+    test (`app/tests.py`, `src/FooTest.java`, `spec/models/user_spec.rb`) as product code, which
+    the freeze now leaves out: the snapshot never matched again, and the card's tests could not be
+    amended without `+refreeze`. Each such file is taken out of it; every other entry stands, so a
+    product file changed since the freeze still ends the amending.
+    """
+    from . import freeze
+
+    mended = 0
+    for path, record, tree in _standing_freezes(ctx):
+        then = record.get("product")
+        if not isinstance(then, dict):
+            continue
+        product = {rel: blob for rel, blob in then.items() if not freeze._test_side(tree, rel)}
+        if product != then:
+            store.write_json(path, {**record, "product": product})
+            mended += 1
+    return f"took tests out of {mended} test freeze(s)' product snapshot" if mended else ""
+
+
+# The switches of refusals decision 0144 deleted, and the state they kept: the drift the Stop gate
+# had given up on, by session.
+_RETIRED_KEYS = ("compare_dependencies", "scope_drift_block")
+_SETTLED_DRIFT = "settled-drift.json"
+# The review findings the founder ruled false, read only by a merge that no longer lists them.
+_DISMISSED = "review-dismissed.json"
+
+
+def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
+    """The Stop gate's dependency, drift and no-card refusals are gone, and a merge lists no
+    review finding (decision 0144).
+
+    Their switches in the founder's `config.json` would be named "unknown key" at every session
+    start, and a word of theirs recorded for one would wait for a `set` that no longer accepts
+    it; both go, every other key kept as they wrote it. The drift the gate had let go of (Tier B)
+    and the findings ruled false (`claude-bp dismiss`, Tier A) have no reader.
+    """
+    from . import config
+
+    done = []
+    dropped = _drop_config_keys(ctx, _RETIRED_KEYS)
+    if dropped:
+        done.append(f"dropped {', '.join(dropped)} from {config.CONFIG_NAME}")
+    for key in _RETIRED_KEYS:
+        if config.asked_for(ctx, key) is not None:
+            config.clear_switch(ctx, key)
+            done.append(f"forgot the word for {key}")
+    for gone in (store.tier_b(ctx, _SETTLED_DRIFT), store.tier_a(ctx, _DISMISSED)):
+        if gone.is_file():
+            gone.unlink()
+            done.append(f"removed {gone.name}")
+    return "; ".join(done)
+
+
+_VITE_CONFIG = re.compile(r"^vite\.config\.[cm]?[jt]s$")
+
+
+def _stamped_by_grammar(tree: GitContext, record: dict) -> dict:
+    """`record` with each section stamp the old reader still agrees with made by the new one, and
+    each `vite.config.*` of `tree` frozen by its bytes now."""
+    from . import freeze
+
+    sections = dict(record.get("sections") or {})
+    for rel, stamp in sections.items():
+        try:
+            text = (tree.worktree_root / rel).read_text(encoding="utf-8", errors="surrogateescape")
+        except OSError:
+            continue
+        if _stamp_before_0044(rel, text) == stamp:
+            sections[rel] = freeze.section_hash(rel, text)
+    paths = dict(record.get("paths") or {})
+    vite = [rel for rel in freeze._listed(tree)
+            if _VITE_CONFIG.match(PurePosixPath(rel).name) and rel not in paths]
+    paths.update(freeze.blob_hashes(tree, vite, write=True))
+    return {**record, "sections": sections, "paths": paths}
+
+
+# The section headers the reader before card 0044 kept lines under, by line prefix.
+_PREFIXES_BEFORE_0044 = {"pyproject.toml": "[tool.pytest", "setup.cfg": "[tool:pytest]",
+                         "tox.ini": "[pytest]"}
+_HEADER_BEFORE_0044 = re.compile(r"^\s*\[\[?[^\[\]=\"']+\]\]?\s*(?:#.*)?$")
+
+
+def _stamp_before_0044(rel: str, text: str) -> str:
+    """A section's stamp as `freeze.section_hash` made it before card 0044. Only here, to tell
+    whether a stamp it made still holds: `package.json` was read as JSON then as now, and a file
+    that was not JSON stamped "unreadable"."""
+    prefix = _PREFIXES_BEFORE_0044.get(PurePosixPath(rel).name)
+    if prefix is None:
+        from . import freeze
+
+        try:
+            json.loads(text)
+        except ValueError:
+            return "unreadable"
+        return freeze.section_hash(rel, text)
+    kept: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        if _HEADER_BEFORE_0044.match(line):
+            inside = line.strip().startswith(prefix)
+        if inside and line.strip():
+            kept.append(line.rstrip())
+    return hashlib.sha1("\n".join(kept).encode("utf-8", "surrogateescape")).hexdigest()
+
+
+# What decision 0143 cut left behind: the files only the stage probe, the skill check, the fuse and
+# the auto-mode notice read, the config keys only the stage and the clean re-run read, the ratchet's
+# markers and the cards the skill check filed. Nothing reads any of them now.
+_CUT_TIER_B = ("stage-signals.json", "skill-findings.json", "skill-notices.json", "fuse.json",
+               "auto-mode-denials.json")
+_CUT_CONFIG_KEYS = ("stage_override", "clean_rerun")
+_CUT_STAGE_DIR = "stage"
+_CUT_CARDS_FROM = "skillcheck"
+
+
+def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
+    """The state of the stage, the skill check, the fuse and the auto-mode notice, taken out.
+
+    Tier B by name; the stage markers from every tree, where they were committed state and their
+    deletion is the founder's to commit; the two config keys from the copy every tree reads; the
+    skill check's unclaimed cards to `withdrawn/`.
+    """
+    from . import plan
+
+    files = [path for path in (store.tier_b(ctx, name) for name in _CUT_TIER_B) if path.is_file()]
+    for path in files:
+        path.unlink()
+    markers = _cut_stage_markers(ctx)
+    for marker in markers:
+        marker.unlink()
+    keys = _drop_config_keys(ctx, _CUT_CONFIG_KEYS)
+    taken = plan.withdraw_filed(ctx, _CUT_CARDS_FROM, lambda _card: True)
+    said = [f"{len(files)} file(s) of features cut by decision 0143 removed" if files else "",
+            f"{len(markers)} stage marker(s) removed; commit their deletion" if markers else "",
+            f"{', '.join(keys)} dropped from the config: nothing reads them" if keys else "",
+            f"{len(taken)} card(s) the skill check filed withdrawn" if taken else ""]
+    return "; ".join(part for part in said if part)
+
+
+def _cut_stage_markers(ctx: GitContext) -> list[Path]:
+    from . import gitpolicy
+
+    return [marker for root in gitpolicy.working_trees(ctx)
+            for marker in (root / store.TIER_A_DIRNAME / _CUT_STAGE_DIR).glob("reached-*.json")]
+
+
+def _drop_config_keys(ctx: GitContext, retired: tuple[str, ...]) -> list[str]:
+    """The keys of `retired` the founder's `config.json` held, taken out of it, every other key
+    kept as they wrote it. One that does not parse is left alone."""
+    from . import config
+
+    path = config.config_path(ctx)
+    raw = store.read_json(path, default=None)
+    keys = [key for key in retired if isinstance(raw, dict) and key in raw]
+    if keys:
+        store.write_json(path, {key: value for key, value in raw.items() if key not in keys}, mode=0o644)
+    return keys
+
+
+def _let_go_of_the_cut_gates(ctx: GitContext) -> str:
+    """What the gates decision 0145 deleted left behind: each loop's record of the scoped rules it
+    had loaded (`rules-in-context/`), which nothing reads now, and their switches in the main
+    checkout's `config.json`, which every session start named as unknown keys."""
+    import shutil
+
+    said = []
+    loaded = store.tier_b(ctx, "rules-in-context")
+    if loaded.is_dir():
+        shutil.rmtree(loaded, ignore_errors=True)
+        said.append("dropped the record of which scoped rules each loop had loaded")
+    cut = _drop_config_keys(ctx, _CUT_KEYS)
+    if cut:
+        said.append(f"took {', '.join(cut)} out of config.json: their gates are gone")
+    return "; ".join(said)
+
+
+# The switches of the gates decision 0145 deleted.
+_CUT_KEYS = ("rules_in_context", "route_search", "commit_conventions", "max_repeat_signature",
+             "subagent_fanout", "research_fanout")
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2237,11 +2495,14 @@ _REPAIRS = {
         (1, _forget_numbers_carried_to_the_next_pull_request),
     "0025-carry-checkpoints-out-of-trees": (1, _carry_checkpoints_out_of_trees),
     "0026-forget-a-red-suite-that-never-ran": (1, _forget_a_red_suite_that_never_ran),
-    "0027-scrub-what-a-failing-suite-printed": (1, _scrub_what_a_failing_suite_printed),
+    # Revision 3 of 0027 and 0030, 2 of 0062: run again with the known formats vendored from
+    # gitleaks (decision 0142), which take keys the old list of ten formats let through:
+    # `glpat-`, `npm_`, `hf_`, `dop_v1_`, `SG.`, `xoxe-`, a webhook URL and the rest.
+    "0027-scrub-what-a-failing-suite-printed": (3, _scrub_what_a_failing_suite_printed),
     "0028-drop-the-shared-verification-token": (1, _drop_the_shared_verification_token),
     "0029-unstamp-greens-a-changed-tracked-file-could-hide":
         (1, _unstamp_greens_a_changed_tracked_file_could_hide),
-    "0030-scrub-captured-secrets": (1, _scrub_what_was_captured_with_a_secret_in_it),
+    "0030-scrub-captured-secrets": (3, _scrub_what_was_captured_with_a_secret_in_it),
     "0031-quote-the-status-line": (1, _quote_the_status_line),
     "0032-restore-cards-a-pull-took": (1, _restore_cards_a_pull_took),
     "0033-let-a-run-as-configured-clear-a-red-suite": (1, _let_a_run_as_configured_clear_a_red_suite),
@@ -2267,13 +2528,20 @@ _REPAIRS = {
     "0051-carry-cards-only-a-tree-holds": (1, _carry_cards_only_a_tree_holds),
     "0052-drop-our-state-from-a-git-dir-that-is-no-repository":
         (1, _drop_our_state_from_a_git_dir_that_is_no_repository),
-    "0053-withdraw-skill-cards-filed-in-error": (1, _withdraw_skill_cards_filed_in_error),
     "0054-mend-words-read-in-the-wrong-code-page": (1, _mend_words_read_in_the_locales_code_page),
     # 0054 read a statement whole and missed what the plugin stored beside the reading; it
     # marked itself done there all the same, so the run-by-run reading needs its own key.
     "0055-mend-the-words-0054-left-wrong": (1, _mend_words_read_in_the_locales_code_page),
     "0056-keep-what-running-chats-were-told": (1, _keep_what_running_chats_were_told),
     "0057-stamp-the-diff-each-merge-word-named": (2, _stamp_the_diff_each_merge_word_named),
+    "0058-close-settled-hand-offs": (1, _close_hand_offs_a_settled_pull_request_left),
+    "0059-forget-switches-a-second-reader-recorded": (1, _forget_switches_a_second_reader_recorded),
+    "0060-restamp-freezes-by-their-grammar": (1, _restamp_freezes_by_their_grammar),
+    "0062-scrub-the-founders-kept-words-again": (2, _scrub_the_founders_kept_words),
+    "0063-take-tests-out-of-a-freezes-product": (1, _take_tests_out_of_a_freezes_product),
+    "0064-take-out-what-the-cut-features-left": (1, _take_out_what_the_cut_features_left),
+    "0065-clear-what-the-stop-refusals-left": (1, _clear_what_the_stop_refusals_left),
+    "0066-let-go-of-the-cut-gates": (1, _let_go_of_the_cut_gates),
 }
 
 
@@ -2543,7 +2811,7 @@ def brief(ctx: GitContext, path: Path) -> str:
             "",
             "Read it yourself. For anything it tracks that is not already in the ledger:",
             "",
-            f'  claude-bp-plan park "<title>" --paths <files> --note "<what is known, what',
+            '  claude-bp-plan park "<title>" --paths <files> --note "<what is known, what',
             f'    was ruled out, where it stands>" --source {relative}',
             "",
             "`--check` can tell you how many tasks came from here, but NOT how many are",
@@ -2563,7 +2831,7 @@ def brief(ctx: GitContext, path: Path) -> str:
         "For each item NOT yet in the ledger, read enough of the repository to fill in a",
         "real handoff, then run:",
         "",
-        f'  claude-bp-plan park "<title>" --paths <files> --note "<what is known, what was',
+        '  claude-bp-plan park "<title>" --paths <files> --note "<what is known, what was',
         f'    ruled out, where it stands>" --source {relative}',
         "",
         "`park` refuses a title with no files and no substance, so a thin one will not land.",
@@ -2584,23 +2852,100 @@ def parked_by_hand(ctx: GitContext) -> list[Path]:
     pointer, leaving ` m vendor/upstream` in the founder's status, and filed a card for it.
     Decision 0005 bounds this write to files a session wrote as a stand-in, and a session
     writes into this repository, not into the ones it vendors.
+
+    A session's by the record of it, never by the name alone: a transcript of this repository
+    holds the Write that created the file (`made_by_a_session`), and no commit had it before
+    that Write. The name only picks what is worth looking for: a committed, hand-kept
+    `docs/TODO-launch-checklist.md` matched it and would have been rewritten to a pointer. A
+    file no session made is left where it is, and `registries` reports it if it tracks work.
     """
     root = ctx.worktree_root
     listed = _git_out(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard",
                              "--", ":(glob)**/TODO-*.md"])
-    found: list[Path] = []
-    for relative in sorted(set(listed.split("\0"))):
-        if not _PARKED_BY_HAND.search(relative) or any(
-                part in _SKIP for part in PurePosixPath(relative).parts):
-            continue
-        path = root / relative
+    named = [relative for relative in sorted(set(listed.split("\0")))
+             if _PARKED_BY_HAND.search(relative)
+             and not any(part in _SKIP for part in PurePosixPath(relative).parts)
+             and not is_ignored(ctx, relative) and not _a_pointer(root / relative)]
+    made = made_by_a_session(ctx, set(named)) if named else {}
+    return [root / relative for relative in named
+            if relative in made and not _committed_before(root, relative, made[relative])]
+
+
+def _a_pointer(path: Path) -> bool:
+    """Whether this file is one `adopt` already left, or cannot be read at all."""
+    try:
+        return POINTER in path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+
+
+# A Write that made a new file, as the harness files its result: `toolUseResult` of type
+# `create` with the absolute `filePath` (Claude Code 2.1.3xx). An update is `update`, so a file
+# that was there before the session wrote to it never reads as the session's.
+_CREATED = b'"type":"create"'
+
+
+def made_by_a_session(ctx: GitContext, wanted: set[str]) -> dict[str, float]:
+    """Of `wanted`, paths relative to a tree, those a Write of a session of this repository
+    created, in any of its trees, each with the earliest moment one did."""
+    from . import spend
+
+    names = {PurePosixPath(relative).name.encode() for relative in wanted}
+    made: dict[str, float] = {}
+    for transcript in spend.transcripts(ctx):
         try:
-            if POINTER in path.read_text(encoding="utf-8", errors="replace"):
-                continue
+            with open(transcript, "rb") as handle:
+                found = [_created(raw) for raw in handle
+                         if _CREATED in raw and any(name in raw for name in names)]
         except OSError:
             continue
-        found.append(path)
-    return found
+        for file_path, when in filter(None, found):
+            relative = _in_a_tree(ctx, file_path)
+            if relative in wanted:
+                made[relative] = min(when, made.get(relative, when))
+    return made
+
+
+def _created(raw: bytes) -> tuple[str, float] | None:
+    """(the file a Write created, when) where this transcript line records one."""
+    from . import founder
+
+    try:
+        entry = json.loads(raw)
+    except ValueError:
+        return None
+    result = entry.get("toolUseResult") if isinstance(entry, dict) else None
+    if not isinstance(result, dict) or result.get("type") != "create" \
+            or not isinstance(result.get("filePath"), str):
+        return None
+    return result["filePath"], founder.moment(entry.get("timestamp"))
+
+
+def _in_a_tree(ctx: GitContext, file_path: str) -> str:
+    """`file_path` relative to the working tree of this repository it lies in, or "": a tree
+    under the plugin's home first, then any tree git lists, then the main checkout."""
+    from . import gitpolicy, worktree
+    from .gitctx import GitError
+
+    try:
+        path = Path(file_path).resolve()
+        home, main = worktree.home_of(ctx).resolve(), worktree.main_checkout(ctx)
+        trees = gitpolicy.working_trees(ctx)
+    except (OSError, GitError):
+        return ""
+    if path.is_relative_to(home) and len(path.relative_to(home).parts) > 1:
+        return PurePosixPath(*path.relative_to(home).parts[1:]).as_posix()
+    for tree in sorted(trees, key=lambda tree: -len(tree.parts)) + [main]:
+        if path.is_relative_to(tree):
+            return path.relative_to(tree).as_posix()
+    return ""
+
+
+def _committed_before(tree: Path, relative: str, moment: float) -> bool:
+    """Whether a commit already held this path before `moment`: then it was somebody's file
+    before the session created one of that name, and that one is not the session's to adopt."""
+    added = _git_out(tree, ["log", "--all", "--diff-filter=A", "--format=%ct", "--", relative])
+    return any(int(stamp) < moment for stamp in added.split() if stamp.isdigit())
 
 
 def adopt(ctx: GitContext, path: Path) -> str:
@@ -2692,51 +3037,17 @@ def _paths_in(text: str, root: Path) -> list[str]:
 
 
 def line(ctx: GitContext) -> str:
-    """One line when work is still being tracked outside the ledger.
+    """One line when a session parked work in a scratch TODO file instead of the ledger.
 
-    Counts ITEMS, not files. "2 documents" says nothing about how much is at stake;
-    "31 open items in 2 documents" is the number that decides whether it is worth a turn.
+    Not the checkbox documents `claude-bp-plan adopt` lists: counted at every start, they were
+    a pack's reference checklists and the founder's curated lists, and nobody acted on the
+    count (decision 0143). A scratch file is a session's stand-in for a card, and only that.
     """
-    parts: list[str] = []
-
-    # Scratch notes a session wrote because the ledger could not park a task. These carry
-    # no checkbox list — they are prose — so counting items says nothing about them, and
-    # an earlier version of this line dropped them entirely. Caught by its own test.
     scratch = parked_by_hand(ctx)
-    if scratch:
-        parts.append(f"{len(scratch)} scratch TODO file(s)")
-
-    left = 0
-    documents = 0
-    biggest = ""
-    most = 0
-    for path in registries(ctx):
-        total, migrated = coverage(ctx, path)
-        if total > migrated:
-            left += total - migrated
-            documents += 1
-            if total - migrated > most:
-                most = total - migrated
-                biggest = path.relative_to(ctx.worktree_root).as_posix()
-    if left:
-        parts.append(f"{left} open item(s) in {documents} checkbox document(s)")
-
-    if not parts:
+    if not scratch:
         return ""
-    # Name the next action, the way the worktree refusal names the destination instead of
-    # describing the genre of thing to do (#27, restated as #65). `adopt` on its own is a
-    # count repeated every session with nothing that starts anything, and a count nobody
-    # can act on becomes a count nobody reads.
-    #
-    # Both exits are named, deliberately. A signal with only one exit is one a repository
-    # that legitimately curates its documents can never discharge, and that is how a
-    # channel gets tuned out — the same failure #63 was about, from the other direction.
-    call = f"`claude-bp-plan adopt --brief {biggest}`" if biggest else "`claude-bp-plan adopt`"
-    # "checkbox document(s)" is doing the work a whole sentence would otherwise do. This
-    # line is injected into every session, so the honest scope has to be carried by the
-    # words already there rather than by an extra one.
-    return (
-        " and ".join(parts) + " tracked outside the work ledger — "
-        f"{call} to migrate, `adopt --ignore <paths>` if a document is curated and stays "
-        "put; `adopt` alone lists them, including what it cannot see"
-    )
+    # Named with the call that absorbs it, the way the worktree refusal names the destination
+    # instead of describing the genre of thing to do (#27, restated as #65).
+    biggest = scratch[0].relative_to(ctx.worktree_root).as_posix()
+    return (f"{len(scratch)} scratch TODO file(s) tracked outside the work ledger — "
+            f"`claude-bp-plan adopt --brief {biggest}` to migrate")

@@ -1,4 +1,4 @@
-.PHONY: check check-fast test test-fast needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-fast replay checkup test test-fast needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
@@ -7,6 +7,8 @@ help:
 	@echo "make test    - unit and end-to-end tests, one process (this is the gate)"
 	@echo "make test-fast - the same tests across shards, for the edit loop only"
 	@echo "make check-fast - every cheap check plus the sharded suite (~2 min, not the gate)"
+	@echo "make replay     - this tree's gates vs the trunk's over the machine's real calls"
+	@echo "make checkup    - live sessions of this tree on throwaway repos, before a release (a login, a few dollars)"
 	@echo "make doctor  - prove each gate fires by attempting a known-bad action"
 	@echo "make lint    - syntax check and the stdlib-only constraint"
 	@echo "make docs    - the LLM-first documentation gate"
@@ -84,9 +86,22 @@ test-fast: needs-pytest
 
 # The edit loop's whole gate: every cheap check (2s together) plus the sharded suite.
 # `check` stays what decides — this is what you run twenty times before you get there.
-check-fast: lint docs slop polyglot knowledge skills shipped test-fast
+check-fast: lint docs slop polyglot knowledge skills shipped replay test-fast
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
+
+# This tree's gates against the trunk's, over every call this machine's sessions made in two
+# weeks, in every project: a call refused here that the trunk let through fails it. Reads the
+# transcripts under ~/.claude/projects and sends nothing anywhere; with none, as in CI, passes.
+replay:
+	@$(PY) tools/replay.py
+
+# The release's end-to-end step (decision 0130): headless sessions of this tree's plugin on
+# throwaway repositories, two at a time, each judged on its stream-json log against the scenarios
+# in tools/checkup_scenarios.py. It needs the founder's Claude login and spends a few dollars, so
+# it is in neither check-fast nor CI. ARGS="--only NAME" runs one scenario.
+checkup:
+	@$(PY) tools/checkup.py $(ARGS)
 
 doctor:
 	@$(PY) plugin/bin/claude-bp-doctor

@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN, RepoCase
+from helpers import BIN, RepoCase, sid
 
 from claude_bestpractice import spend, store
 
@@ -319,6 +319,23 @@ class TestWhereItLooks(RepoCase):
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": ""}):
             found = spend.transcripts(self.ctx(), home=home)
         self.assertEqual(sorted([mine, tree, beside]), sorted(found))
+
+    def test_a_session_that_worked_here_is_counted_where_it_was_started(self):
+        """#433: with no card held, a session started a folder above the repository read as none
+        of its own, and the start's skill listing came from no transcript. A record here names it."""
+        from claude_bestpractice import sessions as records
+
+        from helpers import session_record_for
+
+        home = self.home()
+        above = self.repo.parent
+        own = self.project(home, above, "s2.jsonl")
+        agent = self.project(home, above, "s2/subagents/agent-1.jsonl")
+        self.project(home, above, "somebody-else.jsonl")
+        records.register(self.ctx(), session_record_for(self.ctx(), sid(self.repo, "s2"), os.getpid()))
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": ""}):
+            self.assertEqual(sorted([own, agent]), sorted(spend.transcripts(self.ctx(), home=home)))
+            self.assertEqual(sorted([own, agent]), sorted(spend.session_files("s2", home=home)))
 
     def test_only_the_days_asked_for(self):
         home = self.home()

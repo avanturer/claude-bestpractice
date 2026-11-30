@@ -26,6 +26,7 @@ from __future__ import annotations
 import calendar
 import contextlib
 import hashlib
+import posixpath
 import re
 import subprocess
 import time
@@ -80,6 +81,11 @@ PAUSED_BY = "paused_by"
 # fingerprint per place they were read from (`reopen`). Kept until the card is closed again.
 REOPENED_OVER = "reopened_over"
 
+# The front-matter key holding the files a session wrote under a card that its `paths` do not
+# name (`note_written`). Beside them, never in them: `paths` is what the drift gate measures
+# against and what a delivery closes the card by.
+ALSO_WROTE = "also_wrote"
+
 
 @dataclass
 class Task:
@@ -125,6 +131,9 @@ class Task:
     # What its files held when the card was reopened, until it is closed again: a delivery of
     # nothing newer is the work it was reopened over, and closes nothing (#307).
     reopened_over: list[str] = field(default_factory=list)
+    # The files written under this card that `paths` does not name, so the card says every file
+    # it is changing to the siblings reading it (`note_written`).
+    also_wrote: list[str] = field(default_factory=list)
 
     @property
     def number(self) -> int:
@@ -239,6 +248,7 @@ def _load(path: Path, state: str) -> Task | None:
         opened_by=meta.get(OPENED_BY, ""),
         paused_by=meta.get(PAUSED_BY, ""),
         reopened_over=_listed(meta.get(REOPENED_OVER, "")),
+        also_wrote=_listed(meta.get(ALSO_WROTE, "")),
     )
 
 
@@ -490,7 +500,7 @@ def _render(task_id: str, title: str, state: str, owner: str, branch: str, body:
             done_when: str = "", blocker: str = "", created_at: str = "",
             after: list[str] | None = None, together: list[str] | None = None,
             opened_by: str = "", paused_by: str = "", stamped: str = "",
-            reopened_over: list[str] | None = None) -> str:
+            reopened_over: list[str] | None = None, also_wrote: list[str] | None = None) -> str:
     """One card file. `stamped` keeps an `updated_at` a rewrite is no move of the card's."""
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     lines = [
@@ -503,9 +513,10 @@ def _render(task_id: str, title: str, state: str, owner: str, branch: str, body:
         f"paths: {_one_line(', '.join(paths or []))}",
         f"source: {_one_line(source)}",
         # Only on the cards they concern, so every other card keeps the shape it always had.
-        *([f"{OPENED_BY}: {_one_line(opened_by)}"] if opened_by else []),
-        *([f"{PAUSED_BY}: {_one_line(paused_by)}"] if paused_by else []),
-        *([f"{REOPENED_OVER}: {_one_line(', '.join(reopened_over))}"] if reopened_over else []),
+        *_only_if(OPENED_BY, opened_by),
+        *_only_if(PAUSED_BY, paused_by),
+        *_only_if(REOPENED_OVER, ", ".join(reopened_over or [])),
+        *_only_if(ALSO_WROTE, ", ".join(also_wrote or [])),
         f"done_when: {_one_line(done_when)[:MAX_TITLE_CHARS]}",
         f"blocker: {_one_line(blocker)[:MAX_TITLE_CHARS]}",
         f"after: {_one_line(', '.join(after or []))}",
@@ -521,6 +532,11 @@ def _render(task_id: str, title: str, state: str, owner: str, branch: str, body:
         "",
     ]
     return "\n".join(lines)
+
+
+def _only_if(key: str, value: str) -> list[str]:
+    """A front-matter line of `_render` written only on a card it says something about."""
+    return [f"{key}: {_one_line(value)}"] if value else []
 
 
 def _bounded(body: str) -> str:
@@ -749,6 +765,7 @@ def show(task: Task) -> str:
     """
     lines = [f"{task.id}  {task.title}", ""]
     lines += _labelled("FILES:", [f"  - {p}" for p in task.paths])
+    lines += _labelled("ALSO WROTE (not among its files):", [f"  - {p}" for p in wrote_beyond(task)])
     lines += _labelled("DONE WHEN:", [f"  {task.done_when}"] if task.done_when else [])
     lines += _labelled("WAITING ON:", [f"  {task.blocker}"] if task.blocker else [])
     lines += _labelled("ORDER:", _order_lines(task))
@@ -974,6 +991,7 @@ def _move(task: Task, state: str, owner: str = "", branch: str = "",
         # `paused`, and with it the claim that some session's turn ended by setting it down.
         paused_by=paused_by,
         reopened_over=reopened_over,
+        also_wrote=_listed(meta.get(ALSO_WROTE, "")),
     )
     store.atomic_write(target, updated, mode=0o644)
     if target != task.path:
@@ -1059,7 +1077,7 @@ def _still_on_it(ctx: GitContext, task: Task) -> bool:
     working = [record for record in records if record is not None]
     if not task.paths:
         return not all(sessions.is_idle(record) for record in working)
-    return any(touched in task.paths for record in working for touched in record.last_touched)
+    return bool(carried_by(task, [rel for record in working for rel in record.last_touched]))
 
 
 def sweep_idle(ctx: GitContext, hours: float = IDLE_HOURS) -> list[Task]:
@@ -1427,10 +1445,10 @@ def _fingerprint(ctx: GitContext, paths: list[str], ref: str) -> str:
 def _fingerprints(ctx: GitContext, task: Task) -> list[str]:
     """What `task`'s files hold wherever its work could be read back from at a reopen: this
     tree, the trunk as this clone last fetched it and as it holds it, and the card's branch."""
-    from . import gitpolicy
-    from .gitctx import trunk_ref
+    from .gitctx import trunk
 
-    refs = ("HEAD", trunk_ref(ctx), gitpolicy.default_branch(ctx), task.branch)
+    found = trunk(ctx)
+    refs = ("HEAD", found.remote, found.name, task.branch)
     prints = (_fingerprint(ctx, task.paths, ref) for ref in dict.fromkeys(r for r in refs if r))
     return list(dict.fromkeys(found for found in prints if found))
 
@@ -1525,6 +1543,7 @@ def _amended(task: Task, note: str, paths: list[str] | None, done_when: str, tit
         paused_by=task.paused_by,
         stamped=stamped,
         reopened_over=task.reopened_over,
+        also_wrote=task.also_wrote,
     )
 
 
@@ -1676,12 +1695,27 @@ def claim(ctx: GitContext, task_id: str, session_id: str, branch: str) -> tuple[
                 taken = _move(task, DOING, owner=session_id, branch=branch)
             except FileNotFoundError:
                 continue
-            from . import fuse
-
-            # The start of the window its cost is read over (decision 0123).
-            fuse.claimed(ctx, task_id, session_id, time.time())
             return taken, ""
     return None, f"task {task_id} kept moving while it was being claimed — claim it again"
+
+
+def hold(ctx: GitContext, task_id: str, session_id: str, branch: str) -> Task | None:
+    """Put a card in `doing`, held by this session, for work it has already done; None where the
+    card is gone, done, or a live sibling's. `claim` asks a plan first, which is owed before work
+    begins: the Stop gate holds a card for files the session wrote that no card of its own named,
+    and the paths are the plan it can be sure of (decision 0144)."""
+    from . import sessions
+
+    with store.file_lock(store.tier_b(ctx, CLAIM_LOCK)):
+        task = find(ctx, task_id)
+        if task is None or task.state == DONE or \
+                _held_elsewhere(ctx, task, sessions.identities(ctx, session_id)):
+            return None
+        try:
+            taken = _move(task, DOING, owner=session_id, branch=branch)
+        except FileNotFoundError:
+            return None
+    return taken
 
 
 def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task | None, str]:
@@ -1699,13 +1733,6 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
         landed, refused = _close_every_copy(ctx, task_id, session_id)
     if landed is None:
         return None, refused
-    from . import fuse
-
-    # What its holders spent on it, booked against the baseline, outside the claim lock: it
-    # reads their transcripts (decision 0123). A count, not the close: one that fails leaves the
-    # card done and the rest of a delivery's closes to run.
-    with contextlib.suppress(OSError, ValueError, store.LockTimeout):
-        fuse.closed(ctx, landed, time.time())
     _unfreeze(ctx, landed.id)
 
     # Whoever was waiting on this is waiting right now, in a session that will not be
@@ -1787,16 +1814,27 @@ def carried_by(task: Task, delivered: list[str]) -> list[str]:
     carried the change and not the fixture is still the delivery of that work. Demanding
     the whole list closes almost nothing, which is the failure this exists to end. A card
     entry that names a directory matches everything under it, because that is what gets
-    written when the work is a subsystem rather than a file.
+    written when the work is a subsystem rather than a file (`covers`).
     """
-    if not task.paths or not delivered:
-        return []
-    carried = []
-    for named in task.paths:
-        stem = named.rstrip("/")
-        if any(rel == stem or rel.startswith(stem + "/") for rel in delivered):
-            carried.append(named)
-    return carried
+    return [named for named in task.paths if any(covers(named, rel) for rel in delivered)]
+
+
+def covers(named: str, rel: str) -> bool:
+    """Does the path a card names take in the repository path `rel`? The one rule every
+    reader of a card's files uses, and every list of repository paths that names a file or
+    a folder: the same file, or one under the named folder, compared component by
+    component once `./`, a trailing `/` and `..` are read as a path reads them. `.` is
+    the whole tree; an empty name takes in nothing.
+
+    Three readers had three rules (card 0041): one took the file alone, so an owner touching
+    `src/app.py` under a card of `src` read as idle and the sweep handed the card back; one
+    took any name the path contained, so a card of `x.py` covered `src/box.py`.
+    """
+    named, rel = named.strip(), rel.strip()
+    if not named or not rel:
+        return False
+    named, rel = posixpath.normpath(named), posixpath.normpath(rel)
+    return named == "." or rel == named or rel.startswith(named + "/")
 
 
 def settle_delivered(ctx: GitContext, session_id: str, delivered: list[str],
@@ -1847,6 +1885,34 @@ def _delivery_note(stamp: str, what: str, carried: list[str], waits_on: list[str
         return (f"[{stamp}] delivered in part — {what} carried {', '.join(carried[:6])}; "
                 f"still under this card: {', '.join(waits_on[:6])}.")
     return f"[{stamp}] closed on delivery — {what} carried {', '.join(carried[:6])}."
+
+
+def wrote_beyond(task: Task) -> list[str]:
+    """The files written under `task` that its `paths` do not name, as of now."""
+    return [rel for rel in task.also_wrote if not carried_by(task, [rel])]
+
+
+def note_written(ctx: GitContext, session_id: str, written: list[str]) -> Task | None:
+    """Put on the card this session holds each of `written` that no card it holds names. The
+    card written, or None.
+
+    A card in `doing` covers any write (`pre-tool`, `_holds_a_card`), so a session whose card
+    named its test wrote the code beside it unrefused, and the card still told the siblings
+    reading it the test alone (an end-to-end checkup of 2.25.0). Written as it stands, its time
+    unmoved: a write is no move of the card's.
+    """
+    held = held_by(ctx, session_id)
+    fresh = [rel for rel in dict.fromkeys(written) if rel and not any(
+        carried_by(card, [rel]) or rel in card.also_wrote for card in held)]
+    if not held or not fresh:
+        return None
+    with store.file_lock(store.tier_b(ctx, CLAIM_LOCK)):
+        for copy in copies(ctx, held[0].id) or [held[0]]:
+            meta, body = _frontmatter(copy.path.read_text(encoding="utf-8", errors="replace"))
+            known = _listed(meta.get(ALSO_WROTE, ""))
+            _write_as_it_stands(copy.path, {**meta, ALSO_WROTE: _one_line(
+                ", ".join(dict.fromkeys([*known, *fresh])))}, body)
+    return held[0]
 
 
 def held_by(ctx: GitContext, session_id: str, doing: list[Task] | None = None) -> list[Task]:
@@ -1908,6 +1974,47 @@ def covering(ctx: GitContext, session_id: str, paths: list[str]) -> Task | None:
             if carried_by(card, paths) and _claimable(ctx, card.id, session_id)[0] is not None:
                 return card
     return None
+
+
+# What a card the gate files for a session says it is done by: the founder's words are all that
+# is known when the first write lands, and the session sharpens it with `update` (decision 0145).
+GATE_DONE_WHEN = "what the founder asked is done: {said}"
+
+
+def claim_for(ctx: GitContext, session_id: str, opener: str, statement: str,
+              paths: list[str]) -> Task | None:
+    """Put a write no card of this session's covers on the board for it, and say which card.
+
+    The card it holds in `doing` names `paths`; else it takes back the card this chat holds
+    under another id (`to_take_back`), a waiting card naming them (`covering`) or the card the
+    founder's message opened (`opened_for`, `opener` being the harness id), and else files one
+    titled from that message, `statement`. A session told to run `claim` ran it, 154 times
+    in a month: the gate does it instead and lets the write through (decision 0145). None where
+    nothing can be claimed: no message to title a card from, or a card a live sibling holds.
+    """
+    held = held_by(ctx, session_id)
+    if held:
+        return note_written(ctx, session_id, paths) or held[0]
+    said = _one_line(statement.strip().splitlines()[0])[:120] if statement.strip() else ""
+    card = (next(filter(None, (to_take_back(ctx, session_id, path) for path in paths or [""])), None)
+            or covering(ctx, session_id, paths)
+            or _planned_for(ctx, opened_for(ctx, opener), said, paths))
+    if card is None and said:
+        card = add(ctx, said, branch=ctx.branch, paths=paths or ["."],
+                   done_when=GATE_DONE_WHEN.format(said=said), opened_by=opener)
+    taken = claim(ctx, card.id, session_id, ctx.branch)[0] if card is not None else None
+    if taken is not None:
+        note_written(ctx, session_id, paths)
+    return taken
+
+
+def _planned_for(ctx: GitContext, card: Task | None, said: str, paths: list[str]) -> Task | None:
+    """The card a founder's message opened, given the paths and a finish so `claim` takes it."""
+    if card is None:
+        return None
+    named = list(dict.fromkeys([*card.paths, *paths])) or ["."]
+    done_when = "" if card.done_when.strip() else GATE_DONE_WHEN.format(said=said or card.title)
+    return amend(ctx, card.id, paths=named, done_when=done_when)[0]
 
 
 def taking_it_back(ctx: GitContext, session_id: str, paths: list[str]) -> str:
@@ -2093,6 +2200,7 @@ def _move_to(path: Path, target_dir: Path, task: Task) -> None:
         _ids(meta.get("after", "")), _ids(meta.get("with", "")),
         opened_by=meta.get(OPENED_BY, ""),
         reopened_over=_listed(meta.get(REOPENED_OVER, "")),
+        also_wrote=_listed(meta.get(ALSO_WROTE, "")),
     )
     store.atomic_write(target_dir / path.name, updated, mode=0o644)
     if target_dir / path.name != path:
@@ -2148,7 +2256,9 @@ def render_for_board(ctx: GitContext, limit: int = 4) -> str:
 
     lines: list[str] = []
     lines += _section(
-        "IN FLIGHT:", doing, lambda task: f" [{activity(ctx, task) or 'unclaimed'}]")
+        "IN FLIGHT:", doing, lambda task: f" [{activity(ctx, task) or 'unclaimed'}"
+        + (f"; also wrote {', '.join(wrote_beyond(task)[:3])}" if wrote_beyond(task) else "")
+        + "]")
     # Separated from NEXT deliberately: these are not work to pick up, they are work
     # waiting on something, and mixing them sends sessions at tasks that cannot move.
     lines += _paused_section(paused, limit)

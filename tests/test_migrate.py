@@ -11,7 +11,7 @@ import contextlib
 import time
 import unittest
 
-from helpers import BIN, RepoCase, git, gone_as_it_is_walked
+from helpers import BIN, RepoCase, a_session_created, git, gone_as_it_is_walked
 
 from claude_bestpractice import limits, migrate, plan, store
 
@@ -110,7 +110,9 @@ class TestTheWorkaroundIsTakenOver(RepoCase):
     def seed(self, relpath: str = "docs/scoring/TODO-dictionary-realign.md"):
         self.write("src/dictionary.py", "x = 1\n")
         self.write("docs/algorithm.md", "how\n")
-        return self.write(relpath, self.NOTE)
+        note = self.write(relpath, self.NOTE)
+        a_session_created(self.repo, note)
+        return note
 
     def test_a_hand_written_todo_is_found(self):
         self.seed()
@@ -362,8 +364,9 @@ class TestRepairsRunThemselvesAndRunOnce(RepoCase):
         """Restarting sessions after an upgrade starts them together, and each ran every
         pending repair: in five trials out of five one scratch TODO became two to four cards
         on the one board."""
-        self.write("TODO-refactor-parser.md",
-                   "# Refactor the parser\n\nThe tokenizer in a.py double-counts newlines.\n")
+        a_session_created(self.repo, self.write(
+            "TODO-refactor-parser.md",
+            "# Refactor the parser\n\nThe tokenizer in a.py double-counts newlines.\n"))
         self.commit("a scratch todo from an older session")
         starts = [
             subprocess.Popen([sys.executable, str(BIN / "session-start")], stdin=subprocess.PIPE,
@@ -829,11 +832,10 @@ class TestMigrationIsDelegatedAndThenCounted(RepoCase):
         """A warning nothing can clear is one the founder learns to scroll past, which
         costs the warnings that matter."""
         self.seed()
-        self.assertIn("open item", migrate.line(self.ctx()))
+        self.assertTrue(migrate.registries(self.ctx()))
 
         migrate.ignore(self.ctx(), "docs/TODO.md")
         self.assertEqual([], migrate.registries(self.ctx()))
-        self.assertEqual("", migrate.line(self.ctx()))
 
     def adopt(self, *args, cwd=None):
         return subprocess.run(
@@ -879,7 +881,6 @@ class TestMigrationIsDelegatedAndThenCounted(RepoCase):
         from claude_bestpractice.gitctx import resolve
 
         self.assertEqual([], migrate.registries(resolve(sibling)))
-        self.assertEqual("", migrate.line(resolve(sibling)))
 
     def test_the_check_names_the_checkout_that_actually_holds_the_decision(self):
         """"Delete that entry" is not followable from a tree that has no such file."""
@@ -906,31 +907,6 @@ class TestMigrationIsDelegatedAndThenCounted(RepoCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertIn("not in the tree yet", proc.stdout)
         self.assertTrue(migrate.is_ignored(self.ctx(), "docs/not-yet.md"))
-
-    def test_the_board_counts_items_not_files(self):
-        """"2 documents" says nothing about what is at stake; "31 items" decides it."""
-        self.seed()
-        self.write("docs/pre-release-todo.md", "".join(f"- [ ] item {i}\n" for i in range(26)))
-        self.assertIn("28 open item(s) in 2 checkbox document(s)", migrate.line(self.ctx()))
-
-    def test_the_board_names_the_next_command_not_the_genre(self):
-        """A count with nothing that starts anything is a count that gets scrolled past.
-
-        Issue #65: `adopt` on its own was reported every session forever while the
-        repository carried the same 66 items. The worktree refusal names the destination
-        rather than describing the kind of move to make; this is the same obligation.
-        """
-        self.seed()
-        self.write("docs/pre-release-todo.md", "".join(f"- [ ] item {i}\n" for i in range(26)))
-        line = migrate.line(self.ctx())
-        # The biggest of the two, because that is the one worth a turn.
-        self.assertIn("adopt --brief docs/pre-release-todo.md", line)
-
-    def test_the_board_names_the_way_out_as_well_as_the_way_through(self):
-        """One exit is not a choice. A repository that curates its documents on purpose
-        has to be able to discharge this line, or it learns to ignore the channel."""
-        self.seed()
-        self.assertIn("--ignore", migrate.line(self.ctx()))
 
 
 class TestASecondLedgerIsRefusedWhileItIsStillOneFile(RepoCase):
@@ -1062,14 +1038,11 @@ class TestItNeverClaimsToHaveLookedEverywhere(RepoCase):
         self.assertIn(migrate.INCOMPLETE, empty)
         self.assertIn(migrate.INCOMPLETE, mixed)
 
-    def test_the_board_names_its_own_scope(self):
-        """The line injected into every session had the same completeness problem, and
-        is read far more often than the command. It carries the scope in the words it
-        already spends rather than in an extra sentence."""
+    def test_the_board_counts_no_checkbox_documents(self):
+        """Counted at every start, they were reference checklists and curated lists, and no
+        session acted on the count (decision 0143): `adopt` lists them when asked."""
         self.write("docs/pre-release-todo.md", "- [ ] one\n- [ ] two\n")
-        line = migrate.line(self.ctx())
-        self.assertIn("checkbox document", line)
-        self.assertIn("what it cannot see", line)
+        self.assertEqual("", migrate.line(self.ctx()))
 
     def test_a_countable_document_still_gets_its_arithmetic(self):
         self.write("docs/pre-release-todo.md", "- [ ] one\n- [ ] two\n")
@@ -1085,7 +1058,8 @@ class TestAnUpgradeRepairsTheRepositoryItLandsIn(RepoCase):
     """
 
     def test_a_scratch_todo_a_session_wrote_is_absorbed_on_upgrade(self):
-        self.write("TODO-importer.md", "# Fix the importer\n\nIt falls over on empty prices.\n")
+        a_session_created(self.repo, self.write(
+            "TODO-importer.md", "# Fix the importer\n\nIt falls over on empty prices.\n"))
         self.assertEqual(1, len(migrate.parked_by_hand(self.ctx())))
 
         migrate.repair(self.ctx())
@@ -1098,7 +1072,7 @@ class TestAnUpgradeRepairsTheRepositoryItLandsIn(RepoCase):
                       "the original must point at the task, not vanish")
 
     def test_the_repair_runs_once_and_is_silent_afterwards(self):
-        self.write("TODO-importer.md", "# Fix the importer\n\nprose\n")
+        a_session_created(self.repo, self.write("TODO-importer.md", "# Fix the importer\n\nprose\n"))
         self.assertTrue(any("absorb" in line for line in migrate.repair(self.ctx())))
         self.assertEqual([], [line for line in migrate.repair(self.ctx()) if "absorb" in line])
 
@@ -1754,7 +1728,7 @@ class TestCredentialsAFailingSuitePrintedAreScrubbed(RepoCase):
     record, and through an unverified finish's reason in its attempt, the unverified marker
     and the open item. The gate scrubs before it writes now; this is what it wrote before."""
 
-    SAID = "ConnectionError: could not reach postgres://billing:Pr0dS3cretPass99@db.prod.example.com/b"
+    SAID = "ConnectionError: could not reach postgres://billing:Pr0dS3cretPass99" "@db.prod.example.com/b"
 
     def test_every_record_of_it_is_scrubbed_and_nothing_else_moves(self):
         from claude_bestpractice import attempts, board, evidence
@@ -1858,17 +1832,18 @@ class TestAStatusLineSplitAtASpaceIsQuoted(RepoCase):
 class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
     """A batch of ingested signals kept a production Redis password and an API key, and a
     captured turn could keep a private key's body: the redaction knew none of those shapes.
+    The API key here has a known format (decision 0142), the one kind a header's value is taken for.
     The fix changes what is written next; this is what had already been written."""
 
     def signal_and_checkpoint(self):
         signal = self.write(".claude/signals/redis1.md", (
             "```text\nmessage: Error 111 connecting to "
-            "redis://:Prod-R3dis-Passw0rd-2026@redis-master:6379/0\n"
-            "X-Api-Key: 9f8e7d6c5b4a39281706f5e4d3c2b1a0\n```\n"))
+            "redis://:Prod-R3dis-Passw0rd-2026" "@redis-master:6379/0\n"
+            "X-Api-Key: glpat-" "Zr8Kq2Wm5Np7Tx3Lv9Bc\n```\n"))
         checkpoint = store.tier_a(self.ctx(), "checkpoints", "20260901-000000-s1.md")
         checkpoint.parent.mkdir(parents=True, exist_ok=True)
         checkpoint.write_text(
-            "## Recent turns\n\n- -----BEGIN RSA PRIVATE KEY-----\n"
+            "## Recent turns\n\n- -----BEGIN RSA " "PRIVATE KEY-----\n"
             "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n"
             "-----END RSA PRIVATE KEY-----\n", encoding="utf-8")
         return signal, checkpoint
@@ -1878,7 +1853,7 @@ class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
         proc = self.run_hook("session-start", {
             "session_id": "s1", "hook_event_name": "SessionStart", "source": "startup"})
         self.assertEqual(0, proc.returncode, proc.stderr)
-        for secret in ("Prod-R3dis-Passw0rd-2026", "9f8e7d6c5b4a3928"):
+        for secret in ("Prod-R3dis-Passw0rd-2026", "Zr8Kq2Wm5Np7Tx3Lv9Bc"):
             self.assertNotIn(secret, signal.read_text(encoding="utf-8"))
         self.assertNotIn("MIIEowIBAAKCAQEAu1SU1Lf", checkpoint.read_text(encoding="utf-8"))
         self.assertIn("redis-master", signal.read_text(encoding="utf-8"), "only the secret goes")

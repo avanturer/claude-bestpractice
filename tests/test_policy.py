@@ -218,16 +218,16 @@ class TestItConverges(PolicyCase):
         self.assertNotEqual(("", ""), policy.refresh(self.ctx(), self.checks(), self.home))
         self.assertEqual(("", ""), policy.refresh(self.ctx(), self.checks(), self.home))
 
-    def test_what_it_changed_is_said_once_and_what_the_founder_owns_every_time(self):
+    def test_what_it_changed_is_said_once_and_the_founders_dead_rules_never(self):
         """A session start never holds back the first line for room, because no later start
-        has it to show; the second is true at every start until the founder deletes the rules,
-        so it takes its turn with the other notices (decision 0115)."""
+        has it to show (decision 0115). The founder's rules that do nothing are named by
+        `claude-bp policy` and at no start: nobody acted on them there (decision 0143)."""
         self.hand_written()
         changed, standing = policy.refresh(self.ctx(), self.checks(), self.home)
         self.assertIn("refreshed", changed)
-        self.assertNotIn("permissions.allow", changed)
-        self.assertIn("2 rule(s) in the founder's permissions.allow", standing)
-        self.assertEqual(("", standing), policy.refresh(self.ctx(), self.checks(), self.home))
+        self.assertNotIn("permissions.allow", changed + standing)
+        self.assertEqual(("", ""), policy.refresh(self.ctx(), self.checks(), self.home))
+        self.assertEqual(2, len(policy.delta(self.ctx(), self.checks(), self.home).dead))
 
     def test_the_refresh_writes_rather_than_asking_for_a_command_to_be_run(self):
         """The command was refused by the classifier it exists to inform, so the founder

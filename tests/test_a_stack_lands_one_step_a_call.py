@@ -353,6 +353,10 @@ class TestATypedRemovalKeepsWhatNothingElseHas(GateCase):
         self.assertIn("would not list what is ignored", self.hook_reason(proc))
 
     def test_what_regrows_does_not(self):
+        """A dependency tree beside the `package.json` it is installed from (card 0039)."""
+        (self.tree / "package.json").write_text('{"name": "x"}\n')
+        git(["add", "package.json"], self.tree)
+        git(["commit", "-qm", "a package"], self.tree)
         (self.tree / "node_modules" / "x").mkdir(parents=True)
         (self.tree / "node_modules" / "x" / "index.js").write_text("cache")
         self.assertNotIn("nothing else holds", self.hook_reason(

@@ -22,8 +22,7 @@ tolerance, or reverting the change that surfaced the problem all satisfy the let
 the gate refuses the merge and stops there. Whether to fix, and how, goes back to the
 human who has to live with the answer.
 
-Every check here is local and free — git state, the evidence ledger, the review findings
-already on the board. Nothing on the tool-call path calls the network: that runs inside a
+Every check here is local and free — git state and the evidence ledger. Nothing on the tool-call path calls the network: that runs inside a
 PreToolUse hook, and a gate that costs a round trip on every tool call is a gate that gets
 switched off. The one question put to GitHub is the Stop gate's, once per branch, before it
 says a pull request is missing (`missing`).
@@ -37,7 +36,9 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import subprocess
 import time
+from pathlib import Path
 from typing import Any, Callable
 
 from . import config, store
@@ -453,14 +454,61 @@ def _number_unheard(record: dict[str, Any]) -> bool:
 
 def settle(ctx: GitContext, branch: str, state: str, by: str = "") -> None:
     """Discharge the obligation — merged, or closed without merging. `by` says how, where that
-    is not GitHub's word or the trunk's (`GONE`)."""
+    is not GitHub's word or the trunk's (`GONE`). Its hand-off leaves the board with it."""
     record = _record_of(ctx, branch)
     if record and record.get("state") == OPEN:
         _write(ctx, {**record, "state": state, "settled_at": time.time(),
                      **({SETTLED_BY: by} if by else {})})
+        _close_hand_offs(ctx, {branch, local_branch(record)})
 
 
-def landed(ctx: GitContext, record: dict[str, Any]) -> bool:
+# How the board item the Stop gate files at a hand-off begins, the branch after it.
+HANDED_OFF = "PULL REQUEST open on "
+
+
+def post_hand_off(ctx: GitContext, branch: str, problems: list[str], session_id: str) -> None:
+    """The board's item for the handed-off pull request of `branch`, saying what stands in its
+    way as `problems` says, in place of the one it said before."""
+    from . import board
+
+    _close_hand_offs(ctx, {branch})
+    board.add_open_item(
+        ctx, item_id=f"pr-{branch}-{int(time.time())}",
+        text=(f"{HANDED_OFF}{branch}: "
+              + (f"blocked by {problems[0][:150]}" if problems else "ready to merge")),
+        branch=branch, session_id=session_id, subject_paths=[])
+
+
+def _close_hand_offs(ctx: GitContext, branches: set[str]) -> int:
+    """Close the hand-off items the board carries for `branches`. How many.
+
+    Filed once at the hand-off and closed by nothing: the board said "PULL REQUEST open on
+    feat/work-9db63f15: ready to merge" minutes after that pull request merged, and on every
+    start for the fourteen days an item is kept.
+    """
+    from . import board
+
+    closed = 0
+    for item in board.open_items(ctx, with_provenance=False, limit=None):
+        if item.get("branch") in branches and str(item.get("text", "")).startswith(HANDED_OFF):
+            board.close_open_item(ctx, str(item["id"]))
+            closed += 1
+    return closed
+
+
+def close_settled_hand_offs(ctx: GitContext) -> int:
+    """Close every hand-off item whose branch has no open pull request on record. How many."""
+    from . import board
+
+    live = {name for row in outstanding(ctx)
+            for name in (str(row.get("branch") or ""), local_branch(row))}
+    settled = {str(item.get("branch") or "")
+               for item in board.open_items(ctx, with_provenance=False, limit=None)
+               if str(item.get("text", "")).startswith(HANDED_OFF)} - live
+    return _close_hand_offs(ctx, settled) if settled else 0
+
+
+def landed(ctx: GitContext, record: dict[str, Any], by_content: bool = True) -> bool:
     """Has this record's work already reached the trunk, whatever happened to the record?
 
     Nothing here watches GitHub. The obligation is discharged by `settle`, which is
@@ -482,26 +530,33 @@ def landed(ctx: GitContext, record: dict[str, Any]) -> bool:
     a branch that delivers no file is never settled by it; and a partial match settles
     nothing. What it cannot distinguish — somebody else landing this exact content — is
     the work reaching the trunk either way, which is what the obligation was about.
+    `by_content` False asks the ancestor test alone.
     """
     from . import evidence
-    from .gitctx import _status, is_ancestor
+    from .gitctx import is_ancestor, trunk
 
     branch = local_branch(record)
     if not branch:
         return False
     base = str(record.get("base") or "") or "main"
-    # The branch as this clone has it; once that is gone, as the remote has the head GitHub
-    # opened it on, which is what the pull request holds (#325).
-    work = branch
-    if _status(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], ctx.worktree_root)[0]:
-        work = f"origin/{record.get('branch')}"
-    for trunk in (f"origin/{base}", "origin/HEAD"):
-        if is_ancestor(ctx, work, trunk):
+    work = _work_of(ctx, record, branch)
+    for into in dict.fromkeys(ref for ref in (f"origin/{base}", trunk(ctx).remote) if ref):
+        if is_ancestor(ctx, work, into):
             return True
-    if branch != ctx.branch:
+    if not by_content or branch != ctx.branch:
         return False
     delivered = delivered_paths(ctx, base, branch)
     return bool(delivered) and len(evidence.landed(ctx, delivered)) == len(delivered)
+
+
+def _work_of(ctx: GitContext, record: dict[str, Any], branch: str) -> str:
+    """The record's work as this clone has its branch; once that is gone, as the remote has the
+    head GitHub opened it on, which is what the pull request holds (#325)."""
+    from .gitctx import _status
+
+    if _status(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], ctx.worktree_root)[0]:
+        return f"origin/{record.get('branch')}"
+    return branch
 
 
 def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
@@ -510,8 +565,11 @@ def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
 
     Called by the surfaces that ACT on an open pull request — the Stop gate and the status
     line — rather than from `outstanding`, so reading the board never writes to it. The
-    trunk test runs for one branch when named, because the Stop gate only ever asks about
-    the one it is standing on, and `landed`'s content test can only answer for that tree.
+    content test runs for one branch when named, because the Stop gate only ever asks about
+    the one it is standing on, and `landed`'s content test can only answer for that tree. The
+    ancestor test runs for every record: it answers the same from any tree, and a session that
+    merged its pull request with a merge commit naming no number and went on to its next branch
+    left the last one open.
 
     A branch this clone no longer has anywhere — not as a branch, not as a remote-tracking
     ref — is asked of every record, because that answer is the same from any tree. It is
@@ -542,7 +600,7 @@ def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
             settle(ctx, name, MERGED)
         elif present is not None and not {name, local_branch(record)} & present:
             settle(ctx, name, CLOSED, by=GONE)
-        elif (not branch or branch in (name, local_branch(record))) and landed(ctx, record):
+        elif landed(ctx, record, by_content=not branch or branch in (name, local_branch(record))):
             settle(ctx, name, MERGED)
         else:
             continue
@@ -758,11 +816,10 @@ def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float
     if hours <= 0:
         return []
     from . import sessions
-    from .gitctx import trunk_ref
-    from .gitpolicy import TRUNK_NAMES
+    from .gitctx import trunk
 
-    trunk = trunk_ref(ctx)
-    if not trunk:
+    found = trunk(ctx)
+    if not found.remote:
         return []
     known = _filed_names(ctx)
     try:
@@ -772,8 +829,8 @@ def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float
     now = time.time()
     out = [
         (branch, (now - committed) / 3600.0)
-        for branch, committed in _unmerged_branches(ctx, trunk)
-        if branch not in known and branch not in TRUNK_NAMES
+        for branch, committed in _unmerged_branches(ctx, found.remote)
+        if branch not in known and branch != found.name
         and (now - committed) / 3600.0 >= hours
     ]
     return sorted(out, key=lambda row: row[1], reverse=True)
@@ -863,7 +920,7 @@ def hand_off(ctx: GitContext, record: dict[str, Any], blockers: list[str],
     """
     latest = _records(ctx).get(str(record.get("branch") or "")) or record
     _write(ctx, {**latest, "handed_off_at": time.time(), "blockers": blockers[:8],
-                 **_shown(ctx.head, blockers, session_id)})
+                 **_shown(blockers, session_id)})
 
 
 def refresh_blockers(ctx: GitContext, branch: str, problems: list[str] | None = None) -> bool:
@@ -885,76 +942,41 @@ def refresh_blockers(ctx: GitContext, branch: str, problems: list[str] | None = 
     if now == list(record.get("blockers") or []):
         return False
     _write(ctx, {**record, "blockers": now})
+    post_hand_off(ctx, branch, now, str(record.get("session_id") or ""))
     return True
 
 
 def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
-    """Everything standing between this branch and a merge, in plain language.
+    """Everything standing between this branch and a merge, in plain language: what the merge
+    gate holds of its own head and diff (`mergecheck.judge`) and the `independent-reviewer`'s
+    blocking verdict, without what the founder's word after seeing it took off.
 
-    `delivery.ready` is the same check `claude-bp-ship --pr` runs before opening one, so a
-    branch cannot pass at open time and silently fail at merge time for a different reason.
-    On top of it: the review findings already on the board, which are the ones a human
-    reviewer would have raised if this repository had a human reviewer.
-
-    Only review findings — not every open item. This module writes an open item of its own
-    when it hands a pull request to the founder, and counting that would make an open pull
-    request its own reason for not being merged: refused forever, by itself, for existing.
-    Unverified finishes are left to `delivery.ready`, which already reads their ledger.
+    The same list for the Stop gate's hand-off, the founder's status line and the merge, so a
+    pull request shown as ready is the one that merges. Nothing else: a red record of another
+    tree, an UNVERIFIED finish, a review finding of the commit reviewer and a migration number
+    were listed too, and in thirty days stood in front of 50 merges, 3 of them rightly
+    (decision 0144). The suite passing on the commit the merge takes is what decides green.
     """
-    from . import delivery
+    from . import mergecheck
 
     # As this clone names it, the local branch, where GitHub has it on another head (#325).
     branch = head or ctx.branch
     # A record whose head IS its base is misfiled, not strict — the branch can never gain
-    # commits over itself, so the gate would refuse forever (#79). Judging it on the
-    # session's tree is the older, wronger answer; saying nothing is the honest one.
+    # commits over itself, so the gate would refuse forever (#79).
     if branch == base:
         return []
-    problems = (
-        list(delivery.ready(ctx, base, merging=True)) if branch == ctx.branch
-        else _about_the_pull_request(ctx, base, branch)
-    )
-    from . import migration_numbers
-
-    problems = _with_the_founders_word(ctx, branch, problems)
-    problems.extend(_not_merged_past(ctx, branch, _findings(ctx, base, branch)))
-    problems.extend(migration_numbers.clashes(ctx, base, branch))
-    return problems
+    record = _record_of(ctx, branch) or {"branch": branch, "base": base}
+    problems = mergecheck.judge(ctx, record, base, branch).problems
+    problems += mergecheck.blocking_review(ctx, record, branch)
+    return _not_merged_past(ctx, branch, problems)
 
 
-def _with_the_founders_word(ctx: GitContext, branch: str, problems: list[str]) -> list[str]:
-    """`problems` without the UNVERIFIED finish the founder accepted, or with the one they did
-    not accept set against the one they did.
-
-    Nothing removes an unverified finish, so the list the merge refusal promised to empty
-    could not empty, and the founder's `+merge` after it was put to them changed nothing
-    (#243). Whether to merge work that finished unproven is theirs, and that word is it.
-    """
-    from . import delivery
-
-    unverified = [problem for problem in problems if delivery.UNVERIFIED in problem]
-    if not unverified:
-        return problems
-    record = _record_of(ctx, branch) or {}
-    if _finish_accepted(ctx, branch, record):
-        return [problem for problem in problems if problem not in unverified]
-    past = _past_the_word(ctx, branch, record)
-    return [problem + past if problem in unverified else problem for problem in problems]
-
-
-# When the founder's `+merge` named a pull request whose unverified finish had been put to
-# them — the Stop gate's hand-off listed it, or a refused merge did — and the commit that
-# finish was filed on.
-FINISH_ACCEPTED = "unverified_accepted_at"
-FINISH_ACCEPTED_ON = "unverified_accepted_head"
 
 # When a merge of this pull request was last refused over its blockers, which that refusal
 # told the session to take to the founder.
 REFUSED = "refused_at"
 
-# The commit of the branch at which its UNVERIFIED finish was last put to the founder, and the
-# session it was put to: the chat the founder's next word is said in.
-SHOWN_ON = "unverified_shown_head"
+# The session a refusal or a hand-off was last put to: the chat the founder's next word is said in.
 SHOWN_TO = "shown_to"
 
 # The review findings a refusal or a hand-off last listed, as it listed them, and those the
@@ -964,57 +986,12 @@ FINDINGS_ACCEPTED = "findings_accepted"
 # How `mergecheck` lists a change to the files that decide what a green run is. Decided by the
 # founder as a review finding is: their `+merge` after seeing it takes it off (decision 0120).
 DECIDES_GREEN = "changes what decides green: "
-# A review finding as `_findings` lists it among a merge's blockers, or such a change.
-_FINDING = re.compile(rf"^(?:\d+ review finding\(s\): |{re.escape(DECIDES_GREEN)})")
-
-
-def _finish_accepted(ctx: GitContext, branch: str, record: dict[str, Any]) -> bool:
-    """Has the founder accepted this branch's unverified finish, as the branch stands now?
-
-    By the commit, not the clock. The Stop gate files a finish again on every turn that ends
-    the same way, each one newer than the word, so a word read against the time never outlived
-    the next Stop (#246). A finish on the commit they accepted is the finish they accepted; one
-    on a later commit is new work, and is put to them again. A finish filed before rows
-    carried a commit is read by its time, as it was.
-    """
-    from . import delivery
-
-    finishes = delivery.unverified_finishes(ctx, branch)
-    if not finishes or record.get("state") != OPEN:
-        return False
-    latest = finishes[-1]
-    accepted_on = str(record.get(FINISH_ACCEPTED_ON) or "")
-    if accepted_on and latest.get("head"):
-        return latest.get("head") == accepted_on
-    accepted = delivery.stamp(record.get(FINISH_ACCEPTED))
-    return accepted > 0 and accepted >= delivery.stamp(latest.get("recorded_at"))
-
-
-def _accept_its_finish(ctx: GitContext, record: dict[str, Any], said: float) -> None:
-    """Record the founder's word, said at `said`, as their decision on the finish they were
-    shown, if any.
-
-    Shown, not merely filed: a `+merge` said about the pool before anybody told them one of
-    its pull requests finished unproven is not a decision about that. The refusal that lists
-    it is what shows it to them, and their next word is. Shown on its commit: the Stop that
-    ended the turn after the refusal filed the same finish again, and read by its newest row
-    the word always came before the showing (#246). Shown before the word: one read back from
-    the transcript after the fact is still a word about what they had seen when they said it.
-    """
-    from . import delivery
-
-    finishes = delivery.unverified_finishes(ctx, local_branch(record))
-    if not finishes:
-        return
-    head = str(finishes[-1].get("head") or "")
-    # Every row of the finish they are deciding: each one filed on this commit, or each one
-    # filed before rows carried a commit — which is how the same finish came to be on record
-    # three times over by the evening it was reported.
-    same = [row for row in finishes if str(row.get("head") or "") == head]
-    first = min(delivery.stamp(row.get("recorded_at")) for row in same)
-    shown = max(delivery.stamp(record.get("handed_off_at")), delivery.stamp(record.get(REFUSED)))
-    if 0 < shown <= said and (first <= shown or _shown_on(record, head)):
-        _write(ctx, {**record, FINISH_ACCEPTED: said, FINISH_ACCEPTED_ON: head})
+# How `mergecheck.blocking_review` lists the `independent-reviewer`'s blocking verdict on the
+# diff as it stands, decided by the founder as a review finding is (#426).
+REVIEW_BLOCKING = "the independent review found "
+# Either of those, as a merge's blockers list it.
+_FINDING = re.compile(rf"^(?:{re.escape(DECIDES_GREEN)}"
+                      rf"|{re.escape(REVIEW_BLOCKING)})")
 
 
 def _accept_its_findings(ctx: GitContext, branch: str, said: float) -> None:
@@ -1022,7 +999,7 @@ def _accept_its_findings(ctx: GitContext, branch: str, said: float) -> None:
     refusal or a hand-off listed to them before it.
 
     A finding is a rule's claim about the code, and whether a pull request merges with it
-    standing is the founder's to say, as it is for an UNVERIFIED finish. The refusal promised
+    standing is the founder's to say. The refusal promised
     the merge "as soon as the list above is empty", and nothing but rewriting the code to dodge
     the rule emptied it: a guard on a new test was flagged, the founder said `+merge` after
     reading it, and the merge was refused again with the same list (#283). Kept for the pull
@@ -1039,50 +1016,21 @@ def _accept_its_findings(ctx: GitContext, branch: str, said: float) -> None:
         _write(ctx, {**record, FINDINGS_ACCEPTED: accepted})
 
 
-def _shown_on(record: dict[str, Any], head: str) -> bool:
-    """Whether `head` is the commit the founder was last shown "carries an UNVERIFIED finish" at.
-
-    A finish first filed there after the showing is still the one they were shown. The refusal
-    says their word decides it "for the branch at this commit", and the Stop that ended the
-    turn which showed it filed the finish on that commit for the first time: the row the
-    refusal read was on the commit before (#268).
-    """
-    return bool(head) and head == str(record.get(SHOWN_ON) or "")
-
-
-def _past_the_word(ctx: GitContext, branch: str, record: dict[str, Any]) -> str:
-    """What the founder's word accepted, and the finish filed past it. "" with no word."""
-    from . import delivery
-
-    finishes = delivery.unverified_finishes(ctx, branch)
-    if not finishes or not delivery.stamp(record.get(FINISH_ACCEPTED)):
-        return ""
-    accepted_on = str(record.get(FINISH_ACCEPTED_ON) or "")
-    latest = finishes[-1]
-    head = str(latest.get("head") or "")
-    why = str(latest.get("reason") or "").strip().splitlines()
-    return (
-        " — the founder's `+merge` accepted "
-        + (f"the finish on {accepted_on[:8]}" if accepted_on else "an earlier finish")
-        + ("; this one was filed on " + head[:8] if head else "; this one was filed after it")
-        + (f": {why[0][:160]}" if why else "")
-    )
-
-
 def note_refusal(ctx: GitContext, branch: str, head: str = "", problems: list[str] | None = None,
                  session_id: str = "") -> None:
     """Record that this branch's blockers, `problems`, were just put to the founder by a refused
-    merge, read at `head` of the branch, in the chat `session_id` is."""
+    merge, in the chat `session_id` is. `head` is what `pre-tool` passes, and nothing reads it
+    since an UNVERIFIED finish is no longer listed (decision 0144)."""
+    del head
     record = _record_of(ctx, branch)
     if record and record.get("state") == OPEN:
-        _write(ctx, {**record, REFUSED: time.time(), **_shown(head, problems or [], session_id)})
+        _write(ctx, {**record, REFUSED: time.time(), **_shown(problems or [], session_id)})
 
 
-def _shown(head: str, problems: list[str], session_id: str) -> dict[str, Any]:
-    """What a refusal or a hand-off put to the founder: the commit, when it listed an UNVERIFIED
-    finish, the review findings it listed, and the session it reached."""
-    return {SHOWN_ON: head if awaits_the_founder(problems) else "", SHOWN_TO: session_id,
-            SHOWN_FINDINGS: findings_in(problems)}
+def _shown(problems: list[str], session_id: str) -> dict[str, Any]:
+    """What a refusal or a hand-off put to the founder: the findings it listed, which their next
+    word takes off, and the session it reached."""
+    return {SHOWN_TO: session_id, SHOWN_FINDINGS: findings_in(problems)}
 
 
 def findings_in(problems: list[str]) -> list[str]:
@@ -1091,56 +1039,12 @@ def findings_in(problems: list[str]) -> list[str]:
 
 
 def awaits_the_founder(problems: list[str]) -> bool:
-    """Whether a merge's list still carries an UNVERIFIED finish, which only the founder's word
-    takes off it: `blockers` leaves off the one they have accepted."""
-    from . import delivery
+    """Whether a merge's list carries an item only the founder's word takes off: a change to what
+    decides green, the reviewer's blocking verdict, code changed since their `+merge`, or a
+    migration that loses data. Their word may be in the transcript and nowhere else."""
+    from . import mergecheck
 
-    return any(delivery.UNVERIFIED in problem for problem in problems)
-
-
-def _findings(ctx: GitContext, base: str, branch: str) -> list[str]:
-    """Review findings that are still this pull request's problem.
-
-    Three ways one stops being that, each earned: it is about a file the pull request does
-    not touch (#69), the founder has ruled it false (#75), or the rule that raised it no
-    longer fires (#80).
-    """
-    from . import board, drafts, provenance
-
-    out: list[str] = []
-    in_diff = _files_against(ctx, base, branch)
-    for item in board.open_items(ctx, branch=branch):
-        if item.get("provenance") != provenance.FRESH or not str(item.get("id", "")).startswith("review-"):
-            continue
-        # Only findings in files this pull request actually changes. The workflow REQUIRES
-        # `git merge origin/main` before merging, and that import brought every open
-        # finding in main onto the branch — a pull request of eight markdown files was
-        # refused over SQL interpolation in a Python module it never touched, and the
-        # longer main got the more it inherited, so syncing with main could never go green
-        # (#69). Subjects are compared against the diff from the merge base, which is the
-        # pull request's own diff and not "every file the branch's commits touched".
-        # `drafts.subject_paths`, not a plain read: `provenance.stamp` stores these as
-        # dicts carrying a blob hash, and reading them as strings gives an empty list for
-        # every real item. That is the defect that helper was written for, and doing it by
-        # hand here would have silently dropped every finding instead of the stale ones.
-        subjects = drafts.subject_paths(item)
-        if subjects and in_diff is not None and not (set(subjects) & in_diff):
-            continue
-        # A finding the founder has ruled out is not a blocker. Without this the only ways
-        # to clear a false positive were to rewrite correct code or to stop using the gate,
-        # and a permanent block over code that is right is how a gate gets switched off.
-        text = str(item.get("text", ""))
-        if _all_dismissed(ctx, text, subjects):
-            continue
-        # And one whose RULE no longer fires is not a blocker either. A finding is a claim
-        # about code as it stands, so fixing a detector has to clear what the broken
-        # detector filed — the `sql-interpolation` corrected in #78 was still counted ten
-        # sightings later, over code the current rule reads as clean (#80).
-        if _stale(ctx, text, subjects):
-            board.close_open_item(ctx, str(item.get("id", "")))
-            continue
-        out.append(text[:200])
-    return out
+    return any(not mergecheck.the_sessions(problem) for problem in problems)
 
 
 def _not_merged_past(ctx: GitContext, branch: str, findings: list[str]) -> list[str]:
@@ -1148,80 +1052,6 @@ def _not_merged_past(ctx: GitContext, branch: str, findings: list[str]) -> list[
     (`_accept_its_findings`)."""
     accepted = set((_record_of(ctx, branch) or {}).get(FINDINGS_ACCEPTED) or [])
     return [text for text in findings if text not in accepted]
-
-
-def _all_dismissed(ctx: GitContext, text: str, subjects: list[str]) -> bool:
-    """Has every detector named in this item been ruled out for every file it names?
-
-    Conservative on both axes: an item naming a detector this cannot parse, or one path
-    that is still live, stays a blocker. Silence is the wrong way to be wrong here.
-    """
-    from . import board
-
-    ruled_out = board.dismissed(ctx)
-    if not ruled_out or not subjects:
-        return False
-    detectors = {part.split(" in ")[0].strip() for part in text.split(":", 1)[-1].split(",")}
-    detectors = {d for d in detectors if d}
-    if not detectors:
-        return False
-    return all(f"{d}:{p}" in ruled_out for d in detectors for p in subjects)
-
-
-def _stale(ctx: GitContext, text: str, subjects: list[str]) -> bool:
-    """Has every rule this finding names stopped firing on every file it names?
-
-    Conservative in the same direction as `_all_dismissed`: a detector this cannot parse,
-    a file it cannot read, or one path where the rule still fires all keep the finding.
-    Retiring on the strength of not knowing is how a real finding disappears.
-    """
-    from . import reviewrules
-
-    detectors = _detectors_in(text)
-    if not detectors or not subjects:
-        return False
-    return not any(
-        reviewrules.still_fires(ctx.worktree_root, detector, path)
-        for detector in detectors for path in subjects
-    )
-
-
-def _detectors_in(text: str) -> set[str]:
-    """The rule names an item's summary lists, out of `<name> in <path>, <name> in <path>`."""
-    named = {part.split(" in ")[0].strip() for part in text.split(":", 1)[-1].split(",")}
-    return {name for name in named if name and " " not in name}
-
-
-def _about_the_pull_request(ctx: GitContext, base: str, head: str) -> list[str]:
-    """The blockers that are facts about `head`, when the session is standing elsewhere.
-
-    A merge is not a write to a working tree, and a session in a main checkout is the
-    normal case for anything that coordinates work — reading pull requests, merging,
-    releasing. Judging the merge on the occupied tree refused every one of them, and each
-    reason named the wrong subject (#74): "no commits on top of main" measured on a
-    checkout that is not supposed to carry any, an UNVERIFIED finish belonging to a
-    different session's task hours earlier, and findings in files the pull request never
-    touches.
-
-    Deliberately a SUBSET of `delivery.ready`. Two of its checks are about a working tree
-    rather than a branch — uncommitted changes, and the red-suite record written per tree —
-    and a tree the pull request has nothing to do with cannot speak for it. Everything that
-    is genuinely about the branch is still asked, of the branch.
-    """
-    from . import delivery, evidence
-
-    problems: list[str] = []
-    if not delivery.commits_since(ctx, base, head):
-        problems.append(f"no commits on {head} over {base}")
-    said = evidence.red_problem(ctx, head)
-    if said:
-        problems.append(said)
-    unproven = evidence.unproven(ctx, head, delivery.merged_tree(ctx, head))
-    if unproven:
-        problems.append(unproven)
-    if delivery.unverified_on(ctx, head):
-        problems.append(f"{head} {delivery.UNVERIFIED}")
-    return problems
 
 
 def _files_against(ctx: GitContext, base: str, head: str = "HEAD") -> set[str] | None:
@@ -1249,10 +1079,53 @@ def _files_against(ctx: GitContext, base: str, head: str = "HEAD") -> set[str] |
     return None
 
 
-def files_of(ctx: GitContext, base: str, head: str = "HEAD") -> set[str] | None:
-    """The files a pull request of `head` into `base` changes, or None when git cannot say:
-    a caller that narrows on the answer then narrows nothing."""
-    return _files_against(ctx, base, head)
+# How many other open pull requests a branch is measured against: two git calls each, asked by
+# `claude-bp status` per row and by the Stop that hands one off.
+COLLISION_ROWS = 8
+
+
+def collisions(ctx: GitContext, branch: str) -> list[str]:
+    """Each other open pull request of this clone that changes a file `branch`'s does and that git
+    cannot merge beside it, one line apiece naming it and the files. [] where git cannot say.
+
+    Two trees writing one file is allowed, since a lease holds in its own tree (#163). An
+    end-to-end checkup's two sessions did, and both pull requests were then shown as ready to
+    merge, though whichever merged second would conflict. Asked of git alone: the files both
+    change, then `git merge-tree` on the two heads, so lines that merge cleanly are not named.
+    """
+    mine = _record_of(ctx, branch) or {"branch": branch}
+    here = local_branch(mine)
+    base = str(mine.get("base") or "main")
+    ours = _files_against(ctx, base, here) or set()
+    found = (_collision(ctx, here, ours, row, base) for row in outstanding(ctx)[:COLLISION_ROWS])
+    return [line for line in found if line]
+
+
+def _collision(ctx: GitContext, here: str, ours: set[str], row: dict[str, Any], base: str) -> str:
+    """`row`'s line for `collisions`, or "" where it changes none of `ours` or git merges it."""
+    from .gitctx import _status
+
+    there = local_branch(row)
+    theirs = _files_against(ctx, str(row.get("base") or base), there) if there != here else None
+    both = sorted(ours & (theirs or set()))
+    if not both:
+        return ""
+    code, _ = _status(["merge-tree", "--write-tree", "--name-only", "--no-messages", here, there],
+                      ctx.worktree_root)
+    if code != 1:
+        # 0 merges cleanly; any other is git unable to say (no `--write-tree` before 2.38),
+        # which names nobody, as the docstring of `collisions` says.
+        return ""
+    named = f"#{row['number']}" if row.get("number") else there
+    return (f"{named} on {there} changes {', '.join(both[:4])} too and git finds them in "
+            "conflict: whichever merges second needs a rebase onto the first")
+
+
+def collision_note(ctx: GitContext, branch: str) -> str:
+    """`collisions` as a paragraph a hand-off ends with, or ""."""
+    found = collisions(ctx, branch)
+    return ("\nAnother open pull request of this clone changes the same lines:\n"
+            + "\n".join(f"  - {line}" for line in found)) if found else ""
 
 
 def delivered_paths(ctx: GitContext, base: str, head: str = "") -> list[str]:
@@ -1328,13 +1201,10 @@ def _trees_at_work(ctx: GitContext, session_id: str, base: str,
 
 def the_sessions_to_clear(problems: list[str]) -> bool:
     """Is every item on a merge's list one the session clears with nothing changed in the code
-    and nothing asked of the founder: files set aside, or a run made of the commit it merges?"""
-    from . import delivery, evidence, mergecheck
+    and nothing asked of the founder: a run made of the commit it merges, or a review started?"""
+    from . import mergecheck
 
-    return bool(problems) and all(
-        delivery.UNCOMMITTED in problem or problem.startswith(evidence.STOPPED_RUN)
-        or problem.startswith(evidence.NEVER_RUN) or mergecheck.the_sessions(problem)
-        for problem in problems)
+    return bool(problems) and all(mergecheck.the_sessions(problem) for problem in problems)
 
 
 # When a finish last said to merge a pull request whose merge was refused for want of a run.
@@ -1398,7 +1268,7 @@ def merge_refusal(record: dict[str, Any], problems: list[str]) -> str:
         "assertion, widen a tolerance, revert the change that surfaced the problem — and "
         "which one is acceptable is the founder's call, not yours.\n"
         "Once they have decided, this gate allows the merge as soon as the list above is "
-        f"empty.{_how_a_finish_is_decided(problems)}{_how_findings_are_decided(problems)}"
+        f"empty.{_how_findings_are_decided(problems)}"
     )
 
 
@@ -1406,28 +1276,16 @@ def _how_findings_are_decided(problems: list[str]) -> str:
     """The word that takes the review findings a merge's list carries off it."""
     if not findings_in(problems):
         return ""
-    return ("\nA review finding, or a change to what decides green, listed here is theirs to merge "
-            "past as it stands: a `+merge` they send after seeing this takes it off this pull "
-            "request's list. A finding they rule false "
-            "for good is `claude-bp dismiss <rule> <path>`, run when they ask for it.")
-
-
-def _how_a_finish_is_decided(problems: list[str]) -> str:
-    """The one item on a merge's list that no change empties, and the word that does."""
-    from . import delivery
-
-    if not any(delivery.UNVERIFIED in problem for problem in problems):
-        return ""
-    return ("\nAn UNVERIFIED finish is theirs to accept as it stands: a `+merge` they send "
-            "after seeing this is that decision, for the branch at this commit, and takes it "
-            "off the list. A later commit that finishes unverified is put to them again.")
+    return ("\nA change to what decides green, or the independent review's blocking verdict, "
+            "listed here is theirs to merge past as it stands: a `+merge` they send after seeing "
+            "this takes it off this pull request's list.")
 
 
 def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = True) -> str:
     """The one interruption a pull request gets: merge it, or say why it cannot be.
 
-    `accepted` is whether a `+merge` on record covers this pull request, and without it
-    this does not demand a merge at all. The demand used to read "there is no reviewer and no approval
+    `accepted` is whether a `+merge` on record covers this pull request: with it and nothing in
+    the way, nothing is said ("" — the founder's word is what merges it, decision 0144). The demand used to read "there is no reviewer and no approval
     step in this repository", which was true about GitHub and false about the product: the
     reviewer is the founder and the review happens in the chat. So a session that had been
     told "не кати, буду смотреть" was instructed on every turn to merge anyway, and had to
@@ -1449,28 +1307,10 @@ def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = Tr
             "This will not be raised again."
         )
     if not problems:
-        # WHAT IS ON RECORD, never what the founder feels. The line here read "the founder
-        # has accepted it" and "Their word is already given" — a claim about a person,
-        # made by a gate that cannot see one. It is not merely unverified, it is
-        # unverifiable: the record is one repository-wide flag with no pull request
-        # attached, so even a real `+merge` may have been given for other work in another
-        # session of the same clone.
-        #
-        # It was believed over a check that contradicted it. The session read an empty
-        # `reviewDecision`, was told by this sentence that the word was already given,
-        # and merged two pull requests the founder had explicitly asked it to leave alone
-        # (#192). A gate that asserts a fact it cannot hold outranks the model's own
-        # evidence, which is the opposite of what this plugin is for.
-        return (
-            f"claude-bestpractice: pull request {named} is open, every check passes, and this "
-            "turn was about to end without it being merged. A `+merge` that covers it is "
-            "on record in this repository.\n"
-            "That record cannot say what the founder had in mind, so it may have been "
-            "given for other work: if it was meant for this one, merge it now — a pull "
-            "request left open is work that is finished everywhere except where it counts.\n"
-            "If it was not, or you believe this must not be merged yet, say so to the "
-            "founder in one line and leave it open; this will not be raised again."
-        )
+        # Nothing, where a `+merge` on record covers it. "Merge it now" pushed a session toward a
+        # merge the founder had not named in its chat 7 times in 7 (decision 0144): the word they
+        # said is what merges it, and they said it to the session, which has read it.
+        return ""
     listed = "\n".join(f"  - {p}" for p in problems[:6])
     if the_sessions_to_clear(problems):
         # Theirs to clear, not the founder's: sent to the founder, the session asked them about
@@ -1491,8 +1331,22 @@ def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = Tr
         "pass — how to resolve these is their decision, because the fixes that make a branch "
         "green at merge time are often ones nobody wanted.\n"
         "This will not be raised again; it is now on the board until the pull request is "
-        f"merged or closed.{_how_a_finish_is_decided(problems)}"
+        f"merged or closed."
+        f"{_how_findings_are_decided(problems)}{_what_is_the_sessions(problems)}"
     )
+
+
+def _what_is_the_sessions(problems: list[str]) -> str:
+    """How many items of a list put to the founder the session clears itself: a review it
+    starts, a rebase, a run. "" where none is."""
+    from . import mergecheck
+
+    yours = [problem for problem in problems if mergecheck.the_sessions(problem)]
+    if not yours:
+        return ""
+    return (f"\n{len(yours)} of them {'is' if len(yours) == 1 else 'are'} yours to clear, not "
+            "theirs: do what each says (an `independent-reviewer` started on the diff, a rebase, "
+            "a run) and tell them it is done.")
 
 
 # Raised once per branch, and the marker is per clone rather than per session: a founder
@@ -1573,9 +1427,10 @@ def missing(ctx: GitContext, session_id: str = "") -> tuple[str, bool] | None:
     branch = ctx.branch
     if known(ctx, branch) or demanded(ctx, branch):
         return None
-    from . import delivery, gitpolicy
+    from . import delivery
+    from .gitctx import trunk
 
-    base = gitpolicy.default_branch(ctx) or "main"
+    base = trunk(ctx).name or "main"
     if delivery.ready(ctx, base) or not delivery.carries_its_own(ctx, base):
         return None
     listed = on_github(ctx, branch)
@@ -1672,6 +1527,20 @@ def on_github(ctx: GitContext, branch: str) -> list[dict[str, Any]] | None:
     return [row for row in listed if isinstance(row, dict)]
 
 
+def decline(ctx: GitContext, chat: str) -> None:
+    """Record the founder's `+nopr`, said in `chat` (a harness id, or `config.ANY_CHAT`), about
+    the branch checked out where that chat works. A branch name holds no colon (git refuses one),
+    so `branch:chat` reads back whole."""
+    config.pool_word(ctx, config.APPROVE_NOPR, f"{ctx.branch}:{chat}")
+
+
+def declined(ctx: GitContext, chat: str) -> bool:
+    """Did the founder say `+nopr` in `chat` while the checked-out branch was this one? A word
+    recorded where no chat was known stands for every chat on that branch."""
+    said = (config.asked_for(ctx, config.APPROVE_NOPR) or "").split()
+    return any(f"{ctx.branch}:{who}" in said for who in {chat, config.ANY_CHAT} if who)
+
+
 def open_demand(branch: str, base: str, asked: bool = True, accepted: bool = False) -> str:
     """The turn ended with finished work that never became a pull request.
 
@@ -1708,7 +1577,8 @@ def open_demand(branch: str, base: str, asked: bool = True, accepted: bool = Fal
         "decision they own:\n"
         f"  gh pr create --base {base} --fill\n"
         "If the founder has paused this work, add `--draft`: a draft is left alone until it "
-        "is marked ready. `claude-bp-ship --pr` opens one with a body written for them.\n"
+        "is marked ready. `claude-bp-ship --pr` opens one with a body written for them. "
+        "A founder who wants none for this branch says `+nopr`, typed in this chat.\n"
         f"{merge}\n"
         "This will not be raised again for this branch."
     )
@@ -1797,8 +1667,120 @@ def _merge_call(command: str):
 
     if not shellcmd.commands(command):
         return _MERGES_SHELL.search(shellcmd.outside_quotes(command))
-    merging = (argv for argv in shellcmd.runs(command, "gh", "pr", "merge") if _merges(argv))
+    merging = (argv for argv in [*shellcmd.runs(command, "gh", "pr", "merge"),
+                                 *_aliased_merges(command)] if _merges(argv))
     return next(merging, None)
+
+
+# gh's own commands, which an alias of the same name never shadows.
+_GH_COMMANDS = frozenset({
+    "alias", "api", "attestation", "auth", "browse", "cache", "co", "codespace", "completion",
+    "config", "extension", "gist", "gpg-key", "help", "issue", "label", "org", "pr", "project",
+    "release", "repo", "ruleset", "run", "search", "secret", "ssh-key", "status", "variable",
+    "version", "workflow", "agent-task", "preview", "copilot",
+})
+
+
+def _aliased_merges(command: str) -> list[list[str]]:
+    """Each merge this line makes through a gh alias, as the `gh pr merge …` it runs: an alias
+    the line calls, expanded from gh's own table (`_gh_aliases`) or from a `gh alias set` earlier
+    on the line, and a `gh alias set` whose expansion merges, which is a merge set up to run on a
+    word given for something else (`gh alias set mm "pr merge" && gh mm 12`)."""
+    from . import shellcmd
+
+    found: list[list[str]] = []
+    made: dict[str, str] = {}
+    table: list[dict[str, str]] = []
+    for each in shellcmd.parse(command or "").commands:
+        argv = shellcmd.unwrapped(each.argv())
+        if len(argv) > 1 and argv[0].rsplit("/", 1)[-1] == "gh":
+            found += _merges_through_alias(argv, made, table)
+    return found
+
+
+def _merges_through_alias(argv: list[str], made: dict[str, str], table: list) -> list[list[str]]:
+    """`_aliased_merges` for one `gh` call: `made` holds the aliases set earlier on the line, and
+    `table` gh's own, read once, the first time a call needs it."""
+    if argv[1:3] == ["alias", "set"] and len(argv) > 4:
+        made[argv[3]] = argv[4]
+        return [["gh", "pr", "merge"]] if _expansion_merges(argv[4], []) else []
+    if argv[1] in _GH_COMMANDS:
+        return []
+    expansion = _alias_expansion(argv[1], made, table)
+    if expansion and _expansion_merges(expansion, argv[2:]):
+        return [_as_a_merge(expansion, argv[2:])]
+    return []
+
+
+def _alias_expansion(name: str, made: dict[str, str], table: list) -> str:
+    """What gh alias `name` expands to: one set earlier on the line, else gh's own table, read the
+    first time a call needs it; "" for none."""
+    if name not in made and not table:
+        table.append(_gh_aliases())
+    return made.get(name) or (table[0] if table else {}).get(name, "")
+
+
+def _expansion_merges(expansion: str, args: list[str]) -> bool:
+    """Does a gh alias's expansion, called with `args`, merge: `pr merge`, a merge through
+    `gh api`, or a shell alias (`!…`) whose line does either?"""
+    if expansion.startswith("!"):
+        line = " ".join([expansion[1:], *map(shlex.quote, args)])
+        return bool(merge_line("Bash", line) or _merge_call(line))
+    words = expansion.split()
+    return words[:2] == ["pr", "merge"] or (words[:1] == ["api"] and "merge" in expansion)
+
+
+def _as_a_merge(expansion: str, args: list[str]) -> list[str]:
+    """The `gh pr merge` an alias that merges runs, its own words and the caller's after them."""
+    words = expansion.split()
+    if words[:2] == ["pr", "merge"]:
+        return ["gh", *words, *args]
+    return ["gh", "pr", "merge", *[arg for arg in args if arg.isdigit()][:1]]
+
+
+def _gh_aliases() -> dict[str, str]:
+    """gh's own alias table: what `gh alias list` prints, or where gh cannot be run, the
+    `aliases:` of its `config.yml` (under `GH_CONFIG_DIR`, else `$XDG_CONFIG_HOME/gh` or
+    `~/.config/gh`)."""
+    listed = _gh_alias_list()
+    if listed is not None:
+        return listed
+    home = os.environ.get("GH_CONFIG_DIR") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gh")
+    try:
+        lines = Path(home, "config.yml").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    start = next((at for at, line in enumerate(lines) if line.rstrip() == "aliases:"), None)
+    if start is None:
+        return {}
+    block = []
+    for line in lines[start + 1:]:
+        if line and not line[0].isspace():
+            break
+        block.append(line.strip())
+    return _alias_lines(block)
+
+
+def _gh_alias_list() -> dict[str, str] | None:
+    """What `gh alias list` prints, or None where gh cannot be run here."""
+    try:
+        done = subprocess.run(["gh", "alias", "list"], capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        # No gh to ask: the caller reads gh's config.yml instead, the table gh itself reads.
+        return None
+    return _alias_lines(done.stdout.splitlines()) if done.returncode == 0 else None
+
+
+def _alias_lines(lines: list[str]) -> dict[str, str]:
+    """`name: expansion` lines, as `gh alias list` and `config.yml` write them, quotes taken off."""
+    table = {}
+    for line in lines:
+        name, colon, expansion = line.partition(":")
+        if colon and name.strip():
+            table[name.strip().strip("'\"")] = expansion.strip().strip("'\"")
+    return table
 
 
 def _merges(argv: list[str]) -> bool:
@@ -1865,21 +1847,21 @@ def merge_line(tool_name: str, command: str) -> str:
 
     if _merge_hidden(command):
         return _UNREADABLE_MERGE
-    merges = [argv for argv in shellcmd.runs(command, "gh", "pr", "merge") if _merges(argv)]
+    merges = [argv for argv in [*shellcmd.runs(command, "gh", "pr", "merge"),
+                                *_aliased_merges(command)] if _merges(argv)]
     if len(merges) > 1:
         return _several_merges(merges)
-    return _as_written(merges[0], command) if merges else ""
+    return _as_written(merges[0]) if merges else ""
 
 
-def _as_written(argv: list[str], command: str) -> str:
-    """Why the one merge on this line cannot be judged as it is written; "" when it can."""
-    from . import shellcmd
-
+def _as_written(argv: list[str]) -> str:
+    """Why the one merge on this line cannot be judged as it is written; "" when it can. What
+    the line does around it is no reason: a line whose status is not the merge's is settled on
+    GitHub's word, not on that status (`merged_as_held`, decision 0145)."""
     selector = _merge_selector(argv)
     if selector and not selector.isdigit() and not number_in(selector):
         return _nameless_merge(argv, selector)
-    masked = shellcmd.masked_by(command, argv)
-    return _masked_merge(argv, masked) if masked else ""
+    return ""
 
 
 def _merge_hidden(command: str) -> bool:
@@ -1975,24 +1957,44 @@ def _nameless_merge(argv: list[str], selector: str) -> str:
     )
 
 
-# How each operator lets a line succeed when its merge did not.
-_MASKS = {
-    "|": "hands the line the status of the command the merge's output goes to",
-    "|&": "hands the line the status of the command the merge's output goes to",
-    ";": "runs what follows whatever the merge did",
-    "||": "lets the line succeed when the merge failed, or never ran",
-    "&": "leaves the merge running in the background, where it has no status",
-}
+def merged_as_held(ctx: GitContext, tool_name: str, command: str, merge: dict[str, Any]) -> bool:
+    """Whether the merge held under a call that succeeded did merge (or queue), so it is finished.
+
+    The call's success where its status is the merge's own: a tool's result, a shell line whose
+    status nothing after the merge stands in for. Where something does (`| tail`, `; gh pr view`,
+    `|| true`, a `&`), the call can succeed when the merge did not, and GitHub is asked; where it
+    cannot answer, nothing is finished, and `reconcile` settles the record once the trunk holds
+    the work. The refusal of such lines this replaces was wrong 57 times of 65 (decision 0145).
+    """
+    from . import shellcmd
+
+    found = _merge_call(command) if tool_name == "Bash" else None
+    if not isinstance(found, list) or not shellcmd.masked_by(command, found):
+        return True
+    return _github_says_merged(ctx, merge)
 
 
-def _masked_merge(argv: list[str], joint: str) -> str:
-    shown = _as_a_call(argv)
-    return (
-        f"claude-bestpractice: `{joint}` on this line {_MASKS[joint]}, so "
-        f"the call can succeed when `{shown}` did not, and a merge is finished on the call's "
-        "result: the founder's word spent, the pull request settled and its cards closed. Run "
-        f"it as a call of its own, or join the line around it with `&&`:\n  {shown}"
-    )
+def _github_says_merged(ctx: GitContext, merge: dict[str, Any]) -> bool:
+    """Does GitHub say the pull request `merge` names is merged, or queued to merge when the
+    merge only asked for that? False where it cannot be asked or does not say."""
+    import json
+    import shutil
+
+    gh = shutil.which("gh")
+    selector = str(_as_number(merge.get("number")) or merge.get("head") or merge.get("branch") or "")
+    if not gh or not selector:
+        return False
+    try:
+        proc = subprocess.run([gh, "pr", "view", selector, "--json", "state,autoMergeRequest"],
+                              cwd=str(ctx.worktree_root), stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=_GH_LOOK_SECONDS, check=False)
+        said = json.loads(proc.stdout or "{}") if proc.returncode == 0 else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+    if not isinstance(said, dict):
+        return False
+    return said.get("state") == "MERGED" or bool(merge.get("queued") and said.get("autoMergeRequest"))
 
 
 def head_of(tool_name: str, command: str, tool_input: dict[str, Any], cwd: str = "") -> str:
@@ -2277,8 +2279,7 @@ def _pushed_as(ctx: GitContext, branch: str, base: str = "") -> str:
     `origin/main` tracks `main` until it gains a commit, and the trunk or the base is never the
     head of a pull request into it.
     """
-    from .gitctx import _status
-    from .gitpolicy import TRUNK_NAMES
+    from .gitctx import _status, trunk
 
     fields = ("%(refname)", "%(push)", "%(push:remotename)", "%(push:track)",
               "%(upstream)", "%(upstream:remotename)", "%(upstream:track)")
@@ -2293,7 +2294,7 @@ def _pushed_as(ctx: GitContext, branch: str, base: str = "") -> str:
     for ref, remote, track in (row[1:4], row[4:7]):
         prefix = f"refs/remotes/{remote}/"
         name = ref[len(prefix):] if ref.startswith(prefix) else ""
-        if name and not track and name not in (*TRUNK_NAMES, base):
+        if name and not track and name not in (trunk(ctx).name, base):
             return name
     return ""
 
@@ -2687,11 +2688,10 @@ def accept_merges(ctx: GitContext, approvals: dict[str, str],
     Pull requests named by an earlier word and still open stay named. A draft is not named:
     it is work the founder paused, and a word about the finished ones is not a word about it.
 
-    A pull request whose UNVERIFIED finish was put to the founder before this word is
-    recorded as accepted with it, on the commit it was filed on, so that `blockers` stops
-    listing what they have decided. So is one put to them in this chat that the word does not
-    name: a merge of a pull request the chat did not open is refused over its finish where the
-    founder reads it, and the word they answer with is the one merge it allows (#268).
+    A pull request whose findings were put to the founder before this word has them taken off
+    its list. So does one put to them in this chat that the word does not name: a merge of a
+    pull request the chat did not open is refused where the founder reads it, and the word they
+    answer with is the one merge it allows (#268).
 
     `at` is when the word was said, for one read back from the transcript after the fact
     (`founder.catch_up`): it names what was open then, never a pull request opened since,
@@ -2705,7 +2705,6 @@ def accept_merges(ctx: GitContext, approvals: dict[str, str],
     named = _open_when_said(ours, still_open, said)
     shown_here = {entry for entry, record in still_open.items() if ours(record.get(SHOWN_TO))}
     for entry in sorted(named | shown_here):
-        _accept_its_finish(ctx, still_open[entry], said)
         _accept_its_findings(ctx, str(still_open[entry].get("branch") or ""), said)
     named |= _shown_before(ctx, session_id, said, still_open)
     _note_the_commits(ctx, named, still_open)

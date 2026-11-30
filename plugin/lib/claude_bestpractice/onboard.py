@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import knowledge, repomap
+from . import knowledge, repomap, testcount
 from .gitctx import GitContext
 
 MAX_ENTITIES = 10
@@ -62,6 +62,12 @@ class Findings:
     has_tests: bool = False
 
 
+def has_test_files(paths: list[str], root: Path) -> bool:
+    """Whether any of `paths` is a test of the runners of the tree at `root`, not a name that
+    holds the word (`config/latest.py`)."""
+    return any(testcount.a_test_path(path, root, support=False) for path in paths)
+
+
 def _read(path: Path, limit: int = 200_000) -> str:
     try:
         return path.read_text(encoding="utf-8", errors="replace")[:limit]
@@ -86,9 +92,7 @@ def detect(ctx: GitContext) -> Findings:
 
     facts = repomap.scan(ctx)
     found.file_count = len(facts)
-    found.has_tests = any(
-        "test" in fact.path.lower() or "spec" in fact.path.lower() for fact in facts
-    )
+    found.has_tests = has_test_files([fact.path for fact in facts], root)
 
     found.entities = rank_entities(facts)
     return found

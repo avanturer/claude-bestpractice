@@ -36,10 +36,11 @@ import shutil
 import subprocess
 import time
 from dataclasses import dataclass, asdict, field, replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
-from . import hookio, store
+from . import claude_process, hookio, store
+from .claude_process import start_time as pid_fingerprint
 from .gitctx import GitContext, GitError, worktree_paths
 
 # Older than this and the board stops calling the session active. It is a DISPLAY
@@ -60,20 +61,12 @@ BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 SESSIONS_DIR = "sessions"
 
 # How the recorded pid was arrived at, and therefore how much it is worth as evidence.
-# OWNER: the CLI process itself was found by walking the process tree — its death is the
-# session's death. PARENT: the walk failed and the hook's immediate parent was recorded
+# OWNER: the CLI process itself, as Claude Code named it to the hook — its death is the
+# session's death. PARENT: no CLI was named and the hook's immediate parent was recorded
 # instead, which under Claude Code is a shell that exits with the hook, so its death
 # means nothing at all. Empty: written before this field existed; see `_pid_says_dead`.
 PID_TRUST_OWNER = "owner"
 PID_TRUST_PARENT = "parent"
-
-# Hops up the process tree to search. Deep enough for a shell wrapper, a launcher and a
-# node shim; bounded because this reads a file per hop on a path that runs in every hook.
-OWNER_SEARCH_HOPS = 8
-
-# argv[0] of the CLI, or of the interpreter running it.
-_CLI_NAMES = {"claude"}
-_CLI_PACKAGE = "claude-code"
 
 LEASES_FILE = "leases.json"
 REAPED_LOG = "reaped.jsonl"
@@ -124,19 +117,9 @@ class SessionRecord:
     # is raised: a turn that ends on a block nobody acted on is a turn that handed the
     # founder a question about this plugin instead of doing the work.
     refusal: dict[str, Any] = field(default_factory=dict)
-    # Subagents started since the founder's last message. Per TURN and not per session,
-    # because the cost being bounded is the fan-out — five agents at once — and not the
-    # fifth question of a long conversation. `prompt-capture` puts it back to zero.
-    spawns_this_turn: int = 0
-    # The calls those spawns were, by the id the harness gave each (`tool_use_id`), so that one
-    # that came back an error is given back: three spawns of an agent type nobody had defined
-    # started nothing, and refused the next three that would have (#316). A spawn whose event
-    # named no id stays counted, as every spawn was before.
-    spawn_calls: list[str] = field(default_factory=list)
-    # The same two for the agents that only search the web (`subagents.reads_no_tree`), which
-    # are counted against `research_fanout` apart from the ones above (#378).
-    research_spawns_this_turn: int = 0
-    research_spawn_calls: list[str] = field(default_factory=list)
+    # The first lines of its last few refusals, newest last, for the defect report to choose
+    # the one it is about from (`defects.refusal_meant`).
+    refusals: list[str] = field(default_factory=list)
     # The name Claude Code gives this session, which `SendMessage` takes as its address —
     # `fuddy-8b`, where everything here said `80672d34` and the only way to tell which chat
     # to write to was reading `~/.claude/sessions/` by hand (#253). As `running` last
@@ -193,29 +176,6 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-def _proc_stat_fields(pid: int) -> list[bytes]:
-    try:
-        with open(f"/proc/{pid}/stat", "rb") as handle:
-            # The comm field can itself contain ')', so split from the right.
-            return handle.read().rsplit(b")", 1)[1].split()
-    except (OSError, IndexError):
-        return []
-
-
-def pid_fingerprint(pid: int) -> str:
-    """Tell a still-running process apart from a stranger wearing its pid.
-
-    Boot-relative start time, which no two processes on one boot can share for the same
-    pid. Empty where the kernel does not expose it, and an empty fingerprint is never
-    treated as a mismatch — an unsupported platform must not start reaping live work.
-    """
-    fields = _proc_stat_fields(pid)
-    try:
-        return fields[19].decode("ascii")
-    except (IndexError, UnicodeDecodeError):
-        return ""
-
-
 def current_boot() -> str:
     """This boot's own id, or "" where the kernel does not expose one.
 
@@ -229,33 +189,6 @@ def current_boot() -> str:
         return ""
 
 
-def _proc_ppid(pid: int) -> int:
-    fields = _proc_stat_fields(pid)
-    try:
-        return int(fields[1])
-    except (IndexError, ValueError):
-        return 0
-
-
-def _looks_like_cli(pid: int) -> bool:
-    """Is this process the Claude Code CLI?
-
-    Read from argv rather than `comm`, which the kernel truncates to 15 bytes and which
-    is the interpreter (`node`) as often as it is the tool. Both launch shapes are
-    matched: `claude --resume=…`, and an interpreter handed the package's entry script.
-    """
-    try:
-        with open(f"/proc/{pid}/cmdline", "rb") as handle:
-            argv = handle.read().split(b"\0")[:2]
-    except OSError:
-        return False
-    for raw in argv:
-        arg = raw.decode("utf-8", "replace")
-        if PurePosixPath(arg).name in _CLI_NAMES or _CLI_PACKAGE in arg:
-            return True
-    return False
-
-
 def resolve_owner() -> tuple[int, str]:
     """The process whose death ends this session, and how sure we are that it is.
 
@@ -265,24 +198,15 @@ def resolve_owner() -> tuple[int, str]:
     active chats, the board read "OTHER LIVE SESSIONS: none", `reaped.jsonl` held 122
     entries for 3 real sessions, and a file lease was released as soon as it was taken.
 
-    So walk up the process tree to the CLI. Where the tree cannot be read — anywhere
-    without `/proc`, which includes macOS — the parent is returned with PARENT trust,
-    and the caller must then not treat its death as evidence of anything. No subprocess
-    is spawned to do better: this runs inside the lease path on every tool call.
+    So the CLI is the one Claude Code names to the hook (`claude_process.cli_of_this_process`),
+    never one found by its name: that took a wrapper started as `exec -a claude` for the CLI,
+    and passed over a CLI started by its real path for the next `claude` above it — for a
+    `claude -p` a chat ran, the chat (card 0046). Where none is named — anywhere without
+    `/proc`, macOS included, or a Claude Code that names none — the parent is returned with
+    PARENT trust, and the caller must then not treat its death as evidence of anything.
     """
-    parent = os.getppid()
-    pid = parent
-    for _ in range(OWNER_SEARCH_HOPS):
-        if pid <= 1:
-            break
-        if _looks_like_cli(pid):
-            return pid, PID_TRUST_OWNER
-        pid = _proc_ppid(pid)
-    return parent, PID_TRUST_PARENT
-
-
-def owning_pid() -> int:
-    return resolve_owner()[0]
+    cli = claude_process.cli_of_this_process()
+    return (cli, PID_TRUST_OWNER) if cli else (os.getppid(), PID_TRUST_PARENT)
 
 
 def _pid_says_dead(rec: SessionRecord) -> bool:
@@ -363,7 +287,7 @@ def is_live(ctx: GitContext, rec: SessionRecord, known_worktrees: set[str] | Non
             records: list[SessionRecord] | None = None) -> bool:
     """Is this record's session running? `records`, every record as the caller read them,
     spares a caller that asks of each of them a second reading for `_resumed_past`."""
-    if _pid_says_dead(rec):
+    if _pid_says_dead(rec) or superseded(rec):
         return False
     # The ceiling is the backstop for a pid that cannot speak for itself — one resolved
     # to a wrapper, one with no fingerprint, one from before a reboot or from another pid
@@ -417,25 +341,10 @@ def _resumed_since(rec: SessionRecord, other: SessionRecord, harness: str) -> bo
 def _related(one: int, other: int) -> bool:
     """Is either process the other's ancestor? True where `/proc` cannot say, which keeps two
     records of one chat apart as they always were."""
-    chains = [_ancestors(one), _ancestors(other)]
+    chains = [claude_process.ancestors(one), claude_process.ancestors(other)]
     if any(chain is None for chain in chains):
         return True
     return one in chains[1] or other in chains[0]
-
-
-def _ancestors(pid: int) -> set[int] | None:
-    """Every process above `pid`, read off `/proc/<pid>/stat`; None where it cannot be read."""
-    seen: set[int] = set()
-    current = pid
-    while current > 1 and current not in seen:
-        seen.add(current)
-        try:
-            stat = Path(f"/proc/{current}/stat").read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return None if current == pid else seen
-        fields = stat.rsplit(")", 1)[-1].split()
-        current = int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else 0
-    return seen - {pid}
 
 
 def running() -> dict[str, dict]:
@@ -485,22 +394,35 @@ def _name(ctx: GitContext, session_id: str, name: str) -> None:
             store.write_json(path, rec.to_dict())
 
 
-def superseded(rec: SessionRecord, live: dict[str, dict]) -> bool:
+def superseded(rec: SessionRecord) -> bool:
     """Is this record's process now running ANOTHER conversation?
 
     `/clear` and `/resume` move a running CLI to a new session id. The record left under the
     old one names a process that is alive, with the start time it registered with, so every
     liveness test here proves it alive for as long as the CLI runs: two sessions on one board
-    that nobody was in (#253). Claude Code reporting that very process under a different id is
-    the positive evidence the reaper accepts — and only for a pid that is the CLI itself, read
-    in this pid namespace.
+    that nobody was in (#253). Claude Code's registry lists that very process, with that start
+    time, under the conversation it holds now (`claude_process.registered`), and another one
+    there is the positive evidence the reaper accepts — only for a pid that is the CLI itself,
+    read in this pid namespace. It was asked of `claude agents --json` at a session start,
+    which reads the same registry, and every other gate in between counted the record live.
+
+    Claude Code rewrites the file without waiting: a SessionStart after `/clear` can register
+    the new conversation's record while the file still names the one left. A file not written
+    since the record last was (`updatedAt`, where it has one) is behind it, and says nothing.
     """
     harness = hookio.harness_of(rec.session_id, rec.worktree)
-    if not live or not harness or harness in live or rec.pid_trust != PID_TRUST_OWNER:
+    if not harness or rec.pid_trust != PID_TRUST_OWNER:
         return False
     if rec.pid_identity and rec.pid_identity != store.lock_identity():
         return False
-    return any(entry.get("pid") == rec.pid for entry in live.values())
+    entry = claude_process.registered(rec.pid)
+    if entry is None or str(entry.get("procStart")) != rec.pid_fingerprint:
+        return False
+    written = entry.get("updatedAt")
+    if isinstance(written, (int, float)) and written / 1000 < rec.heartbeat_at:
+        return False
+    holds = entry.get("sessionId")
+    return isinstance(holds, str) and holds != harness
 
 
 def label(rec: SessionRecord) -> str:
@@ -525,11 +447,11 @@ def who_works_in(ctx: GitContext, tree: Path, me: SessionRecord | None = None) -
     they told fuddy-71 that fuddy-71 worked there, as if it were somebody else (#263).
     """
     where = tree.resolve()
-    return ", ".join(_as_seen_by(me, rec) for rec in one_per_session(live_sessions(ctx))
+    return ", ".join(as_seen_by(me, rec) for rec in one_per_session(live_sessions(ctx))
                      if Path(rec.worktree).resolve() == where)
 
 
-def _as_seen_by(me: SessionRecord | None, rec: SessionRecord) -> str:
+def as_seen_by(me: SessionRecord | None, rec: SessionRecord) -> str:
     """`label`, marked with what `rec` is to `me` where the two are one chat."""
     if me is None or not same_chat(me, rec):
         return label(rec)
@@ -604,8 +526,8 @@ def _stamp(rec: SessionRecord) -> None:
 
 
 def restamped(ctx: GitContext, rec: SessionRecord) -> SessionRecord:
-    """`rec`, stamped with the CLI this hook runs under where its own stamp names a process
-    that is not, or no longer, alive as recorded.
+    """`rec`, stamped with the CLI this hook runs under where its own stamp names no CLI that
+    still holds this conversation (`_its_cli_holds_it`).
 
     `register` re-stamps at session start, and not every session start is heard here. One
     that ran with its working directory outside this clone — a session resumed in the home
@@ -615,9 +537,11 @@ def restamped(ctx: GitContext, rec: SessionRecord) -> SessionRecord:
     their next start. A hook running for this session id, under a CLI it resolves, is the
     proof that it lives.
 
-    Only a stale stamp is replaced. A record whose own process still runs is that process's
-    — a `claude -p` this chat started carries the same id — and taking it over would hand
-    the record back and forth on every call.
+    Only a stale stamp is replaced: one left where no CLI was named, one naming a process that is
+    not a CLI Claude Code lists, or one it lists in another conversation now — a wrapper that
+    called itself `claude`, the chat above a `claude -p` started by its real path, a CLI that
+    `/clear`-ed (card 0046). A record whose own CLI still runs this conversation is that CLI's,
+    and taking it over would hand the record back and forth on every call.
 
     Unless that process is the chat's past (`_resumed_past`), judged as the record stood
     before this call wrote to it: the chat has resumed in another process since, so the
@@ -632,10 +556,10 @@ def restamped(ctx: GitContext, rec: SessionRecord) -> SessionRecord:
     0091).
     """
     pid, trust = resolve_owner()
-    if trust != PID_TRUST_OWNER or (pid == rec.pid and rec.boot_id == current_boot()):
+    same_boot = rec.boot_id == current_boot()
+    if trust != PID_TRUST_OWNER or (pid == rec.pid and rec.pid_trust == trust and same_boot):
         return rec
-    if (rec.boot_id == current_boot() and not _pid_says_dead(rec)
-            and not _resumed_past(rec, load_all(ctx))):
+    if same_boot and _its_cli_holds_it(rec) and not _resumed_past(rec, load_all(ctx)):
         return rec
 
     def stamp(record: SessionRecord) -> None:
@@ -643,6 +567,21 @@ def restamped(ctx: GitContext, rec: SessionRecord) -> SessionRecord:
         _stamp(record)
 
     return _rewrite(ctx, rec.session_id, stamp) or rec
+
+
+def _its_cli_holds_it(rec: SessionRecord) -> bool:
+    """Is `rec`'s pid a CLI still running `rec`'s conversation? Named as the CLI, not dead, and,
+    where Claude Code lists its CLIs, listed under this conversation. Where it lists none, being
+    alive is all a pid can say, as it was before the registry was read."""
+    if rec.pid_trust != PID_TRUST_OWNER or _pid_says_dead(rec) or superseded(rec):
+        return False
+    return claude_process.registered(rec.pid) is not None or not claude_process.keeps_a_registry()
+
+
+def works_now(rec: SessionRecord) -> bool:
+    """Is a CLI still running `rec`'s conversation? Where its pid was never resolved to a CLI,
+    nothing here can say otherwise, and `is_live` stands as the answer."""
+    return rec.pid_trust != PID_TRUST_OWNER or _its_cli_holds_it(rec)
 
 
 def taken_back_from_the_past(ctx: GitContext) -> int:
@@ -690,20 +629,17 @@ def own_record(ctx: GitContext, session_id: str) -> SessionRecord:
 
 
 def branch_point(ctx: GitContext) -> str:
-    """Where this branch diverged from the trunk, or HEAD when there is no trunk.
+    """Where this branch diverged from the trunk (`gitctx.fork_point`), or HEAD when git names
+    no trunk.
 
     Used only when the real baseline is unrecoverable. Everything since the branch point
     is treated as this session's work, which is deliberately too much: an over-wide diff
     asks for evidence that was already earned, while a too-narrow one lets unverified
     work through silently.
     """
-    from .gitctx import _run
+    from .gitctx import fork_point
 
-    for trunk in ("origin/HEAD", "origin/main", "origin/master", "main", "master"):
-        base = _run(["merge-base", "HEAD", trunk], ctx.worktree_root, check=False)
-        if base and base != ctx.head:
-            return base
-    return ctx.head
+    return fork_point(ctx) or ctx.head
 
 
 def adopt(ctx: GitContext, session_id: str) -> SessionRecord:
@@ -855,6 +791,48 @@ def restarted(ctx: GitContext, session_id: str, pid: int, pid_trust: str,
     return _rewrite(ctx, session_id, change)
 
 
+def follow_the_branch(ctx: GitContext, rec: SessionRecord) -> SessionRecord:
+    """`rec` on the branch its tree has out now, its baseline taken again where that branch left
+    the remote trunk (`rebased_for`). `rec` itself where the branch has not changed.
+
+    The record kept the branch and baseline the session started on. One that merged its pull
+    request and went on with `git switch -c feat/next origin/main` measured feat/next from a
+    commit the trunk no longer carried, and every file in the tree was its work.
+    """
+    if ctx.branch in ("", "HEAD") or rec.branch == ctx.branch:
+        return rec
+    then = rec.baseline_commit
+    now = rebased_for(ctx, then)
+
+    def change(current: SessionRecord) -> None:
+        if current.branch != ctx.branch and current.baseline_commit == then:
+            current.branch, current.baseline_commit = ctx.branch, now
+
+    return _rewrite(ctx, rec.session_id, change, beat=False) or rec
+
+
+def rebased_for(ctx: GitContext, baseline: str) -> str:
+    """The baseline of a session whose tree is on a branch other than the one it was taken on:
+    where HEAD left the remote trunk, when `baseline` stands behind that point or is no ancestor
+    of HEAD at all; `baseline` otherwise, and where no remote trunk answers.
+
+    Only forward over what the remote trunk already holds, which is landed work and nobody's
+    turn: a branch cut from the session's own commits keeps them, and a local trunk is never
+    asked, since a session that committed to it would lose its commits from its diff.
+    """
+    from .gitctx import _run, is_ancestor, start_of, trunk
+
+    remote = trunk(ctx).remote
+    fork = _run(["merge-base", "HEAD", remote], ctx.worktree_root, check=False).strip() \
+        if remote and ctx.head else ""
+    start = start_of(ctx, baseline) if baseline else ""
+    if not fork or fork == start:
+        return baseline
+    if not start or is_ancestor(ctx, start, fork) or not is_ancestor(ctx, start, "HEAD"):
+        return fork
+    return baseline
+
+
 def _assign(rec: SessionRecord, updates: dict[str, Any]) -> None:
     for key, value in updates.items():
         if hasattr(rec, key):
@@ -881,9 +859,8 @@ def count(ctx: GitContext, session_id: str, counter: str, ceiling: int = 0,
     """Add one to a counter on this session's record, and return what it held before.
 
     Read and added in one step under the lock, because a value read when the hook started
-    is stale by the time it is written: six subagents started in one message all read
-    `spawns_this_turn` as 0, and a fan-out ceiling of three let all six through — the
-    founder's number, failing in exactly the case it exists for (decision 0015).
+    is stale by the time it is written: parallel calls each wrote the count they read plus
+    one, and every one but the last was lost.
 
     With a `ceiling`, a counter already at it is left where it is: a call refused for it
     is not work the session did. `updates` land in the same write. 0 for no record.
@@ -895,34 +872,6 @@ def count(ctx: GitContext, session_id: str, counter: str, ceiling: int = 0,
         if ceiling <= 0 or before[0] < ceiling:
             setattr(rec, counter, before[0] + 1)
         _assign(rec, updates)
-
-    _rewrite(ctx, session_id, add_one)
-    return before[0] if before else 0
-
-
-def spawn(ctx: GitContext, session_id: str, call: str, ceiling: int,
-          never_started: set[str] | frozenset[str] = frozenset(), research: bool = False) -> int:
-    """Count one subagent spawn of this turn, and return how many had started before it.
-
-    `count` for `spawns_this_turn`, in the same one locked step and for the reason it gives,
-    with the turn's spawns that `never_started` names given back first: their call came back
-    an error, so no agent ran (#316). `call` is kept beside the count to be given back too.
-    `research` counts an agent that only searches the web, on its own two fields (#378).
-    """
-    before: list[int] = []
-    counter, calls = (("research_spawns_this_turn", "research_spawn_calls") if research
-                      else ("spawns_this_turn", "spawn_calls"))
-
-    def add_one(rec: SessionRecord) -> None:
-        made_before = list(getattr(rec, calls) or [])
-        kept = [made for made in made_before if made not in never_started]
-        started = max(int(getattr(rec, counter) or 0) - (len(made_before) - len(kept)), 0)
-        before.append(started)
-        if ceiling <= 0 or started < ceiling:
-            started += 1
-            kept += [call] if call else []
-        setattr(rec, counter, started)
-        setattr(rec, calls, kept)
 
     _rewrite(ctx, session_id, add_one)
     return before[0] if before else 0
@@ -949,15 +898,12 @@ def unregister(ctx: GitContext, session_id: str) -> None:
     release_all(ctx, session_id)
 
 
-def reap(ctx: GitContext, exclude: str | None = None,
-         live: dict[str, dict] | None = None) -> list[SessionRecord]:
+def reap(ctx: GitContext, exclude: str | None = None) -> list[SessionRecord]:
     """Remove dead sessions and release their leases. Returns what was reaped.
 
     Without this, every tool in the surveyed field leaves a crashed session marked
-    in-progress forever, and its file leases poison those paths permanently.
-
-    `live` is what `running` returned, when the caller asked: a record whose CLI has moved
-    to another conversation is dead too (`superseded`).
+    in-progress forever, and its file leases poison those paths permanently. A record whose
+    CLI has moved to another conversation is dead too (`superseded`).
     """
     known = _registered(ctx)
     dead: list[SessionRecord] = []
@@ -969,7 +915,7 @@ def reap(ctx: GitContext, exclude: str | None = None,
         # and the Stop gate saw nothing to verify. An ordinary resume disarmed it.
         if rec.session_id == exclude:
             continue
-        if not _still_running(ctx, rec, known, live, records):
+        if not is_live(ctx, rec, known, records):
             dead.append(rec)
             # The baseline goes into the reap log, not just the record. A crashed
             # session is reaped by a sibling, and when the founder resumes it the rebuild
@@ -1036,22 +982,10 @@ def reaped_memory(ctx: GitContext, session_id: str) -> dict:
     return latest
 
 
-def live_sessions(ctx: GitContext, exclude: str | None = None,
-                  live: dict[str, dict] | None = None) -> list[SessionRecord]:
+def live_sessions(ctx: GitContext, exclude: str | None = None) -> list[SessionRecord]:
     known = _registered(ctx)
     records = load_all(ctx)
-    return [
-        r
-        for r in records
-        if r.session_id != exclude and _still_running(ctx, r, known, live, records)
-    ]
-
-
-def _still_running(ctx: GitContext, rec: SessionRecord, known: set[str],
-                   live: dict[str, dict] | None,
-                   records: list[SessionRecord] | None = None) -> bool:
-    """Live by the record's own evidence, and not a conversation its process has left."""
-    return is_live(ctx, rec, known, records) and not superseded(rec, live or {})
+    return [r for r in records if r.session_id != exclude and is_live(ctx, r, known, records)]
 
 
 def _process_of(record: SessionRecord) -> tuple[str, int, str] | None:
@@ -1352,8 +1286,10 @@ def elsewhere_on(ctx: GitContext, relpath: str, session_id: str,
     its own tree under the chat's harness id, and each file it shared with the chat woke the
     chat with a notice about itself, a dozen in ten minutes from nine agents (#386). The chat
     merges what its agents bring back; a `claude -p` it started is passed over the same way.
-    Two of its agents, or two `claude -p` it started, share that harness id too, and are
-    siblings each merging into the chat without the other: they still hear of each other.
+    Nor two agents of one chat: each runs inside the chat's CLI, so a note queued for one is
+    drained into the chat's own socket, and the chat that sent both was told about itself,
+    dozens of times a day (decision 0129). Two `claude -p` it started are CLIs of their own,
+    each with its own socket: they still hear of each other.
     `agent_id` is the hook's for the call asking, as `acquire_lease` takes it.
     """
     table = _lease_table(store.read_json(_leases_path(ctx), default={}))
@@ -1381,18 +1317,16 @@ def elsewhere_on(ctx: GitContext, relpath: str, session_id: str,
 
 def _a_chat_and_its_own(one: dict[str, Any], other: dict[str, Any]) -> bool:
     """Of two claims under one harness id, is one the chat's and the other its own hand's, an
-    agent's or a `claude -p`'s, or are both the chat's? False for two siblings.
+    agent's or a `claude -p`'s, or are both the chat's or its agents'? False for two siblings.
 
-    Two agent ids are two agents of the chat, and one id is one agent in two trees. Otherwise
-    the CLI process decides, as the claims recorded it: an agent runs inside its chat's, so one
-    process is the chat and its agent; a `claude -p` is a CLI of its own under the chat's, so
-    one process above the other is the chat and its `claude -p`, two side by side are siblings,
-    and an agent beside a `claude -p` is too. Where either pid is not a CLI's, nothing tells
+    The CLI process decides, as the claims recorded it: an agent runs inside its chat's, so one
+    process is the chat, its agents, or two of them, all of whose notes reach the one chat
+    (decision 0129); a `claude -p` is a CLI of its own under the chat's, so one process above
+    the other is the chat and its `claude -p`, two side by side are siblings, and an agent
+    beside a `claude -p` is too. Where either pid is not a CLI's, nothing tells
     them apart, and they are a chat and its own, as #386 asked.
     """
     agents = [str(claim.get("agent_id") or "") for claim in (one, other)]
-    if all(agents):
-        return agents[0] == agents[1]
     pids = [int(claim.get("pid") or 0) if claim.get("pid_trust") == PID_TRUST_OWNER else 0
             for claim in (one, other)]
     if min(pids) <= 0 or pids[0] == pids[1]:

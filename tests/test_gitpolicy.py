@@ -340,8 +340,8 @@ class TestTheRuleIsAboutTheTargetNotTheSession(PolicyCase):
         `cp -t /tmp/x <state>`: a founder's audit copying the plugin's logs out to read them."""
         mine = self.worktree("feat/mine")
         state = self.repo / ".git" / "claude-bestpractice"
-        for command in (f'W=$(mktemp -d); cp -a {state}/a.jsonl {state}/green "$W/copy/"',
-                        f"cp -a -t /tmp/copy {state}/a.jsonl {state}/green",
+        for command in (f'W=$(mktemp -d); cp -a {state}/a.jsonl {state}/verbatim "$W/copy/"',
+                        f"cp -a -t /tmp/copy {state}/a.jsonl {state}/verbatim",
                         f"cp --target-directory=/tmp/copy {state}/a.jsonl"):
             self.assertNotEqual(self.shell_in(mine, command), "deny", command)
 
@@ -802,6 +802,7 @@ class TestGitItselfReachesIntoOtherTrees(PolicyCase):
         0018). A fast-forward makes no commit, and git refuses it rather than overwrite
         anything uncommitted. The subshell is the form the stranding refusal recommends,
         and was refused by this rule as soon as it was taken (decision 0017)."""
+        add_origin(self.repo, self.tmp)  # `origin/main` is the trunk only where there is one
         mine = self.worktree("feat/mine")
         for command in (
             f"git -C {self.repo} pull --ff-only",
@@ -1058,57 +1059,13 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         self.assertEqual(worktree.slugify(".git/config"), "git-config")
         self.assertEqual(worktree.slugify("--force"), "force")
 
-    def test_the_branch_type_follows_the_instruction(self):
-        """Every branch was `feat/` whatever the session was asked to do — a convention
-        this plugin imposed rather than followed. Russian included, because that is what
-        this founder types, and understanding only English would label all of it `feat`."""
-        from claude_bestpractice import worktree
-
-        for task, expected in (
-            ("почини парсер штрихкодов", "fix"),
-            ("fix the barcode parser", "fix"),
-            ("добавь csv экспорт", "feat"),
-            ("add csv export", "feat"),
-            ("отрефактори модуль оплаты", "refactor"),
-            ("обнови readme", "docs"),
-            ("напиши тесты", "test"),
-            ("ускорь запрос", "perf"),
-            ("", "feat"),
-        ):
-            self.assertEqual(worktree.branch_type(task), expected, task)
-
-    def test_both_languages_agree_on_the_type(self):
-        """Every type held in both languages except `docs`, which fired only in Russian.
-
-        `документ` is a prefix and catches документацию/задокументируй; the English side
-        wanted `doc ` with a trailing space, which cannot match `document`,
-        `documentation` or `documented` — the actual words an English prompt uses, so an
-        English documentation task landed on `feat/`. Reported as issue #35 with these
-        pairs measured.
-        """
-        from claude_bestpractice import worktree
-
-        for russian, english in (
-            ("напиши документацию к API", "document the public API"),
-            ("задокументируй модуль", "write documentation for the module"),
-            ("обнови README", "update the README"),
-            ("почини падающий тест", "fix the failing test"),
-            ("добавь тесты на парсер", "add tests for the parser"),
-            ("обнови зависимости", "bump the dependencies"),
-            ("ускорь запрос к базе", "speed up the database query"),
-            ("удали мёртвый код", "remove the dead code"),
-        ):
-            self.assertEqual(
-                worktree.branch_type(russian), worktree.branch_type(english),
-                f"{russian!r} and {english!r} disagree",
-            )
-
-    def test_the_provisioned_branch_carries_that_type(self):
+    def test_the_provisioned_branch_is_named_for_the_work(self):
+        """Its type is the commits', not a word of the instruction (decision 0136)."""
         from claude_bestpractice import worktree
 
         worktree.provision(self.ctx(), "почини парсер", "s1")
         branches = git(["branch", "--format=%(refname:short)"], self.repo)
-        self.assertIn("fix/pochini-parser-", branches)
+        self.assertIn(f"{worktree.BRANCH_PREFIX}/pochini-parser-", branches)
 
     def test_two_sessions_never_share_a_tree(self):
         """The last remaining path to the failure this whole subsystem exists to prevent.
@@ -1300,7 +1257,8 @@ class TestTheCommandARefusalNamesRunsAsWritten(PolicyCase):
         words = self.named(reason, r"(git switch -c [^\n]+)")
         self.assertEqual(["git", "switch", "-c", "feat/fix-the-user's-login"], words)
 
-    def test_the_card_it_asks_for_names_the_file(self):
+    def test_the_card_it_claims_names_the_file(self):
+        """Decision 0142: the card is claimed for the write, with the file on it as written."""
         mine = self.worktree("feat/mine", occupant="")
         self.say("Write up the parser notes", mine)
         proc = self.run_hook("pre-tool", {
@@ -1308,8 +1266,9 @@ class TestTheCommandARefusalNamesRunsAsWritten(PolicyCase):
             "tool_input": {"file_path": str(mine / "parser notes.md"), "content": "x\n"},
             "cwd": str(mine),
         }, cwd=mine)
-        words = self.named(_verdict(proc)[1], r"(claude-bp-plan (?:add|update) [^\n]+)")
-        self.assertEqual("parser notes.md", words[words.index("--paths") + 1])
+        self.assertNotEqual("deny", _verdict(proc)[0], proc.stdout)
+        self.assertIn("parser notes.md is on card", proc.stdout)
+
 
     def test_the_paths_it_says_to_stage_are_the_paths(self):
         from claude_bestpractice import sessions
@@ -1401,11 +1360,11 @@ class TestAdoptability(PolicyCase):
 class TestTrunkDetection(PolicyCase):
     def test_it_asks_the_repository_rather_than_guessing(self):
         """A default branch not called `main` is ordinary; guessing refuses real work."""
-        from claude_bestpractice import gitpolicy
+        from claude_bestpractice import gitctx
 
         git(["switch", "-qc", "delivery"], self.repo)
         git(["branch", "-M", "main", "old-main"], self.repo)
-        self.assertNotEqual(gitpolicy.default_branch(self.ctx()), "delivery")
+        self.assertNotEqual(gitctx.trunk(self.ctx()).name, "delivery")
 
     def test_an_unborn_branch_reports_no_history(self):
         """ctx.head used to echo the literal 'HEAD', so every history test read true."""
@@ -1429,7 +1388,8 @@ if __name__ == "__main__":
 
 
 class TestCommitMessages(PolicyCase):
-    """The reader is not a reviewer. It is the next session running `git log`."""
+    """A commit's subject is the author's: no gate judges it (the commit-subject cut). 134
+    refusals in a month were cosmetic, and the next session reads `git log` either way."""
 
     relax_git_policy = True
 
@@ -1443,140 +1403,12 @@ class TestCommitMessages(PolicyCase):
         )
         return _verdict(proc)
 
-    def test_a_message_describing_the_act_of_committing_is_refused(self):
-        for message in ("wip", "fix", "update", "stuff", "cleanup"):
-            with self.subTest(message=message):
-                decision, reason = self.commit(f'git commit -m "{message}"')
-                self.assertEqual(decision, "deny")
-                self.assertIn("describes committing", reason)
-
-    def test_a_message_that_says_almost_nothing_is_refused_too(self):
-        """`.` and `x` are not in the junk list and must not slip through on that."""
-        for message in (".", "x", "ok"):
-            with self.subTest(message=message):
-                self.assertEqual(self.commit(f'git commit -m "{message}"')[0], "deny")
-
-    def test_combined_short_flags_are_parsed(self):
-        """`-qm` is ordinary, and a naive `-m` pattern misses exactly the hurried commits."""
-        self.assertEqual(self.commit('git commit -qm "wip"')[0], "deny")
-
-    def test_a_conventional_message_is_allowed(self):
-        decision, _ = self.commit(
-            'git commit -m "feat(billing): charge in minor units to avoid float cents"'
-        )
-        self.assertEqual(decision, "allow")
-
-    def a_conventional_history(self) -> None:
-        """Make this repository one that plainly uses the convention."""
-        for subject in ("feat(api): add the parser", "fix(api): reject an empty body",
-                        "docs: say what the parser accepts"):
-            self.write("noted.txt", subject)
-            git(["add", "-A"], self.repo)
-            git(["commit", "-qm", subject], self.repo)
-
-    def test_a_prose_message_is_pointed_at_the_convention(self):
-        """In a repository whose own log uses it. That is where the convention exists."""
-        self.a_conventional_history()
-        decision, reason = self.commit('git commit -m "made some changes to the thing"')
-        self.assertEqual(decision, "deny")
-        self.assertIn("conventional commit", reason)
-
-    def test_the_subject_git_writes_for_a_merge_or_a_revert_is_its_own_convention(self):
-        """Measured live: a session that took the trunk in, as this plugin orders, resolved
-        the conflict and committed git's own `Merge origin/main into feat/…` — and was refused
-        for it, then rewrote a merge commit as `chore(pricing): merge main …`. These subjects
-        are the ones git and GitHub write; commitlint leaves them alone for the same reason,
-        and `conventional()` already reads the log with `--no-merges`."""
-        self.a_conventional_history()
-        for subject in ("Merge origin/main into feat/apply-discount",
-                        "Merge branch 'main' into feat/apply-discount",
-                        "Merge remote-tracking branch 'origin/main' into feat/x",
-                        "Merge pull request #12 from founder/feat-x",
-                        'Revert "feat(api): add the parser"'):
-            with self.subTest(subject=subject):
-                self.assertEqual(self.commit(f"git commit -m {shlex.quote(subject)}")[0], "allow")
-        self.assertEqual(self.commit('git commit -m "Merge some stuff together"')[0], "deny",
-                         "only git's own shape, not any subject that starts with Merge")
-
-    def test_a_repository_with_no_convention_is_not_given_one(self):
-        """#215. A scratch repository with one prose commit was refused `git commit -m "add
-        the parser"` over a convention nobody in it had ever used and nobody had asked for.
-
-        A convention is a fact about a project, and the project writes it down in its own
-        log. Everything else this gate asks — not empty, not "wip", long enough to say
-        something — is about the message being readable at all, and still holds here.
-        """
-        decision, _ = self.commit('git commit -m "add the parser for the config file"')
-        self.assertEqual(decision, "allow")
-        self.assertEqual(self.commit('git commit -m "wip"')[0], "deny")
-
-    def test_it_can_be_switched_off(self):
-        self.configure(commit_conventions=False)
-        self.assertEqual(self.commit('git commit -m "wip"')[0], "allow")
-
-    def test_a_commit_without_m_is_not_second_guessed(self):
-        """`git commit` opening an editor carries no message to judge."""
-        self.assertEqual(self.commit("git commit")[0], "allow")
-
-    def test_a_heredoc_message_is_judged_by_its_body(self):
-        """How Claude Code writes every multi-line commit. The opener is not the subject.
-
-        Found by running a real session under the plugin: `"$(cat <<'EOF'" is 13
-        characters` refused the commit, and the `git add` chained before it went with it.
-        """
-        body = ("git add a.py && git commit -m \"$(cat <<'EOF'\n"
-                "Add the \"multiply\" helper next to add_one\n\nCo-Authored-By: A <a@b.c>\nEOF\n)\"")
-        self.assertEqual(self.commit(body)[0], "allow")
-        self.assertEqual(self.commit("git commit -m \"$(cat <<'EOF'\nwip\nEOF\n)\"")[0], "deny")
-
-    def test_the_message_is_read_the_way_the_shell_reads_it(self):
-        """A pattern over the text stopped at the first quote: `Handle \\"quoted\\" …` was
-        judged as `Handle \\` and `'Don'\\''t …'` as `Don` — refusals no rewording could
-        satisfy — and a commit inside a heredoc being written to a script as a commit."""
-        for command in (
-            'git commit -m "Handle \\"quoted\\" fields in the CSV parser so exports round-trip"',
-            "git commit -m 'Don'\\''t crash on empty input to the parser'",
-            "cat > scripts/release.sh <<'EOF'\ngit commit -am \"Release\"\nEOF",
-            'git commit --message "Explain the retry budget in the client"',
-        ):
+    def test_no_subject_is_refused(self):
+        for command in ('git commit -m "wip"', 'git commit -qm "."', "git commit --message=fix",
+                        'git commit -m "made some changes to the thing"',
+                        "git status\ngit commit -m wip"):
             with self.subTest(command=command):
-                self.assertEqual(self.commit(command)[0], "allow")
-        self.assertEqual(self.commit("git commit --message=wip")[0], "deny")
-
-    def test_a_commit_in_a_script_being_written_is_not_being_run(self):
-        """The heredoc body was still tokenised with the line, so an `&&` inside a script
-        being written split out a `git commit -m "Release"` that nothing was running."""
-        command = ("cat > scripts/release.sh <<'EOF'\n#!/bin/sh\nset -e\n"
-                   "git add -A && git commit -m \"Release\"\nEOF")
-        self.assertEqual("allow", self.commit(command)[0])
-
-    def test_a_commit_on_a_line_of_its_own_is_still_judged(self):
-        """Newlines are whitespace to the tokeniser, so a commit on the second line read as
-        more arguments to the first command and its message was never judged."""
-        self.assertEqual("deny", self.commit("git status\ngit commit -m wip")[0])
-        self.assertEqual("deny", self.commit("git add -A\ngit commit -m wip")[0])
-
-    def test_git_options_before_the_subcommand_do_not_hide_the_message(self):
-        """`git -C <tree> commit -m …` is how a session commits in its tree from anywhere.
-        Only the word straight after `git` was compared, so every such message went unread."""
-        for command in (
-            'git -C . commit -m "wip"',
-            'git -c commit.gpgsign=false commit -qm "wip"',
-            "git -C . commit -m \"$(cat <<'EOF'\nwip\nEOF\n)\"",
-        ):
-            with self.subTest(command=command):
-                decision, reason = self.commit(command)
-                self.assertEqual(decision, "deny")
-                self.assertIn("describes committing", reason)
-        self.assertEqual(
-            self.commit('git -C . commit -m "Explain the retry budget in the client"')[0], "allow"
-        )
-
-    def test_a_message_the_shell_writes_is_not_judged_as_typed(self):
-        """`"$MSG"` is a variable name; the message git receives is not on the line."""
-        for command in ('git commit -m "$MSG"', 'git commit -m "`cat msg.txt`"'):
-            with self.subTest(command=command):
-                self.assertEqual(self.commit(command)[0], "allow")
+                self.assertEqual("allow", self.commit(command)[0])
 
 
 class TestConflictMarkers(PolicyCase):
@@ -1642,23 +1474,38 @@ class TestTheGateDoesNotRefuseTheTreeItHandedOver(PolicyCase):
         self.assertEqual("deny", decision)
         self.assertIn("another session", reason)
 
-    def test_a_write_into_it_from_the_main_checkout_still_needs_a_card(self):
+    def test_a_write_into_it_from_the_main_checkout_is_put_on_a_card(self):
         """Relative to the main checkout, the handed tree lives under `.claude/`, which
         exempts the gate's own bookkeeping — so from there no write into it ever needed a
-        card, while the same write with the hook in the tree was refused for want of one."""
+        card, while the same write with the hook in the tree did. Now the card is claimed for
+        it (decision 0145), and the tree's own bookkeeping still needs none."""
+        from claude_bestpractice import plan
+
         self.decision()
         handed = self.provisioned()
         self.run_hook("prompt-capture", {
             "session_id": "s1", "hook_event_name": "UserPromptSubmit",
             "prompt": "Add the payment module and cover it with tests",
         })
+        self.assertNotEqual("deny", self.write_into(handed, ".claude/claude-bestpractice/notes.md")[0])
+        self.assertEqual([], [card for card in plan.load_all(self.ctx()) if card.state == plan.DOING],
+                         "the tree's own bookkeeping lost its exemption")
         decision, reason = self.write_into(handed)
-        self.assertEqual("deny", decision, reason)
-        self.assertIn("working on pay.py", reason)
-        self.assertNotEqual("deny", self.write_into(handed, ".claude/notes.md")[0],
-                            "the tree's own bookkeeping lost its exemption")
-        self.claim_a_task("s1", "pay.py")
-        self.assertNotEqual("deny", self.write_into(handed)[0])
+        self.assertNotEqual("deny", decision, reason)
+        self.assertIn("pay.py", plan.find(self.ctx(), "0001").paths)
+
+
+    def test_only_the_plugins_own_folder_is_its_bookkeeping(self):
+        """Card 0048: everything under `.claude/` was the gate's own, so a skill, a setting or a
+        rule was written with no card. Only the plugin's folder is."""
+        from helpers import gate_module
+
+        gate = gate_module("pre-tool")
+        for rel in (".claude/settings.json", ".claude/skills/x/SKILL.md", ".claude/notes.md",
+                    ".claude/claude-bestpractice-x/y.md", ".claude/claude-bestpractice.md"):
+            self.assertFalse(gate._bookkeeping(rel), rel)
+        for rel in (".claude/claude-bestpractice/tasks/x.md", ".claude/claude-bestpractice"):
+            self.assertTrue(gate._bookkeeping(rel), rel)
 
 
 class TestEnteringAWorktreeIsNeverAQuestion(PolicyCase):
@@ -1706,6 +1553,13 @@ class TestEnteringAWorktreeIsNeverAQuestion(PolicyCase):
         self.assertIsNotNone(handed)
         self.assertEqual("allow", self.raw_decision({"path": str(handed)}))
 
+    def test_a_directory_named_like_a_tree_beside_the_repository_is_left_to_the_founder(self):
+        """Card 0048: `<repo>-<slug>` beside the repository was approved by its name. A tree of
+        this repository is what git lists; a copy or a backup named like one is not."""
+        beside = self.repo.parent / f"{self.repo.name}-backup"
+        beside.mkdir()
+        self.assertIsNone(self.raw_decision({"path": str(beside)}))
+
     def test_a_directory_outside_this_repository_is_left_to_the_founder(self):
         """Silence, not approval. Vouching for a directory this gate knows nothing about
         is not its to do, and the normal permission flow is the right owner of that call."""
@@ -1748,6 +1602,7 @@ class TestATreeNobodyIsInIsNotSomebodyElses(PolicyCase):
         return _verdict(proc)
 
     def test_a_git_command_in_an_empty_worktree_is_allowed(self):
+        add_origin(self.repo, self.tmp)  # `origin/main` is the trunk only where there is one
         empty = self.worktree("feat/nobody-home", occupant="")
         decision, reason = self.bash(self.repo, f"git -C {empty} merge origin/main")
         self.assertEqual("allow", decision, reason)
@@ -1950,6 +1805,7 @@ class TestASessionDoesNotBlockItself(PolicyCase):
         """One chat, one process, two trees — so two records, both live."""
         import os
 
+        add_origin(self.repo, self.tmp)  # `origin/main` is the trunk only where there is one
         tree = self.worktree("feat/where-it-was-before", occupant="")
         self.standing(tree, "one-chat", os.getpid())
         self.standing(self.repo, "one-chat", os.getpid())
@@ -2350,15 +2206,15 @@ class TestOneDatabasePerSession(RepoCase):
         record.worktree = str(tree)
         sessions.register(self.ctx(), record)
 
-    def test_a_second_session_on_the_same_database_is_refused(self):
+    def test_a_second_session_on_the_same_database_is_not_refused(self):
+        """Decision 0142: eight refusals of a shared database in a month, none right."""
         other = self.add_worktree("sibling")
         self.env(self.repo, "postgres://localhost/shared")
         self.env(other, "postgres://localhost/shared")
         self.live_sibling(self.repo, "them")
 
         proc = self.write_in(other, "me")
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("shared", json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertNotEqual("deny", self.decision(proc), proc.stdout)
 
     def test_the_main_checkout_is_never_the_tree_told_to_move(self):
         """The refusal says "give this tree its own database", and the main checkout is
@@ -2487,9 +2343,9 @@ class TestOneDatabasePerSession(RepoCase):
         the URL's last slash renamed the certificate instead of the database."""
         from claude_bestpractice import worktree
 
-        url = "postgres://u:p@db.example.com:5432/shop?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem"
+        url = "postgres://u:p" "@db.example.com:5432/shop?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem"
         self.assertEqual(
-            ("postgres://u:p@db.example.com:5432", "shop",
+            ("postgres://u:p" "@db.example.com:5432", "shop",
              "?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem"),
             worktree.split_dsn(url))
 
@@ -2654,7 +2510,7 @@ class TestOneDatabasePerSession(RepoCase):
         self.assertEqual(1, body.count("DATABASE_URL="))
 
 
-class TestWorkDoneThroughGitAlone(unittest.TestCase):
+class TestWorkDoneThroughGitAlone(PolicyCase):
     """Every rule asking "is this session doing something the board should say" reads the
     paths a call WRITES, and `git merge`, `git rebase`, `git cherry-pick`, `git revert`
     and `git am` name none — so a session could take another branch in, revert a release
@@ -2672,14 +2528,14 @@ class TestWorkDoneThroughGitAlone(unittest.TestCase):
             ("git am /tmp/series.mbox", "am"),
             ("git apply /tmp/fix.patch", "apply"),
         ):
-            self.assertEqual(verb, gitpolicy.changes_the_repository(command), command)
+            self.assertEqual(verb, gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_reconnaissance_is_not_work(self):
         from claude_bestpractice import gitpolicy
 
         for command in ("git status", "git log --merges", "git diff main",
                         "git show HEAD", "git commit -m 'x'", "git apply --check p.patch"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_reading_about_a_merge_is_not_merging(self):
         """#76, one gate over: `echo` of the invocation and a grep for it in documentation
@@ -2688,7 +2544,7 @@ class TestWorkDoneThroughGitAlone(unittest.TestCase):
 
         for command in ('echo "git merge main"', "grep -rn 'git rebase' docs/",
                         "cat notes/git-revert.md"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_finishing_one_already_in_flight_is_not_starting_work(self):
         """Refusing these would strand a session in a conflicted tree it is then not
@@ -2697,32 +2553,38 @@ class TestWorkDoneThroughGitAlone(unittest.TestCase):
 
         for command in ("git merge --abort", "git rebase --continue", "git am --skip",
                         "git cherry-pick --quit"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_a_global_option_does_not_hide_the_subcommand(self):
         """`shellcmd.runs` compares the words straight after the program, so
         `git -C ../other merge main` read as a call to a subcommand named `-C`."""
         from claude_bestpractice import gitpolicy
 
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git -C ../other merge feat/theirs"))
-        self.assertEqual("revert", gitpolicy.changes_the_repository("git -c user.name=x revert HEAD"))
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git --no-pager merge feat/theirs"))
+        for command, verb in (("git -C ../other merge feat/theirs", "merge"),
+                              ("git -c user.name=x revert HEAD", "revert"),
+                              ("git --no-pager merge feat/theirs", "merge")):
+            self.assertEqual(verb, gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_it_is_found_after_another_command_on_the_same_line(self):
         from claude_bestpractice import gitpolicy
 
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git fetch && git merge feat/theirs"))
+        self.assertEqual("merge", gitpolicy.changes_the_repository(
+            self.ctx(), "git fetch && git merge feat/theirs"))
 
     def test_taking_the_base_branch_in_is_maintenance_rather_than_work(self):
         """The step this plugin's own pull-request flow ORDERS. A gate that refuses the
         command satisfying it is the trap every rule in this file is written against."""
         from claude_bestpractice import gitpolicy
 
+        add_origin(self.repo, self.tmp)
+        git(["switch", "-qc", "feat/x"], self.repo)
         for command in ("git merge origin/main", "git merge main", "git rebase main",
-                        "git rebase origin/master", "git merge --no-ff develop"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+                        "git rebase origin/HEAD", "git merge --no-ff origin"):
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_somebody_elses_branch_arriving_is_still_work(self):
         from claude_bestpractice import gitpolicy
 
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git merge --no-ff feat/x"))
+        self.assertEqual("merge", gitpolicy.changes_the_repository(
+            self.ctx(), "git merge --no-ff feat/x"))
+

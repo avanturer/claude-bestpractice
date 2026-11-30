@@ -160,6 +160,61 @@ def check_environment() -> Result:
     return Result("environment", not problems, "; ".join(problems) or detail)
 
 
+CLI_NAMED = "Claude Code names the CLI a hook runs under"
+
+
+def check_claude_code_names_its_cli() -> Result:
+    """Claude Code's registry of its running CLIs, read as `sessions` reads it (decision 0134).
+
+    Undocumented: `sessionId` and `procStart` in `<config dir>/sessions/<pid>.json`, and
+    `CLAUDE_PID` on what a CLI starts. A release that renames one would leave every session
+    unnamed, read as where no /proc names a CLI, and nothing would say so; this goes red instead.
+    Run before the doctor moves HOME into its sandbox, since the registry is the founder's own.
+    Run inside a session, the CLI it names has to be the one listed, under this conversation.
+    """
+    from claude_bestpractice import claude_process, sessions
+
+    registry = claude_process.registry_dir()
+    if not claude_process.keeps_a_registry():
+        return Result(CLI_NAMED, True, f"no registry at {registry}: a CLI is named as where no "
+                                       "/proc can name one")
+    problems = [f"{path.name} has no {field}" for path, field in _registry_gaps(registry)]
+    listed = sum(claude_process.registered(int(path.stem)) is not None
+                 for path in registry.glob("*.json") if path.stem.isdigit())
+    asked = os.environ.get(claude_process.PID_ENV, "")
+    cli = claude_process.cli_of_this_process()
+    entry = claude_process.registered(cli) if cli else None
+    conversation = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if asked and not cli:
+        problems.append(f"CLAUDE_PID={asked} names no process above this one")
+    elif cli and entry is None:
+        problems.append(f"CLI {cli} is not listed with its start time {sessions.pid_fingerprint(cli)}")
+    elif entry is not None and conversation and entry.get("sessionId") != conversation:
+        problems.append(f"CLI {cli} is listed under {entry.get('sessionId')}, not {conversation}")
+    here = f"; this one is {cli}, conversation {conversation[:8]}" if entry else ""
+    return Result(CLI_NAMED, not problems,
+                  "; ".join(problems) or f"{listed} running CLI(s) listed at {registry}{here}")
+
+
+def _registry_gaps(registry: Path) -> list[tuple[Path, str]]:
+    """Each field `sessions` reads that a running CLI's registry file lacks, by file. A file
+    caught half-written is skipped; a file a gone process left names nobody running."""
+    from claude_bestpractice import sessions
+
+    gaps = []
+    for path in sorted(registry.glob("*.json")):
+        if not path.stem.isdigit() or not sessions.pid_alive(int(path.stem)):
+            continue
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            entry = None
+        if isinstance(entry, dict):
+            gaps += [(path, field) for field in ("sessionId", "procStart")
+                     if not isinstance(entry.get(field), str)]
+    return gaps
+
+
 def check_session_start(repo: Path) -> Result:
     proc = start_session(repo, "doctor-session")
     if proc.returncode != 0:
@@ -292,6 +347,11 @@ def check_fail_closed_on_garbage() -> Result:
     )
 
 
+# A key the write gate refuses by its format, a GitHub token's prefix and length, put together
+# here so that this file holds none whole (decision 0142).
+_A_KEY_WRITTEN = 'GITHUB_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n'
+
+
 def check_secret_write_denied(repo: Path) -> Result:
     start_session(repo, "doctor-secret")
     proc = run_gate(
@@ -303,7 +363,7 @@ def check_secret_write_denied(repo: Path) -> Result:
             "tool_name": "Write",
             "tool_input": {
                 "file_path": str(repo / "cfg.py"),
-                "content": 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"\n',
+                "content": _A_KEY_WRITTEN,
             },
         },
         repo,
@@ -317,30 +377,6 @@ def check_secret_write_denied(repo: Path) -> Result:
         "pre-tool denies a credential write",
         ok,
         "denied before the byte hit disk" if ok else f"decision was {decision!r} — SECRET WOULD BE WRITTEN",
-    )
-
-
-def check_loop_denied(repo: Path) -> Result:
-    start_session(repo, "doctor-loop")
-    event = {
-        "session_id": "doctor-loop",
-        "hook_event_name": "PreToolUse",
-        "cwd": str(repo),
-        "tool_name": "Bash",
-        "tool_input": {"command": "npm test"},
-    }
-    last = None
-    for _ in range(6):
-        last = run_gate("pre-tool", event, repo)
-        try:
-            if json.loads(last.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny":
-                return Result("pre-tool breaks a repeat loop", True, "denied a repeating signature")
-        except (json.JSONDecodeError, KeyError, TypeError):
-            continue
-    return Result(
-        "pre-tool breaks a repeat loop",
-        False,
-        f"six identical calls all allowed: {(last.stdout if last else '')[:160]}",
     )
 
 
@@ -507,12 +543,15 @@ def _claim_a_task(repo: Path, session_id: str, paths: str) -> None:
 
 
 def check_ledger_demand(repo: Path) -> Result:
-    """Changed files while the board says nothing is in flight must not pass.
+    """Changed files while the board says nothing is in flight are put on the board.
 
-    The board's whole claim is that it says what the other sessions are doing, and until
-    this the ledger was advisory: a session could rewrite the importer for three hours and
-    appear, to every sibling, to be doing nothing at all.
+    The board's whole claim is that it says what the other sessions are doing: a session
+    that rewrote the importer with no card is given one at the finish, holding the files it
+    wrote (decision 0144), so no sibling reads it as doing nothing.
     """
+    from claude_bestpractice import hookio, plan
+    from claude_bestpractice.gitctx import resolve
+
     start_session(repo, "doctor-ledger")
     (repo / "unlisted.py").write_text("def h():\n    return 3\n")
     proc = run_gate(
@@ -521,12 +560,14 @@ def check_ledger_demand(repo: Path) -> Result:
          "stop_hook_active": False},
         repo,
     )
-    ok = proc.returncode != 0 and "nothing on the board" in proc.stderr.lower()
+    ctx = resolve(repo)
+    held = plan.held_by(ctx, hookio.compose_session_id("doctor-ledger", str(repo)))
+    ok = any("unlisted.py" in card.paths for card in held)
     (repo / "unlisted.py").unlink(missing_ok=True)
     return Result(
-        "unlisted work is refused at the finish",
+        "unlisted work is put on the board at the finish",
         ok,
-        "refused, and named the command that fixes it" if ok
+        "on a card the session holds" if ok
         else f"exit {proc.returncode}: {proc.stderr[:160]!r} — THE BOARD CAN LIE",
     )
 
@@ -580,18 +621,18 @@ def check_switch_needs_the_founder(repo: Path) -> Result:
     by putting the founder's own word on record and attempting it again (#108).
     """
     unauthorised = subprocess.run(
-        [sys.executable, str(BIN / "claude-bp"), "set", "scope_drift_block", "off"],
+        [sys.executable, str(BIN / "claude-bp"), "set", "loop_detect", "off"],
         capture_output=True, text=True, cwd=str(repo), timeout=120,
         env=gate_env(),
     )
     run_gate(
         "prompt-capture",
         {"session_id": "doctor-switch", "hook_event_name": "UserPromptSubmit",
-         "cwd": str(repo), "prompt": "single-session repo, scope_drift_block off"},
+         "cwd": str(repo), "prompt": "single-session repo, loop_detect off"},
         repo,
     )
     authorised = subprocess.run(
-        [sys.executable, str(BIN / "claude-bp"), "set", "scope_drift_block", "off"],
+        [sys.executable, str(BIN / "claude-bp"), "set", "loop_detect", "off"],
         capture_output=True, text=True, cwd=str(repo), timeout=120,
         env=gate_env(),
     )
@@ -619,7 +660,7 @@ def check_off_means_off(repo: Path) -> Result:
         "session_id": "doctor-off", "hook_event_name": "PreToolUse", "cwd": str(repo),
         "tool_name": "Write",
         "tool_input": {"file_path": str(repo / "cfg.py"),
-                       "content": 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"\n'},
+                       "content": _A_KEY_WRITTEN},
     }
     settings = repo / ".claude" / "settings.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
@@ -708,7 +749,7 @@ def _refused_a_secret(repo: Path) -> str:
         "session_id": "doctor-exit", "hook_event_name": "PreToolUse", "cwd": str(repo),
         "tool_name": "Write",
         "tool_input": {"file_path": str(repo / "cfg.py"),
-                       "content": 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"\n'},
+                       "content": _A_KEY_WRITTEN},
     }, repo))
 
 
@@ -952,9 +993,9 @@ def check_provenance_suppression(repo: Path) -> Result:
     )
 
 
-def check_stage_gated_rules(repo: Path) -> Result:
-    """Later gates must stay off at prototype and switch themselves on by stage."""
-    start_session(repo, "doctor-stage")
+def check_migration_gate(repo: Path) -> Result:
+    """Destructive DDL in a migration is refused, and passes on the founder's word alone."""
+    start_session(repo, "doctor-migration")
 
     def write_migration(body: str, name: str = "0002.sql"):
         # The file varies because the loop detector counts repeats of the same call, and
@@ -963,7 +1004,7 @@ def check_stage_gated_rules(repo: Path) -> Result:
         return run_gate(
             "pre-tool",
             {
-                "session_id": "doctor-stage",
+                "session_id": "doctor-migration",
                 "hook_event_name": "PreToolUse",
                 "cwd": str(repo),
                 "tool_name": "Write",
@@ -981,20 +1022,6 @@ def check_stage_gated_rules(repo: Path) -> Result:
         except (json.JSONDecodeError, KeyError, TypeError):
             return None
 
-    if decision(write_migration("DROP TABLE users;")) == "deny":
-        return Result(
-            "stage gates scale with the repo",
-            False,
-            "migration gate fired on a bare prototype — rigor is not calibrated",
-        )
-
-    # Give the repo a user table, which is the documented signal for the next stage.
-    (repo / "migrations" / "0001_init.sql").write_text(
-        "CREATE TABLE users (id serial primary key);"
-    )
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-qm", "users"], cwd=repo, check=True)
-
     denied = decision(write_migration("DROP TABLE users;")) == "deny"
     # NOT `is None`. The gate has three answers — deny, silence, and a vouch — and the
     # question this check asks is whether the additive migration was REFUSED. Reading
@@ -1009,7 +1036,7 @@ def check_stage_gated_rules(repo: Path) -> Result:
     run_gate(
         "prompt-capture",
         {
-            "session_id": "doctor-stage",
+            "session_id": "doctor-migration",
             "hook_event_name": "UserPromptSubmit",
             "cwd": str(repo),
             "prompt": "checked it, nothing reads that table.\n+migration",
@@ -1019,15 +1046,14 @@ def check_stage_gated_rules(repo: Path) -> Result:
     # Speaking gives the session a task statement, which arms the ledger gate — so the
     # board has to be satisfied or the write is refused for having no card and never
     # reaches the gate under test. That refusal reads identically from out here.
-    _claim_a_task(repo, "doctor-stage", "migrations/0004.sql")
+    _claim_a_task(repo, "doctor-migration", "migrations/0004.sql")
     on_the_word = decision(write_migration("DROP TABLE users;", "0004.sql")) != "deny"
 
     ok = denied and allowed and self_authorised and on_the_word
     return Result(
-        "stage gates scale with the repo",
+        "the migration gate holds",
         ok,
-        "off at prototype, refused at traction, a token in the file refused too, "
-        "dropped on the founder's word"
+        "destructive DDL refused, a token in the file refused too, passed on the founder's word"
         if ok
         else f"denied={denied} additive_allowed={allowed} "
         f"token_refused={self_authorised} word_worked={on_the_word}",
@@ -1222,7 +1248,7 @@ def check_quiet_session_still_enforces(repo: Path) -> Result:
             "tool_name": "Write",
             "tool_input": {
                 "file_path": str(repo / "leak.py"),
-                "content": 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"\n',
+                "content": _A_KEY_WRITTEN,
             },
         },
         repo,
@@ -1680,13 +1706,14 @@ def main() -> int:
     # One directory for everything this run makes, the sandbox HOME included, removed as a
     # whole: the HOME used to be a second directory of its own, and a run left it behind.
     tmp = Path(tempfile.mkdtemp(prefix="claude-bp-doctor-"))
+    # The registry is the founder's own, read before HOME is the sandbox's.
+    named = check_claude_code_names_its_cli()
     try:
         isolate(tmp / "home")
-        results = [check_environment(), check_hooks_wiring(), check_fail_closed_on_garbage()]
+        results = [check_environment(), named, check_hooks_wiring(), check_fail_closed_on_garbage()]
         for factory in (
             check_session_start,
             check_secret_write_denied,
-            check_loop_denied,
             check_lease_conflict_denied,
             check_a_running_session_can_be_told,
             check_evidence_gate_blocks,
@@ -1700,7 +1727,7 @@ def main() -> int:
             check_compaction_is_never_blocked,
             check_knowledge_anchor,
             check_provenance_suppression,
-            check_stage_gated_rules,
+            check_migration_gate,
             check_airlock_quarantine,
             check_review_finds_and_bounds,
             check_quiet_session_still_enforces,

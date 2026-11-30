@@ -329,34 +329,38 @@ class TestAClosedCardCountsAsHavingWorked(RepoCase):
     def test_a_closed_card_covers_its_own_files_and_nothing_else(self):
         """Counted for any path, one closed card was a licence to write anything for the
         rest of the session: the founder's next card was advertised as ready to start while
-        this session was already writing it, and no card said so."""
+        this session was already writing it, and no card said so. A file it did not name is
+        put on a card of its own (decision 0145)."""
         self.a_session_that_closed_its_card()
         own = self.pre_tool("Write", {"file_path": str(self.repo / "src" / "app.py"),
                                       "content": "x = 2\n"})
         self.assertNotEqual("deny", self.hook_decision(own), self.hook_reason(own))
+        self.assertNotIn("claimed for this session", own.stdout)
         other = self.pre_tool("Write", {"file_path": str(self.repo / "src" / "unrelated.py"),
                                         "content": "x = 2\n"})
-        self.assertEqual("deny", self.hook_decision(other))
-        self.assertIn("working on src/unrelated.py", self.hook_reason(other))
+        self.assertNotEqual("deny", self.hook_decision(other), self.hook_reason(other))
+        self.assertIn("src/unrelated.py is on card", other.stdout)
+
 
     def test_a_closed_card_does_not_start_work_that_names_no_file(self):
         """`git merge` writes no file, so there is nothing a closed card's files can cover:
-        taking a branch in after the card is closed is new work, and it needs a card."""
+        taking a branch in after the card is closed is new work, and it goes on a card."""
         self.a_session_that_closed_its_card()
         proc = self.pre_tool("Bash", {"command": "git merge feat/theirs"})
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn("nothing on the board says this session is working", self.hook_reason(proc))
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertIn("this work is on card", proc.stdout)
+
 
 
 class TestATreeBehindTheTrunkSaysSo(RepoCase):
     def test_it_names_the_distance_and_the_command(self):
         self.write("src/app.py", "x = 1\n")
         self.commit("first")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         # The trunk moves on; this tree does not.
         self.write("src/app.py", "x = 2\n")
         self.commit("the trunk moves on")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         git(["reset", "--hard", "-q", "HEAD~1"], self.repo)
 
         said = evidence.behind_the_trunk(self.ctx())
@@ -366,7 +370,7 @@ class TestATreeBehindTheTrunkSaysSo(RepoCase):
     def test_a_tree_level_with_the_trunk_says_nothing(self):
         self.write("src/app.py", "x = 1\n")
         self.commit("first")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         self.assertEqual("", evidence.behind_the_trunk(self.ctx()))
 
     def test_no_trunk_at_all_says_nothing(self):

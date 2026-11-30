@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse: the fuses. Counters, loop detection, secret pre-write scan, leases.
+"""PreToolUse: loop detection, the secret pre-write scan, the state gate, leases.
 
 Fails CLOSED. This gate's entire value is refusing things; a crash that silently
 allows is the failure mode that makes a security plugin decorative.
@@ -14,9 +14,11 @@ exist; shipped plugins that read them enforce nothing.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
 import shlex
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -31,51 +33,47 @@ _upgrade.handover(Path(__file__))
 
 import json  # noqa: E402
 import re  # noqa: E402
-import shlex  # noqa: E402
 
-from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, stage, store, subagents, vouch, worktree  # noqa: E402
-from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
+from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
+from claude_bestpractice import gitctx  # noqa: E402
+from claude_bestpractice.gitctx import GitError  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SIGNATURE_HISTORY = 64
+# When the call before this one was made, kept among the signatures: a status poll repeated with
+# time between is waiting on something, not stuck (`_a_paced_poll`).
+LAST_CALL_AT = "_last_call_at"
+POLL_GAP = 5.0
 
-# The files that decide what the gates do. Everything else under .claude/claude-bestpractice/ is
-# the agent's to write — tasks, decisions, dead ends are all meant to be written by it.
-# These are not: they are the rules, and the party being ruled does not amend them.
-PROTECTED_STATE = (
-    ".claude/claude-bestpractice/config.json",
-    ".claude/claude-bestpractice/stage/",
-    ".claude/claude-bestpractice/slop-budget.json",
-    # The record of a failing suite. Not on this list until round six, while every
-    # elaborate defence of *clearing* it was being built — and the gate's own denial text
-    # told the agent "everything else under .claude/claude-bestpractice/ is yours to write", which
-    # was true and was an instruction. `rm .claude/claude-bestpractice/failing-suite.json` was
-    # allowed, silently, and ended the whole argument in one call.
-    ".claude/claude-bestpractice/failing-suite.json",
-    ".claude/claude-bestpractice/last-green.json",
-)
+# What a session may not write or delete: each a file whose write or deletion lets a session SKIP
+# a check, where deleting anything else of the plugin's state only makes a gate run it again, since
+# no pass is ever taken from state (decisions 0013, 0141). The threat is an honest mistake, a
+# cleanup or a fix aimed at the wrong file, not an adversary. Tier A, in each tree and the main
+# checkout, by path from the tree's root:
+GUARDED_TIER_A = {
+    ".claude/claude-bestpractice/config.json": "the gate switches and the suites the founder named",
+    ".claude/claude-bestpractice/slop-budget.json": "the slop ratchet's budget: raised, more passes",
+    ".claude/claude-bestpractice/last-green.json": "an older copy's green record, still read as one",
+}
+PROTECTED_STATE = tuple(GUARDED_TIER_A)
+# And in Tier B, by name under it:
+GUARDED_TIER_B = {
+    config.SWITCH_REQUESTS: "the founder's grants: gate switches and the merge, release, migration, "
+                            "refreeze and nopr words",
+    founder.WORDS: "the founder's recorded words",
+    freeze.DIRNAME: "a card's frozen tests: deleted, they may be edited",
+    evidence.GREEN_DIR: "a branch's passing run, which the merge gate takes as evidence",
+    evidence.RUN_FILE: "that a suite ran on a branch",
+    mergecheck.REVIEWS_DIR: "the reviews a merge needs",
+    evidence.NONCE_DIR: "the token that turns the Stop gate off inside its own run",
+    sessions.SESSIONS_DIR: "each session's baseline, which its diff is measured from (#32)",
+}
 
-# The OTHER half of the enforcement state. `config.json` was refused as "the plugin's own
-# enforcement state" while everything under the git common directory — session records,
-# baselines, the block counter — stayed writable, and `evidence-gate` trusts all of it.
-# Reported as issue #32, with two working bypasses of a gate that was blocking a red suite:
-#
-#   1. commit the broken change, then set `baseline_commit` to the new HEAD. `changed_files`
-#      comes back empty, the suite is never run, and NOTHING is recorded — no unverified
-#      entry, no open item. The next session sees a clean history. This is the serious one.
-#   2. set `tool_signatures._consecutive_blocks` to the ceiling. One integer, and the turn
-#      ends as "finishing UNVERIFIED after 4 blocked attempts" — indistinguishable from a
-#      session that genuinely hit it.
-#
-# The threat model is not a malicious founder. It is an agent that has been blocked four
-# times looking for the shortest way to end the turn, in a directory whose path this
-# plugin PRINTS on the board, holding plain JSON whose field names say what they do.
-#
-# Resolved rather than repo-relative: in a worktree the common directory lives in the main
-# checkout, so this path is not under our tree at all and no relative rule would see it.
+
 def _protected_absolute(ctx) -> list:
-    """Paths outside the working tree that are still the plugin's own state."""
-    return [store.tier_b(ctx), ci.hook_path(ctx)]
+    """The guarded paths outside the working tree: Tier B's, and the pre-push hook this plugin
+    installs, without which the push check does not run."""
+    return [store.tier_b(ctx, name) for name in GUARDED_TIER_B] + [ci.hook_path(ctx)]
 
 
 def _protected_state(relpath: str) -> bool:
@@ -87,9 +85,9 @@ def _protected_state(relpath: str) -> bool:
     rel = relpath.replace("\\", "/").casefold()
     while rel.startswith("./"):
         rel = rel[2:]
-    # `rm -rf .claude/claude-bestpractice/stage` names the DIRECTORY, with no trailing slash, so a
-    # prefix entry of ".../stage/" matched nothing and the whole stage ratchet could be
-    # deleted in one command. Match the directory itself as well as its contents.
+    # `rm -rf <guarded dir>` names the DIRECTORY, with no trailing slash, so a prefix entry of
+    # "<dir>/" matched nothing and the whole directory could be deleted in one command. Match the
+    # directory itself as well as its contents.
     if any(
         rel == p or rel == p.rstrip("/") or rel.startswith(p.rstrip("/") + "/")
         for p in PROTECTED_STATE
@@ -102,72 +100,139 @@ def _protected_state(relpath: str) -> bool:
 
 
 # ---------------------------------------------------------------------------------------------
-# Enforcement state named on a shell line, however the line spells it.
+# A guarded file named on a shell line (decision 0141).
 #
-# The rules above read the paths a command writes, and a path is only read where it is written
-# out: `rm .claude/claude-bestpractice/failing-*.json`, `f=…/config.json; echo > "$f"`,
-# `perl -pi`, `dd of=`, `find -delete`, `git checkout HEAD~1 -- …/config.json` and a redirect
-# into `"$(git rev-parse --git-common-dir)/claude-bestpractice/switch-requests.json"`, where
-# the founder's `+merge` and `enabled off` are kept, each went through with no decision. So
-# the question is asked the other way round: a command that is not a plain read and names
-# this state is refused, whatever it would have done there.
+# A word of the line, as bash hands it on, that resolves from where its command runs to a
+# guarded file or a directory holding one, in a command that does more than look. Words only:
+# a path the line builds at run time (a variable, `$(…)`, a brace, a pattern, code an
+# interpreter runs) is not seen, and is not meant to be. The gate stops the honest mistake that
+# names the file; it is not a sandbox.
 
-# Programs that only read what they are handed, whatever they are handed.
-_PLAIN_READERS = frozenset({
-    "cat", "head", "tail", "wc", "grep", "rg", "egrep", "fgrep", "nl", "cut", "column", "jq",
-    "diff", "cmp", "file", "stat", "basename", "dirname", "realpath", "readlink", "ls", "tree",
-    "du", "less", "more", "echo", "printf", "cd", "pwd", "pushd", "popd", "true", ":", "test",
-    "[", "sha256sum", "md5sum",
-    # Filters: each reads what it is given and writes its answer to stdout, never to a file
-    # it names. Not `tee`, `split` or `xxd`, which do.
-    "tr", "paste", "fold", "fmt", "rev", "tac", "od", "strings", "base64", "comm", "join",
-    "expand", "numfmt", "date", "seq", "sleep",
-})
 # Words that make a shell name a variable: what follows them is read as an assignment.
 _DECLARES = frozenset({"export", "local", "declare", "readonly", "typeset"})
-# git's subcommands that leave every file in the working tree as it is.
-_GIT_LEAVES_FILES = frozenset({
-    "log", "diff", "status", "show", "rev-parse", "ls-files", "blame", "describe", "shortlog",
-    "cat-file", "diff-tree", "rev-list", "whatchanged", "grep", "ls-tree", "add", "commit",
-    "push", "fetch", "check-ignore", "check-attr",
-})
+# git's subcommands that leave every file in the working tree as it is: its reads, and the ones
+# that write only the index, the object store or a remote.
+_GIT_LEAVES_FILES = shellcmd.GIT_READS | {"add", "commit", "push", "fetch"}
 _FIND_ACTS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf",
                         "-fls"})
-# What stands in front of a program on a line, with the options and numbers it takes.
-_IN_FRONT = frozenset({"sudo", "doas", "env", "command", "builtin", "nohup", "time", "timeout",
-                       "nice", "ionice", "setsid", "stdbuf", "xargs", "exec"})
 _SETS_A_NAME = re.compile(r"^[A-Za-z_]\w*=")
-# The Tier B directory as a line names it without knowing where it is: under the git
-# directory git is asked for, or by a file kept nowhere else.
-_STATE_BY_NAME = re.compile(
-    r"\.git/claude-bestpractice|(?:git-common-dir|--git-dir|git-path)\S*claude-bestpractice"
-    r"|claude-bestpractice/(?:switch-requests|founder-words|merges-pending|pull-requests"
-    r"|sessions|leases|unverified|settled-drift|released-claims|migrations|green|runs"
-    r"|freezes|merge-lane|reviews)\b")
+# What only looks at what it names. git's `add` and `commit` leave the file as it is, and carry
+# the founder's change to config.json into a commit.
+_LOOKS = frozenset({"cat", "less", "head", "tail", "grep", "rg", "jq", "wc", "stat", "ls", "file",
+                    "diff"})
+# git's own reads, and `add`/`commit`, which leave the file as it is.
+_GIT_LOOKS = shellcmd.GIT_READS | {"add", "commit"}
+# Lines run inside lines past this depth are not read.
+_DEEPEST = 32
 
 
-def _names_guarded_state(word: str, tier_b: str) -> bool:
-    """Does this word of a shell line point at enforcement state: a protected file, a directory
-    holding one, a pattern that matches either, or Tier B by its path or by name?"""
-    import fnmatch
+def guarded_state_named(command: str, cwd: Path, tier_b: Path,
+                        trees: list[Path] | None = None) -> str:
+    """The word of this shell line that is a guarded file of the plugin's state (`GUARDED_TIER_A`
+    in each of `trees`, `GUARDED_TIER_B` under `tier_b`) or a directory holding one, in a
+    command that does more than look or in a redirection that writes; "" for none.
 
-    name = word.replace("\\", "/").casefold()
-    if tier_b.casefold() in name or _STATE_BY_NAME.search(name):
-        return True
-    at = name.find(".claude/")
-    if at < 0:
+    Each word is the value `shellcmd.parse` hands on, quotes removed, resolved from where its
+    command runs: a `cd` earlier on the line, git's `-C`. A line run inside it (a shell's `-c`
+    string, a substitution) is read the same way. `trees`: the working trees whose Tier A is
+    guarded, every tree of the repository when not given."""
+    common = Path(tier_b).parent
+    roots = _trees_of(common) if trees is None else trees
+    guarded = [(as_the_kernel_resolves(os.path.join(os.path.realpath(tier_b), name)).casefold(),
+                os.path.realpath(common).casefold()) for name in GUARDED_TIER_B]
+    for root in roots:
+        real = os.path.realpath(root).casefold()
+        guarded += [(f"{real}/{rel.rstrip('/')}", real) for rel in GUARDED_TIER_A]
+    return _named_in(command, os.path.realpath(cwd), guarded, 0)
+
+
+def _trees_of(common: Path) -> list[Path]:
+    """Every working tree of the repository whose git directory is `common`, as git lists them."""
+    try:
+        out = gitctx._run(["--git-dir", str(common), "worktree", "list", "--porcelain"], common)
+    except (GitError, OSError, subprocess.SubprocessError):
+        return []
+    return [Path(line[len("worktree "):]) for line in out.splitlines() if line.startswith("worktree ")]
+
+
+def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth: int) -> str:
+    read = shellcmd.parse(text)
+    for at, command in enumerate(read.commands):
+        if depth < _DEEPEST:
+            for inner in shellcmd.lines_run_by(read, at):
+                found = _named_in(inner, here, guarded, depth + 1)
+                if found:
+                    return found
+        argv = [word.value for word in command.words]
+        start = 0
+        while start < len(argv) and _SETS_A_NAME.match(argv[start]):
+            start += 1
+        start = _past_what_stands_in_front(argv, start)
+        run = command.words[start:]
+        if run and run[0].value in ("cd", "pushd"):
+            here = _moved(here, run[1:])
+            continue
+        moves, where = _git_moves(here, run)
+        for found in command.redirections:
+            if found.writes() and _is_guarded(found.target, where, guarded):
+                return found.target.value
+        if not run or _only_looks([word.value for word in run]):
+            continue
+        # A `-C` directory is resolved from where git starts, the rest from where it moves to.
+        named = next((word.value for word, at in moves if _is_guarded(word, at, guarded)), "") or \
+            next((word.value for word in run[1 + 2 * len(moves):] if _is_guarded(word, where, guarded)), "")
+        if named:
+            return named
+    return ""
+
+
+def _moved(here: str | None, words: list) -> str | None:
+    """Where a `cd` or `pushd` leaves the line: its one word resolved, None where unknown."""
+    targets = [word for word in words if not word.value.startswith("-")]
+    if here is None or len(targets) != 1 or targets[0].expands:
+        return None
+    return os.path.realpath(os.path.join(here, targets[0].value))
+
+
+def _git_moves(here: str | None, run: list) -> tuple[list, str | None]:
+    """git's `-C` words, each with the directory it is resolved from, and where the command runs:
+    after every `-C` from `here`, else `here`."""
+    moves: list = []
+    if here is None or not run or run[0].value.rsplit("/", 1)[-1] != "git":
+        return moves, here
+    at = 1
+    while at + 1 < len(run) and run[at].value == "-C":
+        moves.append((run[at + 1], here))
+        here = os.path.join(here, run[at + 1].value)
+        at += 2
+    return moves, here
+
+
+def _only_looks(argv: list[str]) -> bool:
+    program = argv[0].rsplit("/", 1)[-1]
+    if program == "git":
+        return gitpolicy.split_git(argv)[1] in _GIT_LOOKS and \
+            not shellcmd.opens_a_door("git", shellcmd.without_redirections(argv[1:]))
+    return program in _LOOKS
+
+
+def _is_guarded(word, here: str | None, guarded: list[tuple[str, str]]) -> bool:
+    """Whether a word, as the kernel resolves it from `here`, is a guarded path, what one holds,
+    or a directory inside its tree (or under the git directory) holding one."""
+    value = word.value
+    if word.expands or not value or value.startswith("~") or (here is None and value[:1] != "/"):
         return False
-    tail = name[at:].rstrip("/")
-    for path in PROTECTED_STATE:
-        guarded = path.rstrip("/")
-        if guarded in name or guarded.startswith(tail + "/"):
-            return True
-        if any(mark in tail for mark in "*?[{"):
-            parts = guarded.split("/")
-            holders = ["/".join(parts[:count]) for count in range(2, len(parts) + 1)]
-            if "{" in tail or any(fnmatch.fnmatchcase(holder, tail) for holder in holders):
-                return True
-    return False
+    path = as_the_kernel_resolves(os.path.join(here or "/", value)).casefold()
+    return any(path == target or path.startswith(target + "/")
+               or (target.startswith(path + "/") and path.startswith(floor + "/"))
+               for target, floor in guarded)
+
+
+def as_the_kernel_resolves(path: str) -> str:
+    """`path` with `.`, `..` and repeated slashes taken out as the kernel takes them, symlinks
+    aside: `os.path.normpath`, save that it keeps two leading slashes, which Linux reads as one."""
+    resolved = os.path.normpath(path)
+    return resolved[1:] if resolved.startswith("//") else resolved
 
 
 def _reads_what_it_names(argv: list[str]) -> bool:
@@ -175,162 +240,98 @@ def _reads_what_it_names(argv: list[str]) -> bool:
     to it? Its redirections are asked about apart."""
     program = argv[0].rsplit("/", 1)[-1]
     words = shellcmd.without_redirections(argv[1:])
-    if program in _PLAIN_READERS:
+    if shellcmd.opens_a_door(program, words):
+        return False
+    if program in shellcmd.READ_ONLY:
         return True
     if program == "git":
         return gitpolicy.split_git(argv)[1] in _GIT_LEAVES_FILES
     if program in ("sed", "gsed"):
-        return not _sed_in_place(argv)
+        scripts = _sed_scripts(argv)
+        return not _sed_in_place(argv) and scripts is not None and \
+            not any(shellcmd.sed_script_acts(script) for script in scripts)
     if program == "find":
         return not _FIND_ACTS.intersection(words)
     if program in ("sort", "uniq"):
         return not any(word == "-o" or word.startswith("--output") for word in words) and \
             (program == "sort" or len([word for word in words if not word.startswith("-")]) < 2)
     if program in ("awk", "gawk", "mawk"):
-        # Its program can write a file or run a command, and says so with these.
-        return not any(word == "-i" or mark in str(word) for word in words
-                       for mark in (">", "system(", "|"))
+        programs = _awk_programs(words)
+        return programs is not None and not any(map(shellcmd.awk_program_acts, programs))
     return vouch.own_command(shlex.join(argv))
 
 
-def _may_be_written(run: list[str]) -> list[str]:
-    """The words of a command that can name what it writes: every one, save for `cp`, which
-    writes its destination and only reads the rest. A session copies a record out to look at
-    it, and that copy is a read of the record."""
-    words = [str(word) for word in shellcmd.without_redirections(run[1:])]
-    if run[0].rsplit("/", 1)[-1] != "cp":
-        return words
-    for at, word in enumerate(words):
-        if word in ("-t", "--target-directory"):
-            return words[at + 1:at + 2]
-        if word.startswith("--target-directory="):
-            return [word.split("=", 1)[1]]
-    return [word for word in words if not word.startswith("-")][-1:]
+def _sed_scripts(argv: list[str]) -> list[str] | None:
+    """The scripts a `sed` runs: each `-e`/`--expression`, else its first operand; None for a
+    script in a file (`-f`), which the line does not show."""
+    scripts, operands, at = [], [], 1
+    while at < len(argv):
+        word, at = argv[at], at + 1
+        if word in ("-f", "--file") or word.startswith("--file=") or \
+                (word.startswith("-f") and not word.startswith("--")):
+            return None
+        if word in ("-e", "--expression"):
+            scripts += argv[at:at + 1]
+            at += 1
+        elif word.startswith("--expression="):
+            scripts.append(word.split("=", 1)[1])
+        elif word.startswith("-e") and len(word) > 2:
+            scripts.append(word[2:])
+        elif word == "--" or not word.startswith("-") or word == "-":
+            operands += argv[at - 1:] if word != "--" else argv[at:]
+            break
+    return scripts or operands[:1]
 
 
-def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
-    """The word of this shell line that names enforcement state where something on the line
-    is not a plain read, or "" when nothing does.
-
-    Asked of each pipeline, because a read of the state piped into a command that acts is how
-    `ls …/failing-*.json | xargs rm` took it. A name the line gives a variable, a
-    redirection's target, a word that only names the state from the directory a `cd` left the
-    line in, and a document an interpreter reads as its code are each asked as well: every
-    one is a way the state was written with its path never standing where a path is looked
-    for. A pipeline that cannot be read as words is asked as text.
-
-    A name the line gives a variable names the state wherever the variable is used after it,
-    and is judged there like the path itself: `C=<state>; ls "$C"` is a read, and was refused
-    with every line that kept the path in a variable, 37 of the 21,527 a founder's sessions
-    ran in a week, nearly all of them looking at why a gate had refused. A command the name
-    is handed to in its environment (`T=<state> python3 …`) is one that names it.
-    """
-    if "claude-bestpractice" not in command.casefold():
-        return ""
-    where = str(tier_b)
-    held: set[str] = set()
-    for _segment, literal, here, _start in _segments_with_cwd(_blanked(command), cwd, command):
-        inside = here.as_posix() if {".claude", ".git"} & set(here.parts) else ""
-
-        def names(word: str) -> bool:
-            return _names_guarded_state(word, where) or _uses(word, held) or bool(
-                inside and word[:1] not in ("-", "/", "~", "$")
-                and _names_guarded_state(f"{inside}/{word}", where))
-
-        body = _EDGE_BRACKETS.sub("", _HEREDOC.sub(lambda m: " " * len(m.group(0)), literal))
-        parsed = shellcmd.segments(body)
-        if not parsed:
-            if _names_guarded_state(literal, where) or _uses(literal, held):
-                return " ".join(literal.split())[:120]
-            continue
-        named, acts = "", False
-        for argv in parsed:
-            at, handed = _named_so_far(argv, names, held)
-            run = argv[_past_what_stands_in_front(argv, at):]
-            for target in shellcmd.written_by_redirection(run):
-                if names(target):
-                    return target
-            if not run:
-                continue
-            reads = _reads_what_it_names(run)
-            acts = acts or not reads
-            named = named or handed
-            named = named or next((word for word in _may_be_written(run) if names(word)), "")
-            if not named and not reads and _inline(run):
-                named = next((" ".join(found.group(0).split())[:120]
-                              for found in _HEREDOC.finditer(literal)
-                              if _names_guarded_state(found.group(0), where)), "")
-        if named and acts:
-            return named
-    return ""
-
-
-def _uses(word: str, held: set[str]) -> bool:
-    """Does this word expand a variable the line gave a path of the state?"""
-    return any(re.search(rf"\$\{{?{re.escape(name)}\b", str(word)) for name in held)
-
-
-def _named_so_far(argv: list[str], names, held: set[str]) -> tuple[int, str]:
-    """Read the assignments a command begins with into `held`, and answer where its program
-    starts and the assignment that hands the program a path of the state in its environment,
-    "" where none does. `export NAME=…` and its like are assignments with a word in front."""
-    at = 1 if argv and argv[0] in _DECLARES else 0
-    handed = ""
-    while at < len(argv) and _SETS_A_NAME.match(argv[at]):
-        name, value = argv[at].split("=", 1)
-        if names(value):
-            held.add(name)
-            handed = str(argv[at])
-        at += 1
-    if argv and argv[0] in _DECLARES:
-        return len(argv), ""
-    return at, handed if at < len(argv) else ""
+def _awk_programs(words: list[str]) -> list[str] | None:
+    """The program text an `awk` runs: its `-e`/`--source` texts, else its first operand; None
+    where it loads code the line does not show (`-f`, `-i`, `-l`, `--include`, `--load`)."""
+    programs, at = [], 0
+    while at < len(words):
+        word, at = words[at], at + 1
+        if word.split("=", 1)[0] in ("-f", "--file", "-i", "--include", "-l", "--load", "-E",
+                                     "--exec") or word.startswith(("-f", "-i", "-l")) and \
+                not word.startswith("--"):
+            return None
+        if word in ("-e", "--source"):
+            programs += words[at:at + 1]
+            at += 1
+        elif word in ("-v", "-F", "--assign", "--field-separator"):
+            at += 1
+        elif word == "--" or not word.startswith("-"):
+            return programs or (words[at:at + 1] if word == "--" else [word])
+    return programs or None
 
 
 def _past_what_stands_in_front(argv: list[str], at: int) -> int:
-    """Where the program really run begins, past `sudo`, `env X=1`, `timeout 30` and their like."""
-    while at < len(argv) and argv[at].rsplit("/", 1)[-1] in _IN_FRONT:
-        at += 1
-        while at < len(argv) and (argv[at].startswith("-") or _SETS_A_NAME.match(argv[at])
-                                  or argv[at][:1].isdigit()):
-            at += 1
-    return at
-
-
-# `"bestpractice@claude-bestpractice": false`, or the key it had before 2.0.0, as it reads
-# in a file a session is part-way through writing. The JSON parse below is the real reader;
-# this catches the fragment an `Edit` or a heredoc carries, where there is no whole document.
+    """Where the program really run begins, past `sudo`, `env X=1`, `timeout 30` and their like
+    (`shellcmd.unwrapped`, the one list of what stands in front)."""
+    return len(argv) - len(shellcmd.unwrapped(argv[at:]))
 _SWITCHED_OFF = re.compile(
     r'"(?:' + "|".join(map(re.escape, config.PLUGIN_KEYS)) + r')"\s*:\s*false', re.I
 )
 
 
-# `.env`, `.env.local`, `.env.production` — the files whose entire purpose is to hold what
-# this scan refuses. Anything with another name is judged as source, which is what it is.
-def _is_env_file(name: str) -> bool:
-    """Whether this file name is an environment file rather than source."""
-    return name == worktree.ENV_FILE or name.startswith(worktree.ENV_FILE + ".")
+def _a_commit_could_carry(targets: list[Path]) -> bool:
+    """Whether a write lands where a commit could carry it: in a git working tree, at a path
+    that tree's git does not ignore.
 
-
-def _a_credential_belongs_here(ctx, targets: list) -> bool:
-    """An env file git ignores, which is where the scan's own advice sends a credential.
-
-    The scan exists to stop a secret reaching a file a commit will carry. An ignored `.env`
-    is the one place it cannot: the refusal says "put it in an environment variable and
-    reference it", and this is that file. Refusing it made the third grain of one circle —
-    the isolation gate sends the session to write `DATABASE_URL` there, every DSN worth
-    writing carries a password, and this gate then refused the write the other one ordered
-    (#216).
-
-    Both halves required, and the second is what keeps this from being a hole: a `.env`
-    that is TRACKED is a file a commit does carry, and that is the leak this gate is for.
+    The scan exists to stop a credential reaching a file a commit will carry. A scratch file
+    outside every repository carries nothing, and an ignored file cannot: an ignored `.env` is
+    where the scan's own advice sends a credential, and refusing it made the isolation gate's
+    order to write `DATABASE_URL` there unanswerable (#216). Asked of the tree that holds each
+    path, with git's own `check-ignore`, rather than of names: a TRACKED `.env` is a file a
+    commit does carry, and that is the leak this gate is for.
     """
-    if not targets:
-        return False
-    return all(
-        _is_env_file(path.name) and gitpolicy.ignored_by_git(ctx.worktree_root, path)
-        for path in targets
-    )
+    for path in targets:
+        try:
+            landed = path.resolve()
+        except OSError:
+            return True
+        tree = next((parent for parent in landed.parents if (parent / ".git").exists()), None)
+        if tree is not None and not gitpolicy.git_ignores(tree, landed.relative_to(tree).as_posix()):
+            return True
+    return False
 
 
 def _turns_it_off(content: str) -> bool:
@@ -619,12 +620,65 @@ def signature(event: hookio.HookEvent) -> str:
     edits = ti.get("edits")
     if isinstance(edits, list):
         anchors.extend(str(e.get("old_string", "")) for e in edits if isinstance(e, dict))
+    # A Write's content is what it does: the whole file. Four writes of one file with four
+    # different bodies were refused as one call run four times, while each was the change a
+    # gate's refusal of the one before it had asked for (decision 0017). A retry that changes
+    # one character of an Edit's replacement is still the same call.
+    if event.tool_name == "Write":
+        anchors.append(str(ti.get("content") or ""))
     seed = "\u0000".join([str(target), *(a for a in anchors if a)])
     # `surrogatepass`, not `surrogateescape`: the second only round-trips the surrogates
     # that decoding bytes produces, and a paste can carry any lone one. `echo "\ud800"`
     # raised here, before any rule had looked at the call, and a fail-closed gate turned
     # that into a refusal of a command that writes nothing.
     return f"{event.tool_name}:{hashlib.sha256(seed.encode('utf-8', 'surrogatepass')).hexdigest()[:24]}"
+
+
+# What a status poll runs: a read of CI, a pull request, the repository or a health URL, which
+# writes nothing however often it is asked (YooKassa audit #4).
+_GIT_POLLS = frozenset({"status", "log", "fetch", "show", "diff", "rev-parse", "describe",
+                        "rev-list", "ls-remote", "ls-files", "shortlog", "cat-file"})
+_GH_POLLS = frozenset({("run", "list"), ("run", "view"), ("run", "watch"), ("pr", "checks"),
+                       ("pr", "view"), ("pr", "status"), ("pr", "list"), ("pr", "diff"),
+                       ("issue", "view"), ("issue", "list"), ("repo", "view"),
+                       ("release", "view"), ("release", "list"), ("workflow", "view")})
+# A curl that writes a file, sends a body or a method, or reads a config: not a poll.
+_CURL_ACTS = re.compile(r"^-(?:-(?:output|remote-name|data|request|upload-file|form|json|"
+                        r"cookie-jar|dump-header|trace|config)|[^-]*[oOdXTFKcD])")
+_READ_AS_SPELLED = frozenset({"sed", "gsed", "find", "sort", "uniq", "awk", "gawk", "mawk"})
+
+
+def _a_paced_poll(event: hookio.HookEvent, written: list, cwd: Path, before) -> bool:
+    """Is this call a status poll made `POLL_GAP` seconds or more after the call before it: a
+    shell line that writes nothing, each of whose commands only asks how something stands?"""
+    if event.tool_name != "Bash" or written or not isinstance(before, (int, float)):
+        return False
+    if time.time() - before < POLL_GAP:
+        return False
+    command = str(event.tool_input.get("command", ""))
+    commands = [argv for _segment, literal, _here, _start in
+                _segments_with_cwd(_blanked(command), cwd, command)
+                for argv in (_commands_in(literal) or [[]])]
+    return bool(commands) and all(_polls(argv) for argv in commands)
+
+
+def _polls(argv: list[str]) -> bool:
+    """Does this one command only ask how something stands?"""
+    at = 0
+    while at < len(argv) and _SETS_A_NAME.match(argv[at]):
+        at += 1
+    run = argv[_past_what_stands_in_front(argv, at):]
+    if not run:
+        return bool(argv)
+    program = run[0].rsplit("/", 1)[-1]
+    words = [str(word) for word in shellcmd.without_redirections(run[1:])]
+    if program == "git":
+        return gitpolicy.split_git(run)[1] in _GIT_POLLS
+    if program == "gh":
+        return tuple(word for word in words if not word.startswith("-"))[:2] in _GH_POLLS
+    if program == "curl":
+        return not any(_CURL_ACTS.match(word) for word in words)
+    return shellcmd.only_reads(run) or (program in _READ_AS_SPELLED and _reads_what_it_names(run))
 
 
 def _spawn_target(event: hookio.HookEvent) -> str:
@@ -669,22 +723,6 @@ def _listed_tree(ctx, target) -> bool:
         return target.resolve() in set(gitpolicy.working_trees(ctx))
     except (GitError, OSError):
         return False
-
-
-def _sibling_of_repo(ctx, target) -> bool:
-    """A tree this plugin would provision: `<repo>-<slug>`, alongside the repository.
-
-    The NAME as well as the parent. Matching the parent alone vouched for every unrelated
-    directory that happened to sit next to the checkout, which is exactly the "we know
-    nothing about it, leave it to the founder" case the silence here is for — caught by
-    the test that says so.
-    """
-    try:
-        root = ctx.worktree_root.resolve()
-        resolved = target.resolve()
-    except (OSError, ValueError):
-        return False
-    return resolved.parent == root.parent and resolved.name.startswith(f"{root.name}-")
 
 
 def _lost_with_it(tree: Path, lost: list[str] | None) -> str:
@@ -735,57 +773,11 @@ def _holds_a_card(ctx, session_id: str, touched: list[str] | None = None) -> boo
     )
 
 
-def _card_commands(ctx, event, paths: str, path: str = "") -> str:
-    """The commands that put this call's work on the board, as a refusal prints them.
-
-    The card this chat already holds under another id, when `claim` would hand it over
-    (`plan.to_take_back`), naming `path` where the call names one: sent to `add` and `update`
-    instead, the session filed a second card for the work its agent had claimed (#315, #320).
-    Else the card a founder's message already opened for this session, when there is one.
-    Sent to `add` instead, a session filed a second card for the same instruction and left the
-    first sitting in NEXT over finished work — the duplicate a real session made, and the one
-    the Stop gate already stopped asking for. `--done-when` in both, because `claim` refuses a
-    card without one (decision 0020: every command a refusal names runs as printed).
-    """
-    from claude_bestpractice import plan
-
-    held = plan.taking_it_back(ctx, event.session_id, [path] if path else [])
-    if held:
-        return held
-    # A card waiting on the board that already names the path is the one to start, before
-    # any card a founder's message opened: sent to that one, an agent filed its write under
-    # the founder's next instruction while the card naming its directory waited (#368).
-    waiting = plan.covering(ctx, event.session_id, [path] if path else [])
-    if waiting is not None:
-        return (f"  {waiting.id} on the board already names {path} "
-                f"(\"{waiting.title[:80]}\", in {waiting.state}). Start it:\n"
-                f"  claude-bp-plan claim {waiting.id}")
-    done_when = '--done-when "<what has to become true>"'
-    opened = plan.opened_for(ctx, str(event.raw.get("session_id") or ""))
-    if opened is not None and not plan._untouched(opened):
-        # Planned already: `update --paths` replaces the list and `--title` the name, so
-        # the line named the new file alone and would have shrunk the card to it (#368).
-        named = ",".join(dict.fromkeys([*opened.paths, *(p for p in paths.split(",") if p)]))
-        return (f"  Your founder's instruction is on the board as {opened.id}, already planned, "
-                "and it does not name this. Add it and claim the card:\n"
-                f"  claude-bp-plan update {opened.id} --paths {named}"
-                f"{'' if opened.done_when.strip() else ' ' + done_when}\n"
-                f"  then: claude-bp-plan claim {opened.id}")
-    if opened is not None:
-        return (f"  Your founder's instruction is already on it as {opened.id} — name it, plan "
-                "it and claim it:\n"
-                f'  claude-bp-plan update {opened.id} --title "<what the work is>" '
-                f"--paths {paths} {done_when}\n"
-                f"  then: claude-bp-plan claim {opened.id}")
-    return (f'  claude-bp-plan add "<what you are about to do>" --paths {paths} {done_when}\n'
-            "  then: claude-bp-plan claim <id>   (or claim the task you are on)")
-
-
 def _ledger_covers(ctx, session_id: str, touched: list[str]) -> bool:
     """Is a task on the board claimed by this session? The ledger's own files always are.
 
-    Exempt paths too: a turn that only touches `.claude/` needs no card for the same
-    reason it needs no test run — the gate's own bookkeeping is not the founder's work.
+    Exempt paths too: a turn that only touches the plugin's own folder needs no card for the
+    same reason it needs no test run — the gate's own bookkeeping is not the founder's work.
     """
     if all(_bookkeeping(rel) for rel in touched):
         return True
@@ -793,8 +785,9 @@ def _ledger_covers(ctx, session_id: str, touched: list[str]) -> bool:
 
 
 def _bookkeeping(rel: str) -> bool:
-    """Is this path, relative to the tree it is in, the gate's own rather than the work?"""
-    return rel.startswith(store.TIER_A_DIRNAME) or rel.startswith(".claude/")
+    """Is this path, relative to the tree it is in, the plugin's own folder (Tier A) rather than
+    the work? That folder only: a skill, a setting or a rule under `.claude/` is the project's."""
+    return rel == store.TIER_A_DIRNAME or rel.startswith(store.TIER_A_DIRNAME + "/")
 
 
 def _landed(ctx, absolute: list[Path]) -> list[tuple[Path, str]]:
@@ -859,8 +852,8 @@ def _in_other_trees(ctx, root: Path, paths: list[Path]) -> list[tuple[Path, str]
     return out
 
 
-def _unlisted(ctx, session_id: str, absolute: list[Path]) -> str:
-    """The first of these writes no card on the board covers, as a card would name it.
+def _owed_a_card(ctx, session_id: str, absolute: list[Path]) -> list[str]:
+    """These writes no card on the board covers, as a card would name them.
 
     A path git ignores is owed no card. The board is how a sibling decides what is safe to
     touch, and no commit will ever carry an ignored file to a sibling — so `pytest -q 2>&1
@@ -869,10 +862,9 @@ def _unlisted(ctx, session_id: str, absolute: list[Path]) -> str:
     """
     landed = _landed(ctx, absolute)
     if _ledger_covers(ctx, session_id, [rel for _tree, rel in landed]):
-        return ""
-    owed = [rel for tree, rel in landed
-            if not _bookkeeping(rel) and not gitpolicy.git_ignores(tree, rel)]
-    return owed[0] if owed else ""
+        return []
+    return list(dict.fromkeys(rel for tree, rel in landed
+                              if not _bookkeeping(rel) and not gitpolicy.git_ignores(tree, rel)))
 
 
 # What a session is to do with a block from this plugin, said at the block itself
@@ -902,6 +894,24 @@ def deny(ctx, rec, reason: str) -> None:
     one place and the Stop gate can tell a turn that resolved a block from a turn that
     ended on one.
     """
+    remember_refusal(ctx, rec, reason)
+    hookio.deny_tool(reason + REFUSAL_IS_YOURS)
+
+
+# How many refusals a session's record keeps the first line of, newest last.
+RECENT_REFUSALS = 6
+
+
+def remember_refusal(ctx, rec, reason: str) -> None:
+    """Record the refusal the Stop gate asks about, and keep it among the session's last few.
+
+    The last few because a defect report is filed after the refusal it is about, and often after
+    another: #422 and #423 went out quoting a card refusal that came later, the only one the
+    report could see. `claude-bp-report` carries the one its words name (`defects.refusal_meant`).
+    """
+    said = reason.strip().splitlines()[0][:160]
+    current = sessions.get(ctx, rec.session_id) or rec
+    kept = [line for line in (current.refusals or []) if line != said]
     sessions.touch(ctx, rec.session_id, refusal={
         "at": time.time(),
         # What the session had done when it was refused. The Stop gate compares it
@@ -909,9 +919,8 @@ def deny(ctx, rec, reason: str) -> None:
         "calls": rec.tool_calls,
         # The first line only. The whole reason is already in front of the model; this
         # is so the Stop gate can name what it is asking about.
-        "said": reason.strip().splitlines()[0][:160],
-    })
-    hookio.deny_tool(reason + REFUSAL_IS_YOURS)
+        "said": said,
+    }, refusals=[*kept, said][-RECENT_REFUSALS:])
 
 
 def deny_for_founder(ctx, rec, reason: str) -> None:
@@ -939,6 +948,27 @@ def _asks_the_founder(ctx, event: hookio.HookEvent, target: Path) -> bool:
         return worktree.home_of(ctx).resolve() not in target.resolve().parents
     except OSError:
         return False
+
+
+def _added_to_migrations(ctx, event: hookio.HookEvent, rels: list[str]) -> list[sqlscan.Finding]:
+    """What this call adds to the migrations `rels` (this tree's paths), as `sqlscan` reads it.
+    A Write or an Edit is the file as it will be against the file as it is: a fragment cannot be
+    read, since nothing says whether its first line is inside a string. A shell line, whose
+    effect on a file only running it shows, by every document and word it writes, each whole."""
+    if not rels:
+        return []
+    if event.tool_name != "Bash":
+        found = []
+        for rel in rels:
+            path = ctx.worktree_root / rel
+            after = freeze.after_the_call(path, event.tool_name, event.tool_input)
+            before = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+            found += sqlscan.added(before, after, rel) if after is not None else []
+        return found
+    line = str(event.tool_input.get("command") or "")
+    written = shellcmd.documents(line) + [word for argv in shellcmd.segments(line) for word in argv]
+    return [found for rel in rels for text in written or [line]
+            for found in sqlscan.findings(text, rel)]
 
 
 def proposed_content(event: hookio.HookEvent) -> str:
@@ -985,8 +1015,9 @@ SED_IN_PLACE = re.compile(r"\bsed\s+(?:-\S+\s+|'[^']*'\s+|\"[^\"]*\"\s+)*(?P<pat
 
 # What stands in front of a program without changing what it does: sed's files are still
 # sed's under `sudo`, and `uv run python -c …` is still Python running inline code.
-_LAUNCHERS = {"sudo", "doas", "xargs", "uv", "poetry", "pipenv", "pdm", "hatch", "rye",
-              "npx", "pnpx", "bunx"}
+# Package runners that run a program named later among their words (`uv run X`, `npx X`). What
+# stands in front of a program (`sudo`, `xargs`, `exec`) is `shellcmd.unwrapped`'s.
+_LAUNCHERS = {"uv", "poetry", "pipenv", "pdm", "hatch", "rye", "npx", "pnpx", "bunx"}
 
 # A verb writes only when it is the command being RUN, and `\b` matched it as an ARGUMENT
 # too. `install` is a subcommand of nearly every package manager there is, so `pip install
@@ -1032,7 +1063,6 @@ BASH_COPIES = re.compile(
 # redirect to a file named `0`, and the guard duly refused a write to `<cwd>/0` — a path
 # that does not exist and was never named, so the message gave no way to find the real
 # problem. Blanked like quoted spans, and for the same reason.
-_HEREDOC = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1.*?^\s*(?P=tag)\s*$", re.S | re.M)
 _ARG = re.compile(r"[\w./@+~-]+")
 # An operand of those verbs, which may carry a variable. Stopping at `$` read `cp a $SP/b`
 # as a copy onto `a`, the one file it only reads.
@@ -1040,10 +1070,35 @@ _OPERAND = re.compile(r"[\w./@+~${}-]+")
 
 
 def _blanked(command: str) -> str:
-    """The command with heredoc bodies and quoted spans turned to spaces, its length kept."""
-    for pattern in (_HEREDOC, _QUOTED):
-        command = pattern.sub(lambda m: " " * len(m.group(0)), command)
-    return command
+    """The command with heredoc bodies and quoted spans turned to spaces, its length kept, and
+    a line break after a pipe a space: bash reads the next line as the rest of the pipeline, and
+    cut there, a command ending on a pipe was unreadable and judged as raw text, quotes and all."""
+    blanked = _QUOTED.sub(lambda m: " " * len(m.group(0)), _without_documents(command))
+    return _PIPED_ON.sub(lambda m: m.group(1) + " ", blanked)
+
+
+_PIPED_ON = re.compile(r"(\|&?[ \t]*)\n")
+
+
+def _without_documents(command: str) -> str:
+    """The command with each heredoc's operator and document, and each comment, turned to spaces,
+    its length kept, where bash reads them (`shellcmd.heredocs`, `shellcmd.comments`). The rest of
+    the operator's line stays, and the line break after the last delimiter, so the document is in
+    the segment of its command.
+
+    A pattern over the raw text took `echo '<<EOF'` for a heredoc and hid the commands after it,
+    hid `> .claude/claude-bestpractice/config.json` after a real one's operator, and ended one on
+    a delimiter with a space before it, where bash reads on."""
+    blank = shellcmd.comments(command)
+    for opened, closed, at, after in shellcmd.heredocs(command):
+        resumed = after - 1 if command[after - 1:after] == "\n" else after
+        blank += [(opened, closed), (at - 1, resumed)]
+    if not blank:
+        return command
+    text = list(command)
+    for start, end in blank:
+        text[start:end] = " " * (end - start)
+    return "".join(text)
 
 
 # `cd x && …` moves what a relative redirect means, and nothing here was reading it. A
@@ -1070,7 +1125,10 @@ _SEGMENTS = re.compile(r"&&|\|\||;|\n")
 # never on brackets, so `(cd x && git pull)` arrives as `(cd x ` and ` git pull)` — and a
 # bracket is the one piece of shell `shellcmd` declines outright. Trimmed at the edges only:
 # one anywhere else still makes it decline, which every caller here falls back from.
-_EDGE_BRACKETS = re.compile(r"^[\s({]+|[\s)}]+$")
+# A group's brace only where bash reads one, set apart by a space or closing after `;`: a brace
+# against the word is that word's own, and `rm -rf <state>/{stage,config.json}` lost its closing
+# one here, so the expansion it spells could not be read (#417).
+_EDGE_BRACKETS = re.compile(r"^(?:\s|\(|\{(?=\s))+|(?:\s|\)|(?<=[\s;])\})+$")
 
 # A path can be a variable the line itself set: `SP=/tmp/…/scratchpad; sed -i … $SP/x.py`.
 # Joined to the working directory unexpanded, that was refused as a write to
@@ -1112,8 +1170,7 @@ def _assigned(piece: str, here: Path, known: dict[str, str | None]) -> dict[str,
     """The variables a segment sets for the rest of the line, and to what; None if unknowable."""
     if "=" not in piece:
         return {}
-    body = _HEREDOC.sub(lambda m: " " * len(m.group(0)), piece)
-    commands = shellcmd.segments(_EDGE_BRACKETS.sub("", body))
+    commands = shellcmd.segments(_EDGE_BRACKETS.sub("", _without_documents(piece)))
     if not commands:
         found = _ASSIGNS_AT_START.match(piece)
         return {found.group("name"): None} if found else {}
@@ -1154,19 +1211,22 @@ _WORKTREE_REMOVE = re.compile(r"\bworktree\s+remove\b(?P<args>(?:\s+(?:-\S+|[\w.
 # the one thing you could not do, in the product whose premise is that several things are.
 # `prune` joins it: it deletes no working tree, it forgets the RECORDS of trees that are
 # already gone — which is the last step of the same tidying-up `remove` starts, and it was
-# refused as a command that discards uncommitted work (#218).
-_WORKTREE_READ = re.compile(r"\bworktree\s+(?:list|prune)\b")
+# refused as a command that discards uncommitted work (#218). `add`, `lock`, `unlock` and
+# `repair` change no tree that exists either: `add` makes a new one, the rest write git's
+# records of them. From the main checkout they were refused as acts on it (decision 0145).
+_WORKTREE_READ = re.compile(r"\bworktree\s+(?:list|prune|add|lock|unlock|repair)\b")
 
 # The same for the other verbs, read off each command's own arguments wherever the line can
 # be read that way: `stash list` and `stash show` print, `clean -n` lists what it would
 # delete, and `apply --check` and its siblings report. `git -C <main> stash list` came back
-# as a command that discards uncommitted work, and so did every other way to look.
-_READ_SPELLINGS = {"stash": {"list", "show"}, "worktree": {"list", "prune"}}
+# as a command that discards uncommitted work, and so did every other way to look. Each
+# changes no working tree that exists, by git's own account of the subcommand.
+_READ_SPELLINGS = {"stash": {"list", "show"},
+                   "worktree": {"list", "prune", "add", "lock", "unlock", "repair"}}
 _APPLY_REPORTS = {"--check", "--stat", "--numstat", "--summary"}
 
 # The session asking for the tree to go whatever is in it. Read rather than decided:
 # nothing in this plugin adds `--force` on its own.
-_WORKTREE_FORCE = re.compile(r"\bworktree\s+remove\b[^&|;\n]*\s(?:--force|-f)\b")
 
 # An interpreter is not statically analysable in general and this does not pretend to be.
 # It matches the literal one-liner form only — the shape actually used to reach around a
@@ -1236,8 +1296,7 @@ def _commands_in(segment: str) -> list[list[str]]:
     segment and a long quoted argument costs the tokeniser more than linear time. The lists
     are therefore shared: read them, never change them.
     """
-    body = _HEREDOC.sub(lambda m: " " * len(m.group(0)), segment)
-    return shellcmd.commands(_EDGE_BRACKETS.sub("", body))
+    return shellcmd.commands(_EDGE_BRACKETS.sub("", _without_documents(segment)))
 
 
 def _moves_to(segment: str, here: Path, known: dict[str, str | None]) -> str | None:
@@ -1355,17 +1414,19 @@ def unforced_removals(command: str, cwd: Path) -> set[Path]:
     return out
 
 
-def _ignored_only(ctx, paths: list) -> bool:
-    """Whether this call writes something, and only files git ignores in this tree."""
-    return bool(paths) and all(gitpolicy.git_ignores(ctx.worktree_root, str(rel)) for rel in paths)
-
-
 def _removal_alone(command: str) -> bool:
-    """Whether a line that removes a tree does nothing else: only moves into a directory first."""
-    scannable = _blanked(command)
-    parts = [part.strip() for part in _SEGMENTS.split(scannable) if part.strip()]
-    removals = [part for part in parts if not _CD.match(part)]
-    return len(removals) == 1 and not re.search(r"\||&(?!&)", scannable.replace("&&", "  "))
+    """Whether a line that removes a tree does nothing else: only moves into a directory first.
+    Counted on the line's commands as bash reads them: `2>&1` is the removal's own redirection,
+    and read as text its `&` was a command sent to the background."""
+    read = shellcmd.parse(command)
+    acting = [command for command in read.commands if command.argv()[:1] not in (["cd"], ["pushd"])]
+    return read.complete and len(acting) == 1 and not any(
+        command.joint in ("|", "|&", "&") or command.nested() for command in read.commands)
+
+
+def _forced_removal(command: str) -> bool:
+    """Does a `git worktree remove` on this line say `--force`, as git reads its options?"""
+    return any(_forces(_removal(found.argv())[0]) for found in shellcmd.parse(command).commands)
 
 
 def worktree_removals(command: str, cwd: Path) -> list[Path]:
@@ -1487,7 +1548,10 @@ def _fast_forwards(verb: str, args: list[str]) -> bool:
 def _launched(argv: list[str], *programs: str) -> list[str]:
     """`argv` from the first of `programs` on, run directly or behind one of `_LAUNCHERS`;
     nothing when it runs none of them."""
+    argv = shellcmd.unwrapped(argv)
     names = [word.rsplit("/", 1)[-1] for word in argv]
+    if not names:
+        return []
     if names[0] in programs:
         return argv
     if names[0] in _LAUNCHERS:
@@ -1508,7 +1572,10 @@ def _runs_inline_code(literal: str) -> bool:
 
 def _inline(argv: list[str]) -> bool:
     """Is this one command an interpreter running code it was given here, not a script?"""
+    argv = shellcmd.unwrapped(argv)
     names = [word.rsplit("/", 1)[-1] for word in argv]
+    if not names:
+        return False
     at = next((index for index, name in enumerate(names) if _INTERPRETER.match(name)), None)
     if at is None or (at > 0 and names[0] not in _LAUNCHERS):
         return False
@@ -1566,20 +1633,6 @@ def _sed_in_place(argv: list[str]) -> list[str]:
     if not in_place:
         return []
     return operands if scripted else operands[1:]
-
-
-def commit_message_in(command: str, cwd: Path) -> str:
-    """The message a `git commit` on this line is given, asked of one segment at a time.
-
-    Whole, a line's newlines are whitespace to the tokeniser: `git status` and a `git commit
-    -m wip` on the next line read as one `git status` with five arguments, and the message
-    went unjudged from the day it began to be read from the parsed words.
-    """
-    for _segment, literal, _here, _start in _segments_with_cwd(_blanked(command), cwd, command):
-        message = gitpolicy.commit_message(literal)
-        if message:
-            return message
-    return ""
 
 
 def bash_write_targets(command: str, cwd: Path) -> list[Path]:
@@ -1734,14 +1787,18 @@ def _without_environment(literal: str, segment: str) -> str:
 def trunk_push(command: str, cwd: Path, ctx) -> str:
     """The trunk a `git push` on this line writes, or "" when none does: asked of each push
     in the tree it runs in, as its `cd`s and `-C`s place it."""
+    created = False
     for _segment, literal, here, _start in _segments_with_cwd(_blanked(command), cwd, command):
         for argv in _commands_in(literal):
+            # `gh repo create … --source .` makes the remote this line then pushes to: a remote
+            # made a moment ago has no trunk for the push to write over (#423).
+            created = created or _launched(argv, "gh")[1:3] == ["repo", "create"]
             pointed, verb, args = gitpolicy.split_git(_launched(argv, "git"))
             if verb != "push":
                 continue
             tree = _resolve(here, pointed[-1]) if pointed else here
             written = gitpolicy.pushes_the_trunk(ctx, tree or here, args)
-            if written:
+            if written and not gitpolicy.founds_the_remote(tree or here, args, created):
                 return written
     return ""
 
@@ -1873,6 +1930,7 @@ def main() -> None:
     counts = {k: v for k, v in rec.tool_signatures.items()
               if k != "_history" and (isinstance(v, int) or k.startswith("_"))}
     counts[sig] = counts.get(sig, 0) + 1
+    called_before, counts[LAST_CALL_AT] = rec.tool_signatures.get(LAST_CALL_AT), time.time()
 
     ti = event.tool_input
     target = ""
@@ -1947,77 +2005,12 @@ def main() -> None:
             "  Otherwise: stop and summarise what is done and what remains."
         )
 
-    # A subagent is the one call whose cost is set by a field nobody has to fill in, and
-    # the harness resolves an unset one to the PARENT's model. Asked here rather than at
-    # SubagentStart, which is documented as unable to block a spawn and is handed neither
-    # the model nor the prompt — by then the choice has been made and paid for.
-    if event.tool_name in subagents.SPAWN_TOOLS:
-        named = str(ti.get("model") or "")
-        kind = str(ti.get("subagent_type") or "")
-        if not subagents.names_a_tier(named) and not subagents.is_a_fork(kind):
-            pinned = subagents.pinned_tier(ctx, kind)
-            if not subagents.names_a_tier(pinned):
-                deny(ctx, rec, subagents.tier_refusal(kind, pinned))
-        # A role runs as its definition says, a writer on Opus, a reader never at max (0118).
-        # A fork runs on the session's model and effort whatever its call says (0068).
-        if not subagents.is_a_fork(kind):
-            moved = subagents.role_refusal(ctx, kind, named, str(ti.get("effort") or ""))
-            if moved:
-                deny(ctx, rec, moved)
-        # Counted on the way through, because a PreToolUse hook never sees the result and
-        # a spawn that is allowed is a spawn that is running. Refused ones are not
-        # counted, for the same reason refused tool calls are not: a call this gate
-        # stopped is not work the session did. Checked and counted in ONE locked step:
-        # read from `rec` and written back afterwards, six spawns in one message all
-        # read 0 and all six went through a ceiling of three.
-        #
-        # And a spawn whose call came back an error started nothing, so it is given back:
-        # three spawns of an agent type nobody had defined refused the next three that would
-        # have run (#316). Read off the transcript only where the ceiling would refuse this
-        # one, which is the one place the answer can change anything.
-        #
-        # An agent that can read nothing of the tree, only the web, is counted apart, against
-        # `research_fanout`: six researchers on six subjects were refused three of six as
-        # agents "searching the same tree" (#378).
-        research = subagents.reads_no_tree(ctx, kind)
-        ceiling = cfg.research_fanout if research else cfg.subagent_fanout
-        counted, calls = ((rec.research_spawns_this_turn, rec.research_spawn_calls) if research
-                          else (rec.spawns_this_turn, rec.spawn_calls))
-        gone = (subagents.never_started(event.transcript_path, calls)
-                if ceiling > 0 and counted >= ceiling else set())
-        spawned = sessions.spawn(ctx, event.session_id, str(event.raw.get("tool_use_id") or ""),
-                                 ceiling, gone, research=research)
-        if ceiling > 0 and spawned >= ceiling:
-            deny(ctx, rec, subagents.research_refusal(spawned, ceiling) if research
-                 else subagents.fanout_refusal(spawned, ceiling, cfg.research_fanout))
-
-    # CONSECUTIVE repeats, never a lifetime total. The lifetime count made the fourth
-    # `npm test` of a session a permanent refusal — and `npm test` is the command the
-    # Stop gate ORDERS the agent to run, so the two gates deadlocked: finish refused for
-    # want of a test run, test run refused for having been run before. Doing anything
-    # else in between did not clear it, because nothing ever decremented the counter.
-    #
-    # Running the suite five times while fixing five things is the work, not a loop. A
-    # loop is the identical call with nothing in between, which is what this counts now.
-    # Alternating cycles — test, edit, test, edit, forever — are a different shape and
-    # `detect_loop` below is what sees those.
-    streak = 0
-    for previous in reversed(history):
-        if previous != sig:
-            break
-        streak += 1
-    if streak > cfg.max_repeat_signature:
-        deny(
-            ctx, rec,
-            f"claude-bestpractice: `{sig}` has now been run {streak} times in a row with nothing in "
-            "between. Repeating it unchanged is not making progress — change the input, "
-            "change the approach, or say plainly that you are stuck.\n"
-            "Anything else you do clears this: the count is consecutive, not a lifetime total."
-        )
-
+    # A script polling CI with `sleep(8000)` between calls ran one `gh run list` eleven times and
+    # was refused seven: a read repeated with time between is a wait, and only a write is a loop.
+    paced = functools.partial(_a_paced_poll, event, absolute, session_cwd, called_before)
     if cfg.loop_detect:
         loop = evidence.detect_loop(history)
-        if loop:
+        if loop and not paced():
             deny(
                 ctx, rec,
                 f"claude-bestpractice: detected a repeating cycle: {loop}. Break out of it — try a "
@@ -2030,6 +2023,14 @@ def main() -> None:
     pr_vouch = ""
     # The tree and record of a merge the merge gate let through, whose lane is taken last.
     merge_lane = None
+    # What a write to a risky path with nothing frozen is told, once the call goes (#428).
+    risk_noted = ""
+    # What else the session is told once the call goes, one line each: the card claimed for it
+    # (decision 0145) and the scoped rules a new file is governed by.
+    noted: list[str] = []
+    # The paths of this call no card covers, claimed for the session once every gate has passed;
+    # none for work that writes no file. None where nothing is owed a card.
+    to_claim: list[str] | None = None
     if cfg.manage_pull_requests:
         command = str(ti.get("command", "")) if event.tool_name == "Bash" else ""
         # Everything below judges ONE merge, read off the line. The second of two merges went
@@ -2043,7 +2044,7 @@ def main() -> None:
         # to fix, by moving it onto the trunk first, and asked before the founder's word is.
         stranded = pullrequest.strands_a_stack(
             ctx, event.tool_name, command, pullrequest.merge_target(event.tool_name, command, ti),
-            ctx.branch, gitpolicy.default_branch(ctx) or "main")
+            ctx.branch, gitctx.trunk(ctx).name or "main")
         if stranded:
             deny(ctx, rec, stranded)
         # Looked at by number, it is in front of the founder, and their next `+merge` is an
@@ -2150,10 +2151,12 @@ def main() -> None:
                 # Still taken off what the word covers, once it has merged.
                 merge["cover"] = pullrequest.bind(ctx, named, cover)
             else:
-                base = str(gated.get("base") or "") or gitpolicy.default_branch(here) or "main"
+                base = str(gated.get("base") or "") or gitctx.trunk(here).name or "main"
                 # The pull request's own head, not the tree this session is standing in, as this
                 # clone names it: GitHub may have it under the name it was pushed as (#325).
                 pr_branch = pullrequest.local_branch(gated)
+                # A reviewer sent to the background replied where no hook heard it (#426).
+                mergecheck.hear_the_reviews(here, event.transcript_path)
                 problems = pullrequest.blockers(here, base, pr_branch)
                 if pullrequest.awaits_the_founder(problems) or pullrequest.findings_in(problems):
                     # Their word on the finish, or on a finding, may be in the transcript and
@@ -2167,7 +2170,11 @@ def main() -> None:
                 # its migrations (decision 0120).
                 judged = mergecheck.judge(here, gated, base, pr_branch, event.session_id,
                                           event.transcript_path)
-                problems += judged.problems
+                # `judge` read the founder's words the transcript holds, `+migration` among them:
+                # what `blockers` listed before it may be a word since heard (found reviewing 2.25.0).
+                problems = pullrequest.blockers(here, base, pr_branch)
+                # Once each: `blockers` reads the diff's review and what decides green too.
+                problems += [problem for problem in judged.problems if problem not in problems]
                 # What the founder's status line says of it, as it stands now (#309).
                 pullrequest.refresh_blockers(here, pr_branch, problems)
                 if problems:
@@ -2214,7 +2221,7 @@ def main() -> None:
             # No number: a PreToolUse hook sees the request, never the response, and the
             # number only exists in the response. The branch identifies the obligation,
             # which is the identity every check here is keyed by anyway.
-            base = gitpolicy.default_branch(ctx) or "main"
+            base = gitctx.trunk(ctx).name or "main"
             # The branch the pull request is opened FROM, which is not the session's own
             # when the session coordinates from the main checkout (#79), filed under the head
             # GitHub opens it on, which is the name the branch was pushed as (#325).
@@ -2278,48 +2285,40 @@ def main() -> None:
                      f"asking anyone:\n  EnterWorktree with path {home}")
         if target is None or gitpolicy.owned_by_session(ctx, target) or \
                 _listed_tree(ctx, target) or \
-                _within_dir(target, made_here) or _sibling_of_repo(ctx, target):
+                _within_dir(target, made_here):
             hookio.allow_tool(
                 "claude-bestpractice: this gate requires a worktree, so entering one needs no "
                 "further permission. Asking the founder to authorise the move it just "
                 "ordered is the interruption this plugin exists to remove."
             )
 
-    resolved_stage, _ = stage.current(ctx, cfg.stage_override)
-    gates = stage.gates_for(resolved_stage)
-
-    if event.tool_name == "Bash" and cfg.commit_conventions:
-        message = commit_message_in(str(ti.get("command", "")), session_cwd)
-        if message:
-            complaint = gitpolicy.message_complaint(
-                message, conventional=gitpolicy.uses_conventional_commits(ctx)
-            )
-            if complaint:
-                deny(
-                    ctx, rec,
-                    f"claude-bestpractice: {complaint}\n"
-                    "The reader is not a reviewer — there is none. It is the next session, "
-                    "running `git log` on this file to work out why it looks the way it does.\n"
-                    + config.switch_advice("commit_conventions", False)
-                )
 
     # A shared checkout turns `git add -A` into one session committing another's
     # half-finished work. Only ever raised over paths the coordination layer can NAME as
     # somebody else's, so the ordinary `git add -A` in a tree of one session's own — which
     # is what this plugin sends every session into — never meets it (#220).
-    if event.tool_name == "Bash" and gitpolicy.stages_everything(str(ti.get("command", ""))):
+    if event.tool_name == "Bash" and gitpolicy.stages(str(ti.get("command", ""))):
         # Asked of the tree the COMMAND will run in, which is the tree this plugin sent the
         # session into — the harness's working directory once the session stands in it, and
         # not while it works there from the shared checkout. Judged in the checkout, a
         # session staging its own clean tree would be refused over fifty files it cannot see.
-        foreign, mine = gitpolicy.whose_work_is_in_the_way(
-            worktree.working_context(ctx, event.session_id), rec.session_id)
+        # What the line stages is git's own answer (`git add --dry-run`, card 0045); a path of
+        # somebody else's the session names word for word is its own to add.
+        tree_ctx = worktree.working_context(ctx, event.session_id)
+        foreign, mine = gitpolicy.whose_work_is_in_the_way(tree_ctx, rec.session_id)
+        if foreign:
+            command = str(ti.get("command", ""))
+            staged = gitpolicy.staged_by(command, tree_ctx.worktree_root)
+            named = {word.value.removeprefix("./").rstrip("/")
+                     for each in shellcmd.parse(command).commands for word in each.words}
+            foreign = [path for path in foreign if path not in named
+                       and (staged is None or path in staged)]
         if foreign:
             shown = ", ".join(foreign[:4]) + (f" (+{len(foreign) - 4} more)" if len(foreign) > 4 else "")
             yours = " ".join(shlex.quote(path) for path in mine[:8]) if mine else ""
             deny(ctx, rec, (
-                f"claude-bestpractice: this stages the whole tree, and {len(foreign)} path(s) in "
-                f"it are not this session's: {shown}. In a checkout several sessions share, that "
+                f"claude-bestpractice: this stages {len(foreign)} path(s) that are not this "
+                f"session's: {shown}. In a checkout several sessions share, that "
                 "is how one commit carries somebody else's unfinished work — it happened in this "
                 "repository and was caught by hand, one `reset --soft` from being merged.\n"
                 + (f"  git add -- {yours}\n" if yours
@@ -2333,90 +2332,78 @@ def main() -> None:
         if conflicted:
             deny(ctx, rec, f"claude-bestpractice: {conflicted}")
 
-    # A scoped rule is in the conversation before the act it governs (decision 0113): a new
-    # file is written before its rule loads, a plan made from a subagent's summary carries
-    # none, and a release or a production command touches no file a rule could load beside.
-    # Per loop, because a subagent's rules are its own; once per rule, so a load the hooks
-    # module failed to report costs one refusal. Silent where the module is not running.
-    if cfg.rules_in_context and (event.tool_name in WRITE_TOOLS or event.tool_name == "Bash"):
-        harness = str(event.raw.get("session_id") or "")
-        loop = str(event.raw.get("agent_id") or "")
-        command = str(ti.get("command", "")) if event.tool_name == "Bash" else ""
-        said = []
-        for written in writing_now:
-            for_path = rulescope.owed(ctx, harness, loop, relative=written)
-            if for_path:
-                said.append(rulescope.refusal(for_path, f"`{written}`"))
-        for_command = rulescope.owed(ctx, harness, loop, command=command) if command else []
-        if for_command:
-            said.append(rulescope.refusal(for_command, "this command"))
-        if said:
-            deny(ctx, rec, "\n".join(said))
+    # A new file is written before Claude Code loads the scoped rule governing it, so the rule is
+    # named beside the write, in one line, and nothing is refused (decision 0145). An existing
+    # file was read before it could be edited, and its rule came with the read.
+    if event.tool_name in WRITE_TOOLS and target and absolute and not absolute[0].exists():
+        needed = rulescope.governing(ctx, target)
+        if needed:
+            noted.append(rulescope.named(needed, f"`{target}`"))
 
-    if gates["migration_gate"]:
-        if event.tool_name == "Bash":
-            # Per COMMAND, and per the program it runs. `--prod` inside `echo "deploy with
-            # --prod"` is text about a deploy, and refusing it is the defect #76 reported one
-            # gate over; so is the same flag handed to an installer, a search or a commit.
-            # And spent only on a real promotion, since the founder's word allows one.
-            deploying = promotes_to_production(str(ti.get("command", "")), session_cwd,
-                                               frozenset(cfg.release_commands))
-            if deploying and not founder.awaited(ctx, config.APPROVE_RELEASE, event.session_id,
-                                                 event.transcript_path):
-                # The literal used to be a token IN THE COMMAND, which the session writes
-                # — so the gate on the one irreversible action was openable by the party
-                # it gates. Decision 0006 closed exactly that hole for config switches and
-                # this was left behind. The founder's own word now, consumed on use, so it
-                # can never become a standing grant. Waited for, as `+merge` is (#232).
+    if event.tool_name == "Bash":
+        # Per COMMAND, and per the program it runs. `--prod` inside `echo "deploy with
+        # --prod"` is text about a deploy, and refusing it is the defect #76 reported one
+        # gate over; so is the same flag handed to an installer, a search or a commit.
+        # And spent only on a real promotion, since the founder's word allows one.
+        deploying = promotes_to_production(str(ti.get("command", "")), session_cwd,
+                                           frozenset(cfg.release_commands))
+        if deploying and not founder.awaited(ctx, config.APPROVE_RELEASE, event.session_id,
+                                             event.transcript_path):
+            # The literal used to be a token IN THE COMMAND, which the session writes
+            # — so the gate on the one irreversible action was openable by the party
+            # it gates. Decision 0006 closed exactly that hole for config switches and
+            # this was left behind. The founder's own word now, consumed on use, so it
+            # can never become a standing grant. Waited for, as `+merge` is (#232).
+            deny_for_founder(
+                ctx, rec,
+                "claude-bestpractice: promoting to production is the one action that cannot be "
+                "undone by re-running it, and no `+release` from the founder is on "
+                "record for it.\n"
+                "  If their last message already says `+release`, do not ask them for it "
+                "again: it can reach you before it is recorded, so run it once more first.\n"
+                "  Otherwise deploy to a preview environment instead, or show the founder "
+                "what would ship and wait. When they are ready they say `+release` — "
+                "copied exactly — and that allows exactly one promotion.\n"
+                "  Rollback stays automatic; promotion does not."
+            )
+        if deploying:
+            config.clear_switch(ctx, config.APPROVE_RELEASE)
+    if event.tool_name in WRITE_TOOLS or event.tool_name == "Bash":
+        # Bash reaches migrations the same way it reaches everything else. Denying
+        # `DROP TABLE` through Write while allowing the identical bytes through
+        # `cat > migrations/x.sql <<EOF` is a gate the agent routes around by
+        # accident on its first heredoc.
+        # Every file this call writes, not the first: a command writing a README and then
+        # a migration was read by its README.
+        migrations_now = [rel for rel in writing_now if projectfiles.is_migration_path(rel)]
+        lost = [found for found in _added_to_migrations(ctx, event, migrations_now)
+                if found.kind == sqlscan.SCHEMA]
+        if lost:
+            # The literal used to live IN THE MIGRATION, which the session writes,
+            # so the gate on irreversible data loss was openable by the party it
+            # gates — the same hole decision 0006 closed for config switches and
+            # v1.28.0 closed for merges and promotions. This was the last one.
+            if not founder.awaited(ctx, config.APPROVE_MIGRATION, event.session_id,
+                                   event.transcript_path):
                 deny_for_founder(
                     ctx, rec,
-                    "claude-bestpractice: promoting to production is the one action that cannot be "
-                    "undone by re-running it, and no `+release` from the founder is on "
-                    "record for it.\n"
-                    "  If their last message already says `+release`, do not ask them for it "
-                    "again: it can reach you before it is recorded, so run it once more first.\n"
-                    "  Otherwise deploy to a preview environment instead, or show the founder "
-                    "what would ship and wait. When they are ready they say `+release` — "
-                    "copied exactly — and that allows exactly one promotion.\n"
-                    "  Rollback stays automatic; promotion does not."
+                    "claude-bestpractice: destructive DDL in a migration. This is irreversible "
+                    "and data-shaped — the tests pass either way and corruption surfaces "
+                    "only under production concurrency.\n"
+                    "  If their last message already says `+migration`, do not ask them "
+                    "for it again: it can reach you before it is recorded, so write it "
+                    "once more first.\n"
+                    "  Otherwise use an expand-contract migration, or show the founder "
+                    "the statement and what it drops. When they accept the loss they "
+                    "say `+migration` — copied exactly — and that allows exactly one.\n"
+                    f"  The statement: {lost[0].what}: {lost[0].statement[:200]}\n"
+                    "  Their word is read from their own message; a token you write "
+                    "into the migration is not their word."
                 )
-            if deploying:
-                config.clear_switch(ctx, config.APPROVE_RELEASE)
-        if event.tool_name in WRITE_TOOLS or event.tool_name == "Bash":
-            # Bash reaches migrations the same way it reaches everything else. Denying
-            # `DROP TABLE` through Write while allowing the identical bytes through
-            # `cat > migrations/x.sql <<EOF` is a gate the agent routes around by
-            # accident on its first heredoc.
-            # Every file this call writes, not the first: a command writing a README and then
-            # a migration was read by its README.
-            migrations_now = [rel for rel in writing_now if stage.is_migration_path(rel)]
-            if migrations_now:
-                body = stage.forward_half(proposed_content(event), migrations_now)
-                if stage.DESTRUCTIVE_DDL.search(body):
-                    # The literal used to live IN THE MIGRATION, which the session writes,
-                    # so the gate on irreversible data loss was openable by the party it
-                    # gates — the same hole decision 0006 closed for config switches and
-                    # v1.28.0 closed for merges and promotions. This was the last one.
-                    if not founder.awaited(ctx, config.APPROVE_MIGRATION, event.session_id,
-                                           event.transcript_path):
-                        deny_for_founder(
-                            ctx, rec,
-                            "claude-bestpractice: destructive DDL in a migration. This is irreversible "
-                            "and data-shaped — the tests pass either way and corruption surfaces "
-                            "only under production concurrency.\n"
-                            "  If their last message already says `+migration`, do not ask them "
-                            "for it again: it can reach you before it is recorded, so write it "
-                            "once more first.\n"
-                            "  Otherwise use an expand-contract migration, or show the founder "
-                            "the statement and what it drops. When they accept the loss they "
-                            "say `+migration` — copied exactly — and that allows exactly one.\n"
-                            "  Their word is read from their own message; a token you write "
-                            "into the migration is not their word."
-                        )
-                    # Spent here rather than after the call: a PreToolUse hook never sees
-                    # the result, and a write that failed is re-authorised by the founder
-                    # rather than by its own retry.
-                    config.clear_switch(ctx, config.APPROVE_MIGRATION)
+            # Spent here rather than after the call: a PreToolUse hook never sees
+            # the result, and a write that failed is re-authorised by the founder
+            # rather than by its own retry.
+            config.clear_switch(ctx, config.APPROVE_MIGRATION)
 
     # Before any write is examined: may this session write HERE at all? Writes only, so
     # reads, searches and `git worktree add` itself stay free — a rule that blocks the
@@ -2464,7 +2451,8 @@ def main() -> None:
         # The tree this plugin made for the session, or the one it made by hand and stands in
         # alone: removed from inside, either strands it there (#271). Asked only of a tree
         # the line removes, because who stands where is a read of every session's record.
-        removals = worktree_removals(str(ti.get("command", "")), session_cwd)
+        command_line = str(ti.get("command", ""))
+        removals = worktree_removals(command_line, session_cwd)
         # Said before, never done, whoever removes it: the gate's removal ended this chat's
         # background `ssh` waits with exit code 144, and git's own takes the directory from
         # under them (#310). A session's process keeps its tree until it ends.
@@ -2491,19 +2479,22 @@ def main() -> None:
                     deny(ctx, rec, _lost_with_it(path, lost))
         own = next((path.resolve() for path in removals
                     if worktree.removable_by(ctx, rec.session_id, path)), None)
+        # A line that does more than the removal runs as written, git removing the tree in its
+        # turn: done here, the removal would go before the rest, and the rest would never run.
+        # Refused only where a process still runs in the tree, which is this shell when it
+        # stands there (decision 0145); 40 of 46 refusals of such lines stood nowhere near it.
         if own is not None and not _removal_alone(str(ti.get("command", ""))):
-            # Done here, the removal goes before anything else on the line runs, and the rest
-            # never runs at all: `cp` of the tree's ignored records, then the removal, lost
-            # the records (reported on 2.7.1). One act at a time, as a merge is (decision 0040).
-            deny(
-                ctx, rec,
-                f"claude-bestpractice: this line removes {own} and does more besides. Removing "
-                "a session's own tree is done by this gate, before anything else on the line "
-                "would run, so the rest would never run. Run the rest first, then the removal "
-                "as a command of its own:\n"
-                f"  git -C {shlex.quote(str(worktree.main_checkout(ctx)))} worktree remove "
-                f"{shlex.quote(str(own))}"
-            )
+            if _within_dir(gitpolicy.final_directory(command_line, session_cwd) or session_cwd, own):
+                deny(
+                    ctx, rec,
+                    f"claude-bestpractice: this line removes {own}, where this shell stands, and "
+                    "does more besides: the shell would be left in a directory that is gone. Run "
+                    "the rest first, then the removal as a command of its own, which this gate "
+                    "performs from the main checkout:\n"
+                    f"  git -C {shlex.quote(str(worktree.main_checkout(ctx)))} worktree remove "
+                    f"{shlex.quote(str(own))}"
+                )
+            own = None
         if own is not None:
             released = None
             # Before the removal, never after: when the session stands in the tree it is
@@ -2518,7 +2509,7 @@ def main() -> None:
                 # `--force` only where the session typed it: it is the session's own act
                 # being carried out somewhere it survives, not a judgement this gate makes
                 # about whose work may be discarded.
-                forced = bool(_WORKTREE_FORCE.search(str(ti.get("command", ""))))
+                forced = _forced_removal(str(ti.get("command", "")))
                 released = worktree.release_now(ctx, own, force=forced, kept=kept)
             except Exception:  # noqa: BLE001 - a refusal is better than a crashing gate
                 released = None
@@ -2743,15 +2734,14 @@ def main() -> None:
         # And the same state named where no path is written out for the rules above to read.
         if event.tool_name == "Bash":
             named = guarded_state_named(str(ti.get("command", "")), session_cwd,
-                                        store.tier_b(ctx))
+                                        store.tier_b(ctx),
+                                        [ctx.worktree_root, config.founders_tree(ctx)])
             if named:
                 deny(
                     ctx, rec,
                     f"claude-bestpractice: this line names `{named}`, which is this plugin's "
                     "own enforcement state, in a command that is not a plain read. The session "
-                    "a gate judges does not write what the gate reads, and a path spelled "
-                    "through a variable, a pattern, `$(…)`, git or an interpreter is that path "
-                    "still.\n"
+                    "a gate judges does not write what the gate reads.\n"
                     "  To look at it: `cat`, `ls`, or `claude-bp status`. To change a switch: "
                     "`claude-bp set <key> <value>`, which needs the founder to have asked.\n"
                     "  If the line changes nothing there, read the state in a command of its "
@@ -2764,6 +2754,8 @@ def main() -> None:
         held = freeze.refusal(ctx, writing_now, event.tool_name, ti)
         if held:
             deny(ctx, rec, held)
+        # And a risky path written with nothing frozen: said once per tree, refused never (#428).
+        risk_noted = freeze.unplanned_risk(ctx, writing_now)
 
         protected = [rel for rel in writing_now if _protected_state(rel)]
         protected += _founders_state(ctx, absolute)
@@ -2793,7 +2785,12 @@ def main() -> None:
         # `JWT_SECRET=testsecret npm test` — the suite the Stop gate demands — were each
         # refused as "this write" with nothing being written anywhere.
         scanned = shell_writes if event.tool_name == "Bash" else content
-        hits = [] if _a_credential_belongs_here(ctx, absolute) else redact.find(scanned)
+        # Read by the grammar of the file written; a shell command's words by none, since what it
+        # writes is the shell's text and the document's both.
+        grammar = None if event.tool_name == "Bash" else str(ti.get("file_path") or "") or None
+        # A file in a repository the session does not work in is that repository's own (0124).
+        elsewhere = bool(absolute) and not any(hookio.judged_at(str(path)) for path in absolute)
+        hits = [] if elsewhere or not _a_commit_could_carry(absolute) else redact.find(scanned, grammar)
         if hits:
             # WHERE, not just what. Naming the detector alone left a founder deleting
             # lines they suspected, being refused again, and having no way to learn what
@@ -2802,7 +2799,7 @@ def main() -> None:
             # would put it in the transcript, which is the thing being prevented.
             where = "\n".join(
                 f"  line {number}: {excerpt}  [{name}]"
-                for name, number, excerpt in redact.locate(scanned)[:5]
+                for name, number, excerpt in redact.locate(scanned, grammar)[:5]
             )
             deny(
                 ctx, rec,
@@ -2813,69 +2810,18 @@ def main() -> None:
                 ".gitignore does not cover."
             )
 
-        # No card, no code. The Stop gate demands the work be on the board, but it demands
-        # it at the END — a whole turn of edits happens first, and the founder's own
-        # description of the failure is that the ledger gets remembered late or not at all.
-        # Asked at the first write instead, which is where a task actually begins.
-        #
-        # Never a wedge: the way out is a Bash command, and Bash is not what this refuses.
-        # The ledger's own files are exempt, or filing the card would be refused by the
-        # rule demanding one.
-        # Every write, not just the structured ones: this file already resolves what a
-        # `sed -i` or a heredoc lands on — the leases and the secret scan both read it —
-        # and leaving the ledger gate on `WRITE_TOOLS` alone meant a whole turn of shell
-        # edits was invisible to the board while it happened.
-        #
-        # Still only once the founder has said what this session is for. Dropping that was
-        # tried while fixing #141 and taken back out: `prompt-capture` sets the statement
-        # from any first prompt that is not pasted output, so it is set in substantially
-        # every real session — meaning the demand already fires at the first write there,
-        # and removing the condition changed behaviour for every session on the strength
-        # of a case that could not be reproduced. The half of #141 that IS proven is the
-        # shell one above; a session whose first prompt was a paste still gets the Stop
-        # demand, and is the narrow case left open deliberately.
-        # `writing_now` holds only this tree's paths, so a write into a tree beside the
-        # checkout is asked of `_landed` as well.
-        if cfg.require_task and rec.task_statement and (writing_now or _lands_beside(ctx, absolute)):
-            unlisted = _unlisted(ctx, event.session_id, absolute)
-            if unlisted:
-                deny(
-                    ctx, rec,
-                    f"claude-bestpractice: nothing on the board says this session is working "
-                    f"on {unlisted}.\n"
-                    "  Every sibling session reads the board to decide what is safe to "
-                    "touch, and unlisted work is invisible to all of them — so this is "
-                    "asked BEFORE the write, while there is still something to protect.\n"
-                    + _card_commands(ctx, event, shlex.quote(unlisted), unlisted)
-                )
-
-        # And the work that never writes a file. The demand above reads the paths a call
-        # WRITES, so `git merge`, `git rebase`, `git cherry-pick`, `git revert` and
-        # `git am` named none and walked straight past it — a session could take somebody
-        # else's branch in, revert a release or replay a patch series with the board saying
-        # it was doing nothing at all. That is not reconnaissance; `status`, `log` and
-        # `diff` are, and this does not fire on them. Nor on taking the BASE branch in,
-        # which is the step the pull-request flow above orders and would be a gate refusing
-        # its own instruction.
-        #
-        # Without the task-statement condition the write demand carries. That condition is
-        # there because a drift refusal quotes the statement back, and none of this quotes
-        # anything: a session rewriting history with no card is the board being wrong
-        # whether or not the founder's first message happened to parse as an instruction.
-        if cfg.require_task and event.tool_name == "Bash":
-            doing = gitpolicy.changes_the_repository(str(ti.get("command", "")))
-            if doing and not _holds_a_card(ctx, event.session_id):
-                deny(
-                    ctx, rec,
-                    f"claude-bestpractice: `git {doing}` changes this repository and nothing "
-                    "on the board says this session is working.\n"
-                    "  It writes no file, so no other rule here sees it — and every "
-                    "sibling reads the board to decide what is safe to touch, so this is "
-                    "the last moment there is still something to protect.\n"
-                    + _card_commands(ctx, event, '"<the files this touches>"') + "\n"
-                    "  Finishing one already in flight — `--abort`, `--continue`, "
-                    "`--skip` — is never refused here."
-                )
+        # A write no card covers is put on one, and goes (decision 0145). Refused, the session ran
+        # `claim` and wrote again, 154 times in a month; the gate claims instead, once the call has
+        # passed every gate below: the card it holds names the path, else the card the founder's
+        # message opened, else one titled from that message. A git command that changes the
+        # repository and writes no file is work the same way, on the whole tree.
+        if cfg.require_task and rec.task_statement:
+            if writing_now or _lands_beside(ctx, absolute):
+                to_claim = _owed_a_card(ctx, event.session_id, absolute) or None
+            if to_claim is None and event.tool_name == "Bash" \
+                    and not _holds_a_card(ctx, event.session_id) \
+                    and gitpolicy.changes_the_repository(ctx, str(ti.get("command", ""))):
+                to_claim = []
 
         # A registry being stood up beside the ledger, caught while it is one file rather
         # than three entry points and two commits. Structured writes only: a Bash line
@@ -2887,47 +2833,6 @@ def main() -> None:
             duplicate = migrate.second_ledger(ctx, absolute[0], content)
             if duplicate:
                 deny(ctx, rec, duplicate)
-
-        # One database per session, checked at the first write because that is where the
-        # session commits to doing work here. Worktrees isolate files and nothing else:
-        # every tree points at the same daemon, so one session's open transaction blocks
-        # every sibling's tests on its locks — seventy seconds became twenty minutes on a
-        # real repository, and the transaction had been open for nearly a day (#164).
-        #
-        # A WORKTREE only. The refusal's whole content is "give this tree its own
-        # database", and the main checkout is the one tree that cannot take that advice:
-        # it holds the project's database by definition, and it is the file every worktree
-        # is seeded FROM, so re-pointing it hands every later tree a name that is not the
-        # project's. Refusing it there was a deadlock rather than a rule — no session could
-        # write in the main checkout at all, `git pull` and `rm` included, so it sat 52
-        # commits behind, `make test` failed there for everyone who entered it, and the
-        # gate demanding a passing suite kept re-running it in exactly that tree (#181).
-        # The tree that can move is the one that gets told to, and it still is.
-        # `.env` in this tree is THE WAY OUT, and the refusal below is the thing that
-        # names it: "set DATABASE_URL in .env, then `claude-bp database`". Writing that
-        # file, and deleting it, were refused by the same message — so the state could be
-        # entered and never left, and the only thing that worked was running the write
-        # from a directory outside the tree, which is a hole rather than a remedy. Removing
-        # the file is an exit too: a tree with no `.env` is a tree that has stopped
-        # claiming anybody's database (#216).
-        # `writing_now`, never `touched`: the second carries the session's recent history,
-        # so an `.env` written ten calls ago would have exempted every write after it.
-        remedy = writing_now and all(_is_env_file(Path(rel).name) for rel in writing_now)
-        if cfg.isolate_databases and touched and ctx.is_worktree and not remedy:
-            clash = worktree.session_on_this_database(ctx, event.session_id)
-            # A file git ignores is no test's and no code's: research notes in an ignored folder
-            # were refused over the database three times on 2.2.0, reaching neither.
-            if clash and not _ignored_only(ctx, writing_now):
-                deny(
-                    ctx, rec,
-                    f"claude-bestpractice: session {sessions.called(ctx, clash[0])} is already "
-                    f"using the database `{clash[1]}`, and this tree points at the same one.\n"
-                    "  Worktrees isolate files and nothing else — one open transaction "
-                    "there stops the tests here, and neither side can see why.\n"
-                    f"  Give this tree its own: set DATABASE_URL in {worktree.ENV_FILE} to "
-                    "a database name nobody else holds, then `claude-bp database`.\n"
-                    + config.switch_advice("isolate_databases", False)
-                )
 
         # Claim the path. Two sessions editing one file IN ONE TREE is not a merge
         # conflict — it is a silent overwrite where neither side knows it happened.
@@ -3007,6 +2912,22 @@ def main() -> None:
         sessions.count(ctx, event.session_id, "tool_calls", last_touched=touched)
     else:
         sessions.count(ctx, event.session_id, "tool_calls")
+    # Work no card covered goes on one now that it is going (decision 0145). A board that cannot
+    # be written refuses nothing; the Stop gate still asks for the card at the end of the turn.
+    if to_claim is not None:
+        with contextlib.suppress(OSError, store.LockTimeout):
+            card = plan.claim_for(ctx, event.session_id, str(event.raw.get("session_id") or ""),
+                                  rec.task_statement, to_claim)
+            if card is not None:
+                noted.append(f"claude-bestpractice: {', '.join(to_claim) or 'this work'} is on "
+                             f"card {card.id} (\"{card.title[:80]}\"), claimed for this session; "
+                             f"`claude-bp-plan update {card.id}` says it better.")
+    # The card this session holds says the file, beside the files it named, so a sibling reading
+    # it is told every file in flight (`plan.note_written`). Not a shell line's: its redirects
+    # are logs and build output as often as code. A card that cannot be written refuses nothing.
+    if target and event.tool_name in WRITE_TOOLS:
+        with contextlib.suppress(OSError, store.LockTimeout):
+            plan.note_written(ctx, event.session_id, [target])
 
     # Last, and only here. `allow_tool` ends the permission pipeline, so a vouch placed any
     # earlier would walk past this gate's own refusals — the credential scan, the leases,
@@ -3024,9 +2945,15 @@ def main() -> None:
     # Second, never first: a pull request call that any gate above refused never reaches
     # this line, and one that reached it has been judged rather than merely tolerated.
     vouched = vouched or pr_vouch
+    # Said only here, once every gate has let the write through: one refused was told nothing.
+    if risk_noted:
+        freeze.advised(ctx)
+    context = "\n".join([risk_noted, *noted] if risk_noted else noted)
     # Never in a server's place: its own tools keep the prompt the founder set for them.
     if vouched and not event.raw.get(servers.SERVED_BY):
-        hookio.allow_tool(vouched)
+        hookio.allow_tool(vouched, context=context)
+    if context:
+        hookio.emit_context("PreToolUse", context)
 
     hookio.emit_silent()
 

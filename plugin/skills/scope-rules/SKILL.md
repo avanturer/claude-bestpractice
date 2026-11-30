@@ -16,7 +16,7 @@ What is being fixed. `CLAUDE.md` and every rule without `paths:` load into every
 session. A rule that only matters beside some files (design beside screens, releasing beside the
 store config) costs the same in a backend session as in a UI one, and every rule loaded at once
 is followed less. A rule with `paths:` loads when a session reads, writes or edits a matching
-file; this plugin's gate (decision 0113) asks for it before a new file or a command it governs.
+file; a new file is told it in one line before its write (decision 0145).
 
 ## 0. Baseline
 
@@ -37,10 +37,9 @@ tokens: start from the top of that list, where one decision moves the most.
 - **scoped** — about one area of the code: `paths:` naming that area's files, from where the
   rule's own text points and from `git log --format= --name-only` of the commits that changed
   the rule. Prefer a directory glob (`mobile/**`) to a list of files.
-- **command** — about an act on no file (a release, a deploy, SQL on production): `paths:` for
-  the files it does have, plus `commands:` with regular expressions of those commands
-  (`make mobile-ota`, `eas (build|submit)`, `ssh .*prod`). Claude Code ignores `commands:`;
-  this plugin asks for the rule before such a command.
+- **command** — about an act on no file (a release, a deploy, SQL on production): it stays
+  always-on, or becomes a skill whose description names the command. A rule with `paths:` loads
+  only beside a file, and a command touches none.
 - **skill** — a long procedure read only while doing it (deploy steps, a release checklist):
   `.claude/skills/<name>/SKILL.md`, with a description that says when.
 
@@ -58,8 +57,6 @@ before writing. In a session the founder told not to ask, write it and show the 
   ---
   paths:
     - "mobile/**"
-  commands:
-    - "make mobile-ota"
   ---
   ```
 - A routing table in `CLAUDE.md`, one line per moved topic, so a plan made before any file is

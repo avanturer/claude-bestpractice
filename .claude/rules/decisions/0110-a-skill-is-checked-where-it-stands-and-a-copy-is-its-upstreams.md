@@ -1,6 +1,6 @@
 ---
 title: A skill is checked where it stands, and a copy with its own licence is its upstream's
-paths: plugin/lib/claude_bestpractice/skillcheck.py, plugin/lib/claude_bestpractice/skilluse.py, plugin/lib/claude_bestpractice/skills.py, plugin/lib/claude_bestpractice/migrate.py, plugin/bin/claude-bp
+paths: plugin/lib/claude_bestpractice/skilluse.py, plugin/lib/claude_bestpractice/skills.py, plugin/lib/claude_bestpractice/migrate.py, plugin/bin/claude-bp
 date: 2026-11-21
 ---
 

@@ -34,9 +34,3 @@ Layer:
   invariants: total under 10400 bytes; every entity anchor resolves
   depends_on: Entity
   breaks_if_wrong: stale context binds the agent to code that no longer exists
-StageSignals:
-  what: machine-detected facts about the repository that decide which gates fire
-  code: StageSignals @ plugin/lib/claude_bestpractice/stage.py
-  invariants: the stage ratchet only ever tightens
-  depends_on: GitContext
-  breaks_if_wrong: deleting a CI file silently disables the gates it turned on

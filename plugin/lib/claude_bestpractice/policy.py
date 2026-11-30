@@ -121,11 +121,11 @@ def facts(ctx: GitContext, test_command: list[str]) -> list[str]:
     which is the failure that put a revoked production key in a live environment rule for
     a day after it had been moved and revoked.
     """
-    from . import gitpolicy
+    from .gitctx import trunk as gitctx_trunk
 
     mark = marker(ctx)
     root = repository(ctx).as_posix()
-    trunk = gitpolicy.default_branch(ctx) or "main"
+    trunk = gitctx_trunk(ctx).name or "not named by git"
     checks = " ".join(test_command) if test_command else "not detected"
     remotes = ", ".join(_remotes(ctx)) or "none"
     return [
@@ -357,7 +357,8 @@ def refresh(ctx: GitContext, test_command: list[str], home: Path | None = None) 
     facts refreshed and blocks dropped, is true at this start only and is never held back for
     room; what holds until the founder acts, a file that does not parse or rules of theirs
     that do nothing, is true at every start and takes its turn with the other notices. Each
-    is "" when there is nothing to say.
+    is "" when there is nothing to say. The founder's own rules that do nothing are named by
+    `claude-bp policy`, never at a start: nobody acted on them there (decision 0143).
 
     Done IN THE HOOK rather than named as a command, because a command is a thing the
     classifier gets to refuse — and it refused this one: `claude-bp policy --apply` was
@@ -394,7 +395,4 @@ def refresh(ctx: GitContext, test_command: list[str], home: Path | None = None) 
             f"dropped {len(dropped)} block(s) naming a repository that is gone"
         )
     changed = f"\nauto-mode policy: {'; '.join(parts)}." if parts else ""
-    standing = (f"\nauto-mode policy: {len(found.dead)} rule(s) in the founder's permissions.allow "
-                "no longer do anything — `claude-bp policy` names them; deleting them is theirs."
-                if found.dead else "")
-    return changed, standing
+    return changed, ""

@@ -106,17 +106,22 @@ def extract_python(text: str) -> tuple[set[str], set[str]]:
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             defines.add(node.name)
-        elif isinstance(node, ast.Name):
-            references.add(node.id)
-        elif isinstance(node, ast.Attribute):
-            references.add(node.attr)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            references.update(node.module.split("."))
-            references.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                references.update(alias.name.split("."))
+        else:
+            references.update(_names_used(node))
     return defines, references - defines
+
+
+def _names_used(node: ast.AST) -> list[str]:
+    """The names one AST node refers to: a name, an attribute, an imported module and its names."""
+    if isinstance(node, ast.Name):
+        return [node.id]
+    if isinstance(node, ast.Attribute):
+        return [node.attr]
+    if isinstance(node, ast.ImportFrom) and node.module:
+        return [*node.module.split("."), *(alias.name for alias in node.names)]
+    if isinstance(node, ast.Import):
+        return [part for alias in node.names for part in alias.name.split(".")]
+    return []
 
 
 def extract_generic(text: str) -> tuple[set[str], set[str]]:
@@ -320,17 +325,20 @@ def _facts(ctx: GitContext, sources: dict[str, str]) -> list[FileFacts]:
     known = cached.get("blobs", {}) if isinstance(cached, dict) else {}
     missing = [name for name, blob in sources.items() if blob not in known]
     read = {fact.path: fact for fact in scan(ctx, missing)} if missing else {}
-    kept: dict[str, list] = {}
-    facts: list[FileFacts] = []
-    for name, blob in sources.items():
-        found = read.get(name)
-        row = [sorted(found.defines), sorted(found.references)] if found else known.get(blob, [[], []])
-        kept[blob] = row
-        if row[0] or row[1]:
-            facts.append(FileFacts(name, set(row[0]), set(row[1])))
+    rows = _rows(sources, read, known)
+    kept = {sources[name]: row for name, row in rows.items()}
+    facts = [FileFacts(name, set(row[0]), set(row[1])) for name, row in rows.items()
+             if row[0] or row[1]]
     if missing:
         store.write_json(path, {"blobs": kept})
     return facts
+
+
+def _rows(sources: dict[str, str], read: dict[str, FileFacts], known: dict) -> dict[str, list]:
+    """Each file's defined and referenced names: what a fresh read found, else what was kept for
+    its blob."""
+    return {name: [sorted(read[name].defines), sorted(read[name].references)] if name in read
+            else known.get(blob, [[], []]) for name, blob in sources.items()}
 
 
 def generate(

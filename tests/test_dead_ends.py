@@ -10,11 +10,9 @@ trunk before it is blamed on the session.
 
 from __future__ import annotations
 
-import os
-import subprocess
 import unittest
 
-from helpers import BIN, RepoCase, git, sid
+from helpers import RepoCase, git, sid
 
 from claude_bestpractice import evidence, gitpolicy, plan, sessions
 
@@ -106,7 +104,7 @@ class TestARedSuiteIsJudgedAgainstTheTrunk(RepoCase):
         self.write("tests/test_theirs.py", "def test_a():\n    assert True\n")
         self.write("src/mine.py", "x = 1\n")
         self.commit("a history")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
 
     def test_a_tree_level_with_the_trunk_says_nothing(self):
         self.assertEqual("", evidence.behind_the_trunk(self.ctx()))
@@ -116,7 +114,7 @@ class TestARedSuiteIsJudgedAgainstTheTrunk(RepoCase):
         # one the trunk has already replaced.
         self.write("tests/test_theirs.py", "def test_a():\n    assert True  # fixed upstream\n")
         self.commit("the trunk fixes it")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         git(["reset", "--hard", "-q", "HEAD~1"], self.repo)
 
         said = evidence.not_this_trees_code(self.ctx(), ["tests/test_theirs.py"], ["src/mine.py"])
@@ -135,7 +133,7 @@ class TestARedSuiteIsJudgedAgainstTheTrunk(RepoCase):
         self.assertNotIn("--ff-only", said, "there is nothing to fast-forward to")
 
     def test_it_says_nothing_without_a_trunk_to_compare_against(self):
-        git(["branch", "-D", "origin/main"], self.repo)
+        git(["update-ref", "-d", "refs/remotes/origin/main"], self.repo)
         self.assertEqual("", evidence.not_this_trees_code(
             self.ctx(), ["tests/test_theirs.py"], ["src/mine.py"]))
 
@@ -148,7 +146,7 @@ class TestARedSuiteIsJudgedAgainstTheTrunk(RepoCase):
         self.write("tests/test café.py", "def test_a():\n    assert True\n")
         self.write("tests/test_naïve.py", "def test_a():\n    assert True\n")
         self.commit("names git quotes")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         self.write("tests/test café.py", "def test_a():\n    assert False\n")
         self.write("tests/test_naïve.py", "def test_a():\n    assert False\n")
         self.commit("this tree's own edits to them")
@@ -280,79 +278,18 @@ class TestTheSweepIsJudgedWhereItWouldRun(RepoCase):
         self.assertTrue(tree.is_dir())
 
 
-class TestTheCardARefusalAsksForIsFiledAsPrinted(RepoCase):
-    """The missing-card refusals print `claude-bp-plan add "<…>" --paths X`, then
-    `claude-bp-plan claim <id>` — and `claim` refuses a card with no `--done-when`, so the
-    second command failed on the card the first had just filed. The `git merge` refusal's
-    `add` did not even parse: `--paths <the files this touches>` is a redirect to bash.
-    Where the founder's instruction already opened a card for the session, the refusal
-    names that card with `update <id>` instead, and that has to run just the same.
+class TestTheFinishPutsUnclaimedFilesOnACard(RepoCase):
+    """The missing-card refusals and the commands they printed are gone (decision 0145): a write
+    or git command with no card is put on one by `pre-tool`, and the finish does the same for
+    files no card names (decision 0144)."""
 
-    Run here the way a session runs them: each printed line through a shell, with this
-    plugin's own commands on PATH, and then the refused call again.
-    """
+    def test_the_finish_demands_no_card_and_files_one(self):
+        """Decision 0144: the finish puts the files on a card instead of printing commands."""
+        from claude_bestpractice import plan
 
-    def run_as_printed(self, refusal: str) -> None:
-        env = dict(os.environ, PATH=f"{BIN}{os.pathsep}{os.environ.get('PATH', '')}",
-                   CLAUDE_CODE_SESSION_ID="s1")
-        lines = [line.strip() for line in refusal.splitlines()]
-        card = next(line for line in lines
-                    if line.startswith(("claude-bp-plan add", "claude-bp-plan update")))
-        filed = subprocess.run(["bash", "-c", card], cwd=self.repo, env=env,
-                               capture_output=True, text=True, timeout=120)
-        self.assertEqual(0, filed.returncode, f"{card}\n{filed.stderr}")
-        then = next(line for line in lines if line.startswith("then: claude-bp-plan claim"))
-        claim = then.split(":", 1)[1].split("(", 1)[0].strip()
-        if "<id>" in claim:
-            claim = claim.replace("<id>", filed.stdout.split()[0])
-        claimed = subprocess.run(["bash", "-c", claim], cwd=self.repo, env=env,
-                                 capture_output=True, text=True, timeout=120)
-        self.assertEqual(0, claimed.returncode, f"{claim}\n{claimed.stderr}")
-
-    def pre_tool(self, tool_name: str, tool_input: dict):
-        return self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
-                                          "tool_name": tool_name, "tool_input": tool_input})
-
-    def briefed(self) -> None:
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        self.run_hook("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
-                                         "prompt": "add a csv export to the billing report"})
-
-    def test_the_write_refusal_on_a_path_with_a_space_in_it(self):
-        self.briefed()
-        write = {"file_path": str(self.repo / "src" / "csv export.py"), "content": "x = 1\n"}
-        refused = self.pre_tool("Write", write)
-        self.assertEqual("deny", self.hook_decision(refused), refused.stdout)
-        self.assertIn("claude-bp-plan update", self.hook_reason(refused))
-        self.run_as_printed(self.hook_reason(refused))
-        self.assertNotEqual("deny", self.hook_decision(self.pre_tool("Write", write)))
-
-    def test_the_refusal_of_work_that_writes_no_file(self):
-        git(["branch", "feat/theirs"], self.repo)
-        self.briefed()
-        merge = {"command": "git merge feat/theirs"}
-        refused = self.pre_tool("Bash", merge)
-        self.assertEqual("deny", self.hook_decision(refused), refused.stdout)
-        self.assertIn("claude-bp-plan update", self.hook_reason(refused))
-        self.run_as_printed(self.hook_reason(refused))
-        self.assertNotEqual("deny", self.hook_decision(self.pre_tool("Bash", merge)))
-
-    def test_the_refusal_of_work_that_writes_no_file_before_any_instruction(self):
-        """No founder's message, so no card to name: `add` is what has to run as printed."""
-        git(["branch", "feat/theirs"], self.repo)
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        merge = {"command": "git merge feat/theirs"}
-        refused = self.pre_tool("Bash", merge)
-        self.assertEqual("deny", self.hook_decision(refused), refused.stdout)
-        self.assertIn("claude-bp-plan add", self.hook_reason(refused))
-        self.run_as_printed(self.hook_reason(refused))
-        self.assertNotEqual("deny", self.hook_decision(self.pre_tool("Bash", merge)))
-
-    def test_the_demand_at_the_finish(self):
         self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
         self.write("src/billing.py", "TOTAL = 1\n")
         stop = {"session_id": "s1", "hook_event_name": "Stop", "stop_hook_active": False}
-        demanded = self.run_hook("evidence-gate", stop)
-        self.assertIn("Nothing on the board", demanded.stderr)
-        self.run_as_printed(demanded.stderr)
         self.assertNotIn("Nothing on the board", self.run_hook("evidence-gate", stop).stderr)
+        held = plan.held_by(self.ctx(), sid(self.repo, "s1"))
+        self.assertEqual(["src/billing.py"], [path for card in held for path in card.paths])

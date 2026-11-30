@@ -12,7 +12,9 @@ with three date libraries and four error-handling styles, none of which is wrong
 own. Deviate when the task genuinely requires it, and say why in the code.
 
 Anything a gate already enforces is marked **[enforced]** — those are not advice, and
-arguing with them costs a blocked turn.
+arguing with them costs a blocked turn. **[advisory]** marks a step that is part of the way of
+working and that nothing refuses: skipping it costs quality, not a blocked turn. Unmarked lines
+are advice too.
 
 ## Language and style
 
@@ -50,8 +52,9 @@ measurement drove it. `Args:` / `Returns:` / `:param:` are banned; the types say
 
 - **Test the behaviour a user notices**, not the shape of the implementation. A test that
   breaks on a rename is a maintenance cost with no coverage.
-- **Every bug gets a failing test first.** It is the only way to know the fix works and
-  the only way it stays fixed.
+- **Every bug gets a failing test first.** **[advisory]** It is the only way to know the fix
+  works and the only way it stays fixed. Nothing refuses a source write with no test yet; what
+  holds a test once written is `claude-bp freeze`.
 - **No test asserting a mock was called.** That asserts the code you just wrote calls the
   code you just wrote.
 - **Skipped tests are not passing tests.** **[enforced]** A suite that executes nothing
@@ -86,16 +89,22 @@ measurement drove it. `Args:` / `Returns:` / `:param:` are banned; the types say
 
 ## Git **[mostly enforced]**
 
-Worktree per session, never the trunk, conventional commit messages, no conflict markers
-— all enforced. The parts that are not: keep a commit to one logical change, and write
-the body when the subject cannot carry the reason.
+Worktree per session, never the trunk, no conflict markers — all enforced. The parts that
+are not: conventional commit messages, keep a commit to one logical change, and write the
+body when the subject cannot carry the reason.
 
-## Delegating to a subagent **[enforced]**
+## Delegating to a subagent **[partly enforced]**
+
+Enforced: at merge, a diff past ~100 lines of logic or on a risky path needs an
+`independent-reviewer` started on it as it stands, and its blocking verdict holds the merge
+until a clean one, new code, or the founder's `+merge`. Advisory, and refused nowhere: the planner before code. A first write to a risky
+path in a tree with no tests frozen is told so once.
 
 - **Search the code yourself, through LSP and Code Mode**: no agent for a lookup.
-- **The roles pin their model and effort; call them with neither** (decision 0118):
-    - `bestpractice:planner` (Opus, xhigh) — before code on any card past a small, clear
-      change and on every risky path (auth, routes, migrations, payments, SQL, env): the
+  **[advisory]**: nothing counts whether a session used LSP or grep.
+- **The roles pin their model and effort; call them with neither** **[advisory]**:
+    - `bestpractice:planner` (Opus, xhigh) **[advisory]** — before code on any card past a
+      small, clear change and on every risky path (auth, routes, migrations, payments, SQL, env): the
       spec from the founder's words, the criteria, the failing acceptance tests; for a bug
       with no known cause, the cause and the test that reproduces it.
     - `bestpractice:independent-reviewer` (Opus, high) — the planner's tests against the
@@ -107,10 +116,6 @@ the body when the subject cannot carry the reason.
     - `bestpractice:web-researcher` (Sonnet, high) — anything only the web answers: a question,
       a fact-check of many claims, a competitor survey. Never `general-purpose` for that: it
       starts at about four times the context, every tool loaded, on Opus.
-- **The fuse** (decision 0123, `claude-bp spend --fuse`): when the last ten cards cost past the
-  first twenty's median, rung 1 runs the planner at `effort: "high"` — pass it; the gate sends a
-  planner call with no effort back for it. Rung 2 also asks the second review pass only on auth,
-  payments and migrations. Tests, the reviewer's first pass and the merge check never move.
 - **A small, clear change outside the risky paths** is yours: the failing test, the code,
   then the reviewer.
 - **Solo when the founder says so** ("сам", "без агентов"): the planner's and implementer's
@@ -144,8 +149,7 @@ A refusal from this plugin is yours to resolve, and the founder is not the next 
    nothing and sends nothing without `claude-bp-report send`. Then take the shortest
    correct route to the same work.
 
-Reporting a gate to the founder is not a finish, and the Stop gate refuses a turn that
-ends on a block nothing was done about. The exceptions are the refusals that genuinely
+Reporting a gate to the founder is not a finish. The exceptions are the refusals that genuinely
 wait on a person — an unapproved merge, a production deploy, a switch that is theirs to
 set. Those say so, and stopping is the right answer to them.
 

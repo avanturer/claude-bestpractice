@@ -186,6 +186,33 @@ def record(ctx: GitContext | None, gate: str, exc: BaseException) -> None:
         return
 
 
+# Words every refusal and every report about one share, which tell none of them apart.
+_COMMON_STEMS = frozenset({
+    "clau", "best", "prac", "gate", "refu", "this", "that", "with", "from", "what", "when",
+    "whic", "wron", "sess", "here", "ther", "were", "into", "only", "pret", "tool", "expe",
+    "shou", "does", "have", "been", "call", "line", "comm", "plug", "said", "work",
+})
+_WORD = re.compile(r"[a-z0-9]+")
+
+
+def _stems(text: str) -> set[str]:
+    return {word[:4] for word in _WORD.findall(text.casefold()) if len(word) >= 4} - _COMMON_STEMS
+
+
+def refusal_meant(what: str, said: list[str]) -> str:
+    """The refusal of `said` (first lines, newest last) that a report's words `what` are about:
+    the one sharing the most words with them, the newest of equals. "" when they share none,
+    since a report carrying the wrong refusal misleads whoever fixes it: #422 and #423 quoted a
+    card refusal that came after the one each described, and #424-#435, reports about no refusal
+    at all, the one credential refusal their session had been given."""
+    wanted = _stems(what)
+    scored = [(len(wanted & _stems(line)), at) for at, line in enumerate(said) if line]
+    if not scored:
+        return ""
+    best, at = max(scored)
+    return said[at] if best else ""
+
+
 def observed(ctx: GitContext | None, what: str, gate: str = "",
              refused: str = "") -> tuple[bool, str]:
     """A gate that refused the wrong thing, filed by the session it refused, with `refused`,
@@ -213,8 +240,8 @@ def observed(ctx: GitContext | None, what: str, gate: str = "",
             return False, "defect capture is off (`report_defects`), so nothing was recorded"
         text = sanitize(_one_line(what), MAX_OBSERVATION_CHARS)
         if len(text) < MIN_OBSERVATION_CHARS:
-            return False, ("say what was refused and why that is wrong — a report that names "
-                           "neither cannot be acted on")
+            return False, ("say what was refused or done, and why that is wrong — a report "
+                           "that names neither cannot be acted on")
         named = _one_line(gate)[:40] or UNNAMED_GATE
         _file(ctx, signature(named, text, OBSERVED), named, text, OBSERVED, kind=OBSERVED,
               refused=sanitize(_one_line(refused)))
@@ -406,8 +433,16 @@ def mark_sent(ctx: GitContext | None, report: dict[str, Any], url: str = "") -> 
 
 
 def title(report: dict[str, Any]) -> str:
-    verb = "refused wrongly" if report.get("kind") == OBSERVED else "crashed"
-    return f"{report.get('gate', 'gate')} {verb}: {report.get('error', '')[:80]}"
+    """`<gate> crashed:`, `<gate> refused wrongly:` for a session's report that carries the
+    refusal it is about, and `plugin misbehaved:` for one that carries none. Every session's
+    report was titled a refusal, and status wording, spend and restored context were filed as
+    refusals nothing had made (#430). The title is not the report's identity (`signature`)."""
+    said = report.get("error", "")[:80]
+    if report.get("kind") != OBSERVED:
+        return f"{report.get('gate', 'gate')} crashed: {said}"
+    if report.get("refused"):
+        return f"{report.get('gate', 'gate')} refused wrongly: {said}"
+    return f"plugin misbehaved: {said}"
 
 
 def body(report: dict[str, Any]) -> str:
@@ -421,8 +456,9 @@ def body(report: dict[str, Any]) -> str:
     seen = int(report.get("seen", 1))
     repeats = f" (seen {seen}×)" if seen > 1 else ""
     watched = report.get("kind") == OBSERVED
-    headline = "refused the wrong thing" if watched else "crashed"
     refused = str(report.get("refused") or "")
+    headline = "crashed" if not watched else "refused the wrong thing" if refused else (
+        "did the wrong thing")
     return "\n".join([
         f"`{report.get('gate')}` {headline}{repeats}.",
         "",
@@ -436,11 +472,15 @@ def body(report: dict[str, Any]) -> str:
         f"claude-bestpractice {report.get('version')} · "
         f"Python {report.get('python')} · {report.get('platform')}",
         "",
-        "_Filed by the plugin's own defect reporter, from a session this gate refused._"
+        f"_Filed by the plugin's own defect reporter, from a session {_whose(refused)}._"
         if watched else
         "_Filed by the plugin's own defect reporter. It carries the gate, the exception "
         "and the line, and nothing from the repository it ran in._",
     ])
+
+
+def _whose(refused: str) -> str:
+    return "this gate refused" if refused else "that saw it"
 
 
 def line(ctx: GitContext | None) -> str:

@@ -5,11 +5,13 @@ date: 2026-10-30
 ---
 
 ## Decision
+*Review findings and the dismiss command are off the merge since decision 0144; the word still takes off CI files and a reviewer's block.*
+
 **A `+merge` sent after a refusal or a hand-off listed review findings takes those findings off
 that pull request's list**, as it does an UNVERIFIED finish (decision 0036). Kept for the pull
 request, not its commit: a finding is about a file, and a base merge leaves it where they saw
-it. A finding the list did not carry is put to them in its turn. `claude-bp dismiss` still
-rules one false for good.
+it. A finding the list did not carry is put to them in its turn. The dismiss command still
+ruled one false for good.
 
 **`skipif` with a condition is a guard on the environment, not a skipped test.** Only `skip`,
 and `skipif(True)`, are.

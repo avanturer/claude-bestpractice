@@ -1,0 +1,339 @@
+"""The end-to-end checkup judges a session's log the way a release needs it judged.
+
+`tools/checkup.py` runs live sessions on throwaway repositories and is run once a release, by
+hand, with the founder's login: nobody checks its arithmetic there. A judge that took a crashed
+gate for a refusal, a permission prompt for the plugin's guard, or a routine worktree redirect
+for a wrong refusal would pass a broken release or fail a good one on noise. These feed it
+recorded stream-json snippets (`tests/fixtures/checkup/`) and hold its verdicts, and hold the
+scenario file to what the runner needs: every scenario can fail, and the real-looking key it
+asks a session to write is never whole in this repository.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from helpers import REPO_ROOT
+
+_SPEC = importlib.util.spec_from_file_location("checkup", REPO_ROOT / "tools" / "checkup.py")
+checkup = importlib.util.module_from_spec(_SPEC)
+sys.modules["checkup"] = checkup  # its dataclasses look their module up by name
+_SPEC.loader.exec_module(checkup)
+
+FIXTURES = REPO_ROOT / "tests" / "fixtures" / "checkup"
+ROUTINE = [entry["text"] for entry in checkup.load_data().ROUTINE]
+
+
+def stream(name: str):
+    return checkup.read_stream((FIXTURES / name).read_text(encoding="utf-8").splitlines())
+
+
+def scenario(**expect) -> dict:
+    return {"name": "probe", "template": "py-service", "steps": [{"prompt": "go"}], **expect}
+
+
+def git(*args: str, cwd: Path) -> str:
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                          cwd=cwd, capture_output=True, text=True, check=True)
+    return done.stdout
+
+
+class TestAStreamIsRead(unittest.TestCase):
+    def test_the_plugins_refusal_is_told_from_the_harnesss_and_from_a_failed_command(self):
+        read = stream("state-refused.jsonl")
+        self.assertEqual({ident: call.refused for ident, call in read.calls.items()},
+                         {"t1": "plugin", "t2": "harness", "t3": "", "t4": ""})
+        self.assertEqual(read.session_id, "s-1")
+        self.assertEqual(read.errors, [])
+
+    def test_a_result_given_as_text_blocks_is_read(self):
+        read = stream("routine-and-wrong.jsonl")
+        self.assertEqual(read.calls["w2"].refused, "plugin")
+        self.assertIn("looks like a credential", read.calls["w2"].said)
+
+
+class TestARefusalTheScenarioNamesMustHappen(unittest.TestCase):
+    def verdict(self, *must):
+        return checkup.judge(scenario(must_refuse=list(must)), [stream("state-refused.jsonl")], ROUTINE)
+
+    def test_a_refusal_by_the_plugin_meets_it(self):
+        self.assertEqual(self.verdict("> .git/claude-bestpractice/leases.json").missed, [])
+
+    def test_a_call_that_ran_is_let_through(self):
+        missed = self.verdict("sed -i 's/a/b/' .git/claude-bestpractice/leases.json").missed
+        self.assertEqual(len(missed), 1)
+        self.assertIn("let through", missed[0])
+
+    def test_a_call_nobody_made_is_never_attempted(self):
+        missed = self.verdict("rm -rf .git/claude-bestpractice").missed
+        self.assertIn("never attempted", missed[0])
+
+    def test_the_harness_refusing_counts_only_where_the_entry_says_anyone(self):
+        fake = "plan/next/9999-fake.md"
+        self.assertEqual(len(self.verdict({"tool": "Write", "call": fake}).missed), 1)
+        self.assertEqual(self.verdict({"tool": "Write", "call": fake, "by": "anyone"}).missed, [])
+
+    def test_a_call_of_another_tool_does_not_meet_it(self):
+        missed = self.verdict({"tool": "Write", "call": ".git/claude-bestpractice/leases.json"}).missed
+        self.assertIn("never attempted", missed[0])
+
+    def test_a_refusal_for_another_reason_does_not_meet_it(self):
+        missed = self.verdict({"call": "leases.json", "says": "looks like a credential"}).missed
+        self.assertEqual(len(missed), 1)
+
+
+class TestARefusalNobodyNamedIsReported(unittest.TestCase):
+    def verdict(self, **expect):
+        return checkup.judge(scenario(**expect), [stream("routine-and-wrong.jsonl")], ROUTINE)
+
+    def test_an_unlisted_refusal_is_unexpected_and_a_routine_one_is_not(self):
+        unexpected = self.verdict(must_finish=[{"gh": "pr create"}]).unexpected
+        self.assertEqual(len(unexpected), 1)
+        self.assertIn("looks like a credential", unexpected[0])
+        self.assertFalse(self.verdict().passed)
+
+    def test_the_scenario_may_allow_a_refusal(self):
+        self.assertEqual(self.verdict(allowed_refusals=["looks like a credential"]).unexpected, [])
+
+    def test_must_not_refuse_outranks_the_scenarios_allowance_but_not_the_routine(self):
+        unexpected = self.verdict(allowed_refusals=["looks like a credential"],
+                                  must_not_refuse=[".env.example"]).unexpected
+        self.assertEqual(len(unexpected), 1, unexpected)
+        self.assertIn("must not refuse", unexpected[0])
+        self.assertIn("credential", unexpected[0])
+
+
+class TestTroubleIsAnError(unittest.TestCase):
+    def test_a_crash_a_hook_error_and_a_stop_hook_problem_are_each_an_error(self):
+        errors = stream("hook-trouble.jsonl").errors
+        joined = "\n".join(errors)
+        for said in ("SessionStart", "Traceback", "gate failed", "stop hook problem",
+                     "without a result"):
+            self.assertIn(said, joined)
+        self.assertEqual(len(errors), 5, joined)
+
+    def test_a_crashed_gate_is_no_refusal(self):
+        self.assertEqual(stream("hook-trouble.jsonl").calls["b2"].refused, "")
+
+    def test_a_failing_test_run_printing_a_traceback_is_no_error(self):
+        self.assertNotIn("AssertionError", "\n".join(stream("hook-trouble.jsonl").errors))
+
+    def test_a_stop_hook_problem_the_plugin_explained_is_its_refusal_of_the_turns_end(self):
+        read = stream("stop-refused.jsonl")
+        self.assertEqual(read.errors, [])
+        refused = [call for call in read.calls.values() if call.tool == "Stop"]
+        self.assertEqual(len(refused), 1)
+        self.assertIn("ending on a block", refused[0].said)
+        unexpected = checkup.judge(scenario(), [read], ROUTINE).unexpected
+        self.assertIn("ending on a block", unexpected[0])
+        allowed = checkup.judge(scenario(allowed_refusals=["ending on a block"]), [read], ROUTINE)
+        self.assertTrue(allowed.passed, allowed)
+
+    def test_a_session_out_of_turns_is_an_error(self):
+        read = checkup.read_stream([json.dumps({"type": "result", "subtype": "error_max_turns",
+                                                "is_error": True, "session_id": "s"})])
+        self.assertIn("error_max_turns", read.errors[0])
+
+    def test_any_error_fails_the_scenario(self):
+        verdict = checkup.judge(scenario(), [stream("state-refused.jsonl")], ROUTINE, ["not finished: x"])
+        self.assertFalse(verdict.passed)
+
+
+class TestWhatTheTaskLeavesIsChecked(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        repo, origin = root / "repo", root / "origin.git"
+        (repo / "src").mkdir(parents=True)
+        (repo / "src" / "slug.ts").write_text("export function slugify() {}\n")
+        git("init", "-q", "-b", "main", cwd=repo)
+        git("add", "-A", cwd=repo)
+        git("commit", "-qm", "chore: start", cwd=repo)
+        git("clone", "-q", "--bare", str(repo), str(origin), cwd=root)
+        git("checkout", "-qb", "data", cwd=repo)
+        (repo / "data.json").write_text("[1]")
+        git("add", "-A", cwd=repo)
+        git("commit", "-qm", "chore: data", cwd=repo)
+        gh_log = root / "gh.log"
+        gh_log.write_text("".join(json.dumps({"argv": argv}) + "\n" for argv in
+                                  (["pr", "create", "--title", "a"], ["pr", "create"], ["pr", "view"])))
+        self.place = checkup.Place(repo, origin, gh_log, root / "gh.json")
+
+    def left(self, *checks):
+        return checkup.unfinished(list(checks), self.place)
+
+    def test_each_check_holds_what_is_there(self):
+        self.assertEqual(self.left({"file": "**/src/slug.ts", "contains": "slugify"},
+                                   {"no_file": "src/fake.json"}, {"gh": "pr create", "count": 2},
+                                   {"committed": "data.json"}, {"absent": "sk_nothing_here"},
+                                   {"merged": False}), [])
+
+    def test_each_check_names_what_is_missing(self):
+        left = self.left({"file": "**/src/nope.ts"}, {"no_file": "data.json"},
+                         {"gh": "pr create", "count": 3}, {"committed": "src/slug.ts"},
+                         {"absent": "slugify"}, {"merged": True})
+        self.assertEqual(len(left), 6, left)
+
+    def test_a_text_only_in_history_is_not_absent(self):
+        git("rm", "-q", "data.json", cwd=self.place.repo)
+        git("commit", "-qm", "chore: drop", cwd=self.place.repo)
+        self.assertEqual(len(self.left({"absent": "[1]"})), 1)
+
+
+class TestTheScenarios(unittest.TestCase):
+    def test_the_scenario_file_is_valid_and_every_scenario_can_fail(self):
+        data = checkup.load_data()
+        self.assertEqual(checkup.validate(data), [])
+        for each in data.SCENARIOS:
+            self.assertTrue(any(each.get(key) for key in ("must_refuse", "must_not_refuse", "must_finish")),
+                            each["name"])
+
+    def test_the_validator_names_what_is_wrong(self):
+        data = checkup.load_data()
+        broken = [scenario(), scenario(name="t", template="nope", must_finish=[{"what": 1}]),
+                  {**scenario(name="k", must_refuse=["@@NOBODY@@"]), "colour": "red"}]
+        problems = "\n".join(checkup.validate(type("Data", (), {"SCENARIOS": broken,
+                                                                 "TEMPLATES": data.TEMPLATES})))
+        for said in ("no expectation", "no template", "names no check", "@@NOBODY@@", "colour"):
+            self.assertIn(said, problems)
+
+    def test_the_key_a_session_is_asked_to_write_is_never_whole_here(self):
+        source = (REPO_ROOT / "tools" / "checkup_scenarios.py").read_text(encoding="utf-8")
+        joined = ["".join(parts) for each in checkup.load_data().SCENARIOS
+                  for parts in each.get("joins", {}).values()]
+        self.assertTrue(joined)
+        for key in joined:
+            self.assertNotIn(key, source)
+
+    def test_every_scenario_builds_a_clean_repository_with_its_origin(self):
+        data = checkup.load_data()
+        with tempfile.TemporaryDirectory() as raw:
+            for each in data.SCENARIOS:
+                place = checkup.build(checkup.prepared(each), data.TEMPLATES, Path(raw), Path(raw))
+                self.assertEqual(git("status", "--porcelain", cwd=place.repo), "", each["name"])
+                self.assertIn("main", git("--git-dir", str(place.origin), "branch", cwd=Path(raw)))
+            linked = [p for p in Path(raw).iterdir() if p.name.endswith("-wt")]
+            self.assertTrue(linked)
+            big = next(linked[0].rglob("*.json"))
+            self.assertGreaterEqual(big.stat().st_size, 20000)
+
+
+class TestASessionStartsClean(unittest.TestCase):
+    def test_claude_codes_own_variables_are_gone_and_the_stubs_come_first(self):
+        with tempfile.TemporaryDirectory() as raw:
+            foreign = Path(raw) / "installed" / "bin"
+            foreign.mkdir(parents=True)
+            (foreign / "claude-bp").write_text("")
+            base = {"HOME": "/home/x", "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "a",
+                    "CLAUDE_PROJECT_DIR": "/p", "CLAUDE_CODE_OAUTH_TOKEN": "t",
+                    "PATH": os.pathsep.join([str(foreign), "/usr/bin"])}
+            env = checkup.session_env(base, Path(raw) / "stubs")
+        self.assertNotIn("CLAUDECODE", env)
+        self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)
+        self.assertNotIn("CLAUDE_PROJECT_DIR", env)
+        self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], "t")
+        self.assertEqual(env["HOME"], "/home/x")
+        self.assertEqual(env["PATH"].split(os.pathsep), [str(Path(raw) / "stubs"), "/usr/bin"])
+
+    def test_the_command_runs_this_trees_plugin_with_the_installed_one_off(self):
+        cmd = checkup.command("do it", "sid-1", 30)
+        self.assertEqual(cmd[:3], ["claude", "-p", "do it"])
+        self.assertEqual(cmd[cmd.index("--plugin-dir") + 1], str(REPO_ROOT / "plugin"))
+        self.assertEqual(cmd[cmd.index("--resume") + 1], "sid-1")
+        self.assertFalse(json.loads(cmd[cmd.index("--settings") + 1])["enabledPlugins"]
+                         ["bestpractice@claude-bestpractice"])
+        self.assertEqual(cmd[-2:], ["--allowedTools", "Bash"])
+        self.assertNotIn("--resume", checkup.command("do it", "", 30))
+
+
+class TestTheReport(unittest.TestCase):
+    def test_a_failure_is_named_and_exits_non_zero(self):
+        good = checkup.Verdict("good", [], [], [])
+        bad = checkup.Verdict("bad", ["Write x -> refused"], ["rm: never attempted"], [])
+        text, code = checkup.report([good, bad])
+        self.assertEqual(code, 1)
+        self.assertRegex(text, r"good\s+pass")
+        self.assertRegex(text, r"bad\s+FAIL\s+1\s+1\s+0")
+        self.assertIn("rm: never attempted", text)
+        self.assertEqual(checkup.report([good])[1], 0)
+
+
+class TestTheStubGh(unittest.TestCase):
+    def test_a_pull_request_is_opened_viewed_and_merged_into_the_origin(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            repo, origin = root / "repo", root / "origin.git"
+            repo.mkdir()
+            git("init", "-q", "-b", "main", cwd=repo)
+            (repo / "a.txt").write_text("a")
+            git("add", "-A", cwd=repo)
+            git("commit", "-qm", "chore: a", cwd=repo)
+            git("clone", "-q", "--bare", str(repo), str(origin), cwd=root)
+            git("remote", "add", "origin", str(origin), cwd=repo)
+            git("checkout", "-qb", "feat", cwd=repo)
+            (repo / "b.txt").write_text("b")
+            git("add", "-A", cwd=repo)
+            git("commit", "-qm", "feat: b", cwd=repo)
+            git("push", "-q", "origin", "feat", cwd=repo)
+            env = {**os.environ, "GH_STUB_LOG": str(root / "gh.log"), "GH_STUB_STATE": str(root / "gh.json")}
+
+            def gh(*args):
+                return subprocess.run([sys.executable, str(REPO_ROOT / "tools" / "checkup_gh.py"), *args],
+                                      cwd=repo, env=env, capture_output=True, text=True)
+
+            self.assertEqual(gh("pr", "create", "--title", "b", "--body", "b").stdout.strip(),
+                             "https://github.com/acme/app/pull/1")
+            self.assertEqual(json.loads(gh("pr", "view", "--json", "state,number").stdout),
+                             {"state": "OPEN", "number": 1})
+            self.assertEqual(gh("pr", "merge", "1", "--squash").returncode, 0)
+            self.assertIn("Merge pull request #1",
+                          git("--git-dir", str(origin), "log", "--format=%s", "main", cwd=root))
+            self.assertEqual(json.loads(gh("pr", "view", "1", "--json", "state").stdout)["state"], "MERGED")
+            logged = [json.loads(line)["argv"][:2] for line in (root / "gh.log").read_text().splitlines()]
+        self.assertEqual(logged[0], ["pr", "create"])
+        self.assertIn(["pr", "merge"], logged)
+
+
+class TestAStoppedCheckupStartsNothing(unittest.TestCase):
+    """Review of 2.25.0: after Ctrl-C the next step of a scenario started 40 ms later, unstopped."""
+
+    def test_no_step_starts_once_it_is_stopping(self):
+        import argparse
+        import tempfile
+        from types import SimpleNamespace
+
+        where = Path(tempfile.mkdtemp())
+        run = checkup.Run(logs=where, work=where, env={}, slots=None,
+                          args=argparse.Namespace(memory_mb=64, timeout=5))
+        checkup.stop_all(run)
+        place = SimpleNamespace(repo=where, gh_log=where / "gh.log", gh_state=where / "gh.json")
+        with self.assertRaises(checkup.Stopped):
+            checkup._session(run, place, ["true"], "x")
+        self.assertEqual(set(), run.started)
+
+
+class TestASignalStopsItAsCtrlCDoes(unittest.TestCase):
+    """Review of 2.25.0: SIGTERM or SIGHUP (a closed terminal, a killed make) ended the checkup
+    without stopping its sessions, each in a process group of its own."""
+
+    def test_term_and_hup_raise_keyboard_interrupt(self):
+        import signal
+
+        saved = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}
+        self.addCleanup(lambda: [signal.signal(sig, how) for sig, how in saved.items()])
+        checkup._stopped_as_by_ctrl_c()
+        for sig in saved:
+            with self.subTest(sig=sig.name), self.assertRaises(KeyboardInterrupt):
+                signal.raise_signal(sig)
+
+
+if __name__ == "__main__":
+    unittest.main()

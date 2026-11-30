@@ -256,17 +256,12 @@ def _arrived_from(ctx: GitContext) -> list[str]:
     remote = _run(["for-each-ref", "--format=%(refname)", "refs/remotes"], root, check=False).split()
     if not remote:
         return []
-    try:
-        from .gitpolicy import default_branch
-
-        trunk = default_branch(ctx)
-    except Exception:  # noqa: BLE001 - an unknown trunk is not a reason to lose the diff
-        trunk = ""
+    trunk_name = trunk(ctx).name
     names = _run(["remote"], root, check=False).split()
     branch = "" if ctx.branch in ("", "HEAD") else ctx.branch
     if not branch:
-        return [ref for ref in remote if trunk and ref in _copies(names, trunk)]
-    own = set() if branch == trunk else _copies(names, branch)
+        return [ref for ref in remote if trunk_name and ref in _copies(names, trunk_name)]
+    own = set() if branch == trunk_name else _copies(names, branch)
     return [ref for ref in remote if ref not in own]
 
 
@@ -541,24 +536,101 @@ def blob_sha(ctx: GitContext, relpath: str) -> str | None:
     return out or None
 
 
-# What "the trunk" resolves to, in the order a clone is likely to have it. `origin/HEAD`
-# first because it is the only one that is right in a repository whose default branch is
-# neither `main` nor `master`.
-TRUNK_REFS = ("origin/HEAD", "origin/main", "origin/master")
+# The remote whose HEAD names the trunk. A clone names the one it came from `origin`, and every
+# remote-tracking ref this plugin reads is under it.
+TRUNK_REMOTE = "origin"
 
 
-def trunk_ref(ctx: GitContext) -> str:
-    """The first trunk ref this clone actually has, or "" for a clone with no remote.
+@dataclass(frozen=True)
+class Trunk:
+    """The branch this repository integrates into, as git names it (`trunk`).
 
-    Asked here rather than by each caller looping over the three names: a loop that treats
-    "this ref does not exist" and "there is nothing to report" as the same answer stops at
-    the first name and reports nothing — which is how the branch-naming line found no
-    branches in a repository that had one (caught by its own test).
+    `name` is the branch, `main`; `ref` is where this clone holds it: `origin/main` where the
+    remote's copy is here, `main` where only the local branch is; `remote` is the remote's copy
+    alone, for a reader that must never measure from a local trunk a session may have committed
+    to. "" for each where git names no trunk.
     """
-    for ref in TRUNK_REFS:
-        if _run(["rev-parse", "--verify", "--quiet", ref], ctx.worktree_root, check=False).strip():
+
+    name: str = ""
+    ref: str = ""
+    remote: str = ""
+
+
+def trunk(ctx: GitContext) -> Trunk:
+    """The trunk, read from git, and the one place anything here asks (decision 0137).
+
+    `refs/remotes/origin/HEAD` first: it is the remote's own HEAD as `clone`, and every plain
+    `fetch` since git 2.48, recorded it. Without it, what this repository's config names:
+    `init.defaultBranch` where it is set, then the local branch the checked-out one tracks.
+    Only when git has no answer, the one of `main` and `master` this clone holds, and nothing
+    where it holds both.
+
+    Not `git var GIT_DEFAULT_BRANCH`: where nothing is configured it answers git's own built-in
+    name for a NEW repository, `master` today and `main` from git 3.0, which is a fact about
+    the git binary and not about this clone, and it made `master` the trunk of a clone that
+    holds both names, the one case the last resort refuses to guess.
+
+    One git process where the remote's HEAD is recorded: the refs, their upstreams and where
+    `origin/HEAD` points come back from one `for-each-ref`, since every gate asks this.
+
+    Seven readers used to answer this from four lists of names, and disagreed: in a repository
+    whose trunk was `develop` and had no `origin/HEAD` one said there was no trunk while three
+    said `develop`, and a re-adopted record was measured from HEAD.
+    """
+    code, listed = _status(["for-each-ref", "--format=%(refname)%09%(upstream)%09%(symref)",
+                            "refs/heads/", f"refs/remotes/{TRUNK_REMOTE}/"], ctx.worktree_root)
+    # Padded: the output is stripped, so the last line loses the tabs of its empty fields.
+    rows = [(*line.split("\t"), "", "")[:3] for line in listed.splitlines()] if code == 0 else []
+    held = {ref: upstream for ref, upstream, _ in rows}
+    prefix = f"refs/remotes/{TRUNK_REMOTE}/"
+    pointed = next((target for ref, _, target in rows if ref == f"{prefix}HEAD"), "")
+    if pointed.startswith(prefix) and pointed in held:
+        return _held_as(held, pointed[len(prefix):])
+    return _trunk_git_names(ctx, held)
+
+
+def _trunk_git_names(ctx: GitContext, held: dict[str, str]) -> Trunk:
+    """The trunk where the remote's HEAD is not recorded: the branch git is configured to name,
+    held here. `held` is every local and `origin` ref, to its upstream."""
+    named = [_run(["config", "--get", "init.defaultBranch"], ctx.worktree_root, check=False)]
+    tracked = held.get(f"refs/heads/{ctx.branch}", "")
+    if tracked.startswith("refs/heads/"):
+        named.append(tracked[len("refs/heads/"):])
+    for name in named:
+        found = _held_as(held, name)
+        if found.name:
+            return found
+    # The last resort, used only when git has no answer: the one of these two names held here.
+    candidates = [found for found in (_held_as(held, "main"), _held_as(held, "master"))
+                  if found.name]
+    return candidates[0] if len(candidates) == 1 else Trunk()
+
+
+def _held_as(held: dict[str, str], name: str) -> Trunk:
+    """`name` as the trunk, by the copy this clone holds; empty where it holds none."""
+    if name and f"refs/remotes/{TRUNK_REMOTE}/{name}" in held:
+        return Trunk(name, f"{TRUNK_REMOTE}/{name}", f"{TRUNK_REMOTE}/{name}")
+    if name and f"refs/heads/{name}" in held:
+        return Trunk(name, name, "")
+    return Trunk()
+
+
+def copy_of(ctx: GitContext, name: str) -> str:
+    """The ref this clone holds branch `name` under: the remote's copy before the local one, as
+    a pull request into it is measured. "" where it holds neither."""
+    for ref in (f"{TRUNK_REMOTE}/{name}", name):
+        if name and _status(["rev-parse", "--verify", "--quiet", f"refs/{'remotes/' if ref != name else 'heads/'}{ref}^{{commit}}"],
+                            ctx.worktree_root)[0] == 0:
             return ref
     return ""
+
+
+def fork_point(ctx: GitContext) -> str:
+    """Where HEAD left the trunk, the merge base of the two; "" with no trunk or no history."""
+    ref = trunk(ctx).ref
+    if not ref or not ctx.head:
+        return ""
+    return _run(["merge-base", "HEAD", ref], ctx.worktree_root, check=False)
 
 
 def known_branches(ctx: GitContext) -> set[str] | None:

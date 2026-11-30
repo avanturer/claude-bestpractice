@@ -12,7 +12,7 @@ from helpers import REPO_ROOT, RepoCase, harness_matches
 
 from claude_bestpractice import search
 
-KEY = "sk-ant-api03-" + "a1B2c3D4e5F6g7H8i9J0" * 4
+KEY = "gh" + "p_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U"
 PARALLEL = "mcp__plugin_bestpractice_parallel__web_search"
 EXA = "mcp__plugin_bestpractice_exa__web_search_exa"
 

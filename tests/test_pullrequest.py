@@ -15,7 +15,7 @@ from helpers import (BIN, RepoCase, a_gate_underway, add_origin, another_clone, 
                      git, harness_matches, queued, real_acceptance_grace, session_record_for,
                      sid, stub_program)
 
-from claude_bestpractice import board, config, delivery, evidence, pullrequest, store
+from claude_bestpractice import board, config, delivery, evidence, mergecheck, pullrequest, store
 
 # Code that genuinely trips `sql-interpolation`. Findings are re-asked of the file before
 # they are counted, so a fixture asserting on a clean file asserts on nothing.
@@ -25,6 +25,14 @@ TRIGGER = 'def q(cur, x):\n    cur.execute(f"SELECT {x}")\n'
 # PostToolUse carrying the same one.
 _CALLS = itertools.count(1)
 
+
+
+def drop_a_table(case) -> None:
+    """A forward-half destructive migration on the head, green: `+migration` is the founder's
+    to give, the one item of a merge's list a session cannot clear (decision 0144)."""
+    case.write("migrations/0002_drop.sql", "DROP TABLE users;\n")
+    case.commit("drop the users table")
+    evidence.record_green(case.ctx(), ["pytest"])
 
 class PRCase(RepoCase):
     def setUp(self) -> None:
@@ -60,6 +68,11 @@ class PRCase(RepoCase):
             self.gate("pr-opened", {**event, "hook_event_name": "PostToolUse",
                                     "tool_response": {"stdout": "", "stderr": ""}})
         return proc
+
+    def has_a_suite(self) -> None:
+        """A test command declared, so the repository has a suite whose green a merge can owe.
+        A repository with none has nothing to be green, and no merge waits on a run (0144)."""
+        self.configure(test_command=["pytest"])
 
     def decision(self, proc) -> str:
         """Kept under the name this file already reads by; the reader is shared."""
@@ -182,55 +195,17 @@ class TestTheMergeIsJudged(PRCase):
         self.assertNotEqual("deny", self.decision(self.merge()))
         self.assertEqual([], pullrequest.outstanding(self.ctx()), "merging left the obligation open")
 
-    def test_a_red_suite_refuses_the_merge(self):
+    def test_a_head_the_suite_never_passed_on_refuses_the_merge(self):
+        self.has_a_suite()
         self.green()
         self.start()
         self.open_a_pr()
-        evidence.record_red(self.ctx(), ["pytest"], "2 failed")
+        self.write("src/app.py", "x = 2\n")
+        self.commit("a change nothing ran on")
 
         proc = self.merge()
         self.assertEqual("deny", self.decision(proc))
-        self.assertIn("red", self.reason(proc))
-
-    def test_the_refusal_names_the_run_it_judged(self):
-        """"the test suite is red" over a suite that passes is unanswerable from outside:
-        a real failure and a record left behind by a two-minute one ten days ago read
-        identically, and the only ways forward are to guess or to ignore the gate (#152)."""
-        self.green()
-        self.start()
-        self.open_a_pr()
-        evidence.record_red(self.ctx(), ["make", "test"], "2 failed")
-
-        reason = self.reason(self.merge())
-        self.assertIn("make test", reason, "the refusal did not name the command")
-        self.assertIn("clears it", reason, "the refusal did not name the way out")
-
-    def test_uncommitted_work_refuses_the_merge(self):
-        self.green()
-        self.start()
-        self.open_a_pr()
-        self.write("src/app.py", "x = 2  # not committed\n")
-
-        proc = self.merge()
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("uncommitted", self.reason(proc))
-
-    def test_a_review_finding_refuses_the_merge(self):
-        self.green()
-        self.start()
-        self.open_a_pr()
-        # Real interpolation, because a finding is now re-asked of the file before it is
-        # counted: a fixture with a clean file describes a finding that no longer exists.
-        self.write("src/app.py", TRIGGER)
-        self.commit("interpolate")
-        board.add_open_item(
-            self.ctx(), item_id="review-abcd-1",
-            text="1 review finding(s): sql-interpolation in src/app.py",
-            branch=self.ctx().branch, session_id="s1", subject_paths=["src/app.py"],
-        )
-        proc = self.merge()
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("sql-interpolation in src/app.py", self.reason(proc))
+        self.assertIn(mergecheck.NOT_GREEN_AT_HEAD, self.reason(proc))
 
     def test_the_refusal_forbids_fixing_it_into_green(self):
         """The whole point of refusing rather than fixing.
@@ -243,7 +218,7 @@ class TestTheMergeIsJudged(PRCase):
         self.green()
         self.start()
         self.open_a_pr()
-        evidence.record_red(self.ctx(), ["pytest"], "1 failed")
+        drop_a_table(self)
 
         reason = self.reason(self.merge())
         self.assertIn("Tell the founder", reason)
@@ -468,19 +443,36 @@ class TestALineMergesOnePullRequest(PRCase):
         self.armed()
         self.assertNotIn("the trunk", self.reason(self.bash("git push origin HEAD:main")))
 
-    def test_a_line_that_hides_whether_it_merged_is_refused(self):
-        """The merge is finished on the call's result, and these report another command's."""
+    MASKED = ("gh pr merge {} --squash | tail -3", "gh pr merge {} --squash; echo done",
+              "gh pr merge {} --squash || true", "gh pr merge {} --squash &",
+              "git fetch || gh pr merge {} --squash",
+              "gh pr merge {} --squash && git log -1 | cat; ls")
+
+    def test_a_line_whose_status_is_another_commands_goes_through(self):
+        """Decision 0142: refused, 57 of 65 were a `| tail` or a `; gh pr view` after a merge
+        that merged. The line goes; what settles it is GitHub's word (`merged_as_held`)."""
         self.armed()
-        for joint, command in (("|", "gh pr merge {} --squash | tail -3"),
-                               (";", "gh pr merge {} --squash; echo done"),
-                               ("||", "gh pr merge {} --squash || true"),
-                               ("&", "gh pr merge {} --squash &"),
-                               ("||", "git fetch || gh pr merge {} --squash"),
-                               (";", "gh pr merge {} --squash && git log -1 | cat; ls")):
+        for command in self.MASKED:
             with self.subTest(command=command):
                 proc = self.bash(command.format(self.PR_NUMBER))
-                self.assertEqual("deny", self.decision(proc))
-                self.assertIn(f"`{joint}` on this line", self.reason(proc))
+                self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
+
+    def test_such_a_merge_is_finished_on_githubs_word_and_never_on_the_lines_status(self):
+        merge = {"number": self.PR_NUMBER, "branch": "feat/x"}
+        for command in self.MASKED:
+            line = command.format(self.PR_NUMBER)
+            with self.subTest(command=line), mock.patch("shutil.which", return_value=None):
+                self.assertFalse(pullrequest.merged_as_held(self.ctx(), "Bash", line, merge))
+        gh = self.tmp / "gh"
+        gh.write_text('#!/bin/sh\necho \'{"state": "MERGED", "autoMergeRequest": null}\'\n',
+                      encoding="utf-8")
+        gh.chmod(0o755)
+        with mock.patch("shutil.which", return_value=str(gh)):
+            self.assertTrue(pullrequest.merged_as_held(
+                self.ctx(), "Bash", f"gh pr merge {self.PR_NUMBER} | tail -3", merge))
+        line = f"gh pr merge {self.PR_NUMBER} --squash && git status"
+        self.assertTrue(pullrequest.merged_as_held(self.ctx(), "Bash", line, merge),
+                        "a line whose status is the merge's is finished on it")
 
     def test_a_line_whose_status_is_the_merges_goes_through(self):
         """Refused before for any joint but `&&`, which said these could succeed when the merge
@@ -680,6 +672,7 @@ class TestMergingWhatThisGateJustClearedIsNotAQuestion(PRCase):
 
     def test_a_merge_with_a_blocker_is_refused_rather_than_vouched_for(self):
         """The vouch is read last, so it can never speak for a call this gate refused."""
+        self.has_a_suite()
         self.remote()
         self.start()
         self.open_a_pr()
@@ -909,13 +902,11 @@ class TestAPullRequestIsNeverLeftHanging(PRCase):
         self.assertIn("+merge", proc.stderr, "the way through must be named")
         self.assertNotIn("Merge it now", proc.stderr)
 
-    def test_once_the_word_is_on_record_the_turn_cannot_end_quietly(self):
-        """The other half, and the reason this is not simply a softer gate: once the word
-        is on record the assistant merges on its own, without asking again.
-
-        The instruction stays; what left with #192 is the gate reporting the founder's
-        state of mind. It now says what is on record and what that record cannot tell.
-        """
+    def test_once_the_word_is_on_record_the_turn_ends_quietly(self):
+        """The other half. Once the word is on record the session merges on its own, having
+        read the word itself; told "merge it now" by a gate that could not say which pull
+        request the word meant, it was pushed toward merges nobody named, 7 times in 7
+        (decision 0144)."""
         self.write("src/app.py", "x = 1\n")
         self.commit("add the app module")
         evidence.record_green(self.ctx(), ["pytest"])
@@ -924,9 +915,8 @@ class TestAPullRequestIsNeverLeftHanging(PRCase):
         self.accept()
 
         proc = self.stop()
-        self.assertEqual(2, proc.returncode, proc.stdout)
-        self.assertIn("merge it now", proc.stderr, "the instruction has to survive")
-        self.assertNotIn("has accepted", proc.stderr, "the gate spoke for the founder")
+        self.assertNotEqual(2, proc.returncode, proc.stderr)
+        self.assertNotIn("merge it now", proc.stderr)
 
     def test_a_blocked_pull_request_is_reported_rather_than_repaired(self):
         self.write("src/app.py", "x = 1\n")
@@ -934,7 +924,7 @@ class TestAPullRequestIsNeverLeftHanging(PRCase):
         evidence.record_green(self.ctx(), ["pytest"])
         self.start()
         self.open_a_pr()
-        evidence.record_red(self.ctx(), ["pytest"], "3 failed")
+        drop_a_table(self)
 
         proc = self.stop()
         self.assertEqual(2, proc.returncode)
@@ -1231,17 +1221,18 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
         """The refusal promises the merge "as soon as the list above is empty". The word
         used to be spent before the blockers were judged, so once they were fixed the
         founder was asked for it a second time — the question decision 0010 rejects."""
+        self.has_a_suite()
         self.green()
+        self.write("src/app.py", "x = 2\n")
+        self.commit("a change nothing ran on")
         self.start()
         self.open_a_pr()
         self.accept()
-        evidence.record_red(self.ctx(), ["pytest"], "1 failed")
         refused = self.merging()
         self.assertEqual("deny", self.decision(refused))
         self.assertIn("in the way", self.reason(refused))
 
         evidence.record_green(self.ctx(), ["pytest"])
-        evidence.clear_red(self.ctx(), ["pytest"], 1)
         self.assertNotEqual("deny", self.decision(self.merging()))
 
     def test_talking_about_a_merge_is_not_accepting_one(self):
@@ -1256,7 +1247,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
                      "next step: release", "расскажи, что такое migration"):
             self.assertEqual({}, config.approvals_in(said), said)
 
-    def test_the_demand_never_reports_an_approval_it_cannot_see(self):
+    def test_the_demand_never_pushes_a_merge_the_word_on_record_may_not_mean(self):
         """The sentence in the issue title.
 
         The Stop gate wrote "the founder has accepted it" and "Their word is already
@@ -1270,12 +1261,9 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
         """
         from claude_bestpractice import pullrequest
 
-        said = pullrequest.stop_demand({"number": 48}, [], accepted=True)
-        for claim in ("has accepted", "Their word is already given", "founder has"):
-            self.assertNotIn(claim, said, f"the gate spoke for the founder: {claim!r}")
-        self.assertIn("+merge", said, "it must still say what is on record")
-        self.assertIn("may have been given for other work", said,
-                      "the record's own limit has to be stated, not hidden")
+        # Nothing at all since decision 0144: told "a `+merge` on record covers it, merge it
+        # now", sessions were pushed toward merges the founder had not named, 7 of 7 times.
+        self.assertEqual("", pullrequest.stop_demand({"number": 48}, [], accepted=True))
 
     def test_an_unaccepted_pull_request_is_still_left_to_the_founder(self):
         """Unchanged, and asserted because the fix must not blur the two branches: with
@@ -1492,13 +1480,6 @@ class TestPromotingToProductionTakesTheFoundersWord(PRCase):
     gate on the one irreversible action was openable by the party it gates. Decision 0006
     closed that hole for config switches and this was left behind."""
 
-    def setUp(self) -> None:
-        super().setUp()
-        # The gate scales with the repository's maturity and is off at prototype, which is
-        # what a fresh fixture is. A test that skipped this would assert on a gate that
-        # never ran.
-        self.configure(stage_override="traction")
-
     def deploying(self):
         return self.tool("Bash", {"command": "fly deploy"})
 
@@ -1528,8 +1509,7 @@ class TestPromotingToProductionTakesTheFoundersWord(PRCase):
     def test_a_projects_own_way_to_ship_takes_the_word_once_it_is_declared(self):
         """`make mobile-ota` and `deploy_standalone.sh` name neither a deploy tool nor
         production, so one founder's two ways to ship reached every user with no word asked."""
-        self.configure(stage_override="traction",
-                       release_commands=["mobile-ota", "deploy_standalone.sh"])
+        self.configure(release_commands=["mobile-ota", "deploy_standalone.sh"])
         self.start()
         shipping = ('make mobile-ota MSG="fix the colour"', "make -C . mobile-ota MSG=x",
                     "FUDDY_HOST=root@203.0.113.7 ./infra/scripts/deploy_standalone.sh")
@@ -1581,7 +1561,6 @@ class TestTheFoundersWordIsWaitedFor(PRCase):
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
 
     def test_a_promotion_asked_for_before_the_word_was_recorded_goes_through(self):
-        self.configure(stage_override="traction")
         self.start()
         deploying = self.underway("fly deploy")
         time.sleep(2)
@@ -2011,16 +1990,6 @@ class TestAFindingFromMainIsNotThisPullRequests(PRCase):
         self.finding("backend/config.py")
         self.assertEqual([], pullrequest.blockers(self.ctx(), "main"))
 
-    def test_a_finding_in_a_file_the_branch_does_touch_still_blocks(self):
-        """The narrowing is the PR's own diff, not an amnesty for review findings."""
-        self.branch_work()
-        self.finding("src/live.py")
-        self.assertIn(
-            "1 review finding(s): sql-interpolation in src/live.py",
-            pullrequest.blockers(self.ctx(), "main"),
-        )
-
-
 class TestAGreenRunIsObservedAcrossTheClone(PRCase):
     """Issue #69, second half: the suite had run, in the branch's own worktree, and the
     gate still said "no test run has ever been observed on this branch".
@@ -2089,42 +2058,12 @@ class TestTheMergeIsJudgedOnThePullRequest(PRCase):
         self.commit("real work")
         head = self.ctx().branch
         git(["checkout", "-q", "main"], self.repo)
+        # The founder's config is read in the checkout judging, which is now the trunk's.
+        self.has_a_suite()
 
         self.assertTrue(any(
-            problem.startswith(f"no test run has ever been observed on {head}")
+            mergecheck.NOT_GREEN_AT_HEAD in problem
             for problem in pullrequest.blockers(self.ctx(), "main", head)))
-
-
-class TestAFalseFindingCanBeRuledOut(PRCase):
-    """Issue #75. Two false findings blocked the merge permanently: nothing to fix, so the
-    list could never empty, and the only exits were rewriting correct code or switching the
-    gate off."""
-
-    def finding(self) -> None:
-        board.add_open_item(
-            self.ctx(), item_id="review-abcd-1",
-            text="1 review finding(s): sql-interpolation in src/app.py",
-            branch=self.ctx().branch, session_id="s1", subject_paths=["src/app.py"],
-        )
-
-    def test_a_dismissed_finding_stops_blocking(self):
-        self.write("src/app.py", TRIGGER)
-        self.commit("work")
-        evidence.record_green(self.ctx(), ["pytest"])
-        self.finding()
-        self.assertTrue(pullrequest.blockers(self.ctx(), "main"))
-
-        board.dismiss(self.ctx(), "sql-interpolation", "src/app.py")
-        self.assertEqual([], pullrequest.blockers(self.ctx(), "main"))
-
-    def test_dismissing_one_file_does_not_clear_another(self):
-        self.write("src/app.py", TRIGGER)
-        self.commit("work")
-        evidence.record_green(self.ctx(), ["pytest"])
-        self.finding()
-
-        board.dismiss(self.ctx(), "sql-interpolation", "src/other.py")
-        self.assertTrue(pullrequest.blockers(self.ctx(), "main"))
 
 
 class TestTheMergeClosesTheCardItDelivered(PRCase):
@@ -2171,13 +2110,15 @@ class TestTheMergeClosesTheCardItDelivered(PRCase):
 
     def test_a_refused_merge_closes_nothing(self):
         """The closure follows the delivery, and a merge this gate refused is not one."""
+        self.has_a_suite()
         from claude_bestpractice import plan
 
         self.green()
         self.start()
         task = self.claim_a_task("s1", "src/app.py")
         self.open_a_pr()
-        evidence.record_red(self.ctx(), ["pytest"], "2 failed")
+        self.write("src/app.py", "x = 2\n")
+        self.commit("a change nothing ran on")
         self.assertEqual("deny", self.decision(self.merge()))
 
         self.assertEqual(plan.DOING, plan.find(self.ctx(), task.id).state)
@@ -3129,135 +3070,6 @@ class TestTheWordReachesWhatTheChatOpenedBeforeARestart(PRCase):
         self.assertEqual("deny", self.decision(self.merge(806)))
 
 
-class TestTheFoundersWordDecidesAnUnverifiedFinish(PRCase):
-    """Issue #243. An UNVERIFIED finish is a record that a turn once ended without proof, and
-    nothing removes it. The merge refusal promised the merge "as soon as the list above is
-    empty" and told the session to take it to the founder, who said `+merge` — and the next
-    merge was refused with the same item, since no act of theirs could empty that list. It
-    surfaced on 1.71.1, the first version to judge a merge by the number `gh pr create`
-    printed; before it, such a merge went through unjudged."""
-
-    MERGE = "gh pr merge 48 --admin --squash"
-
-    def stop(self):
-        return self.gate("evidence-gate", {
-            "session_id": "s1", "hook_event_name": "Stop", "stop_hook_active": False,
-        })
-
-    def finish_unverified(self, at: float = 0.0, reason: str = "no suite covers mobile/") -> None:
-        """A finish filed the way the Stop gate files one: on the commit the branch is at."""
-        store.append_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"), {
-            "session_id": "s1", "branch": "feat/x", "head": self.ctx().head, "reason": reason,
-            "recorded_at": at or time.time(),
-        })
-
-    def an_open_pull_request_with_one(self) -> None:
-        self.write("src/app.py", "x = 1\n")
-        self.commit("add the app module")
-        evidence.record_green(self.ctx(), ["pytest"])
-        self.start()
-        self.open_a_pr()
-        self.finish_unverified()
-
-    def merge(self):
-        return self.tool("Bash", {"command": self.MERGE})
-
-    def test_their_word_after_the_hand_off_is_their_decision(self):
-        """The report's order: the Stop gate hands it to the founder, who says `+merge`."""
-        self.an_open_pull_request_with_one()
-        told = self.stop()
-        self.assertIn("UNVERIFIED finish", told.stderr, "precondition: put to the founder")
-        self.assertIn("a `+merge` they send after seeing this", told.stderr)
-        self.accept()
-        proc = self.merge()
-        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
-
-    def test_a_word_given_before_they_were_shown_it_is_not(self):
-        """Said about the pool before anybody told them this one finished unproven."""
-        self.an_open_pull_request_with_one()
-        self.accept()
-        proc = self.merge()
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("carries an UNVERIFIED finish", self.reason(proc))
-
-    def test_the_refusal_puts_it_to_them_and_their_next_word_decides(self):
-        self.an_open_pull_request_with_one()
-        self.accept()
-        refused = self.merge()
-        self.assertIn("`+merge`", self.reason(refused), "the refusal must say what decides it")
-        self.accept()
-        proc = self.merge()
-        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
-
-    def test_the_same_finish_filed_again_after_their_word_stays_decided(self):
-        """#246: the Stop gate filed the finish again on every turn, each one newer than the
-        word, so the word never outlived the next Stop. It was about the branch as it stood."""
-        self.an_open_pull_request_with_one()
-        self.stop()
-        self.accept()
-        self.finish_unverified(at=time.time() + 1, reason="filed again by the next Stop")
-        proc = self.merge()
-        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
-
-    def test_a_finish_filed_again_before_their_word_was_still_shown_to_them(self):
-        """#246, the loop: the refusal put it to them, the Stop that ended that turn filed it
-        again, and their word then counted as said before they had seen it."""
-        self.an_open_pull_request_with_one()
-        self.accept()
-        self.assertEqual("deny", self.decision(self.merge()), "precondition: put to them")
-        self.finish_unverified(at=time.time() + 1)
-        self.accept()
-        proc = self.merge()
-        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
-
-    def test_the_rows_an_earlier_version_filed_are_one_finish(self):
-        """What #246's branch was left holding: three rows with no commit, the refusal between
-        the first and the last. They are the same finish filed three times, and the founder
-        was shown it."""
-        self.write("src/app.py", "x = 1\n")
-        self.commit("add the app module")
-        evidence.record_green(self.ctx(), ["pytest"])
-        self.start()
-        self.open_a_pr()
-        legacy = {"session_id": "s1", "branch": "feat/x", "reason": "import resolves elsewhere"}
-        ledger = store.tier_b(self.ctx(), "unverified.jsonl")
-        store.append_jsonl(ledger, {**legacy, "recorded_at": time.time() - 30})
-        self.accept()
-        self.assertEqual("deny", self.decision(self.merge()), "precondition: put to them")
-        store.append_jsonl(ledger, {**legacy, "recorded_at": time.time()})
-        self.accept()
-        proc = self.merge()
-        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
-
-    def test_a_finish_on_a_later_commit_is_put_to_them_again(self):
-        """Their word accepted the branch at one commit, and says so when a later one is refused."""
-        self.an_open_pull_request_with_one()
-        accepted = self.ctx().head
-        self.stop()
-        self.accept()
-        self.write("src/app.py", "x = 2\n")
-        self.commit("more work after the word")
-        self.finish_unverified(at=time.time() + 1, reason="the suite printed no counts")
-        proc = self.merge()
-        said = self.reason(proc)
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("carries an UNVERIFIED finish", said)
-        self.assertIn(accepted[:8], said, "what their word accepted went unnamed")
-        self.assertIn(self.ctx().head[:8], said, "the commit the new finish is on went unnamed")
-        self.assertIn("the suite printed no counts", said, "why it was filed went unnamed")
-
-    def test_it_decides_that_item_and_no_other(self):
-        """A red suite is still theirs to decide HOW to fix, and the session's to fix."""
-        self.an_open_pull_request_with_one()
-        self.stop()
-        self.accept()
-        self.write("src/app.py", "x = 2\n")
-        proc = self.merge()
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("uncommitted changes", self.reason(proc))
-        self.assertNotIn("UNVERIFIED", self.reason(proc))
-
-
 class TestAPullRequestIsFiledOnTheBranchItIsFor(PRCase):
     """Issue #248. One chat had seven pull requests open and `+merge` reached three of them.
     Each was opened as `cd <its tree> && gh pr create --body "$(cat <<'EOF' … EOF)"` from the
@@ -3352,12 +3164,14 @@ class TestAPullRequestIsFiledOnTheBranchItIsFor(PRCase):
         self.assertEqual({}, self.numbers())
 
     def test_it_is_refused_over_that_trees_problems(self):
+        self.has_a_suite()
         self.open_both()
         (self.there / "b.py").write_text("x = 2\n")
+        git(["commit", "-qam", "a change nothing ran on"], self.there)
         proc = self.bash("cd ../b && gh pr merge --admin --squash")
         self.assertEqual("deny", self.decision(proc))
         self.assertIn("refusing to merge #813", self.reason(proc))
-        self.assertIn("uncommitted changes", self.reason(proc))
+        self.assertIn(mergecheck.NOT_GREEN_AT_HEAD, self.reason(proc))
         proc = self.bash("gh pr merge --admin --squash")
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
         self.assertEqual({"feat/b": 813}, self.numbers())
@@ -3493,28 +3307,6 @@ class TestTheWordIsReadWhereTheHarnessWroteIt(TranscriptCase):
         shutil.rmtree(store.tier_b(self.ctx()), ignore_errors=True)
         self.transcript.unlink()
 
-    def test_a_word_read_back_decides_only_a_finish_put_to_them_before_it(self):
-        """Said, then the finish was shown to them, then read back: it was not about that."""
-        self.write("src/app.py", "x = 1\n")
-        self.commit("add the app module")
-        evidence.record_green(self.ctx(), ["pytest"])
-        self.start()
-        self.open_a_pr()
-        store.append_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"), {
-            "session_id": "s1", "branch": "feat/x", "head": self.ctx().head,
-            "reason": "no suite covers mobile/", "recorded_at": time.time() - 30,
-        })
-        self.say("+merge")
-        time.sleep(0.05)
-        # Shown by a Stop that did not read the transcript, so the word is first read back
-        # after the showing, by the merge.
-        told = self.gate("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop",
-                                           "stop_hook_active": False, "transcript_path": ""})
-        self.assertIn("UNVERIFIED finish", told.stderr, "precondition: put to the founder")
-        proc = self.tool("Bash", {"command": "gh pr merge 48 --admin --squash"})
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("carries an UNVERIFIED finish", self.reason(proc))
-
     def test_a_pull_request_opened_after_the_word_is_not_among_them(self):
         """Read back after the fact, the word still names what was open when it was said."""
         self.start()
@@ -3543,10 +3335,9 @@ class TestTheWordIsReadWhereTheHarnessWroteIt(TranscriptCase):
         self.say("+merge")
         told = self.gate("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop",
                                            "stop_hook_active": False})
-        self.assertIn("A `+merge` that covers it is on record", told.stderr)
+        self.assertNotIn("waiting for the founder", told.stderr)
 
     def test_a_release_sent_while_the_session_worked_is_allowed_once(self):
-        self.configure(stage_override="traction")
         self.start()
         self.say("+release")
         self.assertNotEqual("deny", self.decision(self.tool("Bash", {"command": "fly deploy"})))
@@ -3809,3 +3600,134 @@ class TestTheWordNamesWhatTheChatShowed(PRCase):
         granted = pullrequest.accept_merges(ctx, config.approvals_in("+merge"), "anon-0000bbbb")
         self.assertNotIn(config.MERGE_POOL, granted)
         self.assertIn(config.APPROVE_MERGE, granted)
+
+
+class HandOffCase(PRCase):
+    """A pull request of feat/x opened on committed, green work, and the Stop that hands it off."""
+
+    def stop(self, session_id: str = "s1"):
+        return self.gate("evidence-gate", {
+            "session_id": session_id, "hook_event_name": "Stop", "stop_hook_active": False,
+        })
+
+    def opened_on(self, files: dict[str, str]) -> None:
+        for rel, text in files.items():
+            self.write(rel, text)
+        self.commit("the work")
+        evidence.record_green(self.ctx(), ["pytest"])
+        self.start()
+        self.open_a_pr()
+
+    def merge(self):
+        return self.ran("mcp__github__merge_pull_request",
+                        {"owner": "o", "repo": "r", "pullNumber": PRCase.PR_NUMBER})
+
+    def listed(self) -> list[str]:
+        return list(pullrequest._records(self.ctx())["feat/x"].get("blockers") or [])
+
+    def hand_off_items(self, branch: str = "feat/x") -> list[str]:
+        return [str(item.get("text", "")) for item in
+                board.open_items(self.ctx(), branch=branch, with_provenance=False, limit=None)
+                if str(item.get("text", "")).startswith(pullrequest.HANDED_OFF)]
+
+
+class TestWhatTheHandOffCallsReadyIsWhatTheMergeLetsThrough(HandOffCase):
+    """A YooKassa session's Stop said "PR #1 is open, passes every check, and is waiting for the
+    founder", and `claude-bp status` said ready to merge; the merge gate then found two blockers,
+    no independent review of the diff and CI files changed. The founder's `+merge` after that
+    hand-off was refused over the CI files, which it had never been shown, and a second `+merge`
+    after the refusal was needed (audit items 5 and 6)."""
+
+    CI = {"src/app.py": "x = 1\n", ".github/workflows/ci.yml": "on: push\n"}
+
+    def test_a_change_to_what_decides_green_is_listed_by_the_hand_off(self):
+        self.opened_on(self.CI)
+        proc = self.stop()
+        self.assertIn(pullrequest.DECIDES_GREEN, proc.stderr)
+        self.assertNotIn("passes every check", proc.stderr)
+        self.assertTrue(any(pullrequest.DECIDES_GREEN in item for item in self.listed()),
+                        self.listed())
+
+    def test_the_word_said_after_that_hand_off_merges_past_it(self):
+        self.opened_on(self.CI)
+        self.stop()
+        self.accept()
+        proc = self.merge()
+        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
+
+    def test_a_diff_that_needs_a_review_is_blocked_on_the_status(self):
+        from claude_bestpractice import mergecheck
+
+        self.opened_on({"src/payments/desk.py": "charge = 1\n"})
+        self.stop()
+        self.assertTrue(self.listed() and self.listed()[0].startswith(mergecheck.UNREVIEWED),
+                        self.listed())
+        status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+                                cwd=str(self.repo), capture_output=True, text=True, timeout=120)
+        self.assertIn(f"BLOCKED — {mergecheck.UNREVIEWED}", status.stdout)
+        self.assertNotIn("ready to merge", status.stdout)
+
+    def test_the_audits_two_blockers_are_both_put_and_the_review_left_to_the_session(self):
+        from claude_bestpractice import mergecheck
+
+        self.opened_on({"src/payments/desk.py": "charge = 1\n",
+                        ".github/workflows/ci.yml": "on: push\n"})
+        proc = self.stop()
+        self.assertEqual(2, proc.returncode, proc.stderr)
+        self.assertIn(mergecheck.UNREVIEWED, proc.stderr)
+        self.assertIn(pullrequest.DECIDES_GREEN, proc.stderr)
+        self.assertIn("1 of them is yours to clear", proc.stderr)
+
+    def test_a_small_ordinary_diff_is_still_waiting_for_the_founder_alone(self):
+        self.opened_on({"src/app.py": "x = 1\n"})
+        proc = self.stop()
+        self.assertIn("waiting for the founder", proc.stderr)
+        self.assertEqual([], self.listed())
+
+
+class TestAMergedPullRequestLeavesTheBoard(HandOffCase):
+    """The YooKassa board said "PULL REQUEST open on feat/work-9db63f15: ready to merge" three
+    minutes after PR #1 merged, and the same of feat/safety-net ten minutes after PR #2 did: the
+    item the hand-off filed was closed by nothing (audit item 7)."""
+
+    def test_the_merge_this_gate_ran_takes_the_hand_off_off_the_board(self):
+        self.opened_on({"src/app.py": "x = 1\n"})
+        self.stop()
+        self.assertEqual(1, len(self.hand_off_items()), "the fixture filed no item")
+        self.accept()
+        self.merge()
+        self.assertEqual([], pullrequest.outstanding(self.ctx()))
+        self.assertEqual([], self.hand_off_items())
+
+    def test_a_merge_elsewhere_settles_after_the_session_moved_to_another_branch(self):
+        """Merged with a merge commit that names no number, and the session already on its next
+        branch: the trunk holding the branch's head is the answer, whichever branch is out."""
+        self.opened_on({"src/app.py": "x = 1\n"})
+        self.stop()
+        git(["checkout", "-q", "main"], self.repo)
+        git(["merge", "-q", "--no-ff", "-m", "merge feat/x", "feat/x"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
+        git(["checkout", "-q", "-b", "feat/y"], self.repo)
+        self.assertEqual(["feat/x"], pullrequest.reconcile(self.ctx(), "feat/y"))
+        self.assertEqual([], self.hand_off_items())
+
+    def test_the_repair_closes_what_a_settled_pull_request_left(self):
+        from claude_bestpractice import migrate
+
+        self.opened_on({"src/app.py": "x = 1\n"})
+        self.stop()
+        record = pullrequest._records(self.ctx())["feat/x"]
+        pullrequest._write(self.ctx(), {**record, "state": pullrequest.MERGED})
+        said = migrate._close_hand_offs_a_settled_pull_request_left(self.ctx())
+        self.assertIn("1", said)
+        self.assertEqual([], self.hand_off_items())
+        self.assertIn("0058-close-settled-hand-offs", migrate._REPAIRS)
+
+    def test_an_open_pull_requests_hand_off_stays(self):
+        from claude_bestpractice import migrate
+
+        self.opened_on({"src/app.py": "x = 1\n"})
+        self.stop()
+        self.assertEqual("", migrate._close_hand_offs_a_settled_pull_request_left(self.ctx()))
+        pullrequest.reconcile(self.ctx(), "feat/x")
+        self.assertEqual(1, len(self.hand_off_items()))

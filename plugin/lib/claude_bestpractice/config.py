@@ -21,7 +21,7 @@ import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from . import MARKETPLACE, PLUGIN, store
 from .gitctx import GitContext
@@ -114,13 +114,6 @@ class Config:
     # its findings on the lines the edit wrote reach the session with the result (decision
     # 0112). Off leaves an edit's result as Claude Code made it.
     lint_on_edit: bool = True
-    # A write a scoped rule's `paths:` matches, or a command its `commands:` matches, is
-    # refused once while that rule is not in the conversation (decision 0113). Off leaves a
-    # scoped rule to load whenever Claude Code loads it.
-    rules_in_context: bool = True
-    # WebSearch goes to the plugin's Parallel server first and its Exa server next, and Exa
-    # waits for Parallel (decision 0049). Off leaves every search tool as the harness has it.
-    route_search: bool = True
     # The least a subagent runs on: a spawn naming a lower tier runs on this one (decision
     # 0051). Haiku's answers to a research question were not good enough to act on, and the
     # founder said so. Empty or `off` lets every spawn run on what it names.
@@ -132,14 +125,12 @@ class Config:
     # migrations create it on first use. Cannot be guessed: `createdb` is Postgres, and a
     # plugin that hardcodes it breaks on the first repository that is not.
     worktree_setup: list[str] = field(default_factory=list)
-    clean_rerun: bool | None = None
-    scope_drift_block: bool = True
     loop_detect: bool = True
     leases_enabled: bool = True
     lease_ttl_seconds: float = 1800.0
     # Off. A ceiling on tool calls catches DURATION, and a runaway is a SHAPE — the two
-    # detectors that read shape, `max_repeat_signature` and `loop_detect`, are what
-    # actually stop one. By count alone an eleven-hour measuring session is indistinguishable
+    # detector that reads shape, `loop_detect`, is what actually
+    # stops one. By count alone an eleven-hour measuring session is indistinguishable
     # from a loop, so the ceiling only ever fired on the wrong one, and when it fired it
     # refused everything including the read that would have shown the result.
     #
@@ -147,18 +138,6 @@ class Config:
     # chose is a different thing from a number this plugin invented. Any value above zero
     # enforces again.
     max_tool_calls: int = 0
-    max_repeat_signature: int = 3
-    # How many subagents one turn may start. Three, because that is the point past which
-    # a fan-out stops being delegation and starts being the same question asked in
-    # parallel: each agent pays for its own context of the repository before it reads a
-    # line of the answer, and the founder pays for all of them. Zero switches it off.
-    subagent_fanout: int = 3
-    # How many agents that only search the web one turn may start, counted apart from the
-    # ones above: such an agent reads none of the repository, so the copies of one answer
-    # `subagent_fanout` exists to stop are not what it brings back (#378). Eight, because a
-    # question worth researching on the web splits into more subjects than a repository
-    # search does, and each agent still pays for its own context. Zero switches it off.
-    research_fanout: int = 8
     require_worktree: bool = True
     # A tree whose work is in the trunk and whose cards are all closed removes itself, on
     # the turn that finishes it. On, because the founder asked for it in those terms — "так
@@ -195,8 +174,6 @@ class Config:
     # the ask is feedback, not a refusal. Zero switches it off.
     notes_after_calls: int = 40
     block_unfinished_work: bool = True
-    compare_dependencies: bool = True
-    commit_conventions: bool = True
     autonomy: str = "vibecode"
     protect_trunk: bool = True
     manage_pull_requests: bool = True
@@ -204,7 +181,6 @@ class Config:
     # by default: filing uses the installer's own credentials and posts publicly under
     # their name in a repository they do not own.
     report_defects: str = "local"
-    stage_override: str | None = None
     # Test directories are exempt because THIS PLUGIN demands the test. Without them the
     # scope-drift check and the evidence gate deadlock on the most ordinary task there is:
     # "fix the discount handling in src/billing.py" — the agent fixes it, writes the test
@@ -243,20 +219,13 @@ class Config:
             "witness_cpus": self.witness_cpus,
             "compress_output": self.compress_output,
             "lint_on_edit": self.lint_on_edit,
-            "rules_in_context": self.rules_in_context,
-            "route_search": self.route_search,
             "subagent_min_model": self.subagent_min_model,
             "isolate_databases": self.isolate_databases,
             "worktree_setup": self.worktree_setup,
-            "clean_rerun": self.clean_rerun,
-            "scope_drift_block": self.scope_drift_block,
             "loop_detect": self.loop_detect,
             "leases_enabled": self.leases_enabled,
             "lease_ttl_seconds": self.lease_ttl_seconds,
             "max_tool_calls": self.max_tool_calls,
-            "max_repeat_signature": self.max_repeat_signature,
-            "subagent_fanout": self.subagent_fanout,
-            "research_fanout": self.research_fanout,
             "require_worktree": self.require_worktree,
             "remove_finished_trees": self.remove_finished_trees,
             "branch_without_pr_hours": self.branch_without_pr_hours,
@@ -266,13 +235,10 @@ class Config:
             "require_task": self.require_task,
             "notes_after_calls": self.notes_after_calls,
             "block_unfinished_work": self.block_unfinished_work,
-            "compare_dependencies": self.compare_dependencies,
-            "commit_conventions": self.commit_conventions,
             "autonomy": self.autonomy,
             "protect_trunk": self.protect_trunk,
             "manage_pull_requests": self.manage_pull_requests,
             "report_defects": self.report_defects,
-            "stage_override": self.stage_override,
             "exempt_paths": self.exempt_paths,
             "release_commands": self.release_commands,
         }
@@ -340,19 +306,12 @@ def _has_tests(root: Path) -> bool:
     tests ran", so every push out of that repository was refused — permanently, over a
     command naming no file in it. Found by installing into eleven real repositories and
     pushing from each.
+
+    A Python test is what its runners collect (`testcount.a_test_path`) declaring a test.
     """
-    for pattern in (
-        "test_*.py", "*_test.py",
-        "tests/**/test_*.py", "tests/**/*_test.py",
-        "test/**/test_*.py", "test/**/*_test.py",
-        "*/tests/**/test_*.py", "src/**/test_*.py",
-    ):
-        try:
-            if any(root.glob(pattern)):
-                return True
-        except OSError:
-            continue
-    return False
+    from . import testcount
+
+    return testcount.declares(root, ".py")
 
 
 def _make_has_test(root: Path) -> bool:
@@ -377,18 +336,13 @@ _EXPECTED: dict[str, type] = {
     "witness_cpus": int,
     "compress_output": bool,
     "lint_on_edit": bool,
-    "rules_in_context": bool,
-    "route_search": bool,
     "subagent_min_model": str,
     "isolate_databases": bool,
     "worktree_setup": list,
-    "clean_rerun": bool,
-    "scope_drift_block": bool,
     "loop_detect": bool,
     "leases_enabled": bool,
     "lease_ttl_seconds": float,
     "max_tool_calls": int,
-    "max_repeat_signature": int,
     "require_worktree": bool,
     "remove_finished_trees": bool,
     "branch_without_pr_hours": float,
@@ -398,15 +352,10 @@ _EXPECTED: dict[str, type] = {
     "require_task": bool,
     "notes_after_calls": int,
     "block_unfinished_work": bool,
-    "compare_dependencies": bool,
-    "commit_conventions": bool,
     "autonomy": str,
     "protect_trunk": bool,
-    "subagent_fanout": int,
-    "research_fanout": int,
     "manage_pull_requests": bool,
     "report_defects": str,
-    "stage_override": str,
     "exempt_paths": list,
     "release_commands": list,
 }
@@ -427,7 +376,7 @@ _BOOL_WORDS = {
 # its verbs are fixed and none of them writes config — and the claim had been copied into
 # two refusals, so a session told to make finishing verifiable was handed a command that
 # errors, by three different messages. Say what is true or say nothing.
-EVIDENCE_KEYS = {"test_command", "test_commands", "artifact_globs", "clean_rerun"}
+EVIDENCE_KEYS = {"test_command", "test_commands", "artifact_globs"}
 
 # The founder's own words, captured by the hook that reads them and stored where no
 # session can write. Tier B by decision 0001: bookkeeping about this clone, not a fact
@@ -444,7 +393,7 @@ PUSH_GATE = "pre_push"
 # stops every apply after it (decision 0117), so only `global_defaults off` from them opens it.
 GLOBAL_DEFAULTS = "global_defaults"
 
-# `scope_drift_block off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
+# `loop_detect off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
 # narrow: the key is a literal this plugin printed for them to repeat, so there is no
 # prose to interpret and no way for an agent to phrase its way into a match.
 _SWITCH = re.compile(
@@ -466,12 +415,16 @@ _SWITCH = re.compile(
 # `claude-bp set` still refuses unless the value it is being asked to write is the value
 # on that line. A stray sentence therefore authorises a change nobody would attempt.
 #
-# The key has to START the line, after nothing but the marks a chat wraps a line in. Our
+# The key has to START the line, after nothing but the marks a list wraps a line in. Our
 # own refusal quotes the line mid-sentence ("Ask them, and one line back is enough: …"),
-# and a founder pasting that refusal back is showing it, not saying it.
+# and a founder pasting that refusal back is showing it, not saying it. The marks that end a
+# sentence are left after the value, where the founder's reader sees them: `report_defects
+# auto?` asks.
 _SWITCH_LINE = re.compile(
-    r"(?im)^[\s`>*\-]*(?P<key>[a-z][a-z_]{3,31})[ \t]*(?::|=|[ \t])[ \t]*(?P<value>\S[^\n]*)$"
+    r"(?im)^(?P<lead>[ \t*\-]*)(?P<key>[a-z][a-z_]{3,31})[ \t]*(?::|=|[ \t])[ \t]*"
+    r"(?P<value>\S[^\n]*?)(?P<end>[.!?…;\s]*)$"
 )
+
 
 # What a value is wrapped in when it travels through a chat and a shell: backticks from
 # our own message, quotes from the `claude-bp set` line the founder copied.
@@ -493,45 +446,58 @@ def _spoken_value(key: str, value: str) -> str:
     return " ".join(word.strip(_WRAPPERS) for word in text.split())
 
 
-# Sentences this plugin prints AROUND a switch. The founder pastes our refusal back —
-# it is the most quotable thing on their screen, and this whole mechanism asks them to
-# copy a line out of it — and every one of those sentences CARRIES the literal it is
-# asking for. Read naively, `the founder has not asked for scope_drift_block off` grants
-# scope_drift_block off: the message saying the word is missing becomes the word, and a
-# gate that prints its own key is not switched by the founder at all (decision 0006).
-#
-# Struck line by line, not message by message, so a founder who pastes the refusal and
-# adds a line of their own still has their line read.
-_OUR_VOICE = (
-    "has not asked for",
-    "one line back is enough",
-    "gate is switched by the founder",
-    "session that has just been blocked",
-    "claude-bp set ",
-)
+# A switch the founder may have typed, held as one mark while their sentences are read: like
+# `+merge`, the literal is one unit, so a dot in a path, the commas of a list or the value
+# `no` is not taken for their punctuation or their refusal.
+_STAND_IN = "\ue000{}\ue001"
+_STOOD_IN = re.compile("\ue000(\\d+)\ue001")
+# A clause that is the switch and nothing else, once the marks a line is wrapped in are gone.
+_ONLY_A_STAND_IN = re.compile(r"^[\s*\-]*\ue000(\d+)\ue001[\s*.!…;]*$")
+# What is left of a message that is nothing but switches: the marks around them.
+_ONLY_MARKS = re.compile(r"[\s`>*\-.!…;,]*")
 
 
-def _their_own_words(text: str) -> str:
-    """The message with this plugin's own sentences taken back out of it."""
-    return "\n".join(
-        "" if any(ours in line.lower() for ours in _OUR_VOICE) else line
-        for line in (text or "").splitlines()
-    )
+def _stand_ins(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """`text` with every switch literal in it stood in for (`_STAND_IN`), and the literals."""
+    literals: list[tuple[str, str]] = []
+
+    def stand_in(key: str, value: str) -> str:
+        literals.append((key, value))
+        return _STAND_IN.format(len(literals) - 1)
+
+    def a_line(found: "re.Match[str]") -> str:
+        key = found["key"].lower()
+        if _EXPECTED.get(key) not in _SPOKEN_TYPES or key in EVIDENCE_KEYS:
+            return found.group(0)
+        return found["lead"] + stand_in(key, _spoken_value(key, found["value"])) + found["end"]
+
+    def a_word(found: "re.Match[str]") -> str:
+        key = found["key"].lower()
+        return stand_in(key, found["value"].lower()) if _a_switch(key) else found.group(0)
+
+    return _SWITCH.sub(a_word, _SWITCH_LINE.sub(a_line, text or "")), literals
 
 
 def switches_in(text: str) -> dict[str, str]:
-    """Config switches the founder asked for, in their own message. Usually empty."""
-    out: dict[str, str] = {}
-    text = _their_own_words(text)
-    for found in _SWITCH_LINE.finditer(text or ""):
-        key = found["key"].lower()
-        if _EXPECTED.get(key) in _SPOKEN_TYPES and key not in EVIDENCE_KEYS:
-            out[key] = _spoken_value(key, found["value"])
-    for found in _SWITCH.finditer(text or ""):
-        key = found["key"].lower()
-        if _a_switch(key):
-            out[key] = found["value"].lower()
-    return out
+    """Config switches the founder asked for IN THEIR OWN MESSAGE. Usually empty.
+
+    Read by the reader a grant is read by (`approvals_in`): outside anything quoted, in a
+    sentence that does not ask, in a clause that does not withhold it. And the switch has to
+    BE that clause. Unlike `+merge` it carries no mark of its own — `enabled off` is two
+    words of prose as well — so inside a sentence it is a sentence about the switch («I think
+    enabled off would be bad»), and our own refusals, which print it mid-sentence, are read
+    as what they are (decision 0006: the literal, never their prose).
+
+    The caller hands this the founder's words and nothing else (`founder.switches_said`).
+    """
+    stood, literals = _stand_ins(text)
+    found: dict[str, str] = {}
+    for clause in _clauses_said(_unquoted(stood)):
+        alone = _ONLY_A_STAND_IN.match(clause)
+        if alone:
+            key, value = literals[int(alone.group(1))]
+            found[key] = value
+    return found
 
 
 def _a_switch(key: str) -> bool:
@@ -544,11 +510,13 @@ def _a_switch(key: str) -> bool:
 # a literal this plugin printed for them to repeat, recorded from THEIR message where no
 # session can write it, and consumed on use.
 #
-# Four of them, because they authorise different things. `+merge` says a branch has been
+# Five of them, because they authorise different things. `+merge` says a branch has been
 # looked at and may land — the assistant then opens, checks and merges on its own, which
 # is the whole point. `+release` says one promotion to production may happen, `+migration`
 # one destructive statement, `+refreeze` one change to a tree's frozen tests (decision
-# 0121). Each is spent immediately, so none can become a standing grant.
+# 0121). Each is spent immediately, so none can become a standing grant. `+nopr` grants
+# nothing: it stands down the Stop gate's demand for a pull request on the branch the chat
+# was on when it was said, and is kept by that chat (decision 0128).
 #
 # Read where the founder writes it, in a sentence of theirs as on a line of its own, and as
 # many of them as they send in one message (decision 0047). Nothing the model writes reaches
@@ -559,6 +527,8 @@ APPROVE_RELEASE = "approve:release"
 APPROVE_MIGRATION = "approve:migration"
 # Lifts or replaces the freeze on a card's acceptance tests in a tree (decision 0121).
 APPROVE_REFREEZE = "approve:refreeze"
+# No pull request for this chat's branch: tokens `branch:chat` (`pullrequest.decline`).
+APPROVE_NOPR = "approve:nopr"
 # The pull requests one `+merge` accepted when the session it was said to had some open:
 # each of them, once, rather than whichever merge came next (`pullrequest.accept_merges`).
 MERGE_POOL = "approve:merge:pool"
@@ -576,7 +546,8 @@ MERGE_POOL = "approve:merge:pool"
 # and a file called `docs/+merge` in a line of this plugin's the founder pasted back. A colon
 # or a full stop in front ends a clause before this is asked, and «итог: +merge» is the word.
 _TOKEN = re.compile(
-    r"(?<![\w+/\\=@#~-])\+(?P<subject>merge|release|deploy|migration|refreeze)(?![\w-])", re.I)
+    r"(?<![\w+/\\=@#~-])\+(?P<subject>merge|release|deploy|migration|refreeze|nopr)(?![\w-])",
+    re.I)
 
 # What the founder quotes rather than says: code, a quotation, a quoted line, something pasted.
 # This plugin's own messages put every literal in backticks, so one pasted back is code here.
@@ -606,7 +577,7 @@ _WITHHELD = re.compile(
 
 # The word alone on its lines, as the founder types it under something pasted.
 _ONLY_TOKENS = re.compile(
-    r"^\s*(?:\+(?:merge|release|deploy|migration|refreeze)[\s,;.!/]*)+$", re.I)
+    r"^\s*(?:\+(?:merge|release|deploy|migration|refreeze|nopr)[\s,;.!/]*)+$", re.I)
 
 _APPROVAL_KEYS = {
     "merge": APPROVE_MERGE,
@@ -614,6 +585,7 @@ _APPROVAL_KEYS = {
     "deploy": APPROVE_RELEASE,
     "migration": APPROVE_MIGRATION,
     "refreeze": APPROVE_REFREEZE,
+    "nopr": APPROVE_NOPR,
 }
 
 
@@ -629,22 +601,37 @@ def approvals_in(text: str) -> dict[str, str]:
     — that road produced #106, #118, #166 and v1.52.0, each time on the task statement.
     Here it lands on the grant, which is decision 0008 inverted by the plugin itself.
     """
-    said = _QUOTED.sub(lambda quoted: " " * len(quoted.group()), text or "")
     found: dict[str, str] = {}
+    for clause in _clauses_said(_unquoted(text)):
+        for token in _TOKEN.finditer(clause):
+            found[_APPROVAL_KEYS[token["subject"].lower()]] = "yes"
+    return found
+
+
+def _unquoted(text: str) -> str:
+    """`text` with what the founder quotes rather than says (`_QUOTED`) blanked, in place."""
+    return _QUOTED.sub(lambda quoted: " " * len(quoted.group()), text or "")
+
+
+def _clauses_said(said: str) -> Iterator[str]:
+    """Each clause of `said` the founder says outright: in a sentence that does not end in a
+    question, and not withheld (`_WITHHELD`)."""
     for sentence in _SENTENCE.finditer(said):
         if sentence.group().rstrip().endswith("?"):
             continue
         for clause in _CLAUSE.split(sentence.group()):
-            if _WITHHELD.search(clause):
-                continue
-            for token in _TOKEN.finditer(clause):
-                found[_APPROVAL_KEYS[token["subject"].lower()]] = "yes"
-    return found
+            if not _WITHHELD.search(clause):
+                yield clause
 
 
 def only_approvals(line: str) -> bool:
-    """Whether `line` holds the founder's word and nothing else."""
+    """Whether `line` holds the founder's grant and nothing else."""
     return bool(_ONLY_TOKENS.match(line or ""))
+
+
+def only_the_founders_word(line: str) -> bool:
+    """Whether `line` holds the founder's word, a grant or a switch, and nothing else."""
+    return only_approvals(line) or is_only_a_switch(line)
 
 
 def approved(ctx: GitContext, key: str) -> bool:
@@ -782,16 +769,8 @@ def is_only_a_switch(text: str) -> bool:
     continues with others — "update the parser first" has the shape exactly — so a rule
     that blanked any key-shaped line would swallow the statements it exists to protect.
     """
-    body = text or ""
-    if not body.strip():
-        return False
-    for pattern in (_SWITCH_LINE, _SWITCH):
-        body = pattern.sub(_blank_if_ours, body)
-    return not body.strip()
-
-
-def _blank_if_ours(found: "re.Match[str]") -> str:
-    return " " if _a_switch(found["key"].lower()) else found.group(0)
+    stood, literals = _stand_ins(text)
+    return bool(literals) and not _ONLY_MARKS.sub("", _STOOD_IN.sub("", stood))
 
 
 def switch_advice(key: str, value: Any) -> str:
@@ -1046,10 +1025,6 @@ def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
     if cfg.autonomy not in AUTONOMY:
         complaints.append(f"autonomy {cfg.autonomy!r} is not one of {', '.join(AUTONOMY)}; using vibecode")
         cfg.autonomy = "vibecode"
-
-    if cfg.stage_override is not None and cfg.stage_override not in ("prototype", "traction", "revenue"):
-        complaints.append(f"stage_override {cfg.stage_override!r} is not a known stage; ignored")
-        cfg.stage_override = None
 
     if not cfg.test_command:
         cfg.test_command = detect_test_command(ctx.worktree_root)

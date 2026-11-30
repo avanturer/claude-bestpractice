@@ -74,7 +74,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "^(TaskStop|AskUserQuestion|Edit|Write|MultiEdit)$|.*((create|update|merge)_pull_request|enable_pr_auto_merge)",
+        "matcher": "^(TaskStop|AskUserQuestion|Edit|Write|MultiEdit|Agent|Task)$|.*((create|update|merge)_pull_request|enable_pr_auto_merge)",
         "hooks": [
           {
             "type": "command",
@@ -128,16 +128,6 @@
             "asyncRewake": true,
             "rewakeMessage": "claude-bestpractice checked the finished turn.",
             "statusMessage": "claude-bestpractice: verifying"
-          }
-        ]
-      }
-    ],
-    "PermissionDenied": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/permission-denied\""
           }
         ]
       }

@@ -25,8 +25,8 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, delivery, gitpolicy, hookio, pullrequest, stack  # noqa: E402
-from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
+from claude_bestpractice import __version__, delivery, hookio, pullrequest, stack  # noqa: E402
+from claude_bestpractice.gitctx import resolve_for_cli, trunk  # noqa: E402
 
 
 def open_pr(ctx, base: str) -> int:
@@ -87,7 +87,7 @@ def main() -> int:
     args = parser.parse_args()
 
     ctx = resolve_for_cli()
-    base = gitpolicy.default_branch(ctx) or "main"
+    base = trunk(ctx).name or "main"
 
     state = delivery.merge_state(ctx)
     if state.in_progress:

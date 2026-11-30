@@ -20,7 +20,8 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, git
 
-SECRET = 'AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"'
+# A key in a known format (decision 0142), put together so that this file holds none whole.
+SECRET = "".join(("GITHUB_TOKEN = ", '"', "ghp", "_", "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U", '"'))
 
 # Stdlib unittest, never pytest: this project forbids dependencies and its CI installs
 # none, so a fixture reaching for a third-party runner is red on every push. Discovery
@@ -277,10 +278,10 @@ class TestConfigTyposCannotBrickTheRepository(RepoCase):
     def test_a_bad_value_is_reported_rather_than_swallowed(self):
         from claude_bestpractice import config
 
-        self.write_config({"lease_ttl_seconds": True, "stage_override": "banana"})
+        self.write_config({"lease_ttl_seconds": True, "autonomy": "banana"})
         cfg, complaints = config.load_checked(self.ctx())
         self.assertEqual(cfg.lease_ttl_seconds, 1800.0)
-        self.assertIsNone(cfg.stage_override)
+        self.assertEqual("vibecode", cfg.autonomy)
         self.assertEqual(len(complaints), 2, complaints)
 
 
@@ -603,17 +604,6 @@ class TestTheGateCannotReEnterItself(RepoCase):
             evidence._retire_nonce(here, mine)
             self.assertFalse(evidence._inside_our_own_run(here))
 
-    def test_the_clean_rerun_takes_its_token_back(self):
-        """A token left behind is a guard that stays up after the run it guarded."""
-        from claude_bestpractice import evidence, store
-
-        self.write("app.py", "x = 1\n")
-        self.commit("something to re-run")
-        evidence.clean_rerun(self.ctx(), ["python3", "-c", "print('1 passed')"])
-        tokens = store.tier_b(self.ctx(), evidence.NONCE_DIR)
-        self.assertEqual([], list(tokens.iterdir()) if tokens.is_dir() else [])
-        self.assertFalse(store.tier_b(self.ctx(), "verifying.nonce").exists())
-
 
 class TestARenameActuallyFailsValidation(RepoCase):
     """The README's headline memory claim, which a substring test did not deliver."""
@@ -762,78 +752,6 @@ class TestDriftMustNotWedgeTheSession(RepoCase):
             "an instruction with evidence attached is still an instruction",
         )
 
-    def test_what_the_gate_gave_up_on_does_not_come_back(self):
-        from claude_bestpractice import evidence
-
-        ctx = self.ctx()
-        self.assertEqual([], evidence.settled_drift(ctx, "s1"))
-
-        evidence.settle_drift(ctx, "s1", ["infra/scripts/backup_onbox.sh"])
-        self.assertEqual(["infra/scripts/backup_onbox.sh"], evidence.settled_drift(ctx, "s1"))
-        self.assertEqual([], evidence.settled_drift(ctx, "other-session"),
-                         "one session's settlement is not another's")
-
-    def test_work_already_committed_on_this_branch_is_not_this_turns_drift(self):
-        """An eleven-hour branch with 49 commits was told to revert 140 files, four times
-        in one turn, by a gate that cannot be answered in prose — while the founder was
-        asleep. Drift is about unreviewed spill; a committed file is already in the flow
-        this plugin enforces, and the pull request gate reads that diff.
-
-        The cost is deliberate: drift now catches what is still uncommitted. Committing to
-        escape it is not a bypass — it is the work entering the flow.
-        """
-        from claude_bestpractice import evidence
-
-        self.write("carried.py", "x = 1\n")
-        self.commit("carried into the branch")
-        self.write("still_loose.py", "y = 2\n")
-
-        forgiven = evidence.committed(self.ctx(), ["carried.py", "still_loose.py"])
-        self.assertIn("carried.py", forgiven)
-        self.assertNotIn("still_loose.py", forgiven)
-
-    def test_a_renamed_file_still_counts_as_loose(self):
-        """`XY old -> new` is what git prints; reading the wrong half forgives the thing
-        that actually changed."""
-        from claude_bestpractice import evidence
-
-        self.write("before.py", "x = 1\n")
-        self.commit("seed")
-        git(["mv", "before.py", "after.py"], self.repo)
-        self.assertNotIn("after.py", evidence.committed(self.ctx(), ["after.py"]))
-
-    def test_a_file_in_a_directory_the_tree_never_had_is_still_loose(self):
-        """git reports a new directory as `payments/`, which is no file anybody changed."""
-        from claude_bestpractice import evidence
-
-        self.write("payments/stripe.py", "KEY = 'x'\n")
-        self.assertEqual(set(), evidence.committed(self.ctx(), ["payments/stripe.py"]))
-
-    def test_a_name_git_would_quote_is_still_loose(self):
-        """`src/café.py` came back as `"src/caf\\303\\251.py"`, which matches nothing."""
-        from claude_bestpractice import evidence
-
-        self.write("src/café.py", "x = 1\n")
-        self.write("src/my notes.py", "y = 1\n")
-        self.commit("names git quotes")
-        self.write("src/café.py", "x = 2\n")
-        self.write("src/my notes.py", "y = 2\n")
-        self.assertEqual(set(), evidence.committed(self.ctx(), ["src/café.py", "src/my notes.py"]))
-
-    def test_an_unreadable_status_forgives_nothing(self):
-        """Fails closed: a gate that cannot see the tree does not get to wave it through."""
-        from dataclasses import replace
-
-        from claude_bestpractice import evidence
-
-        self.write("loose.py", "x = 1\n")
-        self.assertEqual(set(), evidence.committed(self.ctx(), []))
-        # A status git refuses to give — here, asked outside any repository — used to read
-        # as "nothing is uncommitted", which forgave every changed file as committed.
-        (self.tmp / "not-a-repository").mkdir()
-        blind = replace(self.ctx(), worktree_root=self.tmp / "not-a-repository")
-        self.assertEqual(set(), evidence.committed(blind, ["loose.py"]))
-
     def test_work_already_on_the_trunk_is_not_this_sessions_drift(self):
         """Merged work has been through whatever review the founder runs; a gate that
         keeps calling it drift is describing the past."""
@@ -851,7 +769,11 @@ class TestDriftMustNotWedgeTheSession(RepoCase):
 
     def test_what_landed_is_asked_of_git_once_for_the_whole_list(self):
         """Four git processes a file, on every Stop: 1,500 files of one vendored library cost
-        twelve seconds before anything else the gate does."""
+        twelve seconds before anything else the gate does.
+
+        Measured against one file rather than against a fixed count: asking git which branch
+        is the trunk costs its own processes since decision 0137, once a call, and what this
+        guards is that none of them is spent per file."""
         from unittest import mock
 
         from claude_bestpractice import evidence
@@ -867,6 +789,9 @@ class TestDriftMustNotWedgeTheSession(RepoCase):
         ctx = self.ctx()
 
         with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            evidence.landed(ctx, changed[1:2])
+        for_one = run.call_count
+        with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run:
             landed = evidence.landed(ctx, changed)
         self.assertEqual(sorted(changed[1:-1]), sorted(landed))
-        self.assertLessEqual(run.call_count, 2, "git was asked once per file")
+        self.assertEqual(for_one, run.call_count, "git was asked once per file")

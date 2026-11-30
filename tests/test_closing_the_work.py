@@ -35,8 +35,8 @@ class TreeCase(RepoCase):
         self.trunk()
 
     def trunk(self) -> None:
-        """A local ref literally named `origin/main`, which is what the code resolves."""
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        """The remote's copy of the trunk, where a fetch would leave it (decision 0137)."""
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
 
     def a_tree(self, task: str = "the work") -> tuple:
         tree = worktree.provision(self.ctx(), task, self.session)
@@ -283,7 +283,11 @@ class TestWhatKeepsATreeStanding(TreeCase):
 
     def test_what_any_tree_grows_back_does_not_keep_it(self):
         """Caches, bytecode, a dependency tree, and a `.env` the main checkout holds byte for
-        byte: all of it comes back on its own, and keeping the tree for it is the pile."""
+        byte: all of it comes back on its own, and keeping the tree for it is the pile. The
+        dependency tree beside the `package.json` it is installed from (card 0039)."""
+        self.write("package.json", '{"name": "app"}\n')
+        self.commit("a package")
+        self.trunk()
         tree, branch = self.a_tree()
         self.work_in(tree)
         self.merge(branch)
@@ -571,32 +575,37 @@ class TestTheBoardNamesWhatNobodyWillComeBackTo(TreeCase):
 
         self.assertEqual([str(tree)], removed)
 
-    def test_build_output_and_logs_do_not_keep_a_finished_tree(self):
-        """Five of six finished trees of a founder's clone stayed over `backend/logs/`,
-        `logs/` and Android `build/` alone (#285): built again, or printed by a run."""
+    def test_build_output_its_tool_tagged_does_not_keep_a_finished_tree(self):
+        """Cargo's `target/` carries the cache tag, so it is built again (#285). A folder
+        named `logs` or `build` with no mark of the tool that made it is data, and keeps its
+        tree: the name is what anybody may call their files (card 0039)."""
         tree = self.a_squashed_tree_nobody_made_for_us("agent-built")
         exclude = self.repo / ".git" / "info" / "exclude"
         with exclude.open("a", encoding="utf-8") as handle:
-            handle.write("logs/\nbuild/\n*.log\n")
-        for rel in ("backend/logs/scrape.txt", "logs/app.txt", "mobile/android/app/build/a.dex",
-                    "server.log"):
-            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
-            (tree / rel).write_bytes(b"output\n")
+            handle.write("logs/\ntarget/\n")
+        (tree / "target" / "debug").mkdir(parents=True)
+        (tree / "target" / "debug" / "app").write_bytes(b"\x7fELF")
+        (tree / "target" / "CACHEDIR.TAG").write_bytes(
+            b"Signature: 8a477f597d28d172789f06886806bc55\n")
         self.left_alone(tree)
-
         self.assertEqual([], worktree.lost_with(self.ctx(), tree))
+
+        (tree / "logs").mkdir()
+        (tree / "logs" / "scrape.txt").write_bytes(b"output\n")
+        self.left_alone(tree)
+        self.assertEqual(["logs/"], worktree.lost_with(self.ctx(), tree))
         removed, _kept, _left = worktree.sweep_named(self.ctx())
-        self.assertEqual([str(tree)], removed)
+        self.assertEqual([], removed)
 
     def test_a_directory_git_reports_whole_is_read_down_to_what_is_in_it(self):
-        """Nothing tracked in `backend/`, so git reports it whole: logs under it regrow, a
-        photo under it does not."""
+        """Nothing tracked in `backend/`, so git reports it whole: bytecode under it regrows,
+        a photo under it does not."""
         tree = self.a_squashed_tree_nobody_made_for_us("agent-whole")
         exclude = self.repo / ".git" / "info" / "exclude"
         with exclude.open("a", encoding="utf-8") as handle:
-            handle.write("logs/\nexports/\n")
-        (tree / "backend" / "logs").mkdir(parents=True)
-        (tree / "backend" / "logs" / "run.txt").write_bytes(b"ran\n")
+            handle.write("__pycache__/\nexports/\n")
+        (tree / "backend" / "__pycache__").mkdir(parents=True)
+        (tree / "backend" / "__pycache__" / "run.cpython-313.pyc").write_bytes(b"\x00")
         self.assertEqual([], worktree.lost_with(self.ctx(), tree))
 
         (tree / "backend" / "exports").mkdir()

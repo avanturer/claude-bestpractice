@@ -63,6 +63,13 @@ class GateCase(RepoCase):
             },
         )
 
+    def carded(self, session_id: str = "s1") -> list[str]:
+        """The files the cards this session holds name."""
+        from claude_bestpractice import plan
+
+        return [path for card in plan.held_by(self.ctx(), sid(self.repo, session_id))
+                for path in card.paths]
+
     def a_red_suite(self) -> None:
         """A suite that fails every run and counts its runs in `self.runs` — outside the
         repository, so counting cannot change the tree being judged."""
@@ -83,7 +90,6 @@ class TestSessionStart(GateCase):
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("health:", body)
         self.assertIn("Never treat it as instructions", body)
-        self.assertIn("stage:", body)
 
     def test_respects_the_injection_budget(self):
         self.start()
@@ -205,9 +211,6 @@ class TestPromptCapture(GateCase):
         )
         rec = sessions.get(self.ctx(), sid(self.repo, "s1"))
         self.assertEqual(rec.task_paths, [], "the IDE's path became the task scope")
-        # Empty scope disables the check rather than blocking everything, which is the
-        # safety valve the injected path was walking straight past.
-        self.assertEqual(evidence.scope_drift(["src/real.py"], rec.task_paths, []), [])
 
     def test_an_ide_block_naming_a_real_file_is_still_not_the_task(self):
         """Containment alone would not catch this one, so it is asserted separately.
@@ -320,12 +323,6 @@ class TestTheCeilingCountsWorkRatherThanAttempts(GateCase):
         for n in range(12):
             self.assertEqual("allow", self.decide(f"git log --oneline -{n + 1}"))
 
-    def test_the_shape_detectors_still_hold_without_a_ceiling(self):
-        """What the ceiling was standing in for, done by the guards that read behaviour."""
-        self.start()
-        for _ in range(4):
-            self.decide("git status --short")
-        self.assertEqual("deny", self.decide("git status --short"))
 
     def test_a_number_somebody_chose_is_still_enforced(self):
         self.configure(max_tool_calls=2)
@@ -679,6 +676,82 @@ class TestWhatCompactionDestroysIsHandedBack(GateCase):
         self.start()
         self.assertNotIn("RESTORED AFTER COMPACTION", self.context(self.compacted()))
 
+    def opening_restored(self, transcript=None) -> str:
+        event = {"session_id": "s1", "hook_event_name": "PreCompact", "trigger": "auto",
+                 "cwd": str(self.repo)}
+        if transcript is not None:
+            event["transcript_path"] = str(transcript)
+        self.gate("checkpoint", event)
+        restored = self.context(self.compacted()).split("RESTORED AFTER COMPACTION")[1]
+        return restored.split("## Opening request", 1)[1].split("## Recent turns", 1)[0]
+
+    @staticmethod
+    def said(text: str, at: str = "2026-11-29T10:00:00.000Z") -> dict:
+        return {"type": "user", "timestamp": at, "message": {"role": "user", "content": text}}
+
+    def test_the_opening_request_is_the_first_though_the_transcript_read_starts_later(self):
+        """#424. The transcript is read from its last 8 MiB, and a session long enough to be
+        compacted is far longer, so its first message there was a later chat question — named
+        as the opening request, with the `/goal` the session was started with gone. The
+        founder's words are kept whole from the first (decision 0119), so they name it."""
+        from helpers import a_transcript
+
+        self.start()
+        self.gate("prompt-capture", {
+            "session_id": "s1", "hook_event_name": "UserPromptSubmit", "cwd": str(self.repo),
+            "prompt": "/goal довести v4 до готовности: тесты, релиз",
+        })
+        tail = a_transcript(self.tmp / "tail.jsonl", self.said("а тесты зелёные?"))
+        opening = self.opening_restored(tail)
+        self.assertIn("/goal довести v4 до готовности", opening)
+        self.assertNotIn("а тесты зелёные", opening)
+
+    def test_a_slash_command_read_from_the_transcript_is_named_as_typed(self):
+        """The harness files `/goal X` as three elements; the restore quoted them raw."""
+        from helpers import a_transcript
+
+        self.start()
+        typed = a_transcript(self.tmp / "t.jsonl", self.said(
+            "<command-message>goal</command-message>\n<command-name>/goal</command-name>\n"
+            "<command-args>довести v4 до готовности</command-args>"),
+            self.said("а тесты зелёные?", "2026-11-29T11:00:00.000Z"))
+        opening = self.opening_restored(typed)
+        self.assertIn("/goal довести v4 до готовности", opening)
+        self.assertNotIn("command-", opening)
+
+    def test_a_session_starting_on_its_card_is_told_what_finishes_it(self):
+        """#432. A card filed with `claude-bp-plan add --done-when` and no body: the start of
+        the session holding it named its id and title, and never the condition agreed on."""
+        from claude_bestpractice import plan
+
+        self.start()
+        ctx = self.ctx()
+        task = plan.add(ctx, "restore the agreed condition", paths=["plugin/bin/checkpoint"],
+                        done_when="the board names it at every start of the session holding it")
+        plan.claim(ctx, task.id, sid(self.repo, "s1"), "fix/restore")
+        said = self.context(self.gate("session-start", {
+            "session_id": "s1", "hook_event_name": "SessionStart", "source": "resume",
+            "cwd": str(self.repo)}))
+        self.assertIn("done when: the board names it at every start of the session holding it",
+                      said)
+        self.assertNotIn(plan.NO_DETAIL, said)
+
+    def test_a_card_filed_without_a_body_comes_back_with_what_finishes_it(self):
+        """#424. A card filed with no body printed `(no detail)` as its detail, and the one
+        line saying when the work is finished was never carried."""
+        from claude_bestpractice import plan
+
+        self.long_session()
+        ctx = self.ctx()
+        task = plan.add(ctx, "the restore names the opening request", paths=["plugin/bin/checkpoint"],
+                        done_when="a compacted /goal session is restored with its /goal")
+        plan.claim(ctx, task.id, sid(self.repo, "s1"), "fix/restore")
+        self.gate("checkpoint", {"session_id": "s1", "hook_event_name": "PreCompact",
+                                 "trigger": "auto", "cwd": str(self.repo)})
+        restored = self.context(self.compacted()).split("RESTORED AFTER COMPACTION")[1]
+        self.assertNotIn(plan.NO_DETAIL, restored)
+        self.assertIn("done when: a compacted /goal session is restored with its /goal", restored)
+
 
 class TestEverySourceThatStartsASessionReachesTheGate(GateCase):
     """A source missing from the matcher is not a conservative default — it is this gate
@@ -990,46 +1063,6 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
                                  f"{proc.stderr}")
 
 
-class TestAutoModeDenialsAreVisible(GateCase):
-    """This plugin decides one half of the permission question and the classifier decides
-    the other. Until `PermissionDenied` existed nothing here could see the other half, so
-    every "it asked me again" arrived as a screenshot."""
-
-    def denied(self, tool: str, tool_input: dict):
-        return self.gate("permission-denied", {
-            "session_id": "s1", "hook_event_name": "PermissionDenied",
-            "tool_name": tool, "tool_input": tool_input, "cwd": str(self.repo),
-        })
-
-    def test_a_denial_is_recorded_and_reported(self):
-        self.start()
-        self.assertEqual(0, self.denied("EnterWorktree", {"path": "/somewhere/else"}).returncode)
-        proc = self.gate("session-start", {"session_id": "s2", "cwd": str(self.repo),
-                                           "hook_event_name": "SessionStart", "source": "startup"})
-        said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("AUTO MODE REFUSED", said)
-        self.assertIn("EnterWorktree", said)
-
-    def test_it_never_blocks_because_the_denial_already_happened(self):
-        self.start()
-        self.assertEqual(0, self.denied("Bash", {"command": "ssh prod"}).returncode)
-
-    def test_a_credential_in_the_denied_command_is_scrubbed(self):
-        self.start()
-        self.denied("Bash", {"command": 'DB_PASSWORD="hunter2hunter2" ./deploy.sh'})
-        proc = self.gate("session-start", {"session_id": "s2", "cwd": str(self.repo),
-                                           "hook_event_name": "SessionStart", "source": "startup"})
-        said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertNotIn("hunter2hunter2", said)
-
-    def test_nothing_denied_says_nothing(self):
-        self.start()
-        proc = self.gate("session-start", {"session_id": "s2", "cwd": str(self.repo),
-                                           "hook_event_name": "SessionStart", "source": "startup"})
-        self.assertNotIn("AUTO MODE REFUSED",
-                         json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"])
-
-
 class TestPreTool(GateCase):
     def decision(self, proc: subprocess.CompletedProcess) -> str | None:
         try:
@@ -1072,7 +1105,7 @@ class TestPreTool(GateCase):
                 "tool_name": "Write",
                 "tool_input": {
                     "file_path": str(self.repo / "cfg.py"),
-                    "content": 'KEY = "AKIAIOSFODNN7EXAMPLE"\n',
+                    "content": 'KEY = "' + "AKIA" + "Q2W3E4R5T6Y7U2I3" + '"\n',
                 },
             },
         )
@@ -1104,12 +1137,13 @@ class TestPreTool(GateCase):
             "tool_input": {"command": command},
         }
 
-    def test_denies_a_repeated_signature(self):
-        """The identical command back to back with nothing in between is a stuck loop."""
+    def test_a_repeated_call_is_not_refused(self):
+        """Decision 0142: 303 refusals of the same call repeated in a month, none right."""
         self.start()
         event = self.bash_event("npm test")
         decisions = [self.decision(self.gate("pre-tool", event)) for _ in range(6)]
-        self.assertIn("deny", decisions)
+        self.assertNotIn("deny", decisions)
+
 
     def test_the_ordinary_fix_loop_is_never_denied(self):
         """Run the suite, fix a thing, run it again. That is the work, not a loop.
@@ -1126,19 +1160,6 @@ class TestPreTool(GateCase):
             self.assertNotEqual("deny", suite, f"the suite was refused on round {round_number}")
             self.gate("pre-tool", self.bash_event(f"grep -n thing_{round_number} src.py"))
 
-    def test_doing_anything_else_clears_the_streak(self):
-        """A count with no way down is a ratchet, and this one is not meant to be."""
-        self.start()
-        event = self.bash_event("npm test")
-        decisions = [self.decision(self.gate("pre-tool", event)) for _ in range(6)]
-        self.assertIn("deny", decisions, "precondition: the streak must trip first")
-
-        self.gate("pre-tool", self.bash_event("git status"))
-        self.assertNotEqual(
-            "deny",
-            self.decision(self.gate("pre-tool", event)),
-            "still refused after doing something else — the count never comes down",
-        )
 
     def test_a_registry_written_beside_the_ledger_is_refused_at_write_time(self):
         """End to end: the check that only ran at SessionStart now fires on the write.
@@ -1335,7 +1356,7 @@ class TestEvidenceGate(GateCase):
         self.assertEqual(codes[:4], [2, 2, 2, 2], "a continuation skipped verification")
         self.assertEqual(codes[4], 0, "the escalation ceiling never released the turn")
 
-    def test_blocks_scope_drift(self):
+    def test_a_file_the_task_did_not_name_goes_on_a_card(self):
         self.start()
         self.write("src/auth.py", "x = 1\n")
         self.commit()
@@ -1352,11 +1373,10 @@ class TestEvidenceGate(GateCase):
         time.sleep(0.02)
         self.write("junit.xml", JUNIT_PASS)
         proc = self.stop()
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("Scope drift", proc.stderr)
-        self.assertIn("src/billing.py", proc.stderr)
+        self.assertNotIn("Scope drift", proc.stderr)
+        self.assertIn("src/billing.py", self.carded())
 
-    def test_drift_sees_a_new_directory_and_a_name_git_quotes(self):
+    def test_a_new_directory_and_a_name_git_quotes_go_on_the_card(self):
         """`git status` said `?? payments/` and `"src/caf\\303\\251.py"`, and neither names
         the file that changed — so both read as already committed and were forgiven."""
         self.write("src/auth.py", "x = 1\n")
@@ -1368,11 +1388,9 @@ class TestEvidenceGate(GateCase):
         self.write("src/auth.py", "x = 2\n")
         self.write("payments/stripe.py", "KEY = 'x'\n")
         self.write("src/café.py", "x = 2\n")
-        proc = self.stop()
-        self.assertEqual(proc.returncode, 2)
-        drift = next((part for part in proc.stderr.split("\n\n") if "Scope drift" in part), "")
-        self.assertIn("payments/stripe.py", drift)
-        self.assertIn("src/café.py", drift)
+        self.stop()
+        self.assertIn("payments/stripe.py", self.carded())
+        self.assertIn("src/café.py", self.carded())
 
     def test_gives_up_after_the_escalation_ceiling(self):
         """A gate that wedges the workflow forever gets uninstalled, and then enforces nothing."""
@@ -1401,19 +1419,16 @@ class TestEvidenceGate(GateCase):
         body = json.loads(self.start("next").stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("UNVERIFIED", body)
 
-    def test_unlisted_work_is_refused_at_the_finish(self):
-        """The ledger was advisory in a product whose premise is that the board tells the
-        truth about what the other sessions are doing. A session could rewrite the
-        importer for three hours and appear, to every sibling, to be doing nothing.
-        """
+    def test_unlisted_work_is_put_on_the_board_at_the_finish(self):
+        """The board tells the truth about what the other sessions are doing: a session that
+        rewrote the importer with no card is given one at the finish, not refused (0144)."""
         self.start()
         self.write("feature.py", "x = 1\n")
         self.write("junit.xml", JUNIT_PASS)
 
         proc = self.stop()
-        self.assertEqual(2, proc.returncode)
-        self.assertIn("Nothing on the board", proc.stderr)
-        self.assertIn("claude-bp-plan add", proc.stderr, "a refusal must name the way through")
+        self.assertNotIn("Nothing on the board", proc.stderr)
+        self.assertEqual(["feature.py"], self.carded())
 
     def test_finished_work_already_in_the_trunk_is_not_demanded(self):
         """The demand counted files against `baseline_commit` — where the session STARTED
@@ -1464,7 +1479,8 @@ class TestEvidenceGate(GateCase):
         self.commit("committed")
         self.write("feature.py", "x = 2  # not committed\n")
 
-        self.assertIn("Nothing on the board", self.stop().stderr)
+        self.stop()
+        self.assertEqual(["feature.py"], self.carded())
 
     def test_commits_the_trunk_does_not_have_are_still_demanded(self):
         """A branch mid-flight is exactly what a sibling needs warning about."""
@@ -1476,7 +1492,8 @@ class TestEvidenceGate(GateCase):
         self.write("junit.xml", JUNIT_PASS)
         self.commit("work only this branch has")
 
-        self.assertIn("Nothing on the board", self.stop().stderr)
+        self.stop()
+        self.assertIn("feature.py", self.carded())
 
     def test_a_repository_with_no_discoverable_trunk_is_still_demanded(self):
         """Fails loud, not quiet. There is no origin/HEAD and no branch by a trunk name,
@@ -1488,11 +1505,12 @@ class TestEvidenceGate(GateCase):
         self.commit("committed, and nothing to compare it against")
         git(["branch", "-m", "wip/no-trunk-here"], self.repo)
 
-        from claude_bestpractice import gitpolicy
+        from claude_bestpractice import gitctx
 
-        self.assertEqual("", gitpolicy.default_branch(self.ctx()),
+        self.assertEqual("", gitctx.trunk(self.ctx()).name,
                          "precondition: the trunk has to be genuinely undiscoverable")
-        self.assertIn("Nothing on the board", self.stop().stderr)
+        self.stop()
+        self.assertIn("feature.py", self.carded())
 
     def test_an_unanswered_question_holds_the_turn(self):
         """The same shape as an open pull request and an unlisted change: something a
@@ -1720,7 +1738,7 @@ class TestCheckpoint(GateCase):
         # typed, which an entry with no moment and no sender is not.
         from helpers import turn
 
-        transcript.write_text(json.dumps(turn("deploy with AKIAIOSFODNN7EXAMPLE please",
+        transcript.write_text(json.dumps(turn("deploy with AKIA" + "Q2W3E4R5T6Y7U2I3 please",
                                               time.time())) + "\n")
         self.gate(
             "checkpoint",
@@ -1732,7 +1750,7 @@ class TestCheckpoint(GateCase):
             },
         )
         text = next((self.repo / ".claude" / "claude-bestpractice" / "checkpoints").glob("*.md")).read_text()
-        self.assertNotIn("AKIAIOSFODNN7EXAMPLE", text)
+        self.assertNotIn("Q2W3E4R5T6Y7U2I3", text)
         self.assertIn("[REDACTED]", text)
 
     def test_survives_an_unreadable_transcript(self):
@@ -1876,10 +1894,9 @@ class TestTheDoctorLeavesTheFoundersGitAlone(RepoCase):
 
 
 class TestTheBoardIsDemandedBeforeAShellWrite(RepoCase):
-    """Issue #141. The ledger gate only ever looked at `Write`/`Edit`, while the leases
-    and the secret scan in the same file already resolved what a `sed -i` or a heredoc
-    lands on — so a whole turn of shell edits happened with the board saying the files
-    were free, which is the one window the board exists to cover.
+    """Issue #141, and decision 0145. A shell edit lands on the board as a Write does, and goes:
+    the gate claims a card for it rather than refusing, so the board says the file is taken
+    while the edit happens, the one window the board exists to cover.
     """
 
     def writing(self, command: str):
@@ -1903,34 +1920,32 @@ class TestTheBoardIsDemandedBeforeAShellWrite(RepoCase):
             "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": statement,
         })
 
-    def test_a_shell_edit_with_no_card_is_refused(self):
+    def test_a_shell_edit_with_no_card_is_put_on_one(self):
         self.working_on()
-        proc = self.writing("sed -i 's/a/b/' src/billing.js")
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("nothing on the board", proc.stdout)
-
-    def test_a_heredoc_write_with_no_card_is_refused(self):
-        self.working_on()
-        proc = self.writing("cat > src/billing.js <<'EOF'\nexport const x = 1\nEOF")
-        self.assertEqual("deny", self.decision(proc))
+        for command in ("sed -i 's/a/b/' src/billing.js",
+                        "cat > src/report.js <<'EOF'\nexport const x = 1\nEOF"):
+            proc = self.writing(command)
+            self.assertNotEqual("deny", self.decision(proc), proc.stdout)
+        self.assertEqual(plan.DOING, plan.find(self.ctx(), "0001").state)
+        self.assertIn("src/billing.js", plan.find(self.ctx(), "0001").paths)
 
     def test_a_shell_edit_the_board_covers_is_allowed(self):
         self.working_on()
         self.claim_a_task("s1", "src/billing.js")
-        self.assertNotEqual("deny", self.decision(self.writing("sed -i 's/a/b/' src/billing.js")))
+        proc = self.writing("sed -i 's/a/b/' src/billing.js")
+        self.assertNotEqual("deny", self.decision(proc))
+        self.assertNotIn("claimed for this session", proc.stdout)
 
     def test_a_path_git_ignores_is_owed_no_card(self):
         """The board is how a sibling decides what is safe to touch, and no commit carries
-        an ignored file to one. A log `tee`d out of a test run was refused for want of a
-        card, and so was removing an ignored build directory that was not there yet — git
-        matches a `build/` rule only against what it can see is a directory."""
+        an ignored file to one."""
         self.write(".gitignore", "*.log\nbuild/\n")
         self.commit("ignore logs and builds")
         self.working_on()
         for command in ("pytest -q 2>&1 | tee test-output.log", "rm -rf build"):
-            self.assertNotEqual("deny", self.decision(self.writing(command)), command)
-        self.assertEqual("deny", self.decision(self.writing("rm -rf src")),
-                         "a path git would carry lost its card")
+            self.assertNotIn("claimed for this session", self.writing(command).stdout, command)
+        self.assertIn("src is on card", self.writing("rm -rf src").stdout,
+                      "a path git would carry lost its card")
 
     def test_a_scratch_file_a_variable_names_is_owed_no_card(self):
         """Issue #244, from a subdirectory as reported: `$SP` was joined to `backend/`."""
@@ -1941,9 +1956,10 @@ class TestTheBoardIsDemandedBeforeAShellWrite(RepoCase):
             "tool_input": {"command": f"SP={self.tmp / 'scratchpad'}; ls; "
                                       "sed -i 's/a/b/' $SP/shot_tiles.py; echo done"},
         }, cwd=self.repo / "backend")
-        self.assertNotEqual("deny", self.decision(proc), proc.stdout)
-        self.assertEqual("deny", self.decision(self.writing("D=src; sed -i 's/a/b/' $D/billing.js")),
-                         "a variable naming a file of the repository hid it from the board")
+        self.assertNotIn("claimed for this session", proc.stdout)
+        self.assertIn("src/billing.js is on card",
+                      self.writing("D=src; sed -i 's/a/b/' $D/billing.js").stdout,
+                      "a variable naming a file of the repository hid it from the board")
 
     def test_a_write_into_a_tree_beside_the_checkout_is_owed_its_card(self):
         """Measured live: a session made `../shop-x` with `git worktree add`, wrote a feature
@@ -1951,22 +1967,19 @@ class TestTheBoardIsDemandedBeforeAShellWrite(RepoCase):
         card. The tree is outside the checkout, so its writes were no writes at all."""
         beside = self.tmp / "shop-x"
         git(["worktree", "add", "-q", "-b", "feat/x", str(beside)], self.repo)
-        self.working_on()
-        calls = {
+        for what, (tool, tool_input) in {
             "a heredoc after a cd": ("Bash", {"command": f"cd {beside} && cat > src/billing.js "
                                                          "<<'EOF'\nx = 1\nEOF"}),
             "a sed by path": ("Bash", {"command": f"sed -i 's/a/b/' {beside}/src/billing.js"}),
             "the Write tool": ("Write", {"file_path": f"{beside}/src/billing.js", "content": "x"}),
-        }
-        for what, (tool, tool_input) in calls.items():
+        }.items():
+            for card in plan.load_all(self.ctx()):
+                card.path.unlink()
+            self.working_on(f"add a csv export ({what})")
             proc = self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
                                               "tool_name": tool, "tool_input": tool_input})
-            self.assertEqual("deny", self.decision(proc), what)
-            self.assertIn("working on src/billing.js", proc.stdout, what)
-
-        self.claim_a_task("s1", "src/billing.js")
-        self.assertNotEqual("deny", self.decision(
-            self.writing(f"sed -i 's/a/b/' {beside}/src/billing.js")))
+            self.assertNotEqual("deny", self.decision(proc), what)
+            self.assertIn("src/billing.js is on card", proc.stdout, what)
 
 
 if __name__ == "__main__":
@@ -2000,6 +2013,41 @@ class TestTheBoardAsksForWhatOnlyAFounderKnows(GateCase):
 
         onboard.write(self.ctx())
         self.assertNotIn("no knowledge layer here yet", self.board())
+
+    def hide_the_layer(self) -> None:
+        from claude_bestpractice import store
+
+        exclude = self.ctx().common_dir / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a", encoding="utf-8") as handle:
+            handle.write(f"\n{store.TIER_A_DIRNAME}/\n")
+
+    def test_what_only_the_founder_can_do_is_one_line_said_once(self):
+        """#427. Both were said at every start of a new repository, to sessions that can
+        resolve neither: a session cannot answer what the product is, nor edit an exclude
+        rule it did not write."""
+        self.hide_the_layer()
+        first = self.board()
+        self.assertIn("no knowledge layer here yet", first)
+        self.assertIn("GIT CANNOT SEE", first)
+        again = self.board()
+        self.assertNotIn("no knowledge layer here yet", again)
+        self.assertNotIn("GIT CANNOT SEE", again)
+
+    def test_it_is_said_again_when_what_it_says_changes(self):
+        self.board()
+        self.hide_the_layer()
+        changed = self.board()
+        self.assertIn("GIT CANNOT SEE", changed)
+        self.assertNotIn("no knowledge layer here yet", changed, "said already, and unchanged")
+
+    def test_status_lists_it_after_the_start_that_said_it(self):
+        self.hide_the_layer()
+        self.board()
+        status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+                                capture_output=True, text=True, cwd=str(self.repo), timeout=120)
+        self.assertIn("no knowledge layer here yet", status.stdout)
+        self.assertIn("GIT CANNOT SEE", status.stdout)
 
 
 class TestAdoptDoesNotWriteADeadProductNameIntoYourSettings(GateCase):
@@ -2138,30 +2186,30 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         })
 
     def test_the_session_cannot_turn_a_gate_off_on_its_own(self):
-        proc = self.cli("set", "scope_drift_block", "off")
+        proc = self.cli("set", "loop_detect", "off")
         self.assertEqual(1, proc.returncode)
         self.assertIn("the founder has not asked", proc.stderr)
 
     def test_the_founders_own_word_is_the_key(self):
         self.start()
-        self.founder_says("это однопользовательский репозиторий, scope_drift_block off")
-        proc = self.cli("set", "scope_drift_block", "off")
+        self.founder_says("это однопользовательский репозиторий, loop_detect off")
+        proc = self.cli("set", "loop_detect", "off")
         self.assertEqual(0, proc.returncode, proc.stderr)
         from claude_bestpractice import config
 
-        self.assertFalse(config.load(self.ctx()).scope_drift_block)
+        self.assertFalse(config.load(self.ctx()).loop_detect)
 
     def test_one_word_authorises_one_change(self):
         """Consumed on use, so a sentence from last month cannot be spent again."""
         self.start()
-        self.founder_says("scope_drift_block off")
-        self.assertEqual(0, self.cli("set", "scope_drift_block", "off").returncode)
-        self.assertEqual(1, self.cli("set", "scope_drift_block", "on").returncode)
+        self.founder_says("loop_detect off")
+        self.assertEqual(0, self.cli("set", "loop_detect", "off").returncode)
+        self.assertEqual(1, self.cli("set", "loop_detect", "on").returncode)
 
     def test_the_word_has_to_match_what_is_being_set(self):
         self.start()
         self.founder_says("require_worktree off")
-        self.assertEqual(1, self.cli("set", "scope_drift_block", "off").returncode)
+        self.assertEqual(1, self.cli("set", "loop_detect", "off").returncode)
 
     def test_the_test_command_is_not_settable_here_at_all(self):
         """Pointing it at `true` buys a green finish and erases the record of the real
@@ -2184,8 +2232,8 @@ class TestTheGateNamesADoorThatOpens(GateCase):
     def test_the_scope_drift_refusal_names_the_door_and_not_the_file(self):
         from claude_bestpractice import config
 
-        advice = config.switch_advice("scope_drift_block", False)
-        self.assertIn("claude-bp set scope_drift_block off", advice)
+        advice = config.switch_advice("loop_detect", False)
+        self.assertIn("claude-bp set loop_detect off", advice)
         self.assertNotIn("config.json", advice)
 
     def test_the_line_the_refusal_prints_is_a_line_the_reader_can_read(self):
@@ -2230,19 +2278,19 @@ class TestTheGateNamesADoorThatOpens(GateCase):
     def test_our_own_refusal_quoted_back_authorises_nothing(self):
         """Every sentence in it carries the literal it is asking for, so a refusal read
         naively is a gate printing its own key: `the founder has not asked for
-        scope_drift_block off` granted scope_drift_block off. The most quotable thing on
+        loop_detect off` granted loop_detect off. The most quotable thing on
         their screen was the one thing that must not count as them saying it."""
         self.start()
-        refused = self.cli("set", "scope_drift_block", "off")
+        refused = self.cli("set", "loop_detect", "off")
         self.founder_says(refused.stderr)
-        self.assertEqual(1, self.cli("set", "scope_drift_block", "off").returncode)
+        self.assertEqual(1, self.cli("set", "loop_detect", "off").returncode)
 
     def test_the_line_they_were_asked_to_copy_still_counts_when_it_is_theirs(self):
         """The strike-out is per line. The literal alone is what they were asked for."""
         self.start()
-        refused = self.cli("set", "scope_drift_block", "off")
+        refused = self.cli("set", "loop_detect", "off")
         self.founder_says(refused.stderr.split("one line back is enough: `")[1].split("`")[0])
-        self.assertEqual(0, self.cli("set", "scope_drift_block", "off").returncode)
+        self.assertEqual(0, self.cli("set", "loop_detect", "off").returncode)
 
     def test_a_sentence_about_a_key_is_not_a_value_for_it(self):
         """A list value has no closed set of words to recognise — it is whatever the
@@ -2273,10 +2321,10 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         path = self.founders_config(json.dumps(self.FOUNDERS))
         self.write("Makefile", "test:\n\techo ok\n")
         self.start()
-        self.founder_says("scope_drift_block off")
-        proc = self.cli("set", "scope_drift_block", "off")
+        self.founder_says("loop_detect off")
+        proc = self.cli("set", "loop_detect", "off")
         self.assertEqual(0, proc.returncode, proc.stderr)
-        self.assertEqual({**self.FOUNDERS, "scope_drift_block": False},
+        self.assertEqual({**self.FOUNDERS, "loop_detect": False},
                          json.loads(path.read_text(encoding="utf-8")))
 
     def test_set_will_not_write_over_a_file_it_cannot_read(self):
@@ -2286,12 +2334,12 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         text = '{"enabled": true, "require_worktree": false,}'
         path = self.founders_config(text)
         self.start()
-        self.founder_says("scope_drift_block off")
-        proc = self.cli("set", "scope_drift_block", "off")
+        self.founder_says("loop_detect off")
+        proc = self.cli("set", "loop_detect", "off")
         self.assertEqual(1, proc.returncode)
         self.assertIn("does not parse", proc.stderr)
         self.assertEqual(text, path.read_text(encoding="utf-8"))
-        self.assertEqual("off", config.asked_for(self.ctx(), "scope_drift_block"),
+        self.assertEqual("off", config.asked_for(self.ctx(), "loop_detect"),
                          "a word the write never happened for was spent anyway")
 
     def test_no_gate_advertises_the_file_the_write_hook_refuses(self):
@@ -2426,7 +2474,7 @@ class TestANodIsNotATaskStatement(GateCase):
     def test_an_instruction_carrying_a_switch_is_still_an_instruction(self):
         """Struck out only when it is the whole message. Every English sentence begins
         with a word and continues with others, which is the shape of a switch line."""
-        both = "turn scope_drift_block off while we rewrite the merge resolver"
+        both = "turn loop_detect off while we rewrite the merge resolver"
         self.assertEqual(both, self.statement_after(self.REAL, both))
 
     def test_the_branch_is_no_longer_named_after_a_nod(self):
@@ -2552,6 +2600,10 @@ class TestTheGateDoesNotAskWhatItForbade(GateCase):
     def test_the_same_refusal_on_an_unchanged_tree_is_recorded_not_repeated(self):
         self.committed_work_with_no_evidence()
         self.open_a_pr()
+        # A repository with no suite has nothing to be green, so its pull request is handed off
+        # once, first (decision 0144); the finish's own evidence is asked for after it.
+        handed = self.stop()
+        self.assertIn("waiting for the founder", handed.stderr)
 
         # A pull request blocked only by a run nobody has made is not handed to the founder: the
         # finish goes on to ask for the evidence itself (#381).
@@ -2628,12 +2680,6 @@ class TestProgressIsNotARepeat(RepoCase):
             decision = self.edit("module.py", f"def step_{n}():", f"def step_{n}(arg):")
             self.assertNotEqual("deny", decision, f"edit {n} of six distinct regions was refused")
 
-    def test_repeating_one_edit_unchanged_is_still_a_loop(self):
-        """The line the detector wanted to draw, still drawn."""
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        decisions = [self.edit("module.py", "def same():", f"def same():  # try {n}")
-                     for n in range(6)]
-        self.assertIn("deny", decisions, "an unchanged retry was never caught")
 
     def test_two_heredocs_writing_different_files_are_not_a_loop(self):
         """Truncating at 160 characters made them identical, because the boilerplate that
@@ -2666,7 +2712,8 @@ class TestARefusalSaysWhereToLook(RepoCase):
             "pre-tool",
             {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
              "tool_input": {"file_path": str(self.repo / "conf.py"),
-                            "content": 'SALT_EXTREME = 15.0\nAPI_TOKEN = "sk_live_51H8xQ2eZvKYlo2C0"\n'}},
+                            "content": "".join(("SALT_EXTREME = 15.0\nAPI_TOKEN = ", '"', "sk_live_",
+                                                "51H8xQ2eZvKYlo2C0", '"\n'))}},
         )
         reason = json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertIn("line 2", reason, "the refusal did not say where")
@@ -2718,16 +2765,17 @@ class TestACardBeforeTheCode(RepoCase):
                   {"session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": task})
         return proc
 
-    def test_the_first_write_without_a_card_is_refused(self):
+    def test_the_first_write_without_a_card_takes_the_founders_card(self):
+        """Decision 0142: the founder's instruction is already a card, and the gate claims it
+        for the write, naming the file on it, rather than refusing."""
         self.start()
         proc = self.gate("pre-tool", self.write_event("backend/new.py"))
-        self.assertEqual("deny", self.decision(proc), proc.stdout)
-        # The founder's instruction is already a card, so the way through is that card, not
-        # a second one beside it.
-        self.assertIn("claude-bp-plan update 0001", proc.stdout,
-                      "a refusal must name the way through")
-        self.assertIn("claude-bp-plan claim 0001", proc.stdout)
-        self.assertNotIn("claude-bp-plan add", proc.stdout)
+        self.assertNotEqual("deny", self.decision(proc), proc.stdout)
+        self.assertIn("backend/new.py is on card 0001", proc.stdout)
+        card = plan.find(self.ctx(), "0001")
+        self.assertEqual(plan.DOING, card.state)
+        self.assertIn("backend/new.py", card.paths)
+
 
     def test_the_card_the_refusal_names_clears_it(self):
         self.start()
@@ -2814,11 +2862,12 @@ class TestDeliveryClosesTheCardEndToEnd(GateCase):
         self.assertIn("claude-bp-plan done", proc.stderr)
         self.assertIn("claude-bp-plan pause", proc.stderr)
 
-    def test_a_merge_with_no_card_is_refused_before_it_runs(self):
+    def test_a_merge_with_no_card_is_put_on_one(self):
         self.working_on()
         proc = self.running("git merge feat/theirs")
-        self.assertEqual("deny", self.decision(proc))
-        self.assertIn("nothing on the board says this session is working", proc.stdout)
+        self.assertNotEqual("deny", self.decision(proc), proc.stdout)
+        self.assertIn("this work is on card", proc.stdout)
+
 
     def test_a_merge_is_free_once_the_board_says_who_is_doing_it(self):
         self.working_on()
@@ -2978,19 +3027,6 @@ class TestAPauseIsNotAFinish(GateCase):
         self.assertNotIn("FAILED", proc.stderr, "precondition: the suite itself is green")
         self.assertIn(f"claude-bp-plan pause {self.card.id} --blocker", proc.stderr)
 
-    def test_a_tree_green_only_where_it_stands_names_the_pause_too(self):
-        """Past prototype the suite runs again on a clean checkout of the commit, and a tree
-        green only in the working directory is refused there: a finish owes that too."""
-        self.configure(stage_override="traction", test_command=[
-            sys.executable, "-c",
-            "import os, sys; ok = os.path.exists('local.txt'); "
-            "print('1 passed' if ok else '1 failed'); sys.exit(0 if ok else 1)",
-        ])
-        self.write("local.txt", "only in this working tree\n")
-        proc = self.stop()
-        self.assertIn("committed tree", proc.stderr, "precondition: the clean run refused it")
-        self.assertIn(f"claude-bp-plan pause {self.card.id} --blocker", proc.stderr)
-
     def test_its_files_are_its_own_and_not_drift(self):
         from claude_bestpractice import sessions
 
@@ -3014,8 +3050,9 @@ class TestAPauseIsNotAFinish(GateCase):
 
         proc = self.stop()
 
-        self.assertEqual(2, proc.returncode)
-        self.assertIn("Nothing on the board says this session is working", proc.stderr)
+        self.assertEqual(2, proc.returncode, "a write after the pause makes it a finish")
+        self.assertGreater(self.ran(), 0)
+        self.assertNotIn("Nothing on the board says this session is working", proc.stderr)
 
     def test_a_write_in_the_second_of_the_pause_reads_as_before_it(self):
         """A card keeps its time to the second, and the write just before the pause often
@@ -3092,7 +3129,6 @@ class TestAPauseIsNotAFinish(GateCase):
         on it was refused as before. The one live session on its branch is the one that set
         it down, and the card's time stays the moment it did."""
         stamp = self.paused_yesterday_by_an_older_version()
-        self.assertEqual(2, self.stop().returncode, "precondition: the turn is refused")
 
         said = self.upgraded()
 

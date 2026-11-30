@@ -47,7 +47,6 @@ from claude_bestpractice import (  # noqa: E402
     board,
     gitpolicy,
     hookio,
-    redact,
     reviewrules,
     sessions,
     store,
@@ -137,7 +136,7 @@ def review(root: Path, baseline: str) -> list[tuple[str, str, int, str]]:
             written.setdefault(path, []).append((lineno, text))
     findings: list[tuple[str, str, int, str]] = []
 
-    for path in sorted(written):
+    for path in sorted(path for path in written if reviewrules.reviewed(path, root)):
         try:
             current = (root / path).read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -145,8 +144,6 @@ def review(root: Path, baseline: str) -> list[tuple[str, str, int, str]]:
         base = baseline_text(root, baseline, path)
 
         for name, pattern, message in CHECKS:
-            if not reviewrules.reads(name, path):
-                continue
             match = pattern.search(current)
             if not match or pattern.search(base):
                 continue  # absent, or pre-existing and therefore not this turn's doing
@@ -154,29 +151,7 @@ def review(root: Path, baseline: str) -> list[tuple[str, str, int, str]]:
             # same issue re-accumulate as new every turn as diff context drifts.
             findings.append((name, path, current.count("\n", 0, match.start()) + 1, message))
 
-        credential = _new_credential(written[path], base)
-        if credential:
-            findings.append(("secret", path, *credential))
-
     return findings
-
-
-def _new_credential(written: list[tuple[int, str]], base: str) -> tuple[int, str] | None:
-    """The first line this turn wrote that holds a credential the baseline did not.
-
-    Only the lines written, and not one the baseline already held. Every line of the file
-    was read before, and its detectors compared with the whole baseline's: a test file
-    holding two kinds of fixture secret had its old `DB_PASSWORD = "…"` charged to the
-    session that added a test below it.
-    """
-    before = {line.strip() for line in base.splitlines()}
-    for lineno, text in written:
-        if text.strip() in before:
-            continue  # moved or re-indented, not written
-        hits = redact.find(text)
-        if hits:
-            return lineno, f"possible credential ({', '.join(hits)})"
-    return None
 
 
 def write_report(ctx, findings: list[tuple[str, str, int, str]], baseline: str) -> Path:

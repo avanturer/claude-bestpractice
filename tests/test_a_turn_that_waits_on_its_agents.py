@@ -115,7 +115,9 @@ class TestWhatTheOthersAreOwedStillHolds(GateCase):
     """The siblings read the board to decide what is safe to touch, and work under no card is
     work none of them can see, the agents' included."""
 
-    def test_work_no_card_names_is_still_refused(self):
+    def test_work_no_card_names_is_still_put_on_one(self):
+        from claude_bestpractice import plan
+
         self.a_red_suite()
         self.commit("the suite this repository runs")
         self.start()
@@ -123,8 +125,9 @@ class TestWhatTheOthersAreOwedStillHolds(GateCase):
 
         proc = self.stop(background_tasks=[an_agent()])
 
-        self.assertEqual(2, proc.returncode, proc.stderr)
-        self.assertIn("Nothing on the board says this session is working", proc.stderr)
+        self.assertNotEqual(2, proc.returncode, proc.stderr)
+        held = plan.held_by(self.ctx(), sid(self.repo, "s1"))
+        self.assertEqual(["feature.py"], [path for card in held for path in card.paths])
         self.assertEqual(0, self.ran(), "the suite is a finish's, and this is no finish")
 
     def test_asked_again_and_ignored_it_files_nothing(self):

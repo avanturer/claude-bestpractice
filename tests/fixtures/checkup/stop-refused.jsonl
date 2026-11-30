@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"s-4"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Stop hook feedback:\n[\"/x/plugin/bin/evidence-gate-after-the-turn\"]: claude-bestpractice: this turn is ending on a block nothing was done about:\n  That block is this session's to resolve.\n\nThis hook comes from the bestpractice@inline plugin."}]},"isSynthetic":true}
+{"type":"system","subtype":"notification","key":"stop-hook-error","text":"stop hook problem · ctrl+o to see","priority":"immediate"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Stop hook feedback:\n[\"/x/plugin/bin/evidence-gate-after-the-turn\"]: claude-bestpractice: PR #1 is open and waits for your +merge."}]},"isSynthetic":true}
+{"type":"result","subtype":"success","is_error":false,"session_id":"s-4","num_turns":3,"result":"done"}

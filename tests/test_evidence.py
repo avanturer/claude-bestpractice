@@ -1,4 +1,4 @@
-"""The evidence gate's logic: artifacts, freshness, loops, scope drift."""
+"""The evidence gate's logic: artifacts, freshness, loops."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import unittest
 
 from helpers import RepoCase, add_origin, another_clone, git, push_from
 
-from claude_bestpractice import evidence, store
+from claude_bestpractice import evidence
 from claude_bestpractice.gitctx import changed_files
 
 JUNIT_PASS = '<?xml version="1.0"?><testsuite name="s" tests="4" failures="0" errors="0"></testsuite>'
@@ -217,140 +217,12 @@ class TestMaterialChanges(unittest.TestCase):
         """`docs/` must not exempt `docsite/`."""
         self.assertEqual(evidence.material_changes(["docsite/a.py"], ["docs/"]), ["docsite/a.py"])
 
-    def test_a_test_directory_is_exempt_from_drift_and_never_from_verification(self):
-        """The default list exempts `tests/`, `test/`, `spec/` and `__tests__/` so that the test
-        this gate demands is not called scope drift. The same list decided what was material,
-        so a turn that only added a failing test had nothing to verify and finished silent."""
+    def test_a_test_directory_is_never_exempt_from_verification(self):
+        """A turn that only added a failing test has something to verify."""
         exempt = ["docs/", "tests/", "test/", "spec/", "__tests__/", "backend/tests/"]
         tests = ["tests/test_billing.py", "test/fixtures/cart.json", "spec/cart_spec.rb",
                  "__tests__/app.test.js", "backend/tests/conftest.py"]
         self.assertEqual(tests, evidence.material_changes(tests + ["docs/guide.md"], exempt))
-        self.assertEqual([], evidence.scope_drift(tests, ["src/billing.py"], exempt))
-
-
-class TestCleanRerun(RepoCase):
-    def test_passes_when_committed_tree_is_good(self):
-        self.write("tests_ok.py", "def test_ok():\n    assert True\n")
-        self.commit()
-        verdict = evidence.clean_rerun(self.ctx(), ["python3", "-c", "import sys; sys.exit(0)"])
-        self.assertTrue(verdict.ok, verdict.reason)
-
-    def test_catches_reliance_on_uncommitted_state(self):
-        """Green here, red on the committed tree — the whole point of the tier."""
-        self.write("needed.txt", "present\n")  # never committed
-        verdict = evidence.clean_rerun(
-            self.ctx(),
-            ["python3", "-c", "import os,sys; sys.exit(0 if os.path.exists('needed.txt') else 1)"],
-        )
-        self.assertFalse(verdict.ok)
-        self.assertIn("FAILS on the committed tree", verdict.reason)
-
-    def test_no_command_is_refused_rather_than_assumed_green(self):
-        self.assertFalse(evidence.clean_rerun(self.ctx(), []).ok)
-
-    def test_verification_worktree_is_always_removed(self):
-        from helpers import git
-
-        before = git(["worktree", "list"], self.repo).count("\n")
-        evidence.clean_rerun(self.ctx(), ["python3", "-c", "pass"])
-        after = git(["worktree", "list"], self.repo).count("\n")
-        self.assertEqual(before, after)
-
-
-class TestTheCleanRerunHasOnlyTheStopsTime(RepoCase):
-    """The re-run had a fixed 300 seconds on top of everything the Stop had already spent.
-
-    A 310-second suite passed the gate's own run and was then refused on every Stop, ten
-    minutes each, with "clean re-run exceeded 300s and was killed" — naming nothing to run —
-    and the server its test had started was still running after the gate returned.
-    """
-
-    def test_running_out_is_inconclusive_and_names_the_command(self):
-        verdict = evidence.clean_rerun(self.ctx(), ["sh", "-c", "sleep 30"], "", time.time() + 1)
-        self.assertTrue(verdict.ok, "running out of the Stop's time is not the code failing")
-        self.assertTrue(verdict.unverified, verdict.reason)
-        self.assertIn("`sh -c sleep 30`", verdict.reason)
-
-    def test_with_nothing_left_it_is_not_started(self):
-        verdict = evidence.clean_rerun(self.ctx(), ["sh", "-c", "exit 1"], "", time.time() - 1)
-        self.assertTrue(verdict.ok, verdict.reason)
-        self.assertTrue(verdict.unverified)
-        self.assertIn("not started", verdict.reason)
-
-    def test_nothing_it_started_outlives_it(self):
-        from helpers import process_gone
-
-        pidfile = self.tmp / "server.pid"
-        evidence.clean_rerun(
-            self.ctx(), ["sh", "-c", f"sleep 300 & echo $! > '{pidfile}'; sleep 30"], "",
-            time.time() + 2)
-        self.assertTrue(pidfile.is_file(), "precondition: the suite started its server")
-        self.assertTrue(process_gone(int(pidfile.read_text())),
-                        "the server the suite started outlived the gate")
-
-
-# Says how many tests ran, so the gate's first tier is a witnessed green and the Stop goes
-# on to the clean re-run rather than finishing unverified before it.
-READS_THE_SUBMODULE = [
-    "python3", "-c",
-    "import json, sys; ok = json.load(open('shared/rates.json'))['vat'] == 20; "
-    "print('1 passed' if ok else '1 failed'); sys.exit(0 if ok else 1)",
-]
-
-
-class TestTheCleanRerunHasTheSubmodules(RepoCase):
-    """A detached worktree checks a submodule out as an empty directory, so a suite reading a
-    committed submodule's file failed there — "passes in your working tree but FAILS on the
-    committed tree" — on every finish past prototype, in any repository whose tests use one.
-    """
-
-    def setUp(self) -> None:
-        super().setUp()
-        from helpers import make_repo
-
-        library = make_repo(self.tmp, "fixtures-library", seed=False)
-        (library / "rates.json").write_text('{"vat": 20}\n', encoding="utf-8")
-        git(["add", "-A"], library)
-        git(["commit", "-qm", "rates"], library)
-        git(["-c", "protocol.file.allow=always", "submodule", "add", "-q", str(library), "shared"],
-            self.repo)
-        self.commit("shared fixtures")
-
-    def test_the_committed_tree_gets_them_from_the_checkouts_here(self):
-        config = (self.repo / ".git" / "config").read_text(encoding="utf-8")
-        verdict = evidence.clean_rerun(self.ctx(), READS_THE_SUBMODULE)
-        self.assertTrue(verdict.ok, verdict.reason)
-        self.assertFalse(verdict.unverified, verdict.reason)
-        self.assertEqual(config, (self.repo / ".git" / "config").read_text(encoding="utf-8"),
-                         "verifying the repository rewrote its configuration")
-
-    def test_without_the_network_or_the_original(self):
-        """From this tree's checkout, never the URL: the library is gone, and still found."""
-        import shutil
-
-        shutil.rmtree(self.tmp / "fixtures-library")
-        verdict = evidence.clean_rerun(self.ctx(), READS_THE_SUBMODULE)
-        self.assertTrue(verdict.ok, verdict.reason)
-        self.assertFalse(verdict.unverified, verdict.reason)
-
-    def test_one_it_could_not_be_given_makes_a_failure_inconclusive(self):
-        git(["submodule", "deinit", "-q", "-f", "shared"], self.repo)
-        verdict = evidence.clean_rerun(self.ctx(), READS_THE_SUBMODULE)
-        self.assertTrue(verdict.ok, "a failure beside a missing submodule was blamed on the code")
-        self.assertTrue(verdict.unverified)
-        self.assertIn("shared", verdict.reason)
-
-    def test_the_stop_gate_past_prototype_accepts_the_finish(self):
-        self.configure(require_task=False, manage_pull_requests=False, stage_override="traction",
-                       test_command=READS_THE_SUBMODULE)
-        self.commit("config")
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
-                                        "source": "startup"})
-        self.write("app.py", "X = 2\n")
-        self.commit("a change past prototype")
-        proc = self.run_hook("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop",
-                                               "stop_hook_active": False})
-        self.assertEqual(0, proc.returncode, proc.stderr)
 
 
 class TestLoopDetection(unittest.TestCase):
@@ -372,34 +244,6 @@ class TestLoopDetection(unittest.TestCase):
 
     def test_detects_a_tight_single_command_loop(self):
         self.assertIsNotNone(evidence.detect_loop(["Bash:npm test"] * 12))
-
-
-class TestScopeDrift(unittest.TestCase):
-    def test_flags_untouched_by_task(self):
-        drift = evidence.scope_drift(
-            changed=["src/auth.py", "src/billing.py"], task_paths=["src/auth.py"], exempt=[]
-        )
-        self.assertEqual(drift, ["src/billing.py"])
-
-    def test_directory_in_task_covers_children(self):
-        drift = evidence.scope_drift(
-            changed=["src/auth/login.py"], task_paths=["src/auth"], exempt=[]
-        )
-        self.assertEqual(drift, [])
-
-    def test_exempt_paths_are_never_drift(self):
-        drift = evidence.scope_drift(
-            changed=["docs/x.md", ".claude/claude-bestpractice/config.json"],
-            task_paths=["src/auth.py"],
-            exempt=["docs/", ".claude/"],
-        )
-        self.assertEqual(drift, [])
-
-    def test_empty_task_disables_the_check(self):
-        """No captured task is our failure, not the agent's. Do not block on it."""
-        self.assertEqual(
-            evidence.scope_drift(changed=["a.py", "b.py"], task_paths=[], exempt=[]), []
-        )
 
 
 class TestAGreenRunIsStampedWithItsTree(RepoCase):

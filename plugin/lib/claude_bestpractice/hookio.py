@@ -23,6 +23,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Iterable, NoReturn
 
+from . import claude_process
+
 # The documented ceiling for injected context. The knowledge layer is sized to sit
 # exactly under it so the same payload works as a committed file or as an injection.
 MAX_ADDITIONAL_CONTEXT_CHARS = 10_000
@@ -323,6 +325,35 @@ def instruct_the_compaction(instructions: str) -> NoReturn:
 _AFTER_THE_TURN = False
 
 
+def waits_for_the_hook(argv: list[str]) -> bool:
+    """Whether the Claude Code CLI started with `argv` holds the turn for an `asyncRewake` hook.
+
+    It runs one in the background except in a `claude -p` that takes no streamed input, where
+    the turn waits for it and an exit of 2 is a blocking error: every hand-off of the end-to-end
+    checkup of 2.25.0 reached the founder as "stop hook problem" (Claude Code 2.1.332). `argv`
+    is the CLI's, known as Claude Code names it; its flags follow its program, and a script an
+    interpreter runs it from is no flag.
+    """
+    flags = argv[1:]
+    streamed = "--input-format=stream-json" in flags or any(
+        flag == "--input-format" and value == "stream-json" for flag, value in zip(flags, flags[1:]))
+    return ("-p" in flags or "--print" in flags) and not streamed
+
+
+def _the_cli_waits() -> bool:
+    """`waits_for_the_hook` of the CLI Claude Code names to this process (decision 0134), never
+    one found by its name: a `claude -p` started by its real path was a chat to it. False where
+    none is named, which keeps the exit of 2 that wakes a session the turn does not wait for."""
+    cli = claude_process.cli_of_this_process()
+    if not cli:
+        return False
+    try:
+        argv = Path(f"/proc/{cli}/cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+    except OSError:
+        return False
+    return waits_for_the_hook(argv)
+
+
 def after_the_turn() -> None:
     """Mark this process as running after the turn, where `ask` wakes the session instead.
 
@@ -370,9 +401,10 @@ def ask(reason: str, note: str = "") -> NoReturn:
     same reason.
 
     After the turn (`after_the_turn`) there is no turn to continue: Claude Code reads that
-    response only with the next one, and only an exit of 2 wakes the session to act on it.
+    response only with the next one, and only an exit of 2 wakes the session to act on it. Unless
+    Claude Code holds the turn for this gate after all (`waits_for_the_hook`).
     """
-    if _AFTER_THE_TURN:
+    if _AFTER_THE_TURN and not _the_cli_waits():
         block(reason)
     payload: dict[str, Any] = {
         "hookSpecificOutput": {
@@ -385,6 +417,15 @@ def ask(reason: str, note: str = "") -> NoReturn:
     sys.stdout.write(json.dumps(payload))
     sys.stdout.flush()
     raise SystemExit(OK)
+
+
+def tell(reason: str) -> NoReturn:
+    """An instruction that is not a refusal, a pull request's hand-off: `ask` after the turn, so
+    it wakes a chat and is Stop feedback where Claude Code waits, never a hook error. In the turn
+    it stays the exit of 2 it always was."""
+    if _AFTER_THE_TURN:
+        ask(reason)
+    block(reason)
 
 
 def deny_tool(reason: str) -> NoReturn:
@@ -405,7 +446,7 @@ def deny_tool(reason: str) -> NoReturn:
     raise SystemExit(OK)
 
 
-def allow_tool(reason: str) -> NoReturn:
+def allow_tool(reason: str, context: str = "") -> NoReturn:
     """Approve a tool call outright, so the founder is never shown a prompt for it.
 
     The counterpart to `deny_tool`, and the only way a plugin can pre-approve anything: a
@@ -422,13 +463,16 @@ def allow_tool(reason: str) -> NoReturn:
     decide; this ends it. So it is only ever returned for a call this plugin can vouch
     for, and everything else falls through untouched.
     """
-    payload = {
+    payload: dict[str, Any] = {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "allow",
             "permissionDecisionReason": reason,
         }
     }
+    # What `emit_context` would have said, had the call not been vouched for: one ends the hook.
+    if context:
+        payload["hookSpecificOutput"]["additionalContext"] = fence(context)
     sys.stdout.write(json.dumps(payload))
     sys.stdout.flush()
     raise SystemExit(OK)
@@ -463,19 +507,86 @@ def placed(event: HookEvent, written: Callable[[str], Iterable[Path]] = lambda _
     no repository, and the call went through unjudged.
     """
     cwd = event.cwd or os.getcwd()
-    tree = _tree_holding(cwd)
-    if tree:
-        return replace(event, place=cwd if os.path.isdir(cwd) and ".git" not in Path(cwd).parts
-                       else tree)
-    for target in written(cwd):
-        tree = _tree_holding(str(target))
-        if tree:
-            return replace(event, place=tree)
+    place = _where_the_shell_is(cwd) or _where_it_writes(written(cwd))
+    if place:
+        return replace(event, place=place)
     for where in (os.environ.get("CLAUDE_PROJECT_DIR", ""), _last_worked_in(event.transcript_path)):
         tree = _tree_holding(where)
         if tree:
             return replace(event, place=tree)
     return replace(event, place=cwd)
+
+
+# Tier A and Tier B by where they live, in any case: a folder named like the plugin is not them.
+def _where_the_shell_is(cwd: str) -> str:
+    """`placed`'s first answer: the shell's directory, or its tree from inside `.git`, where that
+    is in a repository the session works in (`the_sessions`); "" otherwise."""
+    tree = _tree_holding(cwd)
+    if not tree or (os.environ.get("CLAUDE_PROJECT_DIR") and not the_sessions(tree)):
+        return ""
+    return cwd if os.path.isdir(cwd) and ".git" not in Path(cwd).parts else tree
+
+
+def _where_it_writes(targets: Iterable[Path]) -> str:
+    """`placed`'s second: the tree of the first path written in a repository the session works
+    in, or in the plugin's own state wherever that is, since a config a session wrote into a
+    repository before any session started there would set its gates."""
+    for target in targets:
+        tree = _tree_holding(str(target))
+        if tree and (the_sessions(tree) or _PLUGIN_STATE.search(Path(target).as_posix().casefold())):
+            return tree
+    return ""
+
+
+_PLUGIN_STATE = re.compile(r"/\.(?:claude|git)/claude-bestpractice(?:/|$)")
+
+
+def judged_at(path: str) -> bool:
+    """Whether a call acting at `path` is this plugin's to judge there: outside every repository,
+    or in one `the_sessions` holds. A commit in a throwaway repository under a scratchpad, and a
+    probe file written into one, were refused by rules that are the project's (decision 0124)."""
+    tree = _tree_holding(path)
+    return not tree or the_sessions(tree)
+
+
+def the_sessions(tree: str) -> bool:
+    """Whether a call acting in `tree` is this plugin's to judge there: the tree is the project
+    the session was started in (`CLAUDE_PROJECT_DIR`), under it or holding it, or one the plugin
+    is already in use in, with its committed state there or a session's start recorded.
+
+    A zip copied into `~/Downloads`, which was somebody's git repository, had the call placed
+    there: refused as the main checkout, and a worktree, a branch and session records made in a
+    repository no session had ever worked in (#420). A repository is not the plugin's for being
+    on the same disk. One a session was started in, or that carries the plugin's config, still
+    is, wherever the call comes from: that is what a write by absolute path was placed for.
+    """
+    root = Path(tree)
+    project = os.environ.get("CLAUDE_PROJECT_DIR", "")
+    if project:
+        started = Path(project)
+        if started == root or root in started.parents or started in root.parents:
+            return True
+    if (root / ".claude" / "claude-bestpractice").is_dir():
+        return True
+    common = _common_dir(root)
+    return common is not None and (common / "claude-bestpractice" / "migrations.json").is_file()
+
+
+def _common_dir(root: Path) -> Path | None:
+    """The git common directory of the working tree at `root`, read off its `.git` as git
+    reads it; None where it cannot be read."""
+    dot_git = root / ".git"
+    if dot_git.is_dir():
+        return dot_git
+    try:
+        own = Path(dot_git.read_text(encoding="utf-8").split(":", 1)[1].strip())
+        if not own.is_absolute():
+            own = root / own
+        pointer = own / "commondir"
+        common = pointer.read_text(encoding="utf-8").strip() if pointer.is_file() else "."
+        return (own / common).resolve()
+    except (OSError, IndexError):
+        return None
 
 
 def _tree_holding(place: str) -> str:

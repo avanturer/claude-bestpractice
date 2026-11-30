@@ -277,7 +277,7 @@ class TestSetupHook(RepoCase):
         proc = self.setup_hook()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Detected stage", body)
+        self.assertIn("is set up", body)
         self.assertIn("waiting on a human answer", body)
         self.assertTrue((self.repo / knowledge.RULES_DIR / knowledge.PRODUCT).exists())
 

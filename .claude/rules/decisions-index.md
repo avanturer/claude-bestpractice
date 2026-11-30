@@ -1,14 +1,14 @@
 # Decisions
 
-- [0113] A scoped rule is in the conversation before the act it governs — `decisions/0113-a-scoped-rule-is-in-the-conversation-before-the-act-it-governs.md`
-- [0114] The founder asks, and their instruction layer is scoped line for line — `decisions/0114-the-founder-asks-and-the-layer-is-scoped-line-for-line.md`
-- [0115] A session's start is measured from its transcript, and what this plugin adds fits one budget — `decisions/0115-a-start-is-measured-from-its-transcript-and-fits-one-budget.md`
-- [0116] A script's calls meet every hook a direct call meets, and nothing here is built for scripts — `decisions/0116-a-scripts-calls-meet-every-hook-a-direct-call-meets.md`
-- [0117] The plugin holds the founder's global defaults, and keeps what they change after it — `decisions/0117-the-plugin-holds-the-founders-global-defaults.md`
-- [0118] A role runs as its definition says, a writer runs on Opus, and a reader never at max — `decisions/0118-a-role-runs-as-its-definition-says.md`
-- [0119] The founder's words reach the agents word for word, and a dialog asks three at most — `decisions/0119-the-founders-words-reach-the-agents-word-for-word.md`
-- [0120] A merge is judged by its own head and diff, and merges go one at a time — `decisions/0120-a-merge-is-judged-by-its-own-head-and-diff.md`
-- [0121] A card's tests are frozen before the code, must fail first, and only the founder refreezes — `decisions/0121-a-cards-tests-are-frozen-before-the-code.md`
-- [0122] What `make ci` lacks of the safety net past prototype comes as cards, once each — `decisions/0122-what-make-ci-lacks-past-prototype-comes-as-cards.md`
-- [0123] A card is costed against the first twenty, and a dearer repository steps down a fuse that bugs step back — `decisions/0123-a-card-is-costed-and-a-dearer-repository-steps-down-a-fuse.md`
-- ... 108 older, see `decisions/`
+- [0134] A session's CLI is the one Claude Code names, and its registry says which conversation it holds — `decisions/0134-a-sessions-cli-is-the-one-claude-code-names.md`
+- [0135] A run's outcome is its runner's own summary, and a runner's config is read by its file's grammar — `decisions/0135-a-runs-outcome-is-its-runners-own-summary.md`
+- [0136] A dependency, a parked note, a database, a branch's type and a plugin's agent are read off their source — `decisions/0136-a-dependency-a-note-a-database-a-branch-and-an-agent-are-read-off-their-source.md`
+- [0137] The trunk is the branch git names, asked in one place — `decisions/0137-the-trunk-is-the-branch-git-names.md`
+- [0139] A shell line is read once, as bash reads it, and every gate asks that reading — `decisions/0139-a-shell-line-is-read-once-as-bash-reads-it.md`
+- [0140] A test is what a runner collects by its default naming, asked of one classifier — `decisions/0140-a-test-is-what-a-runner-collects.md`
+- [0141] The state gate guards the files that grant or disable, by their path, against an honest mistake — `decisions/0141-the-state-gate-guards-what-grants-by-its-path.md`
+- [0142] A credential is a key in a known format, vendored from gitleaks, and nothing is judged by its name — `decisions/0142-a-credential-is-a-key-in-a-known-format.md`
+- [0143] What nobody acted on is cut, each gate reads its own fact, and decision numbers come from one counter — `decisions/0143-what-nobody-acted-on-is-cut.md`
+- [0144] The Stop gate and the merge refuse only what was right when measured, and keep the board without a refusal — `decisions/0144-a-stop-and-a-merge-refuse-only-what-was-right.md`
+- [0145] A gate earns its place by what it rightly refuses; the rest is said, done for the session, or gone — `decisions/0145-a-gate-earns-its-place-by-what-it-rightly-refuses.md`
+- ... 127 older, see `decisions/`

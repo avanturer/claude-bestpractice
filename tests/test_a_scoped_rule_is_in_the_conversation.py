@@ -1,8 +1,7 @@
-"""Decisions 0113 and 0114: a scoped rule is in the conversation before the act it governs, and a
-founder's layer is scoped line for line.
+"""Decisions 0114 and 0142: a new file is told the scoped rule governing it, and a founder's layer
+is scoped line for line.
 
-The gate is proven through the real `pre-tool`, `checkpoint` and `claude-bp-mod` as the harness
-and the hooks module start them. The probe is proven against a stand-in `claude` that writes the
+The new file's line is proven through the real `pre-tool` as the harness starts it. The probe is proven against a stand-in `claude` that writes the
 transcript a real headless session leaves.
 """
 
@@ -67,13 +66,6 @@ class ScopeCase(RepoCase):
     def env(self) -> dict:
         return {**os.environ, "CLAUDE_CONFIG_DIR": str(self.home)}
 
-    def mod(self, asked: str, **request) -> dict:
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-mod"), asked],
-                              input=json.dumps({"cwd": str(self.repo), "session": "h1", **request}),
-                              capture_output=True, text=True, env=self.env(), timeout=60)
-        self.assertEqual(0, proc.returncode, proc.stderr)
-        return json.loads(proc.stdout or "{}")
-
     def call(self, tool: str, given: dict, agent: str = ""):
         event = {"session_id": "h1", "hook_event_name": "PreToolUse", "tool_name": tool,
                  "tool_input": given}
@@ -103,129 +95,62 @@ class TestReadingTheScope(unittest.TestCase):
                  ("**/memory/**", "a/memory/b.md", True), ("a/?.md", "a/b.md", True)]
         for pattern, path, expected in cases:
             with self.subTest(pattern=pattern, path=path):
-                rule = rulescope.Rule(Path("r.md"), "r.md", (pattern,), ())
+                rule = rulescope.Rule(Path("r.md"), "r.md", (pattern,))
                 self.assertIs(expected, rulescope.matches(rule, path))
-        dotted = rulescope.Rule(Path("r.md"), "r.md", (".claude/skills/**",), ())
+        dotted = rulescope.Rule(Path("r.md"), "r.md", (".claude/skills/**",))
         self.assertTrue(rulescope.matches(dotted, ".claude/skills/x/SKILL.md"))
         # A directory named covers what is under it, as Claude Code loads decision 0102 (`plugin/bin`)
         # beside `plugin/bin/pre-tool`.
-        folder = rulescope.Rule(Path("r.md"), "r.md", ("plugin/bin",), ())
+        folder = rulescope.Rule(Path("r.md"), "r.md", ("plugin/bin",))
         self.assertTrue(rulescope.matches(folder, "plugin/bin/pre-tool"))
         self.assertFalse(rulescope.matches(folder, "plugin/binary"))
 
 
-class TestTheGate(ScopeCase):
-    def test_silent_until_the_module_says_it_runs(self) -> None:
+class TestANewFileIsToldItsRule(ScopeCase):
+    """Decision 0142: nothing is refused for a rule not yet in the conversation. A new file is
+    written before Claude Code loads the rule governing it, so that write is told the rule, in one
+    line of context; an existing file was read first, and its rule came with the read."""
+
+    def told(self, proc) -> str:
+        if not proc.stdout.strip():
+            return ""
+        return json.loads(proc.stdout).get("hookSpecificOutput", {}).get("additionalContext", "")
+
+    def test_a_new_file_goes_and_is_told_its_rule(self) -> None:
         self.claim_a_task("h1", "mobile/app/new.tsx")
         proc = self.write_new("mobile/app/new.tsx")
         self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        told = self.told(proc)
+        self.assertIn(str(self.repo / ".claude/rules/design.md"), told)
+        self.assertNotIn("releasing.md", told)
 
-    def test_a_new_file_waits_once_for_its_rule(self) -> None:
-        self.mod("rules-heard")
-        self.claim_a_task("h1", "mobile/app/new.tsx")
-        first = self.write_new("mobile/app/new.tsx")
-        self.assertEqual("deny", self.hook_decision(first))
-        reason = self.hook_reason(first)
-        self.assertIn(".claude/rules/design.md", reason)
-        self.assertIn(str(self.repo / ".claude/rules/design.md"), reason)
-        self.assertNotIn("releasing.md", reason)
-        second = self.write_new("mobile/app/new.tsx")
-        self.assertNotEqual("deny", self.hook_decision(second), self.hook_reason(second))
-
-    def test_a_rule_the_module_saw_attached_is_not_asked_for(self) -> None:
-        self.mod("rules-heard")
-        said = self.mod("rules-loaded", loop="",
-                        text=f"Contents of {self.repo / '.claude/rules/design.md'}:\n# Design")
-        self.assertEqual([".claude/rules/design.md"], said["loaded"])
-        self.claim_a_task("h1", "mobile/app/new.tsx")
-        proc = self.write_new("mobile/app/new.tsx")
+    def test_a_file_that_is_there_is_told_nothing(self) -> None:
+        self.claim_a_task("h1", "mobile/app/home.tsx")
+        proc = self.write_new("mobile/app/home.tsx")
         self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertNotIn("design.md", self.told(proc))
 
-    def test_a_rule_named_inside_another_is_not_taken_as_loaded(self) -> None:
-        self.mod("rules-heard")
-        said = self.mod("rules-loaded", loop="", text=f"Contents of {self.repo}/x.md:\n"
-                                                      "see .claude/rules/design.md first")
-        self.assertEqual([], said["loaded"])
-
-    def test_the_rules_own_words_count_whatever_the_framing(self) -> None:
-        self.mod("rules-heard")
-        said = self.mod("rules-loaded", loop="", text="# Design\n\n## Один визуал на ВСЕ платформы — "
-                        "железно\n\nEvery screen looks the same on iOS and Android.")
-        self.assertEqual([".claude/rules/design.md"], said["loaded"])
-
-    def test_a_load_reported_after_clear_turns_the_gate_on(self) -> None:
-        # `/clear` gives a new session id and no `session.start` to announce the module.
-        self.mod("rules-loaded", loop="", path=str(self.repo / ".claude/rules/releasing.md"))
-        self.claim_a_task("h1", "mobile/app/new.tsx")
-        self.assertEqual("deny", self.hook_decision(self.write_new("mobile/app/new.tsx")))
-
-    def test_a_command_is_named_as_the_command_not_its_redirect(self) -> None:
-        self.mod("rules-heard")
-        proc = self.call("Bash", {"command": "make mobile-ota > ota.log"})
-        self.assertEqual("deny", self.hook_decision(proc))
-        reason = self.hook_reason(proc)
-        self.assertIn("governs this command", reason)
-        self.assertNotIn("governs `ota.log`", reason)
-
-    def test_reading_the_rule_file_counts(self) -> None:
-        self.mod("rules-heard")
-        self.mod("rules-loaded", loop="", path=str(self.repo / ".claude/rules/design.md"))
-        self.claim_a_task("h1", "mobile/app/new.tsx")
-        self.assertNotEqual("deny", self.hook_decision(self.write_new("mobile/app/new.tsx")))
-
-    def test_a_subagent_has_its_own_rules(self) -> None:
-        self.mod("rules-heard")
-        self.mod("rules-loaded", loop="", path=str(self.repo / ".claude/rules/design.md"))
-        self.claim_a_task("h1", "mobile/app/new.tsx")
-        proc = self.write_new("mobile/app/new.tsx", agent="agent-7")
-        self.assertEqual("deny", self.hook_decision(proc))
-
-    def test_compaction_asks_again(self) -> None:
-        self.mod("rules-heard")
-        self.mod("rules-loaded", loop="", path=str(self.repo / ".claude/rules/design.md"))
-        proc = self.run_hook("checkpoint", {"session_id": "h1", "hook_event_name": "PreCompact",
-                                            "trigger": "auto", "transcript_path": ""},
-                             env=self.env())
-        self.assertEqual(0, proc.returncode, proc.stderr)
-        self.claim_a_task("h1", "mobile/app/new.tsx")
-        self.assertEqual("deny", self.hook_decision(self.write_new("mobile/app/new.tsx")))
-
-    def test_a_command_waits_for_its_rule(self) -> None:
-        self.mod("rules-heard")
+    def test_a_command_is_never_held_for_a_rule(self) -> None:
         proc = self.call("Bash", {"command": "cd mobile && eas build --platform ios"})
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn(".claude/rules/releasing.md", self.hook_reason(proc))
-        other = self.call("Bash", {"command": "git status"})
-        self.assertNotEqual("deny", self.hook_decision(other), self.hook_reason(other))
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
 
-    def test_off_means_off(self) -> None:
-        self.configure(rules_in_context=False)
-        self.commit("off")
-        self.mod("rules-heard")
-        self.claim_a_task("h1", "mobile/app/new.tsx")
-        self.assertNotEqual("deny", self.hook_decision(self.write_new("mobile/app/new.tsx")))
-
-    def test_the_founders_own_rules_are_asked_for_too(self) -> None:
+    def test_the_founders_own_rules_are_named_too(self) -> None:
         (self.home / "rules" / "ui.md").write_text('---\npaths: ["landing/**"]\n---\n# UI\n')
-        self.mod("rules-heard")
-        self.mod("rules-loaded", loop="", path=str(self.repo / ".claude/rules/design.md"))
         self.claim_a_task("h1", "landing/new.tsx")
         proc = self.write_new("landing/new.tsx")
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn("~/.claude/rules/ui.md", self.hook_reason(proc))
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertIn("ui.md", self.told(proc))
 
 
 class TestCheckingALayer(ScopeCase):
     def test_what_is_wrong_with_the_scoping_is_named(self) -> None:
         self.write(".claude/rules/dead.md", '---\npaths: ["nowhere/**"]\n---\n# Dead\n')
         self.write(".claude/rules/huge.md", "---\npaths: [\"mobile/**\"]\n---\n" + "x" * 40_100)
-        self.write(".claude/rules/bare.md", "---\ncommands: [\"deploy\"]\n---\n# Bare\n")
         self.write("CLAUDE.md", "Read `.claude/rules/gone.md` and .claude/rules/design.md → «Нет такого»\n")
         self.commit("problems")
         found = "\n".join(rulescope.problems(self.ctx()))
         self.assertIn("`nowhere/**` matches no tracked file", found)
         self.assertIn("huge.md: 40,", found)
-        self.assertIn("bare.md: `commands:` without `paths:`", found)
         self.assertIn("names `.claude/rules/gone.md`, which is not there", found)
         self.assertIn("«Нет такого»", found)
         # A reference wrapped across lines still finds its heading.

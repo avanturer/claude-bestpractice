@@ -25,46 +25,19 @@ no teaches the agent to route around it; a rule that says "do this instead" gets
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import shlex
 import subprocess
 from pathlib import Path
 
 from . import config, shellcmd
-from .gitctx import GitContext
-
-# Names git itself treats as the trunk. Checked against the actual default when the
-# repository has a remote, and against this list when it does not.
-TRUNK_NAMES = ("main", "master", "trunk", "develop", "development")
-
-
-def default_branch(ctx: GitContext) -> str:
-    """What this repository considers its trunk, asked rather than assumed.
-
-    A repository whose default branch is not called `main` is common enough — and this
-    plugin's own repository is one — that guessing would refuse work on a perfectly
-    ordinary branch.
-    """
-    probe = subprocess.run(
-        ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-        cwd=str(ctx.worktree_root), capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30,
-    )
-    if probe.returncode == 0 and probe.stdout.strip():
-        return probe.stdout.strip().split("/", 1)[-1]
-
-    listed = subprocess.run(
-        ["git", "branch", "--format=%(refname:short)"],
-        cwd=str(ctx.worktree_root), capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30,
-    ).stdout.split()
-    for name in TRUNK_NAMES:
-        if name in listed:
-            return name
-    return ""
-
+from .gitctx import TRUNK_REMOTE, GitContext, _status, trunk
 
 def on_trunk(ctx: GitContext) -> bool:
-    trunk = default_branch(ctx)
-    return bool(trunk) and ctx.branch == trunk
+    """Is this tree on the branch git names the trunk (`gitctx.trunk`, decision 0137)?"""
+    name = trunk(ctx).name
+    return bool(name) and ctx.branch == name
 
 
 def has_history(ctx: GitContext) -> bool:
@@ -128,7 +101,11 @@ def worktree_refusal(ctx: GitContext, task: str = "", session_id: str = "") -> s
         "sharing one working tree overwrite each other silently — git does not notice, and "
         "neither will you.\n"
         f"  A worktree has been created for you at {ready} — `cd {shlex.quote(str(ready))}` "
-        "and redo this write there.\n"
+        "and redo this write there, or enter it with `EnterWorktree` and that path.\n"
+        # #431: a session sent here by `cd` kept a language server rooted where it started, and
+        # every file read "Import could not be resolved" until it was restarted by hand.
+        "  A language server answering for this session still reads the tree it started in: "
+        "restart it from the new tree.\n"
         "  This is not a question for the founder: do not ask whether to use a worktree, "
         "just move.\n"
         "  If this repository is genuinely single-session: "
@@ -161,7 +138,7 @@ def violations(ctx: GitContext, task: str = "", session_id: str = "") -> list[st
     return out
 
 
-def _final_directory(command: str, cwd: Path) -> Path | None:
+def final_directory(command: str, cwd: Path) -> Path | None:
     """Where the shell would be standing after this line. None when it cannot be told.
 
     Only top-level `cd`s count. A subshell — `(cd /repo && git log)` — leaves the parent
@@ -216,7 +193,7 @@ def strands_the_shell(command: str, cwd: Path, ctx: GitContext) -> Path | None:
 
     if not ctx.is_worktree:
         return None
-    landing = _final_directory(command, cwd)
+    landing = final_directory(command, cwd)
     if landing is None:
         return None
     try:
@@ -360,6 +337,11 @@ def _occupants(ctx: GitContext, tree: Path, session_id: str = "") -> list | None
         # the owner, who was the reader (#89). The process is what survives a resume, and
         # `identities` reads it, as the gate staging this tree does (#361).
         if record.session_id in mine:
+            continue
+        # And somebody only while a CLI still runs its conversation, by Claude Code's own
+        # registry where the pid was resolved: after a restart the chat's own tree was its
+        # dead CLI's, refused to it as another session's (decision 0145).
+        if not sessions.works_now(record):
             continue
         try:
             if Path(record.worktree).resolve() == tree:
@@ -791,63 +773,6 @@ def worktree_paths_in_use(ctx: GitContext) -> dict[str, str]:
     return out
 
 
-# ------------------------------------------------------------------ commit messages
-
-# Messages that describe the act of committing rather than the change. Every one of
-# these is what gets typed when the author has stopped thinking about the reader.
-_EMPTY_MESSAGES = {
-    "wip", "fix", "fixes", "fixed", "update", "updates", "updated", "changes", "change",
-    "stuff", "misc", "cleanup", "clean up", "refactor", "tweak", "tweaks", "minor",
-    "temp", "test", "asdf", ".", "..", "commit", "small fix", "quick fix", "final",
-}
-
-# Conventional Commits, which is the established convention rather than a preference:
-# it is machine-readable, drives changelog and version tooling, and its scope names the
-# subsystem a future session needs to find.
-CONVENTIONAL = re.compile(
-    r"^(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([\w./-]+\))?!?: .{6,}"
-)
-
-# The subjects git and GitHub write themselves, which commitlint ignores for the same reason
-# `conventional()` reads the log with `--no-merges`: a session concluding the merge of the
-# trunk this plugin ordered was refused for git's own `Merge origin/main into feat/…`.
-# The shapes exactly, so that "Merge some stuff" is still a prose subject.
-GENERATED = re.compile(
-    r"^(?:Merge (?:branch|remote-tracking branch|tag|commit) '[^']+'(?: of \S+)?(?: into \S+)?"
-    r"|Merge \S+ into \S+"
-    r"|Merge pull request #\d+ from \S+"
-    r'|Revert ".+")$'
-)
-
-MIN_SUBJECT_CHARS = 15
-MAX_SUBJECT_CHARS = 72
-
-# `-m`, `--message=`, and combined short flags like `-qm` — all of which are ordinary,
-# and the last of which a naive `-m` pattern misses entirely, so the check silently
-# passes on exactly the commits someone typed in a hurry.
-COMMIT_MESSAGE = re.compile(
-    r"""git\s+commit\b[^\n]*?(?:-[a-zA-Z]*m|--message=?)\s*(?P<q>["'])(?P<message>.*?)(?P=q)""",
-    re.S,
-)
-
-# The same flag with the message handed over by a heredoc — `-m "$(cat <<'EOF' … EOF)"`,
-# which is how Claude Code writes every multi-line commit. Anchored on the terminator, so a
-# quote inside the message cannot end it early the way it ends the pattern above.
-_HEREDOC_MESSAGE = re.compile(
-    r"""git(?:\s+-[cC]\s+\S+|\s+--\S+)*\s+commit\b[^\n]*?(?:-[a-zA-Z]*m|--message=?)\s*"\$\(\s*cat\s*<<-?\s*"""
-    r"""(?P<q>['"]?)(?P<tag>\w+)(?P=q)[ \t]*\n(?P<body>.*?)\n[ \t]*(?P=tag)[ \t]*\n\s*\)""",
-    re.S,
-)
-
-# What the shell rewrites inside double quotes before git ever sees the message.
-_EXPANDED = re.compile(r"\$[({\w]|`")
-
-# Any other heredoc is data handed to a command — a script being written, a query being
-# run — and a `git commit` inside one is not being run. Its body was tokenised with the rest
-# of the line, so `cat > release.sh <<'EOF'` over a body holding `git add -A && git commit
-# -m "Release"` split out a commit of "Release" and refused it as seven characters.
-_HEREDOC_DATA = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1.*?^\s*(?P=tag)\s*$", re.S | re.M)
-
 # `=======` alone is also how Markdown and reStructuredText underline a seven-character
 # heading, so requiring the OPENING marker as well is what stops `Options` under a row of
 # equals signs being hard-refused as an unresolved conflict.
@@ -889,7 +814,7 @@ _NOT_STARTING_WORK = {"--abort", "--quit", "--skip", "--continue", "--check",
                       "--stat", "--numstat", "--summary"}
 
 
-def changes_the_repository(command: str) -> str:
+def changes_the_repository(ctx: GitContext, command: str) -> str:
     """The git subcommand in this line that rewrites the tree or history, or "".
 
     Decided on the PROGRAM being run rather than on the text, for the reason #76 records:
@@ -903,32 +828,74 @@ def changes_the_repository(command: str) -> str:
         if argv[0].rsplit("/", 1)[-1] != "git":
             continue
         verb, rest = _subcommand_of(argv)
+        if verb == "pull":
+            if _pulls_another_branch(ctx, rest):
+                return verb
+            continue
         if verb not in CHANGES_THE_REPOSITORY or _NOT_STARTING_WORK.intersection(rest):
             continue
-        if verb in ("merge", "rebase") and any(_names_the_trunk(arg) for arg in rest):
+        if verb in ("merge", "rebase") and _takes_the_trunk_in(ctx, rest):
             continue
         return verb
     return ""
 
 
-def _names_the_trunk(token: str) -> bool:
-    """Is this argument the base branch, with or without a remote in front of it?
+def _takes_the_trunk_in(ctx: GitContext, args: list[str]) -> bool:
+    """Does one of these arguments name the trunk, as git resolves it (decision 0137)?
 
-    Taking the base branch in is not the start of work — it is the maintenance step this
-    plugin's own pull-request flow ORDERS, and a gate that refuses the command satisfying
-    it is the trap every rule in this file is written to avoid. So `git merge origin/main`
-    and `git rebase main` stay free while `git merge feat/theirs` does not: the second is
-    somebody's work arriving, which is the thing a board is for.
+    Taking the trunk in is not the start of work — it is the maintenance step this plugin's
+    own pull-request flow ORDERS, and a gate that refuses the command satisfying it is the trap
+    every rule in this file is written to avoid. So `git merge origin/main` and `git rebase
+    main` stay free while `git merge feat/theirs` does not: the second is somebody's work
+    arriving, which is the thing a board is for.
 
-    A branch genuinely named `feat/main` is read as the trunk here. That errs towards
-    allowing a call with no card, which is where this rule stood yesterday, and the
-    alternative needs the repository's own default branch in a function that is otherwise
-    pure text.
+    The trunk is the local branch or the remote's copy, under any spelling git resolves to one
+    of them (`origin`, `origin/HEAD`, `heads/main`). Read off the last word, `alice/main` and
+    `upstream/main` passed as the trunk, and `feat/main` would have.
     """
-    if token.startswith("-"):
+    found = trunk(ctx)
+    if not found.name:
         return False
-    head, _, tail = token.rpartition("/")
-    return token in TRUNK_NAMES or (bool(tail in TRUNK_NAMES) and "/" not in head)
+    the_trunk = (f"refs/heads/{found.name}", f"refs/remotes/{TRUNK_REMOTE}/{found.name}")
+    for arg in args:
+        if arg.startswith("-"):
+            continue
+        code, full = _status(["rev-parse", "--verify", "--quiet", "--symbolic-full-name", arg],
+                             ctx.worktree_root)
+        if code == 0 and full in the_trunk:
+            return True
+    return False
+
+
+# The options of `git pull` that take the next word as their value, as `git pull -h` lists them
+# (checked against it by `tests/test_one_trunk.py`): the repository and the branches are the
+# words left once these values are set aside.
+PULL_TAKES_A_VALUE = ("--cleanup", "-s", "--strategy", "-X", "--strategy-option", "--upload-pack",
+                      "--depth", "--shallow-since", "--shallow-exclude", "--deepen", "--refmap",
+                      "-o", "--server-option", "--negotiation-tip")
+
+
+def _pulls_another_branch(ctx: GitContext, args: list[str]) -> bool:
+    """Does this `git pull` name a branch other than the trunk? Then it is a merge of that branch.
+
+    A pull with no branch named takes in what the checked-out branch tracks, its own. One that
+    names the trunk on its remote, or on this clone (`.`), is the trunk coming in. Any other
+    branch, or any branch of another remote, is somebody's work arriving.
+    """
+    words: list[str] = []
+    takes_value = False
+    for word in args:
+        if takes_value:
+            takes_value = False
+        elif word in PULL_TAKES_A_VALUE:
+            takes_value = True
+        elif not word.startswith("-"):
+            words.append(word)
+    if len(words) < 2:
+        return False
+    name = trunk(ctx).name
+    sources = {spec.lstrip("+").partition(":")[0].removeprefix("refs/heads/") for spec in words[1:]}
+    return not (name and words[0] in (TRUNK_REMOTE, ".") and sources == {name})
 
 
 # Global options come BEFORE the subcommand, and two of them take a value. `shellcmd.runs`
@@ -943,11 +910,11 @@ _GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace",
 def pushes_the_trunk(ctx: GitContext, tree: Path, args: list[str]) -> str:
     """The trunk a `git push` run in `tree` with these arguments writes, or "" for none.
 
-    The trunk is the default branch and every name a project calls one. The branch the tree
+    The trunk is the branch git names (`gitctx.trunk`, decision 0137). The branch the tree
     stands on is asked of git only when the arguments leave it to decide.
     """
-    default = default_branch(ctx)
-    trunks = frozenset({*TRUNK_NAMES, default} - {""})
+    default = trunk(ctx).name
+    trunks = frozenset({default} - {""})
     named = trunk_pushed(args, "", trunks, default)
     if named:
         return named
@@ -959,6 +926,39 @@ def pushes_the_trunk(ctx: GitContext, tree: Path, args: list[str]) -> str:
         return ""
     branch = proc.stdout.strip() if proc.returncode == 0 else ""
     return trunk_pushed(args, branch, trunks, default) if branch not in ("", "HEAD") else ""
+
+
+def founds_the_remote(tree: Path, args: list[str], created: bool) -> bool:
+    """Whether this push is the first a remote gets: one this clone has never fetched a branch
+    from, made on the same line by `gh repo create` or holding no branch when git asks it.
+
+    `gh repo create --source . --remote origin` and then `git push -u origin main` was refused
+    as a push to the trunk: an empty remote has no trunk, no base a pull request could be opened
+    against, and the refusal's `claude-bp-ship --pr` had nowhere to go (#423). A remote this
+    clone knows a branch of, one git cannot reach, or one that answers with any branch keeps the
+    refusal. The question goes to the remote only for a push that would otherwise be refused.
+    """
+    words = _push_words(args) or []
+    remote = words[0] if words else "origin"
+    try:
+        known = subprocess.run(["git", "for-each-ref", "--count=1", "--format=%(refname)",
+                                f"refs/remotes/{remote}/"], cwd=str(tree), capture_output=True,
+                               encoding="utf-8", errors="surrogateescape", timeout=10)
+        if known.returncode != 0 or known.stdout.strip():
+            return False
+        if created:
+            return True
+        asked = subprocess.run(["git", "ls-remote", "--heads", remote], cwd=str(tree),
+                               capture_output=True, encoding="utf-8", errors="surrogateescape",
+                               timeout=REMOTE_ASKED_SECONDS,
+                               env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return asked.returncode == 0 and not asked.stdout.strip()
+
+
+# How long the gate waits for a remote to say whether it holds any branch: past it, refused.
+REMOTE_ASKED_SECONDS = 6
 
 
 # The options of `git push` that take the next word as their value.
@@ -1022,29 +1022,63 @@ def _subcommand_of(argv: list[str]) -> tuple[str, list[str]]:
 # Pathspecs that mean "whatever is in the tree" rather than "what I worked on". `-u`
 # belongs here too: it updates every tracked file anywhere in the checkout, which is the
 # same accident with a narrower blast radius.
-_EVERYTHING = {"-A", "--all", "--no-ignore-removal", "-u", "--update", "."}
-
-
-def stages_everything(command: str) -> bool:
-    """Does this line stage the whole tree instead of the paths the session names?
+def stages(command: str) -> bool:
+    """Does a command of this line stage with `git add`, or with `git commit -a`?
 
     Decided on the PROGRAM and its subcommand, never on the text: `echo "git add -A"` is a
     sentence about staging, and a gate that matched the string refused the tool being used
     to investigate it (#76).
     """
+    return bool(_staging_commands(command))
+
+
+def _staging_commands(command: str) -> list[tuple[list[str], list[str], bool]]:
+    """Each `git add` and `git commit -a` of the line: the trees `-C` points it at, the arguments
+    `git add --dry-run` is asked with, and whether a word of them is an expansion only the shell
+    can fill in."""
     from . import shellcmd
 
-    return any(_stages_all(argv) for argv in shellcmd.acting(command or ""))
+    found = []
+    for each in shellcmd.parse(command or "").commands:
+        pointed, verb, args = split_git(shellcmd.unwrapped(each.argv()))
+        if verb == "add":
+            asked = [arg for arg in args if arg not in _INTERACTIVE]
+        elif verb == "commit" and any(_is_commit_all(arg) for arg in args):
+            asked = ["-u"]
+        else:
+            continue
+        found.append((pointed, asked, any(word.expands for word in each.words)))
+    return found
 
 
-def _stages_all(argv: list[str]) -> bool:
-    """Does this one command stage the whole tree? False for anything that is not git."""
-    if not argv or argv[0].rsplit("/", 1)[-1] != "git":
-        return False
-    sub, args = _subcommand_of(argv)
-    if sub == "add":
-        return any(arg in _EVERYTHING for arg in args)
-    return sub == "commit" and any(_is_commit_all(arg) for arg in args)
+# What makes `git add` ask which hunks; asked without it, git names every path it could stage.
+_INTERACTIVE = {"-p", "--patch", "-i", "--interactive", "-e", "--edit"}
+
+
+def staged_by(command: str, tree: Path) -> list[str] | None:
+    """The paths, from the root of `tree`, this line's `git add`s and `git commit -a`s would
+    stage, as git itself says with `git add --dry-run` and the same arguments: `./`, `:/`, `*`,
+    `-Av` and `--al` are the whole tree to git, and a list of them was always one spelling short.
+    None where git cannot say: an argument only the shell can fill in, or git refusing."""
+    staged: list[str] = []
+    for pointed, asked, expands in _staging_commands(command):
+        if expands:
+            return None
+        where = tree
+        for directory in pointed:
+            where = where / directory
+        try:
+            done = subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(where), "add",
+                                   "--dry-run", *asked], capture_output=True, encoding="utf-8",
+                                  errors="surrogateescape", timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError):
+            # Fails closed: the gate reads None as staging every path of somebody else's.
+            return None
+        if done.returncode:
+            return None
+        staged += [line.split(" ", 1)[1].strip("'") for line in done.stdout.splitlines()
+                   if line.startswith(("add '", "remove '"))]
+    return staged
 
 
 def _is_commit_all(arg: str) -> bool:
@@ -1116,11 +1150,12 @@ def _claimed_here(ctx: GitContext, session_id: str) -> set[str]:
 
 
 def _under(path: str, claim: str) -> bool:
-    """Is `path` the claimed path, or inside it when the claim names a directory?"""
-    claim = claim.strip().rstrip("/")
-    if not claim or claim == ".":
-        return False
-    return path == claim or path.startswith(claim + "/")
+    """Is `path` the claimed path, or inside it when the claim names a directory
+    (`plan.covers`)? Not where a sibling's claim names the whole tree: that claims nothing
+    of what this session may commit."""
+    from . import plan
+
+    return posixpath.normpath(claim.strip() or ".") != "." and plan.covers(claim, path)
 
 
 def _dirty_paths(ctx: GitContext) -> list[str]:
@@ -1141,141 +1176,6 @@ def _dirty_paths(ctx: GitContext) -> list[str]:
     except Exception:  # noqa: BLE001 - see above
         return []
     return [path for path in (_porcelain_path(line) for line in raw.splitlines()) if path]
-
-
-def commit_message(command: str) -> str:
-    """The message out of a `git commit -m` command line, or empty if there is none.
-
-    Empty, too, when the shell writes the message rather than the command line: judging
-    `"$(cat <<'EOF'"` as a thirteen-character subject refused every multi-line commit Claude
-    Code makes, and a `"$MSG"` is a variable name, not a message.
-    """
-    heredoc = _HEREDOC_MESSAGE.search(command)
-    if heredoc:
-        return heredoc.group("body")
-    command = _HEREDOC_DATA.sub(" ", command)
-    parsed = shellcmd.commands(command)
-    if not parsed:
-        # Not tokenisable here, so the text is all there is to go on.
-        return _message_by_pattern(command)
-    # From the shell's own reading of the line, not a pattern over its text. The pattern
-    # ended the message at the first quote it met: `-m "Handle \"quoted\" fields …"` was
-    # judged as `Handle \`, `-m 'Don'\''t crash …'` as `Don` — refusals no rewording could
-    # satisfy — and a `git commit` inside a heredoc being written to a script was judged
-    # as if it were being run.
-    for argv in parsed:
-        if argv[0].rsplit("/", 1)[-1] != "git":
-            continue
-        # Past git's own options: `git -C <tree> commit -m …` is how a session commits in
-        # its tree from anywhere, and reading only `argv[1]` let every such message through.
-        verb, args = _subcommand_of(argv)
-        if verb == "commit":
-            message = _message_argument(args)
-            if message is not None:
-                return "" if _EXPANDED.search(message) else message
-    return ""
-
-
-def _message_by_pattern(command: str) -> str:
-    match = COMMIT_MESSAGE.search(command)
-    if not match or (match.group("q") == '"' and _EXPANDED.search(match.group("message"))):
-        return ""
-    return match.group("message")
-
-
-# `git commit` flags that take no value, so `-am`, `-qm` and `-vm` are still the message flag.
-_VALUELESS = set("aeinqsvz")
-
-
-def _message_argument(args: list[str]) -> str | None:
-    """The first `-m`/`--message` value among `git commit`'s arguments, None for none."""
-    for index, arg in enumerate(args):
-        if arg == "--":
-            return None
-        if arg.startswith("--message="):
-            return arg.split("=", 1)[1]
-        glued = _glued_message(arg)
-        if glued:
-            return glued
-        if arg == "--message" or glued == "":
-            return args[index + 1] if index + 1 < len(args) else ""
-    return None
-
-
-def _glued_message(arg: str) -> str | None:
-    """For a short-flag cluster that ends in the message flag: what is glued after the `m`.
-
-    `-m` and `-am` give "" (the message is the next argument), `-mwip` gives "wip", and
-    anything that is not such a cluster gives None.
-    """
-    if not arg.startswith("-") or arg.startswith("--") or "m" not in arg:
-        return None
-    before, _, after = arg[1:].partition("m")
-    return after if set(before) <= _VALUELESS else None
-
-
-# How many recent subjects decide whether this repository has a convention, and how many
-# of them must carry it. A majority rather than any, so one `fix: …` in a hundred plain
-# subjects does not impose a convention on a repository that plainly has none.
-_HISTORY_READ = 20
-_CONVENTION_SHARE = 0.5
-
-
-def uses_conventional_commits(ctx: GitContext) -> bool:
-    """Does this repository's own history use conventional commits?
-
-    Asked because the gate was imposing one on repositories that had never had one: a
-    scratch repository with a single commit was refused `git commit -m "add the parser"`
-    over a convention nobody in it had ever used and the founder had not asked for (#215).
-
-    A convention is a fact about a project, and this repository writes it down in the one
-    place that cannot be wrong about it — its own log. An empty or unreadable history reads
-    as "no convention", which is the direction that refuses less.
-    """
-    from .gitctx import _run
-
-    try:
-        listing = _run(
-            ["log", f"-{_HISTORY_READ}", "--no-merges", "--format=%s"],
-            ctx.worktree_root, check=False,
-        )
-    except Exception:  # noqa: BLE001 - an unreadable log is not a convention
-        return False
-    subjects = [line.strip() for line in listing.splitlines() if line.strip()]
-    if not subjects:
-        return False
-    carried = sum(1 for subject in subjects if CONVENTIONAL.match(subject))
-    return carried >= max(1, int(len(subjects) * _CONVENTION_SHARE))
-
-
-def message_complaint(message: str, conventional: bool = True) -> str:
-    """Why this message fails a reader six months from now. Empty when it is fine.
-
-    The audience is not a reviewer — there is none. It is the next session, which will
-    `git log` this file to work out why it looks the way it does. "fix" answers nothing.
-    """
-    subject = message.strip().splitlines()[0].strip() if message.strip() else ""
-    if not subject:
-        return "the commit message is empty"
-    if subject.lower().rstrip(".!") in _EMPTY_MESSAGES:
-        return (
-            f"{subject!r} describes committing, not the change. The next session will read "
-            "this to work out why the code looks the way it does."
-        )
-    if len(subject) < MIN_SUBJECT_CHARS:
-        return f"{subject!r} is {len(subject)} characters; say what changed and why"
-    if len(subject) > MAX_SUBJECT_CHARS and "\n" not in message.strip():
-        return (
-            f"the subject is {len(subject)} characters. Keep it under {MAX_SUBJECT_CHARS} "
-            "and put the detail in a body after a blank line."
-        )
-    if conventional and not CONVENTIONAL.match(subject) and not GENERATED.match(subject):
-        return (
-            f"{subject!r} is not a conventional commit. Use `type(scope): summary` — "
-            "feat, fix, docs, refactor, perf, test, build, ci, chore. It is machine-readable, "
-            "drives changelogs and versioning, and its scope names the subsystem."
-        )
-    return ""
 
 
 def conflict_complaint(content: str) -> str:

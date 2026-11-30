@@ -43,6 +43,11 @@ class VouchCase(RepoCase):
     def assertSilent(self, line: str, **kw):
         self.assertEqual("", self.vouches(line, **kw), f"vouched for: {line}")
 
+    def ignore(self, *patterns: str) -> None:
+        """Where this project keeps its credentials, as its `.gitignore` says: what the vouch
+        asks of git before it lets a read through."""
+        (self.repo / ".gitignore").write_text("".join(f"{p}\n" for p in patterns), encoding="utf-8")
+
     def decided(self, line: str):
         """What the real hook decides about this line, driven the way the harness drives it."""
         proc = self.run_hook("pre-tool", {
@@ -203,6 +208,7 @@ class TestTheBoundaryDoesNotMove(VouchCase):
             self.assertSilent(line)
 
     def test_credentials_are_not_read_aloud(self):
+        self.ignore(".env", ".secrets/", "*.pem")
         for line in ("cat .env", "cat .secrets/vps", "grep -r pass ~/.aws/credentials",
                      "cat backend/server.pem"):
             self.assertSilent(line)
@@ -279,6 +285,7 @@ class TestAProgramsOwnOptionsAreDoors(VouchCase):
             self.assertSilent(line)
 
     def test_a_value_joined_to_its_option_is_a_path_like_any_other(self):
+        self.ignore(".env")
         outside = self.repo.parent / "elsewhere"
         for line in (f"pytest -q --junitxml={outside}/r.xml", f"grep --file={outside}/p x .",
                      f"diff --from-file={outside}/x Makefile", f"wc --files0-from={outside}/list",
@@ -348,6 +355,7 @@ class TestWritesInTheTreeTheSessionOccupies(RepoCase):
         self.assertEqual("", vouch.for_write(self.ctx(), sid(self.repo, "s1"), [made / "a.py"]))
 
     def test_a_credential_is_not_vouched_for_even_in_our_own_tree(self):
+        (self.repo / ".gitignore").write_text(".env\n", encoding="utf-8")
         self.assertEqual("", vouch.for_write(
             self.ctx(), sid(self.repo, "s1"), [self.repo / ".env"]))
 
@@ -506,7 +514,7 @@ class TestTheGateVouchesThroughTheRealHook(RepoCase):
         `allow_tool` would be a way past this gate rather than the last word on a call it
         had already decided to allow.
         """
-        payload = 'AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"\n'
+        payload = 'GITHUB_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n'
         target = self.repo / "config.py"
         self.assertEqual(vouch.WRITE, vouch.for_write(self.ctx(), sid(self.repo, "s1"), [target]),
                          "the fixture proves nothing: this path was not vouchable to begin with")

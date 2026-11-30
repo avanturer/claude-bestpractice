@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Name each skill a pack copied from another repository whose upstream has changed since.
+"""Name each copy of another repository's files whose upstream has changed since: a pack's
+skills, and the credential formats vendored from gitleaks (`secretformats`, decision 0142).
 
 A pack ships copies, never links: a copy is reviewed, held to this repository's checks and
 trimmed to its budget, and a link would load whatever the upstream pushed last, with the
@@ -17,6 +18,7 @@ Exit 0: nothing moved. 1: something moved, listed. 2: GitHub could not be asked.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import sys
@@ -75,14 +77,38 @@ def _field(answer: object, key: str) -> str:
     return answer[key]
 
 
+def copies() -> list[tuple[Path, tuple[str, str, str, str], str]]:
+    """Each copy of another repository's files with (owner, repo, path, commit) it was taken
+    from and the command that rebuilds it: a pack's skills, and gitleaks' credential formats."""
+    found = [(path, source, f"python3 tools/vendor_skill.py {path.parent.name} --checkout "
+                            f"<a clone of {source[0]}/{source[1]}>")
+             for path in sorted(ROOT.glob("packs/*/skills/*/SKILL.md"))
+             if (source := skills.upstream(path)) is not None]
+    formats = ROOT / "plugin" / "lib" / "claude_bestpractice" / "secretformats.py"
+    if formats.is_file():
+        upstream = _assigned(formats, "UPSTREAM")
+        owner, repo = upstream["repo"].split("/", 1)
+        found.append((formats, (owner, repo, upstream["path"], upstream["commit"]),
+                      "python3 tools/vendor_gitleaks.py <its config and LICENSE at the new commit> "
+                      "--commit <the new commit>"))
+    return found
+
+
+def _assigned(path: Path, name: str) -> dict:
+    """The literal `name` is assigned in the module at `path`, read without importing it."""
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(target, "id", "") == name for target in node.targets):
+            return ast.literal_eval(node.value)
+    raise ValueError(f"{path.name} assigns no {name}")
+
+
 def main(get: Fetch = fetch) -> int:
-    copies = [(path, source) for path in sorted(ROOT.glob("packs/*/skills/*/SKILL.md"))
-              if (source := skills.upstream(path)) is not None]
-    if not copies:
+    found = copies()
+    if not found:
         print("upstream: no pack skill is a copy of another repository's")
         return 0
     changed, failed = [], []
-    for path, (owner, repo, folder, commit) in copies:
+    for path, (owner, repo, folder, commit), refresh in found:
         rel = path.relative_to(ROOT)
         try:
             said = moved(owner, repo, folder, commit, get)
@@ -90,11 +116,10 @@ def main(get: Fetch = fetch) -> int:
             failed.append(f"- {rel}: {owner}/{repo} could not be asked ({exc})")
             continue
         if said:
-            changed.append(f"- {rel}: {said}. Refresh: `python3 tools/vendor_skill.py "
-                           f"{path.parent.name} --checkout <a clone of {owner}/{repo}>`")
+            changed.append(f"- {rel}: {said}. Refresh: `{refresh}`")
     for line in changed + failed:
         print(line)
-    print(f"upstream: {len(copies)} cop(ies), {len(changed)} changed upstream, "
+    print(f"upstream: {len(found)} cop(ies), {len(changed)} changed upstream, "
           f"{len(failed)} not asked")
     return 1 if changed else 2 if failed else 0
 

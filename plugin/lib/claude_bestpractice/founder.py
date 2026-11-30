@@ -47,7 +47,7 @@ _MOST_BYTES = 64 * 1024 * 1024
 
 # A line worth decoding at all. Nearly none are, and this keeps a large transcript cheap: one
 # holding a word, or a message sent into a running turn, whose moment no hook records.
-_A_LITERAL = re.compile(rb"(?i)\+(?:merge|release|deploy|migration|refreeze)")
+_A_LITERAL = re.compile(rb"(?i)\+(?:merge|release|deploy|migration|refreeze|nopr)")
 _QUEUED = b'"queued_command"'
 
 
@@ -176,7 +176,7 @@ def _what_follows_our_voice(text: str) -> str:
     """
     closing: list[str] = []
     for line in reversed(text.rstrip().split("\n")):
-        if line.strip() and not config.only_approvals(line):
+        if line.strip() and not config.only_the_founders_word(line):
             break
         closing.append(line)
     return "\n".join(reversed(closing))
@@ -237,10 +237,11 @@ def approvals_said(prompt: str) -> dict[str, str]:
 
 
 def switches_said(prompt: str) -> dict[str, str]:
-    """The gate switches a message throws, read as `prompt-capture` reads them."""
+    """The gate switches a message throws, read as `prompt-capture` reads them: from what the
+    founder typed (`founders_word`), as a grant is read (`approvals_said`)."""
     from . import sessions
 
-    typed = sessions.without_the_goal_command(strip_envelopes(prompt))
+    typed = sessions.without_the_goal_command(founders_word(prompt))
     return config.switches_in(redact.scrub(redact.strip_control(typed)))
 
 
@@ -431,7 +432,8 @@ TURN_TEXT = {"CronCreate": "prompt", "ScheduleWakeup": "prompt", "SendMessage": 
 # Each grant as a refusal names it: in backticks, as every message of this plugin's names the
 # founder's word, so that no line it prints is one that grants.
 _NAMED = {config.APPROVE_MERGE: "`+merge`", config.APPROVE_RELEASE: "`+release`",
-          config.APPROVE_MIGRATION: "`+migration`", config.APPROVE_REFREEZE: "`+refreeze`"}
+          config.APPROVE_MIGRATION: "`+migration`", config.APPROVE_REFREEZE: "`+refreeze`",
+          config.APPROVE_NOPR: "`+nopr`"}
 
 
 def written_for_a_turn(tool_name: str, tool_input: Any) -> list[str]:
@@ -797,8 +799,15 @@ def heard(ctx: GitContext, approvals: dict[str, str], session_id: str, *, at: fl
         # Kept by the chat it was said to: a word about the freeze in front of one chat is not
         # another chat's to spend on its own (decision 0121).
         config.pool_word(ctx, config.APPROVE_REFREEZE, harness or config.ANY_CHAT)
+    if config.APPROVE_NOPR in granted:
+        # About the branch the chat is on as it is said, and that chat's (decision 0128). That
+        # branch is the one its Stop gate judges: a chat whose shell stands in the main checkout
+        # while its work is in the tree made for it is owed no demand there (#213, 0124).
+        from . import worktree
+
+        pullrequest.decline(worktree.working_context(ctx, session_id), harness or config.ANY_CHAT)
     config.record_switches(ctx, {key: value for key, value in granted.items()
-                                 if key != config.APPROVE_REFREEZE})
+                                 if key not in (config.APPROVE_REFREEZE, config.APPROVE_NOPR)})
     _log(ctx)
     store.append_jsonl(store.tier_b(ctx, WORDS), {
         "id": ident, "at": at, "source": source, "kinds": sorted(approvals), "harness": harness,

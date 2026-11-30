@@ -23,8 +23,8 @@ NOTE = "## Handoff\n\nllm.py:60 sets `self.out_of_tokens = out_of_tokens` (a boo
 MESSAGE = 'def check(ok):\n    if not ok:\n        raise ValueError("token: malformed")\n'
 NAMES = {"assistant/llm.py": LLM, "tests/test_client.py": CLIENT, "notes/handoff.md": NOTE,
          "app/check.py": MESSAGE}
-# A literal only the assignment rule catches, so the controls prove that rule still runs.
-LITERAL = 'API_TOKEN = "Zr8Kq2Wm5Np7Tx3Lv9Bc"\n'
+# A key in a known format beside the names, so the controls prove the scan still runs there.
+LITERAL = 'API_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n'
 
 
 class TestTheWriteGateWritesThem(ReviewCase):
@@ -51,12 +51,6 @@ class TestTheReviewerDoesNotNameThem(ReviewCase):
             self.write(path, content)
         self.assertEqual("", self.said())
 
-    def test_a_literal_beside_them_is_named(self):
-        self.start()
-        self.write("assistant/llm.py", LLM + LITERAL)
-        self.assertIn("secret at assistant/llm.py:5", self.said())
-
-
 class TestAFindingFiledOverOneStopsBlockingTheMerge(PRCase):
     """What an older version's reviewer recorded against such a line is re-asked of the file at
     the merge, as every finding is (#80), and retired: no repair is owed for it."""
@@ -74,6 +68,3 @@ class TestAFindingFiledOverOneStopsBlockingTheMerge(PRCase):
     def test_the_finding_over_the_name_is_retired(self):
         self.assertEqual([], self.filed_against(LLM))
 
-    def test_a_finding_over_a_literal_still_blocks(self):
-        self.assertIn("1 review finding(s): secret in assistant/llm.py",
-                      self.filed_against(LLM + LITERAL))

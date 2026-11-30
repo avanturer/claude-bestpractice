@@ -42,19 +42,16 @@ CARD_CHARS = 400
 # brief, so that a chat of long messages still starts its agents small.
 WORDS_CHARS = 3_000
 
-# The agents that are sent to find something, not to make or judge the change: the founder's
-# words are not theirs to hold the work to, and each would pay for them on every search.
-SEARCHERS = frozenset({"explore", "claude-code-guide"})
-
-
 def hears_the_founder(ctx, kind: str) -> bool:
     """Is an agent of `kind` one that makes or judges the work, and so told what was asked?
 
-    A fork has the chat's own context, the words in it. One that reads no tree is sent to the
-    web (decision 0107)."""
+    A fork has the chat's own context, the words in it. A built-in searcher is sent to find
+    something, not to make or judge the change: the founder's words are not its to hold the work
+    to, and it would pay for them on every search. One that reads no tree is sent to the web
+    (decision 0107)."""
     from claude_bestpractice import subagents
 
-    return not (subagents.is_a_fork(kind) or kind.strip().split(":")[-1].lower() in SEARCHERS
+    return not (subagents.is_a_fork(kind) or subagents.searches(kind)
                 or subagents.reads_no_tree(ctx, kind))
 
 
@@ -92,7 +89,9 @@ def main() -> None:
     ctx = hookio.repo(event.cwd or os.getcwd())
     # The one event that names the agent's kind: a reviewer starting here is the review a merge
     # past the short path waits for, on the diff the branch has now (decision 0120).
-    mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""))
+    # Under its id, which its verdict comes back under (#426).
+    mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""),
+                             str(event.raw.get("agent_id") or ""))
 
     parts = [knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET)]
     try:

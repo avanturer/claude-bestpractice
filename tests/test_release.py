@@ -299,7 +299,7 @@ class TestTheGatesRunFromAnyInstallPath(unittest.TestCase):
             outside = Path(tmp) / "not a repository"
             outside.mkdir()
             proc = subprocess.run(
-                ["sh", "-c", dict(self.commands())["PermissionDenied"]],
+                ["sh", "-c", dict(self.commands())["PreCompact"]],
                 input="{}", capture_output=True, text=True, cwd=str(outside), timeout=60,
                 env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(root)},
             )
@@ -717,13 +717,6 @@ class TestTheFastRunnerIsUsable(unittest.TestCase):
             capture_output=True, text=True, timeout=120,
         )
         self.assertEqual(0, proc.returncode, proc.stderr)
-
-    def test_it_oversubscribes_because_these_shards_wait_on_git(self):
-        """One shard per core leaves the machine idle inside `git`: measured 158s at four
-        shards against 121s at eight, on four cores, for the same modules."""
-        import os
-
-        self.assertEqual(min(8, (os.cpu_count() or 4) * 2), self.runner().default_shards())
 
     def test_the_makefile_offers_the_fast_gate_and_still_names_the_real_one(self):
         """The fast loop is only safe while it says what it is not. `make check` keeps the

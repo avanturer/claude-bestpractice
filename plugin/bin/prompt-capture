@@ -218,14 +218,12 @@ def main() -> None:
         # filename is not a credential. Scrubbing first would lose real paths. Under every
         # id this session has, because the Stop gate reads whichever one it ends as.
         sessions.instruct(ctx, event.session_id, fresh, statement, MAX_TASK_PATHS)
-    # And the fan-out budget starts again. The founder asking a second question is a new
-    # piece of work, not a continuation of the delegation the last one needed. Before the
-    # record below, whose lock could otherwise end this hook first and leave the new turn's
-    # spawns counted against the last one's budget.
-    sessions.touch(ctx, event.session_id, spawns_this_turn=0, spawn_calls=[],
-                   research_spawns_this_turn=0, research_spawn_calls=[])
     if prompt:
-        _keep_the_words(ctx, event, safe)
+        # As typed, `/goal` and all: what the statement above instructs is the condition,
+        # but what the founder said is the command, and the restore after a compaction names
+        # it as the opening request (#424).
+        _keep_the_words(ctx, event, redact.scrub(redact.strip_control(
+            strip_envelopes(event.prompt or "").strip())))
 
     hookio.emit_silent()
 

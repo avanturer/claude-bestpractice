@@ -34,17 +34,15 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from . import __version__, freeze, hookio, provenance, redact, store, suites, testcount, witness
-from .gitctx import GitContext, changed_files, quiet_env
+from . import __version__, freeze, hookio, plan, redact, store, suites, testcount, witness
+from .gitctx import GitContext, quiet_env
 
 # Consecutive Stop blocks before we stop blocking and leave a durable marker instead.
 # The platform overrides the hook after 8, so escalating past that just burns turns.
@@ -439,8 +437,9 @@ def _is_exempt(rel: str, exempt: list[str], globs: list[str], byproducts: set[st
     called docs/ or target/ invisible, so a red suite in ordinary domain code finished
     silently green.
 
-    A TEST DIRECTORY is exempt from scope drift and from nothing else. It is on the default
-    list so that the test this gate demands is not called spill, and read here as well it
+    A TEST (`testcount.a_test_path`, wherever it lies) is exempt from scope drift and from
+    nothing else. Test directories are on the default list so that the test this gate demands
+    is not called spill, and read here as well the list
     left a turn whose whole diff was a test with nothing to verify: a new failing test, or
     an existing one broken or skipped, finished silently while the suite run by hand said
     FAILED. A change to a test is exactly a change the suite has to answer for.
@@ -456,8 +455,7 @@ def _is_exempt(rel: str, exempt: list[str], globs: list[str], byproducts: set[st
     under reports/ — so a repository whose source lived there had that service made
     invisible and Stop exited 0 over a real regression.
     """
-    if any(rel == p or rel.startswith(p.rstrip("/") + "/") for p in exempt
-           if not testcount.in_test_directory(p.rstrip("/") + "/")):
+    if any(plan.covers(p, rel) for p in exempt) and not testcount.a_test_path(rel):
         return True
     if byproducts & set(rel.split("/")) and not rel.endswith(SOURCE_SUFFIXES):
         return True
@@ -504,7 +502,7 @@ def _issue_nonce(ctx: GitContext) -> str:
     One file per run, named by its token. It was one file for the whole clone — Tier B is
     the common git directory, shared by every worktree — so a Stop in a sibling tree
     overwrote a run's token mid-flight, whichever run ended first deleted the other's, and
-    the clean re-run never deleted its own: the guard lapsed exactly while two sessions
+    a run never deleted its own: the guard lapsed exactly while two sessions
     were verifying at once, which is the ordinary state of this product.
     """
     nonce = hashlib.sha256(os.urandom(32)).hexdigest()[:32]
@@ -615,8 +613,8 @@ def verify(ctx: GitContext, globs: list[str], changed: list[str], command: list[
     before anybody guessed (#206).
 
     `deadline` is when the Stop hook's time for running suites is spent, and everything run
-    here shares it — the plan, and the repository's command after it. It is the caller's
-    because the clean re-run that follows shares it too. Left out, the plan starts its own
+    here shares it — the plan, and the repository's command after it. It is the caller's,
+    who names the Stop's one clock. Left out, the plan starts its own
     clock and a lone repository-wide run is given the whole budget, as before.
     """
     if not changed:
@@ -777,7 +775,7 @@ def _run_one(ctx: GitContext, globs: list[str], changed: list[str], suite, tree:
     # Under this gate's recursion token like every other run it starts: a suite that fires
     # the Stop gate on this clone — this plugin's own does — would otherwise have the gate
     # it started drive the suite again, one level deeper each time, until the hook's budget
-    # ran out. Only the project's own command and the clean re-run carried one.
+    # ran out. Only the project's own command carried one.
     nonce = _issue_nonce(ctx)
     try:
         seen = witness.run(ctx, {VERIFYING_ENV: nonce, **own}, suite.root(ctx), seconds)
@@ -866,9 +864,9 @@ def not_this_trees_code(ctx: GitContext, failing: list[str], changed: list[str])
     its own business, and excusing one failure in a set that includes theirs would be this
     gate helping to ship a break.
     """
-    from .gitctx import trunk_ref
+    from .gitctx import trunk as the_trunk
 
-    trunk = trunk_ref(ctx)
+    trunk = the_trunk(ctx).remote
     files = _none_of_them_mine(failing, changed)
     if not trunk or not files:
         return ""
@@ -946,9 +944,9 @@ def behind_the_trunk(ctx: GitContext) -> str:
     run inside the longest-lived hook in this plugin, and merging the trunk in is a decision
     about somebody's working tree.
     """
-    from .gitctx import trunk_ref
+    from .gitctx import trunk as the_trunk
 
-    trunk = trunk_ref(ctx)
+    trunk = the_trunk(ctx).remote
     behind = _behind(ctx, trunk) if trunk else 0
     if not behind:
         return ""
@@ -1480,7 +1478,8 @@ def _packages_in(parent: Path) -> list[str]:
     except OSError:
         return []
     return [entry.name for entry in entries
-            if (entry / "__init__.py").is_file() and not entry.name.startswith((".", "_", "test"))]
+            if (entry / "__init__.py").is_file() and not entry.name.startswith((".", "_"))
+            and not testcount.a_test_path(f"{entry.name}/__init__.py")]
 
 
 def _shadowed_package(root: Path, env: dict[str, str] | None = None,
@@ -1497,9 +1496,8 @@ def _shadowed_package(root: Path, env: dict[str, str] | None = None,
     put a different copy of the same package first on `sys.path`. The gate ran the suite
     itself, observed exit 0, and was right about the exit code and wrong about the tree.
 
-    This is the failure the clean-checkout re-run exists for, but that is gated on stage
-    and every library is `prototype`, so on exactly the repositories most likely to be
-    pip-installed the defence was off. This costs one interpreter start per top-level
+    Nothing else here catches it: the gate runs only in the working tree, and a library is the
+    repository most likely to be pip-installed. This costs one interpreter start per top-level
     package before the gate's own run, and again on its green path.
     """
     candidates = [name for parent in (root, root / "src") for name in _packages_in(parent)]
@@ -1649,372 +1647,187 @@ def _judge_green_run(
     return _judge_by_counts(ctx, command, tail, suite=suite)
 
 
-# "1 passed", "3 failed, 2 passed in 0.1s", "1 skipped in 0.01s", "no tests ran".
-_OUTCOMES = re.compile(
-    r"(?<![\w.])(\d+)\s+(passed|failed|errors?|xpassed|xfailed|skipped|deselected|ignored)\b"
-)
-_DID_NOT_RUN = {"skipped", "deselected", "ignored"}
-_BROKE = {"failed", "error", "errors"}
-# unittest says "FAILED (failures=1, errors=2)" rather than counting in the outcome line.
-_UNITTEST_BROKE = re.compile(r"(?:failures|errors)=(\d+)")
+# What a run says it did is read from its runner's own summary, in that runner's own grammar, and
+# from nothing else: a line counts only when it is, whole, the line the runner ends a run with.
+# Any "N errors" anywhere used to be read, so an exit-0 run that logged "INFO upstream: gave up
+# after 3 errors" before "50 passed" was counted as 3 failures in 53 tests (card 0044). Where no
+# runner's summary is found the outcome is unknown: `_judge_by_counts` allows that unverified,
+# and never files it green. Each format is checked against the real runner where one is installed
+# (tests/test_a_runs_outcome_is_its_runners_summary.py). Every summary found is one run's, and
+# their counts add up: a recipe may run two runners, and a failure in either is a failure.
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+# pytest's last line, `-q` or framed in `=`: "1 failed, 2 passed, 1 error in 0.03s", "no tests
+# ran in 0.01s", "61.20s (0:01:01)" past a minute. `-qq` prints none.
+_PYTEST_SUMMARY = re.compile(r"^(?:=+ )?(?P<parts>no tests ran|\d+ [a-z][a-z ]*?(?:, \d+ [a-z][a-z ]*?)*)"
+                             r" in \d+(?:\.\d+)?s(?: \([^()]*\))?(?: =+)?$")
+_COUNTED = re.compile(r"(\d+) ([a-z][a-z ]*)")
+_PYTEST_RAN = {"passed", "failed", "error", "errors", "xfailed", "xpassed"}
+_PYTEST_BROKE = {"failed", "error", "errors"}
+# unittest's "Ran 6 tests in 0.001s", then "OK (skipped=1)", "FAILED (failures=1, errors=1, …)"
+# or "NO TESTS RAN".
+_UNITTEST_RAN = re.compile(r"^Ran (\d+) tests? in \d+\.\d+s$")
+_UNITTEST_SAID = re.compile(r"^(?:OK|FAILED|NO TESTS RAN)(?: \((?P<parts>[a-z ]+=\d+(?:, [a-z ]+=\d+)*)\))?$")
+_UNITTEST_COUNTED = re.compile(r"([a-z ]+)=(\d+)")
+_UNITTEST_BROKE = {"failures", "errors", "unexpected successes"}
+# node:test's closing block, `# tests 3` … `# duration_ms 94.2` in TAP and `ℹ tests 3` … from
+# the spec reporter. A todo and a skip are in `tests` and in neither `pass` nor `fail`; a
+# cancelled test is broken, as node's exit status says.
+_NODE_SUMMARY = re.compile(r"^[#ℹ] (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) "
+                           r"(\d+(?:\.\d+)?)$")
+# mocha's "  2 passing (3ms)", then "  1 pending" and "  1 failing" where there are any.
+_MOCHA_PASSING = re.compile(r"^\s*(\d+) passing \(\d+(?:\.\d+)?[a-z]+\)$")
+_MOCHA_MORE = re.compile(r"^\s*(\d+) (pending|failing)$")
+# jest's "Test Suites: 1 failed, 2 passed, 3 total" over "Tests:       1 failed, 4 passed, 5 total".
+_JEST_TESTS = re.compile(r"^Tests:\s+(?P<parts>(?:\d+ [a-z]+, )*)(?:\d+ of )?(?P<total>\d+) total$")
+_JEST_SUITES = re.compile(r"^Test Suites:\s+(?P<parts>(?:\d+ [a-z]+, )*)(?:\d+ of )?\d+ total$")
+# vitest's " Test Files  1 failed | 1 passed (2)" over "      Tests  1 failed | 3 passed (4)".
+_VITEST_TESTS = re.compile(r"^\s*Tests\s+(?P<parts>\d+ [a-z ]+?(?: \| \d+ [a-z ]+?)*) \((?P<total>\d+)\)$")
+_VITEST_FILES = re.compile(r"^\s*Test Files\s+(?P<parts>\d+ [a-z ]+?(?: \| \d+ [a-z ]+?)*) \(\d+\)$")
+_NOT_RUN = {"skipped", "todo", "pending"}
+# cargo's line per test binary.
+_CARGO_SUMMARY = re.compile(r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; \d+ ignored; "
+                            r"\d+ measured; \d+ filtered out(?:; finished in \d+(?:\.\d+)?s)?$")
+# go test's line per package, and `--- PASS: TestX (0.00s)` per top-level test, which only `-v`
+# prints for a test that passed.
+_GO_PACKAGE = re.compile(r"^(ok  |FAIL|\?   )\t\S+(?:\t| )(.*)$")
+_GO_TEST = re.compile(r"^--- (PASS|FAIL|SKIP): \S+ \(\d+(?:\.\d+)?s\)$")
 
 
 def _failures_from_output(text: str) -> int:
-    """How many tests the runner itself says broke. Zero when it says nothing."""
-    counted = sum(int(n) for n, word in _OUTCOMES.findall(text) if word in _BROKE)
-    summary = _summary_counts(text)
-    return counted + sum(int(n) for n in _UNITTEST_BROKE.findall(text)) + summary[1]
-
-
-# Summaries that put the word BEFORE the number, or say it another way, so `_OUTCOMES` never
-# read them. node:test's `# pass 2` (its TAP reporter, which it uses whenever its output is
-# not a terminal, and tape's) and `ℹ pass 2` (the spec reporter newer releases default to);
-# mocha's `2 passing (3ms)`, `1 failing`, `1 pending`. A Node project using either was run
-# by the gate, passed, and finished UNVERIFIED as "reported no test counts" — correct work
-# filed as a failed attempt, and the pull request held on it.
-_NODE_SUMMARY = re.compile(r"(?m)^[#ℹ]\s*(tests|pass|fail|cancelled|skipped|todo)\s+(\d+)\s*$")
-_MOCHA_SUMMARY = re.compile(r"(?m)^\s*(\d+)\s+(passing|failing|pending)\b")
-
-
-def _summary_counts(text: str) -> tuple[int, int]:
-    """(executed, broke) from a node:test or mocha summary, or (-1, 0) when there is none.
-
-    node:test counts a todo and a skipped test in `tests` but in neither `pass` nor `fail`, so
-    what ran is `pass` + `fail`; a cancelled test counts as broken, as node's exit status does.
-    """
-    found = _NODE_SUMMARY.findall(text) or [(w, n) for n, w in _MOCHA_SUMMARY.findall(text)]
-    said: dict[str, int] = {}
-    for word, n in found:
-        said[word] = said.get(word, 0) + int(n)
-    if not said:
-        return -1, 0
-    broke = said.get("fail", 0) + said.get("cancelled", 0) + said.get("failing", 0)
-    return said.get("pass", 0) + said.get("passing", 0) + broke, broke
-
-
-_ZERO_RAN = re.compile(r"(?i)\b(no tests ran|collected 0 items|0 tests? (?:ran|executed))\b")
-
-# stdlib unittest reports differently from pytest — "Ran 3 tests" and "OK (skipped=3)".
-# Without these, `python -m unittest` fell through to "cannot tell" and an entirely
-# skipped stdlib suite was accepted, which is the same hole in a different runner. This
-# project's own suite is unittest, so the default path has to understand it.
-_UNITTEST_RAN = re.compile(r"^Ran (\d+) tests?\b", re.M)
-_UNITTEST_SKIPPED = re.compile(r"\bskipped=(\d+)")
+    """How many tests the runners' own summaries say broke. Zero when there is none."""
+    said = _runner_outcome(text)
+    return said[1] if said else 0
 
 
 def _executed_from_output(text: str) -> int:
-    """How many tests actually ran, read from the runner's own summary line.
+    """How many tests ran, by the runners' own summaries.
 
-    Returns -1 for "cannot tell", which the caller treats as ran. Refusing every runner
-    whose output we do not recognise would block most projects on their first turn, and
-    a wrong refusal is how a gate gets uninstalled. The artifact path stays strict.
+    -1 for "cannot tell", which the caller allows unverified: refusing every runner whose
+    output we do not recognise would block most projects on their first turn, and a wrong
+    refusal is how a gate gets uninstalled. The artifact path stays strict.
     """
-    if _ZERO_RAN.search(text):
-        return 0
-
-    ran = _UNITTEST_RAN.search(text)
-    if ran:
-        skipped = sum(int(n) for n in _UNITTEST_SKIPPED.findall(text))
-        return max(int(ran.group(1)) - skipped, 0)
-
-    summarised, _ = _summary_counts(text)
-    if summarised >= 0:
-        return summarised
-
-    outcomes = _OUTCOMES.findall(text)
-    if not outcomes:
-        return -1
-    # `1 skipped` alone means the runner was happy and nothing was asserted.
-    return sum(int(n) for n, word in outcomes if word not in _DID_NOT_RUN)
+    said = _runner_outcome(text)
+    return said[0] if said else -1
 
 
-# Installed dependencies are gitignored by every ecosystem, so a clean checkout has none
-# of them and the suite fails on imports rather than on the code. Symlinking the real
-# ones in was the obvious fix and the wrong one: a suite that writes anything —
-# node_modules/.cache, a compiled artifact, a lockfile touch — then writes through the
-# link into the founder's actual dependency tree. A verification step is not allowed to
-# mutate the thing it is verifying.
-#
-# So the missing-dependency case is detected and reported as INCONCLUSIVE instead. A
-# re-run that cannot import the project proves nothing about the committed tree, and
-# reporting it as a failure is worse than not running it: it is a red result no correct
-# work can clear.
-_MISSING_DEPENDENCY = re.compile(
-    r"(?i)(ModuleNotFoundError|ImportError: No module named|Cannot find module|"
-    r"cannot find package|error: could not find|command not found|"
-    r"no such file or directory: '?(?:node|npm|npx|cargo|go|bundle))"
-)
+def _runner_outcome(text: str) -> tuple[int, int] | None:
+    """(ran, broke) over every runner's summary in `text`; None where there is none. Ran is -1
+    where one summary gives no count of what ran (`go test` without `-v`)."""
+    lines = [line.rstrip() for line in _ANSI.sub("", text).splitlines()]
+    said = [one for read in _SUMMARIES for one in read(lines)]
+    if not said:
+        return None
+    ran = -1 if any(one[0] < 0 for one in said) else sum(one[0] for one in said)
+    return ran, sum(one[1] for one in said)
 
 
-# The module name inside an import failure, across the runners this plugin detects.
-_UNRESOLVED = re.compile(
-    r"(?i)(?:ModuleNotFoundError: No module named ['\"]([\w.]+)|"
-    r"ImportError: No module named ['\"]?([\w.]+)|"
-    r"Cannot find module ['\"]([^'\"]+))"
-)
+def _counted(parts: str, pattern: re.Pattern = _COUNTED) -> dict[str, int]:
+    """`{"failed": 1, "passed": 2}` from "1 failed, 2 passed" (or "failures=1" by `pattern`)."""
+    found: dict[str, int] = {}
+    for first, second in pattern.findall(parts or ""):
+        word, n = (second, first) if first.isdigit() else (first, second)
+        found[word.strip()] = found.get(word.strip(), 0) + int(n)
+    return found
 
 
-def _uncommitted_local_modules(ctx: GitContext, tail: str) -> list[str]:
-    """Of the modules the committed tree could not import, which are your own uncommitted files.
+def _pytest_said(lines: list[str]) -> list[tuple[int, int]]:
+    said = [_counted(found["parts"]) for found in map(_PYTEST_SUMMARY.match, lines) if found]
+    return [(sum(n for word, n in one.items() if word in _PYTEST_RAN),
+             sum(n for word, n in one.items() if word in _PYTEST_BROKE)) for one in said]
 
-    The discriminator the exemption was missing. `pandas` missing from a bare checkout is
-    a dependency problem and says nothing; `src/helper.py` missing is the regression the
-    clean re-run exists to catch, and both arrive as ModuleNotFoundError.
-    """
-    from .gitctx import _run
 
-    names: set[str] = set()
-    for match in _UNRESOLVED.finditer(tail):
-        name = next((g for g in match.groups() if g), "")
-        if name:
-            names.add(name.split(".")[0].strip("./"))
-    if not names:
-        return []
-
-    untracked = _run(
-        ["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"],
-        ctx.worktree_root, check=False,
-    ).splitlines()
+def _unittest_said(lines: list[str]) -> list[tuple[int, int]]:
     out = []
-    for rel in untracked:
-        stem = PurePosixPath(rel).stem
-        if stem in names or PurePosixPath(rel).parts[:1] and PurePosixPath(rel).parts[0] in names:
-            out.append(rel)
-    return sorted(set(out))[:6]
+    for at, line in enumerate(lines):
+        ran = _UNITTEST_RAN.match(line)
+        verdict = ran and _UNITTEST_SAID.match(next((after for after in lines[at + 1:] if after), ""))
+        if verdict:
+            said = _counted(verdict["parts"], _UNITTEST_COUNTED)
+            out.append((max(int(ran.group(1)) - said.get("skipped", 0), 0),
+                        sum(n for word, n in said.items() if word in _UNITTEST_BROKE)))
+    return out
 
 
-def _judge_clean_failure(ctx: GitContext, command: list[str], tail: str) -> Verdict:
-    """Why the committed tree failed: your missing file, their missing package, or a bug.
-
-    All three arrive as a non-zero exit and the first two both look like
-    ModuleNotFoundError, which is why the exemption used to swallow the finding: an
-    uncommitted `src/helper.py` — the literal example the README gives for why this check
-    exists — disabled the check that exists for it, silently, with a reassuring message.
-    """
-    if not _MISSING_DEPENDENCY.search(tail):
-        return Verdict(
-            False,
-            "The suite passes in your working tree but FAILS on the committed tree. "
-            "Something you rely on is uncommitted, ignored, or local.\n"
-            f"$ {' '.join(command)}\n" + tail,
-        )
-
-    yours = _uncommitted_local_modules(ctx, tail)
-    if yours:
-        it_is = "it is" if len(yours) == 1 else "they are"
-        return Verdict(
-            False,
-            "The suite passes in your working tree but the committed tree cannot even "
-            f"import {', '.join(yours)} — {it_is} not committed. Anyone who clones this "
-            "gets a broken build.\n"
-            f"  git add {' '.join(yours)}\n"
-            f"$ {' '.join(command)}\n" + tail,
-        )
-
-    # A genuine missing dependency proves nothing either way, so it is recorded as
-    # unverified rather than counted as a pass. A plain True here let "we could not
-    # check" read as "we checked and it was fine".
-    return Verdict(
-        True,
-        "clean re-run skipped: the committed tree has no installed dependencies, "
-        "so this says nothing about the code",
-        unverified=True,
-    )
+def _node_said(lines: list[str]) -> list[tuple[int, int]]:
+    out = []
+    for at, line in enumerate(lines):
+        if not line[2:].startswith("tests ") or not _NODE_SUMMARY.match(line):
+            continue
+        said: dict[str, float] = {}
+        for found in map(_NODE_SUMMARY.match, lines[at:]):
+            if not found or found.group(1) in said:
+                break
+            said[found.group(1)] = float(found.group(2))
+        if {"pass", "fail"} <= said.keys():
+            broke = int(said["fail"] + said.get("cancelled", 0))
+            out.append((int(said["pass"]) + broke, broke))
+    return out
 
 
-def clean_rerun(ctx: GitContext, command: list[str], where: str = "",
-                deadline: float | None = None) -> Verdict:
-    """Tier 2: run the suite against the COMMITTED tree, in a throwaway worktree.
-
-    This is what catches the whole class of green-in-my-directory results: an
-    uncommitted file, a stale build artifact, a local environment variable. The
-    worktree is detached and removed afterwards, so the founder's checkout is never
-    touched and no branch is created.
-
-    `where` is the suite's own directory inside that checkout, for a repository whose
-    suites are per subproject: re-running a scoped suite from the repository root would
-    re-run the wide one instead, which is the thing the plan exists to avoid (#206).
-
-    `deadline` is the Stop's own, shared with the runs before this one; left out, it starts
-    now. The re-run had a fixed 300 seconds on top of whatever those had used, so a suite
-    between five minutes and the hook's budget passed the gate's own run and was then refused
-    on every Stop — ten minutes each, with a message that named nothing to run — and a long
-    enough pair carried the gate past the hook's budget, where the harness kills it and says
-    nothing. It gets what is left now, and running out is inconclusive, as a checkout with no
-    dependencies installed is: the committed tree simply was not re-checked.
-    """
-    if not command:
-        return Verdict(False, "No test command configured or detected for a clean re-run.")
-    if _inside_our_own_run(ctx):
-        return Verdict(True, "already inside a verification run")
-    if not ctx.head or ctx.head == "HEAD":
-        # `git rev-parse HEAD` echoes the literal string on an unborn branch, so the
-        # guard below never fired and the re-run tried to check out a commit that does
-        # not exist — breaking Stop on every zero-commit repository past prototype.
-        return Verdict(True, "unborn branch: nothing committed to re-run")
-
-    until = time.time() + witness.timeout_for() if deadline is None else deadline
-    tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-verify-"))
-    target = tmp / "tree"
-    try:
-        failed = _check_out_committed(ctx, target, until)
-        if failed:
-            return Verdict(False, f"could not create verification worktree: {failed}")
-        missing = _provide_submodules(ctx, target, until)
-        return _rerun_committed(ctx, command, target / where, until, missing)
-    except witness.RanOutOfTime as killed:
-        return _committed_tree_unchecked(command, killed.seconds)
-    except OSError as exc:
-        # A missing or unexecutable runner used to escape as an exception, straight past
-        # the gate's escalation counter and into the fail-closed handler. That wedged the
-        # session permanently: every Stop returned exit 2, the counter never advanced, and
-        # the four-strikes release could never fire. A setup problem must be reportable.
-        return Verdict(False, f"could not run the clean re-run ({exc}). Check the test command.")
-    finally:
-        _remove_verification_tree(ctx, tmp, target)
+def _mocha_said(lines: list[str]) -> list[tuple[int, int]]:
+    out = []
+    for at, line in enumerate(lines):
+        passing = _MOCHA_PASSING.match(line)
+        if not passing:
+            continue
+        more: dict[str, int] = {}
+        for found in map(_MOCHA_MORE.match, lines[at + 1:at + 3]):
+            if not found:
+                break
+            more[found.group(2)] = int(found.group(1))
+        out.append((int(passing.group(1)) + more.get("failing", 0), more.get("failing", 0)))
+    return out
 
 
-def _check_out_committed(ctx: GitContext, target: Path, until: float) -> str:
-    """Put the committed tree at `target`. What went wrong, or "" when it is there."""
-    try:
-        add = subprocess.run(
-            ["git", "worktree", "add", "--detach", "--quiet", str(target), ctx.head],
-            cwd=str(ctx.worktree_root),
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=max(1.0, min(120.0, until - time.time())),
-        )
-    except subprocess.TimeoutExpired as killed:
-        raise witness.RanOutOfTime(killed.timeout) from None
-    return "" if add.returncode == 0 else add.stderr.strip()
+def _jest_said(lines: list[str]) -> list[tuple[int, int]]:
+    out = []
+    for at, line in enumerate(lines):
+        tests = _JEST_TESTS.match(line)
+        if tests:
+            suites = _JEST_SUITES.match(lines[at - 1]) if at else None
+            out.append(_tallied(tests, suites))
+    return out
 
 
-def _rerun_committed(ctx: GitContext, command: list[str], where: Path, until: float,
-                     missing: list[str]) -> Verdict:
-    """The suite, in the checkout of the committed tree, in the time the Stop has left.
-
-    `missing` is the submodules that checkout could not be given. A failure beside them is no
-    evidence about the committed tree — it is the tree without them — so it is inconclusive.
-    """
-    left = until - time.time()
-    if left <= 0:
-        raise witness.RanOutOfTime(0)
-    env = dict(os.environ)
-    env[VERIFYING_ENV] = _issue_nonce(ctx)
-    try:
-        proc = witness.run_bounded(command, where, env, left, witness.cpus_for(ctx),
-                                   witness.places_for(ctx))
-    finally:
-        _retire_nonce(ctx, env[VERIFYING_ENV])
-    if proc.returncode == 0:
-        return Verdict(True, "clean-checkout re-run passed")
-    if missing:
-        return Verdict(
-            True,
-            f"clean re-run inconclusive: the committed tree's submodules {', '.join(missing)} "
-            "could not be checked out beside it, so its failure says nothing about the code. "
-            f"`git submodule update --init` and `{' '.join(command)}` in a fresh checkout of "
-            "HEAD answer it.",
-            unverified=True,
-        )
-    return _judge_clean_failure(ctx, command, hookio.tail_of(proc.stdout + proc.stderr))
+def _vitest_said(lines: list[str]) -> list[tuple[int, int]]:
+    out = []
+    for at, line in enumerate(lines):
+        tests = _VITEST_TESTS.match(line)
+        if tests:
+            files = _VITEST_FILES.match(lines[at - 1]) if at else None
+            out.append(_tallied(tests, files, "|"))
+    return out
 
 
-def _provide_submodules(ctx: GitContext, target: Path, until: float) -> list[str]:
-    """Give the committed tree its submodules. The ones it could not be given, by path.
+def _tallied(tests: re.Match, files: re.Match | None, between: str = ",") -> tuple[int, int]:
+    """(ran, broke) of a jest or vitest summary: its total less what did not run, and its failed
+    tests, or its failed files where more failed than tests did (one that could not load)."""
+    said = _counted(tests["parts"].replace(between, ","))
+    whole = _counted(files["parts"].replace(between, ",")) if files else {}
+    ran = int(tests["total"]) - sum(n for word, n in said.items() if word in _NOT_RUN)
+    return max(ran, 0), max(said.get("failed", 0), whole.get("failed", 0))
 
-    A detached `worktree add` checks out a submodule as an empty directory, so a suite that
-    reads a committed submodule's file failed there and was reported as "passes in your
-    working tree but FAILS on the committed tree" — on every finish past prototype, in every
-    repository with a submodule its tests use.
 
-    From the checkouts THIS tree already has, never from the network: each submodule's URL
-    is pointed at its checkout here for this one command, so nothing is fetched, a commit
-    not yet pushed is still found, and nothing is written to the repository's own config —
-    the clone lands under the throwaway worktree's git directory and goes with it. A
-    submodule this tree never checked out is one the suite that passed here ran without,
-    and is named rather than fetched.
-    """
-    if not (target / ".gitmodules").is_file():
+def _cargo_said(lines: list[str]) -> list[tuple[int, int]]:
+    said = [found for found in map(_CARGO_SUMMARY.match, lines) if found]
+    return [(int(one.group(1)) + int(one.group(2)), int(one.group(2))) for one in said]
+
+
+def _go_said(lines: list[str]) -> list[tuple[int, int]]:
+    packages = [found for found in map(_GO_PACKAGE.match, lines) if found]
+    if not packages:
         return []
-    wanted = _declared_submodules(target)
-    here = {name: path for name, path in wanted.items()
-            if (ctx.worktree_root / path / ".git").exists()}
-    if here and not _check_out_from_here(ctx, target, here, until):
-        return sorted(wanted.values())
-    # A submodule's OWN submodules are not given. Recursing would fetch them from wherever
-    # their URLs point, which is the network this deliberately stays off.
-    nested = [f"{path}/{inner}" for path in here.values()
-              for inner in _declared_submodules(target / path).values()]
-    return sorted([path for name, path in wanted.items() if name not in here] + nested)
+    tests = [found.group(1) for found in map(_GO_TEST.match, lines) if found]
+    failed = max(tests.count("FAIL"), sum(1 for found in packages if found.group(1) == "FAIL"))
+    tested = [found for found in packages
+              if found.group(1) == "ok  " and "[no tests to run]" not in found.group(2)]
+    ran = -1 if tested and "PASS" not in tests else tests.count("PASS") + tests.count("FAIL")
+    return [(ran, failed)]
 
 
-def _declared_submodules(root: Path) -> dict[str, str]:
-    """Name to path, for every submodule the `.gitmodules` at `root` declares."""
-    listed = subprocess.run(
-        ["git", "config", "-z", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"],
-        cwd=str(root), capture_output=True, encoding="utf-8", errors="surrogateescape",
-        timeout=30,
-    ).stdout
-    pairs = (entry.split("\n", 1) for entry in listed.split("\0") if "\n" in entry)
-    return {key[len("submodule."):-len(".path")]: path for key, path in pairs}
-
-
-def _check_out_from_here(ctx: GitContext, target: Path, here: dict[str, str], until: float) -> bool:
-    """Check these submodules out in `target`, cloned from this tree's own checkouts of them."""
-    urls = [part for name, path in here.items()
-            for part in ("-c", f"submodule.{name}.url={ctx.worktree_root / path}")]
-    try:
-        given = subprocess.run(
-            ["git", "-c", "protocol.file.allow=always", *urls, "submodule", "update", "--init",
-             "--", *here.values()],
-            cwd=str(target), capture_output=True, encoding="utf-8", errors="replace",
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-            timeout=max(1.0, until - time.time()),
-        )
-    except subprocess.TimeoutExpired as killed:
-        raise witness.RanOutOfTime(killed.timeout) from None
-    return given.returncode == 0
-
-
-def _committed_tree_unchecked(command: list[str], seconds: float) -> Verdict:
-    """The Stop's time ran out before the committed tree could answer. Inconclusive.
-
-    Said with the command that would answer it, which the refusal this replaces never did:
-    "clean re-run exceeded 300s and was killed" was a block nothing in the session could
-    act on, repeated on every Stop over a suite that had just passed (decision 0020).
-    """
-    ran = f"stopped at {int(seconds)}s" if seconds >= 1 else "not started"
-    return Verdict(
-        True,
-        f"clean re-run {ran}: the Stop hook's time ran out, so the committed tree was not "
-        f"re-checked here. `{' '.join(command)}` in a fresh checkout of HEAD answers it.",
-        unverified=True,
-    )
-
-
-def _remove_verification_tree(ctx: GitContext, tmp: Path, target: Path) -> None:
-    """Take the throwaway checkout back out, its registration with it.
-
-    The directory goes before the prune, so a `worktree remove` that refuses still leaves
-    nothing registered: prune forgets only a worktree whose directory is gone.
-    """
-    subprocess.run(
-        ["git", "worktree", "remove", "--force", str(target)],
-        cwd=str(ctx.worktree_root),
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=60,
-    )
-    shutil.rmtree(tmp, ignore_errors=True)
-    subprocess.run(
-        ["git", "worktree", "prune"],
-        cwd=str(ctx.worktree_root),
-        capture_output=True,
-        timeout=60,
-    )
+_SUMMARIES = (_pytest_said, _unittest_said, _node_said, _mocha_said, _jest_said, _vitest_said,
+              _cargo_said, _go_said)
 
 
 def detect_loop(signatures: list[str], n: int = 3, repeats: int = 3) -> str | None:
@@ -2124,63 +1937,6 @@ def _dash_m(command: list[str] | tuple) -> str:
     return ""
 
 
-SETTLED_DRIFT = "settled-drift.json"
-
-
-def settle_drift(ctx, session_id: str, paths: list[str]) -> None:
-    """Remember drift the gate has already given up on, so it stops asking.
-
-    The ceiling exists to end a turn the gate cannot resolve — but `stop_hook_active` is
-    false on the first Stop of every NEW user message, so the ceiling was never consulted
-    there and each message bought one guaranteed block on the same paths. A founder who
-    asked an unrelated question was refused over an edit from three turns ago, forever,
-    with the escape reachable only by them (#106).
-
-    Giving up and then asking again is the gate contradicting its own decision. What it
-    let go of once is recorded here, and it does not come back — the founder still sees it,
-    as an unverified attempt and an open item on the board, which is where a decision the
-    plugin could not make belongs.
-    """
-    from . import store
-
-    path = store.tier_b(ctx, SETTLED_DRIFT)
-    with store.guarded_json(path, default={}) as box:
-        table = box[0] if isinstance(box[0], dict) else {}
-        known = set(table.get(session_id) or []) | set(paths)
-        table[session_id] = sorted(known)[:256]
-        box[0] = table
-
-
-def settled_drift(ctx, session_id: str) -> list[str]:
-    from . import store
-
-    table = store.read_json(store.tier_b(ctx, SETTLED_DRIFT), default={})
-    if not isinstance(table, dict):
-        return []
-    return [p for p in (table.get(session_id) or []) if isinstance(p, str)]
-
-
-def committed(ctx: GitContext, changed: list[str]) -> set[str]:
-    """Files whose changes are already in a commit on this branch.
-
-    Drift is about unreviewed spill, and a committed file is on its way through the flow
-    this plugin enforces: it is in the branch, it will be in the pull request, and the
-    review gate reads that diff. Counting it again at every Stop of an eleven-hour session
-    produced a demand for 140 files to be reverted, four times in one turn, that nobody
-    present could satisfy — the founder was asleep and the gate cannot be answered in prose.
-
-    The cost is stated rather than hidden: drift now catches spill that is still
-    uncommitted. Committing something to escape it is not a bypass — it is the work
-    entering the flow where the next gate reads it.
-    """
-    entries = _status_entries(ctx)
-    if entries is None:
-        # Unreadable status is not permission to forgive everything.
-        return set()
-    dirty = {path for _, path in entries}
-    return {path for path in changed if path not in dirty}
-
-
 def _status_entries(ctx: GitContext) -> list[tuple[str, str]] | None:
     """Every entry `git status` reports, as (XY, path). None when it cannot be read.
 
@@ -2227,10 +1983,13 @@ def landed(ctx, changed: list[str]) -> list[str]:
     Two git processes for the whole list, not four for every file: this runs on every Stop,
     and 1,500 changed files — one vendored library — cost twelve seconds of it.
     """
-    from .gitctx import TRUNK_REFS
+    from .gitctx import trunk
 
+    remote = trunk(ctx).remote
+    if not remote:
+        return []
     paths = [rel for rel in changed if rel and "\n" not in rel]
-    known = _objects(ctx, [f"{ref}:{rel}" for rel in paths for ref in ("HEAD", *TRUNK_REFS)])
+    known = _objects(ctx, [f"{ref}:{rel}" for rel in paths for ref in ("HEAD", remote)])
     # The WORKING TREE's content, not HEAD's. Drift is about what the tree holds now, and a
     # session that brought a file to the trunk's content — `git checkout origin/main --
     # <path>`, the one move that greened a suite red only because the tree lagged — had that
@@ -2239,19 +1998,14 @@ def landed(ctx, changed: list[str]) -> list[str]:
     # opposite things until a person intervened (#217). HEAD answers for a file that is gone
     # from the tree.
     here = _working_blobs(ctx, [rel for rel in paths if (ctx.worktree_root / rel).is_file()])
-    settled = []
-    for rel in paths:
-        mine = here.get(rel) or known.get(f"HEAD:{rel}")
-        if mine and _on_the_trunk(known, rel) == mine:
-            settled.append(rel)
-    return settled
+    return [rel for rel in paths if _same_on(remote, rel, here, known)]
 
 
-def _on_the_trunk(known: dict[str, str], rel: str) -> str:
-    """The object the first trunk name that HAS this path holds for it, or "" if none does."""
-    from .gitctx import TRUNK_REFS
-
-    return next((known[f"{ref}:{rel}"] for ref in TRUNK_REFS if f"{ref}:{rel}" in known), "")
+def _same_on(remote: str, rel: str, here: dict[str, str], known: dict[str, str]) -> bool:
+    """Does `remote` hold for `rel` the object this tree holds, the working file's or, for a file
+    gone from the tree, HEAD's?"""
+    mine = here.get(rel) or known.get(f"HEAD:{rel}")
+    return bool(mine) and known.get(f"{remote}:{rel}") == mine
 
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -2288,35 +2042,6 @@ def _working_blobs(ctx, paths: list[str]) -> dict[str, str]:
     )
     shas = proc.stdout.split()
     return dict(zip(paths, shas)) if proc.returncode == 0 and len(shas) == len(paths) else {}
-
-
-def scope_drift(changed: list[str], task_paths: list[str], exempt: list[str],
-                declared: tuple[str, ...] | list[str] = ()) -> list[str]:
-    """Files touched that the task never mentioned.
-
-    With the fix already applied and abstention correct, four frontier models still
-    edited already-correct code on 60-90% of runs. Across parallel sessions that is
-    the mechanism by which one session quietly rewrites another's work.
-
-    A task naming a directory covers everything under it; a task naming no path at all
-    disables the check rather than blocking everything, because an empty task statement
-    is our failure to capture, not the agent's failure to comply.
-
-    `declared` is what this session's cards on the board name. It widens what the task
-    covers and never turns the check on by itself: a file the board already says this
-    session is working on is not quiet, which is all drift is about (#236).
-    """
-    if not task_paths:
-        return []
-    covered = [*task_paths, *declared]
-    drift = []
-    for rel in changed:
-        if any(rel == p or rel.startswith(p.rstrip("/") + "/") for p in exempt):
-            continue
-        if any(rel == p or rel.startswith(p.rstrip("/") + "/") or p in rel for p in covered):
-            continue
-        drift.append(rel)
-    return drift
 
 
 # ------------------------------------------------------------------ the red ledger
@@ -2833,7 +2558,7 @@ def record_cut_short(ctx: GitContext, command: list[str]) -> None:
     record_run(ctx, command or ["the Stop gate's run"], passed=False, cut_short=True)
 
 
-def cut_short(ctx: GitContext, branch: str = "", merged_tree: str = "") -> dict | None:
+def cut_short(ctx: GitContext, branch: str = "") -> dict | None:
     """The branch's last run, where it was stopped for the founder's message and still stands
     for the work it was judging. None otherwise.
 
@@ -2841,19 +2566,13 @@ def cut_short(ctx: GitContext, branch: str = "", merged_tree: str = "") -> dict 
     suite covers the very tree it stopped on: the pre-push hook records one for what it pushes,
     and the Stop after it runs the suite on that tree again, since no pass is remembered
     (decision 0013). Stopped there, the run was judging what had passed already, and the push it
-    named as the way out skips a tree that is covered.
-
-    Nor for a merge of `merged_tree`, the commit the merge takes, where the suite passed on that
-    tree: whatever the stopped run was judging beside it is not in the merge. The founder's
-    `+merge` stopped the run over a new file next to a commit the pre-push hook had passed, and
-    the merge of that commit was refused until a run nobody was let finish passed (#309).
+    named as the way out skips a tree that is covered. A merge asks of the commit it takes
+    alone (`mergecheck`), never of this.
     """
     seen = last_run(ctx, branch)
     if not seen or not seen.get("cut_short"):
         return None
     if _passed_on(seen, last_green(ctx, branch)) or _failed_after(ctx, seen, branch):
-        return None
-    if merged_tree and suite_passed_on(ctx, merged_tree, branch):
         return None
     return seen
 
@@ -2901,14 +2620,13 @@ STOPPED_RUN = "the Stop gate's run of the suite"
 NEVER_RUN = "no test run has ever been observed"
 
 
-def unproven(ctx: GitContext, branch: str = "", merged_tree: str = "") -> str:
+def unproven(ctx: GitContext, branch: str = "") -> str:
     """Why this branch has no passing run, in terms of what was actually seen. "" when green.
 
     One sentence for the three surfaces that used to compose their own, because they were
     composing the same false one: absence of a green was reported as absence of a run.
-    `merged_tree` is the commit a merge takes, asked about by the merge (`cut_short`).
     """
-    stopped = cut_short(ctx, branch, merged_tree)
+    stopped = cut_short(ctx, branch)
     green = last_green(ctx, branch)
     seen = last_run(ctx, branch)
     if green and stopped is None and not _failed_since(green, seen):

@@ -1,28 +1,16 @@
-"""A scoped rule is in the conversation before the act it governs (decisions 0113, 0114).
+"""What the instruction layer costs, how it is scoped, and the rules a new file is governed by.
 
 Claude Code loads a rule with `paths:` only when a session reads, writes or edits a file the
 globs match, and drops it at compaction until such a file is touched again
 (code.claude.com/docs/en/memory.md). That is what lets a large instruction layer cost nothing
-in a session that never goes near its subject. It leaves three holes, all measured on the
-founder's product repository: a NEW file is written with no read first, so its rule arrives
-after the write; a plan made from an Explore subagent's summary carries none of the rules the
-subagent saw; and an act on no file at all (a release, `ssh` to production, SQL on the live
-database) loads nothing, because no path was touched.
+in a session that never goes near its subject. A NEW file is written with no read first, so its
+rule arrives after the write: `pre-tool` names the rules governing it in one line of context
+beside that write (`governing`), and refuses nothing (decision 0145). The refusal it replaced
+fired 176 times in a month; in 85 retries reading the rule changed nothing, and 79 of them were
+the same call byte for byte.
 
-So the plugin closes them. The hooks module reports when a rule actually reaches a loop's
-request (`prompt.attachment` of type `nested_memory`, per main conversation and per subagent)
-and when the session reads a rule file itself; `checkpoint` forgets a loop's rules at
-compaction. `pre-tool` refuses, ONCE per rule per loop, a write whose path a scoped rule's
-`paths:` matches, or a command its `commands:` matches, while that rule is not in the loop.
-Once: if the report never arrives, the second attempt goes through, so a missed signal costs
-one refusal and never a wall.
-
-`commands:` is this plugin's field. Claude Code reads only `paths` from a rule and ignores
-the rest, so a rule carrying both loads beside its files and is also asked for before its
-commands. A rule with `commands:` alone has no `paths:` and loads at every launch anyway.
-
-Read only where the module said it is running for that session: without the module there is
-no report of a load, and refusing then would refuse every scoped write.
+The rest is `claude-bp rules` and `/bestpractice:scope-rules` (decision 0114): what each file
+costs, what is wrong with its scoping, and whether every line is still somewhere after a move.
 """
 
 from __future__ import annotations
@@ -32,7 +20,6 @@ import json
 import os
 import re
 import subprocess
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,7 +27,6 @@ from . import store
 from .gitctx import GitContext
 
 RULES_DIR = ".claude/rules"
-STATE_DIR = "rules-in-context"
 # Claude Code truncates a path-scoped rule past 40,000 characters (at a 200K window).
 LOAD_LIMIT_CHARS = 40_000
 # Auto memory loads the first 200 lines or 25 KB of MEMORY.md, whichever comes first.
@@ -58,8 +44,6 @@ SCOPE_RULES_AT = 8_000
 # one file of the founder's was 43 KB, most of it about one area of the code or one command each,
 # and `rules` said `PROBLEMS none` over it (#395).
 SECTIONED_FROM_BYTES = 8_000
-# A session's record outlives it by this much, then the next session start removes it.
-KEEP_DAYS = 7
 # The words a line carries when its author meant it for every session. Moved from a file
 # loaded at launch into a scoped one, such a line stops applying where it was meant to.
 _EVERYWHERE = re.compile(
@@ -71,12 +55,11 @@ _EVERYWHERE = re.compile(
 
 @dataclass(frozen=True)
 class Rule:
-    """One instruction file that names when it applies."""
+    """One instruction file and the files it is loaded beside."""
 
     path: Path
     shown: str
     paths: tuple[str, ...]
-    commands: tuple[str, ...]
 
 
 # --- reading a rule's scope -------------------------------------------------------------------
@@ -202,18 +185,6 @@ def matches(rule: Rule, relative: str) -> bool:
     return any(glob_regex(pattern).fullmatch(relative) for pattern in rule.paths)
 
 
-def commanded(rule: Rule, command: str) -> bool:
-    for pattern in rule.commands:
-        try:
-            if re.search(pattern, command):
-                return True
-        except re.error:
-            # A pattern that is not a valid expression is read as words.
-            if pattern in command:
-                return True
-    return False
-
-
 # --- the rules here ---------------------------------------------------------------------------
 
 def _user_rules_dir() -> Path:
@@ -244,137 +215,22 @@ def rules(ctx: GitContext, user_dir: Path | None = None) -> list[Rule]:
                 continue
             text = _read(path)
             shown = prefix + path.relative_to(base).as_posix()
-            found.append(Rule(path, shown, field(text, "paths"), field(text, "commands")))
+            found.append(Rule(path, shown, field(text, "paths")))
     return found
 
 
-# --- what is in each loop ---------------------------------------------------------------------
+# --- what a new file is governed by ----------------------------------------------------------
 
-def _state_path(ctx: GitContext, harness: str) -> Path:
-    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", harness)[:120] or "unknown"
-    return store.tier_b(ctx, STATE_DIR, f"{safe}.json")
-
-
-def heard(ctx: GitContext, harness: str) -> None:
-    """The module is running for this session, so its reports can be relied on."""
-    if not harness:
-        return
-    store.ensure_dir(store.tier_b(ctx, STATE_DIR))
-    with store.guarded_json(_state_path(ctx, harness), default={}) as box:
-        box[0]["module"] = time.time()
-    _prune(ctx)
+def governing(ctx: GitContext, relative: str) -> list[Rule]:
+    """The scoped rules whose `paths:` match `relative`, a path from the project root."""
+    return [rule for rule in rules(ctx) if rule.paths and matches(rule, relative)]
 
 
-def _prune(ctx: GitContext) -> None:
-    cutoff = time.time() - KEEP_DAYS * 86_400
-    for path in store.tier_b(ctx, STATE_DIR).glob("*.json"):
-        try:
-            if path.stat().st_mtime < cutoff:
-                path.unlink()
-        except OSError:
-            continue
-
-
-def _mark(ctx: GitContext, harness: str, loop: str, shown: list[str], key: str) -> None:
-    if not harness or not shown:
-        return
-    store.ensure_dir(store.tier_b(ctx, STATE_DIR))
-    with store.guarded_json(_state_path(ctx, harness), default={}) as box:
-        if key == "loaded":
-            # A load reported is the module running for this session: after `/clear` there
-            # is a new session id and no `session.start` to announce it (decision 0113).
-            box[0].setdefault("module", time.time())
-        loops = box[0].setdefault(key, {})
-        have = set(loops.get(loop, []))
-        loops[loop] = sorted(have | set(shown))
-
-
-def loaded(ctx: GitContext, harness: str, loop: str, *, text: str = "", path: str = "") -> list[str]:
-    """Record the rules a loop now has: those an attachment's text names, or the rule file read.
-
-    By absolute path only, which is how the engine frames a file it attaches. A rule's text
-    often names another rule by its path from the root (`see .claude/rules/x.md`), and taking
-    that as a load would mark a rule present that the loop has never seen.
-    """
-    found = []
-    flat = " ".join(text.split())
-    for rule in rules(ctx):
-        whole = str(rule.path)
-        if text and (whole in text or _opening(rule) in flat):
-            found.append(rule.shown)
-        elif path and os.path.realpath(path) == os.path.realpath(whole):
-            found.append(rule.shown)
-    _mark(ctx, harness, loop, found, "loaded")
-    return found
-
-
-def _opening(rule: Rule) -> str:
-    """The first words of a rule's body, frontmatter left out: what an attachment of it carries
-    whatever framing the engine puts around it. Long enough that another rule naming this one
-    does not contain it; "\0" for a rule with no body, which no text contains."""
-    body = _read(rule.path)
-    if body.startswith("---"):
-        parts = body.split("\n---", 1)
-        body = parts[1].split("\n", 1)[1] if len(parts) == 2 and "\n" in parts[1] else ""
-    opening = " ".join(body.split())[:160]
-    return opening if len(opening) >= 40 else "\0"
-
-
-def compacted(ctx: GitContext, harness: str, loop: str) -> None:
-    """Compaction summarised the loop's scoped rules away; they reload on the next touch."""
-    path = _state_path(ctx, harness)
-    if not harness or not path.is_file():
-        return
-    with store.guarded_json(path, default={}) as box:
-        for key in ("loaded", "asked"):
-            box[0].get(key, {}).pop(loop, None)
-
-
-def owed(ctx: GitContext, harness: str, loop: str, *, relative: str = "",
-         command: str = "") -> list[Rule]:
-    """The scoped rules this act needs that the loop does not have and was not yet asked for.
-
-    Each is recorded as asked, so the same rule is never refused twice in one loop between
-    compactions: a load the module failed to report costs one refusal, not a wall.
-    """
-    state = _listening(ctx, harness)
-    if state is None:
-        return []
-    have = set(state.get("loaded", {}).get(loop, [])) | set(state.get("asked", {}).get(loop, []))
-    needed = [rule for rule in rules(ctx)
-              if rule.shown not in have and _governs(rule, relative, command)]
-    try:
-        _mark(ctx, harness, loop, [rule.shown for rule in needed], "asked")
-    except store.LockTimeout:
-        # Not recorded as asked: the next attempt may be refused again, which is the cost of
-        # a record another call holds; the act itself is still asked about.
-        return needed
-    return needed
-
-
-def _listening(ctx: GitContext, harness: str) -> dict | None:
-    """This session's record, where the module said it runs; None where it did not."""
-    path = _state_path(ctx, harness)
-    if not harness or not path.is_file():
-        return None
-    state = store.read_json(path, default={})
-    return state if isinstance(state, dict) and state.get("module") else None
-
-
-def _governs(rule: Rule, relative: str, command: str) -> bool:
-    by_path = bool(relative and rule.paths and matches(rule, relative))
-    return by_path or bool(command and rule.commands and commanded(rule, command))
-
-
-def refusal(needed: list[Rule], subject: str) -> str:
-    named = ", ".join(f"`{rule.shown}`" for rule in needed)
-    reading = " and ".join(f"`{rule.path}`" for rule in needed)
-    return (
-        f"claude-bestpractice: {named} governs {subject}, and is not in this conversation: a new "
-        "file is written before its rule loads, a plan from a subagent's summary carries none, "
-        f"and compaction drops one until its files are touched again. Read {reading}, then do "
-        "this again. Asked once per rule: the second attempt goes through."
-    )
+def named(needed: list[Rule], subject: str) -> str:
+    """The one line a write of a new file is told: the rules governing it, by the file to read."""
+    files = ", ".join(f"`{rule.path}`" for rule in needed)
+    return (f"claude-bestpractice: {subject} is new, and {files} governs it; Claude Code loads "
+            "it only after this write.")
 
 
 # --- what the layer costs ---------------------------------------------------------------------
@@ -531,20 +387,6 @@ def _rule_problems(rule: Rule, tracked: list[str]) -> list[str]:
                 "of the rule never loads (Claude Code matches a rule's `paths:` from the "
                 "project root)." for pattern in rule.paths
                 if not any(glob_regex(pattern).fullmatch(name) for name in tracked)]
-    return out + _command_problems(rule)
-
-
-def _command_problems(rule: Rule) -> list[str]:
-    out = []
-    if rule.commands and not rule.paths:
-        out.append(f"{rule.shown}: `commands:` without `paths:` scopes nothing; the rule "
-                   "loads at every launch. Add the `paths:` it is about.")
-    for pattern in rule.commands:
-        try:
-            re.compile(pattern)
-        except re.error as error:
-            out.append(f"{rule.shown}: `commands:` entry `{pattern}` is not a regular "
-                       f"expression ({error}); it is matched as plain words.")
     return out
 
 

@@ -32,11 +32,12 @@ Three rules keep a predicate from becoming a bypass:
 from __future__ import annotations
 
 import functools
+import glob
 import re
 from pathlib import Path
 
 from . import ci, shellcmd
-from .gitctx import GitContext
+from .gitctx import GitContext, _run
 
 WORKTREE = (
     "claude-bestpractice: this gate orders a worktree and names `git worktree` for making "
@@ -83,23 +84,6 @@ MERGE = (
 _NAVIGATION = {"cd", "pwd", "pushd", "popd", "true", ":"}
 
 _WORKTREE_VERBS = {"add", "remove", "list"}
-
-# git subcommands that cannot change a file, an index or a ref. `tag`, `branch -d`, `stash`
-# and `config` are absent because each of them writes when given the right argument, and a
-# vouch that has to reason about which argument is a vouch that will one day be wrong.
-_GIT_READS = {
-    "log", "diff", "status", "show", "rev-parse", "ls-files", "blame", "describe",
-    "shortlog", "cat-file", "diff-tree", "rev-list", "whatchanged", "grep", "ls-tree",
-}
-
-# Programs whose every invocation reads. `sed`, `awk`, `find` and `sort` are deliberately
-# absent: `sed -i`, `awk '… > f'`, `find -delete` and `sort -o` all write, and the reader
-# that tried to tell those apart by flag is the one that eventually approves a deletion.
-_READ_ONLY = {
-    "cat", "head", "tail", "wc", "grep", "rg", "egrep", "fgrep", "nl", "cut", "uniq",
-    "column", "jq", "diff", "cmp", "file", "stat", "basename", "dirname", "realpath",
-    "ls", "tree", "du", "less", "more", "echo", "printf",
-}
 
 # Checks, by family rather than by the one string the detector happened to produce.
 _CHECKERS = {
@@ -148,53 +132,38 @@ _CHECK_MODE = {
 # by prefix: `--fix-dry-run` and `--no-fix` are the reports they sound like.
 _FIXES = {"--fix", "--fix-only", "--add-noqa", "-u", "--update", "-update", "--updateSnapshot"}
 
-# Options that turn a program on the lists above into one that RUNS something, DELETES
-# something, or writes where it was asked to read. The program is whitelisted; these are the
-# doors its own flags open, named per program because the same letter is harmless anywhere
-# else — `-x` stops pytest at its first failure and hands tox a command to run. Read off each
-# program's own reference, and the first four run on a machine to see what they do:
-#
-#   rg --pre=rm zzz .               ran `rm` on every file it searched: the tracked tree, gone
-#   pytest --basetemp=DIR           emptied DIR the moment a test asked for `tmp_path`
-#   git grep --open-files=CMD       ran CMD on every matching file
-#   make --eval='check: ; CMD' check    ran CMD as the recipe of a target named `check`
-#
-# A long option matches by PREFIX, because git and make take any unambiguous abbreviation —
-# `--open-files` above is `--open-files-in-pager`. A single letter matches anywhere in a
-# cluster, because `-nOcmd` is `-n -Ocmd`. A bare word is a subcommand that runs whatever
-# follows it.
-_DOORS = {
-    "rg": ("--pre", "--pre-glob", "--hostname-bin"),
-    "git": ("--output", "--open-files-in-pager", "-O"),
-    "tree": ("-o",),
-    "file": ("-C", "--compile"),
-    "pytest": ("--basetemp", "--override-ini", "-o", "-c", "--pastebin"),
-    "pylint": ("--init-hook",),
-    "mypy": ("--install-types",),
-    "tox": ("--override", "-x", "exec", "e"),
-    "make": ("--eval", "-E", "--file", "--makefile", "-f", "--directory", "-C",
-             "--include-dir", "-I"),
-    "go": ("-exec", "-toolexec", "-vettool", "-ldflags"),
-    "cargo": ("--config", "-Z"),
-}
-# What follows a bare `--`, and whatever a script runner passes on, is read by a program this
-# cannot see: `tox -e py -- --basetemp=src` is pytest's door opened through tox. So those
-# words are held to every long door above, whoever's it was.
-_BLIND = tuple(sorted({door for doors in _DOORS.values() for door in doors
-                       if door.startswith("--")}))
-
-# What this plugin will not vouch for reading, whatever the program. The boundary names
-# these explicitly rather than trusting "it is inside the repository": a credential in the
-# tree is still a credential, and putting it in the transcript is the loss.
-_SECRETISH = re.compile(
-    r"(^|/)(\.env(\.|$)|\.secrets?(/|$)|\.aws(/|$)|\.ssh(/|$)|id_[a-z]+|\.netrc|\.npmrc|"
-    r"\.pypirc|credentials(\.|$))|\.(pem|key|p12|pfx|keystore)$"
-)
+# A reader that descends into a directory it is given, by its flags; `tree` always does. `rg`
+# descends too, but skips what git ignores unless told not to (its own `--no-ignore`, `-u`),
+# and `git grep` reads only what git tracks.
+_DESCENDS = {"grep": ("-r", "-R", "--recursive", "--dereference-recursive", "-d"),
+             "egrep": ("-r", "-R", "--recursive"), "fgrep": ("-r", "-R", "--recursive"),
+             "ls": ("-R", "--recursive"), "rg": ("-u", "--no-ignore", "--no-ignore-vcs")}
 
 # Tokens that mean the shell is doing something this cannot see: a redirection, a
 # substitution, an expansion. Their presence ends the vouch rather than being interpreted.
-_REDIRECTS = {">", ">>", "<", ">|", "<<", "<<<", "&>", ">&", "<&"}
+_REDIRECTS = shellcmd.REDIRECTING
 _INDIRECTION = re.compile(r"[$`]|\$\(|<\(")
+
+
+def _without_duplications(argv: list[str]) -> list[str]:
+    """`argv` less each `N>&M` that only joins one descriptor onto another, which writes no
+    file: `python3 -m pytest -q 2>&1 | tail -3` was declined as a redirection, though
+    `claude-bp status` says this project's checks are vouched in any spelling. `>&word` with a
+    word that is not a descriptor number writes that file, and stays."""
+    out: list[str] = []
+    skip = False
+    for index, token in enumerate(argv):
+        if skip:
+            skip = False
+            continue
+        target = argv[index + 1] if index + 1 < len(argv) else ""
+        if token == ">&" and not isinstance(token, shellcmd._Quoted) and target in ("1", "2"):
+            if out and isinstance(out[-1], shellcmd._Descriptor) and out[-1] in ("1", "2"):
+                out.pop()
+            skip = True
+            continue
+        out.append(token)
+    return out
 
 
 def _accountable(argv: list[str]) -> bool:
@@ -254,18 +223,57 @@ def _option_values(argv: list[str]) -> list[str]:
 
 
 def _paths_are_ours(root: Path, here: Path, argv: list[str]) -> bool:
-    """Every path-shaped argument lands inside this tree, and none of them is a credential.
+    """Every path-shaped argument lands inside this tree, and none reaches what git ignores.
 
     An argument that is a pattern rather than a path — `grep TODO src/` — resolves under
     the segment's own directory and passes, which is correct: it names nothing outside.
     """
-    for token in _arguments(argv) + _option_values(argv):
-        if _SECRETISH.search(token):
-            return False
+    tokens = _arguments(argv) + _option_values(argv)
+    for token in tokens:
         resolved = _resolve(here, token)
         if resolved is None or not _inside(root, resolved):
             return False
-    return True
+    return not _reaches_what_git_ignores(root, here, argv, tokens)
+
+
+def _reaches_what_git_ignores(root: Path, here: Path, argv: list[str], tokens: list[str]) -> bool:
+    """Whether a read can reach a file git ignores: where a credential is kept (`.env`, a key,
+    a token file), since a tracked one is already in every clone. Asked of git, not of names:
+    each argument, its glob expanded where the command runs, and every file under a directory
+    a reader descends into (`_DESCENDS`), the directory it runs in where it names none."""
+    named = [path for token in tokens for path in _expanded(here, token) if _inside(root, path)]
+    relative = [path.relative_to(root).as_posix() or "." for path in named]
+    if relative and _run(["check-ignore", "--", *relative], root, check=False).strip():
+        return True
+    if not _descends(argv):
+        return False
+    folders = [rel for path, rel in zip(named, relative) if path.is_dir()] or \
+        [here.relative_to(root).as_posix() or "."]
+    return bool(_run(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory",
+                      "--", *folders], root, check=False).strip())
+
+
+def _expanded(here: Path, token: str) -> list[Path]:
+    """What a word names where it runs: the paths its glob matches, or the path it spells."""
+    if not glob.has_magic(token):
+        resolved = _resolve(here, token)
+        return [resolved] if resolved is not None else []
+    base = token if token.startswith("/") else str(here / token)
+    return [Path(found).resolve() for found in glob.glob(base, recursive=True)]
+
+
+def _descends(argv: list[str]) -> bool:
+    program = _program(argv)
+    if program == "tree":
+        return True
+    flags = _DESCENDS.get(program, ())
+    for word in argv[1:]:
+        if word in flags or word.split("=", 1)[0] in flags:
+            return True
+        if word.startswith("-") and not word.startswith("--") and any(
+                "-" + letter in flags for letter in word[1:]):
+            return True
+    return False
 
 
 def _git_arguments(argv: list[str]) -> list[str]:
@@ -291,13 +299,13 @@ def _reads(root: Path, here: Path, argv: list[str]) -> bool:
     program = _program(argv)
     if program == "git":
         arguments = _git_arguments(argv)
-        if not arguments or arguments[0] not in _GIT_READS:
+        if not arguments or arguments[0] not in shellcmd.GIT_READS:
             return False
         return _paths_are_ours(root, here, ["git", *arguments[1:]]) and not _opens_a_door(argv)
     # `uniq in out` WRITES `out`: the one reader here whose output is an operand.
     if program == "uniq" and len(_arguments(argv)) > 1:
         return False
-    return program in _READ_ONLY and _paths_are_ours(root, here, argv) and not _opens_a_door(argv)
+    return program in shellcmd.READ_ONLY and _paths_are_ours(root, here, argv) and not _opens_a_door(argv)
 
 
 def _module_check(argv: list[str]) -> bool:
@@ -367,27 +375,10 @@ def _names_a_check(argv: list[str]) -> bool:
 
 
 def _opens_a_door(argv: list[str]) -> bool:
-    """Does a word on this line make its program run, delete or write something?"""
+    """Does a word on this line make its program run, delete or write something
+    (`shellcmd.DOORS`)? A script runner passes its words on, held to every long door."""
     name, args = _tool(argv)
-    doors = _BLIND if name in _SCRIPT_RUNNERS else _DOORS.get(name, ())
-    for index, token in enumerate(args):
-        if token == "--":
-            return any(_is_door(word, _BLIND) for word in args[index + 1:])
-        if _is_door(token, doors):
-            return True
-    return False
-
-
-def _is_door(token: str, doors: tuple[str, ...]) -> bool:
-    """Is this one word one of these doors, in any spelling its program accepts?"""
-    if not token.startswith("-"):
-        return token in doors
-    names = [door.lstrip("-") for door in doors if door.startswith("-")]
-    given = token.lstrip("-").partition("=")[0]
-    if token.startswith("--"):
-        return bool(given) and any(len(name) > 1 and name.startswith(given) for name in names)
-    # `-exec` is one option to go; `-Otouch` is `-O touch` to git.
-    return given in names or any(len(name) == 1 and name in token for name in names)
+    return shellcmd.opens_a_door(name, args, blind=name in _SCRIPT_RUNNERS)
 
 
 def _tool(argv: list[str]) -> tuple[str, list[str]]:
@@ -519,6 +510,7 @@ def _judge(root: Path, here: Path, clone: Path | None, argv: list[str],
     line with it, because `allow_tool` approves the line and there is no half of it to
     approve. A commit is judged only where `may_commit` says a write would be allowed.
     """
+    argv = _without_duplications(argv)
     if not _accountable(argv):
         return None, ""
     if _program(argv) in _NAVIGATION:
@@ -549,7 +541,9 @@ def for_write(ctx: GitContext, session_id: str, paths: list[Path]) -> str:
     if not paths:
         return ""
     for path in paths:
-        if _SECRETISH.search(path.as_posix()):
+        landed = path.resolve()
+        tree = next((parent for parent in landed.parents if (parent / ".git").exists()), None)
+        if tree is not None and gitpolicy.git_ignores(tree, landed.relative_to(tree).as_posix()):
             return ""
         if (not gitpolicy.owned_by_session(ctx, path)
                 and gitpolicy.provisioned_tree_of(ctx, session_id, path) is None):
@@ -626,7 +620,7 @@ def _in_our_bin(token: str) -> bool:
 
     if not token:
         return False
-    found = token if ("/" in token or "\\" in token) else (shutil.which(token) or "")
+    found = token if ("/" in token or "\\" in token) else (shutil.which(token) or _ours(token))
     if not found:
         return False
     try:
@@ -634,6 +628,18 @@ def _in_our_bin(token: str) -> bool:
     except OSError:
         return False
     return resolved.parent == _OWN_BIN and resolved.name.startswith("claude-bp")
+
+
+def _ours(name: str) -> str:
+    """`name` in this install's `bin/`, for a bare name the hook's own PATH does not hold.
+
+    Claude Code puts a plugin's `bin/` on the SESSION's PATH, and the hook process need not
+    have it (seen with `--plugin-dir`): `claude-bp-plan claim 0001`, as the card gate prints
+    it, was put to the founder three times in acceptEdits mode (decisions 0017, 0020). A name
+    some other directory on the hook's PATH answers to is still that one's, never this.
+    """
+    candidate = _OWN_BIN / name
+    return str(candidate) if candidate.is_file() else ""
 
 
 # `discard_changes` is absent by design: it is the one exit that destroys work, and no

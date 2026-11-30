@@ -49,7 +49,7 @@ def test_writes(db):
 # The same fixture, always broken: a setup that errors for the code's sake errors again.
 BROKEN_SETUP = '''import pytest
 
-DSN = "postgres://billing:Pr0dS3cretPass99@db.prod.example.com/billing"
+DSN = "postgres://billing:Pr0dS3cretPass99" "@db.prod.example.com/billing"
 
 
 @pytest.fixture

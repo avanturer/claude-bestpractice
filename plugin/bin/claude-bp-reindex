@@ -24,7 +24,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, hookio, sessions, stage, store  # noqa: E402
+from claude_bestpractice import __version__, hookio, sessions, store  # noqa: E402
 from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
 
 
@@ -60,14 +60,10 @@ def main() -> int:
     store.purge_tier_b(ctx)
     store.ensure_dir(root)
 
-    resolved, signals = stage.current(ctx)
     print("\nrebuilt.")
-    print(f"stage:   {resolved}")
-    for reason in signals.reasons[:6]:
-        print(f"         - {reason}")
 
     print("\nLive sessions re-register on their next hook.")
-    print("Tier A (checkpoints, decisions, plan, attempts, config, stage) is committed and untouched.")
+    print("Tier A (checkpoints, decisions, plan, attempts, config) is committed and untouched.")
     if carried:
         # Named, not merely preserved. "Nothing durable was lost" used to be printed over
         # the top of deleting every one of these, and a claim that specific is the kind a

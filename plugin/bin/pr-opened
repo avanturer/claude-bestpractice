@@ -25,6 +25,12 @@ And the only one that hears what the founder answered in an `AskUserQuestion` di
 of theirs starts a turn there, so `prompt-capture` never hears it, and a `+merge` they picked was
 no word at all (#326). Recorded as theirs, the way that hook records one they type (decision 0094).
 
+And the only one that holds what an agent sent in the foreground came back with: an
+`independent-reviewer`'s `VERDICT: <n> blocking` is recorded for the diff it read, and a blocking
+one stands in its pull request's way until a clean one or new code (#426). One sent to the
+background answers `async_launched` here, with no reply: the merge gate and the Stop gate read
+its reply back from the transcript (`mergecheck.hear_the_reviews`).
+
 And the only one that sees an edit's result: the lines an `Edit`, `Write` or `MultiEdit` wrote
 are put to the project's own linter, and what it finds there reaches the session with the
 result (decision 0112). The edit has happened; this only says what the linter said.
@@ -54,7 +60,7 @@ from claude_bestpractice import (  # noqa: E402
     config,
     editcheck,
     founder,
-    gitpolicy,
+    gitctx,
     hookio,
     mergecheck,
     pullrequest,
@@ -69,6 +75,25 @@ def _an_agent_stopped(event: hookio.HookEvent) -> None:
     ctx = hookio.repo(event.place)
     if config.enforcing(ctx)[0]:
         subagents.stopped(ctx, str(event.raw.get("session_id") or ""), event.raw.get("tool_response"))
+    hookio.emit_silent()
+
+
+def _an_agent_came_back(event: hookio.HookEvent) -> None:
+    """Record what an `independent-reviewer` came back with, and say it on the status line of a
+    pull request handed off as ready. Any other agent, or a reviewer still at work in the
+    background, is nothing here. Stands down with the plugin."""
+    kind = str(event.tool_input.get("subagent_type") or "")
+    if kind.rsplit(":", 1)[-1] != mergecheck.REVIEWER:
+        hookio.emit_silent()
+    response = event.raw.get("tool_response")
+    event = hookio.placed(event)
+    ctx = hookio.repo(event.place)
+    if not config.enforcing(ctx)[0]:
+        hookio.emit_silent()
+    agent = response.get("agentId") if isinstance(response, dict) else ""
+    if mergecheck.heard_a_review(ctx, str(agent or event.raw.get("tool_use_id") or ""),
+                                 subagents.said(response)):
+        pullrequest.refresh_blockers(ctx, ctx.branch)
     hookio.emit_silent()
 
 
@@ -126,6 +151,8 @@ def main() -> None:
         _an_edit_was_made(event)
     if event.tool_name == subagents.STOP_TOOL:
         _an_agent_stopped(event)
+    if event.tool_name in subagents.SPAWN_TOOLS:
+        _an_agent_came_back(event)
     if event.tool_name == founder.QUESTION_TOOL:
         _the_founder_answered(event)
     command = str(event.tool_input.get("command", "")) if event.tool_name == "Bash" else ""
@@ -147,16 +174,18 @@ def main() -> None:
         hookio.emit_silent()
     if merges:
         # PostToolUse fires only for a call that succeeded, so the merge pre-tool held under
-        # this call has run, and only now is the word spent and the work delivered.
+        # this call has run, and only now is the word spent and the work delivered: on the
+        # call's success where that is the merge's, on GitHub's word where the line's status is
+        # something else's (decision 0145).
         merge = pullrequest.ran(ctx, str(event.raw.get("tool_use_id") or event.session_id))
-        if merge is not None:
+        if merge is not None and pullrequest.merged_as_held(ctx, event.tool_name, command, merge):
             pullrequest.complete(ctx, event.session_id, merge, event.transcript_path,
                                  str(event.raw.get("agent_id") or ""))
-            # The lane back, the `+migration` it was allowed on spent, and what it noted said
-            # once it has run (decision 0120).
-            noted = mergecheck.after_the_merge(ctx, merge)
-            if noted:
-                hookio.emit_context("PostToolUse", noted)
+        if merge is not None:
+            # The lane back, and the `+migration` it was allowed on spent, once the call has run,
+            # whether or not GitHub could confirm a merge whose line's status was another
+            # command's: a word left standing would let the next destructive merge through.
+            mergecheck.after_the_merge(ctx, merge)
         hookio.emit_silent()
     if not pullrequest.opens_a_pull_request(event.tool_name, command):
         closed = pullrequest.closes(ctx, event.tool_name, command, event.tool_input,
@@ -186,7 +215,7 @@ def main() -> None:
         # pull request the structured tool opened reached this hook and no other: there was
         # no record to stamp, and it never reached the board. `opened` leaves an open
         # record alone, so a call pre-tool did see is filed once.
-        base = str(event.tool_input.get("base") or "") or gitpolicy.default_branch(ctx) or "main"
+        base = str(event.tool_input.get("base") or "") or gitctx.trunk(ctx).name or "main"
         pullrequest.opened(ctx, head, base, event.session_id, number=number,
                            draft=pullrequest.drafted(event.tool_name, command, event.tool_input),
                            into=pullrequest.base_of(event.tool_name, command, event.tool_input),

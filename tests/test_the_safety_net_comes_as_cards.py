@@ -1,10 +1,11 @@
-"""What a repository's `make ci` lacks once it is past prototype arrives as cards (decision 0122).
+"""What a repository's `make ci` lacks arrives as cards (decisions 0122, 0143).
 
 The founder's plan: semgrep and gitleaks, a test that a request with no credentials gets 401,
 migration lint with expand/contract, up-down-up on a filled database and a verified dump, a build
 with a smoke test of the start, e2e with mobile flows one at a time, and two or three screenshots.
 The plugin does not write any of it into the repository: it files one ledger card per missing
-piece, once, and the sessions build them under every gate they already meet.
+piece, once, where what the piece guards is in the repository, and the sessions build them
+under every gate they already meet.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import sys
 
 from helpers import BIN, REPO_ROOT, RepoCase
 
-from claude_bestpractice import plan, safetynet, stage, store
+from claude_bestpractice import plan, safetynet, store
 from claude_bestpractice.gitctx import resolve
 
 DAY = 86_400.0
@@ -44,14 +45,18 @@ class SafetyNetCase(RepoCase):
         if saved is not None:
             self.addCleanup(os.environ.__setitem__, safetynet.OFF_ENV, saved)
 
-    def proposed(self, at: float = T0, held: str = stage.TRACTION) -> list[str]:
-        return [piece.id for piece, _task in safetynet.propose(self.ctx(), held, now=at)]
+    def proposed(self, at: float = T0) -> list[str]:
+        return [piece.id for piece, _task in safetynet.propose(self.ctx(), now=at)]
 
     def cards(self) -> list[plan.Task]:
         return [task for task in plan.load_all(self.ctx()) if task.source == safetynet.SOURCE]
 
 
 class TestAPieceTheCiRunsGetsNoCard(SafetyNetCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("pyproject.toml", FASTAPI)
+
     def test_gitleaks_in_a_recipe_ci_calls_is_present(self):
         self.write("Makefile", CI_WITH_GITLEAKS)
         ids = self.proposed()
@@ -96,15 +101,18 @@ class TestAWebBackendIsAskedForItsUnauthenticatedTest(SafetyNetCase):
         self.assertNotIn("unauthenticated-401", self.proposed())
 
 
-class TestOnlyPastPrototype(SafetyNetCase):
-    def test_a_prototype_gets_nothing_and_nothing_is_written(self):
-        self.write("pyproject.toml", FASTAPI)
-        self.assertEqual([], self.proposed(held=stage.PROTOTYPE))
+class TestOnlyWhatIsThere(SafetyNetCase):
+    def test_a_repository_that_ships_nothing_gets_nothing(self):
+        self.write("tools/report.py", "print(1)\n")
+        self.assertEqual([], self.proposed())
         self.assertEqual([], self.cards())
-        self.assertFalse(store.tier_b(self.ctx(), safetynet.FILE).exists())
 
 
 class TestEachPieceIsCardedOnce(SafetyNetCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("pyproject.toml", FASTAPI)
+
     def test_a_second_start_adds_nothing(self):
         self.assertTrue(self.proposed())
         self.assertEqual([], self.proposed(at=T0 + 60))
@@ -149,10 +157,9 @@ class TestAMobileAppIsAskedForFlowsAndScreenshots(SafetyNetCase):
 
 
 class TestWhatAppliesIsReadFromTheRepository(SafetyNetCase):
-    def test_this_plugins_own_repository_is_asked_only_for_what_any_repository_is(self):
+    def test_this_plugins_own_repository_ships_nothing_a_piece_guards(self):
         rows = safetynet.survey(resolve(REPO_ROOT))
-        self.assertLessEqual({row.piece.id for row in rows if row.applies},
-                             {"semgrep", "gitleaks", "smoke"})
+        self.assertEqual(set(), {row.piece.id for row in rows if row.applies})
 
     def test_the_migration_card_names_expand_contract_and_the_dump(self):
         self.write("backend/app/db/migrations/0001_init.sql", "create table items (id int);\n")
@@ -173,14 +180,14 @@ class TestTheSessionStartSaysItOnce(SafetyNetCase):
                                                "hook_event_name": "SessionStart"}, env=env).stdout
 
     def test_the_start_that_files_them_names_them_and_the_next_is_silent(self):
-        store.write_json(store.tier_a(self.ctx(), stage.STAGE_DIR, "reached-traction.json"),
-                         {"stage": stage.TRACTION})
+        self.write("pyproject.toml", FASTAPI)
         first = self.start("s1")
         self.assertIn("safety-net card", first)
         self.assertIn("gitleaks", first)
         self.assertNotIn("safety-net card", self.start("s2"))
 
     def test_the_command_lists_each_piece(self):
+        self.write("pyproject.toml", FASTAPI)
         self.write("Makefile", CI_WITH_GITLEAKS)
         proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "safetynet"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=60)

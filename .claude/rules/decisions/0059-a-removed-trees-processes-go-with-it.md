@@ -9,7 +9,8 @@ date: 2026-10-30
 database is given back: asked to stop, and killed if they have not within five seconds. A
 server holding the database kept it from being dropped. The founder's own processes only, only those
 whose directory was the tree or under it, and never the gate itself, the processes above it or
-a Claude Code session. The line that reports the removal names them.
+a Claude Code CLI, which is one Claude Code's registry lists (decision 0134). The line that
+reports the removal names them.
 
 Read through `/proc`; where processes cannot be read that way, macOS among them, nothing is
 stopped. A removal git refuses stops nothing.

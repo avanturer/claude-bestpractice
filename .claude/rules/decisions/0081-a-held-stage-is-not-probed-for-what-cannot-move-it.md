@@ -1,6 +1,6 @@
 ---
 title: A stage the ratchet holds is not probed on every tool call for what cannot move it
-paths: plugin/lib/claude_bestpractice/stage.py
+paths: plugin/lib/claude_bestpractice/projectfiles.py
 date: 2026-11-06
 ---
 

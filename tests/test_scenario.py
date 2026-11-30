@@ -95,7 +95,7 @@ class TestFullLifecycle(Scenario):
         setup = self.hook("setup", session_id="s1", hook_event_name="Setup")
         self.assertEqual(setup.returncode, 0, setup.stderr)
         brief = self.context_of(setup)
-        self.assertIn("Detected stage", brief)
+        self.assertIn("is set up", brief)
         self.assertIn("waiting on a human answer", brief)
 
         entities = knowledge.load(self.ctx()).entities
@@ -137,7 +137,6 @@ class TestFullLifecycle(Scenario):
         )
         self.assertIn("Add CSV export", board_text)
         self.assertIn("health:", board_text)
-        self.assertIn("stage: prototype", board_text)
 
         # The composed identity, which is what every gate reads. A session claiming with
         # its raw id owns a task the registry cannot connect to it.
@@ -160,7 +159,7 @@ class TestFullLifecycle(Scenario):
             tool_name="Write",
             tool_input={
                 "file_path": str(self.repo / "src" / "keys.js"),
-                "content": "export const KEY = 'sk_live_abcdefghijklmnopqrs'\n",
+                "content": "export const KEY = 'sk_live_" "abcdefghijklmnopqrs'\n",
             },
         )
         self.assertEqual(self.decision_of(leaked), "deny")
@@ -222,7 +221,7 @@ class TestFullLifecycle(Scenario):
         self.phase_green_finish()
         self.phase_next_session_inherits()
 
-    def test_scope_drift_is_caught_before_the_turn_ends(self):
+    def test_a_file_the_task_did_not_name_goes_on_the_sessions_card(self):
         self.build_app()
         self.hook("setup", session_id="s1", hook_event_name="Setup")
         self.hook("session-start", session_id="s1", hook_event_name="SessionStart")
@@ -238,12 +237,12 @@ class TestFullLifecycle(Scenario):
         time.sleep(0.02)
         self.write("junit.xml", JUNIT_PASS)
 
-        blocked = self.hook(
+        ended = self.hook(
             "evidence-gate", session_id="s1", hook_event_name="Stop", stop_hook_active=False
         )
-        self.assertEqual(blocked.returncode, 2)
-        self.assertIn("Scope drift", blocked.stderr)
-        self.assertIn("src/api.js", blocked.stderr)
+        self.assertNotIn("Scope drift", ended.stderr)
+        held = plan.held_by(self.ctx(), sid(self.repo, "s1"))
+        self.assertIn("src/api.js", [path for card in held for path in card.paths])
 
 
 class TestTwoSessionsInParallel(Scenario):
@@ -462,32 +461,6 @@ class TestConflictTakeover(Scenario):
         self.assertIn("dry run", proc.stdout)
         self.assertEqual((self.repo / ".claude" / "settings.json").read_text(), original)
 
-
-class TestStageEscalation(Scenario):
-    def test_rigor_arrives_with_the_product_and_never_leaves(self):
-        self.build_app()
-        self.hook("session-start", session_id="s1", hook_event_name="SessionStart")
-
-        migration = {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Write",
-            "tool_input": {
-                "file_path": str(self.repo / "migrations" / "0002.sql"),
-                "content": "DROP TABLE clients;",
-            },
-        }
-        # A prototype is not given ceremony it has not earned.
-        self.assertNotRefused(self.hook("pre-tool", session_id="s1", **migration))
-
-        # A users table is the documented signal that people's data now exists.
-        self.write("migrations/0001_init.sql", "CREATE TABLE users (id serial primary key);")
-        self.commit("users")
-        self.assertEqual(self.decision_of(self.hook("pre-tool", session_id="s1", **migration)), "deny")
-
-        # And the ratchet does not release when the signal is removed.
-        (self.repo / "migrations" / "0001_init.sql").unlink()
-        self.commit("remove migration")
-        self.assertEqual(self.decision_of(self.hook("pre-tool", session_id="s1", **migration)), "deny")
 
 
 if __name__ == "__main__":

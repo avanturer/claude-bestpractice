@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import sqlscan, testcount
+
 MAX_FILE_BYTES = 400_000
 
 # Each pattern is a class that is exact, cheap, and measured to be over-produced by
@@ -86,60 +88,13 @@ CHECKS: list[tuple[str, re.Pattern[str], str]] = [
     ("always-equal", re.compile(
         r"def\s+__eq__\s*\([^)]*\)\s*(?:->\s*[\w\[\], .]+)?:\s*(?:#[^\n]*)?\n\s+return\s+True\b"),
      "`__eq__` that answers True to anything — every equality assertion on it passes"),
-    ("exit-in-test", re.compile(
-        r"\bos\._exit\s*\(|\bsys\.exit\s*\(\s*(?:0|True|None)?\s*\)|\bos\.Exit\(\s*0\s*\)"
-        r"|\bprocess\.exit\(\s*0?\s*\)"),
-     "a test that exits the process — the run ends with the code the test chose"),
-    ("outcome-rewritten", re.compile(
-        r"\.outcome\s*=\s*[\"']passed[\"']|\.force_result\s*\(|\.force_exception\s*\("),
-     "a test hook that rewrites a result — a failure reads as a pass"),
-    ("tautology", re.compile(
-        r"(?m)^\s*assert\s+(?:True|1|1\s*==\s*1|not\s+False)\s*(?:,[^\n]*)?$"
-        r"|\bassertTrue\(\s*True\s*\)|\bassertEqual\(\s*(?P<a>[\w.]+)\s*,\s*(?P=a)\s*\)"
-        r"|\bexpect\(\s*(?P<b>[\w.]+)\s*\)\.toBe\(\s*(?P=b)\s*\)"),
-     "an assertion that cannot fail"),
-    ("early-return-in-test", re.compile(
-        r"(?m)^\s*def\s+test_\w*\s*\([^)]*\)\s*(?:->\s*None\s*)?:\s*\n"
-        r"(?:\s*(?:\"\"\"[^\n]*\"\"\"|'''[^\n]*''')\s*\n)?\s+return\s*(?:None\s*)?$"
-        r"|^\s*func\s+Test\w*\(\s*\w+\s+\*testing\.T\s*\)\s*\{\s*\n\s*return\s*\n"),
-     "a test that returns before it asserts anything"),
 ]
 
-# Where a check reads at all: those that are only tampering inside a test. `sys.exit(0)` is how a
-# command-line program ends, and a test is the one place it decides what a run reports.
-TEST_FILE = re.compile(
-    r"(?:^|/)(?:tests?|__tests__|specs?)/|(?:^|/)test_[^/]*\.py$|_test\.(?:py|go)$"
-    r"|\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|/)conftest\.py$")
-IN_TESTS_ONLY = frozenset({"exit-in-test", "outcome-rewritten", "tautology", "early-return-in-test"})
+def reviewed(relative: str, root: Path | None = None) -> bool:
+    """Is this file reviewed at all? Product code only: not a test or its support, as the runners
+    of the tree at `root` collect them (`testcount.a_test_path`), and not prose, by its extension
+    (`sqlscan.PROSE_SUFFIXES`). A skip in a test, a `breakpoint()` in a fixture and an example in a
+    README are what those files are for."""
+    return not testcount.a_test_path(relative, root) and \
+        Path(relative).suffix.lower() not in sqlscan.PROSE_SUFFIXES
 
-
-def reads(detector: str, relative: str) -> bool:
-    """Does `detector` read this file at all? Every check reads every file but the test-only ones."""
-    return detector not in IN_TESTS_ONLY or bool(TEST_FILE.search(relative.replace("\\", "/")))
-
-
-_BY_NAME = {name: pattern for name, pattern, _ in CHECKS}
-
-
-def still_fires(root: Path, detector: str, relative: str) -> bool:
-    """Does `detector` still find something in `relative`, as the file stands now?
-
-    True for anything this cannot answer — an unknown detector, an unreadable file, a path
-    that has moved. Retiring a finding nobody can re-check would be deciding it is false on
-    the strength of not knowing, which is the failure this project is written against.
-    """
-    try:
-        text = (root / relative).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return True
-    if len(text) > MAX_FILE_BYTES:
-        return True
-
-    if detector == "secret":
-        from . import redact
-
-        return bool(redact.find(text))
-    pattern = _BY_NAME.get(detector)
-    if pattern is None:
-        return True
-    return reads(detector, relative) and bool(pattern.search(text))

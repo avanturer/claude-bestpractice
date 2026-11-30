@@ -11,7 +11,7 @@ from __future__ import annotations
 from helpers import git
 from test_pullrequest import PRCase
 
-from claude_bestpractice import evidence, pullrequest
+from claude_bestpractice import evidence, mergecheck, pullrequest
 
 
 class WaitingCase(PRCase):
@@ -24,6 +24,7 @@ class WaitingCase(PRCase):
                                            "stop_hook_active": False})
 
     def refused_for_want_of_a_run(self) -> None:
+        self.has_a_suite()
         self.finished()
         self.start()  # the session's baseline stays where its first start took it
         self.open_a_pr()
@@ -36,7 +37,7 @@ class WaitingCase(PRCase):
 class TestNoRunSeenIsTheSessionsToClear(WaitingCase):
     def test_the_refusal_does_not_send_the_session_to_the_founder(self):
         self.refused_for_want_of_a_run()
-        self.assertIn(evidence.NEVER_RUN, self.refusal)
+        self.assertIn(mergecheck.NOT_GREEN_AT_HEAD, self.refusal)
         self.assertIn("None of them is the founder's to decide", self.refusal)
         self.assertNotIn("Tell the founder exactly this", self.refusal)
 
@@ -46,7 +47,7 @@ class TestNoRunSeenIsTheSessionsToClear(WaitingCase):
         self.assertIn("next finish", self.refusal)
 
     def test_the_hand_off_says_so_too(self):
-        problems = [evidence.unproven(self.ctx(), "feat/x")]
+        problems = [f"{mergecheck.NOT_GREEN_AT_HEAD} 0123abcd, the commit this merge takes"]
         said = pullrequest.stop_demand({"number": 48, "branch": "feat/x"}, problems)
         self.assertIn("None of them is the founder's to decide", said)
         self.assertNotIn("Report exactly this to the founder", said)

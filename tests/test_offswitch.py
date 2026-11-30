@@ -254,7 +254,7 @@ class TestTheKeyFromBeforeTheRenameIsStillTheSwitch(OffCase):
     def a_secret_write(self):
         """A call every enforcing gate refuses, whatever the worktree rule says."""
         return self.tool("Write", {"file_path": str(self.repo / "cfg.py"),
-                                   "content": 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"\n'})
+                                   "content": 'GITHUB_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n'})
 
     def test_the_precondition_is_a_refusal(self):
         self.assertEqual("deny", self.hook_decision(self.a_secret_write()))
@@ -294,9 +294,9 @@ class TestNothingInTheConfigCanTakeTheSwitchAway(OffCase):
 
     # Each of these raised out of the reader. None is a directory where a file belongs.
     SHAPES = (
-        ("a quoted infinity", CONFIG, '{"subagent_fanout": "inf"}'),
-        ("a literal past the float range", CONFIG, '{"subagent_fanout": 1e999}'),
-        ("not a number", CONFIG, '{"max_repeat_signature": "nan"}'),
+        ("a quoted infinity", CONFIG, '{"witness_cpus": "inf"}'),
+        ("a literal past the float range", CONFIG, '{"witness_cpus": 1e999}'),
+        ("not a number", CONFIG, '{"notes_after_calls": "nan"}'),
         ("an integer too long for a float", CONFIG, '{"notes_after_calls": 1' + "0" * 400 + "}"),
         ("test scripts as a list", "package.json", '{"scripts": ["test"]}'),
         ("a test script that is a number", "package.json", '{"scripts": {"test": 1}}'),
@@ -342,10 +342,10 @@ class TestNothingInTheConfigCanTakeTheSwitchAway(OffCase):
     def test_a_number_that_is_not_finite_is_the_default(self):
         """Where it did not raise it was worse: `"inf"` was taken as a lease that never
         expires, and `"nan"` compares false with everything, so a sweep read it as off."""
-        self.configure(lease_ttl_seconds="inf", task_idle_hours="nan", subagent_fanout=1e999)
+        self.configure(lease_ttl_seconds="inf", task_idle_hours="nan", notes_after_calls=1e999)
         cfg, complaints = config.load_checked(self.ctx())
-        self.assertEqual((1800.0, 24.0, 3),
-                         (cfg.lease_ttl_seconds, cfg.task_idle_hours, cfg.subagent_fanout))
+        self.assertEqual((1800.0, 24.0, 40),
+                         (cfg.lease_ttl_seconds, cfg.task_idle_hours, cfg.notes_after_calls))
         self.assertEqual(3, len(complaints), complaints)
 
     def test_status_and_the_switch_still_work_beside_a_bad_value(self):
@@ -353,7 +353,7 @@ class TestNothingInTheConfigCanTakeTheSwitchAway(OffCase):
         import subprocess
         import sys
 
-        self.configure(subagent_fanout="inf")
+        self.configure(witness_cpus="inf")
 
         def cli(*args):
             return subprocess.run([sys.executable, str(BIN / "claude-bp"), *args],
@@ -432,13 +432,10 @@ class TestAConfigTheGatesCannotReadIsSaidAloud(OffCase):
         self.assertEqual([], config.load_checked(self.ctx())[1])
 
 
-class TestTheIsolationGateDoesNotBlockItsOwnCure(OffCase):
-    """#216. The refusal reads "set DATABASE_URL in .env to a database name nobody else
-    holds, then `claude-bp database`" — and refused that write with the same message. The
-    only thing that worked was running it from a directory outside the tree, which is a
-    hole rather than a remedy, and deleting the file was refused too: a tree with no `.env`
-    falls back to the shared database, so the gate held the door shut from both sides.
-    """
+class TestASharedDatabaseRefusesNothing(OffCase):
+    """A tree on the database a live sibling's tree names is let write (decision 0145): the
+    refusal fired eight times in a month and was right none of them. Its way out, `.env` and
+    `claude-bp database`, stays the founder's to take (#216)."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -479,13 +476,11 @@ class TestTheIsolationGateDoesNotBlockItsOwnCure(OffCase):
             cwd=self.tree,
         )
 
-    def test_an_ordinary_write_is_still_refused(self):
-        """The precondition: the collision this gate exists for is really there."""
+    def test_an_ordinary_write_goes_through(self):
         proc = self.in_the_worktree(
             "Write", {"file_path": str(self.tree / "app.py"), "content": "x = 1\n"}
         )
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn("same one", self.hook_reason(proc))
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
 
     def test_writing_the_env_file_is_the_way_out_and_is_allowed(self):
         proc = self.in_the_worktree(
@@ -509,13 +504,6 @@ class TestTheIsolationGateDoesNotBlockItsOwnCure(OffCase):
             "Bash", {"command": f"rm -f {self.tree / worktree.ENV_FILE}"}
         )
         self.assertNotEqual("deny", self.hook_decision(proc))
-
-    def test_the_exemption_does_not_cover_a_second_file(self):
-        """One command that writes `.env` AND source is not a cure; it is work."""
-        proc = self.in_the_worktree("Bash", {
-            "command": f"rm -f {self.tree / worktree.ENV_FILE} {self.tree / 'app.py'}",
-        })
-        self.assertEqual("deny", self.hook_decision(proc))
 
 
 class TestTheDatabaseCommandUsesTheProjectsOwnWay(RepoCase):
@@ -645,7 +633,7 @@ class TestTheTrunksOwnContentIsNotDrift(RepoCase):
 
         self.write("shared.py", "x = 1\n")
         self.commit("the trunk's content")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)  # a stand-in for the remote
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)  # a stand-in for the remote
         self.write("shared.py", "x = 2\n")
         self.commit("move on locally")
         # The session brings the file back to what the trunk holds, which is what greened
@@ -659,7 +647,7 @@ class TestTheTrunksOwnContentIsNotDrift(RepoCase):
 
         self.write("shared.py", "x = 1\n")
         self.commit("the trunk's content")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         (self.repo / "shared.py").write_text("x = 99  # this session's own\n", encoding="utf-8")
 
         self.assertEqual([], evidence.landed(self.ctx(), ["shared.py"]))
@@ -688,11 +676,11 @@ class TestEveryChatsWordIsKept(RepoCase):
 
     def test_a_switch_used_leaves_the_others_asked_for(self):
         ctx = self.ctx()
-        config.record_switches(ctx, {"scope_drift_block": "off", "require_task": "off"})
+        config.record_switches(ctx, {"loop_detect": "off", "require_task": "off"})
 
-        config.clear_switch(ctx, "scope_drift_block")
+        config.clear_switch(ctx, "loop_detect")
 
-        self.assertIsNone(config.asked_for(ctx, "scope_drift_block"))
+        self.assertIsNone(config.asked_for(ctx, "loop_detect"))
         self.assertEqual("off", config.asked_for(ctx, "require_task"))
 
 

@@ -40,7 +40,7 @@ def _durability_warning(ctx, what: str = "task") -> str:
         f"\nWARNING: git cannot see {store.TIER_A_DIRNAME}/ — hidden by {where}.\n"
         f"The ledger is meant to be out of git, and this {what} is safe where it is: the\n"
         "main checkout outlives every worktree. What that rule also hides is the config\n"
-        "the gates read, the stage ratchet and the attempts a later session reads back.\n"
+        "the gates read and the attempts a later session reads back.\n"
         "Tell the founder; the plugin will not edit an ignore file it did not write."
     )
 
@@ -58,11 +58,28 @@ def cmd_add(ctx, title: str, body: str, paths: str = "", done_when: str = "",
         # difference is still cheap to fix.
         print("  no detail and no files — if another session picks this up, "
               "`claude-bp-plan park` carries what they will need")
+    if not done_when:
+        # The board and the restore after compaction say what finishes a card by this, and a
+        # card filed without it came back as "(no detail)" (#432, #434).
+        print(f"  no done-when — the board and the restore after a compaction say what finishes "
+              f"a card by it: claude-bp-plan update {task.id} --done-when \"…\"")
     return 0
 
 
 def _list(raw: str) -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+# `--paths a b`, `--paths a --paths b` and `--paths a,b` all name both files. A plain option
+# kept the last `--paths` without a word and refused a second value as "unrecognized
+# arguments", in sessions that wrote both forms (an end-to-end checkup of 2.25.0).
+PATHS = {"action": "append", "nargs": "+", "default": None}
+
+
+def _paths(given: list[list[str]] | None) -> str:
+    """Every file `--paths` was given, in order, once each, as the comma list the rest reads."""
+    return ",".join(dict.fromkeys(
+        name for group in given or [] for value in group for name in _list(value)))
 
 
 def cmd_list(ctx, state: str) -> int:
@@ -287,7 +304,7 @@ def main() -> int:
     add = sub.add_parser("add", help="add a task to next")
     add.add_argument("title")
     add.add_argument("--body", default="")
-    add.add_argument("--paths", default="", help="the files this touches, comma separated")
+    add.add_argument("--paths", **PATHS, help="the files this touches, comma separated")
     add.add_argument("--done-when", dest="done_when", default="",
                      help="what has to be true for this to be finishable")
     add.add_argument("--after", default="",
@@ -309,7 +326,7 @@ def main() -> int:
     amended = sub.add_parser("update", help="amend what a task knows, keeping its identity")
     amended.add_argument("id")
     amended.add_argument("--note", default="", help="replace the handoff")
-    amended.add_argument("--paths", default="", help="replace the files, comma separated")
+    amended.add_argument("--paths", **PATHS, help="replace the files, comma separated")
     amended.add_argument("--done-when", dest="done_when", default="",
                          help="what has to be true for this to be finishable")
     amended.add_argument("--title", default="",
@@ -325,7 +342,7 @@ def main() -> int:
 
     park = sub.add_parser("park", help="hand a task to a session that has not happened yet")
     park.add_argument("title")
-    park.add_argument("--paths", default="", help="comma-separated files the next session opens")
+    park.add_argument("--paths", **PATHS, help="comma-separated files the next session opens")
     park.add_argument("--note", default="", help="what is known, what was ruled out, where it stands")
     park.add_argument("--source", default="", help="the document this was migrated out of")
     park.add_argument("--done-when", dest="done_when", default="",
@@ -345,6 +362,8 @@ def main() -> int:
                        help="these documents are curated; leave them alone (comma separated)")
 
     args = parser.parse_args()
+    if hasattr(args, "paths"):
+        args.paths = _paths(args.paths)
     ctx = resolve_for_cli()
 
     if args.command == "add":

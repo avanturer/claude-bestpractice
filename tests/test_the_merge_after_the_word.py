@@ -1,5 +1,5 @@
-"""Issue #268: `+merge` again did not take "UNVERIFIED finish" off a merge, and a green run of
-the founder's own `test_command` did not take off the red record of the gate's `pytest`.
+"""Issue #268: a green run of the founder's own `test_command` did not take off the red record of
+the gate's `pytest`. (Its other half, "UNVERIFIED finish" on a merge, is gone with decision 0144.)
 
 `gh pr merge 954 --admin --squash` was refused over two items: "the test suite is red —
 recorded for `pytest`, 1h ago; that same command passing clears it", and "this branch carries
@@ -15,104 +15,13 @@ from __future__ import annotations
 
 import subprocess
 import sys
-import time
 import unittest
 
-from helpers import BIN, RepoCase, git
-from test_pullrequest import TranscriptCase
+from helpers import BIN, RepoCase
 
-from claude_bestpractice import evidence, store, suites
+from claude_bestpractice import evidence, suites
 
 SIX_TESTS = "".join(f"def test_{n}():\n    assert True\n\n\n" for n in range(6))
-
-
-class TestTheWordOnAFinishReachesTheMergeItWasGivenFor(TranscriptCase):
-    MERGE = "gh pr merge 48 --admin --squash"
-
-    def finish_unverified(self, at: float = 0.0) -> None:
-        """A finish filed the way the Stop gate files one: on the commit the branch is at."""
-        store.append_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"), {
-            "session_id": "s1", "branch": "feat/x", "head": self.ctx().head,
-            "reason": "the suite printed no counts", "recorded_at": at or time.time(),
-        })
-
-    def an_open_pull_request(self, session_id: str = "s1", finished: bool = True) -> None:
-        self.write("src/app.py", "x = 1\n")
-        self.commit("add the app module")
-        evidence.record_green(self.ctx(), ["pytest"])
-        self.start(session_id)
-        self.open_a_pr(session_id)
-        if finished:
-            self.finish_unverified()
-
-    def merge(self, session_id: str = "s1"):
-        return self.tool("Bash", {"command": self.MERGE}, session_id)
-
-    def refused_over_the_finish(self, session_id: str = "s1") -> None:
-        proc = self.merge(session_id)
-        self.assertEqual("deny", self.decision(proc), "precondition: the merge is refused")
-        self.assertIn("carries an UNVERIFIED finish", self.reason(proc))
-
-    def assert_merges(self, session_id: str = "s1") -> None:
-        proc = self.merge(session_id)
-        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
-
-    def test_a_word_sent_while_the_session_worked_after_the_refusal_decides_it(self):
-        """The word before it covered the merge, so nothing read the transcript for the next."""
-        self.an_open_pull_request()
-        self.accept()
-        self.refused_over_the_finish()
-        # A minute on, as a person answers after reading the refusal: two words of theirs
-        # within half a minute are the same word, heard twice.
-        self.say("+merge", at=time.time() + 60)
-        self.assert_merges()
-
-    def test_a_finish_first_filed_on_the_commit_they_were_shown_it_at(self):
-        """Refused at the new head over the finish on the commit before; the Stop that ended
-        that turn filed it on the new head for the first time, before their word."""
-        self.an_open_pull_request()
-        self.write("src/app.py", "x = 2\n")
-        self.commit("a fix after the finish")
-        evidence.record_green(self.ctx(), ["pytest"])
-        self.accept()
-        self.refused_over_the_finish()
-        self.finish_unverified(at=time.time() + 1)
-        self.accept()
-        self.assert_merges()
-
-    def test_a_commit_they_were_never_shown_a_finish_at_is_not_decided(self):
-        """Refused over something else at this commit, the finish filed after: nobody put it
-        to them, so their word is not about it (#243)."""
-        self.an_open_pull_request(finished=False)
-        # The pull request's own file: a file outside it is no part of a commit the suite
-        # passed on (#309).
-        self.write("src/app.py", "x = 5\n")
-        self.accept()
-        refused = self.merge()
-        self.assertIn("uncommitted changes", self.reason(refused))
-        self.assertNotIn("UNVERIFIED", self.reason(refused))
-        git(["checkout", "--", "src/app.py"], self.repo)
-        self.finish_unverified(at=time.time() + 1)
-        self.accept()
-        self.refused_over_the_finish()
-
-    def test_a_pull_request_this_chat_did_not_open(self):
-        """Merged by a chat with none of its own open, whose word is the one merge it allows."""
-        self.an_open_pull_request("s1")
-        self.start("s2")
-        self.accept("s2")
-        self.refused_over_the_finish("s2")
-        self.accept("s2")
-        self.assert_merges("s2")
-
-    def test_a_word_in_another_chat_decides_nothing_shown_here(self):
-        self.an_open_pull_request("s1")
-        self.start("s2")
-        self.accept("s2")
-        self.refused_over_the_finish("s2")
-        self.start("s3")
-        self.accept("s3")
-        self.refused_over_the_finish("s2")
 
 
 class TestTheFoundersCommandAnswersForTheGatesRun(RepoCase):

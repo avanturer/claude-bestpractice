@@ -36,7 +36,11 @@ def gone(pid: int) -> bool:
         return True
     try:
         state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except (OSError, IndexError):
+    except OSError:
+        # Ending between the two looks: its /proc entry goes, or answers ESRCH, before kill(0)
+        # fails. Read as alive, the test failed under load while the process was gone.
+        return True
+    except IndexError:
         return False
     return state == "Z"
 
@@ -188,19 +192,6 @@ SLOW_TEST = (
 )
 
 
-# Slow only away from the repository itself: in the clean checkout of the commit, where the gate
-# runs the suite again past the prototype stage. It says when that run has begun.
-CLEAN_SLOW_TEST = (
-    "import os\nimport time\nimport unittest\nfrom pathlib import Path\n\n\n"
-    "class TestSlowInACleanCheckout(unittest.TestCase):\n"
-    "    def test_takes_its_time_anywhere_but_home(self):\n"
-    "        if Path.cwd().resolve() == Path(os.environ['SLOW_TEST_HOME']).resolve():\n"
-    "            return\n"
-    "        Path(os.environ['SLOW_TEST_MARK']).touch()\n"
-    "        time.sleep(60)\n"
-)
-
-
 def a_session_over_a_slow_suite(case: RepoCase) -> Path:
     """A started session in a repository whose suite takes `SLOW_TEST_SECONDS`, and its empty
     transcript."""
@@ -278,21 +269,21 @@ class TestTheStopGateLetsTheFounderIn(RepoCase):
         proc, _ = self.stop(slow=0)
         self.assertIn("additionalContext", proc.stdout, "precondition: a finish is asked")
 
-    def test_a_block_the_turn_ended_on_is_still_asked_about_once(self):
-        """Decision 0014: a turn that ends on a refusal nothing answered is asked about it once.
-        Their message then reaches the session with its next call."""
+    def test_a_block_the_turn_ended_on_is_not_asked_about(self):
+        """The turn ends for their message, and the refusal it ended on is not asked about
+        again: the refusal said what to do (decision 0144)."""
         self.work()
         # Put together here rather than written out: a credential-shaped literal in a test file
         # is what the commit review and every secret scanner exist to flag.
-        token = "gh" + "p_" + "abcdefghijklmnopqrstuvwxyz0123456789"
+        token = "gh" + "p_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U"
         self.run_hook("pre-tool", {
             "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
             "tool_input": {"file_path": str(self.repo / "src" / "config.py"),
                            "content": 'API_TOKEN = "' + token + '"\n'},
         })
         proc, _ = self.stop(slow=60, said="+merge")
-        self.assertEqual(2, proc.returncode, proc.stdout + proc.stderr)
-        self.assertIn("ending on a block nothing was done about", proc.stderr)
+        self.assertNotEqual(2, proc.returncode, proc.stdout + proc.stderr)
+        self.assertNotIn("nothing was done about", proc.stderr)
         self.assertTrue((evidence.last_run(self.ctx()) or {}).get("cut_short"))
 
     def test_with_more_to_refuse_it_refuses_and_still_records_the_cut(self):
@@ -302,34 +293,6 @@ class TestTheStopGateLetsTheFounderIn(RepoCase):
         self.assertEqual(2, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("TODO", proc.stderr)
         self.assertTrue((evidence.last_run(self.ctx()) or {}).get("cut_short"))
-
-    def test_a_run_of_the_committed_tree_stops_too(self):
-        """Past the prototype stage the suite runs again in a clean checkout of the commit."""
-        mark = self.tmp / "clean-run-began"
-        self.configure(stage_override="traction")
-        self.write("tests/test_clean_slow.py", CLEAN_SLOW_TEST)
-        self.commit("a test that is slow only in a clean checkout")
-
-        def speak_once_it_runs() -> None:
-            deadline = time.monotonic() + 60
-            while not mark.exists() and time.monotonic() < deadline:
-                time.sleep(0.1)
-            with self.transcript.open("a", encoding="utf-8") as handle:
-                handle.write(enqueued("+merge"))
-
-        speaker = threading.Thread(target=speak_once_it_runs)
-        speaker.start()
-        began = time.monotonic()
-        proc = self.run_hook(
-            "evidence-gate",
-            {"session_id": "s1", "hook_event_name": "Stop", "stop_hook_active": False,
-             "transcript_path": str(self.transcript)},
-            env={**os.environ, "SLOW_TEST_MARK": str(mark), "SLOW_TEST_HOME": str(self.repo)})
-        speaker.join()
-        self.assertTrue(mark.exists(), "precondition: the clean checkout's run began")
-        self.assertLess(time.monotonic() - began, 50, "the clean run went on while they waited")
-        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
-        self.assertIn("the founder wrote while the suite ran", proc.stderr)
 
     def test_a_notification_does_not_stop_it(self):
         self.work()

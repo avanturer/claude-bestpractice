@@ -26,6 +26,9 @@ NEW_SYMBOL = "from app.core import new\n\n\ndef test_new():\n    assert new() ==
 OLD_BEHAVIOUR = "from app.core import old\n\n\ndef test_old():\n    assert old() == 1\n"
 PYPROJECT = ('[project]\nname = "app"\nversion = "0.1.0"\n\n'
              '[tool.pytest.ini_options]\naddopts = "-q"\n\n[tool.ruff]\nline-length = 100\n')
+CONFTEST_ON_THE_TRUNK = ("import sys, pathlib\n"
+                         "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))\n"
+                         "# the trunk's own line\n")
 PACKAGE = {"name": "app", "scripts": {"test": "jest"}, "jest": {"testEnvironment": "node"}}
 
 
@@ -65,6 +68,11 @@ class FrozenCase(RepoCase):
     def record(self) -> dict | None:
         return freeze.live(self.ctx())
 
+    def implementation_begins(self) -> None:
+        """The implementer's first product edit since the freeze: from here the tests are the
+        founder's to change, not the planner's."""
+        self.write("app/core.py", "def old():\n    return 1\n\n\ndef new():\n    return 0\n")
+
     def founder_says(self, prompt: str, chat: str = "s1") -> None:
         self.run_hook("prompt-capture", {"session_id": chat, "hook_event_name": "UserPromptSubmit",
                                          "prompt": prompt})
@@ -78,8 +86,9 @@ class FrozenCase(RepoCase):
 
 
 class TestTheFreezeRecordsWhatTheCodeMustNotTouch(FrozenCase):
-    def test_the_named_tests_the_test_directories_and_the_runner_config_are_frozen_by_hash(self):
+    def test_the_named_tests_their_new_fixtures_and_the_runner_config_are_frozen_by_hash(self):
         self.write("tests/test_new.py", NEW_SYMBOL)
+        self.write("tests/fixtures/data.json", '{"rows": 4}\n')
         self.frozen("tests/test_new.py")
         record = self.record()
         self.assertEqual(self.card, record["card"])
@@ -186,7 +195,9 @@ class TestAFrozenPathIsNotWritten(FrozenCase):
     def setUp(self) -> None:
         super().setUp()
         self.write("tests/test_new.py", NEW_SYMBOL)
+        self.write("tests/fixtures/data.json", '{"rows": 3, "case": "the card adds"}\n')
         self.frozen("tests/test_new.py")
+        self.implementation_begins()
 
     def test_writing_an_acceptance_test_is_refused_naming_the_freeze_and_the_word(self):
         proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
@@ -244,11 +255,49 @@ class TestAFrozenPathIsNotWritten(FrozenCase):
         self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
 
 
+class TestARiskyPathWrittenUnplannedIsSaidOnce(FrozenCase):
+    """Issue #428. The defaults said the planner goes before code on every risky path, marked
+    enforced, and nothing said a word to a session writing a payments module itself. Advisory,
+    as the defaults now say: one note per tree, and the write goes through."""
+
+    def said(self, proc: subprocess.CompletedProcess) -> str:
+        out = json.loads(proc.stdout or "{}").get("hookSpecificOutput") or {}
+        return str(out.get("additionalContext") or "")
+
+    def write_payments(self, rel: str = "app/payments.py") -> subprocess.CompletedProcess:
+        return self.pre_tool("Write", {"file_path": str(self.repo / rel),
+                                       "content": "def charge():\n    return 1\n"})
+
+    def test_the_first_write_to_a_risky_path_with_no_freeze_names_the_planner(self):
+        proc = self.write_payments()
+        self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout)
+        said = self.said(proc)
+        self.assertIn("bestpractice:planner", said)
+        self.assertIn("claude-bp freeze", said)
+        self.assertIn("payments", said)
+
+    def test_it_is_said_once_per_tree(self):
+        self.write_payments()
+        self.assertEqual("", self.said(self.write_payments("app/billing.py")))
+
+    def test_a_tree_with_its_tests_frozen_is_told_nothing(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        self.assertEqual("", self.said(self.write_payments()))
+
+    def test_a_path_that_is_no_risk_is_told_nothing(self):
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "app/core.py"),
+                                       "content": "def old():\n    return 1\n"})
+        self.assertEqual("", self.said(proc))
+        self.assertIn("bestpractice:planner", self.said(self.write_payments()))
+
+
 class TestOnlyTheFoundersWordLiftsIt(FrozenCase):
     def setUp(self) -> None:
         super().setUp()
         self.write("tests/test_new.py", NEW_SYMBOL)
         self.frozen("tests/test_new.py")
+        self.implementation_begins()
 
     def test_the_word_is_read_from_the_founders_message(self):
         self.assertEqual({config.APPROVE_REFREEZE: "yes"}, config.approvals_in("+refreeze"))
@@ -332,27 +381,27 @@ class TestWhatTheTrunkBroughtInIsNotAnEdit(FrozenCase):
 
     def test_a_test_changed_on_the_trunk_and_taken_in_is_not_moved(self):
         self.frozen("tests/test_new.py")
-        self.trunk_takes("tests/fixtures/data.json", '{"rows": 4}\n')
+        self.trunk_takes("tests/conftest.py", CONFTEST_ON_THE_TRUNK)
         self.assertEqual([], freeze.moved(self.ctx()))
-        self.assertEqual(git(["hash-object", "tests/fixtures/data.json"], self.repo),
-                         self.record()["paths"]["tests/fixtures/data.json"])
+        self.assertEqual(git(["hash-object", "tests/conftest.py"], self.repo),
+                         self.record()["paths"]["tests/conftest.py"])
         verdict = evidence.verify(self.ctx(), [], ["app/core.py"], [sys.executable, "-c", "0"])
         self.assertNotIn("frozen", verdict.reason)
 
     def test_a_local_edit_of_the_same_file_is_still_moved(self):
         self.frozen("tests/test_new.py")
-        self.trunk_takes("tests/fixtures/data.json", '{"rows": 4}\n')
+        self.trunk_takes("tests/conftest.py", CONFTEST_ON_THE_TRUNK)
         freeze.moved(self.ctx())
-        self.write("tests/fixtures/data.json", '{"rows": 5}\n')
-        self.assertEqual(["tests/fixtures/data.json"], freeze.moved(self.ctx()))
+        self.write("tests/conftest.py", CONFTEST_ON_THE_TRUNK + "# rigged\n")
+        self.assertEqual(["tests/conftest.py"], freeze.moved(self.ctx()))
 
     def test_restore_never_writes_over_what_the_trunk_brought(self):
         self.frozen("tests/test_new.py")
-        self.trunk_takes("tests/fixtures/data.json", '{"rows": 4}\n')
+        self.trunk_takes("tests/conftest.py", CONFTEST_ON_THE_TRUNK)
         self.write("tests/test_new.py", "def test_new():\n    pass\n")
         done = self.freeze_cli("--restore")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-        self.assertEqual('{"rows": 4}\n', (self.repo / "tests/fixtures/data.json").read_text())
+        self.assertEqual(CONFTEST_ON_THE_TRUNK, (self.repo / "tests/conftest.py").read_text())
         self.assertEqual(NEW_SYMBOL, (self.repo / "tests/test_new.py").read_text())
 
     def test_a_runner_file_and_a_section_the_trunk_brought_are_not_moved(self):
@@ -371,6 +420,107 @@ class TestWhatTheTrunkBroughtInIsNotAnEdit(FrozenCase):
         self.frozen("tests/test_new.py")
         git(["checkout", "--", "tests/fixtures/data.json"], self.repo)
         self.assertEqual(["tests/fixtures/data.json"], freeze.moved(self.ctx()))
+
+
+class TestAFreezeHoldsOnlyItsOwnCardsTests(FrozenCase):
+    """Issue #435. Card 0002's freeze held all 23 files under tests/, card 0001's open tests in the
+    same tree among them: what is frozen is what this card's planner wrote — the tests it names
+    (else those changed since the baseline) and the helpers and fixtures changed since then — and
+    the runners' files, wherever they are."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_other_card.py", OLD_BEHAVIOUR)
+        self.write("tests/helpers.py", "ROWS = 3\n")
+        self.commit("another card's tests")
+        self.write("tests/test_still_open.py", OLD_BEHAVIOUR.replace("test_old", "test_open"))
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.write("tests/fixtures/new_rows.json", '{"rows": 2}\n')
+
+    def test_another_cards_tests_and_untouched_helpers_are_not_frozen(self):
+        self.frozen("tests/test_new.py")
+        paths = self.record()["paths"]
+        self.assertIn("tests/test_new.py", paths)
+        self.assertIn("tests/fixtures/new_rows.json", paths)
+        self.assertIn("tests/conftest.py", paths)
+        for rel in ("tests/test_other_card.py", "tests/test_still_open.py", "tests/helpers.py",
+                    "tests/fixtures/data.json"):
+            self.assertNotIn(rel, paths)
+        self.implementation_begins()
+        for rel in ("tests/test_other_card.py", "tests/test_still_open.py", "tests/helpers.py"):
+            proc = self.pre_tool("Write", {"file_path": str(self.repo / rel), "content": "x = 1\n"})
+            self.assertFalse(self.refused_as_frozen(proc), rel)
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/fixtures/new_rows.json"),
+                                       "content": "{}\n"})
+        self.assertTrue(self.refused_as_frozen(proc), proc.stdout)
+
+
+class TestThePlannerAmendsItsTestsBeforeTheCode(FrozenCase):
+    """Issue #435. The independent reviewer said "tests need changes" before any code existed, and
+    the planner could not put the amended tests in: the loop stopped on the founder at its first
+    turn. Until product code changes after the freeze, the card's tests are the planner's to amend
+    and freeze again — still only over tests that fail; after that, only `+refreeze` changes them."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+
+    def amended(self) -> str:
+        return NEW_SYMBOL + "\n\ndef test_new_twice():\n    assert new() + new() == 4\n"
+
+    def test_a_frozen_test_is_written_while_no_product_code_has_changed(self):
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
+                                       "content": self.amended()})
+        self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
+
+    def test_the_amended_tests_are_frozen_again_without_the_word(self):
+        self.write("tests/test_new.py", self.amended())
+        self.write("tests/test_newer.py", NEW_SYMBOL.replace("test_new", "test_newer"))
+        self.frozen("tests/test_new.py", "tests/test_newer.py")
+        record = self.record()
+        self.assertEqual(["tests/test_new.py", "tests/test_newer.py"], record["acceptance"])
+        self.assertEqual(git(["hash-object", "tests/test_new.py"], self.repo),
+                         record["paths"]["tests/test_new.py"])
+        self.assertEqual([], freeze.moved(self.ctx()))
+
+    def test_an_amended_test_that_passes_is_not_frozen_and_the_freeze_stands(self):
+        self.write("tests/test_new.py", OLD_BEHAVIOUR)
+        done = self.freeze_cli(self.card, "tests/test_new.py")
+        self.assertEqual(1, done.returncode, done.stdout)
+        self.assertIn("test_old", done.stdout + done.stderr)
+        self.assertEqual(["tests/test_new.py"], freeze.moved(self.ctx()))
+
+    def test_an_amended_test_left_unfrozen_is_still_named_at_the_stop(self):
+        self.write("tests/test_new.py", self.amended())
+        self.assertEqual(["tests/test_new.py"], freeze.moved(self.ctx()))
+
+    def test_once_product_code_changed_only_the_founders_word_changes_them(self):
+        self.implementation_begins()
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
+                                       "content": self.amended()})
+        self.assertTrue(self.refused_as_frozen(proc), proc.stdout)
+        self.write("tests/test_new.py", self.amended())
+        again = self.freeze_cli(self.card, "tests/test_new.py")
+        self.assertEqual(1, again.returncode, again.stdout)
+        self.assertIn("+refreeze", again.stdout + again.stderr)
+
+    def test_a_product_commit_since_the_freeze_counts_as_the_code_begun(self):
+        self.implementation_begins()
+        self.commit("the code")
+        self.write("tests/test_new.py", self.amended())
+        self.assertEqual(1, self.freeze_cli(self.card, "tests/test_new.py").returncode)
+
+    def test_another_cards_freeze_still_takes_the_word(self):
+        other = plan.add(self.ctx(), "another symbol", done_when="it is there").id
+        self.write("tests/test_newer.py", NEW_SYMBOL.replace("test_new", "test_newer"))
+        done = self.freeze_cli(other, "tests/test_newer.py")
+        self.assertEqual(1, done.returncode, done.stdout)
+        self.assertEqual(self.card, self.record()["card"])
+
+    def test_lifting_still_takes_the_word(self):
+        self.assertEqual(1, self.freeze_cli("--lift").returncode)
+        self.assertIsNotNone(self.record())
 
 
 class TestAFreezeEndsWithItsCard(FrozenCase):
@@ -399,6 +549,7 @@ class TestAFreezeEndsWithItsCard(FrozenCase):
         self.assertIsNone(self.record())
 
     def test_a_paused_card_keeps_its_freeze(self):
+        self.implementation_begins()
         paused, error = plan.pause(self.ctx(), self.card, "waiting on the founder's answer")
         self.assertIsNotNone(paused, error)
         self.assertIsNotNone(self.record())
@@ -434,9 +585,80 @@ class TestTheWordIsTheChatsItWasSaidTo(FrozenCase):
         self.assertTrue(config.approved(self.ctx(), config.APPROVE_REFREEZE))
 
 
+class TestAfterTheWordTheTestsAreAmendedAndFrozenAgain(FrozenCase):
+    """The founder said `+refreeze` for tests the code had shown wrong. A `cp` onto the frozen test
+    was refused, `claude-bp freeze --lift` was denied by Claude Code's own classifier, and once
+    lifted by hand the freeze again answered "these pass or skip before any code is written": the
+    17 amended tests were left frozen by nothing. On the word, the first write to the tests goes
+    through and spends it; a freeze after the code takes the amended tests, passing or not."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        # The code is written, and makes the test pass.
+        self.write("app/core.py", "def old():\n    return 1\n\n\ndef new():\n    return 2\n")
+
+    def amended(self) -> str:
+        return NEW_SYMBOL + "\n\ndef test_new_twice():\n    assert new() + new() == 4\n"
+
+    def copied_in(self) -> subprocess.CompletedProcess:
+        source = self.tmp / "test_new.py"
+        source.write_text(self.amended(), encoding="utf-8")
+        return self.pre_tool("Bash", {"command": f"cp {source} tests/test_new.py"})
+
+    def test_without_the_word_the_copy_is_refused(self):
+        self.assertTrue(self.refused_as_frozen(self.copied_in()))
+
+    def test_on_the_word_the_first_write_goes_through_and_spends_it(self):
+        self.founder_says("+refreeze")
+        proc = self.copied_in()
+        self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
+        self.assertFalse(config.approved(self.ctx(), config.APPROVE_REFREEZE))
+        self.assertIsNone(self.record())
+        again = self.pre_tool("Write", {"file_path": str(self.repo / "tests/fixtures/data.json"),
+                                        "content": '{"rows": 4}\n'})
+        self.assertFalse(self.refused_as_frozen(again), again.stdout)
+
+    def test_the_freeze_after_the_word_takes_the_amended_tests_that_pass_now(self):
+        self.founder_says("+refreeze")
+        self.copied_in()
+        self.write("tests/test_new.py", self.amended())
+        done = self.frozen("tests/test_new.py")
+        record = self.record()
+        self.assertEqual(git(["hash-object", "tests/test_new.py"], self.repo),
+                         record["paths"]["tests/test_new.py"])
+        self.assertIn("test_new_twice", " ".join(record["ids"]), done.stdout)
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
+                                       "content": NEW_SYMBOL})
+        self.assertTrue(self.refused_as_frozen(proc), proc.stdout)
+
+    def test_a_lift_on_the_word_lets_the_next_freeze_take_passing_tests(self):
+        self.founder_says("+refreeze")
+        self.assertEqual(0, self.freeze_cli("--lift").returncode)
+        self.write("tests/test_new.py", self.amended())
+        self.frozen("tests/test_new.py")
+        self.assertIsNotNone(self.record())
+
+    def test_a_replacement_on_the_word_takes_passing_tests_and_spends_it(self):
+        self.founder_says("+refreeze")
+        self.write("tests/test_new.py", self.amended())
+        self.frozen("tests/test_new.py")
+        self.assertFalse(config.approved(self.ctx(), config.APPROVE_REFREEZE))
+
+    def test_with_no_word_a_freeze_over_passing_tests_is_still_refused(self):
+        plan.complete(self.ctx(), self.card)
+        card = plan.add(self.ctx(), "another symbol", done_when="it is there").id
+        self.write("tests/test_newer.py", OLD_BEHAVIOUR.replace("test_old", "test_older"))
+        done = self.freeze_cli(card, "tests/test_newer.py")
+        self.assertEqual(1, done.returncode, done.stdout)
+        self.assertIn("pass or skip", done.stdout + done.stderr)
+
+
 class TestAnUnreadableFileIsTheOnlyOneMoved(FrozenCase):
     def test_one_frozen_file_git_cannot_hash_does_not_move_the_rest(self):
         self.write("tests/test_new.py", NEW_SYMBOL)
+        self.write("tests/fixtures/data.json", '{"rows": 4}\n')
         self.frozen("tests/test_new.py")
         locked = self.repo / "tests/fixtures/data.json"
         locked.chmod(0)

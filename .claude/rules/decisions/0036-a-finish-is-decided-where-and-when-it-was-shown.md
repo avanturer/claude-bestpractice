@@ -5,6 +5,8 @@ date: 2026-10-15
 ---
 
 ## Decision
+*Superseded by decision 0144: an UNVERIFIED finish is not on a merge's list.*
+
 **A refusal or hand-off that lists an UNVERIFIED finish records the commit it was read at and
 the session it reached.** The founder's next `+merge` decides a finish filed on that commit,
 including one first filed there after the showing, and it decides a finish shown in that chat

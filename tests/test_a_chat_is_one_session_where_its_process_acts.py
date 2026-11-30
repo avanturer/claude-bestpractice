@@ -11,8 +11,9 @@ live, and another process. Its agent's tree held the same record, and the card t
 handed covered nothing there. After `/clear` the record the old conversation left in the tree
 named the very files being staged, and was read as a sibling's.
 
-Every hook here runs under a process named `claude` that stays up, as Claude Code runs them, so
-the process each hook stamps is the one the test means, on CI and inside a session alike.
+Every hook here runs under a stand-in CLI that stays up and names itself to its hooks in
+`CLAUDE_PID`, as Claude Code runs them, so the process each hook stamps is the one the test means,
+on CI and inside a session alike.
 """
 
 from __future__ import annotations
@@ -72,11 +73,11 @@ class ChatCase(RepoCase):
         self.assertEqual(self.old.pid, self.record(self.hand).pid, "precondition: the old CLI")
 
     def a_cli(self) -> subprocess.Popen:
-        """A live process named `claude`, as the walk up from a hook finds the CLI."""
+        """A live CLI, named to its hooks in `CLAUDE_PID` as Claude Code names itself."""
         home = self.tmp / f"cli-{len(list(self.tmp.glob('cli-*')))}"
         home.mkdir()
         claude = home / "claude"
-        claude.write_text(f'#!/bin/sh\n"{sys.executable}" "$@"\n', encoding="utf-8")
+        claude.write_text(f'#!/bin/sh\nCLAUDE_PID=$$ "{sys.executable}" "$@"\n', encoding="utf-8")
         claude.chmod(0o755)
         (home / "serve.py").write_text(SERVES_HOOKS, encoding="utf-8")
         proc = subprocess.Popen([str(claude), str(home / "serve.py")], stdin=subprocess.PIPE,
@@ -151,13 +152,13 @@ class TestBackInItsTree(ChatCase):
 
 
 class TestNotBackInItsTreeYet(ChatCase):
-    def test_a_merge_there_refused_for_want_of_a_card_names_the_claim(self):
+    def test_a_merge_there_takes_back_the_chats_card(self):
         """The card is held under the tree's id, from before the resume: the merge names no
-        file, and the card it can take back is the chat's."""
+        file, and the card the gate takes back for it is the chat's (decision 0145)."""
         new = self.resumed()
         proc = self.bash(new, self.repo, f"git -C {self.hand} merge feat/the-header")
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn("claude-bp-plan claim 0001", self.hook_reason(proc))
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertIn("card 0001", proc.stdout)
 
     def test_another_chats_card_is_not_offered_as_this_ones(self):
         new = self.resumed()
@@ -264,28 +265,31 @@ class TestACardItsPastHolds(ChatCase):
         self.assertEqual(0, self.cli(self.made, "claim", "0001").returncode)
         self.new = self.resumed()
 
-    def test_the_refusal_names_the_claim_that_takes_it_back(self):
+    def test_the_write_takes_the_card_back(self):
+        """Decision 0142: the gate claims the card its past holds, rather than refusing."""
         proc = self.write_in(self.new, self.hand)
-        said = self.hook_reason(proc)
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn("claude-bp-plan claim 0001", said)
-        self.assertNotIn("claude-bp-plan add", said)
-        self.assertNotIn("claude-bp-plan update", said)
-        claimed = self.cli(self.hand, "claim", "0001")
-        self.assertEqual(0, claimed.returncode, claimed.stderr)
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertIn("card 0001", proc.stdout)
+        self.assertEqual(plan.DOING, plan.find(self.ctx(), "0001").state)
         again = self.write_in(self.new, self.hand)
         self.assertNotEqual("deny", self.hook_decision(again), self.hook_reason(again))
+        self.assertNotIn("claimed for this session", again.stdout, "claimed once")
 
     def test_a_write_beside_the_card_is_not_sent_to_it(self):
-        said = self.hook_reason(self.write_in(self.new, self.hand, "src/other.py"))
-        self.assertNotIn("claude-bp-plan claim 0001", said)
-        self.assertIn("claude-bp-plan add", said)
+        proc = self.write_in(self.new, self.hand, "src/other.py")
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertNotIn("card 0001", proc.stdout)
+        self.assertIn("claimed for this session", proc.stdout)
 
-    def test_the_finish_names_the_claim_too(self):
+    def test_the_finish_takes_that_card_back_rather_than_filing_another(self):
+        """Since decision 0144 the finish puts the work on a card itself: the one `claim` would
+        hand over, never a second card for the same work (#320)."""
+        from claude_bestpractice import plan
+
         (self.hand / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")
-        proc = self.through(self.new, "evidence-gate", self.hand, hook_event_name="Stop",
-                            stop_hook_active=False)
-        self.assertIn("claude-bp-plan claim 0001", proc.stderr)
+        self.through(self.new, "evidence-gate", self.hand, hook_event_name="Stop",
+                     stop_hook_active=False)
+        self.assertEqual(["0001"], [card.id for card in plan.load_all(self.ctx(), plan.DOING)])
 
     def test_a_card_a_live_process_of_the_chat_holds_is_not_offered(self):
         """`claim` refuses it, and a refusal names only what runs (decision 0020)."""

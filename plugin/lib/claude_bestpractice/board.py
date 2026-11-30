@@ -250,8 +250,12 @@ def _sessions_block(ctx: GitContext, others: list[SessionRecord], leases: dict,
 
     # Facts, never an order: the block is fenced as data, and Claude Code's hooks reference warns
     # that injected text framed as a command trips the model's prompt-injection defences.
-    out = [f"OTHER LIVE SESSIONS ({len(others)}) — files they hold are refused to every other "
-           "session; SendMessage reaches each by the name its row starts with:"]
+    # A lease holds in its own tree (`sessions.lease_key`, #163): the same file written in
+    # another tree is a merge to come. "Refused to every other session" was believed, and
+    # two trees' pull requests on one file were each taken as safe to merge.
+    out = [f"OTHER LIVE SESSIONS ({len(others)}) — a file one holds is refused to a session in "
+           "the same tree; written in another tree, it is a merge to come. SendMessage reaches "
+           "each by the name its row starts with:"]
     for rec in sorted(others, key=lambda r: r.heartbeat_at, reverse=True):
         out.append(
             f"  - {sessions.label(rec)} on {rec.branch} "
@@ -281,7 +285,7 @@ def roster(ctx: GitContext, harness_id: str) -> str:
 
     running = sessions.running()
     sessions.learn_names(ctx, running)
-    others = [rec for rec in sessions.one_per_session(sessions.live_sessions(ctx, live=running))
+    others = [rec for rec in sessions.one_per_session(sessions.live_sessions(ctx))
               if not harness_id or hookio.harness_of(rec.session_id, rec.worktree) != harness_id]
     if not others:
         return ""
@@ -415,6 +419,32 @@ def _siblings(ctx: GitContext, me: SessionRecord, others: list[SessionRecord]) -
     return [rec for rec in others if rec.session_id not in mine]
 
 
+def this_chats_agents(ctx: GitContext, me: SessionRecord,
+                      records: list[SessionRecord]) -> list[SessionRecord]:
+    """The records of `me`'s chat standing in a tree this plugin made for it, other than the one
+    `me` stands in: its agents', sent off with `isolation: "worktree"` (decision 0129).
+
+    Told apart by the harness id they share with the chat and the registry of trees made for it,
+    never by the pid: where no pid names the CLI they were listed as other live sessions, under
+    the chat's own name, and `claude-bp status` gave each a row of its own.
+    """
+    from . import hookio, worktree
+
+    trees = worktree.made_for(ctx, hookio.harness_of(me.session_id, me.worktree))
+    trees.discard(Path(me.worktree).resolve())
+    return [rec for rec in records
+            if sessions.same_chat(me, rec) and Path(rec.worktree).resolve() in trees]
+
+
+def agents_line(agents: list[SessionRecord]) -> list[str]:
+    """The trees of this chat's agents, said as theirs, or nothing where it has none live."""
+    trees = sorted({Path(rec.worktree).name for rec in agents})
+    if not trees:
+        return []
+    return [f"THIS CHAT'S AGENTS ({len(trees)}), not other sessions, each in a tree made for "
+            f"this chat and merging back here: {', '.join(trees)}"]
+
+
 def render(
     ctx: GitContext,
     me: SessionRecord,
@@ -430,10 +460,12 @@ def render(
     where each is read in full. Only then is the rest cut, at a line.
     """
     leases = leases or {}
-    others = sessions.one_per_session(_siblings(ctx, me, others))
+    agents = this_chats_agents(ctx, me, others)
+    others = sessions.one_per_session([rec for rec in _siblings(ctx, me, others)
+                                       if rec not in agents])
     now = time.time()
     head = [f"repo {ctx.worktree_root.name} | branch {me.branch} | baseline {me.baseline_commit[:12] or 'unborn'}",
-            *_alerts(ctx)]
+            *_alerts(ctx), *_held_lines(ctx, me)]
     parts: dict[str, list[str]] = {}
 
     # Before anything else this session might redo: dead ends on the files it is about
@@ -444,7 +476,7 @@ def render(
     if tried:
         parts["tried"] = ["", tried]
 
-    parts["sessions"] = ["", *_sessions_block(ctx, others, leases, now)]
+    parts["sessions"] = ["", *_sessions_block(ctx, others, leases, now), *agents_line(agents)]
 
     # Suppressed, not deleted. A claim whose subject was rewritten underneath it is
     # usually still mostly right, and stale context is measurably worse than none —
@@ -460,6 +492,31 @@ def render(
         parts["ledger"] = ["", ledger]
 
     return _fitted(head, parts, health_line(ctx, len(others) + 1, reaped), budget)
+
+
+# This session's own cards the head names, and how much of what finishes each.
+HELD_SHOWN = 2
+HELD_DONE_WHEN_CHARS = 160
+
+
+def _held_lines(ctx: GitContext, me: SessionRecord) -> list[str]:
+    """The cards this session holds, each with what finishes it (#432).
+
+    The plan part names a card by id and title and is the first to go for room, so a session
+    resumed or restarted on its card was never told the condition it had agreed on, and a card
+    filed with `--done-when` and no body came back as `(no detail)` in the restore. The body
+    stays in the ledger (`claude-bp-plan show`): it is the long half, and the restore carries it.
+    """
+    from . import plan
+
+    lines = []
+    for task in plan.held_by(ctx, me.session_id)[:HELD_SHOWN]:
+        condition = " ".join(task.done_when.split())
+        if len(condition) > HELD_DONE_WHEN_CHARS:
+            condition = condition[:HELD_DONE_WHEN_CHARS] + f" […`claude-bp-plan show {task.id}`]"
+        lines.append(f"this session holds {task.id} {task.title[:80]}"
+                     + (f"; done when: {condition}" if condition else ""))
+    return lines
 
 
 def _items_part(ctx: GitContext, branch: str, now: float) -> list[str]:
@@ -579,38 +636,86 @@ def _remembered(said: list[str], shown: dict, kept: list[int], now: float) -> di
     return out
 
 
+# What only the founder can settle here, said once (#427). A repository with no knowledge layer,
+# or one whose Tier A git cannot see, heard both at every start, in turn with the housekeeping:
+# to sessions that can answer neither what the product is nor an exclude rule they did not write.
+FOUNDERS_TODO = "FOR THE FOUNDER — only they can settle these; tell them once, then go on"
+
+
+def founders_todo(ctx: GitContext) -> dict[str, str]:
+    """What only the founder can resolve in this repository, by what each is about. Empty in
+    the steady state, which is every repository past its first starts."""
+    todo = {"knowledge": _no_layer(ctx), "hidden": _hidden(ctx)}
+    return {key: note for key, note in todo.items() if note}
+
+
+def _no_layer(ctx: GitContext) -> str:
+    """The layer is absent, not merely in another shape: `claude-bp init` leaves placeholders
+    only the founder can fill (decision 0007)."""
+    from . import onboard
+
+    if onboard.shape(ctx) != onboard.NONE:
+        return ""
+    return ("no knowledge layer here yet: run `claude-bp init`, then ASK THE FOUNDER for the "
+            "placeholders it leaves — what this is, who it is for, its non-goals. Those cannot "
+            "be derived from code and must not be invented.")
+
+
+def _hidden(ctx: GitContext) -> str:
+    """Git cannot see the layer this plugin calls committed (#66).
+
+    Undetectable from inside the plugin otherwise: every command asks the filesystem, which is
+    fine, and only git disagrees. The COUNT, because "eleven records die with this clone" is a
+    decision; measured from what git tracks, so a file committed before the rule is not lost.
+    """
+    where = store.hidden_from_git(ctx)
+    if not where:
+        return ""
+    lost = store.ignored_tier_a(ctx)
+    cost = f"{len(lost)} record(s) not in git" if lost else "nothing lost yet"
+    return (
+        f"GIT CANNOT SEE `{store.TIER_A_DIRNAME}/` — hidden by {where}; {cost}. The config the "
+        "gates read and the attempts a later session must not blindly redo "
+        f"are being written where nothing will ever commit them. Fix the rule in "
+        f"{where.split(':', 1)[0]}; the plugin does not edit it, because it did not write it. "
+        "(The task ledger is deliberately out of git and is not counted here — its files live "
+        "in the main checkout and outlive every worktree.)"
+    )
+
+
+def founders_todo_line(ctx: GitContext) -> str:
+    """The founder's to-do, once per clone for each item, at the first start that has it; ""
+    otherwise. `claude-bp status` lists it until it is done."""
+    todo = founders_todo(ctx)
+    fresh = said_once(ctx, todo)
+    if not fresh:
+        return ""
+    return (f"\n{FOUNDERS_TODO} (said once; `claude-bp status` lists it until done):"
+            + "".join(f"\n- {todo[key]}" for key in fresh))
+
+
+def said_once(ctx: GitContext, notes: dict[str, str]) -> list[str]:
+    """The keys of `notes` not said before on this clone, remembered as said now.
+
+    By key alone, in Tier B, so once per clone: the words of an item change with the tree that
+    reads them (one tree's records not in git are not another's), and a fingerprint of them
+    said GIT CANNOT SEE again at nearly every start. A key no longer holding is forgotten, so an
+    item that comes back after it was settled is said again.
+    """
+    held_now = [key for key, note in notes.items() if note.strip()]
+    with store.guarded_json(store.tier_b(ctx, NOTICES_FILE), default={}) as box:
+        state = box[0] if isinstance(box[0], dict) else {}
+        held = state.get("once")
+        once = held if isinstance(held, dict) else {}
+        fresh = [key for key in held_now if key not in once]
+        state["once"] = {key: once.get(key, True) for key in held_now}
+        box[0] = state
+    return fresh
+
+
 def notices_left_off(ctx: GitContext) -> list[str]:
     """The notices the last session start here left off the board, for `claude-bp status`."""
     state = store.read_json(store.tier_b(ctx, NOTICES_FILE), default={})
     left = state.get("left") if isinstance(state, dict) else None
     return [str(note) for note in left] if isinstance(left, list) else []
 
-
-DISMISSED = "review-dismissed.json"
-
-
-def dismiss(ctx: GitContext, detector: str, path: str) -> None:
-    """Record that the founder judged this finding false, for good.
-
-    TIER A, so the judgement is committed and travels with the repository. It is about the
-    code, not about one clone, and re-deciding it in every worktree is how a decision
-    becomes noise.
-
-    Keyed on detector and path rather than on the item id. A review writes a new id every
-    run, so closing an item retires it until the next review and no further — which is why
-    two false findings blocked a merge permanently with nothing to fix (#75).
-    """
-    from . import store
-
-    current = store.read_json(store.tier_a(ctx, DISMISSED), default={}) or {}
-    entries = set(current.get("findings") or [])
-    entries.add(f"{detector}:{path}")
-    store.write_json(store.tier_a(ctx, DISMISSED), {"findings": sorted(entries)}, mode=0o644)
-
-
-def dismissed(ctx: GitContext) -> set[str]:
-    """`detector:path` pairs the founder has ruled out."""
-    from . import store
-
-    current = store.read_json(store.tier_a(ctx, DISMISSED), default={}) or {}
-    return {str(entry) for entry in (current.get("findings") or [])}

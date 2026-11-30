@@ -26,7 +26,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import board, ci, config, evidence, fuse, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, skillcheck, skilluse, spend, stage, store, upgrade, worktree  # noqa: E402
+from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, skilluse, spend, store, upgrade, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -56,6 +56,10 @@ def build_record(ctx: GitContext, event: hookio.HookEvent) -> sessions.SessionRe
     # A resume says the chat came back in this process: whatever another process of it wrote
     # before now is its past (`sessions._resumed_past`, #310).
     resumed = str(event.raw.get("source") or "") == "resume"
+    # On another branch since the record was written, it is measured from that branch's base.
+    known = sessions.get(ctx, event.session_id)
+    if known is not None:
+        sessions.follow_the_branch(ctx, known)
     existing = sessions.restarted(ctx, event.session_id, pid, pid_trust, ctx.branch, resumed)
     if existing:
         return existing
@@ -248,30 +252,6 @@ def _restored_line(ctx: GitContext, event) -> str:
     )
 
 
-def _denied_line(ctx: GitContext) -> str:
-    """What auto mode refused, so the next fix can be aimed rather than guessed.
-
-    This plugin decides one half of the permission question and the classifier decides the
-    other, and until the `PermissionDenied` event existed nothing here could see the other
-    half. Every "it asked me again" arrived as a screenshot.
-
-    Empty in a repository where nothing has been denied, which is the steady state once
-    the vouch covers the work.
-    """
-    denials = store.read_json(store.tier_b(ctx, "auto-mode-denials.json"), default=[])
-    if not isinstance(denials, list) or not denials:
-        return ""
-    recent = denials[-3:]
-    shown = "; ".join(f"{d.get('tool', '?')} {str(d.get('detail') or '')[:40]}".strip()
-                      for d in recent)
-    return (
-        f"\nAUTO MODE REFUSED {len(denials)} call(s) here, most recently: {shown}. "
-        "This gate did not vouch for those, so the classifier decided. If one of them is "
-        "ordinary work in this repository, say so — the answer is a narrower rule, never a "
-        "broader one."
-    )
-
-
 def _stranded_line(ctx: GitContext) -> str:
     """Trees nobody is in that the sweep cannot clear, because they hold work.
 
@@ -399,40 +379,30 @@ def _unfinished_line(ctx: GitContext, cfg) -> str:
 
 
 def _knowledge_line(ctx: GitContext) -> str:
-    """Say so when this repository has no knowledge layer. Once, and then never.
+    """Where a new rule belongs, in a repository whose instruction layer is the founder's own.
 
-    `Setup` fires on `--init`, and `claude-bp status` is a command the founder runs, so on
-    the ordinary install path nothing ever told a session the layer was missing. Verified:
-    a fresh session on a fresh repository went and edited code, and the layer was still
-    absent afterwards — the mechanism that asks the founder the three things only they know
-    was correct and never reached.
-
-    Costs nothing after the layer exists, which is every session but the first few.
+    A repository with NO layer is the founder's to settle, and `board.founders_todo_line` says
+    so once (#427): `Setup` fires on `--init`, and `claude-bp status` is a command the founder
+    runs, so on the ordinary install path nothing ever told a session the layer was missing,
+    and then the line said it at every start of a new repository.
     """
-    found = onboard.shape(ctx)
-    if found == onboard.OURS:
+    if onboard.shape(ctx) != onboard.ANOTHER:
         return ""
-    if found == onboard.ANOTHER:
-        # There IS a layer; it is in a different shape, in the same folder. Saying it is
-        # absent told a founder to start what they had finished months ago (#112).
-        # Counted as `claude-bp rules` and `status` count it, the founder's `~/.claude` files
-        # and MEMORY.md as loaded included, in tokens from bytes: the board said 71,332 bytes
-        # where `rules` said 46,800 tokens, of two different sets of files (#395).
-        total, files = rulescope.cost(ctx)
-        spent = rulescope.tokens(total)
-        over = (f" Past {rulescope.SCOPE_RULES_AT:,}: `claude-bp rules` names the largest "
-                "sections, and `/bestpractice:scope-rules` is how the founder has them moved "
-                "beside their files." if spent > rulescope.SCOPE_RULES_AT else "")
-        return (
-            f"\nknowledge layer: {len(files)} instruction file(s) here, ~{spent:,} tokens in "
-            "every turn, in the founder's own shape; a new rule belongs beside them, with "
-            "`paths:` naming the files it is about unless every session needs it, and "
-            f"`claude-bp init` would add a second layer, which is the founder's call.{over}"
-        )
+    # There IS a layer; it is in a different shape, in the same folder. Saying it is absent
+    # told a founder to start what they had finished months ago (#112). Counted as
+    # `claude-bp rules` and `status` count it, the founder's `~/.claude` files and MEMORY.md as
+    # loaded included, in tokens from bytes: the board said 71,332 bytes where `rules` said
+    # 46,800 tokens, of two different sets of files (#395).
+    total, files = rulescope.cost(ctx)
+    spent = rulescope.tokens(total)
+    over = (f" Past {rulescope.SCOPE_RULES_AT:,}: `claude-bp rules` names the largest "
+            "sections, and `/bestpractice:scope-rules` is how the founder has them moved "
+            "beside their files." if spent > rulescope.SCOPE_RULES_AT else "")
     return (
-        "\nno knowledge layer here yet: run `claude-bp init`, then ASK THE FOUNDER for the "
-        "placeholders it leaves — what this is, who it is for, its non-goals. Those cannot "
-        "be derived from code and must not be invented."
+        f"\nknowledge layer: {len(files)} instruction file(s) here, ~{spent:,} tokens in "
+        "every turn, in the founder's own shape; a new rule belongs beside them, with "
+        "`paths:` naming the files it is about unless every session needs it, and "
+        f"`claude-bp init` would add a second layer, which is the founder's call.{over}"
     )
 
 
@@ -494,51 +464,19 @@ def _worktree_line(ctx: GitContext, cfg, session_id: str = "") -> str:
     )
 
 
-def _hidden_line(ctx: GitContext) -> str:
-    """Say it when git cannot see the layer this plugin calls committed.
-
-    The failure it reports is otherwise undetectable from inside the plugin: every command
-    reports success, because every command is asking the filesystem, and the filesystem is
-    fine. Only git disagrees, and nothing was looking. Reported as issue #66 after thirty
-    parked tasks turned out to be one `git worktree remove` from gone.
-
-    Costs nothing against the always-on budget in any repository where nothing hides it,
-    which is nearly all of them.
-    """
-    where = store.hidden_from_git(ctx)
-    if not where:
-        return ""
-    source = where.split(":", 1)[0]
-    # The COUNT, because "a layer is hidden" is an abstraction and "eleven records die with
-    # this clone" is a decision. Measured from what git actually tracks rather than from
-    # what the exclude rule says, so a file committed before the rule appeared is not
-    # counted as lost — several are, and reporting them would make the number untrustworthy.
-    lost = store.ignored_tier_a(ctx)
-    cost = f"{len(lost)} record(s) not in git" if lost else "nothing lost yet"
-    return (
-        f"\nGIT CANNOT SEE `{store.TIER_A_DIRNAME}/` — hidden by {where}; {cost}. The config "
-        "the gates read, the stage ratchet and the attempts a later session must not blindly "
-        f"redo are being written where nothing will ever commit them. Fix the rule in {source}; "
-        "the plugin does not edit it, because it did not write it. (The task ledger is "
-        "deliberately out of git and is not counted here — its files live in the main "
-        "checkout and outlive every worktree.)"
-    )
-
-
 def main() -> None:
     event = hookio.read_event()
     ctx = hookio.repo(event.cwd or os.getcwd())
 
     store.ensure_dir(store.tier_b(ctx))
-    # What Claude Code says is running, asked once: the name each session answers to, and
-    # which records belong to a conversation its process has since left (#253).
+    # What Claude Code says is running, asked once: the name each session answers to (#253).
     running = sessions.running()
-    reaped = sessions.reap(ctx, exclude=event.session_id, live=running)
+    reaped = sessions.reap(ctx, exclude=event.session_id)
 
     # Before the baseline is taken, so a session starting in the main checkout starts on the
     # trunk as the clone last fetched it, and its diff is measured from there.
     leveled = worktree.level_with_the_trunk(
-        ctx, sessions.live_sessions(ctx, exclude=event.session_id, live=running))
+        ctx, sessions.live_sessions(ctx, exclude=event.session_id))
     if leveled:
         ctx = hookio.repo(event.cwd or os.getcwd())
 
@@ -556,7 +494,7 @@ def main() -> None:
     # already on the board (#131). Only what is still free is taken back.
     returned = plan.reclaim(ctx, me.session_id)
 
-    others = sessions.live_sessions(ctx, exclude=me.session_id, live=running)
+    others = sessions.live_sessions(ctx, exclude=me.session_id)
 
     # The plugin creates worktrees unasked, so clearing away the ones nobody is in is the
     # plugin's job too — nine accumulated on one repository in a single run, each an empty
@@ -594,28 +532,22 @@ def main() -> None:
     # `claude-bp-plan resume` brings it straight back.
     plan.sweep_queue(ctx, cfg.task_queue_stale_days)
 
-    resolved_stage, _signals = stage.current(ctx, cfg.stage_override)
     send_captured_defects(ctx)
 
     # What this start did, or what holds for this session alone: said every time it holds.
-    body = f"\nstage: {resolved_stage} (computed from the repository, not configured)"
-    body += "\n" + _autonomy_line(cfg.autonomy)
+    body = "\n" + _autonomy_line(cfg.autonomy)
     body += _config_line(ctx, complaints)
     body += _armed_line(ctx)
     body += _swept_line(swept)
     body += f"\n{leveled}" if leveled else ""
     body += _reclaimed_line(returned)
-    # Silent until a skill that was read goes, or an account's synced skills are left behind;
-    # said once each (#364), so never held back for room. So are the cards just filed for
-    # skills that cannot be followed, and what the refresh below changed: each is true at the
-    # one start it happened, and the rotation that left one off had nothing to show it again.
+    # What only the founder can settle — no knowledge layer, a Tier A git cannot see — said at
+    # the first start that has it, once per clone (#427, decision 0143).
     with contextlib.suppress(Exception):
-        body += skilluse.notice(ctx)
+        body += board.founders_todo_line(ctx)
+    # What `make ci` lacks, filed as cards once a day at most (decisions 0122, 0143).
     with contextlib.suppress(Exception):
-        body += skillcheck.board_line(ctx)
-    # What `make ci` lacks from traction up, filed as cards once a day at most (decision 0122).
-    with contextlib.suppress(Exception):
-        body += safetynet.line(ctx, resolved_stage)
+        body += safetynet.line(ctx)
     # The founder's global defaults, held by the plugin (decision 0117): written where due, and
     # said only when something moved.
     with contextlib.suppress(Exception):
@@ -623,9 +555,6 @@ def main() -> None:
     # Once a week, every project's spend replayed at lower ceilings: local, no model call.
     with contextlib.suppress(Exception):
         body += spend.weekly_line(ctx)
-    # The fuse's rung, at the first start after it moved and never otherwise (decision 0123).
-    with contextlib.suppress(Exception):
-        body += fuse.board_line(ctx)
     # Brought up to date here rather than named as a command, because the command was
     # refused by the classifier it exists to inform (#116). Writes nothing when nothing
     # moved, which is every session after the first.
@@ -664,14 +593,12 @@ def main() -> None:
                # before this line could name it.
                _removable_line(ctx),
                _unfinished_line(ctx, cfg),
-               _denied_line(ctx),
                # Silent until a status line has run once, and again when the numbers go stale.
                limits.line(ctx),
                _knowledge_line(ctx),
                _stale_rules_line(ctx),
                # Silent until the layer actually grew, and silent again once it is trimmed back.
                knowledge.rules_growth(ctx),
-               _hidden_line(ctx),
                # A settings file that does not parse, or the founder's rules that do nothing.
                standing]
     body += board.fit_notices(ctx, notices, budget - board.size(body))
