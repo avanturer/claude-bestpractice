@@ -38,7 +38,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from . import config, plan, stage, store, witness
-from .gitctx import GitContext, changed_files, quiet_env, trunk_ref
+from .gitctx import GitContext, changed_files, quiet_env, trunk
 
 DIRNAME = "freezes"
 
@@ -439,11 +439,8 @@ def _trunk(ctx: GitContext) -> str:
     """The trunk as this clone last fetched it, or the local default branch where there is no
     remote and this tree is not on it; "" where neither is. Not this tree's own branch: its
     commits would be read as the trunk's."""
-    from .gitpolicy import default_branch
-
-    found = trunk_ref(ctx)
-    local = "" if found else default_branch(ctx)
-    return found or (local if local != ctx.branch else "")
+    found = trunk(ctx)
+    return found.ref if found.remote or found.name != ctx.branch else ""
 
 
 def _blobs_at(ctx: GitContext, commit: str, rels: list[str]) -> dict[str, str]:

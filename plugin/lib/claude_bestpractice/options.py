@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import config, store
-from .gitctx import GitContext
+from .gitctx import GitContext, fork_point
 
 OPTIONS_DIR = "options"
 MIN_OPTIONS = 2
@@ -165,7 +165,7 @@ def new_dependencies(ctx: GitContext, changed: list[str], baseline: str) -> list
     gate that fires on `npm audit fix` is one the founder switches off within a day.
     """
     added: list[str] = []
-    floor = _branch_point(ctx)
+    floor = fork_point(ctx)
     for rel in changed:
         if Path(rel).name not in MANIFESTS:
             continue
@@ -218,44 +218,12 @@ def _arriving(ctx: GitContext) -> tuple[str, ...]:
     The trunk as it stands, not only where this branch left it — "anything the trunk already
     carried is not new" — except on the trunk itself, where its tip is HEAD.
     """
-    from .gitpolicy import default_branch
+    from .gitctx import trunk
 
-    try:
-        trunk = default_branch(ctx)
-    except Exception:  # noqa: BLE001 - an unaskable repository has no trunk, which is an answer
-        trunk = ""
-    if not trunk or ctx.branch == trunk:
+    found = trunk(ctx)
+    if not found.name or ctx.branch == found.name:
         return ("MERGE_HEAD",)
-    return ("MERGE_HEAD", f"origin/{trunk}", trunk)
-
-
-def _branch_point(ctx: GitContext) -> str:
-    """Where this branch left the trunk, or "" when there is no trunk to leave.
-
-    Empty is a real answer and is treated as one: in a repository with no trunk and no
-    readable baseline there is no before-state, so every dependency in the manifest is
-    genuinely new — which is the right verdict for a manifest being written for the first
-    time, and the only honest one anywhere else.
-    """
-    import subprocess
-
-    from .gitpolicy import default_branch
-
-    try:
-        trunk = default_branch(ctx)
-    except Exception:  # noqa: BLE001 - an unaskable repository has no trunk, which is an answer
-        return ""
-    if not trunk:
-        return ""
-    for ref in (f"origin/{trunk}", trunk):
-        found = subprocess.run(
-            ["git", "merge-base", "HEAD", ref],
-            cwd=str(ctx.worktree_root), capture_output=True,
-            encoding="utf-8", errors="surrogateescape", timeout=30,
-        )
-        if found.returncode == 0 and found.stdout.strip():
-            return found.stdout.strip()
-    return ""
+    return ("MERGE_HEAD", *dict.fromkeys(ref for ref in (found.remote, found.name) if ref))
 
 
 # Two shapes cover every manifest that matters: `"name": "^1.2"` (JSON, Gemfile, gradle)

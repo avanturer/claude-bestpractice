@@ -19,9 +19,10 @@ import unittest
 import uuid
 from unittest import mock
 
-from helpers import BIN, RepoCase
+from helpers import BIN, REPO_ROOT, RepoCase
 
 from claude_bestpractice import ci, gitpolicy, pullrequest, shellcmd, vouch
+from claude_bestpractice.gitctx import resolve
 
 
 def gate_decision(repo: pathlib.Path, command: str) -> str:
@@ -375,7 +376,7 @@ class TestALineIsReadOnceAndInLinearTime(unittest.TestCase):
             pullrequest.merge_target("Bash", line, {})
             pullrequest.opens_a_pull_request("Bash", line)
             gitpolicy.stages_everything(line)
-            gitpolicy.changes_the_repository(line)
+            gitpolicy.changes_the_repository(resolve(REPO_ROOT), line)
             gitpolicy.commit_message(line)
             ci.verbs_run(line)
             vouch.own_command(line)
@@ -419,7 +420,8 @@ class TestANewlineEndsACommand(unittest.TestCase):
 
     def test_the_rules_that_refuse_see_the_later_line(self):
         self.assertTrue(gitpolicy.stages_everything("git status\ngit add -A"))
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git status\ngit merge feat/x"))
+        self.assertEqual("merge", gitpolicy.changes_the_repository(resolve(REPO_ROOT),
+                                                                   "git status\ngit merge feat/x"))
 
     def test_a_quoted_newline_is_still_data(self):
         self.assertEqual([["git", "commit", "-m", "Subject\n\nBody line"]],

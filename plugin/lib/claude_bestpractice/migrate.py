@@ -699,9 +699,9 @@ def _close_cards_whose_work_shipped(ctx: GitContext) -> str:
     it watched happen, and this is inferring one from the state left behind.
     """
     from . import plan, sessions
-    from .gitctx import trunk_ref
+    from .gitctx import trunk as the_trunk
 
-    trunk = trunk_ref(ctx)
+    trunk = the_trunk(ctx).remote
     closed = 0
     for task in plan.load_all(ctx, plan.DOING):
         holder = sessions.get(ctx, task.owner) if task.owner else None

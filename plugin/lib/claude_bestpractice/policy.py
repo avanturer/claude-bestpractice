@@ -121,11 +121,11 @@ def facts(ctx: GitContext, test_command: list[str]) -> list[str]:
     which is the failure that put a revoked production key in a live environment rule for
     a day after it had been moved and revoked.
     """
-    from . import gitpolicy
+    from .gitctx import trunk as gitctx_trunk
 
     mark = marker(ctx)
     root = repository(ctx).as_posix()
-    trunk = gitpolicy.default_branch(ctx) or "main"
+    trunk = gitctx_trunk(ctx).name or "not named by git"
     checks = " ".join(test_command) if test_command else "not detected"
     remotes = ", ".join(_remotes(ctx)) or "none"
     return [

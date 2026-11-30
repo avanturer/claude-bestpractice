@@ -35,6 +35,7 @@ import re  # noqa: E402
 import shlex  # noqa: E402
 
 from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, stage, store, subagents, testcount, vouch, worktree  # noqa: E402
+from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -2362,7 +2363,7 @@ def main() -> None:
         # to fix, by moving it onto the trunk first, and asked before the founder's word is.
         stranded = pullrequest.strands_a_stack(
             ctx, event.tool_name, command, pullrequest.merge_target(event.tool_name, command, ti),
-            ctx.branch, gitpolicy.default_branch(ctx) or "main")
+            ctx.branch, gitctx.trunk(ctx).name or "main")
         if stranded:
             deny(ctx, rec, stranded)
         # Looked at by number, it is in front of the founder, and their next `+merge` is an
@@ -2469,7 +2470,7 @@ def main() -> None:
                 # Still taken off what the word covers, once it has merged.
                 merge["cover"] = pullrequest.bind(ctx, named, cover)
             else:
-                base = str(gated.get("base") or "") or gitpolicy.default_branch(here) or "main"
+                base = str(gated.get("base") or "") or gitctx.trunk(here).name or "main"
                 # The pull request's own head, not the tree this session is standing in, as this
                 # clone names it: GitHub may have it under the name it was pushed as (#325).
                 pr_branch = pullrequest.local_branch(gated)
@@ -2539,7 +2540,7 @@ def main() -> None:
             # No number: a PreToolUse hook sees the request, never the response, and the
             # number only exists in the response. The branch identifies the obligation,
             # which is the identity every check here is keyed by anyway.
-            base = gitpolicy.default_branch(ctx) or "main"
+            base = gitctx.trunk(ctx).name or "main"
             # The branch the pull request is opened FROM, which is not the session's own
             # when the session coordinates from the main checkout (#79), filed under the head
             # GitHub opens it on, which is the name the branch was pushed as (#325).
@@ -3197,7 +3198,7 @@ def main() -> None:
         # anything: a session rewriting history with no card is the board being wrong
         # whether or not the founder's first message happened to parse as an instruction.
         if cfg.require_task and event.tool_name == "Bash":
-            doing = gitpolicy.changes_the_repository(str(ti.get("command", "")))
+            doing = gitpolicy.changes_the_repository(ctx, str(ti.get("command", "")))
             if doing and not _holds_a_card(ctx, event.session_id):
                 deny(
                     ctx, rec,

@@ -233,11 +233,10 @@ def _diff_of(ctx: GitContext, record: dict[str, Any], base: str, branch: str) ->
 def _trunk(ctx: GitContext, record: dict[str, Any], base: str) -> str:
     """The ref the pull request is measured from: the branch it was opened into (a stack's,
     below it), else its base; the remote's copy before the local one. "" where neither is."""
-    for name in (str(record.get("into") or ""), base):
-        for ref in (f"origin/{name}", name):
-            if name and _git(ctx, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]):
-                return ref
-    return ""
+    from .gitctx import copy_of
+
+    return next((ref for ref in (copy_of(ctx, name) for name in (str(record.get("into") or ""), base))
+                 if ref), "")
 
 
 def head_of(ctx: GitContext, record: dict[str, Any], branch: str) -> str:
@@ -525,11 +524,12 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> None:
 def _record_here(ctx: GitContext) -> dict[str, Any]:
     """The open pull request of the branch this tree has checked out, or one into the trunk as
     a pull request of it would be: what its diff is measured against."""
-    from . import gitpolicy, pullrequest
+    from . import pullrequest
+    from .gitctx import trunk
 
     return next((row for row in pullrequest.outstanding(ctx)
                  if pullrequest.local_branch(row) == ctx.branch),
-                {"branch": ctx.branch, "base": gitpolicy.default_branch(ctx) or "main"})
+                {"branch": ctx.branch, "base": trunk(ctx).name or "main"})
 
 
 def _reviewed(ctx: GitContext, branch: str) -> list[str]:

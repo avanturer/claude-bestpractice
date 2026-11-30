@@ -203,9 +203,10 @@ def _on_the_trunk(ctx: GitContext) -> list[str]:
     """The attempt files the trunk holds. A tree cut before a sibling's attempt merged sees
     none of it, and a founder's trunk carried `0001` twice, from two branches that each
     counted only what was checked out."""
-    from .gitctx import _status, trunk_ref
+    from .gitctx import _status
+    from .gitctx import trunk as the_trunk
 
-    trunk = trunk_ref(ctx)
+    trunk = the_trunk(ctx).remote
     if not trunk:
         return []
     code, listed = _status(

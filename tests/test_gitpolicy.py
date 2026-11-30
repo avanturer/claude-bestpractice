@@ -802,6 +802,7 @@ class TestGitItselfReachesIntoOtherTrees(PolicyCase):
         0018). A fast-forward makes no commit, and git refuses it rather than overwrite
         anything uncommitted. The subshell is the form the stranding refusal recommends,
         and was refused by this rule as soon as it was taken (decision 0017)."""
+        add_origin(self.repo, self.tmp)  # `origin/main` is the trunk only where there is one
         mine = self.worktree("feat/mine")
         for command in (
             f"git -C {self.repo} pull --ff-only",
@@ -1401,11 +1402,11 @@ class TestAdoptability(PolicyCase):
 class TestTrunkDetection(PolicyCase):
     def test_it_asks_the_repository_rather_than_guessing(self):
         """A default branch not called `main` is ordinary; guessing refuses real work."""
-        from claude_bestpractice import gitpolicy
+        from claude_bestpractice import gitctx
 
         git(["switch", "-qc", "delivery"], self.repo)
         git(["branch", "-M", "main", "old-main"], self.repo)
-        self.assertNotEqual(gitpolicy.default_branch(self.ctx()), "delivery")
+        self.assertNotEqual(gitctx.trunk(self.ctx()).name, "delivery")
 
     def test_an_unborn_branch_reports_no_history(self):
         """ctx.head used to echo the literal 'HEAD', so every history test read true."""
@@ -1748,6 +1749,7 @@ class TestATreeNobodyIsInIsNotSomebodyElses(PolicyCase):
         return _verdict(proc)
 
     def test_a_git_command_in_an_empty_worktree_is_allowed(self):
+        add_origin(self.repo, self.tmp)  # `origin/main` is the trunk only where there is one
         empty = self.worktree("feat/nobody-home", occupant="")
         decision, reason = self.bash(self.repo, f"git -C {empty} merge origin/main")
         self.assertEqual("allow", decision, reason)
@@ -1950,6 +1952,7 @@ class TestASessionDoesNotBlockItself(PolicyCase):
         """One chat, one process, two trees — so two records, both live."""
         import os
 
+        add_origin(self.repo, self.tmp)  # `origin/main` is the trunk only where there is one
         tree = self.worktree("feat/where-it-was-before", occupant="")
         self.standing(tree, "one-chat", os.getpid())
         self.standing(self.repo, "one-chat", os.getpid())
@@ -2654,7 +2657,7 @@ class TestOneDatabasePerSession(RepoCase):
         self.assertEqual(1, body.count("DATABASE_URL="))
 
 
-class TestWorkDoneThroughGitAlone(unittest.TestCase):
+class TestWorkDoneThroughGitAlone(PolicyCase):
     """Every rule asking "is this session doing something the board should say" reads the
     paths a call WRITES, and `git merge`, `git rebase`, `git cherry-pick`, `git revert`
     and `git am` name none — so a session could take another branch in, revert a release
@@ -2672,14 +2675,14 @@ class TestWorkDoneThroughGitAlone(unittest.TestCase):
             ("git am /tmp/series.mbox", "am"),
             ("git apply /tmp/fix.patch", "apply"),
         ):
-            self.assertEqual(verb, gitpolicy.changes_the_repository(command), command)
+            self.assertEqual(verb, gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_reconnaissance_is_not_work(self):
         from claude_bestpractice import gitpolicy
 
         for command in ("git status", "git log --merges", "git diff main",
                         "git show HEAD", "git commit -m 'x'", "git apply --check p.patch"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_reading_about_a_merge_is_not_merging(self):
         """#76, one gate over: `echo` of the invocation and a grep for it in documentation
@@ -2688,7 +2691,7 @@ class TestWorkDoneThroughGitAlone(unittest.TestCase):
 
         for command in ('echo "git merge main"', "grep -rn 'git rebase' docs/",
                         "cat notes/git-revert.md"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_finishing_one_already_in_flight_is_not_starting_work(self):
         """Refusing these would strand a session in a conflicted tree it is then not
@@ -2697,32 +2700,38 @@ class TestWorkDoneThroughGitAlone(unittest.TestCase):
 
         for command in ("git merge --abort", "git rebase --continue", "git am --skip",
                         "git cherry-pick --quit"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_a_global_option_does_not_hide_the_subcommand(self):
         """`shellcmd.runs` compares the words straight after the program, so
         `git -C ../other merge main` read as a call to a subcommand named `-C`."""
         from claude_bestpractice import gitpolicy
 
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git -C ../other merge feat/theirs"))
-        self.assertEqual("revert", gitpolicy.changes_the_repository("git -c user.name=x revert HEAD"))
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git --no-pager merge feat/theirs"))
+        for command, verb in (("git -C ../other merge feat/theirs", "merge"),
+                              ("git -c user.name=x revert HEAD", "revert"),
+                              ("git --no-pager merge feat/theirs", "merge")):
+            self.assertEqual(verb, gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_it_is_found_after_another_command_on_the_same_line(self):
         from claude_bestpractice import gitpolicy
 
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git fetch && git merge feat/theirs"))
+        self.assertEqual("merge", gitpolicy.changes_the_repository(
+            self.ctx(), "git fetch && git merge feat/theirs"))
 
     def test_taking_the_base_branch_in_is_maintenance_rather_than_work(self):
         """The step this plugin's own pull-request flow ORDERS. A gate that refuses the
         command satisfying it is the trap every rule in this file is written against."""
         from claude_bestpractice import gitpolicy
 
+        add_origin(self.repo, self.tmp)
+        git(["switch", "-qc", "feat/x"], self.repo)
         for command in ("git merge origin/main", "git merge main", "git rebase main",
-                        "git rebase origin/master", "git merge --no-ff develop"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+                        "git rebase origin/HEAD", "git merge --no-ff origin"):
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_somebody_elses_branch_arriving_is_still_work(self):
         from claude_bestpractice import gitpolicy
 
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git merge --no-ff feat/x"))
+        self.assertEqual("merge", gitpolicy.changes_the_repository(
+            self.ctx(), "git merge --no-ff feat/x"))
+
