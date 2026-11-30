@@ -844,6 +844,13 @@ def brace_expanded(word: str) -> list[str]:
             done.append(current)
             continue
         start, end, items = found
+        # Built no further than the cap: each spelling is the rest of the line again, and 3,000
+        # items of a set literal in a long heredoc were 355 MB (found reviewing 2.25.0). One cut
+        # short leaves the word as written, which `still_expands` reads as a pattern.
+        room = _MAX_EXPANSIONS + 1 - len(done) - len(pending)
+        if len(items) > room:
+            done.append(current)
+            break
         pending.extend(current[:start] + item + current[end + 1:] for item in items)
     return done + pending
 

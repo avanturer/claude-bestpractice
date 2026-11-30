@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 
 from helpers import LIB, RepoCase, add_origin, gate_module, git, make_repo
 
@@ -64,6 +65,8 @@ STILL_TAKEN = (
     'rm -rf .claude/claude-best""practice/stage',
     'rm -rf ".claude/claude-""bestpractice"',
     "rm -rf .claude/claude-bes\\tpractice",
+    # Final review of 2.25.0, true on origin/main too: a path through `..`.
+    "rm -rf .claude/worktrees/../claude-bestpractice",
 )
 
 
@@ -91,6 +94,27 @@ class TestABraceIsNotAPathToTheState(RepoCase):
         done = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True,
                               timeout=30)
         self.assertEqual("64", done.stdout.strip(), done.stderr[-400:])
+
+    def test_a_long_line_is_judged_well_inside_the_hooks_time(self):
+        """Final review of 2.25.0: 13 KB of minified JSON in a heredoc from a linked tree took 22 s,
+        past pre-tool's 15 s, and a call past it is refused (`onFailure: block`)."""
+        blob = "[" + ",".join(f'{{"id":{n},"name":"item{n}","tags":["a","b"]}}' for n in range(400)) + "]"
+        sets = "{" + ",".join(f"'k{n}'" for n in range(3000)) + "}"
+        for command in (f"cd .claude/worktrees/w && cat > tests/items.json <<'EOF'\n{blob}\nEOF",
+                        f"python3 - <<'EOF'\nKEYS = {sets}\nprint('claude', {blob!r})\nEOF"):
+            started = time.monotonic()
+            self.gate.guarded_state_named(command, self.tree, self.tier_b)
+            self.assertLess(time.monotonic() - started, 2.0, command[:60])
+
+    def test_a_long_brace_list_is_spelled_no_further_than_the_cap(self):
+        """Final review of 2.25.0: every item of the first list was built whole, 355 MB."""
+        probe = ("import resource, sys; resource.setrlimit(resource.RLIMIT_AS, (256 << 20, 256 << 20));"
+                 f"sys.path.insert(0, {str(LIB)!r}); from claude_bestpractice import shellcmd;"
+                 "word = '{' + ','.join(str(n) for n in range(3000)) + '}' + 'x' * 200000;"
+                 "print(len(shellcmd.brace_expanded(word)) <= 65)")
+        done = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True,
+                              timeout=30)
+        self.assertEqual("True", done.stdout.strip(), done.stderr[-400:])
 
     def test_a_brace_that_expands_to_the_state_is_still_taken(self):
         for where in (self.tree, self.repo):
@@ -151,6 +175,9 @@ class TestAnEmptyOrNamedValueIsNoCredential(RepoCase):
                      "class TokenForm:\n    token_confirmation = Field()\n",
                      "with open(path) as token_file:\n    contents = token_file.read()\n"):
             self.assertEqual([], redact.find(text), text)
+        # Final review of 2.25.0: base64 padding and a comment after the value.
+        for text in ("password:\n  cGFzc3dvcmQxMjM0NTY=\n", f"password:\n  {LITERAL}  # prod\n"):
+            self.assertEqual(["assigned-secret"], redact.find(text), text)
 
     def test_a_value_on_its_own_line_is_still_read(self):
         self.assertEqual(["assigned-secret"], redact.find(f"{VARIABLE}={LITERAL}\n"))

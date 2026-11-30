@@ -49,7 +49,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         "assigned-secret",
         re.compile(
             r"(?i)\b(?P<name>[A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|APIKEY|API_KEY|PRIVATE_KEY|CREDENTIAL)[A-Z0-9_]*)"
-            r"[\"']?[ \t]*[:=][ \t]*(?:\r?\n[ \t]+(?=[\"'`]?[^\s\"'`,;:=(]{8,}[\"'`]?[ \t]*[,}]?[ \t]*(?:\r?\n|$)))?(?P<quote>[\"'`]?)(?P<value>[^\s\"'`,;]{8,})"
+            r"[\"']?[ \t]*[:=][ \t]*(?:\r?\n[ \t]+(?=[\"'`]?[^\s\"'`,;:(]{8,}[\"'`]?[ \t]*[,}]?[ \t]*(?:#[^\n]*)?(?:\r?\n|$)))?(?P<quote>[\"'`]?)(?P<value>[^\s\"'`,;]{8,})"
         ),
     ),
     # Connection strings leak credentials in the authority component. The scheme starts only

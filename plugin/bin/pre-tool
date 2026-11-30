@@ -157,6 +157,9 @@ def _names_guarded_state(word: str, tier_b: str) -> bool:
     '{{.Names}}'`, a `python3 -c` with a dict in it and a grep for minified JavaScript were
     each refused as writing the plugin's state, 39 lines in a fortnight of one machine (#417)."""
     name = word.replace("\\", "/").casefold()
+    if "/.." in name or name.startswith(".."):
+        # `.claude/worktrees/../claude-bestpractice` is the state, as the kernel resolves it.
+        name = os.path.normpath(name).replace("\\", "/")
     if tier_b.casefold() in name or _STATE_BY_NAME.search(name):
         return True
     spellings = shellcmd.brace_expanded(name)
@@ -324,17 +327,21 @@ def _may_name_state(command: str) -> bool:
     low = re.sub(r"[\"'\\\\]", "", command.casefold())
     if "claude-bestpractice" in low:
         return True
-    return "{" in low and "claude" in low and any(
+    # Each word apart, and only one that holds both: expanded whole, 13 KB of minified JSON in a
+    # heredoc took 22 s, past the hook's 15, and was refused for it (found reviewing 2.25.0).
+    return any(
         "claude-bestpractice" in spelled
         or any(shellcmd.still_expands(run.group()) for run in _CLAUDE_RUN.finditer(spelled))
-        for spelled in shellcmd.brace_expanded(low))
+        for word in low.split() if "{" in word and "claude" in word
+        for spelled in shellcmd.brace_expanded(word))
 
 
 # A path under `.claude/` as one run of a line: a brace past the cap inside it is a pattern; one in
 # a heredoc's code beside it is not (the replay's own find, reviewing 2.25.0).
 # A linked tree's own `.claude/worktrees/` prefix, put before every word of a line run there, is
 # not that: `mkdir -p src/{a,…}/{1,…}` in it was a pattern of the state.
-_CLAUDE_RUN = re.compile(r"[^\s'\"]*\.claude/(?!worktrees/)[^\s'\"]*")
+# Anchored at a run's start: unanchored, every position of a long run began a fresh scan of it.
+_CLAUDE_RUN = re.compile(r"(?<![^\s'\"])[^\s'\"]*?\.claude/(?!worktrees/)[^\s'\"]*")
 
 
 def _uses(word: str, held: set[str]) -> bool:

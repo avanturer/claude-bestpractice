@@ -19,7 +19,11 @@ the ones this release's own session met, and what keeps the next ones from shipp
   line (`password:\n  <value>`) is caught again, where it stands alone there. The second review:
   quotes or a backslash inside the name (`claude-best''practice`) no longer slip past the line's
   first look, a long sequence is spelled no further than its cap, and a linked tree's own
-  `.claude/worktrees/` path no longer makes a long brace list a pattern of the state.
+  `.claude/worktrees/` path no longer makes a long brace list a pattern of the state. The third:
+  a long heredoc line is judged in milliseconds (13 KB of minified JSON from a linked tree took 22 s,
+  past the hook's 15, and was refused), a long brace list is built no further than its cap, a
+  next-line secret with base64 padding or a comment after it is caught, and `.claude/worktrees/../`
+  resolves to the state it names.
 - **`tools/drill.py` reads the clone's calls through `replay.harvest`**, each line asked in the
   tree it ran in: from the main checkout, #417's lines passed the drill, and a `git push` of a
   worktree's own branch read as a push of the copy's trunk.
