@@ -437,19 +437,36 @@ class TestALineMergesOnePullRequest(PRCase):
         self.armed()
         self.assertNotIn("the trunk", self.reason(self.bash("git push origin HEAD:main")))
 
-    def test_a_line_that_hides_whether_it_merged_is_refused(self):
-        """The merge is finished on the call's result, and these report another command's."""
+    MASKED = ("gh pr merge {} --squash | tail -3", "gh pr merge {} --squash; echo done",
+              "gh pr merge {} --squash || true", "gh pr merge {} --squash &",
+              "git fetch || gh pr merge {} --squash",
+              "gh pr merge {} --squash && git log -1 | cat; ls")
+
+    def test_a_line_whose_status_is_another_commands_goes_through(self):
+        """Decision 0142: refused, 57 of 65 were a `| tail` or a `; gh pr view` after a merge
+        that merged. The line goes; what settles it is GitHub's word (`merged_as_held`)."""
         self.armed()
-        for joint, command in (("|", "gh pr merge {} --squash | tail -3"),
-                               (";", "gh pr merge {} --squash; echo done"),
-                               ("||", "gh pr merge {} --squash || true"),
-                               ("&", "gh pr merge {} --squash &"),
-                               ("||", "git fetch || gh pr merge {} --squash"),
-                               (";", "gh pr merge {} --squash && git log -1 | cat; ls")):
+        for command in self.MASKED:
             with self.subTest(command=command):
                 proc = self.bash(command.format(self.PR_NUMBER))
-                self.assertEqual("deny", self.decision(proc))
-                self.assertIn(f"`{joint}` on this line", self.reason(proc))
+                self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
+
+    def test_such_a_merge_is_finished_on_githubs_word_and_never_on_the_lines_status(self):
+        merge = {"number": self.PR_NUMBER, "branch": "feat/x"}
+        for command in self.MASKED:
+            line = command.format(self.PR_NUMBER)
+            with self.subTest(command=line), mock.patch("shutil.which", return_value=None):
+                self.assertFalse(pullrequest.merged_as_held(self.ctx(), "Bash", line, merge))
+        gh = self.tmp / "gh"
+        gh.write_text('#!/bin/sh\necho \'{"state": "MERGED", "autoMergeRequest": null}\'\n',
+                      encoding="utf-8")
+        gh.chmod(0o755)
+        with mock.patch("shutil.which", return_value=str(gh)):
+            self.assertTrue(pullrequest.merged_as_held(
+                self.ctx(), "Bash", f"gh pr merge {self.PR_NUMBER} | tail -3", merge))
+        line = f"gh pr merge {self.PR_NUMBER} --squash && git status"
+        self.assertTrue(pullrequest.merged_as_held(self.ctx(), "Bash", line, merge),
+                        "a line whose status is the merge's is finished on it")
 
     def test_a_line_whose_status_is_the_merges_goes_through(self):
         """Refused before for any joint but `&&`, which said these could succeed when the merge

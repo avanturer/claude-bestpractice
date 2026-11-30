@@ -198,18 +198,14 @@ class TestWhatTheSessionCausedIsNotTheFounders(WordsCase):
 
 
 class TestKeepingTheWordsNeverHoldsTheTurn(WordsCase):
-    def test_a_held_lock_neither_delays_the_message_nor_skips_the_reset(self):
-        """`keep` waited ten seconds on its lock and then raised, and the fan-out reset after it
-        never ran: the new turn's spawns were counted against the last turn's budget."""
+    def test_a_held_lock_does_not_delay_the_message(self):
+        """`keep` waited ten seconds on its lock and then raised."""
         self.say(OPENING)
-        me = sid(self.repo, "S")
-        sessions.touch(self.ctx(), me, spawns_this_turn=5)
         path = store.tier_b(self.ctx(), verbatim.DIRNAME, "S.jsonl")
         started = time.monotonic()
         with store.file_lock(store._log_lock(path)):
             self.say("второе сообщение, пока запись занята")
         self.assertLess(time.monotonic() - started, 6.0)
-        self.assertEqual(0, sessions.get(self.ctx(), me).spawns_this_turn)
 
 
 class TestTheBriefSaysWhatTheRecordIs(WordsCase):

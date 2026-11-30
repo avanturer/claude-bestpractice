@@ -174,9 +174,11 @@ def main() -> None:
         hookio.emit_silent()
     if merges:
         # PostToolUse fires only for a call that succeeded, so the merge pre-tool held under
-        # this call has run, and only now is the word spent and the work delivered.
+        # this call has run, and only now is the word spent and the work delivered: on the
+        # call's success where that is the merge's, on GitHub's word where the line's status is
+        # something else's (decision 0145).
         merge = pullrequest.ran(ctx, str(event.raw.get("tool_use_id") or event.session_id))
-        if merge is not None:
+        if merge is not None and pullrequest.merged_as_held(ctx, event.tool_name, command, merge):
             pullrequest.complete(ctx, event.session_id, merge, event.transcript_path,
                                  str(event.raw.get("agent_id") or ""))
             # The lane back, and the `+migration` it was allowed on spent, once it has run.

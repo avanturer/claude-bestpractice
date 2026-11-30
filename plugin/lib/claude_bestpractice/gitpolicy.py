@@ -138,7 +138,7 @@ def violations(ctx: GitContext, task: str = "", session_id: str = "") -> list[st
     return out
 
 
-def _final_directory(command: str, cwd: Path) -> Path | None:
+def final_directory(command: str, cwd: Path) -> Path | None:
     """Where the shell would be standing after this line. None when it cannot be told.
 
     Only top-level `cd`s count. A subshell — `(cd /repo && git log)` — leaves the parent
@@ -193,7 +193,7 @@ def strands_the_shell(command: str, cwd: Path, ctx: GitContext) -> Path | None:
 
     if not ctx.is_worktree:
         return None
-    landing = _final_directory(command, cwd)
+    landing = final_directory(command, cwd)
     if landing is None:
         return None
     try:
@@ -337,6 +337,11 @@ def _occupants(ctx: GitContext, tree: Path, session_id: str = "") -> list | None
         # the owner, who was the reader (#89). The process is what survives a resume, and
         # `identities` reads it, as the gate staging this tree does (#361).
         if record.session_id in mine:
+            continue
+        # And somebody only while a CLI still runs its conversation, by Claude Code's own
+        # registry where the pid was resolved: after a restart the chat's own tree was its
+        # dead CLI's, refused to it as another session's (decision 0145).
+        if not sessions.works_now(record):
             continue
         try:
             if Path(record.worktree).resolve() == tree:
@@ -768,63 +773,6 @@ def worktree_paths_in_use(ctx: GitContext) -> dict[str, str]:
     return out
 
 
-# ------------------------------------------------------------------ commit messages
-
-# Messages that describe the act of committing rather than the change. Every one of
-# these is what gets typed when the author has stopped thinking about the reader.
-_EMPTY_MESSAGES = {
-    "wip", "fix", "fixes", "fixed", "update", "updates", "updated", "changes", "change",
-    "stuff", "misc", "cleanup", "clean up", "refactor", "tweak", "tweaks", "minor",
-    "temp", "test", "asdf", ".", "..", "commit", "small fix", "quick fix", "final",
-}
-
-# Conventional Commits, which is the established convention rather than a preference:
-# it is machine-readable, drives changelog and version tooling, and its scope names the
-# subsystem a future session needs to find.
-CONVENTIONAL = re.compile(
-    r"^(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([\w./-]+\))?!?: .{6,}"
-)
-
-# The subjects git and GitHub write themselves, which commitlint ignores for the same reason
-# `conventional()` reads the log with `--no-merges`: a session concluding the merge of the
-# trunk this plugin ordered was refused for git's own `Merge origin/main into feat/…`.
-# The shapes exactly, so that "Merge some stuff" is still a prose subject.
-GENERATED = re.compile(
-    r"^(?:Merge (?:branch|remote-tracking branch|tag|commit) '[^']+'(?: of \S+)?(?: into \S+)?"
-    r"|Merge \S+ into \S+"
-    r"|Merge pull request #\d+ from \S+"
-    r'|Revert ".+")$'
-)
-
-MIN_SUBJECT_CHARS = 15
-MAX_SUBJECT_CHARS = 72
-
-# `-m`, `--message=`, and combined short flags like `-qm` — all of which are ordinary,
-# and the last of which a naive `-m` pattern misses entirely, so the check silently
-# passes on exactly the commits someone typed in a hurry.
-COMMIT_MESSAGE = re.compile(
-    r"""git\s+commit\b[^\n]*?(?:-[a-zA-Z]*m|--message=?)\s*(?P<q>["'])(?P<message>.*?)(?P=q)""",
-    re.S,
-)
-
-# The same flag with the message handed over by a heredoc — `-m "$(cat <<'EOF' … EOF)"`,
-# which is how Claude Code writes every multi-line commit. Anchored on the terminator, so a
-# quote inside the message cannot end it early the way it ends the pattern above.
-_HEREDOC_MESSAGE = re.compile(
-    r"""git(?:\s+-[cC]\s+\S+|\s+--\S+)*\s+commit\b[^\n]*?(?:-[a-zA-Z]*m|--message=?)\s*"\$\(\s*cat\s*<<-?\s*"""
-    r"""(?P<q>['"]?)(?P<tag>\w+)(?P=q)[ \t]*\n(?P<body>.*?)\n[ \t]*(?P=tag)[ \t]*\n\s*\)""",
-    re.S,
-)
-
-# What the shell rewrites inside double quotes before git ever sees the message.
-_EXPANDED = re.compile(r"\$[({\w]|`")
-
-# Any other heredoc is data handed to a command — a script being written, a query being
-# run — and a `git commit` inside one is not being run. Its body was tokenised with the rest
-# of the line, so `cat > release.sh <<'EOF'` over a body holding `git add -A && git commit
-# -m "Release"` split out a commit of "Release" and refused it as seven characters.
-_HEREDOC_DATA = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1.*?^\s*(?P=tag)\s*$", re.S | re.M)
-
 # `=======` alone is also how Markdown and reStructuredText underline a seven-character
 # heading, so requiring the OPENING marker as well is what stops `Options` under a row of
 # equals signs being hard-refused as an unresolved conflict.
@@ -1228,141 +1176,6 @@ def _dirty_paths(ctx: GitContext) -> list[str]:
     except Exception:  # noqa: BLE001 - see above
         return []
     return [path for path in (_porcelain_path(line) for line in raw.splitlines()) if path]
-
-
-def commit_message(command: str) -> str:
-    """The message out of a `git commit -m` command line, or empty if there is none.
-
-    Empty, too, when the shell writes the message rather than the command line: judging
-    `"$(cat <<'EOF'"` as a thirteen-character subject refused every multi-line commit Claude
-    Code makes, and a `"$MSG"` is a variable name, not a message.
-    """
-    heredoc = _HEREDOC_MESSAGE.search(command)
-    if heredoc:
-        return heredoc.group("body")
-    command = _HEREDOC_DATA.sub(" ", command)
-    parsed = shellcmd.commands(command)
-    if not parsed:
-        # Not tokenisable here, so the text is all there is to go on.
-        return _message_by_pattern(command)
-    # From the shell's own reading of the line, not a pattern over its text. The pattern
-    # ended the message at the first quote it met: `-m "Handle \"quoted\" fields …"` was
-    # judged as `Handle \`, `-m 'Don'\''t crash …'` as `Don` — refusals no rewording could
-    # satisfy — and a `git commit` inside a heredoc being written to a script was judged
-    # as if it were being run.
-    for argv in parsed:
-        if argv[0].rsplit("/", 1)[-1] != "git":
-            continue
-        # Past git's own options: `git -C <tree> commit -m …` is how a session commits in
-        # its tree from anywhere, and reading only `argv[1]` let every such message through.
-        verb, args = _subcommand_of(argv)
-        if verb == "commit":
-            message = _message_argument(args)
-            if message is not None:
-                return "" if _EXPANDED.search(message) else message
-    return ""
-
-
-def _message_by_pattern(command: str) -> str:
-    match = COMMIT_MESSAGE.search(command)
-    if not match or (match.group("q") == '"' and _EXPANDED.search(match.group("message"))):
-        return ""
-    return match.group("message")
-
-
-# `git commit` flags that take no value, so `-am`, `-qm` and `-vm` are still the message flag.
-_VALUELESS = set("aeinqsvz")
-
-
-def _message_argument(args: list[str]) -> str | None:
-    """The first `-m`/`--message` value among `git commit`'s arguments, None for none."""
-    for index, arg in enumerate(args):
-        if arg == "--":
-            return None
-        if arg.startswith("--message="):
-            return arg.split("=", 1)[1]
-        glued = _glued_message(arg)
-        if glued:
-            return glued
-        if arg == "--message" or glued == "":
-            return args[index + 1] if index + 1 < len(args) else ""
-    return None
-
-
-def _glued_message(arg: str) -> str | None:
-    """For a short-flag cluster that ends in the message flag: what is glued after the `m`.
-
-    `-m` and `-am` give "" (the message is the next argument), `-mwip` gives "wip", and
-    anything that is not such a cluster gives None.
-    """
-    if not arg.startswith("-") or arg.startswith("--") or "m" not in arg:
-        return None
-    before, _, after = arg[1:].partition("m")
-    return after if set(before) <= _VALUELESS else None
-
-
-# How many recent subjects decide whether this repository has a convention, and how many
-# of them must carry it. A majority rather than any, so one `fix: …` in a hundred plain
-# subjects does not impose a convention on a repository that plainly has none.
-_HISTORY_READ = 20
-_CONVENTION_SHARE = 0.5
-
-
-def uses_conventional_commits(ctx: GitContext) -> bool:
-    """Does this repository's own history use conventional commits?
-
-    Asked because the gate was imposing one on repositories that had never had one: a
-    scratch repository with a single commit was refused `git commit -m "add the parser"`
-    over a convention nobody in it had ever used and the founder had not asked for (#215).
-
-    A convention is a fact about a project, and this repository writes it down in the one
-    place that cannot be wrong about it — its own log. An empty or unreadable history reads
-    as "no convention", which is the direction that refuses less.
-    """
-    from .gitctx import _run
-
-    try:
-        listing = _run(
-            ["log", f"-{_HISTORY_READ}", "--no-merges", "--format=%s"],
-            ctx.worktree_root, check=False,
-        )
-    except Exception:  # noqa: BLE001 - an unreadable log is not a convention
-        return False
-    subjects = [line.strip() for line in listing.splitlines() if line.strip()]
-    if not subjects:
-        return False
-    carried = sum(1 for subject in subjects if CONVENTIONAL.match(subject))
-    return carried >= max(1, int(len(subjects) * _CONVENTION_SHARE))
-
-
-def message_complaint(message: str, conventional: bool = True) -> str:
-    """Why this message fails a reader six months from now. Empty when it is fine.
-
-    The audience is not a reviewer — there is none. It is the next session, which will
-    `git log` this file to work out why it looks the way it does. "fix" answers nothing.
-    """
-    subject = message.strip().splitlines()[0].strip() if message.strip() else ""
-    if not subject:
-        return "the commit message is empty"
-    if subject.lower().rstrip(".!") in _EMPTY_MESSAGES:
-        return (
-            f"{subject!r} describes committing, not the change. The next session will read "
-            "this to work out why the code looks the way it does."
-        )
-    if len(subject) < MIN_SUBJECT_CHARS:
-        return f"{subject!r} is {len(subject)} characters; say what changed and why"
-    if len(subject) > MAX_SUBJECT_CHARS and "\n" not in message.strip():
-        return (
-            f"the subject is {len(subject)} characters. Keep it under {MAX_SUBJECT_CHARS} "
-            "and put the detail in a body after a blank line."
-        )
-    if conventional and not CONVENTIONAL.match(subject) and not GENERATED.match(subject):
-        return (
-            f"{subject!r} is not a conventional commit. Use `type(scope): summary` — "
-            "feat, fix, docs, refactor, perf, test, build, ci, chore. It is machine-readable, "
-            "drives changelogs and versioning, and its scope names the subsystem."
-        )
-    return ""
 
 
 def conflict_complaint(content: str) -> str:

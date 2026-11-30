@@ -1977,6 +1977,47 @@ def covering(ctx: GitContext, session_id: str, paths: list[str]) -> Task | None:
     return None
 
 
+# What a card the gate files for a session says it is done by: the founder's words are all that
+# is known when the first write lands, and the session sharpens it with `update` (decision 0145).
+GATE_DONE_WHEN = "what the founder asked is done: {said}"
+
+
+def claim_for(ctx: GitContext, session_id: str, opener: str, statement: str,
+              paths: list[str]) -> Task | None:
+    """Put a write no card of this session's covers on the board for it, and say which card.
+
+    The card it holds in `doing` names `paths`; else it takes back the card this chat holds
+    under another id (`to_take_back`), a waiting card naming them (`covering`) or the card the
+    founder's message opened (`opened_for`, `opener` being the harness id), and else files one
+    titled from that message, `statement`. A session told to run `claim` ran it, 154 times
+    in a month: the gate does it instead and lets the write through (decision 0145). None where
+    nothing can be claimed: no message to title a card from, or a card a live sibling holds.
+    """
+    held = held_by(ctx, session_id)
+    if held:
+        return note_written(ctx, session_id, paths) or held[0]
+    said = _one_line(statement.strip().splitlines()[0])[:120] if statement.strip() else ""
+    card = (next(filter(None, (to_take_back(ctx, session_id, path) for path in paths or [""])), None)
+            or covering(ctx, session_id, paths)
+            or _planned_for(ctx, opened_for(ctx, opener), said, paths))
+    if card is None and said:
+        card = add(ctx, said, branch=ctx.branch, paths=paths or ["."],
+                   done_when=GATE_DONE_WHEN.format(said=said), opened_by=opener)
+    taken = claim(ctx, card.id, session_id, ctx.branch)[0] if card is not None else None
+    if taken is not None:
+        note_written(ctx, session_id, paths)
+    return taken
+
+
+def _planned_for(ctx: GitContext, card: Task | None, said: str, paths: list[str]) -> Task | None:
+    """The card a founder's message opened, given the paths and a finish so `claim` takes it."""
+    if card is None:
+        return None
+    named = list(dict.fromkeys([*card.paths, *paths])) or ["."]
+    done_when = "" if card.done_when.strip() else GATE_DONE_WHEN.format(said=said or card.title)
+    return amend(ctx, card.id, paths=named, done_when=done_when)[0]
+
+
 def taking_it_back(ctx: GitContext, session_id: str, paths: list[str]) -> str:
     """The lines a refusal over unclaimed work prints in place of `add` and `update`, where this
     chat holds a card naming one of `paths` (any card in `doing`, for no paths) under another id

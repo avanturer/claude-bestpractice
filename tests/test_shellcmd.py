@@ -334,7 +334,6 @@ class TestALineIsReadOnceAndInLinearTime(unittest.TestCase):
         pullrequest.opens_a_pull_request("Bash", line)
         gitpolicy.stages(line)
         gitpolicy.changes_the_repository(resolve(REPO_ROOT), line)
-        gitpolicy.commit_message(line)
         ci.verbs_run(line)
         vouch.own_command(line)
         self.assertEqual(1, shellcmd.parse.cache_info().misses, "the line was read once per question")

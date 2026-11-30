@@ -365,13 +365,13 @@ claude-bp-ci off        # 移除 pre-push 钩子
 
 **长结果以它真正说的内容送达模型。** 成功的测试、构建或安装，若输出 6000 个字符以上，会以摘要交给模型：运行器的汇总、每一行像错误或警告的内容、开头和结尾，以及完整输出的路径——完整输出保存在 `.claude/claude-bestpractice/out/`，不进 git。一个真实项目里 10,153 个测试全部通过的 `pytest -v` 输出 2.5 MB，送达模型时是 2600 个字符，包含结论和十条警告。你要求读取的内容和失败的命令保持原样。
 
-**搜索走插件自带的 Parallel 和 Exa。** 两个服务器随插件提供，无需密钥。WebSearch 由 Parallel 回答；Parallel 一无所获时由 Exa 回答；两者都没有结果时才由 WebSearch 自己回答。Exa 用于 Parallel 漏掉的那一件事，在问过 Parallel 之前会被退回。Parallel 返回的错误（包括免费额度的速率限制）也算问过它，搜索会继续走向 Exa 和 WebSearch。任何看起来像凭据的查询都会在发出前被拒绝。查询会发送给 Parallel（[隐私政策](https://parallel.ai/privacy-policy)）和 Exa（[隐私政策](https://exa.ai/privacy-policy)）；Exa 拒绝部分地区的请求，那里的搜索会转到 WebSearch。
+**搜索服务器随插件提供。** Parallel 和 Exa 无需密钥，用哪一个由你的规则决定，而不是插件。任何看起来像凭据的查询都会在发出前被拒绝。查询会发送给 Parallel（[隐私政策](https://parallel.ai/privacy-policy)）和 Exa（[隐私政策](https://exa.ai/privacy-policy)）。
 
 **压缩会保留你说过的话。** 压缩前保存上下文窗口的那个钩子会告诉摘要要保留什么：你的请求和决定、每个 `+merge` 及其范围、进行中的卡片（本会话的卡片带编号、标题和完成条件）、失败的测试、仍在运行的代理和已保存输出的路径；把之前的摘要合并进来，而不是原样照抄；并丢弃可以重新读取的日志。摘要本身不是任何人的话：它复述的 `+merge` 不授予任何东西，因为 Claude Code 写入摘要所用的那条记录永远不会被当作你的消息来读。
 
 **会话能找到彼此。** 当一个会话列出可以发消息的代理时，仓库里的每个其他会话都会附上它的卡片、分支和工作树，消息因此发给负责那项工作的会话。以低于 `subagent_min_model`（`sonnet`）的级别启动的子代理会以该级别运行。fork 不需要指定级别：无论调用里写了什么，Claude Code 都在会话自己的模型上运行它。子代理的简报会写明启动它的会话正在处理的卡片：编号、完成条件和文件，超出这些文件的写入算作漂移。
 
-每一项都是你说出来的开关：`compress_output off`、`route_search off`、`subagent_min_model off`。
+每一项都是你说出来的开关：`compress_output off`、`subagent_min_model off`。
 
 ### 它会接管与它冲突的东西
 

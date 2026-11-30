@@ -2446,6 +2446,34 @@ def _drop_cut_config_keys(ctx: GitContext) -> list[str]:
     return keys
 
 
+def _let_go_of_the_cut_gates(ctx: GitContext) -> str:
+    """What the gates decision 0145 deleted left behind: each loop's record of the scoped rules it
+    had loaded (`rules-in-context/`), which nothing reads now, and their switches in the main
+    checkout's `config.json`, which every session start named as unknown keys."""
+    import shutil
+
+    from . import config
+
+    said = []
+    loaded = store.tier_b(ctx, "rules-in-context")
+    if loaded.is_dir():
+        shutil.rmtree(loaded, ignore_errors=True)
+        said.append("dropped the record of which scoped rules each loop had loaded")
+    path = config.config_path(ctx)
+    raw = store.read_json(path, default=None)
+    cut = [key for key in _CUT_KEYS if isinstance(raw, dict) and key in raw]
+    if cut:
+        store.write_json(path, {key: value for key, value in raw.items() if key not in cut},
+                         mode=0o644)
+        said.append(f"took {', '.join(cut)} out of config.json: their gates are gone")
+    return "; ".join(said)
+
+
+# The switches of the gates decision 0145 deleted.
+_CUT_KEYS = ("rules_in_context", "route_search", "commit_conventions", "max_repeat_signature",
+             "subagent_fanout", "research_fanout")
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2520,6 +2548,7 @@ _REPAIRS = {
     "0063-take-tests-out-of-a-freezes-product": (1, _take_tests_out_of_a_freezes_product),
     "0064-take-out-what-the-cut-features-left": (1, _take_out_what_the_cut_features_left),
     "0065-clear-what-the-stop-refusals-left": (1, _clear_what_the_stop_refusals_left),
+    "0066-let-go-of-the-cut-gates": (1, _let_go_of_the_cut_gates),
 }
 
 
