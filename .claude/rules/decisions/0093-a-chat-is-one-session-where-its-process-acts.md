@@ -14,7 +14,7 @@ every tree this plugin made for the chat hold one session for its cards, never f
 **A hook writing its session's record stamps its own CLI onto one that is the chat's past**,
 judged before the write: the tool gate, the founder's message and the finish alike. Its own CLI
 is the one Claude Code names to it, and a stamp naming no CLI listed under this conversation is
-taken over too (decision 0131). The old CLI
+taken over too (decision 0134). The old CLI
 writing for itself keeps its record and is live again. This revises decision 0091, under which
 the resumed chat's own writes counted as the old process writing again.
 

@@ -341,7 +341,7 @@ def waits_for_the_hook(argv: list[str]) -> bool:
 
 
 def _the_cli_waits() -> bool:
-    """`waits_for_the_hook` of the CLI Claude Code names to this process (decision 0131), never
+    """`waits_for_the_hook` of the CLI Claude Code names to this process (decision 0134), never
     one found by its name: a `claude -p` started by its real path was a chat to it. False where
     none is named, which keeps the exit of 2 that wakes a session the turn does not wait for."""
     cli = claude_process.cli_of_this_process()

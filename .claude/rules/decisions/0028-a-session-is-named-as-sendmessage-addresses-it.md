@@ -17,7 +17,7 @@ never a refusal.
 **A record whose CLI Claude Code lists under another id is reaped.** That is a conversation
 `/clear` or `/resume` left in a running CLI, and it counts only for a pid that is the CLI
 itself, read in this pid namespace. Read from Claude Code's registry of that very process, by
-every gate, since decision 0131; the answer above is asked for names only.
+every gate, since decision 0134; the answer above is asked for names only.
 
 ## Why
 > Везде, где плагин называет сессию (SESSIONS, `owner` задачи, `claimed by`, PR, worktree),
@@ -29,7 +29,7 @@ accepted plan changes it, so it is read where the board is built.
 
 ## Rejected
 - **Reading `~/.claude/sessions/<pid>.json` for the name.** Undocumented, and the name is shown,
-  never matched. Which conversation a CLI holds is read there (decision 0131), with a doctor
+  never matched. Which conversation a CLI holds is read there (decision 0134), with a doctor
   check over the fields.
 - **Asking on every tool call.** A third of a second per call is how a gate gets switched off.
 - **Keying records by the name.** It changes; ids are what the ledger and the records match on,

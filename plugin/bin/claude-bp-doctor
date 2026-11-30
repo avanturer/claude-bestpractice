@@ -164,7 +164,7 @@ CLI_NAMED = "Claude Code names the CLI a hook runs under"
 
 
 def check_claude_code_names_its_cli() -> Result:
-    """Claude Code's registry of its running CLIs, read as `sessions` reads it (decision 0131).
+    """Claude Code's registry of its running CLIs, read as `sessions` reads it (decision 0134).
 
     Undocumented: `sessionId` and `procStart` in `<config dir>/sessions/<pid>.json`, and
     `CLAUDE_PID` on what a CLI starts. A release that renames one would leave every session
