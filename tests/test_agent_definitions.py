@@ -101,6 +101,54 @@ class EveryCommandARoleIsToldToRunExists(RepoCase):
                 self.assertIn("Bash", tools_line(path), path.name)
 
 
+class EveryRoleCompactsAtItsOwnCeiling(unittest.TestCase):
+    """A role that names no `autoCompactWindow` inherits the session's (600k from
+    `globalsettings.OWNED`): one implementer ran 714 turns and grew to 563k, every turn re-read
+    whole. Claude Code takes the field only as an integer of at least 100,000 (2.1.296+): "200k"
+    is read as 200 and ignored, so the sweep checks the value as Claude Code would."""
+
+    CEILINGS = {"planner.md": 300_000, "implementer.md": 300_000,
+                "independent-reviewer.md": 300_000, "web-researcher.md": 200_000}
+
+    def window_of(self, path) -> str:
+        match = re.search(r"^autoCompactWindow:[ \t]*(.*?)[ \t]*$", _split(path)[0], re.M)
+        return match.group(1) if match else ""
+
+    def test_every_role_names_an_integer_ceiling_claude_code_takes(self):
+        from claude_bestpractice import globalsettings
+
+        session = globalsettings.OWNED["autoCompactWindow"]
+        self.assertTrue(AGENTS, "no definitions found: the glob is broken")
+        for path in AGENTS:
+            with self.subTest(path.name):
+                said = self.window_of(path)
+                self.assertRegex(said, r"^[0-9]+$", "autoCompactWindow is missing or not an integer")
+                self.assertGreaterEqual(int(said), 100_000, "below Claude Code's minimum: ignored")
+                self.assertLess(int(said), session, "no lower than the session's own ceiling")
+
+    def test_each_role_compacts_where_its_work_needs(self):
+        for name, ceiling in self.CEILINGS.items():
+            with self.subTest(name):
+                self.assertEqual(str(ceiling), self.window_of(PLUGIN / "agents" / name))
+
+
+class TheImplementerRunsItsOwnSuites(unittest.TestCase):
+    """A subagent's prompt cache lives five minutes, so a 6+ minute full run rewrites its whole
+    context on the next turn, and N implementers running the full suite pay N times for one answer.
+    The session that integrates runs the full check once, and the Stop gate runs its suites."""
+
+    def test_no_role_is_told_to_run_the_projects_full_check(self):
+        for path in AGENTS:
+            with self.subTest(path.name):
+                found = re.search(r"(?i)full (check|suite)|\bmake check\b", _split(path)[1])
+                self.assertIsNone(found, found and found.group(0))
+
+    def test_the_implementer_is_told_which_tests_answer_for_its_files(self):
+        body = _split(PLUGIN / "agents" / "implementer.md")[1]
+        for word in ("suites that answer for", "integrates", "five minutes", "Stop gate"):
+            self.assertIn(word, body)
+
+
 class TheSpecIsTheCard(unittest.TestCase):
     """One place for a spec: the card's body (decision 0119; `plan.MAX_BODY_CHARS`). Nothing
     defined a "spec file", and the ledger is not under a linked worktree (`plan.plan_dir`)."""

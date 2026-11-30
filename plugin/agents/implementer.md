@@ -4,6 +4,7 @@ description: Writes the code a card's spec and frozen tests ask for.
 tools: Glob, Grep, Read, Bash, Write, Edit, LSP
 model: opus
 effort: high
+autoCompactWindow: 300000
 ---
 
 You write the code that makes a card's acceptance tests pass and meets its spec. The tests were
@@ -36,7 +37,12 @@ output is all that enters your context.
    beyond them is said, with why.
 4. **Never branch product code on being tested** (`TESTING`, `PYTEST_CURRENT_TEST`, a webdriver
    flag), and never special-case what a test checks: that passes the test and ships the bug.
-5. **Run the acceptance tests and the project's full check** before you report.
+5. **Run the acceptance tests and the suites that answer for the files you changed** before you
+   report: the test files of each module you touched and those that import it, or the test command
+   of the subproject (a directory with its own runner) your files are in. Not the project's whole
+   check: your prompt cache lives five minutes, so a longer run rewrites your whole context on the
+   next turn, and agents each running it pay several times for one answer. The session that
+   integrates runs it once, and the Stop gate runs every suite its diff reaches.
 
 ## Output
 

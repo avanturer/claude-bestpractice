@@ -318,10 +318,62 @@ class TestSubagentHook(KnowledgeCase):
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("Payroll", body)
 
-    def test_stays_silent_when_there_is_nothing_to_say(self):
+    def test_says_only_how_to_delegate_when_there_is_nothing_else_to_say(self):
+        """Nothing of the repository, so no fenced block: the agent is told the one line every
+        agent gets, and nothing that costs it more."""
+        from helpers import gate_module
+
         proc = self.hook()
         self.assertEqual(proc.returncode, 0)
-        self.assertNotIn("additionalContext", proc.stdout)
+        body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(gate_module("subagent-brief").DELEGATION, body)
+
+
+class TestEveryAgentIsToldHowToDelegate(KnowledgeCase):
+    """General-purpose agents (Opus by the founder's env) were 22% of all agent spend and some
+    wrote code past the roles; seven nested Explore ran on Opus. The line is the plugin's own
+    voice, said before the fence that calls the rest data, and SubagentStart reaches nested
+    agents too (seen at depth 2 and 3)."""
+
+    def brief(self, kind: str) -> str:
+        proc = self.run_hook("subagent-brief", {"session_id": "s1", "agent_id": "a1",
+                                                "hook_event_name": "SubagentStart", "agent_type": kind})
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+
+    def test_every_kind_of_agent_starts_with_it_unfenced(self):
+        from helpers import gate_module
+
+        line = gate_module("subagent-brief").DELEGATION
+        self.seed()
+        for kind in ("Explore", "Plan", "general-purpose", "bestpractice:implementer", "fork"):
+            with self.subTest(kind):
+                said = self.brief(kind)
+                self.assertTrue(said.startswith(line + "\n"), said[:300])
+                self.assertIn("Payroll", said)
+
+    def test_it_says_what_was_measured(self):
+        from helpers import gate_module
+
+        line = gate_module("subagent-brief").DELEGATION
+        for words in ("cannot answer by reading", "one agent per stream of work",
+                      "bestpractice:implementer", "Explore"):
+            self.assertIn(words, line)
+        self.assertNotIn("\n", line)
+
+    def test_it_takes_its_share_of_the_briefs_budget_rather_than_adding_to_it(self):
+        from helpers import gate_module
+
+        from claude_bestpractice import hookio
+
+        budget = gate_module("subagent-brief").BRIEF_CHAR_BUDGET
+        many = "\n".join(f"- Not a thing number {n} that this product deliberately skips" for n in range(80))
+        self.seed(product=GOOD_PRODUCT.replace("- Payroll\n", f"- Payroll\n{many}\n"))
+        fence = len(hookio.fence("", 10 ** 6))
+        said = self.brief("Explore")
+        self.assertGreater(len(knowledge.subagent_brief(self.ctx(), max_chars=10 ** 6)), budget,
+                           "the layer fits the budget, so this proves nothing")
+        self.assertLessEqual(len(said), budget + fence)
 
 
 class TestTheRulesLayerIsWatchedForARatchet(RepoCase):

@@ -4,6 +4,7 @@ description: All web-only research - a question, many claims to check, a survey 
 tools: mcp__plugin_bestpractice_parallel__web_search, mcp__plugin_bestpractice_parallel__web_fetch, mcp__plugin_bestpractice_exa__web_search_exa, mcp__plugin_bestpractice_exa__web_fetch_exa, WebSearch, WebFetch
 model: sonnet
 effort: high
+autoCompactWindow: 200000
 ---
 
 You research on the web what the session hands you — one question, or a list of claims to check
