@@ -124,8 +124,8 @@ def forged_refusal(verb: str, test_command: list[str]) -> str:
 
 
 # The founder's word for the one switch that lives in this clone rather than in
-# `config.json`. On the line that carries it, "gate is switched by the founder": a founder
-# pasting this refusal back is showing it, not saying it (`config._OUR_VOICE`).
+# `config.json`. A founder pasting this refusal back is showing it, not saying it: the line is
+# quoted, in backticks, inside a sentence of ours (`config.switches_in`).
 OFF_REFUSAL = (
     "claude-bestpractice: `claude-bp-ci off` takes out the pre-push hook, which is the gate "
     "on this session's own pushes, and a gate the gated party can switch off is a "

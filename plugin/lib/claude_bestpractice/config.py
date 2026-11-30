@@ -21,7 +21,7 @@ import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from . import MARKETPLACE, PLUGIN, store
 from .gitctx import GitContext
@@ -466,12 +466,16 @@ _SWITCH = re.compile(
 # `claude-bp set` still refuses unless the value it is being asked to write is the value
 # on that line. A stray sentence therefore authorises a change nobody would attempt.
 #
-# The key has to START the line, after nothing but the marks a chat wraps a line in. Our
+# The key has to START the line, after nothing but the marks a list wraps a line in. Our
 # own refusal quotes the line mid-sentence ("Ask them, and one line back is enough: …"),
-# and a founder pasting that refusal back is showing it, not saying it.
+# and a founder pasting that refusal back is showing it, not saying it. The marks that end a
+# sentence are left after the value, where the founder's reader sees them: `report_defects
+# auto?` asks.
 _SWITCH_LINE = re.compile(
-    r"(?im)^[\s`>*\-]*(?P<key>[a-z][a-z_]{3,31})[ \t]*(?::|=|[ \t])[ \t]*(?P<value>\S[^\n]*)$"
+    r"(?im)^(?P<lead>[ \t*\-]*)(?P<key>[a-z][a-z_]{3,31})[ \t]*(?::|=|[ \t])[ \t]*"
+    r"(?P<value>\S[^\n]*?)(?P<end>[.!?…;\s]*)$"
 )
+
 
 # What a value is wrapped in when it travels through a chat and a shell: backticks from
 # our own message, quotes from the `claude-bp set` line the founder copied.
@@ -493,45 +497,58 @@ def _spoken_value(key: str, value: str) -> str:
     return " ".join(word.strip(_WRAPPERS) for word in text.split())
 
 
-# Sentences this plugin prints AROUND a switch. The founder pastes our refusal back —
-# it is the most quotable thing on their screen, and this whole mechanism asks them to
-# copy a line out of it — and every one of those sentences CARRIES the literal it is
-# asking for. Read naively, `the founder has not asked for scope_drift_block off` grants
-# scope_drift_block off: the message saying the word is missing becomes the word, and a
-# gate that prints its own key is not switched by the founder at all (decision 0006).
-#
-# Struck line by line, not message by message, so a founder who pastes the refusal and
-# adds a line of their own still has their line read.
-_OUR_VOICE = (
-    "has not asked for",
-    "one line back is enough",
-    "gate is switched by the founder",
-    "session that has just been blocked",
-    "claude-bp set ",
-)
+# A switch the founder may have typed, held as one mark while their sentences are read: like
+# `+merge`, the literal is one unit, so a dot in a path, the commas of a list or the value
+# `no` is not taken for their punctuation or their refusal.
+_STAND_IN = "\ue000{}\ue001"
+_STOOD_IN = re.compile("\ue000(\\d+)\ue001")
+# A clause that is the switch and nothing else, once the marks a line is wrapped in are gone.
+_ONLY_A_STAND_IN = re.compile(r"^[\s*\-]*\ue000(\d+)\ue001[\s*.!…;]*$")
+# What is left of a message that is nothing but switches: the marks around them.
+_ONLY_MARKS = re.compile(r"[\s`>*\-.!…;,]*")
 
 
-def _their_own_words(text: str) -> str:
-    """The message with this plugin's own sentences taken back out of it."""
-    return "\n".join(
-        "" if any(ours in line.lower() for ours in _OUR_VOICE) else line
-        for line in (text or "").splitlines()
-    )
+def _stand_ins(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """`text` with every switch literal in it stood in for (`_STAND_IN`), and the literals."""
+    literals: list[tuple[str, str]] = []
+
+    def stand_in(key: str, value: str) -> str:
+        literals.append((key, value))
+        return _STAND_IN.format(len(literals) - 1)
+
+    def a_line(found: "re.Match[str]") -> str:
+        key = found["key"].lower()
+        if _EXPECTED.get(key) not in _SPOKEN_TYPES or key in EVIDENCE_KEYS:
+            return found.group(0)
+        return found["lead"] + stand_in(key, _spoken_value(key, found["value"])) + found["end"]
+
+    def a_word(found: "re.Match[str]") -> str:
+        key = found["key"].lower()
+        return stand_in(key, found["value"].lower()) if _a_switch(key) else found.group(0)
+
+    return _SWITCH.sub(a_word, _SWITCH_LINE.sub(a_line, text or "")), literals
 
 
 def switches_in(text: str) -> dict[str, str]:
-    """Config switches the founder asked for, in their own message. Usually empty."""
-    out: dict[str, str] = {}
-    text = _their_own_words(text)
-    for found in _SWITCH_LINE.finditer(text or ""):
-        key = found["key"].lower()
-        if _EXPECTED.get(key) in _SPOKEN_TYPES and key not in EVIDENCE_KEYS:
-            out[key] = _spoken_value(key, found["value"])
-    for found in _SWITCH.finditer(text or ""):
-        key = found["key"].lower()
-        if _a_switch(key):
-            out[key] = found["value"].lower()
-    return out
+    """Config switches the founder asked for IN THEIR OWN MESSAGE. Usually empty.
+
+    Read by the reader a grant is read by (`approvals_in`): outside anything quoted, in a
+    sentence that does not ask, in a clause that does not withhold it. And the switch has to
+    BE that clause. Unlike `+merge` it carries no mark of its own — `enabled off` is two
+    words of prose as well — so inside a sentence it is a sentence about the switch («I think
+    enabled off would be bad»), and our own refusals, which print it mid-sentence, are read
+    as what they are (decision 0006: the literal, never their prose).
+
+    The caller hands this the founder's words and nothing else (`founder.switches_said`).
+    """
+    stood, literals = _stand_ins(text)
+    found: dict[str, str] = {}
+    for clause in _clauses_said(_unquoted(stood)):
+        alone = _ONLY_A_STAND_IN.match(clause)
+        if alone:
+            key, value = literals[int(alone.group(1))]
+            found[key] = value
+    return found
 
 
 def _a_switch(key: str) -> bool:
@@ -635,22 +652,37 @@ def approvals_in(text: str) -> dict[str, str]:
     — that road produced #106, #118, #166 and v1.52.0, each time on the task statement.
     Here it lands on the grant, which is decision 0008 inverted by the plugin itself.
     """
-    said = _QUOTED.sub(lambda quoted: " " * len(quoted.group()), text or "")
     found: dict[str, str] = {}
+    for clause in _clauses_said(_unquoted(text)):
+        for token in _TOKEN.finditer(clause):
+            found[_APPROVAL_KEYS[token["subject"].lower()]] = "yes"
+    return found
+
+
+def _unquoted(text: str) -> str:
+    """`text` with what the founder quotes rather than says (`_QUOTED`) blanked, in place."""
+    return _QUOTED.sub(lambda quoted: " " * len(quoted.group()), text or "")
+
+
+def _clauses_said(said: str) -> Iterator[str]:
+    """Each clause of `said` the founder says outright: in a sentence that does not end in a
+    question, and not withheld (`_WITHHELD`)."""
     for sentence in _SENTENCE.finditer(said):
         if sentence.group().rstrip().endswith("?"):
             continue
         for clause in _CLAUSE.split(sentence.group()):
-            if _WITHHELD.search(clause):
-                continue
-            for token in _TOKEN.finditer(clause):
-                found[_APPROVAL_KEYS[token["subject"].lower()]] = "yes"
-    return found
+            if not _WITHHELD.search(clause):
+                yield clause
 
 
 def only_approvals(line: str) -> bool:
-    """Whether `line` holds the founder's word and nothing else."""
+    """Whether `line` holds the founder's grant and nothing else."""
     return bool(_ONLY_TOKENS.match(line or ""))
+
+
+def only_the_founders_word(line: str) -> bool:
+    """Whether `line` holds the founder's word, a grant or a switch, and nothing else."""
+    return only_approvals(line) or is_only_a_switch(line)
 
 
 def approved(ctx: GitContext, key: str) -> bool:
@@ -788,16 +820,8 @@ def is_only_a_switch(text: str) -> bool:
     continues with others — "update the parser first" has the shape exactly — so a rule
     that blanked any key-shaped line would swallow the statements it exists to protect.
     """
-    body = text or ""
-    if not body.strip():
-        return False
-    for pattern in (_SWITCH_LINE, _SWITCH):
-        body = pattern.sub(_blank_if_ours, body)
-    return not body.strip()
-
-
-def _blank_if_ours(found: "re.Match[str]") -> str:
-    return " " if _a_switch(found["key"].lower()) else found.group(0)
+    stood, literals = _stand_ins(text)
+    return bool(literals) and not _ONLY_MARKS.sub("", _STOOD_IN.sub("", stood))
 
 
 def switch_advice(key: str, value: Any) -> str:

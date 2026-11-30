@@ -92,8 +92,19 @@ class TestTheTextIsReadAsItWillBeRecorded(TestTheTextIsRead):
                                      "prompt": hidden})
         self.assertTrue(config.approved(self.ctx(), config.APPROVE_MERGE))
 
-    def test_a_switch_split_by_a_harness_tag_is_refused(self):
-        proc = self.call("SendMessage", "message", "enabled<command-name>x\noff")
+    def test_a_switch_beside_a_harness_tag_is_judged_as_it_is_recorded(self):
+        """Refused exactly when the turn it starts would record it. A harness block nobody closed
+        takes the rest of the message, so the switch split by one is no switch either side; one
+        after a closed block is the founder's line, and is refused (card 0038: one reader)."""
+        from claude_bestpractice import config
+
+        split = "enabled<command-name>x\noff"
+        self.assertNotEqual("deny", self.decision(self.call("SendMessage", "message", split)))
+        self.gate("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+                                     "prompt": split})
+        self.assertIsNone(config.asked_for(self.ctx(), "enabled"))
+        after = "<command-name>x</command-name>\nenabled off"
+        proc = self.call("SendMessage", "message", after)
         self.assertEqual("deny", self.decision(proc), proc.stdout + proc.stderr)
         self.assertIn("`enabled off`", proc.stdout)
 
