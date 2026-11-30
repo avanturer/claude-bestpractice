@@ -10,14 +10,14 @@ import unittest
 
 from test_pullrequest import PRCase
 
-from claude_bestpractice import evidence, pullrequest, verbatim
+from claude_bestpractice import evidence, hookio, pullrequest, sessions, verbatim
 
 
 class TestTheWordsThatDeclineOne(unittest.TestCase):
     def test_english_and_russian(self):
         for said in ("Add the health endpoint (no pull request).", "fix it, no PR please",
                      "Don't open a PR for this.", "do not create a pull request",
-                     "commit it without a PR", "a PR is not needed here",
+                     "a PR is not needed here", "and no PR for now",
                      "сделай эндпоинт, без PR", "без пулл-реквеста", "не открывай PR",
                      "PR не нужен", "пулреквест не нужен", "не создавай пул реквест"):
             with self.subTest(said=said):
@@ -25,7 +25,12 @@ class TestTheWordsThatDeclineOne(unittest.TestCase):
 
     def test_words_that_do_not(self):
         for said in ("open a PR when it is green", "fix the PR description", "add tests",
-                     "the PR is not merged yet", "открой PR", "", "no problem, carry on"):
+                     "the PR is not merged yet", "открой PR", "", "no problem, carry on",
+                     # Review of 2.25.0: insisting on one, or asking where it is, read as a no.
+                     "без PR не мержь", "не мержи без PR", "никогда не мержи в main без PR",
+                     "never merge without a PR", "why is there no PR? open one",
+                     "there is no PR yet?", "I see no PR, where is it",
+                     "without a PR I cannot review it"):
             with self.subTest(said=said):
                 self.assertFalse(pullrequest.declined([said]))
 
@@ -64,6 +69,16 @@ class TestTheStopGateHearsIt(PRCase):
         self.said("Add the app module, без PR.")
         self.stop()
         self.said("Теперь открой PR.")
+        proc = self.stop()
+        self.assertIn("Open it now", proc.stderr + proc.stdout)
+
+    def test_the_sessions_own_statement_declines_nothing(self):
+        """Review of 2.25.0: with no word of the founder's kept, the task statement any prompt
+        sets (a `claude -p` a session started among them) was read as theirs."""
+        self.finished()
+        self.start()
+        sessions.touch(self.ctx(), hookio.compose_session_id("s1", str(self.repo)),
+                       task_statement="Add the app module (no pull request).")
         proc = self.stop()
         self.assertIn("Open it now", proc.stderr + proc.stdout)
 

@@ -572,7 +572,7 @@ def unisolated_database_line(ctx: GitContext) -> str:
 # one ending in `*` is a stem any word may start with. A Russian term is a stem found inside a
 # word, because the verb puts its prefix in front of it: задокументируй, отрефактори.
 _BRANCH_TYPES = (
-    ("fix", ("fix", "repair", "bug", "buggy", "broken",
+    ("fix", ("fix", "hotfix", "bugfix", "fixup", "repair", "bug", "buggy", "broken",
              "почини", "исправ", "поправ", "фикс", "чини")),
     ("docs", ("docs", "doc", "document*", "readme", "changelog", "документ", "доки", "докум")),
     ("refactor", ("refactor", "rewrit*", "clean up", "cleanup",

@@ -1,6 +1,5 @@
 # Decisions
 
-- [0117] The plugin holds the founder's global defaults, and keeps what they change after it — `decisions/0117-the-plugin-holds-the-founders-global-defaults.md`
 - [0118] A role runs as its definition says, a writer runs on Opus, and a reader never at max — `decisions/0118-a-role-runs-as-its-definition-says.md`
 - [0119] The founder's words reach the agents word for word, and a dialog asks three at most — `decisions/0119-the-founders-words-reach-the-agents-word-for-word.md`
 - [0120] A merge is judged by its own head and diff, and merges go one at a time — `decisions/0120-a-merge-is-judged-by-its-own-head-and-diff.md`
@@ -11,4 +10,5 @@
 - [0125] A reviewer's blocking verdict holds the pull request until a clean one, new code, or the founder's word — `decisions/0125-a-reviewers-blocking-verdict-holds-the-pull-request.md`
 - [0126] A freeze holds its own card's tests, and they may be amended until the code begins — `decisions/0126-a-freeze-holds-its-own-cards-tests-and-they-may-be-amended-until-the-code-begins.md`
 - [0127] The founder's word replaces frozen tests, and what is shown as ready is what merges — `decisions/0127-the-founders-word-replaces-frozen-tests-and-what-is-shown-ready-is-what-merges.md`
-- ... 112 older, see `decisions/`
+- [0128] A hand-off a claude -p waits for is said as feedback, and a "no PR" of the founder's stands — `decisions/0128-a-hand-off-a-claude-p-waits-for-is-said-as-feedback.md`
+- ... 113 older, see `decisions/`

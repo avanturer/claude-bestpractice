@@ -1352,10 +1352,13 @@ def _collision(ctx: GitContext, here: str, ours: set[str], row: dict[str, Any], 
         return ""
     code, _ = _status(["merge-tree", "--write-tree", "--name-only", "--no-messages", here, there],
                       ctx.worktree_root)
-    verdict = "git finds them in conflict" if code == 1 else "they may conflict"
+    if code != 1:
+        # 0 merges cleanly; any other is git unable to say (no `--write-tree` before 2.38),
+        # which names nobody, as the docstring of `collisions` says.
+        return ""
     named = f"#{row['number']}" if row.get("number") else there
-    return "" if code == 0 else (f"{named} on {there} changes {', '.join(both[:4])} too and "
-                                 f"{verdict}: whichever merges second needs a rebase onto the first")
+    return (f"{named} on {there} changes {', '.join(both[:4])} too and git finds them in "
+            "conflict: whichever merges second needs a rebase onto the first")
 
 
 def collision_note(ctx: GitContext, branch: str) -> str:
@@ -1801,7 +1804,12 @@ def on_github(ctx: GitContext, branch: str) -> list[dict[str, Any]] | None:
 # ask whether to". Narrow on purpose: the words, never a guess at what the founder meant.
 _A_PR = r"(?:pull[- ]?requests?|PRs?|пул?л?[- ]?реквест\w*)"
 _DECLINES = re.compile(
-    rf"(?i)(?<![\w-])(?:no|without(?: an?| any)?|без)\s+{_A_PR}(?![\w-])"
+    # A bare "no PR" / "без PR" only as a clause of its own: "fix it, no PR please", "(no pull
+    # request)". Inside a sentence it as often insists on one: "без PR не мержь", "never merge
+    # without a PR", "why is there no PR?" (found reviewing 2.25.0).
+    rf"(?i)(?:^|[,(;:\n–—-])\s*(?:(?:and|but|и|но|а|actually|ok|okay)\s*,?\s+)?"
+    rf"(?:no|without(?: an?| any)?|без)\s+{_A_PR}"
+    rf"(?:\s+(?:please|for now|this time|here|yet|пока|пожалуйста|сейчас|тут|здесь))?\s*(?=$|[).,;!\n])"
     rf"|(?<![\w-])(?:don'?t|do not|never|не)\s+(?:open|create|make|raise|file|открывай\w*|создавай\w*|"
     rf"делай\w*)\s+(?:an?\s+|any\s+|the\s+)?{_A_PR}(?![\w-])"
     rf"|(?<![\w-]){_A_PR}\s+(?:is\s+|are\s+)?(?:not needed|unneeded|не нуж\w*|не надо)")
