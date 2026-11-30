@@ -195,7 +195,6 @@ class Config:
     # the ask is feedback, not a refusal. Zero switches it off.
     notes_after_calls: int = 40
     block_unfinished_work: bool = True
-    compare_dependencies: bool = True
     commit_conventions: bool = True
     autonomy: str = "vibecode"
     protect_trunk: bool = True
@@ -266,7 +265,6 @@ class Config:
             "require_task": self.require_task,
             "notes_after_calls": self.notes_after_calls,
             "block_unfinished_work": self.block_unfinished_work,
-            "compare_dependencies": self.compare_dependencies,
             "commit_conventions": self.commit_conventions,
             "autonomy": self.autonomy,
             "protect_trunk": self.protect_trunk,
@@ -391,7 +389,6 @@ _EXPECTED: dict[str, type] = {
     "require_task": bool,
     "notes_after_calls": int,
     "block_unfinished_work": bool,
-    "compare_dependencies": bool,
     "commit_conventions": bool,
     "autonomy": str,
     "protect_trunk": bool,

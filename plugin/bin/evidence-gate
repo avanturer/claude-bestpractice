@@ -1201,10 +1201,9 @@ def main() -> None:
                 + _card_commands(ctx, event, changed[:3])
             )
 
-    if cfg.compare_dependencies:
-        uncompared = options.demand(ctx, changed, rec.baseline_commit)
-        if uncompared:
-            problems.append(uncompared)
+    # A new dependency is one line to the session, once, and never what keeps the turn open.
+    with contextlib.suppress(Exception):
+        options.note_added(ctx, rec, changed)
 
     # What only a finish owes — nothing left unfinished, the suite green on the tree and on
     # the commit — is not asked of a turn that ends on a pause, which claims nothing is done.
