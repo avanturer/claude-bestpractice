@@ -57,6 +57,7 @@ LEFT_ALONE = (
     "git commit -m 'explain failing-suite.json'",
     "git -C .claude log --oneline -3",
     "git -C . fetch origin",
+    f"git check-ignore -v {STATE}/config.json; git ls-files {STATE} | head",
 )
 
 

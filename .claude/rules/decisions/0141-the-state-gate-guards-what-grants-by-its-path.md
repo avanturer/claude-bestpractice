@@ -19,7 +19,7 @@ line is refused when a word `shellcmd.parse` hands on, quotes removed, resolves 
 command runs (a `cd` earlier on the line, git's `-C`, a shell's `-c` line) to one of those files
 or a directory holding one**, in a redirection that writes or in a command not on a short read list
 (`cat`, `less`, `head`, `tail`, `grep`, `rg`, `jq`, `wc`, `stat`, `ls`, `file`, `diff`;
-git's `log`, `show`, `diff`, `status`, and `add`/`commit`, which leave the file as it is). Supersedes 0084 and the state-gate parts of 0139. The threat is an honest
+git's own reads (`shellcmd.GIT_READS`), and `add`/`commit`, which leave the file as it is). Supersedes 0084 and the state-gate parts of 0139. The threat is an honest
 mistake (`rm -rf .claude/claude-bestpractice`), not an adversary.
 
 ## Why

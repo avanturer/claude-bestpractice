@@ -120,7 +120,8 @@ _SETS_A_NAME = re.compile(r"^[A-Za-z_]\w*=")
 # the founder's change to config.json into a commit.
 _LOOKS = frozenset({"cat", "less", "head", "tail", "grep", "rg", "jq", "wc", "stat", "ls", "file",
                     "diff"})
-_GIT_LOOKS = frozenset({"log", "show", "diff", "status", "add", "commit"})
+# git's own reads, and `add`/`commit`, which leave the file as it is.
+_GIT_LOOKS = shellcmd.GIT_READS | {"add", "commit"}
 # Lines run inside lines past this depth are not read.
 _DEEPEST = 32
 
