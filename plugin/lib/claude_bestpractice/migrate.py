@@ -2484,6 +2484,91 @@ def _let_go_of_the_cut_gates(ctx: GitContext) -> str:
     return "; ".join(said)
 
 
+def _take_harness_blocks_off_the_founders_words(ctx: GitContext) -> str:
+    """What older versions stored as the founder's words with a block of the harness's in it.
+
+    A block whose name was on no list, `<browser_instruction>` that Claude in Chrome and VS Code
+    put before the founder's message, stayed in the task statement, the title of the card the
+    message opened, the words kept for agents, and decision drafts (#441). Each goes through
+    `founder.strip_envelopes` now: a statement is rewritten to what is left (nothing, where it
+    was cut inside the block); a card a message opened is retitled, or withdrawn where nothing is
+    left and nobody took it up or wrote on it, or else titled as the Stop gate titles a card
+    with no statement; a kept message that was only the block goes; a draft made from a block
+    goes (`drafts.nobodys_words`). Running it again finds nothing.
+    """
+    from . import drafts, verbatim
+
+    said: list[str] = []
+    statements = _strip_statements(ctx)
+    if statements:
+        said.append(f"took the harness's blocks off {statements} task statement(s)")
+    withdrawn, retitled = _retitle_cards_a_block_titled(ctx)
+    if withdrawn or retitled:
+        said.append(f"withdrew {withdrawn} and retitled {retitled} card(s) a harness block "
+                    "had titled")
+    folder = store.tier_b(ctx, verbatim.DIRNAME)
+    kept = sum(_strip_kept_words(path) for path in sorted(folder.glob("*.jsonl"))) \
+        if folder.is_dir() else 0
+    if kept:
+        said.append(f"took the harness's blocks off the founder's kept words of {kept} chat(s)")
+    dropped = drafts.drop_what_nobody_typed(ctx)
+    if dropped:
+        said.append(f"dropped {dropped} decision draft(s) made from a harness block")
+    return "; ".join(said)
+
+
+def _strip_statements(ctx: GitContext) -> int:
+    """Each session's task statement through `founder.strip_envelopes`; how many changed."""
+    from . import founder, sessions
+
+    changed = 0
+    for record in sessions.load_all(ctx):
+        typed = founder.strip_envelopes(record.task_statement)
+        if typed != record.task_statement.strip():
+            sessions.amend(ctx, record.session_id, task_statement=typed)
+            changed += 1
+    return changed
+
+
+def _retitle_cards_a_block_titled(ctx: GitContext) -> tuple[int, int]:
+    """(withdrawn, retitled) of the cards a founder's message opened with a harness block in
+    the title. Only those: a title a session wrote, `<config> parser` say, is its own."""
+    from . import founder, plan
+
+    def nothing_left(card) -> bool:
+        return not founder.strip_envelopes(card.title) and plan._untouched(card)
+
+    withdrawn = plan.withdraw_filed(ctx, plan.FROM_THE_FOUNDER, nothing_left)
+    retitled = 0
+    for card in plan.load_all(ctx):
+        typed = founder.strip_envelopes(card.title).splitlines()
+        title = (typed[0] if typed else f"work on {card.branch or 'this branch'}")
+        if card.source == plan.FROM_THE_FOUNDER and title[:plan.MAX_TITLE_CHARS] != card.title:
+            plan.amend(ctx, card.id, title=title[:plan.MAX_TITLE_CHARS])
+            retitled += 1
+    return len(withdrawn), retitled
+
+
+def _strip_kept_words(path: Path) -> int:
+    """One chat's kept words through `founder.strip_envelopes`, a message of nothing else
+    dropped. 1 where the record changed."""
+    from . import founder
+
+    rows = store.read_jsonl(path)
+    clean = []
+    for row in rows:
+        if isinstance(row, dict) and isinstance(row.get("text"), str):
+            typed = founder.strip_envelopes(row["text"])
+            if not typed:
+                continue
+            row = {**row, "text": typed} if typed != row["text"].strip() else row
+        clean.append(row)
+    if clean == rows:
+        return 0
+    store.rewrite_jsonl(path, clean)
+    return 1
+
+
 # The switches of the gates decision 0145 deleted.
 _CUT_KEYS = ("rules_in_context", "route_search", "commit_conventions", "max_repeat_signature",
              "subagent_fanout", "research_fanout")
@@ -2565,6 +2650,8 @@ _REPAIRS = {
     "0065-clear-what-the-stop-refusals-left": (1, _clear_what_the_stop_refusals_left),
     "0066-let-go-of-the-cut-gates": (1, _let_go_of_the_cut_gates),
     "0067-a-freeze-per-card": (1, _a_freeze_per_card),
+    "0068-take-harness-blocks-off-the-founders-words":
+        (1, _take_harness_blocks_off_the_founders_words),
 }
 
 
