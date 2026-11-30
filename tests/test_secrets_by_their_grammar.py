@@ -227,31 +227,74 @@ class TestTheJudgeIsMeasured(unittest.TestCase):
         self.assertTrue(redact.is_credential("ascApiKeyId", K2))
 
 
-class TestTheMeasuredRuleDecidedDifferently(unittest.TestCase):
-    """Old examples the measured rule judges otherwise, kept here with the reason. A value of
-    dictionary words, or of one character class, is a placeholder by its shape (the card's rule,
-    and in the corpus every such literal under a secret's own name was one); a bare word after
-    `name =` with spaces, in text of no known grammar, is in doubt, since it is a variable in code;
-    and no name exempts a value or condemns one. The same places with a drawn value are caught."""
+class TestWhatANameThatIsTheSecretHolds(unittest.TestCase):
+    """Decision 0131: under a name that ends in what it holds, where a known grammar says the value
+    is a literal, in a file a commit carries, a value is a credential whatever its characters. A
+    password a person chose reads as words, as a placeholder does, and only structure tells them
+    apart: a test's or a template's file, an environment lookup's default with nothing drawn in
+    it, a value shaped as a placeholder (nothing, one character over and over, a bracketed
+    template, the words of its own name)."""
+
+    COMPOSE = "services:\n  db:\n    environment:\n"
+    REFUSED = (
+        ("config/production.env", "PROD_DB_PASSWORD=postgres\n"),
+        ("app/settings.py", 'PASSWORD = "correcthorsebatterystaple"\n'),
+        ("deploy.sh", "export DEPLOY_TOKEN=correct_horse_battery\n"),
+        ("docker-compose.yml", COMPOSE + "      - POSTGRES_PASSWORD=correctHorseBattery\n"),
+        ("src/config.ts", 'export const apiKey = "hunter2hunter2";\n'),
+        ("app/settings.py", 'SECRET_KEY = "12345678abcd"\n'),
+        (None, '{"url": "amqp://guest:rabbitpass@mq:5672"}'),
+        ("app/settings.py", 'SECRET_KEY = os.environ.get("SECRET_KEY", "' + K1 + '")\n'),
+        ("docker-compose.yml", COMPOSE + "      POSTGRES_PASSWORD: " + D + "POSTGRES_PASSWORD:-" + K1 + "}\n"),
+        ("tests/test_web.py", 'session_secret = "' + K2 + '"\n'),
+    )
+    PASSED = (
+        (".env.example", "API_KEY=\nLLM_API_KEY=your-api-key-here\nADMIN_PASSWORD=CHANGE_ME\n"
+                         "DATABASE_URL=postgresql://gen_user:CHANGE_ME@HOST:5432/app\n"),
+        ("config/settings.example.yaml", "password: correcthorsebattery\n"),
+        ("app/settings.py", 'SECRET_KEY = os.environ.get("SECRET_KEY", "change-me-in-production")\n'),
+        ("app/settings.py", 'SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-insecure")\n'),
+        ("src/config.ts", 'export const token = process.env.API_TOKEN ?? "local-dev-token";\n'),
+        ("docker-compose.yml", COMPOSE + "      POSTGRES_PASSWORD: " + D + "POSTGRES_PASSWORD:-postgres}\n"),
+        ("config/application.yml", "spring:\n  datasource:\n    password: " + D + "DB_PASSWORD:localdev}\n"),
+        ("config/database.yml", "db:\n  password:\n    " + D + "DB_PASSWORD}\n"),
+        ("tests/test_web.py", 'session_secret = "wrong-horse-battery"\n'),
+        ("app/settings.py", 'API_KEY = "your-api-key-here"\nPASSWORD = "********"\nTOKEN = "<token>"\n'
+                            'SECRET = ""\nPIN_PASSWORD = "00000000"\n'),
+        ("config/auth.yml", "token_type: bearer_with_refresh\n"),
+        (None, "'loss_per_token': '0.41321987'"),
+    )
+
+    def test_a_password_a_person_chose_is_refused(self):
+        for path, text in self.REFUSED:
+            with self.subTest(path=path, text=text):
+                self.assertTrue(redact.find(text, path))
+
+    def test_what_structure_says_stands_in_for_one_is_not(self):
+        for path, text in self.PASSED:
+            with self.subTest(path=path, text=text):
+                self.assertEqual([], redact.find(text, path))
+
+
+class TestTextOfNoKnownGrammar(unittest.TestCase):
+    """With no grammar to say a value is a literal at all (a note, a query, a shell command's
+    words), its characters judge it, at the fitted thresholds: a bare word after `name =` with
+    spaces is a variable in code as often, and asks the most."""
 
     WORDS = ("PASSWORD=correcthorsebatterystaple", "DB_PASSWORD=correct_horse_battery",
              "PROD_DB_PASSWORD=postgres", 'DB_PASSWORD = "correct-horse-battery"', "API_KEY=CORRECTHORSE",
-             'SECRET_KEY = "production-secret-key"\n', '        mock_cfg.VISION_API_KEY = "test-key"',
-             'token = "YOOKASSA_MCP_TOKEN_CATERING"\n', "TOKEN=abc...defghijk", "PASSWORD=1234-abcd-5678",
-             '{"url": "amqp://guest:rabbitpass@mq:5672"}', "SECRET_KEY=test-secret-key",
-             'API_TOKEN = "Abcd-Efgh-Ijkl"', "password: correcthorsebattery", "password = correcthorse",
-             'print("token: abcdefghij, user")', 'print("token: correcthorse 2024")',
-             "      - POSTGRES_PASSWORD=correctHorseBattery", 'session_secret = "test-session-secret"')
+             '        mock_cfg.VISION_API_KEY = "test-key"', 'token = "YOOKASSA_MCP_TOKEN_CATERING"\n',
+             "TOKEN=abc...defghijk", "PASSWORD=1234-abcd-5678", 'API_TOKEN = "Abcd-Efgh-Ijkl"',
+             "password: correcthorsebattery", 'print("token: abcdefghij, user")')
     IN_DOUBT = ("password = admin123456", "password = hunter22", "obj.password = hunter22",
-                "myself.password = hunter22", "cls.a.password = hunter22", "this.password = p@ssw0rd!x",
-                "session_token = new_token2", "  password: Hunter2SuperSecret", "  api_key: Abcdef123456")
+                "this.password = p@ssw0rd!x", "session_token = new_token2", "  password: Hunter2SuperSecret")
 
-    def test_words_are_no_credential(self):
+    def test_words_pass(self):
         for text in self.WORDS:
             with self.subTest(text=text):
                 self.assertEqual([], redact.find(text))
 
-    def test_a_bare_word_in_text_of_no_grammar_asks_more(self):
+    def test_a_bare_word_asks_more_and_a_drawn_one_is_caught(self):
         for text in self.IN_DOUBT:
             with self.subTest(text=text):
                 self.assertEqual([], redact.find(text))
@@ -259,7 +302,7 @@ class TestTheMeasuredRuleDecidedDifferently(unittest.TestCase):
                 self.assertEqual(["assigned-secret"], redact.find(name + ' = "' + K1 + '"'))
 
     def test_where_the_grammar_is_known_the_same_word_is_read_as_it_is(self):
-        self.assertEqual(["assigned-secret"], redact.find("PASSWORD=admin123456\n", ".env"))
+        self.assertEqual(["assigned-secret"], redact.find("PASSWORD=admin123456\n", "deploy/prod.env"))
         self.assertEqual(["assigned-secret"], redact.find('password = "admin123456"\n', "app/settings.py"))
         self.assertEqual([], redact.find("password = admin123456\n", "app/settings.py"))
 

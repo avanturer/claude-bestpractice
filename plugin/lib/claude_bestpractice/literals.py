@@ -17,7 +17,9 @@ literal and `${NAME}` alone is not (`substituted`).
 from __future__ import annotations
 
 import ast
+import dataclasses
 import io
+import itertools
 import json
 import re
 import shlex
@@ -39,6 +41,12 @@ class Literal:
     # False where the grammar cannot tell a literal from code: a bare word after `name =` in
     # text of no known grammar is a password in a pasted `.env` and a variable in quoted code.
     certain: bool = True
+    # The value an environment lookup falls back to where the variable is unset: a shell's
+    # `${NAME:-word}`, `os.environ.get("NAME", "word")`, `process.env.NAME ?? "word"`.
+    env_default: bool = False
+    # False where no grammar was known to read it by: text of no known grammar, a note, what a
+    # shell command writes. Whether a value there is a literal at all is a guess (`certain`).
+    known: bool = True
 
 
 @dataclass(frozen=True)
@@ -172,7 +180,13 @@ def _defaults(text: str) -> Iterator[Literal]:
     `pw="${DB_PASSWORD:-…}"` sets DB_PASSWORD's, whatever `pw` is called."""
     for found in _DEFAULT.finditer(text):
         yield Literal(found.group("name"), substituted(found.group("word")), found.start("word"),
-                      found.end("word"))
+                      found.end("word"), env_default=True)
+
+
+def _written(name: str, raw: str, start: int, end: int, certain: bool = True) -> Literal:
+    """A literal whose value is written `raw`, filled in as a shell fills it: one a `${NAME:-…}`
+    default makes is what an environment lookup falls back to."""
+    return Literal(name, substituted(raw), start, end, certain, env_default=bool(_DEFAULT.search(raw)))
 
 
 def _closing(text: str, at: int, opener: str) -> int:
@@ -200,7 +214,9 @@ _FSTRING_END = getattr(tokenize, "FSTRING_END", None)
 
 
 def _python(text: str, base: int) -> Iterator[Literal]:
-    return _pairs(_python_tokens(text, base), quoted_keys_only=True)
+    tokens = _python_tokens(text, base)
+    yield from _pairs(tokens, quoted_keys_only=True)
+    yield from _looked_up(tokens)
 
 
 def _python_tokens(text: str, base: int) -> list[_Tok]:
@@ -326,7 +342,7 @@ _C_TOKEN = re.compile(
     r"""|(?P<back>`(?:\\.|[^`\\])*(?:`|\Z))"""
     r"""|(?P<id>[A-Za-z_$@][\w$]*)"""
     r"""|(?P<num>\d[\w.]*)"""
-    r"""|(?P<op>===|!==|==|!=|=>|:=|\?\.|\?\?|::|->|.)""",
+    r"""|(?P<op>===|!==|==|!=|=>|:=|\?\.|\?\?|\|\||&&|::|->|.)""",
     re.S | re.M,
 )
 # A JavaScript regular expression, which a `/` opens where an operand may start: after an
@@ -389,7 +405,12 @@ def _json_string(body: str) -> str:
 
 
 def _c_family(family: str):
-    return lambda text, base: _pairs(_c_tokens(text, base, family))
+    return lambda text, base: _pairs_and_lookups(_c_tokens(text, base, family))
+
+
+def _pairs_and_lookups(tokens: list[_Tok]) -> Iterator[Literal]:
+    yield from _pairs(tokens)
+    yield from _looked_up(tokens)
 
 
 # --- pairs of a name and a literal, over the tokens of either ----------------------------------
@@ -416,6 +437,45 @@ def _pairs(tokens: list[_Tok], quoted_keys_only: bool = False) -> Iterator[Liter
             if name:
                 yield Literal(name, joined, token.start, tokens[after - 1].end)
         index = after
+
+
+# A name that is the environment's: `env`, `ENV`, `environ`, `getenv`, `environment`.
+_ENVIRONMENT = re.compile(r"(?i)^(?:get)?env(?:iron(?:ment)?)?$")
+
+
+def _looked_up(tokens: list[_Tok]) -> Iterator[Literal]:
+    """The default an environment lookup falls back to, as a literal set under the variable:
+    `os.environ.get("NAME", "word")`, `getenv("NAME", "word")`, `process.env.NAME ?? "word"`
+    (or `||`, or `env["NAME"]`)."""
+    for index, token in enumerate(tokens):
+        if token.kind == "str" and index >= 4:
+            name = _second_argument_of_a_lookup(tokens, index) or _fallback_of_a_lookup(tokens, index)
+            if name:
+                yield Literal(name, token.value, token.start, token.end, env_default=True)
+
+
+def _second_argument_of_a_lookup(tokens: list[_Tok], index: int) -> str:
+    opened, key, comma = tokens[index - 3], tokens[index - 2], tokens[index - 1]
+    if opened.text != "(" or key.kind != "str" or comma.text != ",":
+        return ""
+    at = index - 4
+    while at >= 0 and (tokens[at].kind == "id" or tokens[at].text == "."):
+        if tokens[at].kind == "id" and _ENVIRONMENT.match(tokens[at].text):
+            return key.value
+        at -= 1
+    return ""
+
+
+def _fallback_of_a_lookup(tokens: list[_Tok], index: int) -> str:
+    if tokens[index - 1].text not in ("??", "||"):
+        return ""
+    last = tokens[index - 2]
+    if last.kind == "id" and tokens[index - 3].text == "." and _ENVIRONMENT.match(tokens[index - 4].text):
+        return last.text
+    if last.text == "]" and index >= 5 and tokens[index - 3].kind == "str" and tokens[index - 4].text == "[" \
+            and _ENVIRONMENT.match(tokens[index - 5].text):
+        return tokens[index - 3].value
+    return ""
 
 
 def _joined(tokens: list[_Tok], index: int) -> tuple[str, int]:
@@ -483,7 +543,9 @@ def _lines(text: str, base: int) -> Iterator[Literal]:
     dotenv allows) or bare (to an unquoted ` #` or the end of the line)."""
     for found in _LINE_PAIR.finditer(text):
         value, start, end = _line_value(text, found.start("value"), found.end("value"))
-        yield Literal(found.group("name"), value, base + start, base + end)
+        expands = text[found.start("value"):found.start("value") + 1] != "'"
+        yield Literal(found.group("name"), value, base + start, base + end,
+                      env_default=expands and bool(_DEFAULT.search(text[start:end])))
 
 
 def _line_value(text: str, start: int, end: int) -> tuple[str, int, int]:
@@ -555,8 +617,8 @@ def _yaml_entry(sheet: _Sheet, row: int, compose: bool, plain_in_doubt: bool) ->
     if value is None:
         return None, after
     quoted = rest.strip()[:1] in ("'", '"')
-    return Literal(_yaml_key(key), substituted(value), sheet.starts[row] + entry.start("rest"),
-                   sheet.starts[after] - 1, certain=quoted or not plain_in_doubt), after
+    return _written(_yaml_key(key), value, sheet.starts[row] + entry.start("rest"), sheet.starts[after] - 1,
+                    certain=quoted or not plain_in_doubt), after
 
 
 def _compose_item(sheet: _Sheet, row: int, entry: "re.Match") -> Literal | None:
@@ -565,8 +627,7 @@ def _compose_item(sheet: _Sheet, row: int, entry: "re.Match") -> Literal | None:
     if not item or "=" not in item:
         return None
     name, _, value = item.partition("=")
-    return Literal(name.strip(), substituted(value), sheet.starts[row] + entry.start("rest"),
-                   sheet.starts[row + 1] - 1)
+    return _written(name.strip(), value, sheet.starts[row] + entry.start("rest"), sheet.starts[row + 1] - 1)
 
 
 def _yaml_key(key: str) -> str:
@@ -641,8 +702,7 @@ def _shell(text: str, base: int) -> Iterator[Literal]:
         for word in words or []:
             assigned = _ASSIGNMENT.match(word)
             if assigned:
-                yield Literal(assigned.group("name"), substituted(assigned.group("value")), base + first,
-                              base + start - 1)
+                yield _written(assigned.group("name"), assigned.group("value"), base + first, base + start - 1)
 
 
 def _shell_words(line: str) -> list[str] | None:
@@ -694,16 +754,16 @@ def _text(text: str, base: int) -> Iterator[Literal]:
     after its `=` or `:`). A quoted value is a literal in every language; a bare one is where a
     shell, a dotenv file or a properties file writes it, `NAME=value` with nothing around the
     `=`, and in doubt elsewhere: `token = session.user` and `secret: Uint8Array` are code."""
-    yield from _pairs_on_a_line(text, base)
-    yield from _yaml(text, base, plain_in_doubt=True)
-    yield from _pairs(_c_tokens(text, base, "c"))
+    for literal in itertools.chain(_pairs_on_a_line(text, base), _yaml(text, base, plain_in_doubt=True),
+                                   _pairs(_c_tokens(text, base, "c"))):
+        yield dataclasses.replace(literal, known=False)
 
 
 def _pairs_on_a_line(text: str, base: int) -> Iterator[Literal]:
     for found in _TEXT_PAIR.finditer(text):
         group = "quoted" if found.group("quote") else "bare"
-        yield Literal(found.group("name"), substituted(found.group(group)), base + found.start(group),
-                      base + found.end(group), certain=group == "quoted" or found.group("sets") == "=")
+        yield _written(found.group("name"), found.group(group), base + found.start(group), base + found.end(group),
+                       certain=group == "quoted" or found.group("sets") == "=")
 
 
 _READERS = {

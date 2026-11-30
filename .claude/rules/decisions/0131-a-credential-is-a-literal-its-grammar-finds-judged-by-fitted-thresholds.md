@@ -19,12 +19,27 @@ anywhere, is a literal set under NAME; `${NAME}` alone is none. Text of no known
 a query, what a shell command writes) is read by each of these, and a bare word after `name = `
 there is in doubt, since it is a variable in code.
 
-**A literal is judged by its characters** (`redact.is_credential`): how often they change class
-where words do not (a letter beside a digit, a run of one or two letters beside letters), at
-thresholds `tools/fit_secret_judge.py` fits, never chosen: one switch under a name that ends in
-what it holds (`DB_PASSWORD`, `secretKey`) where the grammar is sure of the literal, three
-elsewhere (`token_type`, `ascApiKeyId`, a bare word in a note); a number by 14 changes between
-neighbouring digits; under 8 characters, a template in brackets, or a character outside printable
+**Under a name that ends in what it holds** (`DB_PASSWORD`, `secretKey`), **where a known
+grammar says the value is a literal, in a file a commit carries, a value is a credential whatever
+its characters** (`redact.refuses`): a password a person chose (`postgres`, a passphrase) reads
+as words, as a placeholder does, and only structure tells them apart. It passes only where
+structure says so: the file is a test's (`testcount.is_test_file`, which card 0047 makes the one
+classifier) or a template by its suffix (`.example`, `.sample`, `.template`, `.dist`, also
+`config.example.yaml`); the value is the default of an environment lookup the grammar sees
+(`os.environ.get(NAME, …)`, `getenv`, `process.env.NAME ?? …` or `||`, `${NAME:-…}`, Spring's
+`${NAME:…}`) and nothing in it is drawn; or it is a placeholder by its shape: empty, one character
+over and over (`xxxx`, `****`, `0000`), a template in brackets, `${NAME}` with no default, or the
+words of its own name with nothing drawn (`your-api-key-here` under `API_KEY`). A password in a
+URL is judged the same, as one under a password's own name.
+
+**Everywhere else a literal is judged by its characters** (`redact.is_credential`): under a
+weak name (`token_type`, `ascApiKeyId`), in a test or a template, as an environment default, and
+in text of no known grammar (a note, a query, a shell command's words), where even being a literal
+is a guess. The measure is how often the characters change class where words do not (a letter
+beside a digit, a run of one or two letters beside letters), at thresholds
+`tools/fit_secret_judge.py` fits, never chosen: one switch where the name is the secret itself
+and the literal certain, three elsewhere; a number by 14 changes between neighbouring digits,
+under any name; under 8 characters, a template in brackets, or a character outside printable
 ASCII, never. Every exemption written for an example is deleted: the placeholder, marker,
 fixture and header word lists, the reference, expression, address, coordinate, regex, constant,
 message, path, prose, measurement, elision, run-time format and required-variable rules, the
@@ -53,6 +68,9 @@ all digests and ids. The replay of 31,311 calls refuses 94 fewer than the trunk 
 through. A write outside every repository, the audit's own probe, was refused before.
 
 ## Rejected
+- **Judging a literal under a secret's own name by its characters**, as this decision's first
+  version did. Human-chosen production passwords are dictionary words, and entropy cannot tell
+  them from placeholders; the founder's call, through the coordinator, on 2026-11-30.
 - **A letter-bigram model of English trained on the standard library.** Measured on the same
   corpus, a 12-character key and a 12-character word or slug overlapped; class switches did not.
 - **Shannon entropy of a value.** A digest, a word in Czech and a key of twelve characters land
@@ -61,10 +79,12 @@ through. A write outside every repository, the audit's own probe, was refused be
 - **Keeping a test file's role.** With words a placeholder in any file, it decided nothing.
 
 ## Cost accepted
-A passphrase of dictionary words (`correcthorsebatterystaple`, `rabbitpass` in a URL) and a value
-of one class (random lowercase letters) read as placeholders, where the old lists caught some.
-`password = admin123456` in text of no grammar is in doubt and passes; in a `.env`, quoted, or in
-a file whose grammar says literal, it is caught. A digest under a doubtful name is taken. The YAML
+In text of no known grammar a passphrase of words passes, and so does a bare
+`password = admin123456`: in a `.env`, quoted in code, or in any file whose grammar says it is a
+literal, both are caught. A value holding its own name's words passes anywhere
+(`test-secret-key` under `SECRET_KEY`); a number under a secret's own name is judged by its
+digits (`12345678` passes). A Bash write's words are read as text, whatever file they land in.
+Random lowercase letters alone are no key where characters judge. A digest under a doubtful name is taken. The YAML
 line grammar reads no flow collection. An untracked file git does not ignore (`.env` in a
 repository with no `.gitignore`) is read without a prompt: a commit would carry it. Repairs 0027
 and 0030 run again, and 0059 scrubs the founder's kept words, with the new reading.

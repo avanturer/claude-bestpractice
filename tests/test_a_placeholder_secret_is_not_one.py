@@ -42,8 +42,9 @@ class TestARandomPartIsStillACredential(unittest.TestCase):
                 self.assertEqual(["assigned-secret"], redact.find(assigned("SECRET_KEY", *parts)))
 
     def test_placeholder_words_with_no_marker(self):
-        """`production-secret-key` is words, and words are a placeholder by their shape whatever
-        they say (card 0049): no list of marker words is asked. A drawn part makes it a key."""
+        """`production-secret-key` holds the words of its own name, `SECRET_KEY`, and nothing drawn:
+        a placeholder by its shape (decision 0131), with no list of marker words asked. A drawn part
+        makes it a key."""
         self.assertEqual([], redact.find(assigned("SECRET_KEY", "production-", "secret-key")))
         self.assertEqual(["assigned-secret"],
                          redact.find(assigned("SECRET_KEY", "production-", "secret-k3y-9f8a")))

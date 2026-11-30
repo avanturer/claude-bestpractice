@@ -186,6 +186,25 @@ def fit(keys: list[str], literal_set: list[literals.Literal]) -> tuple[redact.Th
     return best[1], best[2]
 
 
+def held_by_their_name(writes: list[tuple[str, str]]) -> list[tuple[str, literals.Literal]]:
+    """(path, literal) for each literal `redact.refuses` takes where its characters alone would not:
+    a value under a name that is the secret itself, in a file a commit carries (decision 0131)."""
+    found: dict[tuple[str, str, str], tuple[str, literals.Literal]] = {}
+    for path, text in writes:
+        stand_in = redact.kept_out(path)
+        for literal in literals.read(text, path):
+            if redact._SECRET_NAME.search(literal.name) and redact.refuses(literal, stand_in) and \
+                    not redact.is_credential(literal.name, literal.value, literal.certain):
+                found.setdefault((path, literal.name, literal.value), (path, literal))
+    return list(found.values())
+
+
+def _shown(path: str, literal: literals.Literal) -> str:
+    """Where and under what name, and the value's shape only: it may be a real password."""
+    value = literal.value.strip()
+    return f"{path}: {literal.name} = {value[:2]}… ({len(value)} characters, {redact.switches(value)} switches)"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--days", type=float, default=14)
@@ -193,9 +212,13 @@ def main() -> int:
     writes = committed_writes(args.days)
     literal_set = negatives(writes)
     fitted, scores = fit(positives(), literal_set)
+    held = held_by_their_name(writes)
     print(json.dumps({"writes": len(writes), "fitted": fitted.__dict__, "shipped": redact.FITTED.__dict__,
                       "at_fitted": scores,
-                      "at_shipped": measure(positives(), literal_set, redact.FITTED)}, indent=1))
+                      "at_shipped": measure(positives(), literal_set, redact.FITTED),
+                      "held_by_their_name": len(held)}, indent=1))
+    for path, literal in held:
+        print(" ", _shown(path, literal))
     return 0
 
 

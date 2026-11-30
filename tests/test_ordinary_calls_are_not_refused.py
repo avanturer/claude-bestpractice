@@ -602,8 +602,9 @@ REPORT_422 = ("PreToolUse:Write assigned-secret refused a shop profile TOML wher
 
 
 class TestAPlaceholderInATestIsNoCredential(RepoCase):
-    """#1: `tests/test_web.py` was refused for `session_secret` set to "test-session-secret". Words
-    are a placeholder by their shape in any file (card 0049), so a test's role is no longer asked."""
+    """#1: `tests/test_web.py` was refused for `session_secret` set to "test-session-secret". A
+    test's literal is judged by its characters (`testcount.is_test_file`); outside a test, under a
+    name that is the secret itself, it is a credential whatever they are (decision 0131)."""
 
     def write(self, relpath: str, content: str):
         return self.run_hook("pre-tool", {
@@ -625,11 +626,14 @@ class TestAPlaceholderInATestIsNoCredential(RepoCase):
         proc = self.write("tests/test_web.py", FIXTURE_LINE.replace("test-session-secret", LITERAL))
         self.assertIn("credential", self.hook_reason(proc), proc.stdout)
 
-    def test_the_same_words_outside_a_test_are_none_either(self):
+    def test_the_same_words_outside_a_test(self):
+        """`test-session-secret` holds the words of its own name, `session_secret`, and nothing drawn:
+        a placeholder by its shape in any file. Words that are not its name's are a password there."""
         self.assertEqual([], redact.find(FIXTURE_LINE, "app/settings.py"))
-        proc = self.write("app/settings.py", FIXTURE_LINE)
-        self.assertNotIn("credential", self.hook_reason(proc), proc.stdout)
-        proc = self.write("app/settings.py", FIXTURE_LINE.replace("test-session-secret", LITERAL))
+        chosen = FIXTURE_LINE.replace("test-session-secret", "correct-horse-battery")
+        self.assertEqual([], redact.find(chosen, "tests/test_web.py"))
+        self.assertEqual(["assigned-secret"], redact.find(chosen, "app/settings.py"))
+        proc = self.write("app/settings.py", chosen)
         self.assertIn("credential", self.hook_reason(proc), proc.stdout)
 
 

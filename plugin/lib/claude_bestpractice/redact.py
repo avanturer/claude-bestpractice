@@ -7,7 +7,8 @@ rotation does not clean. Anything we write must already be scrubbed.
 
 A credential is found two ways. By its published FORMAT (`_PATTERNS`): a GitHub token, an AWS
 key, a private key block, a password in a URL. And as a LITERAL set under a secret's name, which
-the file's own grammar says is one (`literals.read`), judged by its characters
+the file's own grammar says is one (`literals.read`). Under a name that is the secret itself it
+is one by structure alone (`refuses`); elsewhere it is judged by its characters
 (`is_credential`): a key drawn at random changes character class at nearly every other
 character, and a word, a sentence, a name, a placeholder or a template does not. The thresholds
 are fitted on this machine's committed writes (`tools/fit_secret_judge.py`), not chosen.
@@ -18,7 +19,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from . import literals
+from . import literals, testcount
 
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("aws-access-key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
@@ -47,7 +48,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # production one was written into a signal file whole.
     ("url-credentials", re.compile(
         r"(?<![a-z0-9+.\-])\b([a-z][a-z0-9+.\-]*)://"
-        r"(?P<user>[^\s:/@]*):(?P<secret>[^\s:/@]+)@(?P<host>[^\s:/@]+)")),
+        r"(?P<user>[^\s:/@]*):(?P<secret>[^\s:/@]+)@(?P<host>[^\s:/@`'\"<>]+)")),
 ]
 
 
@@ -104,6 +105,9 @@ class Thresholds:
 # 39 of them under a secret's name) against 3,011 generated keys and the audit's 11 misses: recall
 # 0.997 under a secret's own name and 0.977 in doubt; none of the 39 refused; 141 of the 8,047
 # (1.75%) taken where in doubt, nearly all of them digests and ids, random by construction.
+# Measured again the same day on 2,826 writes (8,218 literals, 40 named): the same recall, none of
+# the 40 refused, 141 in doubt; the grid then put `digit_changes` at 12, for 0.0003 more recall
+# and 21 more refused in doubt, and it is left at 14.
 FITTED = Thresholds(min_length=8, under_its_name=1, anywhere=3, digit_changes=14)
 
 
@@ -151,34 +155,89 @@ def is_credential(name: str, value: str, certain: bool = True,
 # A development default is not a secret: `postgres://app:app@localhost/app` has nothing to leak
 # and nothing to rotate (#75). The host must be local AND the user must equal the password: a real
 # credential that happens to point at localhost still has a distinct password. Any other password
-# in a URL is judged as a literal under a password's name is.
+# in a URL is judged as a literal set under a password's own name is (`refuses`).
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "host.docker.internal", "db", "postgres"}
 
 
-def _is_local_default(user: str, secret: str, host: str) -> bool:
+def _is_local_default(user: str, secret: str, host: str, kept_out: bool = False) -> bool:
     """A URL's password with nothing to leak: a development default, or no credential at all."""
     if host.lower() in _LOCAL_HOSTS and user == secret:
         return True
-    return not is_credential("password", literals.substituted(secret))
+    written = literals.Literal("password", literals.substituted(secret), 0, 0,
+                               env_default="$" in secret)
+    return not refuses(written, kept_out)
+
+
+# A template to copy by the suffix every ecosystem names one with: `.env.example`,
+# `config.example.yaml`, `settings.py.dist`, `app.sample.json`, `compose.template.yml`.
+_TEMPLATE_FILE = re.compile(r"(?i)\.(?:example|sample|template|dist)(?:\.|$)")
+# A word of a name or a value: `DB_PASSWORD` is db and password, `your-api-key-here` four.
+_WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
+
+
+def kept_out(path: str | None) -> bool:
+    """Whether the file at `path` holds stand-ins by what it is: a test's (`testcount`'s
+    classifier, which card 0047 makes the one), or a template to copy."""
+    if not path:
+        return False
+    posix = str(path).replace("\\", "/")
+    return testcount.is_test_file(posix) or bool(_TEMPLATE_FILE.search(posix.rsplit("/", 1)[-1]))
+
+
+def refuses(literal: "literals.Literal", in_a_stand_in: bool = False) -> bool:
+    """Whether a literal set under a secret's name is a credential.
+
+    Under a name that ends in what it holds (`DB_PASSWORD`), where the file's own grammar says
+    the value is a literal, in a file a commit carries, it is one whatever its characters: a password a
+    person chose (`postgres`, a passphrase) reads as words, as a placeholder does, and only
+    structure tells them apart. So it is passed only where structure says so: the file is a
+    test's or a template (`kept_out`), the value is what an environment lookup falls back to,
+    or it is a placeholder by its shape (`_a_placeholder`). There, under every other name, and in
+    text of no known grammar, where even being a literal is a guess, its characters judge it (`is_credential`), at the fitted
+    thresholds: a drawn default and a drawn fixture are still keys. A number is judged by its
+    digits everywhere: no quantity under `loss_per_token` is a key.
+    """
+    value = literal.value.strip()
+    if _a_placeholder(literal.name, value):
+        return False
+    held = literal.known and literal.certain and _IS_ONE.search(literal.name) and \
+        any(char.isalpha() for char in value)
+    if held and not (in_a_stand_in or literal.env_default):
+        return len(value) >= FITTED.min_length and value.isascii() and value.isprintable()
+    return is_credential(literal.name, value, literal.certain)
+
+
+def _a_placeholder(name: str, value: str) -> bool:
+    """A value that stands for one by its shape: nothing, one character over and over
+    (`xxxx`, `****`, `0000`), a template in brackets, or the words of its own name with no
+    drawn part (`your-api-key-here` under `API_KEY`, `postgres` under `POSTGRES_PASSWORD`)."""
+    if not value or len({char for char in value if char.isalnum()} or set(value)) == 1:
+        return True
+    if _TEMPLATE.match(value):
+        return True
+    own = {word.lower() for word in _WORD.findall(name)}
+    return bool(own & {word.lower() for word in _WORD.findall(value)}) and switches(value) == 0
 
 
 def credentials(text: str, path: str | None = None, names: re.Pattern[str] = _SECRET_NAME) -> list:
-    """Each literal of `text` set under one of `names` that `is_credential`, read by the grammar
+    """Each literal of `text` set under one of `names` that `refuses` takes, read by the grammar
     of `path`; and inside every literal, what it sets in turn (`?token=…` in an address,
     `password=…` in a connection string), read as text."""
+    stand_in = kept_out(path)
     found = []
     for literal in literals.read(text or "", path):
-        if names.search(literal.name) and is_credential(literal.name, literal.value, literal.certain):
+        if names.search(literal.name) and refuses(literal, stand_in):
             found.append(literal)
         if literal.certain and "=" in literal.value:
             found += [_at(literal, inner) for inner in literals.read(literal.value)
-                      if names.search(inner.name) and is_credential(inner.name, inner.value, inner.certain)]
+                      if names.search(inner.name) and refuses(inner, stand_in)]
     return found
 
 
 def _at(outer: "literals.Literal", inner: "literals.Literal") -> "literals.Literal":
     """`inner`, read inside `outer`'s value, placed where `outer` is."""
-    return literals.Literal(inner.name, inner.value, outer.start, outer.end, inner.certain)
+    return literals.Literal(inner.name, inner.value, outer.start, outer.end, inner.certain,
+                            inner.env_default or outer.env_default, inner.known)
 
 
 def _scrub_url_user(match: "re.Match") -> str:
@@ -246,7 +305,8 @@ def _refused(text: str, path: str | None):
         for match in pattern.finditer(text):
             if name != "url-credentials":
                 yield name, match.start(), match.group(0)
-            elif not _is_local_default(match.group("user"), match.group("secret"), match.group("host")):
+            elif not _is_local_default(match.group("user"), match.group("secret"), match.group("host"),
+                                       kept_out(path)):
                 yield name, match.start(), match.group("secret")
     for literal in credentials(text, path):
         yield "assigned-secret", literal.start, literal.value

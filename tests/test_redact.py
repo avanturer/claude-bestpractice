@@ -199,11 +199,11 @@ class TestTheAssignmentFormOfADevelopmentDefault(unittest.TestCase):
     def test_the_same_shapes_still_catch_the_real_thing(self):
         """Narrow on purpose, like the URL rule: a default under another service's name,
         an address carrying a query or a login, and a value that is only test-flavoured."""
-        for text in ("PROD_DB_PASSWORD=p0stgr3s",
+        for text in ("PROD_DB_PASSWORD=postgres",
                      'CALLBACK_TOKEN_URL = "https://hooks.example.com/cb?token=abcdef123456"',
                      'API_TOKEN = "https://deploy:s3cretpw@registry.example.com/"',
                      "SECRET_KEY=test-secret-k3y"):
-            self.assertIn("assigned-secret", redact.find(text), text)
+            self.assertIn("assigned-secret", redact.find(text + "\n", "config/production.env"), text)
 
 
 class TestTheScanTakesTimeInProportionToTheText(RepoCase):
@@ -234,7 +234,7 @@ class TestTheScanTakesTimeInProportionToTheText(RepoCase):
                               "hunter2hunter2"),
                              ("cloned https://deploy:t0kenvalue@git.example.com/r.git",
                               "t0kenvalue"),
-                             ('{"url": "amqp://guest:r4bbitpass@mq:5672"}', "r4bbitpass"),
+                             ('{"url": "amqp://guest:rabbitpass@mq:5672"}', "rabbitpass"),
                              ("a.b.c.git+ssh://git:s3cretpw@host/repo", "s3cretpw")):
             with self.subTest(text=text):
                 self.assertIn("url-credentials", redact.find(text))
@@ -391,7 +391,6 @@ class TestWhatTheWholeOfFuddyReadAsCredentials(unittest.TestCase):
         'yellow "  LLM_API_KEY=sk-or-...   # https://openrouter.ai/keys"',
         "ADMIN_PASSWORD=CHANGE_ME",
         "# AWS_SECRET_ACCESS_KEY=CHANGE_ME",
-        "DATABASE_URL=postgresql://gen_user:CHANGE_ME@HOST:5432/app?sslmode=require",
         '        "ascApiKeyPath": "./.secrets/AuthKey_ABCD123456.p8",',
         '        "ascApiKeyId": "ABCD123456",',
         '        "ascApiKeyIssuerId": "00000000-1111-2222-3333-444444444444"',
@@ -417,6 +416,10 @@ class TestWhatTheWholeOfFuddyReadAsCredentials(unittest.TestCase):
         for line in self.NOT_CREDENTIALS:
             self.assertEqual([], redact.find(line), line)
             self.assertEqual(line, redact.scrub(line), line)
+        # A URL's password is judged as one under a password's own name, whatever its characters:
+        # this one passes in the template it was read from, `.env.example` (decision 0131).
+        line = "DATABASE_URL=postgresql://gen_user:CHANGE_ME@HOST:5432/app?sslmode=require\n"
+        self.assertEqual([], redact.find(line, ".env.example"))
 
     def test_a_literal_in_the_same_places_is_still_one(self):
         for line in self.STILL_SECRETS:
@@ -505,6 +508,12 @@ class TestALiteralBesideThoseNamesIsStillOne(unittest.TestCase):
                 self.assertIn("assigned-secret", redact.find(line))
 
     def test_what_the_triage_held_to_be_caught(self):
+        """A person's password reads as words; in a file whose grammar says it is a literal, under
+        a name that is the password itself, it is one whatever its characters (decision 0131)."""
+        for line in ("PASSWORD=correcthorsebatterystaple", "PROD_DB_PASSWORD=postgres"):
+            self.assertEqual(["assigned-secret"], redact.find(line + "\n", "config/production.env"), line)
+        self.assertEqual(["assigned-secret"],
+                         redact.find('PASSWORD = "correcthorsebatterystaple"\n', "app/settings.py"))
         self.assertCaught(
             "SECRET_KEY=django_insecure_k3y_v4lue",
             "spring.datasource.password=s3cretpass",
