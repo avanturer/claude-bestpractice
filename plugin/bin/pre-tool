@@ -45,8 +45,8 @@ LAST_CALL_AT = "_last_call_at"
 POLL_GAP = 5.0
 
 # The files that decide what the gates do. Everything else under .claude/claude-bestpractice/ is
-# the agent's to write — decisions and dead ends directly, cards through `claude-bp-plan`
-# (`_a_card_written`).
+# the agent's to write — tasks, decisions, dead ends are all meant to be written by it (#102,
+# tests/test_evidence_integrity.py); `claude-bp-plan` gives a card no more than a session has.
 # These are not: they are the rules, and the party being ruled does not amend them.
 PROTECTED_STATE = (
     ".claude/claude-bestpractice/config.json",
@@ -509,33 +509,6 @@ def _relative_in(path: Path, *roots: Path) -> list:
         except (OSError, ValueError):
             continue
     return out
-
-
-LEDGER_REFUSAL = (
-    "claude-bestpractice: {card} is the ledger, and `claude-bp-plan` is the only thing that "
-    "writes it: a card written by hand is one the board, the claim lock and the Stop gate never "
-    "agreed to (decision 0005).\n"
-    '  File a card:   claude-bp-plan add "<what the work is>" --paths <files> '
-    '--done-when "<what has to become true>"\n'
-    "  Change one:    claude-bp-plan update <id> --paths <files>\n"
-    "  Move one:      claude-bp-plan claim|pause|done <id>\n"
-    "  Read them:     claude-bp-plan list, or cat the card."
-)
-
-
-def _a_card_written(ctx, absolute: list[Path]) -> str:
-    """The first of these writes that lands in a tree's ledger, as that tree names it.
-
-    `Write` and `echo >` of `plan/next/9999-fake.md` went through, from the tree and into the
-    main checkout from a linked one: the ledger is out of git and ignored, so every rule that
-    spares an ignored file spared it too.
-    """
-    ledger = f"{store.TIER_A_DIRNAME}/{plan.PLAN_DIR}".casefold()
-    for _tree, rel in _landed(ctx, absolute):
-        folded = rel.casefold()
-        if folded == ledger or folded.startswith(ledger + "/"):
-            return rel
-    return ""
 
 
 def _founders_state(ctx, absolute: list) -> list:
@@ -3044,10 +3017,6 @@ def main() -> None:
         # And a risky path written with nothing frozen: said once per tree, refused never (#428).
         risk_noted = freeze.unplanned_risk(ctx, writing_now)
 
-        card = _a_card_written(ctx, absolute)
-        if card:
-            deny(ctx, rec, LEDGER_REFUSAL.format(card=card))
-
         protected = [rel for rel in writing_now if _protected_state(rel)]
         protected += _founders_state(ctx, absolute)
         if protected:
@@ -3061,8 +3030,7 @@ def main() -> None:
                 "of those: no command sets it, it is detected from the project, and where "
                 "detection is wrong the founder edits this file themselves — so ask them "
                 "rather than looking for a command. Everything else under "
-                ".claude/claude-bestpractice/ is yours to write, the ledger through "
-                "`claude-bp-plan`."
+                ".claude/claude-bestpractice/ is yours to write."
             )
 
         # Bash is a write tool. An agent writes files with heredocs, `>`, `tee` and

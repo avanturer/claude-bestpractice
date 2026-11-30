@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 import stat
-import unittest
 from unittest import mock
 
 from claude_bestpractice import config, vouch
@@ -121,49 +120,3 @@ class TestTheMainCheckoutRefusalSaysTheCardToo(RepoCase):
         self.assertEqual("deny", self.hook_decision(proc), proc.stdout)
         self.assertIn("main checkout", self.hook_reason(proc))
         self.assertNotIn("nothing on the board", self.hook_reason(proc))
-
-
-class TestACardIsWrittenOnlyByThePlanCommand(RepoCase):
-    """`Write` and `echo >` into `plan/next/9999-fake.md` passed the gate. The ledger is
-    the only board (decision 0005), and `claude-bp-plan` writes it in its own process."""
-
-    def call(self, tool: str, tool_input: dict, cwd=None):
-        return self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
-                                          "tool_name": tool, "tool_input": tool_input}, cwd=cwd)
-
-    def assertRefusedNamingThePlanCommand(self, proc):
-        self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
-        self.assertIn("claude-bp-plan", self.hook_reason(proc))
-
-    def test_a_structured_write_of_a_card(self):
-        self.assertRefusedNamingThePlanCommand(
-            self.call("Write", {"file_path": str(self.repo / CARD), "content": "fake card\n"}))
-
-    def test_a_shell_write_of_a_card(self):
-        self.assertRefusedNamingThePlanCommand(
-            self.call("Bash", {"command": f"echo 'fake card' > {CARD}"}))
-
-    def test_an_edit_of_a_card_the_plan_command_filed(self):
-        task = self.claim_a_task("s1", "src/a.py")
-        card = next((self.repo / ".claude/claude-bestpractice/plan").rglob(f"{task.id}-*.md"))
-        self.assertRefusedNamingThePlanCommand(self.call("Edit", {
-            "file_path": str(card), "old_string": "stated", "new_string": "anything"}))
-
-    def test_the_main_checkouts_ledger_written_from_a_worktree(self):
-        tree = self.add_worktree("feat-x")
-        self.assertRefusedNamingThePlanCommand(self.call(
-            "Bash", {"command": f"echo 'fake card' > {os.path.relpath(self.repo / CARD, tree)}"},
-            cwd=tree))
-
-    def test_reading_the_board_is_not_refused(self):
-        self.claim_a_task("s1", "src/a.py")
-        proc = self.call("Bash", {"command": "cat .claude/claude-bestpractice/plan/doing/*.md"})
-        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
-
-    def test_the_plan_command_still_files_and_claims(self):
-        task = self.claim_a_task("s1", "src/a.py")
-        self.assertTrue(any((self.repo / ".claude/claude-bestpractice/plan").rglob(f"{task.id}-*.md")))
-
-
-if __name__ == "__main__":
-    unittest.main()

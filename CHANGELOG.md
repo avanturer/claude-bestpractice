@@ -13,9 +13,6 @@ the ones this release's own session met, and what keeps the next ones from shipp
 - **The hand-off lists the merge gate's own items** (no independent review of this diff, CI or
   runner files changed), so the founder's `+merge` after it covers what it was shown, and
   "passes every check" is said only of what the merge lets through.
-- **A card is written only by `claude-bp-plan`** (decision 0005). `Write` and `echo >` of
-  `plan/next/9999-fake.md`, from the tree or into the main checkout from a linked one, went
-  through, and the plugin even vouched for them; each is refused now, naming the command.
 
 - **Two trees on one file are a merge to expect, and it is said** (an end-to-end checkup): the board
   says a held file is refused in the same tree and is a merge in another, as leases are keyed, and
