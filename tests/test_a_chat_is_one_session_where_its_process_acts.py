@@ -11,8 +11,9 @@ live, and another process. Its agent's tree held the same record, and the card t
 handed covered nothing there. After `/clear` the record the old conversation left in the tree
 named the very files being staged, and was read as a sibling's.
 
-Every hook here runs under a process named `claude` that stays up, as Claude Code runs them, so
-the process each hook stamps is the one the test means, on CI and inside a session alike.
+Every hook here runs under a stand-in CLI that stays up and names itself to its hooks in
+`CLAUDE_PID`, as Claude Code runs them, so the process each hook stamps is the one the test means,
+on CI and inside a session alike.
 """
 
 from __future__ import annotations
@@ -72,11 +73,11 @@ class ChatCase(RepoCase):
         self.assertEqual(self.old.pid, self.record(self.hand).pid, "precondition: the old CLI")
 
     def a_cli(self) -> subprocess.Popen:
-        """A live process named `claude`, as the walk up from a hook finds the CLI."""
+        """A live CLI, named to its hooks in `CLAUDE_PID` as Claude Code names itself."""
         home = self.tmp / f"cli-{len(list(self.tmp.glob('cli-*')))}"
         home.mkdir()
         claude = home / "claude"
-        claude.write_text(f'#!/bin/sh\n"{sys.executable}" "$@"\n', encoding="utf-8")
+        claude.write_text(f'#!/bin/sh\nCLAUDE_PID=$$ "{sys.executable}" "$@"\n', encoding="utf-8")
         claude.chmod(0o755)
         (home / "serve.py").write_text(SERVES_HOOKS, encoding="utf-8")
         proc = subprocess.Popen([str(claude), str(home / "serve.py")], stdin=subprocess.PIPE,

@@ -32,7 +32,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import store
+from . import claude_process, store
 from .gitctx import TRUNK_REFS, GitContext, quiet_env
 
 PORT_BASE = 41000
@@ -1471,7 +1471,7 @@ def stop_what_ran_in(tree: Path) -> list[str]:
     A dev server started in a tree outlives `git worktree remove`: Metro, expo and uvicorn
     went on holding the tree's port and its database, serving code no longer on disk, until
     somebody went looking. This user's only, only those whose directory was in the tree, and
-    never this process, its parents, a Claude Code session or anything a session started: a
+    never this process, its parents, a Claude Code CLI or anything a session started: a
     command one ran keeps the tree instead (`sessions_work_in`), and its MCP server is as much
     the session as the CLI is. Where processes cannot be read that way, macOS and Windows
     among them, nothing is stopped.
@@ -1499,11 +1499,12 @@ def _running_in(tree: Path) -> dict[int, str]:
             if entry.stat().st_uid != os.getuid():
                 continue
             where = os.readlink(entry / "cwd").removesuffix(" (deleted)")
-            argv = (entry / "cmdline").read_bytes().split(b"\0")
             name = (entry / "comm").read_text(encoding="utf-8", errors="replace").strip()
         except OSError:
             continue
-        if Path(where).is_relative_to(tree) and not _a_claude_session(argv):
+        # A CLI is the one Claude Code lists, never one by its name: a server started as
+        # `exec -a claude` kept the tree, and a CLI started by its real path was stopped.
+        if Path(where).is_relative_to(tree) and claude_process.registered(int(entry.name)) is None:
             found[int(entry.name)] = name
     return found
 
@@ -1562,22 +1563,7 @@ def sessions_work_in(tree: Path) -> dict[int, tuple[str, str]]:
 
 def _this_and_its_parents() -> set[int]:
     """This process and every process above it, read off `/proc/<pid>/stat`."""
-    chain: set[int] = set()
-    pid = os.getpid()
-    while pid > 1 and pid not in chain:
-        chain.add(pid)
-        try:
-            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-            pid = int(stat.rsplit(")", 1)[1].split()[1])
-        except (OSError, IndexError, ValueError):
-            break
-    return chain
-
-
-def _a_claude_session(argv: list[bytes]) -> bool:
-    """Whether a command line is Claude Code's own, run as `claude` or through node."""
-    return any(Path(os.fsdecode(word)).name in ("claude", "claude.exe") or b"claude-code" in word
-               for word in argv[:2])
+    return {os.getpid()} | (claude_process.ancestors(os.getpid()) or set())
 
 
 def _signal(pids, sent: int) -> None:

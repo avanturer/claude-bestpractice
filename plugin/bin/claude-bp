@@ -50,7 +50,7 @@ def cmd_status(ctx) -> int:
     # works in, and none whose process has moved to another conversation (#253).
     running = sessions.running()
     sessions.learn_names(ctx, running)
-    everyone = sessions.live_sessions(ctx, live=running)
+    everyone = sessions.live_sessions(ctx)
     # Run inside a chat, its own agents' trees are said as theirs, never as rows of sessions
     # of their own under the chat's name (decision 0129).
     me = sessions.get(ctx, hookio.current_session_id(str(ctx.worktree_root)))
