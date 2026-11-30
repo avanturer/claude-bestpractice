@@ -858,16 +858,68 @@ def brace_expanded(word: str) -> list[str]:
 def can_spell(word: str, needle: str) -> bool:
     """Whether some word bash makes of `word` by brace expansion holds `needle`, with no cap.
 
-    Read off the braces' structure rather than their spellings: a KMP automaton for `needle` is
-    run over `word`, and a brace hands each of its items the set of automaton states it was
-    reached in, the set after it being their union. At most `len(needle) + 1` states, so the work
-    is linear in the word however many spellings it makes. `brace_expanded` stops at
-    `_MAX_EXPANSIONS`, and every rule written for what lay past it was one brace short:
-    `{a0,…,a69,.}claude/…` and `{…,.{.,}}/.{.,}/claude-…` went through (reviewing 2.25.0). A
-    sequence is cut at the cap too: past it, a number or a letter range spells nothing more of a
-    needle made of letters, as the ranges a cap cuts hold digits."""
+    Read off the braces' structure rather than their spellings, in one pass: a KMP automaton for
+    `needle` is run over `word`, and a brace hands each of its items the set of automaton states
+    it was reached in, the set after it being their union. At most `len(needle) + 1` states and
+    one stack frame per open brace, so the work is linear in the word however many spellings it
+    makes, and no recursion (2,000 sibling braces of a JSON heredoc raised RecursionError, and the
+    gate failed closed; reviewing 2.25.0). `brace_expanded` stops at `_MAX_EXPANSIONS`, and every
+    rule written for what lay past it was one brace short. A sequence spells at most
+    `_MAX_EXPANSIONS` items: a letter range is 58 at most, and a cut numeric one holds only
+    digits and `-`, so a needle of letters loses nothing to it."""
     fail = _kmp_failure(needle)
-    return len(needle) in _states_after(word, {0}, needle, fail, 0)
+    kinds, closes = _brace_kinds(word)
+    states = {0}
+    frames: list[tuple[set[int], set[int]]] = []  # per open list: (states on entry, union so far)
+    at = 0
+    while at < len(word):
+        kind = kinds.get(at)
+        if kind == "list":
+            frames.append((states, set()))
+        elif kind == "seq":
+            low, high, step = _SEQUENCE.fullmatch(word, at, closes[at] + 1).groups()
+            states = {_step(state, item, needle, fail) for state in states
+                      for item in _spelled(low, high, step) or [word[at:closes[at] + 1]]}
+            at = closes[at] + 1
+            continue
+        elif kind == "comma":
+            entry, union = frames[-1]
+            frames[-1] = (entry, union | states)
+            states = entry
+        elif kind == "close":
+            entry, union = frames.pop()
+            states = union | states
+        else:
+            states = {_step(state, word[at], needle, fail) for state in states}
+        if len(needle) in states:
+            return True
+        at += 1
+    return False
+
+
+def _brace_kinds(word: str) -> tuple[dict[int, str], dict[int, int]]:
+    """Each brace character of `word` bash expands, by position: a list's `{`, its commas and its
+    `}`, or a sequence's `{` (with `closes` naming where it ends). Pairs are matched innermost
+    first with a stack, as bash matches them; `${`, an unmatched brace and a pair with neither a
+    comma at its own level nor a sequence's shape stay literal. Linear in the word."""
+    opened: list[tuple[int, list[int]]] = []
+    kinds: dict[int, str] = {}
+    closes: dict[int, int] = {}
+    for at, char in enumerate(word):
+        if char == "{" and word[at - 1:at] != "$":
+            opened.append((at, []))
+        elif char == "," and opened:
+            opened[-1][1].append(at)
+        elif char == "}" and opened:
+            start, commas = opened.pop()
+            if commas:
+                kinds[start] = "list"
+                kinds[at] = "close"
+                kinds.update((comma, "comma") for comma in commas)
+            elif _SEQUENCE.fullmatch(word, start, at + 1):
+                kinds[start] = "seq"
+                closes[start] = at
+    return kinds, closes
 
 
 def _kmp_failure(needle: str) -> list[int]:
@@ -880,19 +932,6 @@ def _kmp_failure(needle: str) -> list[int]:
             k += 1
         fail[i] = k
     return fail
-
-
-def _states_after(text: str, states: set[int], needle: str, fail: list[int], depth: int) -> set[int]:
-    """The automaton states `text` may leave `states` in; the needle found is a state kept."""
-    found = (_brace_list(text) or _sequence(text)) if depth < 32 else None
-    if found is None:
-        return {_step(state, text, needle, fail) for state in states}
-    start, end, items = found
-    before = {_step(state, text[:start], needle, fail) for state in states}
-    after: set[int] = set()
-    for item in items:
-        after |= _states_after(item, before, needle, fail, depth + 1)
-    return _states_after(text[end + 1:], after, needle, fail, depth)
 
 
 def _step(state: int, text: str, needle: str, fail: list[int]) -> int:

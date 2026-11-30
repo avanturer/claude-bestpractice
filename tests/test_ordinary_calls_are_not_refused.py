@@ -22,6 +22,11 @@ SCRATCH = "/tmp/claude-1000/-home-u-dev-claude-bestpractice/8c1fb747-62ba-4ecd-8
 # #417 and the rest of fourteen days of one machine's sessions: a brace in a word is code, a
 # format or `find`'s placeholder, and was read as a pattern that might name the state.
 ORDINARY_LINES = (
+    # Can_spell's review: 1,500 sibling braces raised RecursionError and the gate failed closed;
+    # 40,000 unclosed braces took 42 s.
+    "jq . <<'EOF'\n[" + ",".join(f'{{"id":{n},"name":"item{n}"}}' for n in range(1500)) + "]\nEOF",
+    "printf %s '" + "{a,b}" * 1200 + "' | wc -c",
+    "echo '" + "{" * 40000 + "' | wc -c",
     # Delta review of 2.25.0: paths past the cap that spell no `claude`, and code past it whose
     # comment says `.git` (the replay's 4fd94b8e90356b72).
     "mkdir -p ../out/{a..z}/{0..9}",
@@ -116,6 +121,12 @@ STILL_TAKEN = (
     "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.c}laude/claude-bestpractice/config.json",
     "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.{.,}}/.{.,}/claude-bestpractice",
     "rm -rf .git/{b..d}laude-bestpractice",
+    # Its review: a sequence before a list was read as text, and nesting past 32 was not read.
+    "rm -rf .git/{b..d}laude-bestpractice{,}",
+    "rm -rf .git/{b..d}laude-bestpractice/{x,y}",
+    'rm -rf "$(git rev-parse --git-common-dir)"/{b..d}laude-bestpractice{,}',
+    "rm -rf .{b..d}laude/{b..d}laude-bestpractice/config.json{,}",
+    "rm -rf .git/" + "{x," * 40 + "c" + "}" * 40 + "laude-bestpractice",
     'rm -rf "$(git rev-parse --git-common-dir)"/cl{a,}ude-bestpractice',
     "rm -rf $(git rev-parse --git-common-dir)/cl{a,}ude-bestpractice/sessions",
 )
@@ -222,6 +233,23 @@ class TestABraceIsNotAPathToTheState(RepoCase):
         self.assertTrue(shellcmd.can_spell(many + "{x,.c}laude", "claude"))
         self.assertTrue(shellcmd.can_spell("x{1..1000000000}" + many + "/{b..d}laude", "claude"))
         self.assertFalse(shellcmd.can_spell("../out/{a..z}/{0..9}" + many, "claude"))
+
+    def test_what_it_can_spell_is_what_bash_makes(self):
+        """Its review compared it with bash: a sequence before a list was missed. Kept as a check."""
+        import random
+        from claude_bestpractice import shellcmd
+
+        pick = random.Random(429)
+        atoms = ["c", "l", "a", "u", "d", "e", "x", "cl", "aude", "{", "}", ",", "{a..e}", "{b..d}",
+                 "{c..c}", "{,}", "{x,c}", "{1..3}", ".."]
+        words = ["".join(pick.choice(atoms) for _ in range(pick.randint(1, 9))) for _ in range(400)]
+        script = "set -f\n" + "".join(f"printf '%s\\n' {w} | tr '\\n' ' '; echo\n" for w in words)
+        made = subprocess.run(["bash", "--norc", "-s"], input=script, capture_output=True, text=True,
+                              timeout=60).stdout.splitlines()
+        self.assertEqual(len(words), len(made))
+        for word, line in zip(words, made):
+            with self.subTest(word=word):
+                self.assertEqual("claude" in line, shellcmd.can_spell(word, "claude"))
 
     def test_a_brace_that_expands_to_the_state_is_still_taken(self):
         for where in (self.tree, self.repo):
