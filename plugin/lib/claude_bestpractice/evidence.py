@@ -1846,7 +1846,7 @@ _SUMMARIES = (_pytest_said, _unittest_said, _node_said, _mocha_said, _jest_said,
 # work can clear.
 _MISSING_DEPENDENCY = re.compile(
     r"(?i)(ModuleNotFoundError|ImportError: No module named|Cannot find module|"
-    r"cannot find package|error: could not find|command not found|"
+    r"cannot find package|error: could not find|"
     r"no such file or directory: '?(?:node|npm|npx|cargo|go|bundle))"
 )
 
@@ -1969,6 +1969,8 @@ def clean_rerun(ctx: GitContext, command: list[str], where: str = "",
         return _rerun_committed(ctx, command, target / where, until, missing)
     except witness.RanOutOfTime as killed:
         return _committed_tree_unchecked(command, killed.seconds)
+    except FileNotFoundError:
+        return _runner_not_in_the_checkout(command, f"`{command[0]}` not found on PATH")
     except OSError as exc:
         # A missing or unexecutable runner used to escape as an exception, straight past
         # the gate's escalation counter and into the fail-closed handler. That wedged the
@@ -2014,6 +2016,10 @@ def _rerun_committed(ctx: GitContext, command: list[str], where: Path, until: fl
         _retire_nonce(ctx, env[VERIFYING_ENV])
     if proc.returncode == 0:
         return Verdict(True, "clean-checkout re-run passed")
+    tail = hookio.tail_of(proc.stdout + proc.stderr)
+    absent = _missing_runner(proc.returncode, tail, command)
+    if absent:
+        return _runner_not_in_the_checkout(command, absent)
     if missing:
         return Verdict(
             True,
@@ -2023,8 +2029,23 @@ def _rerun_committed(ctx: GitContext, command: list[str], where: Path, until: fl
             "HEAD answer it.",
             unverified=True,
         )
-    return _judge_clean_failure(ctx, command, hookio.tail_of(proc.stdout + proc.stderr))
+    return _judge_clean_failure(ctx, command, tail)
 
+
+def _runner_not_in_the_checkout(command: list[str], absent: str) -> Verdict:
+    """The committed tree's re-run never started: its runner is not in that checkout. No verdict.
+
+    Installed dependencies are ignored by git, so the checkout of the committed tree has no
+    `node_modules` and no virtualenv, and `npm test` there ends `sh: 1: vitest: not found` with
+    the shell's 127. Read as a failure, it refused a finish three times over a suite that never
+    ran; nothing in the code can clear that.
+    """
+    return Verdict(
+        True,
+        f"clean re-run inconclusive: {absent} in the checkout of the committed tree, so it "
+        f"never ran there and says nothing about the code (`{' '.join(command)}`)",
+        unverified=True,
+    )
 
 def _provide_submodules(ctx: GitContext, target: Path, until: float) -> list[str]:
     """Give the committed tree its submodules. The ones it could not be given, by path.
