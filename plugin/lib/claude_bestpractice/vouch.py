@@ -193,7 +193,7 @@ _SECRETISH = re.compile(
 
 # Tokens that mean the shell is doing something this cannot see: a redirection, a
 # substitution, an expansion. Their presence ends the vouch rather than being interpreted.
-_REDIRECTS = {">", ">>", "<", ">|", "<<", "<<<", "&>", ">&", "<&"}
+_REDIRECTS = shellcmd.REDIRECTING
 _INDIRECTION = re.compile(r"[$`]|\$\(|<\(")
 
 

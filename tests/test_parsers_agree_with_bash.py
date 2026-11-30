@@ -6,7 +6,7 @@ spelling short of the next. The one model that held, `shellcmd.can_spell`, was t
 against bash. So is every model here: a grammar mixing what makes shell hard (quotes,
 backslashes, `$'…'`, braces, `${x}`, `$(…)`, backticks, heredocs, operators, redirections,
 comments, `..` and `.`) makes the lines, bash says what it does with each, and the model must
-say the same. Where it may not, `KNOWN` says why the difference is safe.
+say the same, with no known difference left.
 
 Bash runs so that nothing it reads can act: `env -i`, no rc file, a fresh empty directory, no
 `PATH` a program can be found on, `set -f`, `ulimit -v`, a timeout, stdin from /dev/null, each case
@@ -239,7 +239,9 @@ def model_commands(line: str) -> list[tuple[str, ...]] | None:
 BRACE_ATOMS = ("c", "l", "a", "u", "d", "e", "x", "cl", "aude", "{", "}", ",", "{a..e}", "{b..d}",
                "{c..c}", "{,}", "{x,c}", "{1..3}", "..", "{01..03}", "{a..e..2}", "{5..1..2}",
                "{-2..2}", "{Z..b}", "{a..}", "{..a}", "{a,b}{c,d}", "${x}", ".", "/", "{e..a}",
-               "{1..10..4}", "{a,{b,c}}", "{x,}", "{,x}", "{{a,b}}", "{a..e..0}", "{-05..5..3}")
+               "{1..10..4}", "{a,{b,c}}", "{x,}", "{,x}", "{{a,b}}", "{a..e..0}", "{-05..5..3}",
+               "{+01..03}", "{-1..01}", "{1..03}", "{007..9..2}", "{Z..a}", "{-01..1}", "{}", "{0..-2}",
+               "{+1..03}", "{1..+03}", "{X..c}")
 NEEDLES = ("claude", "ca", "de", "lc", "xa")
 
 
@@ -360,24 +362,6 @@ def in_the_gate(template: str) -> str:
     return template.replace(NOT, "").replace(LEFT, "rm -rf").replace(HEAD, "rm -rf")
 
 
-# Where a model may differ from bash, and why the difference is safe. Each is matched by what it
-# is, never by the case it was found in.
-def _unpadded(words: list[str]) -> list[str]:
-    """The words as they stand once their digits and backslashes are taken out, and those left
-    empty gone."""
-    import re
-
-    return [kept for kept in (re.sub(r"[0-9\\]", "", word) for word in words) if kept]
-
-
-KNOWN = {
-    # The brace reader (PR #429's) spells `{01..03}` unpadded, keeps the backslash a letter range
-    # spells where bash's quote removal takes it, and keeps the empty word of `{,x}`. None names a
-    # path: the state's names hold no digit, no backslash, and an empty word is nothing.
-    "brace": lambda made, model: _unpadded(made) == _unpadded(model),
-}
-
-
 class TestWordsAreTheWordsBashPasses(unittest.TestCase):
     """`shellcmd.segments` and `without_redirections`: each command's argv, its quotes removed, its
     heredoc documents and comments no words of it, against what bash hands `printf`."""
@@ -397,7 +381,8 @@ class TestWordsAreTheWordsBashPasses(unittest.TestCase):
 
 class TestBracesAreSpelledAsBashSpellsThem(unittest.TestCase):
     """`shellcmd.brace_expanded` within its cap, and `can_spell` with no cap, against bash's own
-    brace expansion of the same unquoted word."""
+    brace expansion of the same unquoted word, quote removal done: every spelling, padding, what a
+    letter range spells across non-letters, and the empty word bash drops, exactly."""
 
     def test_every_spelling_and_every_needle(self):
         words = brace_words(SEED, CASES)
@@ -407,8 +392,8 @@ class TestBracesAreSpelledAsBashSpellsThem(unittest.TestCase):
             if status:  # a range spelled a backquote, read by bash as a substitution never closed
                 continue
             made = [spelled.decode("utf-8", "surrogateescape") for spelled in made[1:]]
-            model = shellcmd.brace_expanded(word)
-            if len(made) <= 64 and model != made and not KNOWN["brace"](made, model):
+            model = shellcmd.brace_expanded(word, unquote=True)
+            if len(made) <= 64 and model != made:
                 wrong.append((word, made[:6], model[:6]))
             for needle in NEEDLES:
                 if shellcmd.can_spell(word, needle) != any(needle in spelled for spelled in made):
