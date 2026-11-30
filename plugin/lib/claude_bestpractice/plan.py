@@ -80,6 +80,11 @@ PAUSED_BY = "paused_by"
 # fingerprint per place they were read from (`reopen`). Kept until the card is closed again.
 REOPENED_OVER = "reopened_over"
 
+# The front-matter key holding the files a session wrote under a card that its `paths` do not
+# name (`note_written`). Beside them, never in them: `paths` is what the drift gate measures
+# against and what a delivery closes the card by.
+ALSO_WROTE = "also_wrote"
+
 
 @dataclass
 class Task:
@@ -125,6 +130,9 @@ class Task:
     # What its files held when the card was reopened, until it is closed again: a delivery of
     # nothing newer is the work it was reopened over, and closes nothing (#307).
     reopened_over: list[str] = field(default_factory=list)
+    # The files written under this card that `paths` does not name, so the card says every file
+    # it is changing to the siblings reading it (`note_written`).
+    also_wrote: list[str] = field(default_factory=list)
 
     @property
     def number(self) -> int:
@@ -239,6 +247,7 @@ def _load(path: Path, state: str) -> Task | None:
         opened_by=meta.get(OPENED_BY, ""),
         paused_by=meta.get(PAUSED_BY, ""),
         reopened_over=_listed(meta.get(REOPENED_OVER, "")),
+        also_wrote=_listed(meta.get(ALSO_WROTE, "")),
     )
 
 
@@ -490,7 +499,7 @@ def _render(task_id: str, title: str, state: str, owner: str, branch: str, body:
             done_when: str = "", blocker: str = "", created_at: str = "",
             after: list[str] | None = None, together: list[str] | None = None,
             opened_by: str = "", paused_by: str = "", stamped: str = "",
-            reopened_over: list[str] | None = None) -> str:
+            reopened_over: list[str] | None = None, also_wrote: list[str] | None = None) -> str:
     """One card file. `stamped` keeps an `updated_at` a rewrite is no move of the card's."""
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     lines = [
@@ -503,9 +512,10 @@ def _render(task_id: str, title: str, state: str, owner: str, branch: str, body:
         f"paths: {_one_line(', '.join(paths or []))}",
         f"source: {_one_line(source)}",
         # Only on the cards they concern, so every other card keeps the shape it always had.
-        *([f"{OPENED_BY}: {_one_line(opened_by)}"] if opened_by else []),
-        *([f"{PAUSED_BY}: {_one_line(paused_by)}"] if paused_by else []),
-        *([f"{REOPENED_OVER}: {_one_line(', '.join(reopened_over))}"] if reopened_over else []),
+        *_only_if(OPENED_BY, opened_by),
+        *_only_if(PAUSED_BY, paused_by),
+        *_only_if(REOPENED_OVER, ", ".join(reopened_over or [])),
+        *_only_if(ALSO_WROTE, ", ".join(also_wrote or [])),
         f"done_when: {_one_line(done_when)[:MAX_TITLE_CHARS]}",
         f"blocker: {_one_line(blocker)[:MAX_TITLE_CHARS]}",
         f"after: {_one_line(', '.join(after or []))}",
@@ -521,6 +531,11 @@ def _render(task_id: str, title: str, state: str, owner: str, branch: str, body:
         "",
     ]
     return "\n".join(lines)
+
+
+def _only_if(key: str, value: str) -> list[str]:
+    """A front-matter line of `_render` written only on a card it says something about."""
+    return [f"{key}: {_one_line(value)}"] if value else []
 
 
 def _bounded(body: str) -> str:
@@ -749,6 +764,7 @@ def show(task: Task) -> str:
     """
     lines = [f"{task.id}  {task.title}", ""]
     lines += _labelled("FILES:", [f"  - {p}" for p in task.paths])
+    lines += _labelled("ALSO WROTE (not among its files):", [f"  - {p}" for p in wrote_beyond(task)])
     lines += _labelled("DONE WHEN:", [f"  {task.done_when}"] if task.done_when else [])
     lines += _labelled("WAITING ON:", [f"  {task.blocker}"] if task.blocker else [])
     lines += _labelled("ORDER:", _order_lines(task))
@@ -974,6 +990,7 @@ def _move(task: Task, state: str, owner: str = "", branch: str = "",
         # `paused`, and with it the claim that some session's turn ended by setting it down.
         paused_by=paused_by,
         reopened_over=reopened_over,
+        also_wrote=_listed(meta.get(ALSO_WROTE, "")),
     )
     store.atomic_write(target, updated, mode=0o644)
     if target != task.path:
@@ -1525,6 +1542,7 @@ def _amended(task: Task, note: str, paths: list[str] | None, done_when: str, tit
         paused_by=task.paused_by,
         stamped=stamped,
         reopened_over=task.reopened_over,
+        also_wrote=task.also_wrote,
     )
 
 
@@ -1849,6 +1867,34 @@ def _delivery_note(stamp: str, what: str, carried: list[str], waits_on: list[str
     return f"[{stamp}] closed on delivery — {what} carried {', '.join(carried[:6])}."
 
 
+def wrote_beyond(task: Task) -> list[str]:
+    """The files written under `task` that its `paths` do not name, as of now."""
+    return [rel for rel in task.also_wrote if not carried_by(task, [rel])]
+
+
+def note_written(ctx: GitContext, session_id: str, written: list[str]) -> Task | None:
+    """Put on the card this session holds each of `written` that no card it holds names. The
+    card written, or None.
+
+    A card in `doing` covers any write (`pre-tool`, `_holds_a_card`), so a session whose card
+    named its test wrote the code beside it unrefused, and the card still told the siblings
+    reading it the test alone (an end-to-end checkup of 2.25.0). Written as it stands, its time
+    unmoved: a write is no move of the card's.
+    """
+    held = held_by(ctx, session_id)
+    fresh = [rel for rel in dict.fromkeys(written) if rel and not any(
+        carried_by(card, [rel]) or rel in card.also_wrote for card in held)]
+    if not held or not fresh:
+        return None
+    with store.file_lock(store.tier_b(ctx, CLAIM_LOCK)):
+        for copy in copies(ctx, held[0].id) or [held[0]]:
+            meta, body = _frontmatter(copy.path.read_text(encoding="utf-8", errors="replace"))
+            known = _listed(meta.get(ALSO_WROTE, ""))
+            _write_as_it_stands(copy.path, {**meta, ALSO_WROTE: _one_line(
+                ", ".join(dict.fromkeys([*known, *fresh])))}, body)
+    return held[0]
+
+
 def held_by(ctx: GitContext, session_id: str, doing: list[Task] | None = None) -> list[Task]:
     """The cards this session is holding in `doing`, under any id it has had.
 
@@ -2093,6 +2139,7 @@ def _move_to(path: Path, target_dir: Path, task: Task) -> None:
         _ids(meta.get("after", "")), _ids(meta.get("with", "")),
         opened_by=meta.get(OPENED_BY, ""),
         reopened_over=_listed(meta.get(REOPENED_OVER, "")),
+        also_wrote=_listed(meta.get(ALSO_WROTE, "")),
     )
     store.atomic_write(target_dir / path.name, updated, mode=0o644)
     if target_dir / path.name != path:
@@ -2148,7 +2195,9 @@ def render_for_board(ctx: GitContext, limit: int = 4) -> str:
 
     lines: list[str] = []
     lines += _section(
-        "IN FLIGHT:", doing, lambda task: f" [{activity(ctx, task) or 'unclaimed'}]")
+        "IN FLIGHT:", doing, lambda task: f" [{activity(ctx, task) or 'unclaimed'}"
+        + (f"; also wrote {', '.join(wrote_beyond(task)[:3])}" if wrote_beyond(task) else "")
+        + "]")
     # Separated from NEXT deliberately: these are not work to pick up, they are work
     # waiting on something, and mixing them sends sessions at tasks that cannot move.
     lines += _paused_section(paused, limit)

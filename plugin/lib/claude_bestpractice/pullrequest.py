@@ -1319,6 +1319,52 @@ def files_of(ctx: GitContext, base: str, head: str = "HEAD") -> set[str] | None:
     return _files_against(ctx, base, head)
 
 
+# How many other open pull requests a branch is measured against: two git calls each, asked by
+# `claude-bp status` per row and by the Stop that hands one off.
+COLLISION_ROWS = 8
+
+
+def collisions(ctx: GitContext, branch: str) -> list[str]:
+    """Each other open pull request of this clone that changes a file `branch`'s does and that git
+    cannot merge beside it, one line apiece naming it and the files. [] where git cannot say.
+
+    Two trees writing one file is allowed, since a lease holds in its own tree (#163). An
+    end-to-end checkup's two sessions did, and both pull requests were then shown as ready to
+    merge, though whichever merged second would conflict. Asked of git alone: the files both
+    change, then `git merge-tree` on the two heads, so lines that merge cleanly are not named.
+    """
+    mine = _record_of(ctx, branch) or {"branch": branch}
+    here = local_branch(mine)
+    base = str(mine.get("base") or "main")
+    ours = _files_against(ctx, base, here) or set()
+    found = (_collision(ctx, here, ours, row, base) for row in outstanding(ctx)[:COLLISION_ROWS])
+    return [line for line in found if line]
+
+
+def _collision(ctx: GitContext, here: str, ours: set[str], row: dict[str, Any], base: str) -> str:
+    """`row`'s line for `collisions`, or "" where it changes none of `ours` or git merges it."""
+    from .gitctx import _status
+
+    there = local_branch(row)
+    theirs = _files_against(ctx, str(row.get("base") or base), there) if there != here else None
+    both = sorted(ours & (theirs or set()))
+    if not both:
+        return ""
+    code, _ = _status(["merge-tree", "--write-tree", "--name-only", "--no-messages", here, there],
+                      ctx.worktree_root)
+    verdict = "git finds them in conflict" if code == 1 else "they may conflict"
+    named = f"#{row['number']}" if row.get("number") else there
+    return "" if code == 0 else (f"{named} on {there} changes {', '.join(both[:4])} too and "
+                                 f"{verdict}: whichever merges second needs a rebase onto the first")
+
+
+def collision_note(ctx: GitContext, branch: str) -> str:
+    """`collisions` as a paragraph a hand-off ends with, or ""."""
+    found = collisions(ctx, branch)
+    return ("\nAnother open pull request of this clone changes the same lines:\n"
+            + "\n".join(f"  - {line}" for line in found)) if found else ""
+
+
 def delivered_paths(ctx: GitContext, base: str, head: str = "") -> list[str]:
     """The files a merge of `head` into `base` would carry, or [] when git cannot say.
 

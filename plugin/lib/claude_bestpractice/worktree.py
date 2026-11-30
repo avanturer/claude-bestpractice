@@ -565,21 +565,37 @@ def unisolated_database_line(ctx: GitContext) -> str:
 # Order matters: the first type whose word appears wins, so the more specific verbs are
 # checked before the general ones. Anything unrecognised is `feat`, which is the honest
 # default — not knowing is not a reason to guess `chore`.
+#
+# Matched as words (`_naming`), never as letters anywhere: by substring "Show the latest
+# orders" went to `test/`, "Add a prefix option" and "Add a debug flag" to `fix/` (an
+# end-to-end checkup of 2.25.0). An English term is a word, or the word with an ordinary ending;
+# one ending in `*` is a stem any word may start with. A Russian term is a stem found inside a
+# word, because the verb puts its prefix in front of it: задокументируй, отрефактори.
 _BRANCH_TYPES = (
-    ("fix", ("fix", "repair", "bug", "broken", "почини", "исправ", "поправ", "фикс", "чини")),
-    # `document` and not `doc `: the Russian marker `документ` is a prefix and catches
-    # документацию / задокументируй, while the English side required a trailing space and
-    # so could not match `document`, `documentation` or `documented` — the actual words an
-    # English prompt uses. `readme` was covering the rest by accident. Every other type was
-    # symmetric across the two languages; this one was not. Reported as issue #35.
-    ("docs", ("docs", "doc ", "document", "readme", "changelog", "документ", "доки", "докум")),
-    ("refactor", ("refactor", "rewrite", "clean up", "cleanup", "рефактор", "перепиш", "почист")),
+    ("fix", ("fix", "repair", "bug", "buggy", "broken",
+             "почини", "исправ", "поправ", "фикс", "чини")),
+    ("docs", ("docs", "doc", "document*", "readme", "changelog", "документ", "доки", "докум")),
+    ("refactor", ("refactor", "rewrit*", "clean up", "cleanup",
+                  "рефактор", "перепиш", "почист")),
     ("test", ("test", "coverage", "тест", "покрой", "покрыт")),
-    ("perf", ("perf", "optimi", "faster", "speed up", "ускор", "оптимиз", "производительн")),
-    ("chore", ("bump", "upgrade dep", "dependenc", "зависимост")),
+    ("perf", ("perf", "optimi*", "faster", "speed up", "ускор", "оптимиз", "производительн")),
+    ("chore", ("bump", "upgrade dep*", "dependenc*", "зависимост")),
 )
 
 DEFAULT_BRANCH_TYPE = "feat"
+
+
+def _naming(term: str) -> re.Pattern:
+    """The words `term` stands for in `_BRANCH_TYPES`, as a pattern over lowered text."""
+    if not term.isascii():
+        return re.compile(re.escape(term))
+    if term.endswith("*"):
+        return re.compile(rf"\b{re.escape(term[:-1])}")
+    return re.compile(rf"\b{re.escape(term)}(?:s|es|ed|d|ing)?\b")
+
+
+_BRANCH_TYPE_WORDS = tuple((name, tuple(_naming(term) for term in terms))
+                           for name, terms in _BRANCH_TYPES)
 
 
 def branch_type(task: str) -> str:
@@ -590,8 +606,8 @@ def branch_type(task: str) -> str:
     project uses the ordinary `<type>/<topic>` shape.
     """
     lowered = task.lower()
-    for name, words in _BRANCH_TYPES:
-        if any(word in lowered for word in words):
+    for name, patterns in _BRANCH_TYPE_WORDS:
+        if any(pattern.search(lowered) for pattern in patterns):
             return name
     return DEFAULT_BRANCH_TYPE
 

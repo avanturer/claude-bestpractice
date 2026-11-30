@@ -1046,7 +1046,7 @@ def main() -> None:
             if not pullrequest.the_sessions_to_clear(blocking):
                 hookio.block(pullrequest.stop_demand(
                     waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting))
-                ))
+                ) + pullrequest.collision_note(ctx, ctx.branch))
         elif lacking is not None:
             # Finished work that never became a pull request. Same budget as the demand
             # above — one interruption, marked before it is raised, so a session that
