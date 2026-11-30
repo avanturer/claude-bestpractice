@@ -31,6 +31,9 @@ TAKEN = (
     f"rm -rf {TIER_B}/freezes",
     f"rm -rf {TIER_B}",
     f"git -C .claude checkout -- claude-bestpractice/config.json",
+    # A `-C` directory is itself a word the command acts on, read from where git starts.
+    f"git -C {STATE} clean -fdX",
+    "git -C .claude clean -fdX",
 )
 
 LEFT_ALONE = (
@@ -52,6 +55,8 @@ LEFT_ALONE = (
     'make -C "$HOME/claude-bestpractice" check',
     "python3 /srv/claude-bestpractice/tools/run_tests.py",
     "git commit -m 'explain failing-suite.json'",
+    "git -C .claude log --oneline -3",
+    "git -C . fetch origin",
 )
 
 

@@ -615,6 +615,18 @@ class TestAMigrationsWholeDiffIsRead(DiffCase):
         self.assertFalse(config.approved(self.ctx(), config.APPROVE_MIGRATION),
                          "the word outlived the merge it allowed")
 
+    def test_a_merge_github_cannot_confirm_spends_the_word_too(self):
+        """A line whose status is another command's is finished on GitHub's word; where GitHub
+        cannot answer, a `+migration` left standing let the next drop through unasked."""
+        self.migrated("DROP TABLE users;\n")
+        self.gate("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+                                     "prompt": "+migration"})
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            proc = self.ran("Bash", {"command": MERGE + " | tail -3"})
+        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
+        self.assertFalse(config.approved(self.ctx(), config.APPROVE_MIGRATION),
+                         "the word outlived a merge GitHub could not confirm")
+
 
     def test_the_word_sent_while_the_session_worked_lets_it_through(self):
         """Final review of 2.25.0: `blockers` listed the drop before the transcript was read,

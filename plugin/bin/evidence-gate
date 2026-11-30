@@ -31,7 +31,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 _upgrade.handover(Path(__file__))
 
 from claude_bestpractice import __version__, attempts, board, config, delivery, discipline, drafts, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, sessions, store, subagents, suites, witness, worktree  # noqa: E402
-from claude_bestpractice.gitctx import GitError, authored_floor, changed_files, resolve  # noqa: E402
+from claude_bestpractice.gitctx import GitError, authored_floor, changed_files  # noqa: E402
 
 BLOCK_COUNTER = "_consecutive_blocks"
 FAILURE_MARKER = "unverified.jsonl"

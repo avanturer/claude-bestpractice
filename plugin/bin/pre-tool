@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse: the fuses. Counters, loop detection, secret pre-write scan, leases.
+"""PreToolUse: loop detection, the secret pre-write scan, the state gate, leases.
 
 Fails CLOSED. This gate's entire value is refusing things; a crash that silently
 allows is the failure mode that makes a security plugin decorative.
@@ -33,11 +33,10 @@ _upgrade.handover(Path(__file__))
 
 import json  # noqa: E402
 import re  # noqa: E402
-import shlex  # noqa: E402
 
-from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, testcount, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
 from claude_bestpractice import gitctx  # noqa: E402
-from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
+from claude_bestpractice.gitctx import GitError  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SIGNATURE_HISTORY = 64
@@ -86,9 +85,9 @@ def _protected_state(relpath: str) -> bool:
     rel = relpath.replace("\\", "/").casefold()
     while rel.startswith("./"):
         rel = rel[2:]
-    # `rm -rf .claude/claude-bestpractice/stage` names the DIRECTORY, with no trailing slash, so a
-    # prefix entry of ".../stage/" matched nothing and the whole stage ratchet could be
-    # deleted in one command. Match the directory itself as well as its contents.
+    # `rm -rf <guarded dir>` names the DIRECTORY, with no trailing slash, so a prefix entry of
+    # "<dir>/" matched nothing and the whole directory could be deleted in one command. Match the
+    # directory itself as well as its contents.
     if any(
         rel == p or rel == p.rstrip("/") or rel.startswith(p.rstrip("/") + "/")
         for p in PROTECTED_STATE
@@ -172,13 +171,15 @@ def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth
         if run and run[0].value in ("cd", "pushd"):
             here = _moved(here, run[1:])
             continue
-        where = _git_runs_at(here, [word.value for word in run])
+        moves, where = _git_moves(here, run)
         for found in command.redirections:
             if found.writes() and _is_guarded(found.target, where, guarded):
                 return found.target.value
         if not run or _only_looks([word.value for word in run]):
             continue
-        named = next((word.value for word in run[1:] if _is_guarded(word, where, guarded)), "")
+        # A `-C` directory is resolved from where git starts, the rest from where it moves to.
+        named = next((word.value for word, at in moves if _is_guarded(word, at, guarded)), "") or \
+            next((word.value for word in run[1 + 2 * len(moves):] if _is_guarded(word, where, guarded)), "")
         if named:
             return named
     return ""
@@ -192,15 +193,18 @@ def _moved(here: str | None, words: list) -> str | None:
     return os.path.realpath(os.path.join(here, targets[0].value))
 
 
-def _git_runs_at(here: str | None, argv: list[str]) -> str | None:
-    """Where a command runs: git's `-C` from `here`, else `here`."""
-    if here is None or not argv or argv[0].rsplit("/", 1)[-1] != "git":
-        return here
+def _git_moves(here: str | None, run: list) -> tuple[list, str | None]:
+    """git's `-C` words, each with the directory it is resolved from, and where the command runs:
+    after every `-C` from `here`, else `here`."""
+    moves: list = []
+    if here is None or not run or run[0].value.rsplit("/", 1)[-1] != "git":
+        return moves, here
     at = 1
-    while at + 1 < len(argv) and argv[at] == "-C":
-        here = os.path.join(here, argv[at + 1])
+    while at + 1 < len(run) and run[at].value == "-C":
+        moves.append((run[at + 1], here))
+        here = os.path.join(here, run[at + 1].value)
         at += 2
-    return here
+    return moves, here
 
 
 def _only_looks(argv: list[str]) -> bool:
@@ -2735,9 +2739,7 @@ def main() -> None:
                     ctx, rec,
                     f"claude-bestpractice: this line names `{named}`, which is this plugin's "
                     "own enforcement state, in a command that is not a plain read. The session "
-                    "a gate judges does not write what the gate reads, and a path spelled "
-                    "through a variable, a pattern, `$(…)`, git or an interpreter is that path "
-                    "still.\n"
+                    "a gate judges does not write what the gate reads.\n"
                     "  To look at it: `cat`, `ls`, or `claude-bp status`. To change a switch: "
                     "`claude-bp set <key> <value>`, which needs the founder to have asked.\n"
                     "  If the line changes nothing there, read the state in a command of its "
