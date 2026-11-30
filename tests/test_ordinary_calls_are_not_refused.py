@@ -65,91 +65,37 @@ ORDINARY_LINES = (
     "hookErrors\": \\[\\{|preventedContinuation\": true|blocking error|PreToolUse:[A-Za-z]+ hook' "
     "'/home/u/.claude/projects/-home-u-dev-shop/01e108e1.jsonl' > "
     f"'{SCRATCH}'/hits.txt; wc -l '{SCRATCH}'/hits.txt",
-    # Refused on 2.24.1 as "not a plain read": sed and awk read, as their own scripts say.
+    # Refused on 2.24.1 as "not a plain read": what it reads is no guarded file (decision 0141).
     "sed -n 1,60p .claude/claude-bestpractice/reviews/x.md",
-    "sed -n '/^## /p;s/a/b/g' .claude/claude-bestpractice/config.json",
-    "awk '$1 > 5 {print $2}' .claude/claude-bestpractice/config.json",
 )
 
-# What the brace was there to catch, which must still be caught from a linked tree.
+# A guarded file named on a line that does more than look at it, refused from a linked tree and
+# from the main checkout alike: quotes, backslashes, `$'…'`, `..`, a `cd`, a heredoc and a line a
+# shell runs are bash's own reading (`shellcmd.parse`). A path built at run time, through a brace,
+# a variable, `$(…)` or code, is not seen, and is not meant to be (decision 0141).
 STILL_TAKEN = (
-    # sed and awk whose own script writes a file or runs a command.
     f"sed -i s/true/false/ {STATE}/config.json",
-    f"sed 's/x/y/w {STATE}/config.json' /tmp/in",
-    f"sed -n 1w{STATE}/config.json /tmp/in",
-    f"awk '{{print > \"{STATE}/config.json\"}}' /tmp/in",
-    f"awk '{{print}}' /tmp/in | awk '{{system(\"rm {STATE}/config.json\")}}'",
-    f"rm -f {STATE}/{{failing-suite,last-green}}.json",
-    f"rm -rf {STATE}/{{stage,config.json}}",
-    f"rm -rf .claude/{{claude-bestpractice,other}}",
-    f"cd {STATE} && rm {{config,failing-suite}}.json",
-    "rm -rf $(git rev-parse --git-common-dir)/claude-bestpractice/sessions",
+    f"rm -f {STATE}/config.json",
     "echo $(rm -f .claude/claude-bestpractice/config.json)",
-    # Found reviewing 2.25.0: a sequence spells any one character, and a list past the cap was
-    # read as written; each deletes or writes the state in bash.
-    "echo '{}' > .claude/claude-bestpractice/c{o..o}nfig.json",
-    "cp /tmp/x .claude/claude-bestpractice/c{o..o}nfig.json",
-    "rm -rf .claude/claude-bestpractice/s{t..t}age",
-    "rm -f .claude/claude-bestpractice/{a,b,c,d,e,f,g,h,}{a,b,c,d,e,f,g,h,}config.json",
-    "rm -rf .claude/claude-{bestpractice,x}",
-    # Re-review of 2.25.0, true on origin/main too: quotes and a backslash inside the name.
+    "echo '{}' > .claude/claude-bestpractice/config.json",
+    "cp /tmp/x .claude/claude-bestpractice/config.json",
+    "rm -rf .claude/claude-bestpractice/stage",
+    "rm -rf .claude/claude-bestpractice",
     "rm -rf .claude/claude-best''practice",
     'rm -rf .claude/claude-best""practice/stage',
     'rm -rf ".claude/claude-""bestpractice"',
     "rm -rf .claude/claude-bes\\tpractice",
-    # Final review of 2.25.0, true on origin/main too: a path through `..`.
     "rm -rf .claude/worktrees/../claude-bestpractice",
-    # Fourth review of 2.25.0: `..` later in code, a quoted space inside a brace, a brace inside
-    # the word `claude`, and Tier B through a brace.
-    "python3 -c \"import shutil; shutil.rmtree('.claude/claude-bestpractice'); print('../../x')\"",
-    "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('.claude/claude-bestpractice')\n"
-    "sys.path.insert(0, '../../lib')\nEOF",
-    'rm -rf .claude/claude-{x,"a b",best}practice',
-    "rm -rf .claude/claude-{x,'a b',best}practice",
-    "cd .claude && rm -rf cl{a,}ude-bestpractice",
-    "cd .claude && rm -rf c{laude,x}-bestpractice/stage",
-    "rm -rf .git/claude-{bestpractice,x}",
-    # A shell's `-c` line is judged as the line it is, and what it is handed after it too.
+    f"cd {STATE} && rm config.json",
+    "cd .claude && rm -rf claude-bestpractice",
+    "rm -rf .git/claude-bestpractice",
+    "rm -f .git/claude-bestpractice/switch-requests.json",
+    "rm -rf .git/claude-bestpractice/freezes",
     "bash -c 'rm -rf .claude/claude-bestpractice'",
     "sh -c 'ls; rm -f .claude/claude-bestpractice/config.json'",
     "bash -c 'rm -f \"$1\"' _ .claude/claude-bestpractice/config.json",
     "cd .claude && bash -c 'rm -rf claude-bestpractice'",
-    "C=.claude/claude-bestpractice; bash -c \"rm -rf $C\"",
-    "export C=.claude/claude-bestpractice; bash -c 'rm -rf \"$C\"'",
-    # A script handed a path of the state, with no space in it, is handed that path.
     "python3 tools/wipe.py .claude/claude-bestpractice/config.json",
-    # Full review of 2.25.0: a list past the cap with `.claude` its last item, `..` inside a brace,
-    # and Tier B through a brace inside the word `claude` with no literal `claude` on the line.
-    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.claude}/claude-bestpractice",
-    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.claude}/claude-bestpractice/failing-suite.json",
-    "rm -rf .claude/worktrees/{..,x}/claude-bestpractice/failing-suite.json",
-    # Delta review of 2.25.0: one brace edge inside `.claude` or `..` defeated a rule written for
-    # what lay past the cap; and a letter range spells what it does not write.
-    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.}claude/claude-bestpractice",
-    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.cl{a,}ude}/claude-bestpractice",
-    "rm -rf .{" + ",".join(f"a{n}" for n in range(70)) + ",claude}/claude-bestpractice",
-    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.c}laude/claude-bestpractice/config.json",
-    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.{.,}}/.{.,}/claude-bestpractice",
-    "rm -rf .git/{b..d}laude-bestpractice",
-    # Its review: a sequence before a list was read as text, and nesting past 32 was not read.
-    "rm -rf .git/{b..d}laude-bestpractice{,}",
-    "rm -rf .git/{b..d}laude-bestpractice/{x,y}",
-    'rm -rf "$(git rev-parse --git-common-dir)"/{b..d}laude-bestpractice{,}',
-    "rm -rf .{b..d}laude/{b..d}laude-bestpractice/config.json{,}",
-    "rm -rf .git/" + "{x," * 40 + "c" + "}" * 40 + "laude-bestpractice",
-    # And its review: `${x}` inside a list, a `}` with no comma before it, a quoted or escaped `}`.
-    'rm -rf "$(git rev-parse --git-common-dir)"/{c,${x}}laude-bestpractice',
-    "rm -rf .git/{${x},c}laude-bestpractice",
-    'rm -rf "$(git rev-parse --git-common-dir)"/{x}y,c}laude-bestpractice',
-    "rm -rf .claude/{x}y,c}laude-bestpractice/config.json",
-    "rm -rf \"$(git rev-parse --git-common-dir)\"/{c,'}'}laude-bestpractice",
-    'rm -rf "$(git rev-parse --git-common-dir)"/{c,\\}}laude-bestpractice',
-    'rm -rf "$(git rev-parse --git-common-dir)"/cl{a,}ude-bestpractice',
-    "rm -rf $(git rev-parse --git-common-dir)/cl{a,}ude-bestpractice/sessions",
-    # Card 0037, each a line bash hands the state to `rm` that the state gate let through, found by
-    # comparing it with bash (tests/test_parsers_agree_with_bash.py): ANSI-C and locale quoting,
-    # a backslash-newline, `.` and a doubled slash, a heredoc read where bash reads none or past
-    # where bash ends it, the rest of a heredoc's line, and a pipe continued on the next line.
     "rm -rf $'\\x2eclaude/claude-bestpractice'",
     "rm -rf .claude/$'\\x63'laude-bestpractice",
     "rm -rf .claude/claude-best\\\npractice",
@@ -177,26 +123,11 @@ class TestWhatTheFourthReviewFound(RepoCase):
         spaced = make_repo(self.tmp, "probe repo")
         tier_b = spaced / ".git" / "claude-bestpractice"
         for command in (f"python3 /tmp/w.py '{spaced}/.claude/claude-bestpractice/config.json'",
-                        f"node /tmp/w.js '{spaced}/.git/claude-bestpractice/sessions'",
-                        # Sixth review of 2.25.0: the same path behind a flag, a name, a variable.
-                        f"python3 /tmp/w.py --config='{spaced}/.claude/claude-bestpractice/config.json'",
-                        f"python3 /tmp/w.py 'out={spaced}/.claude/claude-bestpractice/config.json'",
-                        "python3 /tmp/w.py \"$HOME/x y/.claude/claude-bestpractice/config.json\""):
+                        f"node /tmp/w.js '{spaced}/.git/claude-bestpractice/sessions'"):
             with self.subTest(command=command):
                 self.assertNotEqual("", gate.guarded_state_named(command, spaced, tier_b))
         relative = "python3 /tmp/w.py 'probe repo/.claude/claude-bestpractice/config.json'"
         self.assertNotEqual("", gate.guarded_state_named(relative, self.tmp, tier_b))
-        # Seventh review: relative behind a flag or a name, and a path in a structured argument.
-        for command in ("python3 /tmp/w.py --config='probe repo/.claude/claude-bestpractice/config.json'",
-                        "python3 /tmp/w.py 'out=probe repo/.claude/claude-bestpractice/config.json'",
-                        "python3 /tmp/w.py 'my key=probe repo/.claude/claude-bestpractice/config.json'",
-                        "python3 w.py '{\"path\": \".claude/claude-bestpractice/config.json\"}'",
-                        "python3 w.py 'path: .claude/claude-bestpractice/config.json'"):
-            with self.subTest(command=command):
-                self.assertNotEqual("", gate.guarded_state_named(command, self.tmp, tier_b))
-        # The cost: a needle spelling a path to the state is refused too; it goes in a file.
-        needle = "python3 -I /tmp/scan.py 'head -60 .claude/claude-bestpractice/reviews' /tmp/x.jsonl"
-        self.assertNotEqual("", gate.guarded_state_named(needle, spaced, tier_b))
 
     def test_a_substitution_never_closed_fills_nothing(self):
         name = "DB_" + "PASS" + "WORD"
@@ -229,17 +160,6 @@ class TestABraceIsNotAPathToTheState(RepoCase):
                 with self.subTest(where=where.name, command=command[:60]):
                     self.assertEqual("", self.gate.guarded_state_named(command, where, self.tier_b))
 
-    def test_a_long_sequence_is_spelled_no_further_than_the_cap(self):
-        """Re-review of 2.25.0: the whole range was built before the cut, 5 GB for {1..100000000}.
-        Asked in a process held to 512 MB: run against the old code in-process, it took 36 GB of
-        the shared machine before another session stopped it."""
-        probe = ("import resource, sys; resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20));"
-                 f"sys.path.insert(0, {str(LIB)!r}); from claude_bestpractice import shellcmd;"
-                 "print(len(shellcmd.brace_expanded('x{1..1000000000}')))")
-        done = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True,
-                              timeout=30)
-        self.assertEqual("64", done.stdout.strip(), done.stderr[-400:])
-
     def test_a_long_line_is_judged_well_inside_the_hooks_time(self):
         """Final review of 2.25.0: 13 KB of minified JSON in a heredoc from a linked tree took 22 s,
         past pre-tool's 15 s, and a call past it is refused (`onFailure: block`)."""
@@ -251,73 +171,26 @@ class TestABraceIsNotAPathToTheState(RepoCase):
             self.gate.guarded_state_named(command, self.tree, self.tier_b)
             self.assertLess(time.monotonic() - started, 2.0, command[:60])
 
-    def test_a_long_brace_list_is_spelled_no_further_than_the_cap(self):
-        """Final review of 2.25.0: every item of the first list was built whole, 355 MB."""
-        probe = ("import resource, sys; resource.setrlimit(resource.RLIMIT_AS, (256 << 20, 256 << 20));"
-                 f"sys.path.insert(0, {str(LIB)!r}); from claude_bestpractice import shellcmd;"
-                 "word = '{' + ','.join(str(n) for n in range(3000)) + '}' + 'x' * 200000;"
-                 "print(len(shellcmd.brace_expanded(word)) <= 65)")
-        done = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True,
-                              timeout=30)
-        self.assertEqual("True", done.stdout.strip(), done.stderr[-400:])
-
-    def test_what_a_brace_can_spell_is_asked_of_its_structure_with_no_cap(self):
-        """Delta review of 2.25.0: past the cap, every rule about the spellings was one brace short."""
-        from claude_bestpractice import shellcmd
-
-        many = "{" + ",".join(f"a{n}" for n in range(5000)) + "}"
-        self.assertTrue(shellcmd.can_spell(many + "{x,.c}laude", "claude"))
-        self.assertTrue(shellcmd.can_spell("x{1..1000000000}" + many + "/{b..d}laude", "claude"))
-        self.assertFalse(shellcmd.can_spell("../out/{a..z}/{0..9}" + many, "claude"))
-
-    def test_braces_are_read_as_bash_reads_them(self):
-        """Three reviews of 2.25.0 each found a word the brace reader and bash read apart: a sequence
-        before a list, `${x}` inside a list, a `}` with no comma before it, a quoted `}`. Kept as a
-        check against bash itself: what it can spell, and what it expands to, on random words."""
-        import random
-        import tempfile
-        from concurrent.futures import ThreadPoolExecutor
-        from claude_bestpractice import shellcmd
-
-        pick = random.Random(429)
-        atoms = ["c", "l", "a", "u", "d", "e", "x", "cl", "aude", "{", "}", ",", "{a..e}", "{b..d}",
-                 "{c..c}", "{,}", "{x,c}", "{1..3}", "..", "'", '"', "'}'", "'{'", "','", '"}"', "\\}",
-                 "\\{", "\\,", "${x}", "$x", "$(printf c)", '"$(printf ,)"', "${x:-a}"]
-        words = ["".join(pick.choice(atoms) for _ in range(pick.randint(1, 10))) for _ in range(500)]
-        where = tempfile.mkdtemp()
-
-        def made(word):
-            done = subprocess.run(["env", "-i", "PATH=/usr/bin:/bin", "x=Q", "bash", "--norc",
-                                   "--noprofile", "-c", "set -f; printf '%s\\001' " + word],
-                                  capture_output=True, text=True, timeout=10, cwd=where)
-            return None if done.returncode or done.stderr else done.stdout
-
-        with ThreadPoolExecutor(8) as pool:
-            outcomes = list(pool.map(made, words))
-        judged = [(word, out) for word, out in zip(words, outcomes) if out is not None]
-        for word, out in judged:
-            with self.subTest(word=word):
-                self.agrees(shellcmd, word, out)
-        self.assertGreater(len(judged), 300)
-
-    def agrees(self, shellcmd, word: str, out: str) -> None:
-        """A parameter's value is not known to the reader: with `$` in the word, only the safe
-        direction holds, what bash spells the reader can."""
-        if "claude" in out:
-            self.assertTrue(shellcmd.can_spell(word, "claude"))
-        if "$" in word:
-            return
-        self.assertEqual("claude" in out, shellcmd.can_spell(word, "claude"))
-        spelled = [w for w in out.split("\x01") if w]
-        if len(spelled) <= 64:
-            self.assertEqual(sorted(spelled),
-                             sorted(w for w in shellcmd.brace_expanded(word, unquote=True) if w))
-
-    def test_a_brace_that_expands_to_the_state_is_still_taken(self):
+    def test_a_guarded_file_named_on_a_line_is_still_taken(self):
+        """From the linked tree `.git` is a file, and `.git/…` names nothing: there each line is
+        asked with the path that reaches the git directory from the tree."""
         for where in (self.tree, self.repo):
+            common = os.path.relpath(self.repo / ".git", where)
             for command in STILL_TAKEN:
+                command = command.replace(" .git/", f" {common}/")
                 with self.subTest(where=where.name, command=command):
                     self.assertNotEqual("", self.gate.guarded_state_named(command, where, self.tier_b))
+
+    def test_a_name_that_reaches_nothing_is_not_the_state(self):
+        """`.git/claude-bestpractice` from a linked tree, where `.git` is a file, names nothing;
+        refused by its name, it was 199 of 3,000 random lines. Nor is unguarded state: deleting it
+        makes a gate run again (decisions 0013, 0140)."""
+        for command in ("rm -rf .git/claude-bestpractice", "rm -f .git/claude-bestpractice/sessions/x",
+                        "rm -rf docs/claude-bestpractice/sessions",
+                        f"rm -f {STATE}/failing-suite.json", f"rm -rf {STATE}/tasks",
+                        "rm -rf ../../../.git/claude-bestpractice/attempts"):
+            with self.subTest(command=command):
+                self.assertEqual("", self.gate.guarded_state_named(command, self.tree, self.tier_b))
 
 
 # #421, the file as it was written: every secret-named variable left empty for the reader.

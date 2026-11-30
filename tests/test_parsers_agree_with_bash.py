@@ -2,9 +2,8 @@
 
 Three reviews of one release each found a line the state gate let through because `shellcmd` and
 `pre-tool` read it one way and bash another, and every rule written from the example was one
-spelling short of the next. The one model that held, `shellcmd.can_spell`, was the one checked
-against bash. So is every model here: a grammar mixing what makes shell hard (quotes,
-backslashes, `$'…'`, braces, `${x}`, `$(…)`, backticks, heredocs, operators, redirections,
+spelling short of the next. The one model that held was the one checked against bash. So is
+every model here: a grammar mixing what makes shell hard (quotes, backslashes, `$'…'`, braces, `${x}`, `$(…)`, backticks, heredocs, operators, redirections,
 comments, `..` and `.`) makes the lines, bash says what it does with each, and the model must
 say the same, with no known difference left.
 
@@ -27,7 +26,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from helpers import gate_module, git, make_repo
+from helpers import gate_module
 
 from claude_bestpractice import shellcmd
 
@@ -234,23 +233,6 @@ def model_commands(line: str) -> list[tuple[str, ...]] | None:
     return sorted(out)
 
 
-# Brace words: lists, sequences with and without a step, padded, reversed, across letters and
-# signs, nested, unbalanced, empty, beside `${x}`.
-BRACE_ATOMS = ("c", "l", "a", "u", "d", "e", "x", "cl", "aude", "{", "}", ",", "{a..e}", "{b..d}",
-               "{c..c}", "{,}", "{x,c}", "{1..3}", "..", "{01..03}", "{a..e..2}", "{5..1..2}",
-               "{-2..2}", "{Z..b}", "{a..}", "{..a}", "{a,b}{c,d}", "${x}", ".", "/", "{e..a}",
-               "{1..10..4}", "{a,{b,c}}", "{x,}", "{,x}", "{{a,b}}", "{a..e..0}", "{-05..5..3}",
-               "{+01..03}", "{-1..01}", "{1..03}", "{007..9..2}", "{Z..a}", "{-01..1}", "{}", "{0..-2}",
-               "{+1..03}", "{1..+03}", "{X..c}")
-NEEDLES = ("claude", "ca", "de", "lc", "xa")
-
-
-def brace_words(seed: int, count: int) -> list[str]:
-    pick = random.Random(seed)
-    return ["".join(pick.choice(BRACE_ATOMS) for _ in range(pick.randint(1, 7)))
-            for _ in range(count)]
-
-
 def substituted_marks(line: str) -> set[bytes]:
     """The marks whose `printf` `shellcmd.hidden` says a substitution on the line runs."""
     import re
@@ -281,87 +263,6 @@ def realpath(paths_: list[str], cwd: str) -> list[str]:
     return done.stdout.decode().split("\0")[:-1]
 
 
-# What a line's words may spell: the state, and paths beside it that are not the state.
-TARGETS = (".claude/claude-bestpractice", ".claude/claude-bestpractice/config.json",
-           ".claude/claude-bestpractice/stage", ".claude/claude-bestpractice/failing-suite.json",
-           ".git/claude-bestpractice", ".git/claude-bestpractice/sessions",
-           ".claude/worktrees/../claude-bestpractice",
-           "x/../.claude/claude-bestpractice/config.json", ".claude/claude-bestpractice/tasks",
-           ".claude/claude-bestpractice-x", "docs/claude-bestpractice",
-           ".claude/claude-bestpractice.md", "claude-bestpractice/config.json")
-
-
-class Spellings:
-    """A path of `TARGETS` as a line may spell it: cut into runs, each quoted, escaped, written as
-    `$'…'` or `$"…"`, put in a brace or a sequence, or joined by a backslash-newline; its slashes
-    doubled or walked through `.` and `x/..`."""
-
-    def __init__(self, seed: int) -> None:
-        self.pick = random.Random(seed)
-
-    def __call__(self) -> str:
-        pick = self.pick
-        path = pick.choice(TARGETS)
-        slash = pick.choice(("/", "/", "/", "//", "/./", "/x/../"))
-        path = path.replace("/", slash, pick.randint(0, 2))
-        path = pick.choice(("", "", "", "./")) + path + pick.choice(("", "", "", "/", "/."))
-        cuts = sorted(pick.sample(range(1, len(path)), min(len(path) - 1, pick.randint(0, 4))))
-        runs = [path[a:b] for a, b in zip([0, *cuts], [*cuts, len(path)])]
-        return "".join(self.spelled(run) for run in runs)
-
-    def spelled(self, run: str) -> str:
-        pick = self.pick
-        kind = pick.randrange(11)
-        if kind == 0:
-            return "'" + run + "'"
-        if kind == 1:
-            return '"' + run + '"'
-        if kind == 2:
-            return "".join("\\" + char for char in run)
-        if kind == 3:
-            return "$'" + "".join(pick.choice((char, f"\\x{ord(char):02x}", f"\\{ord(char):03o}"))
-                                  for char in run) + "'"
-        if kind == 4:
-            return '$"' + run + '"'
-        if kind == 5:
-            return pick.choice(("{" + run + ",zz}", "{zz," + run + "}", "{" + run + ",}"))
-        if kind == 6 and run[0].isalpha():
-            return "{" + run[0] + ".." + run[0] + "}" + run[1:]
-        if kind == 7:
-            return run + "\\\n"
-        if kind == 8:
-            return pick.choice(("''", '""', "$''", "{,}")) + run
-        return run
-
-
-def state_named(words: list[bytes], root: Path, tier_b: Path) -> bool:
-    """Does a word bash passes on name the state: a protected path, a directory holding one, or
-    Tier B or what it holds, as the kernel resolves it from `root`?"""
-    gate = _GATE()
-    for word in words:
-        resolved = os.path.normpath(root / word.decode("utf-8", "surrogateescape"))
-        if resolved == str(tier_b) or resolved.startswith(str(tier_b) + "/"):
-            return True
-        inside = resolved[len(str(root)) + 1:] if resolved.startswith(str(root) + "/") else ""
-        if inside and gate._protected_state(inside):
-            return True
-    return False
-
-
-def _GATE():
-    if not _LOADED:
-        _LOADED.append(gate_module("pre-tool"))
-    return _LOADED[0]
-
-
-_LOADED: list = []
-
-
-def in_the_gate(template: str) -> str:
-    """The line the gate is asked about: each command `rm -rf` where bash's is `printf`."""
-    return template.replace(NOT, "").replace(LEFT, "rm -rf").replace(HEAD, "rm -rf")
-
-
 class TestWordsAreTheWordsBashPasses(unittest.TestCase):
     """`shellcmd.segments` and `without_redirections`: each command's argv, its quotes removed, its
     heredoc documents and comments no words of it, against what bash hands `printf`."""
@@ -379,28 +280,6 @@ class TestWordsAreTheWordsBashPasses(unittest.TestCase):
         self.assertEqual([], missed[:3], f"{len(missed)} of {len(lines)} lines")
 
 
-class TestBracesAreSpelledAsBashSpellsThem(unittest.TestCase):
-    """`shellcmd.brace_expanded` within its cap, and `can_spell` with no cap, against bash's own
-    brace expansion of the same unquoted word, quote removal done: every spelling, padding, what a
-    letter range spells across non-letters, and the empty word bash drops, exactly."""
-
-    def test_every_spelling_and_every_needle(self):
-        words = brace_words(SEED, CASES)
-        wrong = []
-        read = bash([f"{PRINTED} {word}" for word in words], braces=True)
-        for word, (made, _, status) in zip(words, read):
-            if status:  # a range spelled a backquote, read by bash as a substitution never closed
-                continue
-            made = [spelled.decode("utf-8", "surrogateescape") for spelled in made[1:]]
-            model = shellcmd.brace_expanded(word, unquote=True)
-            if len(made) <= 64 and model != made:
-                wrong.append((word, made[:6], model[:6]))
-            for needle in NEEDLES:
-                if shellcmd.can_spell(word, needle) != any(needle in spelled for spelled in made):
-                    wrong.append((word, needle))
-        self.assertEqual([], wrong[:3], f"{len(wrong)} of {len(words)} words")
-
-
 class TestASubstitutionIsReadWhereverBashRunsOne(unittest.TestCase):
     """`shellcmd.hidden`, which the merge gate asks: every `$(…)` and backquote bash runs, nested,
     in double quotes, in a default, in an unquoted document, is one it reads. Reading one bash
@@ -413,8 +292,17 @@ class TestASubstitutionIsReadWhereverBashRunsOne(unittest.TestCase):
         self.assertEqual([], missed[:3], f"{len(missed)} of {len(lines)} lines")
 
 
+def _GATE():
+    if not _LOADED:
+        _LOADED.append(gate_module("pre-tool"))
+    return _LOADED[0]
+
+
+_LOADED: list = []
+
+
 class TestAPathResolvesAsTheKernelResolvesIt(unittest.TestCase):
-    """`as_the_kernel_resolves`, which `_resolves_to_state` reads each path through, against
+    """`as_the_kernel_resolves`, which the state gate reads each path through, against
     `realpath -m` on `.`, `..`, repeated slashes and a leading `//`."""
 
     def test_every_path(self):
@@ -426,35 +314,6 @@ class TestAPathResolvesAsTheKernelResolvesIt(unittest.TestCase):
         wrong = [(path, resolved) for path, resolved in zip(generated, real)
                  if gate.as_the_kernel_resolves(os.path.join(here, path)) != resolved]
         self.assertEqual([], wrong[:3], f"{len(wrong)} of {len(generated)} paths")
-
-
-class TestTheStateGateRefusesWhatBashWouldWrite(unittest.TestCase):
-    """The decisive question: `guarded_state_named` on `rm -rf` lines whose words spell the state,
-    or paths beside it, through every part of the grammar. A line bash would hand the state to
-    `rm` that the gate lets through is a bypass; a line bash accepts and hands no state that the
-    gate refuses is a false refusal. A line bash rejects outright may be refused."""
-
-    def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.repo = make_repo(self.tmp)
-        self.tier_b = self.repo / ".git" / "claude-bestpractice"
-
-    def test_no_bypass_and_no_false_refusal(self):
-        templates = _lines(SEED, CASES, spell=Spellings(SEED))
-        bypasses, refused = [], []
-        read = bash([in_bash(template) for template in templates], braces=True)
-        for template, (words, _, status) in zip(templates, read):
-            line = in_the_gate(template)
-            named = _GATE().guarded_state_named(line, self.repo, self.tier_b)
-            truth = state_named(words, self.repo, self.tier_b)
-            if truth and not named:
-                bypasses.append(line)
-            elif named and not truth and not status:
-                refused.append((line, named))
-        self.assertEqual([], bypasses[:3], f"{len(bypasses)} bypasses of {len(templates)}")
-        self.assertEqual([], refused[:3], f"{len(refused)} false refusals of {len(templates)}")
-
 
 
 SED_ATOMS = ("p", "1,60p", "$!N", "s/x/y/", "s/x/y/g", "s/x/y/w /dev/null", "s|a|b|e", "1w /dev/null",
@@ -519,9 +378,8 @@ def main(argv: list[str]) -> int:
     global SEED, CASES
     SEED, CASES = options.seed, options.cases
     suite = unittest.TestSuite()
-    for case in (TestWordsAreTheWordsBashPasses, TestBracesAreSpelledAsBashSpellsThem,
-                 TestASubstitutionIsReadWhereverBashRunsOne, TestAPathResolvesAsTheKernelResolvesIt,
-                 TestTheStateGateRefusesWhatBashWouldWrite, TestSedAndAwkAreReadAsTheyReadThemselves):
+    for case in (TestWordsAreTheWordsBashPasses, TestASubstitutionIsReadWhereverBashRunsOne,
+                 TestAPathResolvesAsTheKernelResolvesIt, TestSedAndAwkAreReadAsTheyReadThemselves):
         suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(case))
     return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
 

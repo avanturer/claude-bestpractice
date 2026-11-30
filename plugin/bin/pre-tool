@@ -18,6 +18,7 @@ import contextlib
 import functools
 import os
 import shlex
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -45,44 +46,37 @@ SIGNATURE_HISTORY = 64
 LAST_CALL_AT = "_last_call_at"
 POLL_GAP = 5.0
 
-# The files that decide what the gates do. Everything else under .claude/claude-bestpractice/ is
-# the agent's to write — tasks, decisions, dead ends are all meant to be written by it (#102,
-# tests/test_evidence_integrity.py); `claude-bp-plan` gives a card no more than a session has.
-# These are not: they are the rules, and the party being ruled does not amend them.
-PROTECTED_STATE = (
-    ".claude/claude-bestpractice/config.json",
-    ".claude/claude-bestpractice/stage/",
-    ".claude/claude-bestpractice/slop-budget.json",
-    # The record of a failing suite. Not on this list until round six, while every
-    # elaborate defence of *clearing* it was being built — and the gate's own denial text
-    # told the agent "everything else under .claude/claude-bestpractice/ is yours to write", which
-    # was true and was an instruction. `rm .claude/claude-bestpractice/failing-suite.json` was
-    # allowed, silently, and ended the whole argument in one call.
-    ".claude/claude-bestpractice/failing-suite.json",
-    ".claude/claude-bestpractice/last-green.json",
-)
+# What a session may not write or delete: each a file whose write or deletion lets a session SKIP
+# a check, where deleting anything else of the plugin's state only makes a gate run it again, since
+# no pass is ever taken from state (decisions 0013, 0140). The threat is an honest mistake, a
+# cleanup or a fix aimed at the wrong file, not an adversary. Tier A, in each tree and the main
+# checkout, by path from the tree's root:
+GUARDED_TIER_A = {
+    ".claude/claude-bestpractice/config.json": "the gate switches and the suites the founder named",
+    ".claude/claude-bestpractice/stage/": "the stage ratchet: deleted, fewer gates hold",
+    ".claude/claude-bestpractice/slop-budget.json": "the slop ratchet's budget: raised, more passes",
+    ".claude/claude-bestpractice/last-green.json": "an older copy's green record, still read as one",
+}
+PROTECTED_STATE = tuple(GUARDED_TIER_A)
+# And in Tier B, by name under it:
+GUARDED_TIER_B = {
+    config.SWITCH_REQUESTS: "the founder's grants: gate switches and the merge, release, migration, "
+                            "refreeze and nopr words",
+    founder.WORDS: "the founder's recorded words",
+    freeze.DIRNAME: "a card's frozen tests: deleted, they may be edited",
+    evidence.GREEN_DIR: "a branch's passing run, which the merge gate takes as evidence",
+    evidence.RUN_FILE: "that a suite ran on a branch",
+    mergecheck.REVIEWS_DIR: "the reviews a merge needs",
+    evidence.NONCE_DIR: "the token that turns the Stop gate off inside its own run",
+    evidence.SETTLED_DRIFT: "drift the Stop gate gave up on and asks about no more",
+    sessions.SESSIONS_DIR: "each session's baseline, which its diff is measured from (#32)",
+}
 
-# The OTHER half of the enforcement state. `config.json` was refused as "the plugin's own
-# enforcement state" while everything under the git common directory — session records,
-# baselines, the block counter — stayed writable, and `evidence-gate` trusts all of it.
-# Reported as issue #32, with two working bypasses of a gate that was blocking a red suite:
-#
-#   1. commit the broken change, then set `baseline_commit` to the new HEAD. `changed_files`
-#      comes back empty, the suite is never run, and NOTHING is recorded — no unverified
-#      entry, no open item. The next session sees a clean history. This is the serious one.
-#   2. set `tool_signatures._consecutive_blocks` to the ceiling. One integer, and the turn
-#      ends as "finishing UNVERIFIED after 4 blocked attempts" — indistinguishable from a
-#      session that genuinely hit it.
-#
-# The threat model is not a malicious founder. It is an agent that has been blocked four
-# times looking for the shortest way to end the turn, in a directory whose path this
-# plugin PRINTS on the board, holding plain JSON whose field names say what they do.
-#
-# Resolved rather than repo-relative: in a worktree the common directory lives in the main
-# checkout, so this path is not under our tree at all and no relative rule would see it.
+
 def _protected_absolute(ctx) -> list:
-    """Paths outside the working tree that are still the plugin's own state."""
-    return [store.tier_b(ctx), ci.hook_path(ctx)]
+    """The guarded paths outside the working tree: Tier B's, and the pre-push hook this plugin
+    installs, without which the push check does not run."""
+    return [store.tier_b(ctx, name) for name in GUARDED_TIER_B] + [ci.hook_path(ctx)]
 
 
 def _protected_state(relpath: str) -> bool:
@@ -109,15 +103,13 @@ def _protected_state(relpath: str) -> bool:
 
 
 # ---------------------------------------------------------------------------------------------
-# Enforcement state named on a shell line, however the line spells it.
+# A guarded file named on a shell line (decision 0140).
 #
-# The rules above read the paths a command writes, and a path is only read where it is written
-# out: `rm .claude/claude-bestpractice/failing-*.json`, `f=…/config.json; echo > "$f"`,
-# `perl -pi`, `dd of=`, `find -delete`, `git checkout HEAD~1 -- …/config.json` and a redirect
-# into `"$(git rev-parse --git-common-dir)/claude-bestpractice/switch-requests.json"`, where
-# the founder's `+merge` and `enabled off` are kept, each went through with no decision. So
-# the question is asked the other way round: a command that is not a plain read and names
-# this state is refused, whatever it would have done there.
+# A word of the line, as bash hands it on, that resolves from where its command runs to a
+# guarded file or a directory holding one, in a command that does more than look. Words only:
+# a path the line builds at run time (a variable, `$(…)`, a brace, a pattern, code an
+# interpreter runs) is not seen, and is not meant to be. The gate stops the honest mistake that
+# names the file; it is not a sandbox.
 
 # Words that make a shell name a variable: what follows them is read as an assignment.
 _DECLARES = frozenset({"export", "local", "declare", "readonly", "typeset"})
@@ -126,91 +118,110 @@ _DECLARES = frozenset({"export", "local", "declare", "readonly", "typeset"})
 _GIT_LEAVES_FILES = shellcmd.GIT_READS | {"add", "commit", "push", "fetch"}
 _FIND_ACTS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf",
                         "-fls"})
-# What stands in front of a program on a line, with the options and numbers it takes.
 _SETS_A_NAME = re.compile(r"^[A-Za-z_]\w*=")
-# The Tier B directory as a line names it without knowing where it is: under the git
-# directory git is asked for, or by a file kept nowhere else.
-_STATE_BY_NAME = re.compile(
-    r"\.git/claude-bestpractice|(?:git-common-dir|--git-dir|git-path)\S*claude-bestpractice"
-    r"|claude-bestpractice/(?:switch-requests|founder-words|merges-pending|pull-requests"
-    r"|sessions|leases|unverified|settled-drift|released-claims|migrations|green|runs"
-    r"|freezes|merge-lane|reviews)\b")
+# What only looks at what it names. git's `add` and `commit` leave the file as it is, and carry
+# the founder's change to config.json into a commit.
+_LOOKS = frozenset({"cat", "less", "head", "tail", "grep", "rg", "jq", "wc", "stat", "ls", "file",
+                    "diff"})
+_GIT_LOOKS = frozenset({"log", "show", "diff", "status", "add", "commit"})
+# Lines run inside lines past this depth are not read.
+_DEEPEST = 32
 
 
-def _names_guarded_state(word: str, tier_b: str, raw: str = "", budget: list[int] | None = None) -> bool:
-    """Does this word of a shell line point at enforcement state: a protected file, a directory
-    holding one, a pattern that matches either, or Tier B by its path or by name?
+def guarded_state_named(command: str, cwd: Path, tier_b: Path,
+                        trees: list[Path] | None = None) -> str:
+    """The word of this shell line that is a guarded file of the plugin's state (`GUARDED_TIER_A`
+    in each of `trees`, `GUARDED_TIER_B` under `tier_b`) or a directory holding one, in a
+    command that does more than look or in a redirection that writes; "" for none.
 
-    A brace is read as bash expands it, and only then: `{failing-suite,last-green}.json` is two
-    names, and `{}`, `{{.Names}}`, `{enclosingToolUseId:me}` and a Python dict are text. Any
-    brace at all used to answer yes, and from a linked tree, whose path holds `.claude/`, every
-    word of a line is read under that path: `find … -exec rm {} +`, `docker ps --format
-    '{{.Names}}'`, a `python3 -c` with a dict in it and a grep for minified JavaScript were
-    each refused as writing the plugin's state, 39 lines in a fortnight of one machine (#417)."""
-    name = word.replace("\\", "/").casefold()
-    if tier_b.casefold() in name or _STATE_BY_NAME.search(name) or _resolves_to_state(name):
-        return True
-    # Expanded as bash expands it: from the word as typed, quotes and backslashes still in it, then
-    # their removal. Expanded after it, `{c,'}'}laude` lost the quote that kept `}` text (reviewing
-    # 2.25.0). Where the word as typed is not known, the word as handed on.
-    budget = [0] if budget is None else budget
-    spellings = ([spelled.replace("\\", "/").casefold()
-                  for spelled in shellcmd.brace_expanded(raw, unquote=True, budget=budget)]
-                 if raw else shellcmd.brace_expanded(name, budget=budget))
-    # One bash would still expand past the cap is a pattern, as every brace once was.
-    if any(shellcmd.still_expands(run.group(), budget) for spelled in spellings
-           for run in _CLAUDE_RUN.finditer(spelled)):
-        return True
-    if _past_the_cap_near_the_state(raw.casefold() if raw else name, spellings, tier_b, budget):
-        return True
-    # A word that is one path names the state by name through a brace too, `.git/claude-{…}`;
-    # in code, whose text a brace splices across, only a path in a literal does (#417). A space
-    # inside `$(…)` is the substitution's, not code's: `"$(git rev-parse --git-common-dir)"/cl{a,}ude-…`.
-    if not any(char.isspace() for char in _SUBSTITUTION.sub("$()", name)) and any(
-            _STATE_BY_NAME.search(spelled) for spelled in spellings):
-        return True
-    # Every spelling is a path as the kernel reads it, `..` included: `.claude/worktrees/{..,x}/`
-    # reached the state when `..` was resolved only on the word as written (reviewing 2.25.0).
-    return any(_names_protected(spelled) or _resolves_to_state(spelled) for spelled in spellings)
+    Each word is the value `shellcmd.parse` hands on, quotes removed, resolved from where its
+    command runs: a `cd` earlier on the line, git's `-C`. A line run inside it (a shell's `-c`
+    string, a substitution) is read the same way. `trees`: the working trees whose Tier A is
+    guarded, every tree of the repository when not given."""
+    common = Path(tier_b).parent
+    roots = _trees_of(common) if trees is None else trees
+    guarded = [(as_the_kernel_resolves(os.path.join(os.path.realpath(tier_b), name)).casefold(),
+                os.path.realpath(common).casefold()) for name in GUARDED_TIER_B]
+    for root in roots:
+        real = os.path.realpath(root).casefold()
+        guarded += [(f"{real}/{rel.rstrip('/')}", real) for rel in GUARDED_TIER_A]
+    return _named_in(command, os.path.realpath(cwd), guarded, 0)
 
 
-_SUBSTITUTION = re.compile(r"\$\([^()]*\)")
-# A linked tree's own path, up to and with `.claude/worktrees/<name>/`: every word of a line run
-# there is read under it, and this repository's own folder name holds `claude`.
-_A_TREES_OWN_PREFIX = re.compile(r"(?<![^\s'\"])[^\s'\"]*?\.claude/worktrees/[^/\s'\"{},]*/")
-def _past_the_cap_near_the_state(name: str, spellings: list[str], tier_b: str,
-                                 budget: list[int]) -> bool:
-    """A path bash still expands past `shellcmd`'s cap is a pattern, and one that can spell
-    `claude` past the repository's own root and a linked tree's own prefix may spell the state.
+def _trees_of(common: Path) -> list[Path]:
+    """Every working tree of the repository whose git directory is `common`, as git lists them."""
+    try:
+        out = gitctx._run(["--git-dir", str(common), "worktree", "list", "--porcelain"], common)
+    except (GitError, OSError, subprocess.SubprocessError):
+        return []
+    return [Path(line[len("worktree "):]) for line in out.splitlines() if line.startswith("worktree ")]
 
-    Asked of the braces' structure (`shellcmd.can_spell`), not of a list of spellings: each rule
-    written for what lay past the cap was one brace short, `{a0,…,a69,.}claude/…` and
-    `{…,.{.,}}/.{.,}/claude-…` among them (reviewing 2.25.0). Code is not a path: a heredoc whose
-    six sets ran past the cap, with `.git` in a comment, was refused for it (the replay's find)."""
-    if any(char.isspace() for char in _SUBSTITUTION.sub("$()", name)):
+
+def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth: int) -> str:
+    read = shellcmd.parse(text)
+    for at, command in enumerate(read.commands):
+        if depth < _DEEPEST:
+            for inner in shellcmd.lines_run_by(read, at):
+                found = _named_in(inner, here, guarded, depth + 1)
+                if found:
+                    return found
+        argv = [word.value for word in command.words]
+        start = 0
+        while start < len(argv) and _SETS_A_NAME.match(argv[start]):
+            start += 1
+        start = _past_what_stands_in_front(argv, start)
+        run = command.words[start:]
+        if run and run[0].value in ("cd", "pushd"):
+            here = _moved(here, run[1:])
+            continue
+        where = _git_runs_at(here, [word.value for word in run])
+        for found in command.redirections:
+            if found.writes() and _is_guarded(found.target, where, guarded):
+                return found.target.value
+        if not run or _only_looks([word.value for word in run]):
+            continue
+        named = next((word.value for word in run[1:] if _is_guarded(word, where, guarded)), "")
+        if named:
+            return named
+    return ""
+
+
+def _moved(here: str | None, words: list) -> str | None:
+    """Where a `cd` or `pushd` leaves the line: its one word resolved, None where unknown."""
+    targets = [word for word in words if not word.value.startswith("-")]
+    if here is None or len(targets) != 1 or targets[0].expands:
+        return None
+    return os.path.realpath(os.path.join(here, targets[0].value))
+
+
+def _git_runs_at(here: str | None, argv: list[str]) -> str | None:
+    """Where a command runs: git's `-C` from `here`, else `here`."""
+    if here is None or not argv or argv[0].rsplit("/", 1)[-1] != "git":
+        return here
+    at = 1
+    while at + 1 < len(argv) and argv[at] == "-C":
+        here = os.path.join(here, argv[at + 1])
+        at += 2
+    return here
+
+
+def _only_looks(argv: list[str]) -> bool:
+    program = argv[0].rsplit("/", 1)[-1]
+    if program == "git":
+        return gitpolicy.split_git(argv)[1] in _GIT_LOOKS
+    return program in _LOOKS
+
+
+def _is_guarded(word, here: str | None, guarded: list[tuple[str, str]]) -> bool:
+    """Whether a word, as the kernel resolves it from `here`, is a guarded path, what one holds,
+    or a directory inside its tree (or under the git directory) holding one."""
+    value = word.value
+    if word.expands or not value or value.startswith("~") or (here is None and value[:1] != "/"):
         return False
-    if not any(shellcmd.still_expands(spelled, budget) for spelled in spellings):
-        return False
-    root = os.path.dirname(os.path.dirname(tier_b.rstrip("/"))).replace("\\", "/").casefold()
-    bare = name.replace(root + "/", "") if root else name
-    return shellcmd.can_spell(_A_TREES_OWN_PREFIX.sub("", bare), "claude", budget)
-
-
-def _resolves_to_state(name: str) -> bool:
-    """Whether a path in `name` through `..`, `.` or a repeated slash is the state as the kernel
-    resolves it: `.claude/worktrees/../claude-bestpractice`, `.claude//claude-bestpractice`,
-    `.claude/claude-bestpractice/.`. Each path apart: normalised whole, a later `'../../x'` in code
-    ate the state's name before it (found reviewing 2.25.0)."""
-    if not _UNRESOLVED.search(name):
-        return False
-    return any(_STATE_BY_NAME.search(resolved) or _names_protected(resolved)
-               for resolved in (as_the_kernel_resolves(run) for run in _BARE_RUN.findall(name)
-                                if _UNRESOLVED.search(run)))
-
-
-# What the kernel takes out of a path: `..`, a `.` between slashes or at the end, a doubled slash.
-# Not a trailing slash alone: a sentence quoting `.claude/claude-bestpractice/` names nothing.
-_UNRESOLVED = re.compile(r"\.\.|/\.(?:/|$|(?=[\s'\"]))|//")
+    path = as_the_kernel_resolves(os.path.join(here or "/", value)).casefold()
+    return any(path == target or path.startswith(target + "/")
+               or (target.startswith(path + "/") and path.startswith(floor + "/"))
+               for target, floor in guarded)
 
 
 def as_the_kernel_resolves(path: str) -> str:
@@ -218,45 +229,6 @@ def as_the_kernel_resolves(path: str) -> str:
     aside: `os.path.normpath`, save that it keeps two leading slashes, which Linux reads as one."""
     resolved = os.path.normpath(path)
     return resolved[1:] if resolved.startswith("//") else resolved
-
-
-_BARE_RUN = re.compile(r"[^\s'\"`()<>|;&,=]+")
-
-
-_PATH_RUN = re.compile(r"[^\s'\"`()<>|;&,]*")
-_LITERAL_OPENS = re.compile(r"[(\[,=]\s*['\"][^'\"\s]*$")
-
-
-def _a_literal_in_code(name: str, at: int) -> bool:
-    """Whether the path starting at `at` sits in a string literal handed to a call, an index
-    or an assignment: `Path('…`, `open("…`, `p = '…`."""
-    return bool(_LITERAL_OPENS.search(name, max(0, at - 200), at))
-
-
-def _names_protected(name: str) -> bool:
-    """`_names_guarded_state` for one spelling with no brace left to expand: from each
-    `.claude/` in it, a protected path, a directory holding one, or a pattern matching either.
-    Each, because a linked tree's own path is `…/.claude/worktrees/<name>/`."""
-    import fnmatch
-
-    at = name.find(".claude/")
-    while at >= 0:
-        tail = name[at:].rstrip("/")
-        # Code an interpreter reads names the directory as a string handed to a call,
-        # `Path('.claude/claude-bestpractice')`: the path as it runs to the quote that ends it.
-        # Only there: a sentence quoting the path in a report's argument names nothing.
-        spelled = _PATH_RUN.match(tail).group(0).rstrip("/") if _a_literal_in_code(name, at) else tail
-        for path in PROTECTED_STATE:
-            guarded = path.rstrip("/")
-            if guarded in name or guarded.startswith((tail + "/", spelled + "/")):
-                return True
-            if any(mark in tail for mark in "*?["):
-                parts = guarded.split("/")
-                holders = ["/".join(parts[:count]) for count in range(2, len(parts) + 1)]
-                if any(fnmatch.fnmatchcase(holder, tail) for holder in holders):
-                    return True
-        at = name.find(".claude/", at + 1)
-    return False
 
 
 def _reads_what_it_names(argv: list[str]) -> bool:
@@ -325,247 +297,6 @@ def _awk_programs(words: list[str]) -> list[str] | None:
         elif word == "--" or not word.startswith("-"):
             return programs or (words[at:at + 1] if word == "--" else [word])
     return programs or None
-
-
-def _may_be_written(run: list[str]) -> list[int]:
-    """Where in a command's arguments, its program first, the words stand that can name what it
-    writes: every one, save for `cp`'s, which writes its destination and only reads the rest. A
-    session copies a record out to look at it, and that copy is a read of the record."""
-    # A script's argument is a path wherever it names one, spaces and all: a needle that spells a
-    # path to the state is refused too, and goes in a file the script reads. Three releases of
-    # "a spaced argument is text" each let a path to the state through behind a flag, a name
-    # or a directory with a space in it (reviews of 2.25.0); decision 0084's cost stands.
-    every = list(range(1, len(run)))
-    if not run or run[0].rsplit("/", 1)[-1] != "cp":
-        return every
-    for at in every:
-        if run[at] in ("-t", "--target-directory"):
-            return [at + 1] if at + 1 < len(run) else []
-        if run[at].startswith("--target-directory="):
-            return [at]
-    return [at for at in every if not run[at].startswith("-")][-1:]
-
-
-def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
-    """The word of this shell line that names enforcement state where something on the line
-    is not a plain read, or "" when nothing does.
-
-    Read through `shellcmd.parse`, the one model of a line every gate shares: each word as bash
-    spells it (braces expanded from the word as typed, `$'…'` decoded, a backslash-newline gone),
-    each redirection's target, each document, and every line the line runs as one of its own (a
-    substitution, a shell's `-c` string, `eval`, a document a shell reads), judged as a line
-    where it runs. A typed-word map, a "shell word" pattern and a second quote reader each read
-    a word another way than bash, and each difference was a way to the state (PR #429's reviews).
-
-    Asked of each pipeline, because a read of the state piped into a command that acts is how
-    `ls …/failing-*.json | xargs rm` took it. A name the line gives a variable, a redirection's
-    target, a word that only names the state from the directory a `cd` left the line in, and a
-    document an interpreter reads as its code are each asked as well. A `cd` whose own word names
-    the state puts every word after it inside the state; one to a place the line cannot spell
-    leaves the words after it unplaced, judged by their own names alone.
-
-    A name the line gives a variable names the state wherever the variable is used after it,
-    and is judged there like the path itself: `C=<state>; ls "$C"` is a read, and was refused
-    with every line that kept the path in a variable, 37 of the 21,527 a founder's sessions
-    ran in a week, nearly all of them looking at why a gate had refused. A command the name
-    is handed to in its environment (`T=<state> python3 …`) is one that names it.
-    """
-    reading = _StateReading(str(tier_b))
-    if not reading.may_name(command, 0):
-        return ""
-    return reading.line(command, cwd, set(), 0)
-
-
-class _StateReading:
-    """One line's reading by the state gate: the Tier B path, and the brace reader's budget, which
-    the whole line shares. Per word, eight words of 1,500 braces took 10.4 s of the hook's 15."""
-
-    def __init__(self, tier_b: str) -> None:
-        self.tier_b = tier_b
-        self.budget = [0]
-
-    def may_name(self, text: str, depth: int) -> bool:
-        """Whether any word of the line, or of a line it runs, can spell this plugin's name: as
-        bash hands it on, or through a brace (`cl{a,}ude-bestpractice` holds no such run)."""
-        if "claude-bestpractice" in _UNQUOTED.sub("", text.casefold()):
-            return True
-        if depth > _DEEPEST:
-            return True
-        read = shellcmd.parse(text)
-        for at, command in enumerate(read.commands):
-            words = [*command.words, *(found.target for found in command.redirections
-                                       if found.target)]
-            for word in words:
-                spelled = word.text.casefold()
-                if "claude-bestpractice" in shellcmd.unquoted(spelled) or (
-                        "{" in spelled and shellcmd.can_spell(spelled, "claude", self.budget)):
-                    return True
-            if any(self.may_name(inner, depth + 1) for inner in shellcmd.lines_run_by(read, at)):
-                return True
-        return False
-
-    def line(self, text: str, here: Path | None, held: set[str], depth: int) -> str:
-        """The word of the line `text`, run at `here` (None: nobody knows where), that names the
-        state where its pipeline acts; "" for none."""
-        if depth > _DEEPEST:
-            return " ".join(text.split())[:120]
-        read = shellcmd.parse(text)
-        place = _Place(here)
-        start = 0
-        for at, command in enumerate(read.commands):
-            if command.joint in ("|", "|&"):
-                continue
-            named = self.pipeline(read, range(start, at + 1), place, held, depth)
-            if named:
-                return " ".join(named.split())[:120]
-            if at == start:
-                place.moved_by(read.commands[at], self)
-            start = at + 1
-        if not read.complete and _names_guarded_state(text, self.tier_b):
-            # Bash would not run it as read here: what it names, it names as text.
-            return " ".join(text.split())[:120]
-        return ""
-
-    def names(self, value: str, raw: str, place: "_Place", held: set[str]) -> bool:
-        """Does a word, handed on as `value` and typed as `raw`, name the state where it stands?"""
-        if _names_guarded_state(value, self.tier_b, raw, self.budget) or _uses(raw, held):
-            return True
-        if place.in_state:
-            # A path of its own, absolute or from home or a variable, is where it says.
-            return value[:1] not in ("-", "/", "~", "$", "")
-        inside = place.inside()
-        return bool(inside and value[:1] not in ("-", "/", "~", "$")
-                    and _names_guarded_state(f"{inside}/{value}", self.tier_b, f"{inside}/{raw}",
-                                             self.budget))
-
-    def pipeline(self, read, ats, place: "_Place", held: set[str], depth: int) -> str:
-        named, acts = "", False
-        for at in ats:
-            command = read.commands[at]
-            for inner in shellcmd.lines_run_by(read, at):
-                found = self.line(inner, place.here, held, depth + 1) or (
-                    inner if _uses(inner, held) else "")
-                if found:
-                    return found
-            words = command.words
-            first, handed = self.assignments(words, place, held)
-            argv = [word.value for word in words]
-            start = _past_what_stands_in_front(argv, first)
-            run = words[start:]
-            for found in command.redirections:
-                if found.writes() and self.names(found.target.value, found.target.text, place, held):
-                    return found.target.value
-            if not run:
-                continue
-            values = argv[start:]
-            code = set(shellcmd.code_words(values))
-            reads = _reads_what_it_names(values)
-            acts = acts or not reads
-            named = named or handed or next(
-                (word.value for index in _may_be_written(values) if index not in code
-                 for word in (run[index],) if self.names(word.value, word.text, place, held)), "")
-            if not named and not reads and _inline(values):
-                named = next((document.opener for document in
-                              (found.document for found in command.redirections if found.document)
-                              if _names_guarded_state(f"{document.opener}\n{document.body}",
-                                                      self.tier_b)), "")
-        return named if named and acts else ""
-
-    def assignments(self, words: list, place: "_Place", held: set[str]) -> tuple[int, str]:
-        """Read the assignments a command begins with into `held` and the place's variables, and
-        answer where its program starts and the assignment that hands the program a path of the
-        state in its environment, "" where none does. `export NAME=…` and its like are
-        assignments with a word in front."""
-        declares = bool(words) and words[0].value in _DECLARES
-        at = 1 if declares else 0
-        handed = ""
-        while at < len(words) and _SETS_A_NAME.match(words[at].value):
-            name, value = words[at].value.split("=", 1)
-            raw = words[at].text.split("=", 1)[1] if "=" in words[at].text else value
-            if self.names(value, raw, place, held):
-                held.add(name)
-                handed = words[at].value
-            if declares or at + 1 == len(words) or not _SETS_A_NAME.match(words[-1].value):
-                place.known[name] = (_expanded(value, place.here, place.known)
-                                     if place.here is not None and not words[at].expands
-                                     or "$" in raw else None)
-            at += 1
-        if declares:
-            return len(words), ""
-        return at, handed if at < len(words) else ""
-
-
-# Lines run inside lines past this depth are refused as unread.
-_DEEPEST = 32
-
-
-class _Place:
-    """Where a line's commands stand as the state gate follows its `cd`s: a directory, inside
-    the state (a `cd` whose own word names it), or nowhere the line spells (None)."""
-
-    def __init__(self, here: Path | None) -> None:
-        self.here = here
-        self.in_state = False
-        self.known: dict[str, str | None] = {}
-
-    def inside(self) -> str:
-        """The directory words are read under, where it holds `.claude` or `.git`."""
-        here = self.here
-        return here.as_posix() if here is not None and {".claude", ".git"} & set(here.parts) else ""
-
-    def moved_by(self, command, reading: _StateReading) -> None:
-        """Follow a pipeline of one `cd` or `pushd`."""
-        argv = [word.value for word in command.words]
-        if not argv or argv[0] not in ("cd", "pushd"):
-            return
-        targets = [word for word in command.words[1:] if not word.value.startswith("-")]
-        if len(targets) != 1:
-            self.here = None
-            return
-        target = targets[0]
-        if reading.names(target.value, target.text, self, set()):
-            self.in_state = True
-            return
-        value = target.value
-        if target.expands:
-            value = _expanded(value, self.here, self.known) if self.here is not None else None
-        moved = _resolve(self.here, value) if self.here is not None and value else None
-        self.here = moved
-
-
-_UNQUOTED = re.compile(r"[\"'\\\\]")
-
-
-
-
-# A path under `.claude/` as one run of a line: a brace past the cap inside it is a pattern; one in
-# a heredoc's code beside it is not (the replay's own find, reviewing 2.25.0).
-# A linked tree's own `.claude/worktrees/` prefix, put before every word of a line run there, is
-# not that: `mkdir -p src/{a,…}/{1,…}` in it was a pattern of the state.
-# Anchored at a run's start: unanchored, every position of a long run began a fresh scan of it.
-_CLAUDE_RUN = re.compile(r"(?<![^\s'\"])[^\s'\"]*?\.claude/(?!worktrees/)[^\s'\"]*")
-
-
-def _uses(word: str, held: set[str]) -> bool:
-    """Does this word expand a variable the line gave a path of the state?"""
-    return any(re.search(rf"\$\{{?{re.escape(name)}\b", str(word)) for name in held)
-
-
-def _named_so_far(argv: list[str], names, held: set[str]) -> tuple[int, str]:
-    """Read the assignments a command begins with into `held`, and answer where its program
-    starts and the assignment that hands the program a path of the state in its environment,
-    "" where none does. `export NAME=…` and its like are assignments with a word in front."""
-    at = 1 if argv and argv[0] in _DECLARES else 0
-    handed = ""
-    while at < len(argv) and _SETS_A_NAME.match(argv[at]):
-        name, value = argv[at].split("=", 1)
-        if names(value):
-            held.add(name)
-            handed = str(argv[at])
-        at += 1
-    if argv and argv[0] in _DECLARES:
-        return len(argv), ""
-    return at, handed if at < len(argv) else ""
 
 
 def _past_what_stands_in_front(argv: list[str], at: int) -> int:
@@ -997,22 +728,6 @@ def _listed_tree(ctx, target) -> bool:
         return False
 
 
-def _sibling_of_repo(ctx, target) -> bool:
-    """A tree this plugin would provision: `<repo>-<slug>`, alongside the repository.
-
-    The NAME as well as the parent. Matching the parent alone vouched for every unrelated
-    directory that happened to sit next to the checkout, which is exactly the "we know
-    nothing about it, leave it to the founder" case the silence here is for — caught by
-    the test that says so.
-    """
-    try:
-        root = ctx.worktree_root.resolve()
-        resolved = target.resolve()
-    except (OSError, ValueError):
-        return False
-    return resolved.parent == root.parent and resolved.name.startswith(f"{root.name}-")
-
-
 def _lost_with_it(tree: Path, lost: list[str] | None) -> str:
     """Why a typed removal of `tree` is refused: it holds ignored files nothing else has, or git
     will not list them (`lost` None)."""
@@ -1127,8 +842,8 @@ def _and_a_card(ctx, event, rec, cfg, absolute: list[Path]) -> str:
 def _ledger_covers(ctx, session_id: str, touched: list[str]) -> bool:
     """Is a task on the board claimed by this session? The ledger's own files always are.
 
-    Exempt paths too: a turn that only touches `.claude/` needs no card for the same
-    reason it needs no test run — the gate's own bookkeeping is not the founder's work.
+    Exempt paths too: a turn that only touches the plugin's own folder needs no card for the
+    same reason it needs no test run — the gate's own bookkeeping is not the founder's work.
     """
     if all(_bookkeeping(rel) for rel in touched):
         return True
@@ -1136,8 +851,9 @@ def _ledger_covers(ctx, session_id: str, touched: list[str]) -> bool:
 
 
 def _bookkeeping(rel: str) -> bool:
-    """Is this path, relative to the tree it is in, the gate's own rather than the work?"""
-    return rel.startswith(store.TIER_A_DIRNAME) or rel.startswith(".claude/")
+    """Is this path, relative to the tree it is in, the plugin's own folder (Tier A) rather than
+    the work? That folder only: a skill, a setting or a rule under `.claude/` is the project's."""
+    return rel == store.TIER_A_DIRNAME or rel.startswith(store.TIER_A_DIRNAME + "/")
 
 
 def _landed(ctx, absolute: list[Path]) -> list[tuple[Path, str]]:
@@ -2726,7 +2442,7 @@ def main() -> None:
                      f"asking anyone:\n  EnterWorktree with path {home}")
         if target is None or gitpolicy.owned_by_session(ctx, target) or \
                 _listed_tree(ctx, target) or \
-                _within_dir(target, made_here) or _sibling_of_repo(ctx, target):
+                _within_dir(target, made_here):
             hookio.allow_tool(
                 "claude-bestpractice: this gate requires a worktree, so entering one needs no "
                 "further permission. Asking the founder to authorise the move it just "
@@ -3204,7 +2920,8 @@ def main() -> None:
         # And the same state named where no path is written out for the rules above to read.
         if event.tool_name == "Bash":
             named = guarded_state_named(str(ti.get("command", "")), session_cwd,
-                                        store.tier_b(ctx))
+                                        store.tier_b(ctx),
+                                        [ctx.worktree_root, config.founders_tree(ctx)])
             if named:
                 deny(
                     ctx, rec,
