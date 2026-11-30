@@ -282,11 +282,15 @@ class TestACardItsPastHolds(ChatCase):
         self.assertNotIn("claude-bp-plan claim 0001", said)
         self.assertIn("claude-bp-plan add", said)
 
-    def test_the_finish_names_the_claim_too(self):
+    def test_the_finish_takes_that_card_back_rather_than_filing_another(self):
+        """Since decision 0141 the finish puts the work on a card itself: the one `claim` would
+        hand over, never a second card for the same work (#320)."""
+        from claude_bestpractice import plan
+
         (self.hand / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")
-        proc = self.through(self.new, "evidence-gate", self.hand, hook_event_name="Stop",
-                            stop_hook_active=False)
-        self.assertIn("claude-bp-plan claim 0001", proc.stderr)
+        self.through(self.new, "evidence-gate", self.hand, hook_event_name="Stop",
+                     stop_hook_active=False)
+        self.assertEqual(["0001"], [card.id for card in plan.load_all(self.ctx(), plan.DOING)])
 
     def test_a_card_a_live_process_of_the_chat_holds_is_not_offered(self):
         """`claim` refuses it, and a refusal names only what runs (decision 0020)."""

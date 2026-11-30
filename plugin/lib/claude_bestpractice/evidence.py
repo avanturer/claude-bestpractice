@@ -43,8 +43,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from . import __version__, freeze, hookio, plan, provenance, redact, store, suites, testcount, witness
-from .gitctx import GitContext, changed_files, quiet_env
+from . import __version__, freeze, hookio, plan, redact, store, suites, testcount, witness
+from .gitctx import GitContext, quiet_env
 
 # Consecutive Stop blocks before we stop blocking and leave a durable marker instead.
 # The platform overrides the hook after 8, so escalating past that just burns turns.
@@ -2867,7 +2867,7 @@ def record_cut_short(ctx: GitContext, command: list[str]) -> None:
     record_run(ctx, command or ["the Stop gate's run"], passed=False, cut_short=True)
 
 
-def cut_short(ctx: GitContext, branch: str = "", merged_tree: str = "") -> dict | None:
+def cut_short(ctx: GitContext, branch: str = "") -> dict | None:
     """The branch's last run, where it was stopped for the founder's message and still stands
     for the work it was judging. None otherwise.
 
@@ -2875,19 +2875,13 @@ def cut_short(ctx: GitContext, branch: str = "", merged_tree: str = "") -> dict 
     suite covers the very tree it stopped on: the pre-push hook records one for what it pushes,
     and the Stop after it runs the suite on that tree again, since no pass is remembered
     (decision 0013). Stopped there, the run was judging what had passed already, and the push it
-    named as the way out skips a tree that is covered.
-
-    Nor for a merge of `merged_tree`, the commit the merge takes, where the suite passed on that
-    tree: whatever the stopped run was judging beside it is not in the merge. The founder's
-    `+merge` stopped the run over a new file next to a commit the pre-push hook had passed, and
-    the merge of that commit was refused until a run nobody was let finish passed (#309).
+    named as the way out skips a tree that is covered. A merge asks of the commit it takes
+    alone (`mergecheck`), never of this.
     """
     seen = last_run(ctx, branch)
     if not seen or not seen.get("cut_short"):
         return None
     if _passed_on(seen, last_green(ctx, branch)) or _failed_after(ctx, seen, branch):
-        return None
-    if merged_tree and suite_passed_on(ctx, merged_tree, branch):
         return None
     return seen
 
@@ -2935,14 +2929,13 @@ STOPPED_RUN = "the Stop gate's run of the suite"
 NEVER_RUN = "no test run has ever been observed"
 
 
-def unproven(ctx: GitContext, branch: str = "", merged_tree: str = "") -> str:
+def unproven(ctx: GitContext, branch: str = "") -> str:
     """Why this branch has no passing run, in terms of what was actually seen. "" when green.
 
     One sentence for the three surfaces that used to compose their own, because they were
     composing the same false one: absence of a green was reported as absence of a run.
-    `merged_tree` is the commit a merge takes, asked about by the merge (`cut_short`).
     """
-    stopped = cut_short(ctx, branch, merged_tree)
+    stopped = cut_short(ctx, branch)
     green = last_green(ctx, branch)
     seen = last_run(ctx, branch)
     if green and stopped is None and not _failed_since(green, seen):

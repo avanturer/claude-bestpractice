@@ -16,7 +16,7 @@ from __future__ import annotations
 from helpers import git
 from test_pullrequest import TranscriptCase
 
-from claude_bestpractice import delivery, evidence, store
+from claude_bestpractice import evidence, mergecheck, store
 
 MERGE = "gh pr merge 48 --admin --squash"
 
@@ -105,21 +105,20 @@ class TestTheIssuesOwnSequence(MergeCase):
 
 
 class TestWhatStillHoldsAMerge(MergeCase):
-    def test_an_edit_to_the_pull_requests_own_file_left_uncommitted(self):
+    def test_an_uncommitted_edit_is_no_part_of_the_merge(self):
+        """The merge takes the pushed commit, whose own green decides it (decision 0141)."""
         self.pushed_and_green()
         self.write("src/app.py", "x = 2\n")
-        said = self.refused()
-        self.assertIn("files this pull request changes have uncommitted changes: src/app.py", said)
-        self.assertNotIn("next_feature", said)
+        self.assert_merges()
 
-    def test_a_commit_nothing_ran_on_is_still_held_by_the_run_that_was_stopped(self):
+    def test_a_commit_nothing_ran_on_is_still_held(self):
         """Decision 0044's reason stands: `+merge` typed during the run must not merge, on an
         older green, a change nobody ran (#277)."""
         self.pushed_and_green()
         self.write("src/app.py", "x = 3\n")
         self.commit("a change after the green")
         self.stopped_by_the_founder()
-        self.assertIn(evidence.STOPPED_RUN, self.refused())
+        self.assertIn(mergecheck.NOT_GREEN_AT_HEAD, self.refused())
 
     def test_a_green_only_of_the_tree_with_the_new_file_in_it_does_not_vouch_for_the_commit(self):
         """The file could be what made it pass: a committed test importing an uncommitted
@@ -131,16 +130,13 @@ class TestWhatStillHoldsAMerge(MergeCase):
         evidence.record_green(self.ctx(), ["make", "test"])
         self.open_a_pr()
         self.accept()
-        said = self.refused()
-        self.assertIn("there are uncommitted changes: src/next_feature.py", said)
-        self.assertIn("git stash push --include-untracked", said)
-        self.assertIn("git stash pop", said)
+        self.assertIn(mergecheck.NOT_GREEN_AT_HEAD, self.refused())
 
-    def test_a_failure_is_a_verdict_and_still_holds_it(self):
+    def test_a_failure_beside_the_commit_does_not_take_its_green(self):
         self.pushed_and_green()
         self.the_next_pr_begun()
         evidence.record_run(self.ctx(), ["pytest"], passed=False)
-        self.assertIn("FAILED", self.refused())
+        self.assert_merges()
 
 
 class TestWhatTheSessionClearsIsNotPutToTheFounder(MergeCase):
@@ -161,11 +157,9 @@ class TestWhatTheSessionClearsIsNotPutToTheFounder(MergeCase):
 
     def test_anything_the_founder_decides_keeps_them_in_it(self):
         self.pushed_and_green()
-        self.write("src/app.py", "x = 2\n")
-        store.append_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"), {
-            "session_id": "s1", "branch": "feat/x", "head": self.ctx().head,
-            "reason": "the suite printed no counts", "recorded_at": 0,
-        })
+        self.write("Makefile", "check:\n\ttrue\n")
+        self.commit("what decides green")
+        evidence.record_green(self.ctx(), ["make", "test"])
         said = self.refused()
         self.assertIn("Tell the founder exactly this and stop", said)
 
@@ -194,12 +188,13 @@ class TestTheTreesASuitePassedOnAreKept(MergeCase):
     def test_the_tree_a_merge_takes_is_the_pushed_head(self):
         self.write("src/app.py", "x = 1\n")
         self.commit("one")
-        here = git(["rev-parse", "HEAD^{tree}"], self.repo)
-        self.assertEqual(here, delivery.merged_tree(self.ctx(), "feat/x"))
+        record = {"branch": "feat/x"}
+        self.assertEqual(git(["rev-parse", "HEAD"], self.repo),
+                         mergecheck.head_of(self.ctx(), record, "feat/x"))
         git(["update-ref", "refs/remotes/origin/feat/x", "HEAD~1"], self.repo)
-        self.assertEqual(git(["rev-parse", "HEAD~1^{tree}"], self.repo),
-                         delivery.merged_tree(self.ctx(), "feat/x"))
-        self.assertEqual("", delivery.merged_tree(self.ctx(), "no/such-branch"))
+        self.assertEqual(git(["rev-parse", "HEAD~1"], self.repo),
+                         mergecheck.head_of(self.ctx(), record, "feat/x"))
+        self.assertEqual("", mergecheck.head_of(self.ctx(), {}, "no/such-branch"))
 
     def test_a_scoped_suites_pass_keeps_the_repositorys_trees(self):
         from claude_bestpractice import suites
@@ -257,10 +252,11 @@ class TestWhatTheStatusLineSaysIsJudgedAgain(MergeCase):
     def test_a_merge_refused_writes_what_it_was_refused_over(self):
         self.handed_off_as_2_12_left_it()
         self.write("src/app.py", "x = 2\n")
+        self.commit("nothing ran on this")
         said = self.refused()
-        self.assertIn("files this pull request changes", said)
-        self.assertEqual(1, len(self.listed()))
-        self.assertIn("files this pull request changes", self.listed()[0])
+        self.assertIn(mergecheck.NOT_GREEN_AT_HEAD, said)
+        self.assertTrue(any(mergecheck.NOT_GREEN_AT_HEAD in item for item in self.listed()),
+                        self.listed())
 
 
 class TestASessionCaughtInTheLoopComesOutOfItAfterTheUpgrade(MergeCase):

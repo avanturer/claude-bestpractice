@@ -227,6 +227,8 @@ correlate with silent failure (r = −0.26, p < 0.001).
 
 ### 5.2 Scope-drift block
 
+*Retired by decision 0141: the files go on the session's card at the finish instead.*
+
 SessionStart writes the verbatim task statement. Stop computes touched-files minus
 task-referenced-files and blocks on a non-empty difference. Under 100 ms, zero tokens — and
 simultaneously the cheapest protection against parallel sessions quietly rewriting each other's

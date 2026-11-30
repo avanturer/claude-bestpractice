@@ -79,19 +79,6 @@ class TestTheSuiteMustHavePassedOnTheHead(DiffCase):
         self.ready()
         self.assert_merges()
 
-    def test_a_repository_with_no_local_command_is_said_to_have_none_and_not_held(self):
-        """Nothing to run is a fact to say, not a run to demand: no Makefile target, no runner,
-        no `test_command`, and no green ever seen here."""
-        self.start()
-        self.write("src/app.py", "x = 1\n")
-        self.commit("the work")
-        judged = mergecheck.judge(self.ctx(), {"branch": "feat/x", "base": "main"}, "main",
-                                  "feat/x", "s1", "")
-        self.assertEqual([], [p for p in judged.problems if mergecheck.NOT_GREEN_AT_HEAD in p])
-        self.assertTrue(any(mergecheck.NO_LOCAL_COMMAND in note for note in judged.notes),
-                        judged.notes)
-
-
 class GitHubCase(DiffCase):
     """`gh` first on PATH, answering `pr view` and logging every call it is asked."""
 
@@ -135,25 +122,17 @@ class GitHubCase(DiffCase):
                 for n in range(count)]
 
 
-class TestGitHubChecksHoldNothing(GitHubCase):
-    """> мы вообще не должны упираться в github action мы же все локально всегда делаем"""
+class TestGitHubIsNotAsked(GitHubCase):
+    """> мы вообще не должны упираться в github action мы же все локально всегда делаем
 
-    def test_five_failed_jobs_merge_and_are_one_note(self):
-        """Five billing-refused jobs read as `failed: [job3, job4]` past a three-read
-        allowance, a refusal the founder's `+merge` did not clear."""
+    GitHub's head and checks were one call and one note on every merge, and right on none of
+    them in thirty days (decision 0141)."""
+
+    def test_failed_checks_and_another_head_hold_nothing_and_gh_is_not_asked(self):
         self.ready()
-        with self.github(self.jobs(5)):
+        with self.github(self.jobs(5), head="f" * 40):
             self.assert_merges()
-            notes = self.judged().notes
-        said = [note for note in notes if mergecheck.CHECKS_NOT_REQUIRED in note]
-        self.assertEqual(1, len(said), notes)
-        self.assertIn("job0", said[0])
-
-    def test_no_network_is_spent_on_the_checks(self):
-        self.ready()
-        with self.github(self.jobs(5)):
-            self.judged()
-        self.assertEqual([], [call for call in self.asked() if not call.startswith("pr view")])
+        self.assertEqual([], self.asked())
 
     def test_a_check_still_running_holds_nothing_and_neither_does_auto(self):
         self.ready()
@@ -162,19 +141,6 @@ class TestGitHubChecksHoldNothing(GitHubCase):
             self.assert_merges()
             proc = self.tool("Bash", {"command": "gh pr merge 48 --auto --squash"})
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
-
-    def test_a_head_github_has_that_this_clone_did_not_judge_holds_the_merge(self):
-        self.ready()
-        with self.github([], head="f" * 40):
-            said = self.refused()
-        self.assertIn(mergecheck.GITHUB_MOVED, said)
-
-    def test_passing_checks_are_not_noted(self):
-        self.ready()
-        passed = {**self.FAILED, "conclusion": "SUCCESS"}
-        with self.github([passed]):
-            notes = self.judged().notes
-        self.assertEqual([], [note for note in notes if mergecheck.CHECKS_NOT_REQUIRED in note])
 
 
 class TestABranchBehindItsBaseIsBroughtUpToDateFirst(DiffCase):
@@ -187,11 +153,10 @@ class TestABranchBehindItsBaseIsBroughtUpToDateFirst(DiffCase):
         git(["commit", "-qm", "the trunk moves on"], other)
         git(["push", "-q", "origin", "main"], other)
 
-    def test_a_branch_behind_the_trunk_as_fetched_now_is_refused(self):
+    def test_a_branch_behind_the_trunk_merges_on_its_own_green(self):
+        """Behind its base is no item since decision 0141: the head's green decides."""
         self.behind()
-        said = self.refused()
-        self.assertIn(mergecheck.BEHIND, said)
-        self.assertIn("origin/main", said)
+        self.assert_merges()
 
     def test_brought_up_to_date_without_a_code_change_it_merges_on_the_same_word(self):
         self.behind()
@@ -586,12 +551,9 @@ class TestAMigrationsWholeDiffIsRead(DiffCase):
         self.migrated("UPDATE users SET active = false;\n")
         self.assertIn(mergecheck.DESTRUCTIVE, self.refused())
 
-    def test_a_delete_with_where_is_noted_and_merges(self):
+    def test_a_delete_with_where_merges(self):
         self.migrated("DELETE FROM users WHERE id = 1;\n")
         self.assert_merges()
-        ctx = self.ctx()
-        judged = mergecheck.judge(ctx, pullrequest.outstanding(ctx)[0], "main", "feat/x", "s1", "")
-        self.assertTrue(any(mergecheck.DATA_NOTED in note for note in judged.notes), judged.notes)
 
     def test_an_update_whose_values_are_quoted_is_read_to_its_where(self):
         """`'g', source` ended the statement at the quote and comma: 20 of fuddy's 248 SQL

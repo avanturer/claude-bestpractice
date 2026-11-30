@@ -206,10 +206,14 @@ class TestAnUnverifiedFinishIsTitledByItsWork(AttemptCase):
         [filed] = self.finish_unverified("поставь на паузу все на 4 часа")
         self.assertEqual("Rewrite the app module", filed.title)
 
-    def test_with_no_card_it_is_the_branchs(self):
+    def test_with_no_card_it_is_the_card_the_finish_took(self):
+        """Since decision 0141 the finish puts the work on the card the founder's message
+        opened, so an unverified finish is that card's, titled by their words."""
+        from claude_bestpractice import plan, sessions
+
         [filed] = self.finish_unverified("поставь на паузу все на 4 часа")
-        self.assertNotIn("паузу", filed.title)
-        self.assertIn("unverified finish on", filed.title)
+        rec = sessions.get(self.ctx(), sid(self.repo, "s1"))
+        self.assertEqual([filed.title], [card.title for card in plan.held_by(self.ctx(), rec.session_id)])
 
 
 class TestCLI(AttemptCase):

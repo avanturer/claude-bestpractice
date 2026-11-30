@@ -11,4 +11,5 @@
 - [0138] A credential is a literal its file's grammar finds, judged by thresholds fitted on data — `decisions/0138-a-credential-is-a-literal-its-grammar-finds-judged-by-fitted-thresholds.md`
 - [0139] A shell line is read once, as bash reads it, and every gate asks that reading — `decisions/0139-a-shell-line-is-read-once-as-bash-reads-it.md`
 - [0140] A test is what a runner collects by its default naming, asked of one classifier — `decisions/0140-a-test-is-what-a-runner-collects.md`
+- [0141] The Stop gate and the merge refuse only what was right when measured, and keep the board without a refusal — `decisions/0141-a-stop-and-a-merge-refuse-only-what-was-right.md`
 - ... 125 older, see `decisions/`

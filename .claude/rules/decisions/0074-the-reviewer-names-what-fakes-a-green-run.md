@@ -5,6 +5,8 @@ date: 2026-11-06
 ---
 
 ## Decision
+*Since decision 0141 the reviewer reads no test file, so the four test-only checks are gone.*
+
 **The commit reviewer reports six more classes, each a shape no honest test needs**: a test
 command that cannot fail (`|| true` after a runner, `--passWithNoTests`, `-DskipTests`,
 `ignoreFailures`, `addopts` that deselects or ignores tests), `__eq__` answering True to

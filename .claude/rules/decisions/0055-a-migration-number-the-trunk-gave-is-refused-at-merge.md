@@ -1,10 +1,12 @@
 ---
 title: A migration number the trunk already gave is refused at merge
-paths: plugin/lib/claude_bestpractice/migration_numbers.py, plugin/lib/claude_bestpractice/pullrequest.py
+paths: plugin/lib/claude_bestpractice/pullrequest.py
 date: 2026-10-30
 ---
 
 ## Decision
+*Superseded by decision 0141: no merge is refused over a migration number.*
+
 **A merge is refused while the pull request adds a numbered migration whose number the trunk
 holds in another file of the same directory.** The refusal names both files and the next number
 free on the trunk and the branch together. A migration is a file under `migrations/`,

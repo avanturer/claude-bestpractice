@@ -2362,15 +2362,18 @@ def _take_tests_out_of_a_freezes_product(ctx: GitContext) -> str:
 # had given up on, by session.
 _RETIRED_KEYS = ("compare_dependencies", "scope_drift_block")
 _SETTLED_DRIFT = "settled-drift.json"
+# The review findings the founder ruled false, read only by a merge that no longer lists them.
+_DISMISSED = "review-dismissed.json"
 
 
 def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
-    """The Stop gate's dependency, drift and no-card refusals are gone (decision 0141).
+    """The Stop gate's dependency, drift and no-card refusals are gone, and a merge lists no
+    review finding (decision 0141).
 
     Their switches in the founder's `config.json` would be named "unknown key" at every session
     start, and a word of theirs recorded for one would wait for a `set` that no longer accepts
-    it; both go, every other key kept as they wrote it. The drift the gate had let go of, kept
-    in Tier B, has no reader.
+    it; both go, every other key kept as they wrote it. The drift the gate had let go of (Tier B)
+    and the findings ruled false (`claude-bp dismiss`, Tier A) have no reader.
     """
     from . import config
 
@@ -2384,10 +2387,10 @@ def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
         if config.asked_for(ctx, key) is not None:
             config.clear_switch(ctx, key)
             done.append(f"forgot the word for {key}")
-    drift = store.tier_b(ctx, _SETTLED_DRIFT)
-    if drift.is_file():
-        drift.unlink()
-        done.append(f"removed {_SETTLED_DRIFT}")
+    for gone in (store.tier_b(ctx, _SETTLED_DRIFT), store.tier_a(ctx, _DISMISSED)):
+        if gone.is_file():
+            gone.unlink()
+            done.append(f"removed {gone.name}")
     return "; ".join(done)
 
 

@@ -541,7 +541,7 @@ def _work_the_siblings_cannot_see(ctx) -> bool:
 SHOWN = 3
 
 
-def _put_on_the_board(ctx, event, rec: sessions.SessionRecord, changed: list[str], paused,
+def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paused,
                       opener: str) -> str:
     """Put the files this session wrote that no card of its own names on a card it holds. The
     line that says so; "" where every file was on one already.
@@ -567,7 +567,11 @@ def _put_on_the_board(ctx, event, rec: sessions.SessionRecord, changed: list[str
         return ""
     card = held[0] if held else paused
     if card is None:
-        card = _a_card_taken(ctx, event, rec, opener)
+        # The card this chat holds under an id from another tree, which `claim` would hand over:
+        # a new one beside it is the same work twice (#320).
+        taken = plan.to_take_back(ctx, rec.session_id)
+        card = plan.hold(ctx, taken.id, rec.session_id, ctx.branch) if taken else \
+            _a_card_taken(ctx, rec, opener)
         if card is None:
             return ""
     plan.amend(ctx, card.id, paths=list(dict.fromkeys([*card.paths, *loose])))
@@ -576,17 +580,21 @@ def _put_on_the_board(ctx, event, rec: sessions.SessionRecord, changed: list[str
             f"wrote and no card of its own did: {shown}.")
 
 
-def _a_card_taken(ctx, event, rec: sessions.SessionRecord, opener: str):
+def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
     """The card the founder's message opened for this session, or one filed from their last
     message, held by it now. None where neither can be."""
     from claude_bestpractice import plan
 
+    from claude_bestpractice.statements import opens_a_card
+
     card = plan.opened_for(ctx, opener)
     if card is None:
-        said = founder.messages(event.transcript_path, PAUSE_WORDS_BYTES) if event.transcript_path else []
-        title = next((line.strip() for line in [*(said[-1:]), rec.task_statement] if line and line.strip()),
-                     f"work on {ctx.branch or 'this branch'}")
-        card = plan.add(ctx, title.splitlines()[0][:plan.MAX_TITLE_CHARS], branch=ctx.branch,
+        # What the founder last said that is work, by the rule that opens a card from their
+        # message; a question or a remark titles nothing (#256).
+        said = (rec.task_statement or "").strip()
+        title = said.splitlines()[0] if said and opens_a_card(said, rec.task_paths) \
+            else f"work on {ctx.branch or 'this branch'}"
+        card = plan.add(ctx, title[:plan.MAX_TITLE_CHARS], branch=ctx.branch,
                         source=plan.FROM_THE_FOUNDER, opened_by=opener or rec.session_id)
     return plan.hold(ctx, card.id, rec.session_id, ctx.branch)
 
@@ -1039,7 +1047,7 @@ def main() -> None:
             # What the session wrote that no card of its own names goes on its card, and the
             # turn is not refused for it (decision 0141).
             with contextlib.suppress(Exception):
-                said = _put_on_the_board(ctx, event, rec, changed, paused or unspared, opener)
+                said = _put_on_the_board(ctx, rec, changed, paused or unspared, opener)
                 if said:
                     inbox.post(ctx, rec.session_id, said, sender="claude-bestpractice")
 

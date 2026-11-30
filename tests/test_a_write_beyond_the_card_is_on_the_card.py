@@ -49,10 +49,11 @@ class TestAWriteBeyondTheCardIsOnTheCard(TheCase):
         self.written("src/score.py", "VERSION = 2\n")
         self.assertEqual([], plan.find(self.ctx(), card.id).also_wrote)
 
-    def test_it_is_still_drift_at_the_stop(self):
-        self.claim_a_task("s1", "src/score.py")
+    def test_the_stop_puts_it_among_the_cards_files(self):
+        card = self.claim_a_task("s1", "src/score.py")
         self.written(CONFIG, "data_hash: new\n")
-        self.assertIn(CONFIG, self.drift_in(self.stop()))
+        self.stop()
+        self.assertIn(CONFIG, plan.find(self.ctx(), card.id).paths)
 
     def test_once_declared_it_is_among_the_files_alone(self):
         card = self.claim_a_task("s1", "src/score.py")

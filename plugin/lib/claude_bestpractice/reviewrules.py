@@ -98,25 +98,3 @@ def reviewed(relative: str, root: Path | None = None) -> bool:
     return not testcount.a_test_path(relative, root) and \
         Path(relative).suffix.lower() not in sqlscan.PROSE_SUFFIXES
 
-
-_BY_NAME = {name: pattern for name, pattern, _ in CHECKS}
-
-
-def still_fires(root: Path, detector: str, relative: str) -> bool:
-    """Does `detector` still find something in `relative`, as the file stands now?
-
-    True for anything this cannot answer — an unknown detector, an unreadable file, a path
-    that has moved. Retiring a finding nobody can re-check would be deciding it is false on
-    the strength of not knowing, which is the failure this project is written against.
-    """
-    try:
-        text = (root / relative).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return True
-    if len(text) > MAX_FILE_BYTES:
-        return True
-
-    pattern = _BY_NAME.get(detector)
-    if pattern is None:
-        return True
-    return reviewed(relative) and bool(pattern.search(text))
