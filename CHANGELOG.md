@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A session's CLI is the one Claude Code names** (decision 0131): `CLAUDE_PID` on the hook, never a process's name, so a CLI started by its real path and a `claude -p` under a chat are told right and an `exec -a claude` wrapper is no CLI; Claude Code's registry (`~/.claude/sessions/<pid>.json`) says which conversation a CLI holds at every gate, and `claude-bp doctor` checks its fields.
+
 ## v2.25.0
 
 The wrong refusals and wrong reports filed in one day from several projects (#417, #420–#434),

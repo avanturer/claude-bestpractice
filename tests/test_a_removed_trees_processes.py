@@ -75,9 +75,3 @@ class TestWhatRanInARemovedTree(RepoCase):
         spared = worktree._this_and_its_parents()
         self.assertIn(os.getpid(), spared)
         self.assertIn(os.getppid(), spared)
-
-    def test_a_claude_session_is_never_one_of_them(self):
-        for argv in ([b"/home/u/.local/bin/claude", b"--resume"],
-                     [b"node", b"/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"]):
-            self.assertTrue(worktree._a_claude_session(argv), argv)
-        self.assertFalse(worktree._a_claude_session([b"node", b"node_modules/.bin/metro"]))

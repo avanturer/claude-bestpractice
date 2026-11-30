@@ -493,15 +493,14 @@ def main() -> None:
     ctx = hookio.repo(event.cwd or os.getcwd())
 
     store.ensure_dir(store.tier_b(ctx))
-    # What Claude Code says is running, asked once: the name each session answers to, and
-    # which records belong to a conversation its process has since left (#253).
+    # What Claude Code says is running, asked once: the name each session answers to (#253).
     running = sessions.running()
-    reaped = sessions.reap(ctx, exclude=event.session_id, live=running)
+    reaped = sessions.reap(ctx, exclude=event.session_id)
 
     # Before the baseline is taken, so a session starting in the main checkout starts on the
     # trunk as the clone last fetched it, and its diff is measured from there.
     leveled = worktree.level_with_the_trunk(
-        ctx, sessions.live_sessions(ctx, exclude=event.session_id, live=running))
+        ctx, sessions.live_sessions(ctx, exclude=event.session_id))
     if leveled:
         ctx = hookio.repo(event.cwd or os.getcwd())
 
@@ -519,7 +518,7 @@ def main() -> None:
     # already on the board (#131). Only what is still free is taken back.
     returned = plan.reclaim(ctx, me.session_id)
 
-    others = sessions.live_sessions(ctx, exclude=me.session_id, live=running)
+    others = sessions.live_sessions(ctx, exclude=me.session_id)
 
     # The plugin creates worktrees unasked, so clearing away the ones nobody is in is the
     # plugin's job too — nine accumulated on one repository in a single run, each an empty
