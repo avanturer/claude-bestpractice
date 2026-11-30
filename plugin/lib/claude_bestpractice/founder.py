@@ -176,7 +176,7 @@ def _what_follows_our_voice(text: str) -> str:
     """
     closing: list[str] = []
     for line in reversed(text.rstrip().split("\n")):
-        if line.strip() and not config.only_approvals(line):
+        if line.strip() and not config.only_the_founders_word(line):
             break
         closing.append(line)
     return "\n".join(reversed(closing))
@@ -237,10 +237,11 @@ def approvals_said(prompt: str) -> dict[str, str]:
 
 
 def switches_said(prompt: str) -> dict[str, str]:
-    """The gate switches a message throws, read as `prompt-capture` reads them."""
+    """The gate switches a message throws, read as `prompt-capture` reads them: from what the
+    founder typed (`founders_word`), as a grant is read (`approvals_said`)."""
     from . import sessions
 
-    typed = sessions.without_the_goal_command(strip_envelopes(prompt))
+    typed = sessions.without_the_goal_command(founders_word(prompt))
     return config.switches_in(redact.scrub(redact.strip_control(typed)))
 
 

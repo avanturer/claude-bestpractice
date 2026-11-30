@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A gate switch is read as a grant is** (card 0038, decision 0131): a question, a negation, code, a paste, a quoted line or prose that names `enabled off` no longer switches anything; the switch has to be a clause of the founder's own, and the unspent switches the old reader recorded are forgotten (repair 0059).
+
 ## v2.25.0
 
 The wrong refusals and wrong reports filed in one day from several projects (#417, #420–#434),

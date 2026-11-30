@@ -1943,6 +1943,30 @@ def _close_hand_offs_a_settled_pull_request_left(ctx: GitContext) -> str:
     return f"{closed} \"PULL REQUEST open\" item(s) named a pull request already settled; closed"
 
 
+def _forget_switches_a_second_reader_recorded(ctx: GitContext) -> str:
+    """Gate switches asked for before a switch was read the way a grant is (card 0038).
+
+    The reader they were recorded by kept a question, a negation, a fenced block, a paste, a
+    quoted line and prose: «стоит ли нам ставить `enabled off`? я думаю не надо» recorded
+    `enabled off`, and `claude-bp set enabled off` then wrote it on the founder's word. Which
+    of those left standing were said cannot be told now, so every unspent switch goes; the
+    grants beside them (`approve:*`) were read by the founder's reader all along and stay.
+    """
+    from . import config
+
+    dropped: list[str] = []
+    with store.guarded_json(store.tier_b(ctx, config.SWITCH_REQUESTS), default={}) as box:
+        record = box[0] if isinstance(box[0], dict) else {}
+        dropped = sorted(key for key in record if config._a_switch(key))
+        for key in dropped:
+            record.pop(key)
+        box[0] = record
+    if not dropped:
+        return ""
+    return (f"forgot {len(dropped)} gate switch(es) a looser reader recorded, unspent: "
+            f"{', '.join(dropped)}; the founder says one again to throw it")
+
+
 def _forget_a_number_another_tree_opened(ctx: GitContext) -> str:
     """Open obligations stamped with the number of a pull request opened from another tree.
 
@@ -2290,6 +2314,7 @@ _REPAIRS = {
     "0056-keep-what-running-chats-were-told": (1, _keep_what_running_chats_were_told),
     "0057-stamp-the-diff-each-merge-word-named": (2, _stamp_the_diff_each_merge_word_named),
     "0058-close-settled-hand-offs": (1, _close_hand_offs_a_settled_pull_request_left),
+    "0059-forget-switches-a-second-reader-recorded": (1, _forget_switches_a_second_reader_recorded),
 }
 
 
