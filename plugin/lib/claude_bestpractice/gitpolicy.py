@@ -35,7 +35,7 @@ from . import config, shellcmd
 from .gitctx import TRUNK_REMOTE, GitContext, _status, trunk
 
 def on_trunk(ctx: GitContext) -> bool:
-    """Is this tree on the branch git names the trunk (`gitctx.trunk`, decision 0135)?"""
+    """Is this tree on the branch git names the trunk (`gitctx.trunk`, decision 0137)?"""
     name = trunk(ctx).name
     return bool(name) and ctx.branch == name
 
@@ -893,7 +893,7 @@ def changes_the_repository(ctx: GitContext, command: str) -> str:
 
 
 def _takes_the_trunk_in(ctx: GitContext, args: list[str]) -> bool:
-    """Does one of these arguments name the trunk, as git resolves it (decision 0135)?
+    """Does one of these arguments name the trunk, as git resolves it (decision 0137)?
 
     Taking the trunk in is not the start of work — it is the maintenance step this plugin's
     own pull-request flow ORDERS, and a gate that refuses the command satisfying it is the trap
@@ -962,7 +962,7 @@ _GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace",
 def pushes_the_trunk(ctx: GitContext, tree: Path, args: list[str]) -> str:
     """The trunk a `git push` run in `tree` with these arguments writes, or "" for none.
 
-    The trunk is the branch git names (`gitctx.trunk`, decision 0135). The branch the tree
+    The trunk is the branch git names (`gitctx.trunk`, decision 0137). The branch the tree
     stands on is asked of git only when the arguments leave it to decide.
     """
     default = trunk(ctx).name

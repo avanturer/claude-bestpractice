@@ -557,7 +557,7 @@ class Trunk:
 
 
 def trunk(ctx: GitContext) -> Trunk:
-    """The trunk, read from git, and the one place anything here asks (decision 0135).
+    """The trunk, read from git, and the one place anything here asks (decision 0137).
 
     `refs/remotes/origin/HEAD` first: it is the remote's own HEAD as `clone`, and every plain
     `fetch` since git 2.48, recorded it. Without it, what git itself names: `init.defaultBranch`
