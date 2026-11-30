@@ -72,8 +72,8 @@ VERDICTS = "verdicts"
 # read after it, as the harness asks every agent to. A draft quoted (`>`) or fenced, or a verdict
 # named mid-sentence, is no verdict.
 _VERDICT = re.compile(r"(?i)[\s*_`]*VERDICT\b\W{0,6}(\d+)\s+blocking")
-# How much of a reviewer's reply is kept with its verdict, for the review after it: findings come
-# first, ranked by damage, so the head is what is kept. Its verdict lines are not: the next
+# How much of a reviewer's reply is kept with its verdict, for the review after it: its findings
+# open it, ranked by damage, so the head is what is kept. Its verdict lines are not: the next
 # reviewer is told the count, and a verdict echoed in its own reply would be read as its own.
 FINDINGS_CHARS = 2_500
 # How a reviewer's brief opens when a review of its branch came back before it: the definition
