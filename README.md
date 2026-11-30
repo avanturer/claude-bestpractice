@@ -576,14 +576,10 @@ of the whole output, kept under `.claude/claude-bestpractice/out/` and out of gi
 holding its verdict and its ten warnings. Anything you asked to read, and any command that
 failed, is left exactly as it was.
 
-**Search goes through the plugin's own Parallel and Exa.** Both servers ship with the plugin
-and need no key. WebSearch is answered by Parallel's search, by Exa's when Parallel returns
-nothing, and by itself only when neither answers; Exa is for the one thing Parallel's results
-miss, and is sent back until Parallel has been asked. An error from Parallel, its free-tier rate
-limit among them, counts as asking it, so the search goes on to Exa and WebSearch. A query
-carrying anything that reads as a credential is refused before it leaves. Queries go to Parallel ([privacy
-policy](https://parallel.ai/privacy-policy)) and Exa ([privacy policy](https://exa.ai/privacy-policy));
-Exa refuses requests from some regions, and there search falls through to WebSearch.
+**Search servers ship with the plugin.** Parallel's and Exa's need no key, and which one a session
+uses is your rule's to say, not the plugin's. A query carrying anything that reads as a credential
+is refused before it leaves. Queries go to Parallel ([privacy
+policy](https://parallel.ai/privacy-policy)) and Exa ([privacy policy](https://exa.ai/privacy-policy)).
 
 **Compaction keeps what you said.** The hook that saves the window before a compaction tells
 the summary what to keep: your requests and decisions, every `+merge` and what it covered, the
@@ -598,10 +594,8 @@ session on the repository is named with its card, branch and tree, so a message 
 one whose work it is. A subagent spawned on a tier below `subagent_min_model` (`sonnet`) runs on it.
 A fork is never asked for a tier: Claude Code runs it on the session's own model whatever the
 call names. A subagent's brief names the card the session that started it works under —
-its id, its condition and its files, beyond which a write counts as drift. A turn starts at
-most `subagent_fanout` (3) agents that search the repository; an agent whose definition gives it
-only web tools, such as the plugin's own `bestpractice:web-researcher`, reads no tree and is
-counted apart, up to `research_fanout` (8).
+its id, its condition and its files, beyond which a write counts as drift. How many agents a
+turn starts, and on what model, is Claude Code's to decide.
 
 **An edit is linted where it was written.** After an `Edit`, `Write` or `MultiEdit`, the
 project's own ruff or ESLint — configured in the project and installed there, never fetched —
@@ -609,18 +603,15 @@ is run on the file with `--no-fix`, and what it finds on the lines that edit wro
 with the edit's result. Nothing is reformatted, and a file with no linter configured costs a
 process and says nothing.
 
-**A scoped rule is in the conversation before the act it governs.** A rule with `paths:` loads
-only beside the files it names, which is what keeps a large instruction layer out of sessions that
-never go near its subject. Three acts get past that: a new file written before its rule loads, a
-plan made from a subagent's summary, and a command that touches no file (a release, a deploy). A
-write a rule's `paths:` match, or a command its `commands:` match (this plugin's field), is
-refused once while the rule is not in that conversation or subagent, naming the file to read.
+**A new file is told its scoped rule.** A rule with `paths:` loads only beside the files it
+names, which is what keeps a large instruction layer out of sessions that never go near its
+subject, and a new file is written before its rule loads. A Write of a file that does not exist
+yet is told, in one line, the rule files its path falls under.
 `claude-bp rules` says what each instruction file costs and what is wrong with the scoping, and
 `/bestpractice:scope-rules`, which only you start, moves what only some files need out of every
 turn, every line kept, and proves it with `claude-bp rules --since` and `--probe`.
 
-Each is a switch you say: `compress_output off`, `route_search off`, `subagent_min_model off`,
-`lint_on_edit off`, `rules_in_context off`.
+Each is a switch you say: `compress_output off`, `subagent_min_model off`, `lint_on_edit off`.
 
 ### It takes over what fights it
 
