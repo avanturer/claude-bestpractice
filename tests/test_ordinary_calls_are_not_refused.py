@@ -65,10 +65,20 @@ ORDINARY_LINES = (
     "hookErrors\": \\[\\{|preventedContinuation\": true|blocking error|PreToolUse:[A-Za-z]+ hook' "
     "'/home/u/.claude/projects/-home-u-dev-shop/01e108e1.jsonl' > "
     f"'{SCRATCH}'/hits.txt; wc -l '{SCRATCH}'/hits.txt",
+    # Refused on 2.24.1 as "not a plain read": sed and awk read, as their own scripts say.
+    "sed -n 1,60p .claude/claude-bestpractice/reviews/x.md",
+    "sed -n '/^## /p;s/a/b/g' .claude/claude-bestpractice/config.json",
+    "awk '$1 > 5 {print $2}' .claude/claude-bestpractice/config.json",
 )
 
 # What the brace was there to catch, which must still be caught from a linked tree.
 STILL_TAKEN = (
+    # sed and awk whose own script writes a file or runs a command.
+    f"sed -i s/true/false/ {STATE}/config.json",
+    f"sed 's/x/y/w {STATE}/config.json' /tmp/in",
+    f"sed -n 1w{STATE}/config.json /tmp/in",
+    f"awk '{{print > \"{STATE}/config.json\"}}' /tmp/in",
+    f"awk '{{print}}' /tmp/in | awk '{{system(\"rm {STATE}/config.json\")}}'",
     f"rm -f {STATE}/{{failing-suite,last-green}}.json",
     f"rm -rf {STATE}/{{stage,config.json}}",
     f"rm -rf .claude/{{claude-bestpractice,other}}",

@@ -6,7 +6,7 @@ spelling short of the next. The one model that held, `shellcmd.can_spell`, was t
 against bash. So is every model here: a grammar mixing what makes shell hard (quotes,
 backslashes, `$'…'`, braces, `${x}`, `$(…)`, backticks, heredocs, operators, redirections,
 comments, `..` and `.`) makes the lines, bash says what it does with each, and the model must
-say the same. Where it may not, `KNOWN` says why the difference is safe.
+say the same, with no known difference left.
 
 Bash runs so that nothing it reads can act: `env -i`, no rc file, a fresh empty directory, no
 `PATH` a program can be found on, `set -f`, `ulimit -v`, a timeout, stdin from /dev/null, each case
@@ -239,7 +239,9 @@ def model_commands(line: str) -> list[tuple[str, ...]] | None:
 BRACE_ATOMS = ("c", "l", "a", "u", "d", "e", "x", "cl", "aude", "{", "}", ",", "{a..e}", "{b..d}",
                "{c..c}", "{,}", "{x,c}", "{1..3}", "..", "{01..03}", "{a..e..2}", "{5..1..2}",
                "{-2..2}", "{Z..b}", "{a..}", "{..a}", "{a,b}{c,d}", "${x}", ".", "/", "{e..a}",
-               "{1..10..4}", "{a,{b,c}}", "{x,}", "{,x}", "{{a,b}}", "{a..e..0}", "{-05..5..3}")
+               "{1..10..4}", "{a,{b,c}}", "{x,}", "{,x}", "{{a,b}}", "{a..e..0}", "{-05..5..3}",
+               "{+01..03}", "{-1..01}", "{1..03}", "{007..9..2}", "{Z..a}", "{-01..1}", "{}", "{0..-2}",
+               "{+1..03}", "{1..+03}", "{X..c}")
 NEEDLES = ("claude", "ca", "de", "lc", "xa")
 
 
@@ -360,24 +362,6 @@ def in_the_gate(template: str) -> str:
     return template.replace(NOT, "").replace(LEFT, "rm -rf").replace(HEAD, "rm -rf")
 
 
-# Where a model may differ from bash, and why the difference is safe. Each is matched by what it
-# is, never by the case it was found in.
-def _unpadded(words: list[str]) -> list[str]:
-    """The words as they stand once their digits and backslashes are taken out, and those left
-    empty gone."""
-    import re
-
-    return [kept for kept in (re.sub(r"[0-9\\]", "", word) for word in words) if kept]
-
-
-KNOWN = {
-    # The brace reader (PR #429's) spells `{01..03}` unpadded, keeps the backslash a letter range
-    # spells where bash's quote removal takes it, and keeps the empty word of `{,x}`. None names a
-    # path: the state's names hold no digit, no backslash, and an empty word is nothing.
-    "brace": lambda made, model: _unpadded(made) == _unpadded(model),
-}
-
-
 class TestWordsAreTheWordsBashPasses(unittest.TestCase):
     """`shellcmd.segments` and `without_redirections`: each command's argv, its quotes removed, its
     heredoc documents and comments no words of it, against what bash hands `printf`."""
@@ -397,7 +381,8 @@ class TestWordsAreTheWordsBashPasses(unittest.TestCase):
 
 class TestBracesAreSpelledAsBashSpellsThem(unittest.TestCase):
     """`shellcmd.brace_expanded` within its cap, and `can_spell` with no cap, against bash's own
-    brace expansion of the same unquoted word."""
+    brace expansion of the same unquoted word, quote removal done: every spelling, padding, what a
+    letter range spells across non-letters, and the empty word bash drops, exactly."""
 
     def test_every_spelling_and_every_needle(self):
         words = brace_words(SEED, CASES)
@@ -407,8 +392,8 @@ class TestBracesAreSpelledAsBashSpellsThem(unittest.TestCase):
             if status:  # a range spelled a backquote, read by bash as a substitution never closed
                 continue
             made = [spelled.decode("utf-8", "surrogateescape") for spelled in made[1:]]
-            model = shellcmd.brace_expanded(word)
-            if len(made) <= 64 and model != made and not KNOWN["brace"](made, model):
+            model = shellcmd.brace_expanded(word, unquote=True)
+            if len(made) <= 64 and model != made:
                 wrong.append((word, made[:6], model[:6]))
             for needle in NEEDLES:
                 if shellcmd.can_spell(word, needle) != any(needle in spelled for spelled in made):
@@ -471,6 +456,53 @@ class TestTheStateGateRefusesWhatBashWouldWrite(unittest.TestCase):
         self.assertEqual([], refused[:3], f"{len(refused)} false refusals of {len(templates)}")
 
 
+
+SED_ATOMS = ("p", "1,60p", "$!N", "s/x/y/", "s/x/y/g", "s/x/y/w /dev/null", "s|a|b|e", "1w /dev/null",
+             "/re/d", "\\,x,p", "y/ab/cd/", "P", "e true", "W /dev/null", "/x/{s/a/b/;p}", "=",
+             "s/a\\/w/b/", "1~2p", "h;G", "s/w/e/w /dev/null", "/w/p", "n")
+AWK_ATOMS = ("print", "print $1", 'print > "/dev/null"', 'print $1 >> "/dev/null"', "print (1 > 2)",
+             'x = 1 > 2', 'system("true")', 'print | "cat"', '"true" | getline v', 'printf "%s>x", $1',
+             "n = n || 1", "print 1/2", 'if ($1 ~ /a>b/) n++')
+
+
+class TestSedAndAwkAreReadAsTheyReadThemselves(unittest.TestCase):
+    """`shellcmd.sed_script_acts` and `awk_program_acts` against GNU sed's and gawk's own
+    `--sandbox`, which refuses exactly what writes a file or runs a command (sed: `w`, `W`, `e`,
+    `s///w`, `s///e`; gawk: `system`, redirections and pipes), on seeded random scripts."""
+
+    def test_sed(self):
+        if not shutil.which("sed"):
+            self.skipTest("no sed")
+        pick, wrong, seen = random.Random(SEED), [], set()
+        for _ in range(CASES // 4):
+            script = ";".join(pick.choice(SED_ATOMS) for _ in range(pick.randint(1, 4)))
+            done = subprocess.run(["sed", "--sandbox", "-n", script], input="x\n", text=True,
+                                  capture_output=True, timeout=10, check=False)
+            if done.returncode and "sandbox" not in done.stderr:
+                continue
+            seen.add("sandbox" in done.stderr)
+            if shellcmd.sed_script_acts(script) != ("sandbox" in done.stderr):
+                wrong.append(script)
+        self.assertEqual([], wrong[:3], f"{len(wrong)} scripts")
+        self.assertEqual({True, False}, seen)
+
+    def test_awk(self):
+        if not shutil.which("gawk"):
+            self.skipTest("no gawk")
+        pick, wrong, seen = random.Random(SEED), [], set()
+        for _ in range(CASES // 4):
+            program = "{ " + "; ".join(pick.choice(AWK_ATOMS) for _ in range(pick.randint(1, 4))) + " }"
+            done = subprocess.run(["gawk", "--sandbox", program], input="x\n", text=True,
+                                  capture_output=True, timeout=10, check=False)
+            if done.returncode and "sandbox" not in done.stderr:
+                continue
+            seen.add("sandbox" in done.stderr)
+            if shellcmd.awk_program_acts(program) != ("sandbox" in done.stderr):
+                wrong.append(program)
+        self.assertEqual([], wrong[:3], f"{len(wrong)} programs")
+        self.assertEqual({True, False}, seen)
+
+
 def _lines(seed: int, count: int, **grammar) -> list[str]:
     made = Lines(seed, **grammar)
     return [made.line() for _ in range(count)]
@@ -489,7 +521,7 @@ def main(argv: list[str]) -> int:
     suite = unittest.TestSuite()
     for case in (TestWordsAreTheWordsBashPasses, TestBracesAreSpelledAsBashSpellsThem,
                  TestASubstitutionIsReadWhereverBashRunsOne, TestAPathResolvesAsTheKernelResolvesIt,
-                 TestTheStateGateRefusesWhatBashWouldWrite):
+                 TestTheStateGateRefusesWhatBashWouldWrite, TestSedAndAwkAreReadAsTheyReadThemselves):
         suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(case))
     return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
 

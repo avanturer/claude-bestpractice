@@ -119,30 +119,14 @@ def _protected_state(relpath: str) -> bool:
 # the question is asked the other way round: a command that is not a plain read and names
 # this state is refused, whatever it would have done there.
 
-# Programs that only read what they are handed, whatever they are handed.
-_PLAIN_READERS = frozenset({
-    "cat", "head", "tail", "wc", "grep", "rg", "egrep", "fgrep", "nl", "cut", "column", "jq",
-    "diff", "cmp", "file", "stat", "basename", "dirname", "realpath", "readlink", "ls", "tree",
-    "du", "less", "more", "echo", "printf", "cd", "pwd", "pushd", "popd", "true", ":", "test",
-    "[", "sha256sum", "md5sum",
-    # Filters: each reads what it is given and writes its answer to stdout, never to a file
-    # it names. Not `tee`, `split` or `xxd`, which do.
-    "tr", "paste", "fold", "fmt", "rev", "tac", "od", "strings", "base64", "comm", "join",
-    "expand", "numfmt", "date", "seq", "sleep",
-})
 # Words that make a shell name a variable: what follows them is read as an assignment.
 _DECLARES = frozenset({"export", "local", "declare", "readonly", "typeset"})
-# git's subcommands that leave every file in the working tree as it is.
-_GIT_LEAVES_FILES = frozenset({
-    "log", "diff", "status", "show", "rev-parse", "ls-files", "blame", "describe", "shortlog",
-    "cat-file", "diff-tree", "rev-list", "whatchanged", "grep", "ls-tree", "add", "commit",
-    "push", "fetch", "check-ignore", "check-attr",
-})
+# git's subcommands that leave every file in the working tree as it is: its reads, and the ones
+# that write only the index, the object store or a remote.
+_GIT_LEAVES_FILES = shellcmd.GIT_READS | {"add", "commit", "push", "fetch"}
 _FIND_ACTS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf",
                         "-fls"})
 # What stands in front of a program on a line, with the options and numbers it takes.
-_IN_FRONT = frozenset({"sudo", "doas", "env", "command", "builtin", "nohup", "time", "timeout",
-                       "nice", "ionice", "setsid", "stdbuf", "xargs", "exec"})
 _SETS_A_NAME = re.compile(r"^[A-Za-z_]\w*=")
 # The Tier B directory as a line names it without knowing where it is: under the git
 # directory git is asked for, or by a file kept nowhere else.
@@ -153,7 +137,7 @@ _STATE_BY_NAME = re.compile(
     r"|freezes|merge-lane|reviews)\b")
 
 
-def _names_guarded_state(word: str, tier_b: str, raw: str = "") -> bool:
+def _names_guarded_state(word: str, tier_b: str, raw: str = "", budget: list[int] | None = None) -> bool:
     """Does this word of a shell line point at enforcement state: a protected file, a directory
     holding one, a pattern that matches either, or Tier B by its path or by name?
 
@@ -169,14 +153,15 @@ def _names_guarded_state(word: str, tier_b: str, raw: str = "") -> bool:
     # Expanded as bash expands it: from the word as typed, quotes and backslashes still in it, then
     # their removal. Expanded after it, `{c,'}'}laude` lost the quote that kept `}` text (reviewing
     # 2.25.0). Where the word as typed is not known, the word as handed on.
+    budget = [0] if budget is None else budget
     spellings = ([spelled.replace("\\", "/").casefold()
-                  for spelled in shellcmd.brace_expanded(raw, unquote=True)]
-                 if raw else shellcmd.brace_expanded(name))
+                  for spelled in shellcmd.brace_expanded(raw, unquote=True, budget=budget)]
+                 if raw else shellcmd.brace_expanded(name, budget=budget))
     # One bash would still expand past the cap is a pattern, as every brace once was.
-    if any(shellcmd.still_expands(run.group()) for spelled in spellings
+    if any(shellcmd.still_expands(run.group(), budget) for spelled in spellings
            for run in _CLAUDE_RUN.finditer(spelled)):
         return True
-    if _past_the_cap_near_the_state(raw.casefold() if raw else name, spellings, tier_b):
+    if _past_the_cap_near_the_state(raw.casefold() if raw else name, spellings, tier_b, budget):
         return True
     # A word that is one path names the state by name through a brace too, `.git/claude-{…}`;
     # in code, whose text a brace splices across, only a path in a literal does (#417). A space
@@ -193,7 +178,8 @@ _SUBSTITUTION = re.compile(r"\$\([^()]*\)")
 # A linked tree's own path, up to and with `.claude/worktrees/<name>/`: every word of a line run
 # there is read under it, and this repository's own folder name holds `claude`.
 _A_TREES_OWN_PREFIX = re.compile(r"(?<![^\s'\"])[^\s'\"]*?\.claude/worktrees/[^/\s'\"{},]*/")
-def _past_the_cap_near_the_state(name: str, spellings: list[str], tier_b: str) -> bool:
+def _past_the_cap_near_the_state(name: str, spellings: list[str], tier_b: str,
+                                 budget: list[int]) -> bool:
     """A path bash still expands past `shellcmd`'s cap is a pattern, and one that can spell
     `claude` past the repository's own root and a linked tree's own prefix may spell the state.
 
@@ -203,11 +189,11 @@ def _past_the_cap_near_the_state(name: str, spellings: list[str], tier_b: str) -
     six sets ran past the cap, with `.git` in a comment, was refused for it (the replay's find)."""
     if any(char.isspace() for char in _SUBSTITUTION.sub("$()", name)):
         return False
-    if not any(shellcmd.still_expands(spelled) for spelled in spellings):
+    if not any(shellcmd.still_expands(spelled, budget) for spelled in spellings):
         return False
     root = os.path.dirname(os.path.dirname(tier_b.rstrip("/"))).replace("\\", "/").casefold()
     bare = name.replace(root + "/", "") if root else name
-    return shellcmd.can_spell(_A_TREES_OWN_PREFIX.sub("", bare), "claude")
+    return shellcmd.can_spell(_A_TREES_OWN_PREFIX.sub("", bare), "claude", budget)
 
 
 def _resolves_to_state(name: str) -> bool:
@@ -278,53 +264,105 @@ def _reads_what_it_names(argv: list[str]) -> bool:
     to it? Its redirections are asked about apart."""
     program = argv[0].rsplit("/", 1)[-1]
     words = shellcmd.without_redirections(argv[1:])
-    if program in _PLAIN_READERS:
+    if shellcmd.opens_a_door(program, words):
+        return False
+    if program in shellcmd.READ_ONLY:
         return True
     if program == "git":
         return gitpolicy.split_git(argv)[1] in _GIT_LEAVES_FILES
     if program in ("sed", "gsed"):
-        return not _sed_in_place(argv)
+        scripts = _sed_scripts(argv)
+        return not _sed_in_place(argv) and scripts is not None and \
+            not any(shellcmd.sed_script_acts(script) for script in scripts)
     if program == "find":
         return not _FIND_ACTS.intersection(words)
     if program in ("sort", "uniq"):
         return not any(word == "-o" or word.startswith("--output") for word in words) and \
             (program == "sort" or len([word for word in words if not word.startswith("-")]) < 2)
     if program in ("awk", "gawk", "mawk"):
-        # Its program can write a file or run a command, and says so with these.
-        return not any(word == "-i" or mark in str(word) for word in words
-                       for mark in (">", "system(", "|"))
+        programs = _awk_programs(words)
+        return programs is not None and not any(map(shellcmd.awk_program_acts, programs))
     return vouch.own_command(shlex.join(argv))
 
 
-def _may_be_written(run: list[str]) -> list[str]:
-    """The words of a command that can name what it writes: every one, save for `cp`, which
-    writes its destination and only reads the rest. A session copies a record out to look at
-    it, and that copy is a read of the record."""
-    words = [str(word) for word in shellcmd.without_redirections(run[1:])]
+def _sed_scripts(argv: list[str]) -> list[str] | None:
+    """The scripts a `sed` runs: each `-e`/`--expression`, else its first operand; None for a
+    script in a file (`-f`), which the line does not show."""
+    scripts, operands, at = [], [], 1
+    while at < len(argv):
+        word, at = argv[at], at + 1
+        if word in ("-f", "--file") or word.startswith("--file=") or \
+                (word.startswith("-f") and not word.startswith("--")):
+            return None
+        if word in ("-e", "--expression"):
+            scripts += argv[at:at + 1]
+            at += 1
+        elif word.startswith("--expression="):
+            scripts.append(word.split("=", 1)[1])
+        elif word.startswith("-e") and len(word) > 2:
+            scripts.append(word[2:])
+        elif word == "--" or not word.startswith("-") or word == "-":
+            operands += argv[at - 1:] if word != "--" else argv[at:]
+            break
+    return scripts or operands[:1]
+
+
+def _awk_programs(words: list[str]) -> list[str] | None:
+    """The program text an `awk` runs: its `-e`/`--source` texts, else its first operand; None
+    where it loads code the line does not show (`-f`, `-i`, `-l`, `--include`, `--load`)."""
+    programs, at = [], 0
+    while at < len(words):
+        word, at = words[at], at + 1
+        if word.split("=", 1)[0] in ("-f", "--file", "-i", "--include", "-l", "--load", "-E",
+                                     "--exec") or word.startswith(("-f", "-i", "-l")) and \
+                not word.startswith("--"):
+            return None
+        if word in ("-e", "--source"):
+            programs += words[at:at + 1]
+            at += 1
+        elif word in ("-v", "-F", "--assign", "--field-separator"):
+            at += 1
+        elif word == "--" or not word.startswith("-"):
+            return programs or (words[at:at + 1] if word == "--" else [word])
+    return programs or None
+
+
+def _may_be_written(run: list[str]) -> list[int]:
+    """Where in a command's arguments, its program first, the words stand that can name what it
+    writes: every one, save for `cp`'s, which writes its destination and only reads the rest. A
+    session copies a record out to look at it, and that copy is a read of the record."""
     # A script's argument is a path wherever it names one, spaces and all: a needle that spells a
     # path to the state is refused too, and goes in a file the script reads. Three releases of
     # "a spaced argument is text" each let a path to the state through behind a flag, a name
     # or a directory with a space in it (reviews of 2.25.0); decision 0084's cost stands.
-    if run[0].rsplit("/", 1)[-1] != "cp":
-        return words
-    for at, word in enumerate(words):
-        if word in ("-t", "--target-directory"):
-            return words[at + 1:at + 2]
-        if word.startswith("--target-directory="):
-            return [word.split("=", 1)[1]]
-    return [word for word in words if not word.startswith("-")][-1:]
+    every = list(range(1, len(run)))
+    if not run or run[0].rsplit("/", 1)[-1] != "cp":
+        return every
+    for at in every:
+        if run[at] in ("-t", "--target-directory"):
+            return [at + 1] if at + 1 < len(run) else []
+        if run[at].startswith("--target-directory="):
+            return [at]
+    return [at for at in every if not run[at].startswith("-")][-1:]
 
 
 def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
     """The word of this shell line that names enforcement state where something on the line
     is not a plain read, or "" when nothing does.
 
+    Read through `shellcmd.parse`, the one model of a line every gate shares: each word as bash
+    spells it (braces expanded from the word as typed, `$'…'` decoded, a backslash-newline gone),
+    each redirection's target, each document, and every line the line runs as one of its own (a
+    substitution, a shell's `-c` string, `eval`, a document a shell reads), judged as a line
+    where it runs. A typed-word map, a "shell word" pattern and a second quote reader each read
+    a word another way than bash, and each difference was a way to the state (PR #429's reviews).
+
     Asked of each pipeline, because a read of the state piped into a command that acts is how
-    `ls …/failing-*.json | xargs rm` took it. A name the line gives a variable, a
-    redirection's target, a word that only names the state from the directory a `cd` left the
-    line in, and a document an interpreter reads as its code are each asked as well: every
-    one is a way the state was written with its path never standing where a path is looked
-    for. A pipeline that cannot be read as words is asked as text.
+    `ls …/failing-*.json | xargs rm` took it. A name the line gives a variable, a redirection's
+    target, a word that only names the state from the directory a `cd` left the line in, and a
+    document an interpreter reads as its code are each asked as well. A `cd` whose own word names
+    the state puts every word after it inside the state; one to a place the line cannot spell
+    leaves the words after it unplaced, judged by their own names alone.
 
     A name the line gives a variable names the state wherever the variable is used after it,
     and is judged there like the path itself: `C=<state>; ls "$C"` is a read, and was refused
@@ -332,104 +370,172 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
     ran in a week, nearly all of them looking at why a gate had refused. A command the name
     is handed to in its environment (`T=<state> python3 …`) is one that names it.
     """
-    # As bash reads it: `$'\x63laude'` and a backslash-newline inside the name spell it.
-    command = shellcmd.plain_quoting(command)
-    if not _may_name_state(command):
+    reading = _StateReading(str(tier_b))
+    if not reading.may_name(command, 0):
         return ""
-    where = str(tier_b)
-    # Each word holding a brace as typed, under the word the tokeniser hands on for it.
-    typed = {shellcmd.unquoted(word): word for word in _SHELL_WORD.findall(command) if "{" in word}
-    held: set[str] = set()
-    plain = _without_documents(command)
-    documents = shellcmd.heredocs(command)
-    for _segment, literal, here, start in _segments_with_cwd(_blanked(command), cwd, command):
-        inside = here.as_posix() if {".claude", ".git"} & set(here.parts) else ""
+    return reading.line(command, cwd, set(), 0)
 
-        def names(word: str) -> bool:
-            raw = typed.get(word, "")
-            return _names_guarded_state(word, where, raw) or _uses(word, held) or bool(
-                inside and word[:1] not in ("-", "/", "~", "$")
-                and _names_guarded_state(f"{inside}/{word}", where, raw and f"{inside}/{raw}"))
 
-        body = _EDGE_BRACKETS.sub("", plain[start:start + len(literal)])
-        parsed = shellcmd.segments(body)
-        if not parsed and "$(" in body:
-            # A bare `$(…)` is one the tokeniser declines, and the line was then judged as text:
-            # `ls $(git rev-parse --git-common-dir)/claude-bestpractice | head` was refused as a
-            # write. Its command is judged as a line of its own, and the word it stands in is
-            # read as the same word quoted, which still names what it names.
-            for inner in shellcmd.substitutions(body):
-                named = guarded_state_named(inner, here, tier_b)
-                if named:
-                    return named
-            body = _quoted_substitutions(body)
-            parsed = shellcmd.segments(body)
-        if not parsed:
-            if _names_guarded_state(literal, where) or _uses(literal, held):
-                return " ".join(literal.split())[:120]
-            continue
+class _StateReading:
+    """One line's reading by the state gate: the Tier B path, and the brace reader's budget, which
+    the whole line shares. Per word, eight words of 1,500 braces took 10.4 s of the hook's 15."""
+
+    def __init__(self, tier_b: str) -> None:
+        self.tier_b = tier_b
+        self.budget = [0]
+
+    def may_name(self, text: str, depth: int) -> bool:
+        """Whether any word of the line, or of a line it runs, can spell this plugin's name: as
+        bash hands it on, or through a brace (`cl{a,}ude-bestpractice` holds no such run)."""
+        if "claude-bestpractice" in _UNQUOTED.sub("", text.casefold()):
+            return True
+        if depth > _DEEPEST:
+            return True
+        read = shellcmd.parse(text)
+        for at, command in enumerate(read.commands):
+            words = [*command.words, *(found.target for found in command.redirections
+                                       if found.target)]
+            for word in words:
+                spelled = word.text.casefold()
+                if "claude-bestpractice" in shellcmd.unquoted(spelled) or (
+                        "{" in spelled and shellcmd.can_spell(spelled, "claude", self.budget)):
+                    return True
+            if any(self.may_name(inner, depth + 1) for inner in shellcmd.lines_run_by(read, at)):
+                return True
+        return False
+
+    def line(self, text: str, here: Path | None, held: set[str], depth: int) -> str:
+        """The word of the line `text`, run at `here` (None: nobody knows where), that names the
+        state where its pipeline acts; "" for none."""
+        if depth > _DEEPEST:
+            return " ".join(text.split())[:120]
+        read = shellcmd.parse(text)
+        place = _Place(here)
+        start = 0
+        for at, command in enumerate(read.commands):
+            if command.joint in ("|", "|&"):
+                continue
+            named = self.pipeline(read, range(start, at + 1), place, held, depth)
+            if named:
+                return " ".join(named.split())[:120]
+            if at == start:
+                place.moved_by(read.commands[at], self)
+            start = at + 1
+        if not read.complete and _names_guarded_state(text, self.tier_b):
+            # Bash would not run it as read here: what it names, it names as text.
+            return " ".join(text.split())[:120]
+        return ""
+
+    def names(self, value: str, raw: str, place: "_Place", held: set[str]) -> bool:
+        """Does a word, handed on as `value` and typed as `raw`, name the state where it stands?"""
+        if _names_guarded_state(value, self.tier_b, raw, self.budget) or _uses(raw, held):
+            return True
+        if place.in_state:
+            # A path of its own, absolute or from home or a variable, is where it says.
+            return value[:1] not in ("-", "/", "~", "$", "")
+        inside = place.inside()
+        return bool(inside and value[:1] not in ("-", "/", "~", "$")
+                    and _names_guarded_state(f"{inside}/{value}", self.tier_b, f"{inside}/{raw}",
+                                             self.budget))
+
+    def pipeline(self, read, ats, place: "_Place", held: set[str], depth: int) -> str:
         named, acts = "", False
-        for argv in parsed:
-            at, handed = _named_so_far(argv, names, held)
-            run = argv[_past_what_stands_in_front(argv, at):]
-            for target in shellcmd.written_by_redirection(run):
-                if names(target):
-                    return target
+        for at in ats:
+            command = read.commands[at]
+            for inner in shellcmd.lines_run_by(read, at):
+                found = self.line(inner, place.here, held, depth + 1) or (
+                    inner if _uses(inner, held) else "")
+                if found:
+                    return found
+            words = command.words
+            first, handed = self.assignments(words, place, held)
+            argv = [word.value for word in words]
+            start = _past_what_stands_in_front(argv, first)
+            run = words[start:]
+            for found in command.redirections:
+                if found.writes() and self.names(found.target.value, found.target.text, place, held):
+                    return found.target.value
             if not run:
                 continue
-            # A shell's `-c` line is a line: judged as one, and its command words after it.
-            # Judged as one word of a program that is not a plain read, an Explore agent's
-            # `bash -c 'ls …/reviews/; head …'` was refused; `cd .claude && bash -c 'rm -rf …'`
-            # was let through, its words read under no path.
-            code = _shell_code(run)
-            if code:
-                inner = guarded_state_named(code, here, tier_b) or (code if _uses(code, held) else "")
-                if inner:
-                    return " ".join(inner.split())[:120]
-                run = [run[0], *run[run.index("-c") + 2:]]
-            reads = _reads_what_it_names(run)
+            values = argv[start:]
+            code = set(shellcmd.code_words(values))
+            reads = _reads_what_it_names(values)
             acts = acts or not reads
-            named = named or handed
-            named = named or next((word for word in _may_be_written(run) if names(word)), "")
-            if not named and not reads and _inline(run):
-                named = next((" ".join(command[opened:after].split())[:120]
-                              for opened, _, _, after in documents
-                              if start <= opened < start + len(literal)
-                              and _names_guarded_state(command[opened:after], where)), "")
-        if named and acts:
-            return named
-    return ""
+            named = named or handed or next(
+                (word.value for index in _may_be_written(values) if index not in code
+                 for word in (run[index],) if self.names(word.value, word.text, place, held)), "")
+            if not named and not reads and _inline(values):
+                named = next((document.opener for document in
+                              (found.document for found in command.redirections if found.document)
+                              if _names_guarded_state(f"{document.opener}\n{document.body}",
+                                                      self.tier_b)), "")
+        return named if named and acts else ""
+
+    def assignments(self, words: list, place: "_Place", held: set[str]) -> tuple[int, str]:
+        """Read the assignments a command begins with into `held` and the place's variables, and
+        answer where its program starts and the assignment that hands the program a path of the
+        state in its environment, "" where none does. `export NAME=…` and its like are
+        assignments with a word in front."""
+        declares = bool(words) and words[0].value in _DECLARES
+        at = 1 if declares else 0
+        handed = ""
+        while at < len(words) and _SETS_A_NAME.match(words[at].value):
+            name, value = words[at].value.split("=", 1)
+            raw = words[at].text.split("=", 1)[1] if "=" in words[at].text else value
+            if self.names(value, raw, place, held):
+                held.add(name)
+                handed = words[at].value
+            if declares or at + 1 == len(words) or not _SETS_A_NAME.match(words[-1].value):
+                place.known[name] = (_expanded(value, place.here, place.known)
+                                     if place.here is not None and not words[at].expands
+                                     or "$" in raw else None)
+            at += 1
+        if declares:
+            return len(words), ""
+        return at, handed if at < len(words) else ""
 
 
-def _quoted_substitutions(body: str) -> str:
-    """`body` with each outermost `$(…)` that stands bare put in double quotes."""
-    for inner in shellcmd.substitutions(body):
-        bare = f"$({inner})"
-        body = re.sub(rf'(?<!")({re.escape(bare)})', lambda found: f'"{found.group(1)}"', body)
-    return body
+# Lines run inside lines past this depth are refused as unread.
+_DEEPEST = 32
 
 
-def _may_name_state(command: str) -> bool:
-    """Whether the line can name this plugin's state at all: its name, as written or as a brace
-    spells it. `rm -rf .claude/claude-{bestpractice,x}` names it in no word as written."""
-    # As bash hands it on: `claude-best''practice` and `claude-bes\\tpractice` are its name too.
-    low = command.casefold()
-    if "claude-bestpractice" in _UNQUOTED.sub("", low):
-        return True
-    # Not "claude" written out: `cl{a,}ude-bestpractice` spells it with no such run (reviewing
-    # 2.25.0). Each word holding a brace is expanded, capped, and judged on what it spells.
-    if "{" not in low:
-        return False
-    # Each shell word apart, split where bash splits it (a quoted space joins), its quotes then
-    # gone: expanded whole, 13 KB of minified JSON in a heredoc took 22 s, past the hook's 15, and
-    # was refused for it; split after the quotes went, `{x,"a b",best}` was cut in two.
-    # Asked of the braces' structure, linear in the word: expanding every such word of 13 KB of
-    # minified JSON took a heredoc past the hook's 15 seconds.
-    return any(shellcmd.can_spell(word, "claude") for word in _SHELL_WORD.findall(low) if "{" in word)
+class _Place:
+    """Where a line's commands stand as the state gate follows its `cd`s: a directory, inside
+    the state (a `cd` whose own word names it), or nowhere the line spells (None)."""
+
+    def __init__(self, here: Path | None) -> None:
+        self.here = here
+        self.in_state = False
+        self.known: dict[str, str | None] = {}
+
+    def inside(self) -> str:
+        """The directory words are read under, where it holds `.claude` or `.git`."""
+        here = self.here
+        return here.as_posix() if here is not None and {".claude", ".git"} & set(here.parts) else ""
+
+    def moved_by(self, command, reading: _StateReading) -> None:
+        """Follow a pipeline of one `cd` or `pushd`."""
+        argv = [word.value for word in command.words]
+        if not argv or argv[0] not in ("cd", "pushd"):
+            return
+        targets = [word for word in command.words[1:] if not word.value.startswith("-")]
+        if len(targets) != 1:
+            self.here = None
+            return
+        target = targets[0]
+        if reading.names(target.value, target.text, self, set()):
+            self.in_state = True
+            return
+        value = target.value
+        if target.expands:
+            value = _expanded(value, self.here, self.known) if self.here is not None else None
+        moved = _resolve(self.here, value) if self.here is not None and value else None
+        self.here = moved
 
 
 _UNQUOTED = re.compile(r"[\"'\\\\]")
-_SHELL_WORD = re.compile(r"(?:[^\s'\"]|'[^']*'|\"[^\"]*\")+")
+
+
 
 
 # A path under `.claude/` as one run of a line: a brace past the cap inside it is a pattern; one in
@@ -463,18 +569,9 @@ def _named_so_far(argv: list[str], names, held: set[str]) -> tuple[int, str]:
 
 
 def _past_what_stands_in_front(argv: list[str], at: int) -> int:
-    """Where the program really run begins, past `sudo`, `env X=1`, `timeout 30` and their like."""
-    while at < len(argv) and argv[at].rsplit("/", 1)[-1] in _IN_FRONT:
-        at += 1
-        while at < len(argv) and (argv[at].startswith("-") or _SETS_A_NAME.match(argv[at])
-                                  or argv[at][:1].isdigit()):
-            at += 1
-    return at
-
-
-# `"bestpractice@claude-bestpractice": false`, or the key it had before 2.0.0, as it reads
-# in a file a session is part-way through writing. The JSON parse below is the real reader;
-# this catches the fragment an `Edit` or a heredoc carries, where there is no whole document.
+    """Where the program really run begins, past `sudo`, `env X=1`, `timeout 30` and their like
+    (`shellcmd.unwrapped`, the one list of what stands in front)."""
+    return len(argv) - len(shellcmd.unwrapped(argv[at:]))
 _SWITCHED_OFF = re.compile(
     r'"(?:' + "|".join(map(re.escape, config.PLUGIN_KEYS)) + r')"\s*:\s*false', re.I
 )
@@ -820,7 +917,6 @@ _GH_POLLS = frozenset({("run", "list"), ("run", "view"), ("run", "watch"), ("pr"
 # A curl that writes a file, sends a body or a method, or reads a config: not a poll.
 _CURL_ACTS = re.compile(r"^-(?:-(?:output|remote-name|data|request|upload-file|form|json|"
                         r"cookie-jar|dump-header|trace|config)|[^-]*[oOdXTFKcD])")
-_POLL_READERS = frozenset({"free", "uptime", "ps", "df", "uname", "whoami", "hostname"})
 _READ_AS_SPELLED = frozenset({"sed", "gsed", "find", "sort", "uniq", "awk", "gawk", "mawk"})
 
 
@@ -854,8 +950,7 @@ def _polls(argv: list[str]) -> bool:
         return tuple(word for word in words if not word.startswith("-"))[:2] in _GH_POLLS
     if program == "curl":
         return not any(_CURL_ACTS.match(word) for word in words)
-    return program in _PLAIN_READERS or program in _POLL_READERS or (
-        program in _READ_AS_SPELLED and _reads_what_it_names(run))
+    return shellcmd.only_reads(run) or (program in _READ_AS_SPELLED and _reads_what_it_names(run))
 
 
 def _spawn_target(event: hookio.HookEvent) -> str:
@@ -1271,8 +1366,9 @@ SED_IN_PLACE = re.compile(r"\bsed\s+(?:-\S+\s+|'[^']*'\s+|\"[^\"]*\"\s+)*(?P<pat
 
 # What stands in front of a program without changing what it does: sed's files are still
 # sed's under `sudo`, and `uv run python -c …` is still Python running inline code.
-_LAUNCHERS = {"sudo", "doas", "xargs", "uv", "poetry", "pipenv", "pdm", "hatch", "rye",
-              "npx", "pnpx", "bunx"}
+# Package runners that run a program named later among their words (`uv run X`, `npx X`). What
+# stands in front of a program (`sudo`, `xargs`, `exec`) is `shellcmd.unwrapped`'s.
+_LAUNCHERS = {"uv", "poetry", "pipenv", "pdm", "hatch", "rye", "npx", "pnpx", "bunx"}
 
 # A verb writes only when it is the command being RUN, and `\b` matched it as an ARGUMENT
 # too. `install` is a subcommand of nearly every package manager there is, so `pip install
@@ -1478,7 +1574,6 @@ _APPLY_REPORTS = {"--check", "--stat", "--numstat", "--summary"}
 
 # The session asking for the tree to go whatever is in it. Read rather than decided:
 # nothing in this plugin adds `--force` on its own.
-_WORKTREE_FORCE = re.compile(r"\bworktree\s+remove\b[^&|;\n]*\s(?:--force|-f)\b")
 
 # An interpreter is not statically analysable in general and this does not pretend to be.
 # It matches the literal one-liner form only — the shape actually used to reach around a
@@ -1672,11 +1767,18 @@ def _ignored_only(ctx, paths: list) -> bool:
 
 
 def _removal_alone(command: str) -> bool:
-    """Whether a line that removes a tree does nothing else: only moves into a directory first."""
-    scannable = _blanked(command)
-    parts = [part.strip() for part in _SEGMENTS.split(scannable) if part.strip()]
-    removals = [part for part in parts if not _CD.match(part)]
-    return len(removals) == 1 and not re.search(r"\||&(?!&)", scannable.replace("&&", "  "))
+    """Whether a line that removes a tree does nothing else: only moves into a directory first.
+    Counted on the line's commands as bash reads them: `2>&1` is the removal's own redirection,
+    and read as text its `&` was a command sent to the background."""
+    read = shellcmd.parse(command)
+    acting = [command for command in read.commands if command.argv()[:1] not in (["cd"], ["pushd"])]
+    return read.complete and len(acting) == 1 and not any(
+        command.joint in ("|", "|&", "&") or command.nested() for command in read.commands)
+
+
+def _forced_removal(command: str) -> bool:
+    """Does a `git worktree remove` on this line say `--force`, as git reads its options?"""
+    return any(_forces(_removal(found.argv())[0]) for found in shellcmd.parse(command).commands)
 
 
 def worktree_removals(command: str, cwd: Path) -> list[Path]:
@@ -1798,7 +1900,10 @@ def _fast_forwards(verb: str, args: list[str]) -> bool:
 def _launched(argv: list[str], *programs: str) -> list[str]:
     """`argv` from the first of `programs` on, run directly or behind one of `_LAUNCHERS`;
     nothing when it runs none of them."""
+    argv = shellcmd.unwrapped(argv)
     names = [word.rsplit("/", 1)[-1] for word in argv]
+    if not names:
+        return []
     if names[0] in programs:
         return argv
     if names[0] in _LAUNCHERS:
@@ -1819,7 +1924,10 @@ def _runs_inline_code(literal: str) -> bool:
 
 def _inline(argv: list[str]) -> bool:
     """Is this one command an interpreter running code it was given here, not a script?"""
+    argv = shellcmd.unwrapped(argv)
     names = [word.rsplit("/", 1)[-1] for word in argv]
+    if not names:
+        return False
     at = next((index for index, name in enumerate(names) if _INTERPRETER.match(name)), None)
     if at is None or (at > 0 and names[0] not in _LAUNCHERS):
         return False
@@ -1886,11 +1994,24 @@ def commit_message_in(command: str, cwd: Path) -> str:
     -m wip` on the next line read as one `git status` with five arguments, and the message
     went unjudged from the day it began to be read from the parsed words.
     """
-    for _segment, literal, _here, _start in _segments_with_cwd(_blanked(command), cwd, command):
+    for _segment, literal, here, _start in _segments_with_cwd(_blanked(command), cwd, command):
         message = gitpolicy.commit_message(literal)
-        if message:
+        if message and all(hookio.judged_at(str(where)) for where in _git_runs_in(literal, here)):
             return message
     return ""
+
+
+def _git_runs_in(literal: str, here: Path) -> list[Path]:
+    """Where each `git` of a segment run at `here` works: `here`, moved by its `-C`s."""
+    places = []
+    for command in shellcmd.parse(literal).commands:
+        pointed, verb, _args = gitpolicy.split_git(shellcmd.unwrapped(command.argv()))
+        if verb:
+            where = here
+            for directory in pointed:
+                where = where / directory
+            places.append(where)
+    return places or [here]
 
 
 def bash_write_targets(command: str, cwd: Path) -> list[Path]:
@@ -2634,19 +2755,28 @@ def main() -> None:
     # half-finished work. Only ever raised over paths the coordination layer can NAME as
     # somebody else's, so the ordinary `git add -A` in a tree of one session's own — which
     # is what this plugin sends every session into — never meets it (#220).
-    if event.tool_name == "Bash" and gitpolicy.stages_everything(str(ti.get("command", ""))):
+    if event.tool_name == "Bash" and gitpolicy.stages(str(ti.get("command", ""))):
         # Asked of the tree the COMMAND will run in, which is the tree this plugin sent the
         # session into — the harness's working directory once the session stands in it, and
         # not while it works there from the shared checkout. Judged in the checkout, a
         # session staging its own clean tree would be refused over fifty files it cannot see.
-        foreign, mine = gitpolicy.whose_work_is_in_the_way(
-            worktree.working_context(ctx, event.session_id), rec.session_id)
+        # What the line stages is git's own answer (`git add --dry-run`, card 0045); a path of
+        # somebody else's the session names word for word is its own to add.
+        tree_ctx = worktree.working_context(ctx, event.session_id)
+        foreign, mine = gitpolicy.whose_work_is_in_the_way(tree_ctx, rec.session_id)
+        if foreign:
+            command = str(ti.get("command", ""))
+            staged = gitpolicy.staged_by(command, tree_ctx.worktree_root)
+            named = {word.value.removeprefix("./").rstrip("/")
+                     for each in shellcmd.parse(command).commands for word in each.words}
+            foreign = [path for path in foreign if path not in named
+                       and (staged is None or path in staged)]
         if foreign:
             shown = ", ".join(foreign[:4]) + (f" (+{len(foreign) - 4} more)" if len(foreign) > 4 else "")
             yours = " ".join(shlex.quote(path) for path in mine[:8]) if mine else ""
             deny(ctx, rec, (
-                f"claude-bestpractice: this stages the whole tree, and {len(foreign)} path(s) in "
-                f"it are not this session's: {shown}. In a checkout several sessions share, that "
+                f"claude-bestpractice: this stages {len(foreign)} path(s) that are not this "
+                f"session's: {shown}. In a checkout several sessions share, that "
                 "is how one commit carries somebody else's unfinished work — it happened in this "
                 "repository and was caught by hand, one `reset --soft` from being merged.\n"
                 + (f"  git add -- {yours}\n" if yours
@@ -2849,7 +2979,7 @@ def main() -> None:
                 # `--force` only where the session typed it: it is the session's own act
                 # being carried out somewhere it survives, not a judgement this gate makes
                 # about whose work may be discarded.
-                forced = bool(_WORKTREE_FORCE.search(str(ti.get("command", ""))))
+                forced = _forced_removal(str(ti.get("command", "")))
                 released = worktree.release_now(ctx, own, force=forced, kept=kept)
             except Exception:  # noqa: BLE001 - a refusal is better than a crashing gate
                 released = None
@@ -3129,7 +3259,9 @@ def main() -> None:
         # Read by the grammar of the file written; a shell command's words by none, since what it
         # writes is the shell's text and the document's both.
         grammar = None if event.tool_name == "Bash" else str(ti.get("file_path") or "") or None
-        hits = redact.find(scanned, grammar) if _a_commit_could_carry(absolute) else []
+        # A file in a repository the session does not work in is that repository's own (0124).
+        elsewhere = bool(absolute) and not any(hookio.judged_at(str(path)) for path in absolute)
+        hits = [] if elsewhere or not _a_commit_could_carry(absolute) else redact.find(scanned, grammar)
         if hits:
             # WHERE, not just what. Naming the detector alone left a founder deleting
             # lines they suspected, being refused again, and having no way to learn what

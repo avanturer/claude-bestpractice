@@ -1074,29 +1074,63 @@ def _subcommand_of(argv: list[str]) -> tuple[str, list[str]]:
 # Pathspecs that mean "whatever is in the tree" rather than "what I worked on". `-u`
 # belongs here too: it updates every tracked file anywhere in the checkout, which is the
 # same accident with a narrower blast radius.
-_EVERYTHING = {"-A", "--all", "--no-ignore-removal", "-u", "--update", "."}
-
-
-def stages_everything(command: str) -> bool:
-    """Does this line stage the whole tree instead of the paths the session names?
+def stages(command: str) -> bool:
+    """Does a command of this line stage with `git add`, or with `git commit -a`?
 
     Decided on the PROGRAM and its subcommand, never on the text: `echo "git add -A"` is a
     sentence about staging, and a gate that matched the string refused the tool being used
     to investigate it (#76).
     """
+    return bool(_staging_commands(command))
+
+
+def _staging_commands(command: str) -> list[tuple[list[str], list[str], bool]]:
+    """Each `git add` and `git commit -a` of the line: the trees `-C` points it at, the arguments
+    `git add --dry-run` is asked with, and whether a word of them is an expansion only the shell
+    can fill in."""
     from . import shellcmd
 
-    return any(_stages_all(argv) for argv in shellcmd.acting(command or ""))
+    found = []
+    for each in shellcmd.parse(command or "").commands:
+        pointed, verb, args = split_git(shellcmd.unwrapped(each.argv()))
+        if verb == "add":
+            asked = [arg for arg in args if arg not in _INTERACTIVE]
+        elif verb == "commit" and any(_is_commit_all(arg) for arg in args):
+            asked = ["-u"]
+        else:
+            continue
+        found.append((pointed, asked, any(word.expands for word in each.words)))
+    return found
 
 
-def _stages_all(argv: list[str]) -> bool:
-    """Does this one command stage the whole tree? False for anything that is not git."""
-    if not argv or argv[0].rsplit("/", 1)[-1] != "git":
-        return False
-    sub, args = _subcommand_of(argv)
-    if sub == "add":
-        return any(arg in _EVERYTHING for arg in args)
-    return sub == "commit" and any(_is_commit_all(arg) for arg in args)
+# What makes `git add` ask which hunks; asked without it, git names every path it could stage.
+_INTERACTIVE = {"-p", "--patch", "-i", "--interactive", "-e", "--edit"}
+
+
+def staged_by(command: str, tree: Path) -> list[str] | None:
+    """The paths, from the root of `tree`, this line's `git add`s and `git commit -a`s would
+    stage, as git itself says with `git add --dry-run` and the same arguments: `./`, `:/`, `*`,
+    `-Av` and `--al` are the whole tree to git, and a list of them was always one spelling short.
+    None where git cannot say: an argument only the shell can fill in, or git refusing."""
+    staged: list[str] = []
+    for pointed, asked, expands in _staging_commands(command):
+        if expands:
+            return None
+        where = tree
+        for directory in pointed:
+            where = where / directory
+        try:
+            done = subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(where), "add",
+                                   "--dry-run", *asked], capture_output=True, encoding="utf-8",
+                                  errors="surrogateescape", timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError):
+            # Fails closed: the gate reads None as staging every path of somebody else's.
+            return None
+        if done.returncode:
+            return None
+        staged += [line.split(" ", 1)[1].strip("'") for line in done.stdout.splitlines()
+                   if line.startswith(("add '", "remove '"))]
+    return staged
 
 
 def _is_commit_all(arg: str) -> bool:

@@ -541,6 +541,14 @@ def _where_it_writes(targets: Iterable[Path]) -> str:
 _PLUGIN_STATE = re.compile(r"/\.(?:claude|git)/claude-bestpractice(?:/|$)")
 
 
+def judged_at(path: str) -> bool:
+    """Whether a call acting at `path` is this plugin's to judge there: outside every repository,
+    or in one `the_sessions` holds. A commit in a throwaway repository under a scratchpad, and a
+    probe file written into one, were refused by rules that are the project's (decision 0124)."""
+    tree = _tree_holding(path)
+    return not tree or the_sessions(tree)
+
+
 def the_sessions(tree: str) -> bool:
     """Whether a call acting in `tree` is this plugin's to judge there: the tree is the project
     the session was started in (`CLAUDE_PROJECT_DIR`), under it or holding it, or one the plugin
