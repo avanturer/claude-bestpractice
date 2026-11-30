@@ -40,6 +40,10 @@ if not _os.environ.get("CLAUDE_BP_TEST_HOME"):
 _hostos.enter_sandbox(_os.environ["CLAUDE_BP_TEST_HOME"],
                       keep=("CLAUDE_BP_", "CLAUDE_BESTPRACTICE_", "PYTHONPATH", "PYTEST_",
                             "COV_CORE_", "COVERAGE_"), git=False)
+# Not the suite's switch but the running plugin's: an old copy that handed over to a newer one
+# marks its children with it (`upgrade.LOADED_FROM`). The pre-push hook runs `make check-fast`
+# through such a copy, and the suite then read the live chat's "started on 2.25.0" as its own.
+_os.environ.pop("CLAUDE_BESTPRACTICE_LOADED_FROM", None)
 
 
 import json
