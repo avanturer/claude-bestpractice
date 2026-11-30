@@ -20,7 +20,8 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, git
 
-SECRET = 'AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"'
+# A key in a known format (decision 0142), put together so that this file holds none whole.
+SECRET = "".join(("GITHUB_TOKEN = ", '"', "ghp", "_", "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U", '"'))
 
 # Stdlib unittest, never pytest: this project forbids dependencies and its CI installs
 # none, so a fixture reaching for a third-party runner is red on every push. Discovery

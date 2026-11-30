@@ -7,5 +7,9 @@
   "2b221fcdd94e09d2": "find or du over a directory holding guarded files: neither is on decision 0141's read list, and the directory is named literally; the meant way is ls or cat (card 0045)",
   "64ec8a95ee28e2ec": "find or du over a directory holding guarded files: neither is on decision 0141's read list, and the directory is named literally; the meant way is ls or cat (card 0045)",
   "50fcde706ae44e1b": "find or du over a directory holding guarded files: neither is on decision 0141's read list, and the directory is named literally; the meant way is ls or cat (card 0045)",
-  "b6256286c7fa7730": "find or du over a directory holding guarded files: neither is on decision 0141's read list, and the directory is named literally; the meant way is ls or cat (card 0045)"
+  "b6256286c7fa7730": "find or du over a directory holding guarded files: neither is on decision 0141's read list, and the directory is named literally; the meant way is ls or cat (card 0045)",
+  "137cf4225dcded28": "a docstring describing a URL whose user and password were the words user and password, before a host named host: decision 0142 refuses a URL's password whatever its characters, except on the machine itself, a compose default or a shell reference; a template is written with <password>, which RFC 3986 does not read as a password (card 0049)",
+  "9bdcd80f76238e89": "this session's own draft of the decision 0142 text or of this file, quoting the docstring accepted as 137cf4225dcded28: a docstring describing a URL whose user and password were the words user and password, before a host named host",
+  "c291113d3b70c3ee": "this session's own draft of the decision 0142 text or of this file, quoting the docstring accepted as 137cf4225dcded28: a docstring describing a URL whose user and password were the words user and password, before a host named host",
+  "4b1ca2a4405f1244": "this session's own draft of the decision 0142 text or of this file, quoting the docstring accepted as 137cf4225dcded28: a docstring describing a URL whose user and password were the words user and password, before a host named host"
 }

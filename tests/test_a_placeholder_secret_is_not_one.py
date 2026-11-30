@@ -1,7 +1,7 @@
 """A secret's placeholder is not a secret. A settings default whose value reads change-me, in
 production, in `app/settings.py` was refused as assigned-secret by the end-to-end checkup of 2.25.0,
-where only `change-me` itself was known. A value made only of placeholder words, with a word that says it
-is to be replaced, is one in any file; a value with a random-looking part is still a credential."""
+where only `change-me` itself was known. No value is judged by the name it is set under now
+(decision 0142): a placeholder is let through in any file, and so is any value with no key's format."""
 
 from __future__ import annotations
 
@@ -33,21 +33,6 @@ class TestAPlaceholderInAnyFileIsLetThrough(unittest.TestCase):
     def test_bare_in_an_env_file(self):
         self.assertEqual([], redact.find("JWT_SECRET=" + "change-me-" + "in-production\n"))
 
-
-class TestARandomPartIsStillACredential(unittest.TestCase):
-    def test_a_marker_beside_a_random_part(self):
-        for parts in (("change-me-", "9f8a7b6c5d4e3f2a"), ("replace-me-", "Xk29fjQ81mZp"),
-                      ("todo-", "kq81zx0pl2mn")):
-            with self.subTest(value="".join(parts)):
-                self.assertEqual(["assigned-secret"], redact.find(assigned("SECRET_KEY", *parts)))
-
-    def test_placeholder_words_with_no_marker(self):
-        """`production-secret-key` holds the words of its own name, `SECRET_KEY`, and nothing drawn:
-        a placeholder by its shape (decision 0138), with no list of marker words asked. A drawn part
-        makes it a key."""
-        self.assertEqual([], redact.find(assigned("SECRET_KEY", "production-", "secret-key")))
-        self.assertEqual(["assigned-secret"],
-                         redact.find(assigned("SECRET_KEY", "production-", "secret-k3y-9f8a")))
 
 
 if __name__ == "__main__":

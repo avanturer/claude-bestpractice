@@ -31,7 +31,7 @@ class RefusalCase(RepoCase):
             "tool_name": "Write",
             "tool_input": {
                 "file_path": str(self.repo / "src" / "config.py"),
-                "content": 'API_TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"\n',
+                "content": 'API_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n',
             },
         })
 

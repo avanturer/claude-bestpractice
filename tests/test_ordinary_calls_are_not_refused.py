@@ -129,12 +129,6 @@ class TestWhatTheFourthReviewFound(RepoCase):
         relative = "python3 /tmp/w.py 'probe repo/.claude/claude-bestpractice/config.json'"
         self.assertNotEqual("", gate.guarded_state_named(relative, self.tmp, tier_b))
 
-    def test_a_substitution_never_closed_fills_nothing(self):
-        name = "DB_" + "PASS" + "WORD"
-        for text in (f'{name}="p$(Zq8vLm3Kx9RtW2"\n', f'{name.lower()} = "Tr0u$(b4dor9Lk"\n'):
-            with self.subTest(text=text):
-                self.assertEqual(["assigned-secret"], redact.find(text), text)
-
     def test_a_product_file_is_not_a_test_by_a_word_in_its_name(self):
         for rel in ("app/special_settings.py", "config/latest.py", "settings/respect.py",
                     "app/contest.py", "app/fixtures/admin.json", "app/ABTest.py", "SpeedTest.py"):
@@ -229,7 +223,8 @@ PROFILE = "\n".join([
     "agent_token_env" + _IS + '"DOVODCHIK_MCP_TOKEN_CATERING"',
     "",
 ])
-LITERAL = "Zx8Lq2Wv9" + "Rt4Yp1N"
+# A key in a known format (decision 0142): what is refused under these names as under any other.
+KEY = "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U"
 VARIABLE = "SESSION_" + "SECRET"
 
 
@@ -237,31 +232,25 @@ class TestAnEmptyOrNamedValueIsNoCredential(RepoCase):
     def test_an_empty_assignment_takes_nothing_from_the_next_line(self):
         self.assertEqual([], redact.find(ENV_EXAMPLE))
         self.assertEqual([], redact.find(VARIABLE + "=\nPUBLIC_BASE_URL=http://127.0.0.1:8080\n"))
-        # Found reviewing 2.25.0: a value on the next, indented line is still the key's.
-        for text in (f"password:\n  {LITERAL}\n", f"db:\n  password:\n    {LITERAL}\n",
-                     '{"api_token":\n  "' + LITERAL + '"}', f'API_KEY =\n  "{LITERAL}"\n'):
-            self.assertEqual(["assigned-secret"], redact.find(text), text)
         for text in ("password:\n  description: The account password\n",
                      "class TokenForm:\n    token_confirmation = Field()\n",
                      "with open(path) as token_file:\n    contents = token_file.read()\n"):
             self.assertEqual([], redact.find(text), text)
-        # Final review of 2.25.0: base64 padding and a comment after the value.
-        for text in ("password:\n  cGFzc3dvcmQxMjM0NTY=\n", f"password:\n  {LITERAL}  # prod\n"):
-            self.assertEqual(["assigned-secret"], redact.find(text), text)
 
-    def test_a_value_on_its_own_line_is_still_read(self):
-        self.assertEqual(["assigned-secret"], redact.find(f"{VARIABLE}={LITERAL}\n"))
-        self.assertEqual(["assigned-secret"],
-                         redact.find(ENV_EXAMPLE.replace(VARIABLE + "=", VARIABLE + "=" + LITERAL)))
+    def test_a_key_on_its_own_line_is_still_read(self):
+        self.assertEqual(["github-pat"], redact.find(f"{VARIABLE}={KEY}\n"))
+        self.assertEqual(["github-pat"],
+                         redact.find(ENV_EXAMPLE.replace(VARIABLE + "=", VARIABLE + "=" + KEY)))
+        self.assertEqual(["github-pat"], redact.find(f"db:\n  password:\n    {KEY}\n"))
 
     def test_the_name_of_a_variable_is_not_its_value(self):
         self.assertEqual([], redact.find(PROFILE))
         self.assertEqual(PROFILE, redact.scrub(PROFILE))
 
-    def test_a_literal_under_such_a_name_is_still_a_credential(self):
-        for text in ("agent_token_env" + _IS + f'"{LITERAL}"\n', "token" + _IS + f'"{LITERAL}"\n'):
+    def test_a_key_under_such_a_name_is_still_a_credential(self):
+        for text in ("agent_token_env" + _IS + f'"{KEY}"\n', "token" + _IS + f'"{KEY}"\n'):
             with self.subTest(text=text):
-                self.assertEqual(["assigned-secret"], redact.find(text))
+                self.assertEqual(["github-pat"], redact.find(text))
 
 
 def _verdict(case, proc) -> tuple[str, str]:
@@ -497,14 +486,13 @@ class TestAReportCarriesTheRefusalItIsAbout(RepoCase):
 
 
 # The audit of a hackathon session under 2.24.1 (table A, #1-#3, #11). Each literal is built from
-# parts, as LITERAL above is, so this file can be written through the gate it tests.
+# parts, as KEY above is, so this file can be written through the gate it tests.
 _EQ = "="
 FIXTURE_LINE = "app = create_app(AppDeps(session_secret" + _EQ + '"test-session-secret"))\n'
 FIXTURE_WORDS = ("test-session-secret", "fake-api-key-for-tests", "dummy-token-value",
                  "wrong-password", "example_secret_key")
-RANDOM_IN_A_TEST = ("Zx8Lq2Wv9Rt4Yp1N", "test_9f8a7b6c5d4e3f2a1b0c")
 PRINTF_LINE = 'printf "GITHUB_TOKEN' + _EQ + 'ghp_%s\\n" "$(openssl rand -hex 18)" > deploy.env'
-GITHUB_LITERAL = "ghp_" + "Zx8Lq2Wv9Rt4Yp1NZx8Lq2Wv9Rt4Yp1NAb"
+GITHUB_LITERAL = "ghp_" + "Zx8Lq2Wv9Rt4Yp1NZx8Lq2Wv9Rt4Yp1NAbCd"
 REPORT_421 = ("PreToolUse:Write assigned-secret refused a new .env.example whose secret-named variables "
               "are all EMPTY (e.g. LLM_API_KEY" + _EQ + " followed by a newline and the next variable "
               "name). Expected: an empty assignment in *.example is not a credential. Plugin 2.24.1.")
@@ -515,9 +503,9 @@ REPORT_422 = ("PreToolUse:Write assigned-secret refused a shop profile TOML wher
 
 
 class TestAPlaceholderInATestIsNoCredential(RepoCase):
-    """#1: `tests/test_web.py` was refused for `session_secret` set to "test-session-secret". A
-    test's literal is judged by its characters (`testcount.is_test_file`); outside a test, under a
-    name that is the secret itself, it is a credential whatever they are (decision 0138)."""
+    """#1: `tests/test_web.py` was refused for `session_secret` set to "test-session-secret". No
+    value is judged by its name or its characters (decision 0142): words pass in any file, and a
+    key in a known format is refused in any file, a test's among them."""
 
     def write(self, relpath: str, content: str):
         return self.run_hook("pre-tool", {
@@ -531,23 +519,17 @@ class TestAPlaceholderInATestIsNoCredential(RepoCase):
         proc = self.write("tests/test_web.py", FIXTURE_LINE)
         self.assertNotIn("credential", self.hook_reason(proc), proc.stdout)
 
-    def test_a_random_value_in_a_test_is_still_one(self):
-        for value in RANDOM_IN_A_TEST:
-            with self.subTest(value=value):
-                self.assertEqual(["assigned-secret"],
-                                 redact.find("session_secret" + _EQ + f'"{value}"', "tests/test_web.py"))
-        proc = self.write("tests/test_web.py", FIXTURE_LINE.replace("test-session-secret", LITERAL))
+    def test_a_key_in_a_test_is_still_one(self):
+        proc = self.write("tests/test_web.py", FIXTURE_LINE.replace("test-session-secret", KEY))
         self.assertIn("credential", self.hook_reason(proc), proc.stdout)
 
     def test_the_same_words_outside_a_test(self):
-        """`test-session-secret` holds the words of its own name, `session_secret`, and nothing drawn:
-        a placeholder by its shape in any file. Words that are not its name's are a password there."""
-        self.assertEqual([], redact.find(FIXTURE_LINE, "app/settings.py"))
-        chosen = FIXTURE_LINE.replace("test-session-secret", "correct-horse-battery")
-        self.assertEqual([], redact.find(chosen, "tests/test_web.py"))
-        self.assertEqual(["assigned-secret"], redact.find(chosen, "app/settings.py"))
-        proc = self.write("app/settings.py", chosen)
-        self.assertIn("credential", self.hook_reason(proc), proc.stdout)
+        """A password of words is for gitleaks in `make ci` and GitHub's push protection to find,
+        which read the whole commit; the write gate refuses only a key's format."""
+        for value in ("test-session-secret", "correct-horse-battery", "Zx8Lq2Wv9Rt4Yp1N"):
+            with self.subTest(value=value):
+                chosen = FIXTURE_LINE.replace("test-session-secret", value)
+                self.assertEqual([], redact.find(chosen, "app/settings.py"))
 
 
 class TestAValueMadeAtRunTimeHoldsNoLiteral(RepoCase):
@@ -566,8 +548,7 @@ class TestAValueMadeAtRunTimeHoldsNoLiteral(RepoCase):
 
     def test_a_literal_token_is_still_refused(self):
         proc = self.bash(f'printf "GITHUB_TOKEN{_EQ}{GITHUB_LITERAL}\\n" > deploy.env')
-        self.assertIn("github-token", self.hook_reason(proc), proc.stdout)
-        self.assertEqual(["assigned-secret"], redact.find("TOKEN" + _EQ + f'"{LITERAL}%s"'))
+        self.assertIn("github-pat", self.hook_reason(proc), proc.stdout)
 
 
 class TestARefusalNamesTheLineAndJudgesAsTheShellDoes(RepoCase):
@@ -584,19 +565,19 @@ class TestARefusalNamesTheLineAndJudgesAsTheShellDoes(RepoCase):
             "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": tool,
             "tool_input": tool_input, "cwd": str(self.repo)}))
 
-    def test_a_value_on_the_next_line_is_named_by_its_line(self):
-        text = f"db:\n  password:\n    {LITERAL}\n"
+    def test_a_key_is_named_by_its_line(self):
+        text = f"db:\n  password:\n    {KEY}\n"
         found = redact.locate(text)
-        self.assertEqual([("assigned-secret", 2)], [(name, number) for name, number, _ in found])
-        self.assertNotIn(LITERAL, str(found))
+        self.assertEqual([("github-pat", 3)], [(name, number) for name, number, _ in found])
+        self.assertNotIn(KEY, str(found))
 
     def test_a_tool_and_the_shell_get_the_same_answer(self):
         for tool in ("Write", "Bash"):
             with self.subTest(tool=tool):
                 self.assertNotIn("credential", self.written(tool, self.LINES))
-                said = self.written(tool, self.LINES.replace(VARIABLE + _EQ, VARIABLE + _EQ + LITERAL))
+                said = self.written(tool, self.LINES.replace(VARIABLE + _EQ, VARIABLE + _EQ + KEY))
                 self.assertRegex(said, r"line 1[45]: SESSION_SECRET=\[REDACTED\]")
-                self.assertNotIn(LITERAL, said)
+                self.assertNotIn(KEY, said)
 
 
 class TestAReportKeepsItsProse(RepoCase):
@@ -608,13 +589,13 @@ class TestAReportKeepsItsProse(RepoCase):
                 self.assertEqual(text, redact.scrub(text))
                 self.assertEqual([], redact.find(text))
 
-    def test_a_value_after_the_same_names_is_still_scrubbed(self):
-        for text in ("LLM_API_KEY" + _EQ + LITERAL + " in the report", "not a secret: " + LITERAL,
-                     "LLM_API_KEY" + _EQ + " " + LITERAL):
+    def test_a_key_after_the_same_names_is_still_scrubbed(self):
+        for text in ("LLM_API_KEY" + _EQ + KEY + " in the report", "not a secret: " + KEY,
+                     "LLM_API_KEY" + _EQ + " " + KEY):
             with self.subTest(text=text):
                 scrubbed = redact.scrub(text)
-                self.assertNotIn(LITERAL, scrubbed)
-                self.assertTrue(scrubbed.startswith(text[:text.index(LITERAL)]), scrubbed)
+                self.assertNotIn(KEY, scrubbed)
+                self.assertTrue(scrubbed.startswith(text[:text.index(KEY)]), scrubbed)
 
     def test_a_report_about_no_refusal_quotes_none(self):
         said = ["claude-bestpractice: refusing this write — it contains what looks like a credential "

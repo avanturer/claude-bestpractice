@@ -347,6 +347,11 @@ def check_fail_closed_on_garbage() -> Result:
     )
 
 
+# A key the write gate refuses by its format, a GitHub token's prefix and length, put together
+# here so that this file holds none whole (decision 0142).
+_A_KEY_WRITTEN = 'GITHUB_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n'
+
+
 def check_secret_write_denied(repo: Path) -> Result:
     start_session(repo, "doctor-secret")
     proc = run_gate(
@@ -358,7 +363,7 @@ def check_secret_write_denied(repo: Path) -> Result:
             "tool_name": "Write",
             "tool_input": {
                 "file_path": str(repo / "cfg.py"),
-                "content": 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"\n',
+                "content": _A_KEY_WRITTEN,
             },
         },
         repo,
@@ -674,7 +679,7 @@ def check_off_means_off(repo: Path) -> Result:
         "session_id": "doctor-off", "hook_event_name": "PreToolUse", "cwd": str(repo),
         "tool_name": "Write",
         "tool_input": {"file_path": str(repo / "cfg.py"),
-                       "content": 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"\n'},
+                       "content": _A_KEY_WRITTEN},
     }
     settings = repo / ".claude" / "settings.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
@@ -763,7 +768,7 @@ def _refused_a_secret(repo: Path) -> str:
         "session_id": "doctor-exit", "hook_event_name": "PreToolUse", "cwd": str(repo),
         "tool_name": "Write",
         "tool_input": {"file_path": str(repo / "cfg.py"),
-                       "content": 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"\n'},
+                       "content": _A_KEY_WRITTEN},
     }, repo))
 
 
@@ -1277,7 +1282,7 @@ def check_quiet_session_still_enforces(repo: Path) -> Result:
             "tool_name": "Write",
             "tool_input": {
                 "file_path": str(repo / "leak.py"),
-                "content": 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"\n',
+                "content": _A_KEY_WRITTEN,
             },
         },
         repo,

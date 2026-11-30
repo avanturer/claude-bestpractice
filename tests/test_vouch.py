@@ -514,7 +514,7 @@ class TestTheGateVouchesThroughTheRealHook(RepoCase):
         `allow_tool` would be a way past this gate rather than the last word on a call it
         had already decided to allow.
         """
-        payload = 'AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"\n'
+        payload = 'GITHUB_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n'
         target = self.repo / "config.py"
         self.assertEqual(vouch.WRITE, vouch.for_write(self.ctx(), sid(self.repo, "s1"), [target]),
                          "the fixture proves nothing: this path was not vouchable to begin with")
