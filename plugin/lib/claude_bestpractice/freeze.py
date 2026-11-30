@@ -13,7 +13,8 @@ code tests nothing the card adds. Failing on an import of a symbol the project d
 counts; failing on anything the code will not fix does not. A refactor's freeze asks the opposite:
 green on the baseline code, with no product file changed since the baseline.
 
-One freeze per tree AND card (`record_path`, the only place a freeze file is named): parallel
+One freeze per tree AND card (`record_path`, the only place a freeze file is named, beside the
+one file per tree of the code before 2.25.1 that is still read, `_tree_file`): parallel
 planners freeze their cards side by side, and no card's freeze reads or replaces another's
 (#438, #445). An acceptance test is one card's; the support and runner files are shared, and a
 freeze re-stamps them in each other card's freeze still amendable (`_restamp_beside`).
@@ -50,7 +51,7 @@ try:
 except ImportError:  # Python 3.9 and 3.10 have no TOML reader: `section_hash` hashes the file whole.
     tomllib = None  # type: ignore[assignment]
 
-from . import config, plan, projectfiles, store, testcount, witness
+from . import config, hostos, plan, projectfiles, store, testcount, witness
 from .gitctx import GitContext, changed_files, quiet_env, trunk
 
 DIRNAME = "freezes"
@@ -103,16 +104,64 @@ def file_name(tag: str, card: str) -> str:
 
 
 def record_path(ctx: GitContext, card: str) -> Path:
-    """Where this worktree's freeze of `card` is kept, in Tier B. The only place a freeze file is
-    named: a test sweeps the plugin for any other."""
+    """Where this worktree's freeze of `card` is kept, in Tier B. The only place a card's freeze
+    file is named: a test sweeps the plugin for any other."""
     return store.tier_b(ctx, DIRNAME, file_name(_tag(ctx), card))
 
 
 def kept_files(ctx: GitContext) -> list[Path]:
-    """Every freeze file of this clone, of every tree and card, lifted or not: for `ended` and
-    the repairs, which read them all."""
+    """Every freeze file of this clone, of every tree and card, lifted or not, a tree's one file
+    of the code before 2.25.1 too (`_tree_file`): for `ended` and the repairs, which read them
+    all."""
     folder = store.tier_b(ctx, DIRNAME)
     return sorted(folder.glob("*.json")) if folder.is_dir() else []
+
+
+def _tree_file(ctx: GitContext) -> Path:
+    """`freezes/<tree>.json`: where the code before 2.25.1 kept a tree's one freeze. Repair 0067
+    moves it to its card's file, but a session still on that code freezes into it afterwards. So
+    it is read as the freeze of the card it names (`_newest`) until this code writes or ends that
+    card's freeze (`_write`, `_drop`), which removes it."""
+    return store.tier_b(ctx, DIRNAME, f"{_tag(ctx)}.json")
+
+
+def _newest(ctx: GitContext, card: str) -> dict[str, Any] | None:
+    """This tree's freeze record of `card`, standing or lifted, or None: the card's own file, or
+    the tree's old one where it names `card` and was written later."""
+    record = _kept(ctx, record_path(ctx, card))
+    old = _kept(ctx, _tree_file(ctx))
+    if old is not None and str(old["card"]) == card and _when(old) > _when(record):
+        return old
+    return record
+
+
+def _when(record: dict[str, Any] | None) -> float:
+    """When a freeze record was made or lifted; -1 for none."""
+    if record is None:
+        return -1.0
+    try:
+        return float(record.get("lifted") or record.get("at") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _write(ctx: GitContext, record: dict[str, Any]) -> None:
+    """Write `record` as its card's freeze in this tree; the old file naming that card goes."""
+    card = str(record["card"])
+    store.write_json(record_path(ctx, card), record)
+    _drop_the_tree_file(ctx, card)
+
+
+def _drop(ctx: GitContext, card: str) -> None:
+    """End this tree's freeze of `card`, in whichever file holds it."""
+    hostos.unlink(record_path(ctx, card))
+    _drop_the_tree_file(ctx, card)
+
+
+def _drop_the_tree_file(ctx: GitContext, card: str) -> None:
+    old = _kept(ctx, _tree_file(ctx))
+    if old is not None and str(old["card"]) == card:
+        hostos.unlink(_tree_file(ctx))
 
 
 def _lock(ctx: GitContext):
@@ -132,7 +181,7 @@ def _tree_id(ctx: GitContext) -> str:
 
 def live(ctx: GitContext, card: str) -> dict[str, Any] | None:
     """The freeze of `card` standing in this tree, or None. One small read."""
-    record = _kept(ctx, record_path(ctx, card))
+    record = _newest(ctx, card)
     return None if record is None or record.get("lifted") else record
 
 
@@ -142,7 +191,11 @@ def records(ctx: GitContext) -> list[dict[str, Any]]:
     folder = store.tier_b(ctx, DIRNAME)
     found = (_kept(ctx, path) for path in (sorted(folder.glob(f"{_tag(ctx)}-*.json"))
                                            if folder.is_dir() else []))
-    return [record for record in found if record is not None and not record.get("lifted")]
+    by_card = {str(record["card"]): record for record in found if record is not None}
+    old = _kept(ctx, _tree_file(ctx))
+    if old is not None and _when(old) > _when(by_card.get(str(old["card"]))):
+        by_card[str(old["card"])] = old
+    return [record for record in by_card.values() if not record.get("lifted")]
 
 
 def _kept(ctx: GitContext, path: Path) -> dict[str, Any] | None:
@@ -160,15 +213,14 @@ def _lift(ctx: GitContext, record: dict[str, Any]) -> None:
     the amended tests (YooKassa audit #9: lifted by hand, the next freeze refused them as passing,
     and nothing was frozen)."""
     with _lock(ctx):
-        store.write_json(record_path(ctx, str(record["card"])),
-                         {"card": record.get("card"), "tree": record.get("tree"),
-                          "worktree": record.get("worktree"), "lifted": time.time()})
+        _write(ctx, {"card": record.get("card"), "tree": record.get("tree"),
+                     "worktree": record.get("worktree"), "lifted": time.time()})
 
 
 def _lifted_for(ctx: GitContext, card: str) -> bool:
     """Whether this tree's freeze of `card` was lifted on the founder's word, and not yet made
     again."""
-    record = _kept(ctx, record_path(ctx, card))
+    record = _newest(ctx, card)
     return record is not None and bool(record.get("lifted"))
 
 
@@ -176,13 +228,12 @@ def _rewritten(ctx: GitContext, record: dict[str, Any], fields: dict[str, Any]) 
     """`record` with `fields`, written back under the tree's lock, unless its card's file was
     frozen again or lifted meanwhile: then the file stands as it is. A re-stamp only, never a
     freeze: a card's own freeze writes its whole record."""
-    path = record_path(ctx, str(record["card"]))
     with _lock(ctx):
-        now = _kept(ctx, path)
+        now = _newest(ctx, str(record["card"]))
         if now is None or now.get("lifted") or now.get("at") != record.get("at"):
             return record
         fresh = {**now, **fields}
-        store.write_json(path, fresh)
+        _write(ctx, fresh)
     return fresh
 
 
@@ -479,7 +530,7 @@ def applying(ctx: GitContext) -> list[dict[str, Any]]:
         if card is not None and card.state != plan.DONE:
             standing.append(record)
         else:
-            record_path(ctx, str(record["card"])).unlink(missing_ok=True)
+            _drop(ctx, str(record["card"]))
     return standing
 
 
@@ -783,7 +834,7 @@ def _made(ctx: GitContext, record: dict[str, Any], others: list[dict[str, Any]],
     """Write the card's own freeze file, re-stamp the cards beside it, spend the word it took:
     what the freeze says."""
     with _lock(ctx):
-        store.write_json(record_path(ctx, str(record["card"])), record)
+        _write(ctx, record)
     restamped = _restamp_beside(ctx, record, others)
     if word:
         config.spend_word(ctx, config.APPROVE_REFREEZE, word)

@@ -591,8 +591,9 @@ def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
     if card is None:
         # What the founder last said that is work, by the rule that opens a card from their
         # message; a question or a remark titles nothing (#256). Read through the one reader of
-        # their words: a statement an older version kept can still hold a harness block (#441).
-        said = founder.strip_envelopes(rec.task_statement or "")
+        # their words: a statement an older version kept can still hold a harness block (#441),
+        # and be cut inside it.
+        said = founder.strip_envelopes(rec.task_statement or "", stored=True)
         title = said.splitlines()[0] if said and opens_a_card(said, rec.task_paths) \
             else f"work on {ctx.branch or 'this branch'}"
         card = plan.add(ctx, title[:plan.MAX_TITLE_CHARS], branch=ctx.branch,

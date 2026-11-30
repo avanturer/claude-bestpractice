@@ -84,7 +84,8 @@ class TestTheBlockIsTakenOffWhateverItsName(GateCase):
     def test_a_record_cut_inside_a_block_is_nobodys(self):
         """`prompt-capture` kept 600 characters and the inbox 1,000, so a stored record holds the
         opening of a block and never its end: there is nothing of the founder's in it."""
-        self.assertEqual("", founder.strip_envelopes(BROWSER[:100] + " […truncated; this is not"))
+        self.assertEqual("", founder.strip_envelopes(BROWSER[:100] + " […truncated; this is not",
+                                                     stored=True))
 
     def test_an_unknown_opener_nothing_closes_is_the_founders(self):
         """Only a known block can be a cut record: live text is stripped before it is cut, so
@@ -98,6 +99,93 @@ class TestTheBlockIsTakenOffWhateverItsName(GateCase):
                       "напиши статью про <your-topic> и вставь ссылку",
                       "смотри что отдаёт апи, почему пусто?\n<response><items></items></response>"):
             self.assertEqual(typed, founder.strip_envelopes(typed))
+
+
+class TestTheFoundersOwnXmlIsTheirs(GateCase):
+    """Review of the 2.26 integration: the shape rule took a snake or kebab name out wherever it
+    stood, so the founder's prompt XML went from inside their paste and from the middle of their
+    sentence, and repair 0068 cut stored records the same way, with no undo. A name the harness
+    is known to write goes wherever it stands; any other harness-shaped name only from the run of
+    elements that opens or closes the message, where the harness puts its blocks (#441)."""
+
+    def test_nothing_inside_a_paste_is_touched(self):
+        for said in ('<pasted_content id="1">Use this prompt:\n<example_output>{"a":1}'
+                     '</example_output>\nand <user_query>hi</user_query></pasted_content> make it work',
+                     '<pasted_content id="2"><system-reminder>x</system-reminder>'
+                     '</pasted_content id="2"> why does this show'):
+            self.assertEqual(said, founder.strip_envelopes(said))
+
+    def test_prompt_template_tags_in_the_founders_words_are_kept(self):
+        said = ("Here is my prompt template: <search_results>...</search_results> answer with "
+                "<final_answer></final_answer> tags, fix the parser")
+        self.assertEqual(said, founder.strip_envelopes(said))
+
+    def test_an_unknown_block_before_the_founders_words_is_stripped(self):
+        for block in ("<browser_instruction>use the tab</browser_instruction>",
+                      "<future_thing-x>what a later harness writes</future_thing-x>",
+                      '<cross-session-message from="a">hi</cross-session-message>\n<agent-message>x'
+                      "</agent-message>"):
+            self.assertEqual("fix it", founder.strip_envelopes(f"{block} fix it"), block)
+
+    def test_an_unknown_block_after_the_founders_words_is_stripped(self):
+        said = f"{INSTRUCTION}\n<agent-message>done</agent-message>\n<future_thing-x/>\n"
+        self.assertEqual(INSTRUCTION, founder.strip_envelopes(said))
+
+    def test_only_the_opening_and_closing_runs_are_the_harnesss(self):
+        said = "<a-b>x</a-b> fix <c-d>y</c-d> now <e-f>z</e-f>"
+        self.assertEqual("fix <c-d>y</c-d> now", founder.strip_envelopes(said))
+
+    def test_a_known_tag_the_founder_typed_first_takes_only_its_line(self):
+        """Live text is whole: an opener nothing closes is not a cut record there."""
+        said = "<system-reminder> keeps showing in my task\nplease fix it properly"
+        self.assertEqual("please fix it properly", founder.strip_envelopes(said))
+        self.start()
+        self.gate("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+                                     "prompt": said})
+        self.assertEqual("please fix it properly",
+                         sessions.get(self.ctx(), sid(self.repo, "s1")).task_statement)
+
+    def test_a_stored_record_cut_inside_a_known_block_is_nobodys(self):
+        cut = BROWSER[:100] + " […truncated; this is not"
+        self.assertEqual("", founder.strip_envelopes(cut, stored=True))
+        self.assertNotEqual("", founder.strip_envelopes(cut))
+
+    def test_the_repair_keeps_the_founders_xml(self):
+        ctx = self.ctx()
+        self.start("s1")
+        self.start("s2")
+        template = ("Here is my prompt template: <search_results>a</search_results> answer with "
+                    "<final_answer></final_answer> tags, fix the parser")
+        pasted = ('<pasted_content id="1">Use this prompt:\n<example_output>{"a":1}'
+                  '</example_output></pasted_content> make it work')
+        sessions.amend(ctx, sid(self.repo, "s1"), task_statement=template)
+        sessions.amend(ctx, sid(self.repo, "s2"),
+                       task_statement=BROWSER[:200] + " […truncated; this is not the whole")
+        card = plan.add(ctx, template[:plan.MAX_TITLE_CHARS], source=plan.FROM_THE_FOUNDER,
+                        opened_by="gone")
+        verbatim.keep(ctx, "chat", pasted, at=time.time())
+        verbatim.keep(ctx, "chat", BROWSER[:120] + verbatim.CUT, at=time.time())
+        from claude_bestpractice import migrate
+
+        migrate._REPAIRS["0068-take-harness-blocks-off-the-founders-words"][1](ctx)
+        self.assertEqual(template, sessions.get(ctx, sid(self.repo, "s1")).task_statement)
+        self.assertEqual("", sessions.get(ctx, sid(self.repo, "s2")).task_statement)
+        self.assertEqual(template[:plan.MAX_TITLE_CHARS], plan.find(ctx, card.id).title)
+        self.assertEqual([pasted], verbatim.said(ctx, "chat"))
+
+    def test_every_repair_reads_what_it_strips_as_stored(self):
+        """A repair reads only stored records, cut at 600 or 1,000 characters: a call there
+        without `stored=True` keeps the opening of a block nothing closes as the founder's."""
+        from claude_bestpractice import migrate
+
+        tree = ast.parse(Path(migrate.__file__).read_text(encoding="utf-8"))
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and getattr(node.func, "attr", "") == "strip_envelopes"]
+        self.assertTrue(calls)
+        loose = [node.lineno for node in calls
+                 if not any(word.arg == "stored" and getattr(word.value, "value", None) is True
+                            for word in node.keywords)]
+        self.assertEqual([], loose)
 
 
 class TestNoDraftIsMadeOfTheHarnesssWords(GateCase):

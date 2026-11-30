@@ -78,7 +78,7 @@ def is_harness_block(text: str) -> bool:
     when they paste XML they paste it INTO a sentence. One element was the whole test, so
     two of them side by side, which is what `!` shell mode records for a command's output,
     read as a founder's message. And nothing left once the harness's own elements are taken
-    off (`strip_envelopes`), which is also a record cut inside a block of the harness's.
+    off (`strip_envelopes`, read as live text: this judges a message as it arrives).
     """
     stripped = text.strip()
     if not stripped:
