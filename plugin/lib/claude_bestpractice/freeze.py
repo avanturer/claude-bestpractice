@@ -44,7 +44,7 @@ try:
 except ImportError:  # Python 3.9 and 3.10 have no TOML reader: `section_hash` hashes the file whole.
     tomllib = None  # type: ignore[assignment]
 
-from . import config, plan, stage, store, witness
+from . import config, plan, stage, store, testcount, witness
 from .gitctx import GitContext, changed_files, quiet_env, trunk
 
 DIRNAME = "freezes"
@@ -68,8 +68,6 @@ _RUNNER_CONFIG = re.compile(
 # by their pytest section, each named as pytest reads it.
 _SECTIONS = {"pyproject.toml": "tool.pytest", "setup.cfg": "tool:pytest", "tox.ini": "pytest",
              "package.json": "jest"}
-
-_TEST_NAME = re.compile(r"(?:^test_.*\.py|_test\.py|_test\.go|\.(?:test|spec)\.[cm]?[jt]sx?)$")
 
 # What a run that cannot import a symbol says, in Python: the module it looked in.
 _MISSING = re.compile(r"cannot import name '\w+' from '(?P<module>[\w.]+)'"
@@ -142,7 +140,7 @@ def unplanned_risk(ctx: GitContext, writing: list[str]) -> str:
     nothing refuses a session that writes the code itself (#428)."""
     from . import mergecheck
 
-    places = mergecheck.risky_places(dict.fromkeys(writing, 0))
+    places = mergecheck.risky_places(dict.fromkeys(writing, 0), ctx)
     if not places or _advised(ctx) or live(ctx) is not None:
         return ""
     kind, paths = next(iter(places.items()))
@@ -182,8 +180,9 @@ def _in_test_dir(rel: str) -> bool:
     return any(part in TEST_DIRS for part in PurePosixPath(rel).parts[:-1])
 
 
-def _a_test_file(rel: str) -> bool:
-    return bool(_TEST_NAME.search(PurePosixPath(rel).name))
+def _a_test_file(ctx: GitContext, rel: str) -> bool:
+    """A file a runner of this tree collects as tests (`testcount.a_test_path`), not its support."""
+    return testcount.a_test_path(rel, ctx, support=False)
 
 
 def _bookkeeping(rel: str) -> bool:
@@ -251,35 +250,38 @@ def section_hash(rel: str, text: str) -> str:
     Python 3.11, which has no `tomllib`: stricter, never looser."""
     name = PurePosixPath(rel).name
     try:
-        body = json.dumps(_runner_part(name, text), sort_keys=True, default=str)
-    except (ValueError, configparser.Error, _Unreadable):
+        body = json.dumps(runner_section(name, text, _SECTIONS[name]), sort_keys=True, default=str)
+    except (ValueError, configparser.Error):
         body = text
     return hashlib.sha1(body.encode("utf-8", "surrogateescape")).hexdigest()
 
 
-class _Unreadable(Exception):
+class Unreadable(ValueError):
     """No reader of this file's grammar is at hand."""
 
 
-def _runner_part(name: str, text: str) -> Any:
-    """The runner's part of the shared config file `name`, as data; None where it has none."""
-    if name == "package.json":
-        data = json.loads(text)
-        return data.get("jest") if isinstance(data, dict) else None
-    if name == "pyproject.toml":
+def runner_section(name: str, text: str, section: str) -> Any:
+    """The `section` of the config file `name` as data, None where it has none, read by the
+    file's own grammar: JSON, TOML (`section` a dotted path, "" the whole document), or INI as
+    pytest's own reader takes it: no interpolation, keys as written, comments only on their own
+    line; a `[DEFAULT]` section, which pytest does not read, is counted in: stricter. Also how
+    `testcount` reads what a project configures its runners to collect."""
+    if name.endswith(".json"):
+        return _dotted(json.loads(text), section)
+    if name.endswith(".toml"):
         if tomllib is None:
-            raise _Unreadable(name)
-        part: Any = tomllib.loads(text)
-        for key in _SECTIONS[name].split("."):
-            part = part.get(key) if isinstance(part, dict) else None
-        return part
-    # As pytest's own INI reader takes it: no interpolation, keys as written, comments only on
-    # their own line. A `[DEFAULT]` section, which pytest does not read, is counted in: stricter.
+            raise Unreadable(name)
+        return _dotted(tomllib.loads(text), section)
     parser = configparser.RawConfigParser()
     parser.optionxform = str  # type: ignore[assignment,method-assign]
     parser.read_string(text)
-    section = _SECTIONS[name]
     return dict(parser.items(section)) if parser.has_section(section) else None
+
+
+def _dotted(data: Any, section: str) -> Any:
+    for key in filter(None, section.split(".")):
+        data = data.get(key) if isinstance(data, dict) else None
+    return data
 
 
 def _blank(rel: str) -> str:
@@ -699,7 +701,7 @@ def _acceptance(ctx: GitContext, named: list[str], baseline: str) -> tuple[list[
     root = ctx.worktree_root
     if not named:
         changed = sorted(rel for rel in changed_files(ctx, baseline)
-                         if _a_test_file(rel) and (root / rel).is_file())
+                         if _a_test_file(ctx, rel) and (root / rel).is_file())
         return changed, "" if changed else (
             f"no test was named and none changed since the baseline {baseline[:12]}. Name the "
             "acceptance tests: `claude-bp freeze <card> <test file>…`")
@@ -718,13 +720,13 @@ def _relative(root: Path, raw: str) -> str:
 def _beyond_the_tests(ctx: GitContext, baseline: str, acceptance: list[str]) -> str:
     """For a refactor: the product files already changed since the baseline, as a refusal."""
     beyond = sorted(rel for rel in changed_files(ctx, baseline)
-                    if rel not in acceptance and not _bookkeeping(rel) and not _test_side(rel))
+                    if rel not in acceptance and not _bookkeeping(rel) and not _test_side(ctx, rel))
     return (f"a refactor's tests are frozen over the baseline's own code, and {', '.join(beyond)} "
             f"changed since {baseline[:12]}. Freeze before changing product code.") if beyond else ""
 
 
-def _test_side(rel: str) -> bool:
-    return (_in_test_dir(rel) or _a_test_file(rel) or frozen_by_name(rel)
+def _test_side(ctx: GitContext, rel: str) -> bool:
+    return (_in_test_dir(rel) or _a_test_file(ctx, rel) or frozen_by_name(rel)
             or PurePosixPath(rel).name in _SECTIONS)
 
 
@@ -742,7 +744,7 @@ def _product_now(ctx: GitContext, baseline: str) -> dict[str, str]:
     """Each product file changed since `baseline` by its blob hash, "" where it is gone: what the
     freeze is measured against to tell whether the code has begun."""
     rels = sorted(rel for rel in changed_files(ctx, baseline or None)
-                  if not (_bookkeeping(rel) or _byproduct(rel) or _test_side(rel)))
+                  if not (_bookkeeping(rel) or _byproduct(rel) or _test_side(ctx, rel)))
     hashes = blob_hashes(ctx, rels)
     return {rel: hashes.get(rel, "") for rel in rels}
 
@@ -753,7 +755,7 @@ def _frozen_set(ctx: GitContext, baseline: str, acceptance: list[str],
     directories changed since the baseline — what this card's planner wrote, not another open
     card's tests in the same tree (#435) — and every runner file, wherever it is."""
     written = {rel for rel in changed_files(ctx, baseline or None)
-               if _in_test_dir(rel) and not _a_test_file(rel) and not _byproduct(rel)
+               if _in_test_dir(rel) and not _a_test_file(ctx, rel) and not _byproduct(rel)
                and (ctx.worktree_root / rel).is_file()}
     return sorted(set(acceptance) | written | {rel for rel in listing if frozen_by_name(rel)})
 

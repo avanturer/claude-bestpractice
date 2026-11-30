@@ -32,9 +32,14 @@ executing a repository's code to count its tests would be a far worse trade.
 
 from __future__ import annotations
 
+import configparser
+import fnmatch
 import os
 import re
+import shlex
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 # One pattern per ecosystem, matched against declarations rather than call sites. Each is
 # anchored to the start of a line (allowing indentation) so that a string mentioning
@@ -55,14 +60,6 @@ _PATTERNS: list[tuple[tuple[str, ...], re.Pattern]] = [
     ),
 ]
 
-# Where tests live, by convention across the ecosystems above. A file outside these that
-# declares tests is simply not counted — undercounting is the safe direction, because the
-# count is used as a FLOOR that a run must not fall far below.
-_TEST_FILE = re.compile(
-    r"(?i)(?:^|/)(?:tests?|specs?|__tests__)/|"
-    r"(?:^|/)[^/]*(?:_test|test_|\.test|\.spec|Test|Tests|Spec)[^/]*\.[a-z]+$"
-)
-
 # Languages whose tests live INSIDE the source file rather than in a parallel test tree.
 # Rust's `#[test]` in a `mod tests` block at the bottom of the module is the idiom, not the
 # exception, so requiring a test-shaped path would count zero tests in most Rust projects
@@ -76,41 +73,6 @@ _SKIP_DIRS = {
 
 MAX_FILES = 4_000
 MAX_BYTES = 400_000
-
-
-# Where tests live by DIRECTORY, whatever the file inside is called — a fixture, a snapshot
-# or a conftest under `tests/` is part of the suite as much as `test_app.py` is. The first
-# half of `_TEST_FILE`, on its own.
-_TEST_DIR = re.compile(r"(?i)(?:^|/)(?:tests?|specs?|__tests__)/")
-
-
-def is_test_file(relpath: str) -> bool:
-    return bool(_TEST_FILE.search(relpath))
-
-
-def in_test_directory(relpath: str) -> bool:
-    return bool(_TEST_DIR.search(relpath))
-
-
-# A test by its place or by the shapes test runners name their files: `_TEST_FILE`'s reading,
-# made to count tests, took `special_settings.py` and `latest.py` for tests by a word in them,
-# and a settings file's placeholder may be what production runs on (found reviewing 2.25.0).
-# Not `fixtures/`: Django's and Rails' are loaded into real databases. A `FooTest` name only where
-# the language names its tests so (`SpeedTest.py` is a module).
-# TODO(0047): one classifier of test paths. `_TEST_FILE` counts tests and `freeze.TEST_DIRS`
-# freezes them by other readings; card 0047 makes the three one.
-_A_TEST_PATH = re.compile(
-    r"(?i:(?:^|/)(?:tests?|specs?|__tests__|testdata|e2e|cypress)/)"
-    r"|(?:^|/)(?:test_[^/]+|[^/]+_(?:tests?|spec)\.[a-z]+|[^/]+\.(?:test|spec|cy)\.[a-z]+"
-    r"|tests?\.py|conftest\.py"
-    r"|[^/]+(?:Tests?|Spec)\.(?:java|kt|kts|cs|scala|groovy|php|swift|m|mm))$")
-
-
-def a_test_path(relpath: str) -> bool:
-    """Is `relpath` a test's file, by its place or its name? Read by the write gate, where a
-    test's literals are fixtures (`redact.find`), and by the merge's route, where a test is the
-    evidence and not the logic it checks (`mergecheck.logic_lines`)."""
-    return bool(_A_TEST_PATH.search(str(relpath).replace("\\", "/")))
 
 
 def count_in_text(text: str, suffix: str) -> int:
@@ -156,12 +118,13 @@ def _test_files(root: Path, skipped: tuple[str, ...], suffixes: set[str] | None 
     zero guards nothing.
     """
     wanted = suffixes or _ALL_SUFFIXES
+    patterns = _python_files(root)
     seen = 0
     for current, dirs, files in os.walk(root):
         here = Path(current)
         dirs[:] = sorted(name for name in dirs if not _pruned(here, name))
         for path in (here / name for name in sorted(files)):
-            if not _counts(path, root, wanted, skipped):
+            if not _counts(path, root, wanted, skipped, patterns):
                 continue
             if seen >= MAX_FILES:
                 return
@@ -169,12 +132,15 @@ def _test_files(root: Path, skipped: tuple[str, ...], suffixes: set[str] | None 
             yield path
 
 
-def _counts(path: Path, root: Path, wanted: set[str], skipped: tuple[str, ...]) -> bool:
-    """A test file, of a language asked about, that the founder did not exclude."""
+def _counts(path: Path, root: Path, wanted: set[str], skipped: tuple[str, ...],
+            patterns: tuple[str, ...]) -> bool:
+    """A test file or its support (`a_test_path`, by the tree's `python_files` read once for the
+    walk),
+    of a language asked about, that the founder did not exclude."""
     if path.suffix not in wanted or not path.is_file():
         return False
     rel = path.relative_to(root).as_posix()
-    if not is_test_file(rel) and path.suffix not in _INLINE_TEST_SUFFIXES:
+    if not _a_test(rel, patterns, True) and path.suffix not in _INLINE_TEST_SUFFIXES:
         return False
     return not _is_skipped(rel, skipped)
 
@@ -277,3 +243,168 @@ def plausible(declared: int, executed: int) -> bool:
     if shortfall(declared, executed) >= 0.5:
         return False
     return executed <= declared * OVERCOUNT_CEILING
+
+
+# ---------------------------------------------------------------------------------------------
+# What a test is: a file a runner collects by its default naming (decision 0139), pytest's by the
+# project's own `python_files` where it sets one. One classifier for every gate that asks, read
+# on whole path components, never a word inside a name.
+
+# pytest's `python_files` default.
+_PYTEST_DEFAULT = ("test_*.py", "*_test.py")
+# `unittest.loader.VALID_MODULE_NAME` and `discover`'s default `test*.py`, which Django's runner
+# uses: so `tests.py` and `test.py`.
+_UNITTEST_MODULE = re.compile(r"[_a-z]\w*\.py$", re.IGNORECASE)
+# nose's default `testMatch` (`foo_tests.py`); the `\b` inside its class is a backspace. It skips
+# a name starting with `.` or `_`, and `setup.py`.
+_NOSE_MATCH = re.compile(r"(?:^|[\b_./-])[Tt]est")
+_NOSE_IGNORED = re.compile(r"^[._]|^setup\.py$")
+# Jest's and Vitest's script extensions, `?([mc])[jt]s?(x)`; `node --test` runs the plain ones.
+_SCRIPT = re.compile(r"\.[mc]?[jt]sx?$")
+_NODE_SCRIPT = re.compile(r"\.[mc]?[jt]s$")
+# Jest's `**/?(*.)+(spec|test).ext`: the last dotted part of the stem is `test`s and `spec`s.
+_JEST_STEM = re.compile(r"(?:^|\.)(?:spec|test)+$")
+# `node --test`'s default names: `*.test`, `*-test`, `*_test`, `test-*`, `test`.
+_NODE_STEM = re.compile(r"[.\-_]test$|^test-|^test$")
+# Maven Surefire's default includes, over the classes of any JVM language.
+_JUNIT = re.compile(r"(?:^Test\w*|\w*(?:Test|Tests|TestCase))\.(?:java|kt|groovy|scala)$")
+# The suffix a language's own runner names its tests by: the go tool (not a name starting with
+# `_` or `.`), PHPUnit, ExUnit, dart.
+_SUFFIXES = re.compile(r"^[^._].*_test\.go$|Test\.php$|_test\.exs$|_test\.dart$")
+
+# A directory a runner collects from: what lies there is its tests' support whatever it is
+# called — a helper, a fixture, a snapshot. Each by the runner that gives it that role.
+_SUPPORT_DIRS = frozenset({
+    "tests",          # Cargo's integration tests; Playwright's scaffolded testDir; pytest's layout
+    "test",           # node --test, mocha, minitest, ExUnit, dart, Maven's and Gradle's src/test
+    "spec",           # RSpec, Jasmine
+    "__tests__", "__snapshots__", "__mocks__",   # Jest's own names
+    "e2e",            # Playwright's other scaffolded testDir, Cypress's `cypress/e2e`
+    "cypress",        # Cypress's project folder: e2e, support, fixtures
+    "testdata",       # the go tool, which builds nothing in it
+    "Tests",          # SwiftPM's test targets; a .NET test project
+    "Test",           # a .NET test project
+})
+# A .NET test project's directory by its templates' name, `App.Tests`: `dotnet test` runs a
+# project the Test SDK marks, which only its `.csproj` says.
+_DOTNET_TEST_PROJECT = (".Tests", ".Test")
+
+
+def a_test_path(relpath: str, ctx: Any = None, *, support: bool = True) -> bool:
+    """Is `relpath` a test's file: one a runner collects as tests (`runners_of`), or with
+    `support` a file that serves them where a runner collects (a conftest, a fixture, a helper)?
+
+    `ctx` (a `GitContext`, or a tree's root) reads the tree's pytest `python_files`; without it
+    every runner's default answers. The one classifier: the count, the freeze, the review's
+    test-only checks, the merge's route, the safety net, onboarding, the evidence gate's
+    exemptions and the credential scan ask it."""
+    return _a_test(_relative(relpath), _python_files(_root_of(ctx)), support)
+
+
+def runners_of(relpath: str, ctx: Any = None) -> frozenset[str]:
+    """The runners whose default naming, or the tree's `python_files`, collects `relpath`."""
+    rel = _relative(relpath)
+    *dirs, name = rel.split("/")
+    patterns = _python_files(_root_of(ctx))
+    return frozenset(runner for runner, collects in _RULES.items()
+                     if collects(rel, dirs, name, patterns))
+
+
+def _a_test(rel: str, patterns: tuple[str, ...], support: bool) -> bool:
+    *dirs, name = rel.split("/")
+    return any(collects(rel, dirs, name, patterns) for collects in _RULES.values()) or (
+        support and (name == "conftest.py" or any(
+            part in _SUPPORT_DIRS or part.endswith(_DOTNET_TEST_PROJECT) for part in dirs)))
+
+
+def _relative(relpath: str) -> str:
+    rel = str(relpath).replace("\\", "/")
+    return rel[2:] if rel.startswith("./") else rel
+
+
+def _root_of(ctx: Any) -> Path | None:
+    return None if ctx is None else Path(getattr(ctx, "worktree_root", ctx))
+
+
+def _pytest(rel: str, name: str, patterns: tuple[str, ...]) -> bool:
+    """A `.py` file `python_files` matches as pytest's `fnmatch_ex` does: the name for a pattern
+    with no `/`, else the path, below any directory."""
+    return name.endswith(".py") and any(
+        fnmatch.fnmatch(name, pattern) if "/" not in pattern
+        else fnmatch.fnmatch("/" + rel, "*/" + pattern) for pattern in patterns)
+
+
+def _stem(name: str) -> str:
+    return name.rsplit(".", 1)[0]
+
+
+_RULES: dict[str, Callable[[str, list[str], str, tuple[str, ...]], bool]] = {
+    "pytest": lambda rel, dirs, name, patterns: _pytest(rel, name, patterns),
+    "unittest": lambda rel, dirs, name, _: (bool(_UNITTEST_MODULE.match(name))
+                                            and fnmatch.fnmatch(name, "test*.py")),
+    "nose": lambda rel, dirs, name, _: (name.endswith(".py") and not _NOSE_IGNORED.search(name)
+                                        and bool(_NOSE_MATCH.search(name))),
+    "jest": lambda rel, dirs, name, _: bool(_SCRIPT.search(name)) and (
+        "__tests__" in dirs or bool(_JEST_STEM.search(_stem(name)))),
+    "node": lambda rel, dirs, name, _: bool(_NODE_SCRIPT.search(name)) and (
+        "test" in dirs or bool(_NODE_STEM.search(_stem(name)))),
+    "cypress": lambda rel, dirs, name, _: bool(re.search(r"\.cy\.[jt]sx?$", name)),
+    "rspec": lambda rel, dirs, name, _: name.endswith("_spec.rb") and "spec" in dirs,
+    "minitest": lambda rel, dirs, name, _: name.endswith("_test.rb") and "test" in dirs,
+    "cargo": lambda rel, dirs, name, _: (dirs[-1:] == ["tests"] and name.endswith(".rs")
+                                         or dirs[-2:-1] == ["tests"] and name == "main.rs"),
+    "junit": lambda rel, dirs, name, _: bool(_JUNIT.match(name)),
+    "suffix": lambda rel, dirs, name, _: bool(_SUFFIXES.search(name)),
+}
+
+
+# pytest's configuration files in the order it takes the first, each with the section that makes
+# the file pytest's (as `witness._PYTEST_SECTIONS`); the first four are pytest's by name alone.
+_PYTEST_CONFIGS = (("pytest.toml", "pytest"), (".pytest.toml", "pytest"), ("pytest.ini", "pytest"),
+                   (".pytest.ini", "pytest"), ("pyproject.toml", "tool.pytest"),
+                   ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest"))
+_READ: dict[str, tuple[tuple, tuple[str, ...]]] = {}
+
+
+def _python_files(root: Path | None) -> tuple[str, ...]:
+    """The tree's `python_files`, read again when a config file moves; the default without one."""
+    if root is None:
+        return _PYTEST_DEFAULT
+    stamp = tuple(_stamp(root / name) for name, _ in _PYTEST_CONFIGS)
+    kept = _READ.get(str(root))
+    if kept is None or kept[0] != stamp:
+        kept = (stamp, _configured_python_files(root) or _PYTEST_DEFAULT)
+        _READ[str(root)] = kept
+    return kept[1]
+
+
+def _stamp(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def _configured_python_files(root: Path) -> tuple[str, ...] | None:
+    """`python_files` from the file pytest takes, read by the freeze's grammar reader
+    (`freeze.runner_section`; imported here, since `freeze` imports this module). A string is
+    split as pytest splits an `args` option; `[tool.pytest]` holds it natively or under
+    `ini_options`. Unreadable, it is the default."""
+    from . import freeze
+
+    for at, (name, section) in enumerate(_PYTEST_CONFIGS):
+        try:
+            part = freeze.runner_section(name, (root / name).read_text(encoding="utf-8"), section)
+        except (OSError, UnicodeDecodeError, ValueError, configparser.Error):
+            continue
+        if part is None and at >= 4:
+            continue
+        return _patterns(part if isinstance(part, dict) else {})
+    return None
+
+
+def _patterns(part: dict) -> tuple[str, ...] | None:
+    value = part.get("python_files", (part.get("ini_options") or {}).get("python_files"))
+    value = shlex.split(value) if isinstance(value, str) else value
+    return tuple(value) if isinstance(value, list) and all(isinstance(v, str) for v in value) else None
