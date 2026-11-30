@@ -323,6 +323,44 @@ def instruct_the_compaction(instructions: str) -> NoReturn:
 _AFTER_THE_TURN = False
 
 
+# How far above a hook the Claude Code that runs it is: its shell, then the CLI.
+_LAUNCH_HOPS = 2
+
+
+def waits_for_the_hook(argv: list[str]) -> bool:
+    """Whether a Claude Code started with `argv` holds the turn for an `asyncRewake` hook.
+
+    It runs one in the background except in a `claude -p` that takes no streamed input, where
+    the turn waits for it and an exit of 2 is a blocking error: every hand-off of the end-to-end
+    checkup of 2.25.0 reached the founder as "stop hook problem" (Claude Code 2.1.332).
+    """
+    at = next((index for index, arg in enumerate(argv[:2])
+               if Path(arg).name == "claude" or "claude-code" in arg), None)
+    if at is None:
+        return False
+    flags = argv[at + 1:]
+    streamed = "--input-format=stream-json" in flags or any(
+        flag == "--input-format" and value == "stream-json" for flag, value in zip(flags, flags[1:]))
+    return ("-p" in flags or "--print" in flags) and not streamed
+
+
+def _the_cli_waits() -> bool:
+    """`waits_for_the_hook` of the Claude Code that ran this process. False where `/proc` has
+    no answer, which keeps the exit of 2 that wakes a session the turn does not wait for."""
+    pid = os.getppid()
+    for _ in range(_LAUNCH_HOPS):
+        try:
+            argv = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+        if waits_for_the_hook(argv):
+            return True
+        fields = stat.rsplit(")", 1)[-1].split()
+        pid = int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else 0
+    return False
+
+
 def after_the_turn() -> None:
     """Mark this process as running after the turn, where `ask` wakes the session instead.
 
@@ -370,9 +408,10 @@ def ask(reason: str, note: str = "") -> NoReturn:
     same reason.
 
     After the turn (`after_the_turn`) there is no turn to continue: Claude Code reads that
-    response only with the next one, and only an exit of 2 wakes the session to act on it.
+    response only with the next one, and only an exit of 2 wakes the session to act on it. Unless
+    Claude Code holds the turn for this gate after all (`waits_for_the_hook`).
     """
-    if _AFTER_THE_TURN:
+    if _AFTER_THE_TURN and not _the_cli_waits():
         block(reason)
     payload: dict[str, Any] = {
         "hookSpecificOutput": {
@@ -385,6 +424,15 @@ def ask(reason: str, note: str = "") -> NoReturn:
     sys.stdout.write(json.dumps(payload))
     sys.stdout.flush()
     raise SystemExit(OK)
+
+
+def tell(reason: str) -> NoReturn:
+    """An instruction that is not a refusal, a pull request's hand-off: `ask` after the turn, so
+    it wakes a chat and is Stop feedback where Claude Code waits, never a hook error. In the turn
+    it stays the exit of 2 it always was."""
+    if _AFTER_THE_TURN:
+        ask(reason)
+    block(reason)
 
 
 def deny_tool(reason: str) -> NoReturn:

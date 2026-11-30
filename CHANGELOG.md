@@ -51,6 +51,9 @@ the ones this release's own session met, and what keeps the next ones from shipp
   whole `ghp_` token still does; a refused write names the line it was refused for, a value on
   the next line included; a report quotes no refusal its words do not name, and its scrubbed
   prose keeps its words: an empty key followed by a newline, said in a sentence, stays a sentence.
+- **A placeholder spelled out is no credential, in any file** (end-to-end checkup): a value made only
+  of placeholder words with a change-me, replace-me, set-me, fill-me or todo marker, as a settings
+  default in `app/settings.py` was; one with a random-looking part is still refused.
 - **A brace is read as bash expands it (#417).** Any `{` in a word made it a pattern that might
   name the plugin's state, and from a linked tree every word is read under `.claude/worktrees/…`:
   `find … -exec rm {} +`, `docker ps --format '{{.Names}}'`, a `python3 -c` holding a dict and a
@@ -112,6 +115,12 @@ the ones this release's own session met, and what keeps the next ones from shipp
   go in without `+refreeze` until a product file changes.
 - **The way into a new tree names `EnterWorktree` and the language server** left rooted where the
   session started (#431).
+- **The founder's "no pull request" stands the Stop gate's demand for one down** (end-to-end
+  checkup): "no PR", "don't open a PR", "без PR", "PR не нужен" in their words in the chat; a later
+  word asking for one turns it back on.
+- **A pull request's hand-off is Stop feedback, not a hook error, under `claude -p`** (end-to-end
+  checkup): Claude Code holds the turn for the Stop gate there, and an exit of 2 reached the
+  founder as "stop hook problem" in five sessions. A chat is still woken by it; a refusal is a block.
 
 No repair: the worktree, branch and records #420 left are in a repository no session starts in.
 

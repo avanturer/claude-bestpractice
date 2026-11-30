@@ -1750,6 +1750,36 @@ def on_github(ctx: GitContext, branch: str) -> list[dict[str, Any]] | None:
     return [row for row in listed if isinstance(row, dict)]
 
 
+# The founder's words that decline a pull request, and the ones that ask for one. Session s3b of the
+# end-to-end checkup of 2.25.0 opened with "(no pull request)" and was told "Open it now, and do not
+# ask whether to". Narrow on purpose: the words, never a guess at what the founder meant.
+_A_PR = r"(?:pull[- ]?requests?|PRs?|пул?л?[- ]?реквест\w*)"
+_DECLINES = re.compile(
+    rf"(?i)(?<![\w-])(?:no|without(?: an?| any)?|без)\s+{_A_PR}(?![\w-])"
+    rf"|(?<![\w-])(?:don'?t|do not|never|не)\s+(?:open|create|make|raise|file|открывай\w*|создавай\w*|"
+    rf"делай\w*)\s+(?:an?\s+|any\s+|the\s+)?{_A_PR}(?![\w-])"
+    rf"|(?<![\w-]){_A_PR}\s+(?:is\s+|are\s+)?(?:not needed|unneeded|не нуж\w*|не надо)")
+_ASKS = re.compile(
+    rf"(?i)(?<![\w-])(?:open|create|make|raise|file|открой\w*|создай\w*|сделай\w*|оформи\w*)"
+    rf"\s+(?:an?\s+|the\s+)?{_A_PR}(?![\w-])")
+
+
+def declined(words: list[str]) -> bool:
+    """Whether the founder's newest word about a pull request declines one.
+
+    Read newest first, and in a message the later of the two: "no PR for now", then "open a PR",
+    turns the demand back on. A phrase that declines is taken out before one that asks is looked
+    for, so "don't open a PR" is not read as asking for one.
+    """
+    for text in reversed(words):
+        no = [match.end() for match in _DECLINES.finditer(text)]
+        rest = _DECLINES.sub(lambda match: " " * len(match.group(0)), text)
+        yes = [match.end() for match in _ASKS.finditer(rest)]
+        if no or yes:
+            return max(no, default=-1) > max(yes, default=-1)
+    return False
+
+
 def open_demand(branch: str, base: str, asked: bool = True, accepted: bool = False) -> str:
     """The turn ended with finished work that never became a pull request.
 

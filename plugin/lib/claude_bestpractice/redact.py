@@ -112,6 +112,29 @@ def _is_placeholder(word: str) -> bool:
     return word.strip("<>[]{}()\u00ab\u00bb\"'").lower() in _PLACEHOLDERS
 
 
+
+# A value that says, in words alone, that it is to be replaced: `change-me-in-production`,
+# `replace-me-with-a-real-key`. Only `change-me` itself was known, and a settings default spelled
+# the longer way was refused in `app/settings.py` (end-to-end checkup of 2.25.0). Every word one
+# of these and one of them the marker; a random part anywhere, `change-me-9f8a…`, is a credential.
+_TO_REPLACE = frozenset({("change", "me"), ("replace", "me"), ("set", "me"), ("fill", "me")})
+_TO_REPLACE_WORDS = frozenset({"changeme", "replaceme", "todo"})
+_PLACEHOLDER_WORDS = frozenset({
+    "change", "replace", "set", "fill", "me", "in", "with", "here", "this", "before", "after",
+    "production", "prod", "deploy", "deployment", "dev", "development", "local", "it", "to", "an",
+    "and", "random", "long", "strong", "secure", "generated", "something", "own", "please",
+    "later", "insecure"}) | _TO_REPLACE_WORDS
+_WORD_BREAKS = re.compile(r"[-_.\s]+")
+
+
+def _is_placeholder_phrase(value: str) -> bool:
+    words = [word for word in _WORD_BREAKS.split(value.strip("\"'`").lower()) if word]
+    if not words or not all(word in _PLACEHOLDER_WORDS or word in _FIXTURE_WORDS for word in words):
+        return False
+    marked = (_TO_REPLACE & set(zip(words, words[1:]))) or (_TO_REPLACE_WORDS & set(words))
+    return bool(marked) or (words[0] == "your" and words[-1] == "here")
+
+
 def _is_local_default(user: str, secret: str, host: str) -> bool:
     """A value with nothing to leak: a development default, or a documented shape.
 
@@ -430,7 +453,8 @@ def _is_development_default(name: str, value: str) -> bool:
     word = value.strip().lower()
     named = name.lower().replace("-", "_")
     # Or the name itself: `self.out_of_tokens = out_of_tokens` hands a parameter on.
-    return _is_placeholder(word) or word == named or word in named.split("_")
+    return (_is_placeholder(word) or _is_placeholder_phrase(word) or word == named
+            or word in named.split("_"))
 
 
 def _is_not_a_secret(match: "re.Match") -> bool:
