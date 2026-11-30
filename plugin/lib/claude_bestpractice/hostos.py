@@ -210,29 +210,33 @@ def pid_namespace() -> str:
 # Where git reads no config but each repository's own: a founder's global core.hooksPath or
 # commit-msg hook reaching a throwaway repository is what the doctor's sandbox is for.
 GIT_ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-# Credentials that decide whose account a child's `gh` acts as, whatever its config says.
-_TOKENS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+# What a program needs from the environment to start, and all a sandbox carries of it (decision
+# 0147 rejects inheriting the founder's variables). Windows: SYSTEMROOT (Python's own socket and
+# random init fail without it), WINDIR, SYSTEMDRIVE, COMSPEC and PATHEXT (how `shutil.which` and
+# cmd find gh.cmd and git.exe), TEMP and TMP. POSIX: TMPDIR, the locale. The interpreter: the
+# switches that decide how it starts and decodes, never PYTHONPATH, which would put a founder's
+# copy of this package ahead of the one under test. Matched in any case, as Windows names them.
+_CARRIED = frozenset({"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP",
+                      "TMP", "TMPDIR", "LANG", "LANGUAGE", "TZ", "PYTHONHOME", "PYTHONUTF8",
+                      "PYTHONIOENCODING", "PYTHONDONTWRITEBYTECODE"})
+_CARRIED_PREFIXES = ("LC_",)
 
 
 def sandbox_env(home: str | os.PathLike, keep: tuple[str, ...] = (), git: bool = True,
                 base: dict[str, str] | None = None) -> dict[str, str]:
-    """The environment of a child that must touch nothing of the founder's: this process's own
-    (`base`), with every home a program reads pointed at `home`.
+    """The environment of a child that must touch nothing of the founder's: of this process's own
+    (`base`), only `_CARRIED` and the names starting with a prefix in `keep`, and every home a
+    program reads pointed at `home`.
 
-    Started from the whole environment, because Windows needs what an allowlist forgets
-    (SYSTEMROOT, PATHEXT, COMSPEC): the doctor's gates ran with HOME, PATH and three more, and
-    every one raised in `Path.home()`, which reads USERPROFILE there (#443). HOME and USERPROFILE
-    are the home; APPDATA and LOCALAPPDATA are where Windows programs keep config and caches (gh's
-    `%APPDATA%\\GitHub CLI`). Dropped: every `CLAUDE*` variable but those starting with a prefix in
-    `keep` (Claude Code's session, CLI and config directory are the founder's), gh's tokens and
-    XDG_CONFIG_HOME. `git` adds `GIT_ISOLATED`.
+    Built up, never filtered down: dropping names one by one let the founder's GIT_DIR,
+    GIT_INDEX_FILE and GH_CONFIG_DIR reach every gate the doctor tests, and whatever they export
+    next would follow. HOME and USERPROFILE are the home (`Path.home()` reads USERPROFILE on
+    Windows, #443); APPDATA and LOCALAPPDATA are where Windows programs keep config and caches
+    (gh's `%APPDATA%\\GitHub CLI`). `git` adds `GIT_ISOLATED`.
     """
-    env = dict(os.environ if base is None else base)
-    for name in [name for name in env if name.upper().startswith("CLAUDE")
-                 and not name.upper().startswith(tuple(prefix.upper() for prefix in keep))]:
-        del env[name]
-    for name in (*_TOKENS, "XDG_CONFIG_HOME"):
-        env.pop(name, None)
+    wanted = tuple(prefix.upper() for prefix in keep) + _CARRIED_PREFIXES
+    env = {name: value for name, value in (os.environ if base is None else base).items()
+           if name.upper() in _CARRIED or name.upper().startswith(wanted)}
     home = os.fspath(home)
     env.update({"HOME": home, "USERPROFILE": home,
                 "APPDATA": os.path.join(home, "AppData", "Roaming"),
