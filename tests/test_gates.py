@@ -1564,9 +1564,9 @@ class TestEvidenceGate(GateCase):
         self.commit("committed, and nothing to compare it against")
         git(["branch", "-m", "wip/no-trunk-here"], self.repo)
 
-        from claude_bestpractice import gitpolicy
+        from claude_bestpractice import gitctx
 
-        self.assertEqual("", gitpolicy.default_branch(self.ctx()),
+        self.assertEqual("", gitctx.trunk(self.ctx()).name,
                          "precondition: the trunk has to be genuinely undiscoverable")
         self.assertIn("Nothing on the board", self.stop().stderr)
 

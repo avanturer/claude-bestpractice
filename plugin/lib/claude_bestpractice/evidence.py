@@ -866,9 +866,9 @@ def not_this_trees_code(ctx: GitContext, failing: list[str], changed: list[str])
     its own business, and excusing one failure in a set that includes theirs would be this
     gate helping to ship a break.
     """
-    from .gitctx import trunk_ref
+    from .gitctx import trunk as the_trunk
 
-    trunk = trunk_ref(ctx)
+    trunk = the_trunk(ctx).remote
     files = _none_of_them_mine(failing, changed)
     if not trunk or not files:
         return ""
@@ -946,9 +946,9 @@ def behind_the_trunk(ctx: GitContext) -> str:
     run inside the longest-lived hook in this plugin, and merging the trunk in is a decision
     about somebody's working tree.
     """
-    from .gitctx import trunk_ref
+    from .gitctx import trunk as the_trunk
 
-    trunk = trunk_ref(ctx)
+    trunk = the_trunk(ctx).remote
     behind = _behind(ctx, trunk) if trunk else 0
     if not behind:
         return ""
@@ -2331,10 +2331,11 @@ def landed(ctx, changed: list[str]) -> list[str]:
     Two git processes for the whole list, not four for every file: this runs on every Stop,
     and 1,500 changed files — one vendored library — cost twelve seconds of it.
     """
-    from .gitctx import TRUNK_REFS
+    from .gitctx import trunk
 
+    remote = trunk(ctx).remote
     paths = [rel for rel in changed if rel and "\n" not in rel]
-    known = _objects(ctx, [f"{ref}:{rel}" for rel in paths for ref in ("HEAD", *TRUNK_REFS)])
+    known = _objects(ctx, [f"{ref}:{rel}" for rel in paths for ref in ("HEAD", remote) if ref])
     # The WORKING TREE's content, not HEAD's. Drift is about what the tree holds now, and a
     # session that brought a file to the trunk's content — `git checkout origin/main --
     # <path>`, the one move that greened a suite red only because the tree lagged — had that
@@ -2346,16 +2347,9 @@ def landed(ctx, changed: list[str]) -> list[str]:
     settled = []
     for rel in paths:
         mine = here.get(rel) or known.get(f"HEAD:{rel}")
-        if mine and _on_the_trunk(known, rel) == mine:
+        if mine and remote and known.get(f"{remote}:{rel}") == mine:
             settled.append(rel)
     return settled
-
-
-def _on_the_trunk(known: dict[str, str], rel: str) -> str:
-    """The object the first trunk name that HAS this path holds for it, or "" if none does."""
-    from .gitctx import TRUNK_REFS
-
-    return next((known[f"{ref}:{rel}"] for ref in TRUNK_REFS if f"{ref}:{rel}" in known), "")
 
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")

@@ -636,20 +636,17 @@ def own_record(ctx: GitContext, session_id: str) -> SessionRecord:
 
 
 def branch_point(ctx: GitContext) -> str:
-    """Where this branch diverged from the trunk, or HEAD when there is no trunk.
+    """Where this branch diverged from the trunk (`gitctx.fork_point`), or HEAD when git names
+    no trunk.
 
     Used only when the real baseline is unrecoverable. Everything since the branch point
     is treated as this session's work, which is deliberately too much: an over-wide diff
     asks for evidence that was already earned, while a too-narrow one lets unverified
     work through silently.
     """
-    from .gitctx import _run
+    from .gitctx import fork_point
 
-    for trunk in ("origin/HEAD", "origin/main", "origin/master", "main", "master"):
-        base = _run(["merge-base", "HEAD", trunk], ctx.worktree_root, check=False)
-        if base and base != ctx.head:
-            return base
-    return ctx.head
+    return fork_point(ctx) or ctx.head
 
 
 def adopt(ctx: GitContext, session_id: str) -> SessionRecord:
@@ -830,11 +827,11 @@ def rebased_for(ctx: GitContext, baseline: str) -> str:
     turn: a branch cut from the session's own commits keeps them, and a local trunk is never
     asked, since a session that committed to it would lose its commits from its diff.
     """
-    from .gitctx import _run, is_ancestor, start_of, trunk_ref
+    from .gitctx import _run, is_ancestor, start_of, trunk
 
-    trunk = trunk_ref(ctx)
-    fork = _run(["merge-base", "HEAD", trunk], ctx.worktree_root, check=False).strip() \
-        if trunk and ctx.head else ""
+    remote = trunk(ctx).remote
+    fork = _run(["merge-base", "HEAD", remote], ctx.worktree_root, check=False).strip() \
+        if remote and ctx.head else ""
     start = start_of(ctx, baseline) if baseline else ""
     if not fork or fork == start:
         return baseline

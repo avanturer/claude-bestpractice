@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Iterator
 
 from . import store
-from .gitctx import GitContext, quiet_env
+from .gitctx import GitContext, copy_of, quiet_env
 
 
 @dataclass
@@ -403,7 +403,7 @@ def carries_its_own(ctx: GitContext, base: str) -> bool:
     True wherever git cannot answer, as before this was asked: a demand that stands down
     whenever it is unsure stands down in every unusual repository.
     """
-    trunk = _trunk_ref(ctx, base)
+    trunk = copy_of(ctx, base)
     own = _commits_only_here(ctx, trunk) if trunk else None
     if own is None:
         return True
@@ -457,15 +457,6 @@ def _unquoted(path: str) -> str:
                  else _C_ESCAPES.get(found[1], found[1]),
                  path[1:-1].encode("utf-8", "surrogateescape"))
     return raw.decode("utf-8", "surrogateescape")
-
-
-def _trunk_ref(ctx: GitContext, base: str) -> str:
-    """The trunk a pull request is measured against: `origin/<base>`, or `<base>` where the
-    clone has no remote copy of it. "" when neither resolves."""
-    for ref in (f"refs/remotes/origin/{base}", f"refs/heads/{base}"):
-        if _git_lines(ctx, ["rev-parse", "--verify", "--quiet", ref]):
-            return ref
-    return ""
 
 
 def _commits_only_here(ctx: GitContext, trunk: str) -> dict[str, bool] | None:

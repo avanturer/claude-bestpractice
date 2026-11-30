@@ -532,7 +532,7 @@ def landed(ctx: GitContext, record: dict[str, Any], by_content: bool = True) -> 
     `by_content` False asks the ancestor test alone.
     """
     from . import evidence
-    from .gitctx import _status, is_ancestor
+    from .gitctx import _status, is_ancestor, trunk
 
     branch = local_branch(record)
     if not branch:
@@ -543,8 +543,8 @@ def landed(ctx: GitContext, record: dict[str, Any], by_content: bool = True) -> 
     work = branch
     if _status(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], ctx.worktree_root)[0]:
         work = f"origin/{record.get('branch')}"
-    for trunk in (f"origin/{base}", "origin/HEAD"):
-        if is_ancestor(ctx, work, trunk):
+    for into in dict.fromkeys(ref for ref in (f"origin/{base}", trunk(ctx).remote) if ref):
+        if is_ancestor(ctx, work, into):
             return True
     if not by_content or branch != ctx.branch:
         return False
@@ -809,11 +809,10 @@ def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float
     if hours <= 0:
         return []
     from . import sessions
-    from .gitctx import trunk_ref
-    from .gitpolicy import TRUNK_NAMES
+    from .gitctx import trunk
 
-    trunk = trunk_ref(ctx)
-    if not trunk:
+    found = trunk(ctx)
+    if not found.remote:
         return []
     known = _filed_names(ctx)
     try:
@@ -823,8 +822,8 @@ def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float
     now = time.time()
     out = [
         (branch, (now - committed) / 3600.0)
-        for branch, committed in _unmerged_branches(ctx, trunk)
-        if branch not in known and branch not in TRUNK_NAMES
+        for branch, committed in _unmerged_branches(ctx, found.remote)
+        if branch not in known and branch != found.name
         and (now - committed) / 3600.0 >= hours
     ]
     return sorted(out, key=lambda row: row[1], reverse=True)
@@ -1700,9 +1699,10 @@ def missing(ctx: GitContext, session_id: str = "") -> tuple[str, bool] | None:
     branch = ctx.branch
     if known(ctx, branch) or demanded(ctx, branch):
         return None
-    from . import delivery, gitpolicy
+    from . import delivery
+    from .gitctx import trunk
 
-    base = gitpolicy.default_branch(ctx) or "main"
+    base = trunk(ctx).name or "main"
     if delivery.ready(ctx, base) or not delivery.carries_its_own(ctx, base):
         return None
     listed = on_github(ctx, branch)
@@ -2419,8 +2419,7 @@ def _pushed_as(ctx: GitContext, branch: str, base: str = "") -> str:
     `origin/main` tracks `main` until it gains a commit, and the trunk or the base is never the
     head of a pull request into it.
     """
-    from .gitctx import _status
-    from .gitpolicy import TRUNK_NAMES
+    from .gitctx import _status, trunk
 
     fields = ("%(refname)", "%(push)", "%(push:remotename)", "%(push:track)",
               "%(upstream)", "%(upstream:remotename)", "%(upstream:track)")
@@ -2435,7 +2434,7 @@ def _pushed_as(ctx: GitContext, branch: str, base: str = "") -> str:
     for ref, remote, track in (row[1:4], row[4:7]):
         prefix = f"refs/remotes/{remote}/"
         name = ref[len(prefix):] if ref.startswith(prefix) else ""
-        if name and not track and name not in (*TRUNK_NAMES, base):
+        if name and not track and name not in (trunk(ctx).name, base):
             return name
     return ""
 

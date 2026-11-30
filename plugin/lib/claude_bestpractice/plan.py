@@ -1445,10 +1445,10 @@ def _fingerprint(ctx: GitContext, paths: list[str], ref: str) -> str:
 def _fingerprints(ctx: GitContext, task: Task) -> list[str]:
     """What `task`'s files hold wherever its work could be read back from at a reopen: this
     tree, the trunk as this clone last fetched it and as it holds it, and the card's branch."""
-    from . import gitpolicy
-    from .gitctx import trunk_ref
+    from .gitctx import trunk
 
-    refs = ("HEAD", trunk_ref(ctx), gitpolicy.default_branch(ctx), task.branch)
+    found = trunk(ctx)
+    refs = ("HEAD", found.remote, found.name, task.branch)
     prints = (_fingerprint(ctx, task.paths, ref) for ref in dict.fromkeys(r for r in refs if r))
     return list(dict.fromkeys(found for found in prints if found))
 

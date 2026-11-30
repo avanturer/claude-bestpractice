@@ -60,7 +60,7 @@ from claude_bestpractice import (  # noqa: E402
     config,
     editcheck,
     founder,
-    gitpolicy,
+    gitctx,
     hookio,
     mergecheck,
     pullrequest,
@@ -213,7 +213,7 @@ def main() -> None:
         # pull request the structured tool opened reached this hook and no other: there was
         # no record to stamp, and it never reached the board. `opened` leaves an open
         # record alone, so a call pre-tool did see is filed once.
-        base = str(event.tool_input.get("base") or "") or gitpolicy.default_branch(ctx) or "main"
+        base = str(event.tool_input.get("base") or "") or gitctx.trunk(ctx).name or "main"
         pullrequest.opened(ctx, head, base, event.session_id, number=number,
                            draft=pullrequest.drafted(event.tool_name, command, event.tool_input),
                            into=pullrequest.base_of(event.tool_name, command, event.tool_input),

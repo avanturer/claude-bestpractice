@@ -33,7 +33,8 @@ import time
 from pathlib import Path
 
 from . import claude_process, store
-from .gitctx import TRUNK_REFS, GitContext, quiet_env
+from .gitctx import GitContext, GitError, Trunk, quiet_env, resolve
+from .gitctx import trunk as the_trunk
 
 PORT_BASE = 41000
 PORT_RANGE = 900
@@ -668,11 +669,10 @@ def level_with_the_trunk(ctx: GitContext, others: list) -> str:
     `--ff-only`, which makes no commit and which git refuses over anything uncommitted it
     would touch. Nothing is fetched: the trunk is as the clone last saw it.
     """
-    from . import gitpolicy
-
     main = main_checkout(ctx).resolve()
-    trunk = f"origin/{ctx.branch}"
-    if ctx.worktree_root.resolve() != main or ctx.branch not in gitpolicy.TRUNK_NAMES \
+    found = the_trunk(ctx)
+    trunk = found.remote
+    if ctx.worktree_root.resolve() != main or not trunk or ctx.branch != found.name \
             or any(Path(record.worktree).resolve() == main for record in others):
         return ""
     ahead, behind = _lag(main, trunk)
@@ -941,10 +941,8 @@ def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
     the tree of every agent it is running, and a lock set by hand says to leave it.
     """
     from . import sessions
-    from .gitctx import trunk_ref
-
     try:
-        trunk = trunk_ref(ctx)
+        trunk = the_trunk(ctx).remote
         trees = _trees_as_git_lists_them(ctx) if trunk else []
         skip = {Path(rec.worktree).resolve() for rec in sessions.live_sessions(ctx)}
         skip.add(main_checkout(ctx).resolve())
@@ -1335,19 +1333,18 @@ def _merged_into(where: Path, branch: str, trunk: str) -> bool:
     return done.returncode == 0
 
 
-def _trunk_of(where: Path) -> str:
-    """The ref a branch's work has to be in before this plugin deletes it. "" for none.
+def _trunk_of(where: Path) -> Trunk:
+    """The trunk a branch's work has to be in before this plugin deletes it, as git names it to
+    the clone `where` belongs to (`gitctx.trunk`); empty where it names none.
 
-    The remote trunk first: that is where a pull request lands, and a clone's own `main`
-    lags it for as long as nobody pulls. The local trunk only in a clone with no remote,
-    where it is the only trunk there is.
+    Its `ref` is the remote's copy first: that is where a pull request lands, and a clone's
+    own `main` lags it for as long as nobody pulls. The local trunk only where the clone has
+    no remote copy, where it is the only trunk there is.
     """
-    from . import gitpolicy
-
-    for ref in (*TRUNK_REFS, *gitpolicy.TRUNK_NAMES):
-        if _git_lines(where, ["rev-parse", "--verify", "--quiet", ref]):
-            return ref
-    return ""
+    try:
+        return the_trunk(resolve(where))
+    except (GitError, OSError):
+        return Trunk()
 
 
 def _trees_under(where: Path) -> list[Path]:
@@ -1380,13 +1377,10 @@ def _git_lines(where: Path, args: list[str]) -> list[str]:
 def _sweepable(branch: str, held: set, trunk: str) -> bool:
     """Is this a branch the sweep may even ask git about?
 
-    Not the trunk under any of its names, and not one a working tree is standing on — git
+    Not the trunk (`trunk` is its name), and not one a working tree is standing on — git
     would refuse that anyway, and a refusal is not how a rule should be expressed.
     """
-    from . import gitpolicy
-
-    return bool(branch) and branch not in held and branch != trunk \
-        and branch not in gitpolicy.TRUNK_NAMES
+    return bool(branch) and branch not in held and branch != trunk
 
 
 def reap_merged_branches(ctx: GitContext, where: Path | None = None) -> list[str]:
@@ -1412,14 +1406,14 @@ def reap_merged_branches(ctx: GitContext, where: Path | None = None) -> list[str
     # then reports nothing at all (the shape evidence-gate already carries a comment about).
     where = where or main_checkout(ctx)
     trunk = _trunk_of(where)
-    if not trunk:
+    if not trunk.ref:
         return []
     held = {_branch_in(tree) for tree in _trees_under(where)}
     candidates = [
         branch for branch in _git_lines(where, ["branch", "--format=%(refname:short)"])
-        if _sweepable(branch, held, trunk)
+        if _sweepable(branch, held, trunk.name)
     ]
-    return [branch for branch in candidates if _delete_branch(where, branch, trunk)]
+    return [branch for branch in candidates if _delete_branch(where, branch, trunk.ref)]
 
 
 def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] | None = None,
@@ -1461,10 +1455,10 @@ def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] |
     if gone.returncode != 0:
         return False
 
-    # Never the trunk under any of its names, as for the sweep: a tree a session had
-    # switched to `main` is no licence to delete the clone's own `main`.
+    # Never the trunk, as for the sweep: a tree a session had switched to `main` is no
+    # licence to delete the clone's own `main`.
     trunk = _trunk_of(where)
-    if _sweepable(branch, set(), trunk) and not _delete_branch(where, branch, trunk) \
+    if _sweepable(branch, set(), trunk.name) and not _delete_branch(where, branch, trunk.ref) \
             and kept is not None:
         kept.append(branch)
     if record_path.name:
@@ -1978,19 +1972,19 @@ def _in_the_trunk(tree: Path) -> tuple[str, str] | None:
     It decides whether the TREE may go. Whether the branch goes with it is proven again by
     `_delete_branch`, for that branch, when the tree is gone.
     """
-    from . import gitpolicy, pullrequest
-    from .gitctx import GitError, is_ancestor, resolve
+    from . import pullrequest
+    from .gitctx import is_ancestor
 
     try:
         here = resolve(tree)
     except (GitError, OSError):
         return None
     branch = here.branch
-    if not branch or branch in gitpolicy.TRUNK_NAMES:
+    found = the_trunk(here)
+    if not branch or branch == found.name:
         return None
-    base = gitpolicy.default_branch(here) or "main"
-    if any(is_ancestor(here, branch, trunk) for trunk in (f"origin/{base}", "origin/HEAD")) \
-            or pullrequest.landed(here, {"branch": branch, "base": base}):
+    if (found.remote and is_ancestor(here, branch, found.remote)) \
+            or pullrequest.landed(here, {"branch": branch, "base": found.name}):
         return str(tree), branch
     return None
 
@@ -2117,12 +2111,10 @@ def release_now(ctx: GitContext, tree: Path, force: bool = False,
     is not in the trunk leaves the branch, named in `kept`, which is the only way the caller
     can say so.
     """
-    from . import gitpolicy
-
     # A tree switched onto the trunk has no branch of its own to take with it, and the
     # clone's `main` is not one to report as taken or as kept.
     branch = _branch_in(tree)
-    branch = "" if branch in gitpolicy.TRUNK_NAMES else branch
+    branch = "" if branch == the_trunk(ctx).name else branch
     record_path, _body = record_for(ctx, tree)
     notes: list[str] = []
     if _release(ctx, (str(tree), branch), record_path, notes=notes, force=force, kept=kept):
@@ -2814,11 +2806,11 @@ def _base_of(ctx: GitContext) -> str:
     vanishes from a new tree, the cost DESIGN §4.3 names. A subagent isolated from a
     branch in progress keeps that branch.
     """
-    from .gitctx import is_ancestor, trunk_ref
+    from .gitctx import is_ancestor
 
     if _base_ref_setting(ctx) == "head" or not ctx.head:
         return ""
-    trunk = trunk_ref(ctx)
+    trunk = the_trunk(ctx).remote
     return trunk if trunk and is_ancestor(ctx, ctx.head, trunk) else ""
 
 

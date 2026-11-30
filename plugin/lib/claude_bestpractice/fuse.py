@@ -285,11 +285,11 @@ def _touches(files: list[str], paths: list[str]) -> bool:
 
 def _fixes(ctx: GitContext, since: float) -> list[tuple[float, list[str]]]:
     """(commit time, files) of each fix or revert on the trunk from `since` on."""
-    from .gitctx import _status, trunk_ref
+    from .gitctx import _status, trunk
 
     # NUL and SOH mark a commit and its subject: `_status` strips its output, and Python counts
     # the ASCII separators \x1c-\x1f as whitespace, so the first commit's mark went with it.
-    code, out = _status(["log", trunk_ref(ctx) or "HEAD", f"--since=@{int(since)}",
+    code, out = _status(["log", trunk(ctx).remote or "HEAD", f"--since=@{int(since)}",
                          f"--max-count={MAX_COMMITS}", "--format=%x00%ct%x01%s", "--name-only"],
                         ctx.worktree_root)
     if code != 0:
