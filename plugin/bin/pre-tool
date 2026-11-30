@@ -2375,7 +2375,8 @@ def main() -> None:
                 # its migrations (decision 0120).
                 judged = mergecheck.judge(here, gated, base, pr_branch, event.session_id,
                                           event.transcript_path)
-                problems += judged.problems
+                # Once each: `blockers` reads the diff's review and what decides green too.
+                problems += [problem for problem in judged.problems if problem not in problems]
                 # What the founder's status line says of it, as it stands now (#309).
                 pullrequest.refresh_blockers(here, pr_branch, problems)
                 if problems:

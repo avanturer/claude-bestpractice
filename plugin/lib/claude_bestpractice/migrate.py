@@ -1928,6 +1928,21 @@ def _close_no_pull_request_items_a_pull_request_answered(ctx: GitContext) -> str
     return f"{closed} \"NO PULL REQUEST\" item(s) named a branch whose pull request is on record; closed"
 
 
+def _close_hand_offs_a_settled_pull_request_left(ctx: GitContext) -> str:
+    """"PULL REQUEST open on X" items on the board for a branch with no open pull request.
+
+    The Stop gate files one at the hand-off, and nothing closed it once the pull request merged:
+    the board said "ready to merge" about pull requests merged minutes before, for the fourteen
+    days an item is kept. Now settling one closes it; this closes the ones already there.
+    """
+    from . import pullrequest
+
+    closed = pullrequest.close_settled_hand_offs(ctx)
+    if not closed:
+        return ""
+    return f"{closed} \"PULL REQUEST open\" item(s) named a pull request already settled; closed"
+
+
 def _forget_a_number_another_tree_opened(ctx: GitContext) -> str:
     """Open obligations stamped with the number of a pull request opened from another tree.
 
@@ -2274,6 +2289,7 @@ _REPAIRS = {
     "0055-mend-the-words-0054-left-wrong": (1, _mend_words_read_in_the_locales_code_page),
     "0056-keep-what-running-chats-were-told": (1, _keep_what_running_chats_were_told),
     "0057-stamp-the-diff-each-merge-word-named": (2, _stamp_the_diff_each_merge_word_named),
+    "0058-close-settled-hand-offs": (1, _close_hand_offs_a_settled_pull_request_left),
 }
 
 

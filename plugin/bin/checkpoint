@@ -281,6 +281,7 @@ def main() -> None:
         print(f"claude-bestpractice: scoped rules not forgotten at compaction: {error}",
               file=sys.stderr)
     rec = sessions.get(ctx, event.session_id)
+    rec = sessions.follow_the_branch(ctx, rec) if rec else None
 
     turns = [typed for typed in map(as_typed, read_user_turns(event.transcript_path)) if typed]
     opening = opening_request(ctx, event, rec, turns)

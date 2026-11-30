@@ -3809,3 +3809,134 @@ class TestTheWordNamesWhatTheChatShowed(PRCase):
         granted = pullrequest.accept_merges(ctx, config.approvals_in("+merge"), "anon-0000bbbb")
         self.assertNotIn(config.MERGE_POOL, granted)
         self.assertIn(config.APPROVE_MERGE, granted)
+
+
+class HandOffCase(PRCase):
+    """A pull request of feat/x opened on committed, green work, and the Stop that hands it off."""
+
+    def stop(self, session_id: str = "s1"):
+        return self.gate("evidence-gate", {
+            "session_id": session_id, "hook_event_name": "Stop", "stop_hook_active": False,
+        })
+
+    def opened_on(self, files: dict[str, str]) -> None:
+        for rel, text in files.items():
+            self.write(rel, text)
+        self.commit("the work")
+        evidence.record_green(self.ctx(), ["pytest"])
+        self.start()
+        self.open_a_pr()
+
+    def merge(self):
+        return self.ran("mcp__github__merge_pull_request",
+                        {"owner": "o", "repo": "r", "pullNumber": PRCase.PR_NUMBER})
+
+    def listed(self) -> list[str]:
+        return list(pullrequest._records(self.ctx())["feat/x"].get("blockers") or [])
+
+    def hand_off_items(self, branch: str = "feat/x") -> list[str]:
+        return [str(item.get("text", "")) for item in
+                board.open_items(self.ctx(), branch=branch, with_provenance=False, limit=None)
+                if str(item.get("text", "")).startswith(pullrequest.HANDED_OFF)]
+
+
+class TestWhatTheHandOffCallsReadyIsWhatTheMergeLetsThrough(HandOffCase):
+    """A YooKassa session's Stop said "PR #1 is open, passes every check, and is waiting for the
+    founder", and `claude-bp status` said ready to merge; the merge gate then found two blockers,
+    no independent review of the diff and CI files changed. The founder's `+merge` after that
+    hand-off was refused over the CI files, which it had never been shown, and a second `+merge`
+    after the refusal was needed (audit items 5 and 6)."""
+
+    CI = {"src/app.py": "x = 1\n", ".github/workflows/ci.yml": "on: push\n"}
+
+    def test_a_change_to_what_decides_green_is_listed_by_the_hand_off(self):
+        self.opened_on(self.CI)
+        proc = self.stop()
+        self.assertIn(pullrequest.DECIDES_GREEN, proc.stderr)
+        self.assertNotIn("passes every check", proc.stderr)
+        self.assertTrue(any(pullrequest.DECIDES_GREEN in item for item in self.listed()),
+                        self.listed())
+
+    def test_the_word_said_after_that_hand_off_merges_past_it(self):
+        self.opened_on(self.CI)
+        self.stop()
+        self.accept()
+        proc = self.merge()
+        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
+
+    def test_a_diff_that_needs_a_review_is_blocked_on_the_status(self):
+        from claude_bestpractice import mergecheck
+
+        self.opened_on({"src/payments/desk.py": "charge = 1\n"})
+        self.stop()
+        self.assertTrue(self.listed() and self.listed()[0].startswith(mergecheck.UNREVIEWED),
+                        self.listed())
+        status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+                                cwd=str(self.repo), capture_output=True, text=True, timeout=120)
+        self.assertIn(f"BLOCKED — {mergecheck.UNREVIEWED}", status.stdout)
+        self.assertNotIn("ready to merge", status.stdout)
+
+    def test_the_audits_two_blockers_are_both_put_and_the_review_left_to_the_session(self):
+        from claude_bestpractice import mergecheck
+
+        self.opened_on({"src/payments/desk.py": "charge = 1\n",
+                        ".github/workflows/ci.yml": "on: push\n"})
+        proc = self.stop()
+        self.assertEqual(2, proc.returncode, proc.stderr)
+        self.assertIn(mergecheck.UNREVIEWED, proc.stderr)
+        self.assertIn(pullrequest.DECIDES_GREEN, proc.stderr)
+        self.assertIn("1 of them is yours to clear", proc.stderr)
+
+    def test_a_small_ordinary_diff_is_still_waiting_for_the_founder_alone(self):
+        self.opened_on({"src/app.py": "x = 1\n"})
+        proc = self.stop()
+        self.assertIn("waiting for the founder", proc.stderr)
+        self.assertEqual([], self.listed())
+
+
+class TestAMergedPullRequestLeavesTheBoard(HandOffCase):
+    """The YooKassa board said "PULL REQUEST open on feat/work-9db63f15: ready to merge" three
+    minutes after PR #1 merged, and the same of feat/safety-net ten minutes after PR #2 did: the
+    item the hand-off filed was closed by nothing (audit item 7)."""
+
+    def test_the_merge_this_gate_ran_takes_the_hand_off_off_the_board(self):
+        self.opened_on({"src/app.py": "x = 1\n"})
+        self.stop()
+        self.assertEqual(1, len(self.hand_off_items()), "the fixture filed no item")
+        self.accept()
+        self.merge()
+        self.assertEqual([], pullrequest.outstanding(self.ctx()))
+        self.assertEqual([], self.hand_off_items())
+
+    def test_a_merge_elsewhere_settles_after_the_session_moved_to_another_branch(self):
+        """Merged with a merge commit that names no number, and the session already on its next
+        branch: the trunk holding the branch's head is the answer, whichever branch is out."""
+        self.opened_on({"src/app.py": "x = 1\n"})
+        self.stop()
+        git(["checkout", "-q", "main"], self.repo)
+        git(["merge", "-q", "--no-ff", "-m", "merge feat/x", "feat/x"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
+        git(["checkout", "-q", "-b", "feat/y"], self.repo)
+        self.assertEqual(["feat/x"], pullrequest.reconcile(self.ctx(), "feat/y"))
+        self.assertEqual([], self.hand_off_items())
+
+    def test_the_repair_closes_what_a_settled_pull_request_left(self):
+        from claude_bestpractice import migrate
+
+        self.opened_on({"src/app.py": "x = 1\n"})
+        self.stop()
+        record = pullrequest._records(self.ctx())["feat/x"]
+        pullrequest._write(self.ctx(), {**record, "state": pullrequest.MERGED})
+        said = migrate._close_hand_offs_a_settled_pull_request_left(self.ctx())
+        self.assertIn("1", said)
+        self.assertEqual([], self.hand_off_items())
+        self.assertIn("0058-close-settled-hand-offs", migrate._REPAIRS)
+
+    def test_an_open_pull_requests_hand_off_stays(self):
+        from claude_bestpractice import migrate
+
+        self.opened_on({"src/app.py": "x = 1\n"})
+        self.stop()
+        self.assertEqual("", migrate._close_hand_offs_a_settled_pull_request_left(self.ctx()))
+        pullrequest.reconcile(self.ctx(), "feat/x")
+        self.assertEqual(1, len(self.hand_off_items()))

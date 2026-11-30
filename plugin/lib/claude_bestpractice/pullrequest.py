@@ -453,14 +453,61 @@ def _number_unheard(record: dict[str, Any]) -> bool:
 
 def settle(ctx: GitContext, branch: str, state: str, by: str = "") -> None:
     """Discharge the obligation — merged, or closed without merging. `by` says how, where that
-    is not GitHub's word or the trunk's (`GONE`)."""
+    is not GitHub's word or the trunk's (`GONE`). Its hand-off leaves the board with it."""
     record = _record_of(ctx, branch)
     if record and record.get("state") == OPEN:
         _write(ctx, {**record, "state": state, "settled_at": time.time(),
                      **({SETTLED_BY: by} if by else {})})
+        _close_hand_offs(ctx, {branch, local_branch(record)})
 
 
-def landed(ctx: GitContext, record: dict[str, Any]) -> bool:
+# How the board item the Stop gate files at a hand-off begins, the branch after it.
+HANDED_OFF = "PULL REQUEST open on "
+
+
+def post_hand_off(ctx: GitContext, branch: str, problems: list[str], session_id: str) -> None:
+    """The board's item for the handed-off pull request of `branch`, saying what stands in its
+    way as `problems` says, in place of the one it said before."""
+    from . import board
+
+    _close_hand_offs(ctx, {branch})
+    board.add_open_item(
+        ctx, item_id=f"pr-{branch}-{int(time.time())}",
+        text=(f"{HANDED_OFF}{branch}: "
+              + (f"blocked by {problems[0][:150]}" if problems else "ready to merge")),
+        branch=branch, session_id=session_id, subject_paths=[])
+
+
+def _close_hand_offs(ctx: GitContext, branches: set[str]) -> int:
+    """Close the hand-off items the board carries for `branches`. How many.
+
+    Filed once at the hand-off and closed by nothing: the board said "PULL REQUEST open on
+    feat/work-9db63f15: ready to merge" minutes after that pull request merged, and on every
+    start for the fourteen days an item is kept.
+    """
+    from . import board
+
+    closed = 0
+    for item in board.open_items(ctx, with_provenance=False, limit=None):
+        if item.get("branch") in branches and str(item.get("text", "")).startswith(HANDED_OFF):
+            board.close_open_item(ctx, str(item["id"]))
+            closed += 1
+    return closed
+
+
+def close_settled_hand_offs(ctx: GitContext) -> int:
+    """Close every hand-off item whose branch has no open pull request on record. How many."""
+    from . import board
+
+    live = {name for row in outstanding(ctx)
+            for name in (str(row.get("branch") or ""), local_branch(row))}
+    settled = {str(item.get("branch") or "")
+               for item in board.open_items(ctx, with_provenance=False, limit=None)
+               if str(item.get("text", "")).startswith(HANDED_OFF)} - live
+    return _close_hand_offs(ctx, settled) if settled else 0
+
+
+def landed(ctx: GitContext, record: dict[str, Any], by_content: bool = True) -> bool:
     """Has this record's work already reached the trunk, whatever happened to the record?
 
     Nothing here watches GitHub. The obligation is discharged by `settle`, which is
@@ -482,6 +529,7 @@ def landed(ctx: GitContext, record: dict[str, Any]) -> bool:
     a branch that delivers no file is never settled by it; and a partial match settles
     nothing. What it cannot distinguish — somebody else landing this exact content — is
     the work reaching the trunk either way, which is what the obligation was about.
+    `by_content` False asks the ancestor test alone.
     """
     from . import evidence
     from .gitctx import _status, is_ancestor
@@ -498,7 +546,7 @@ def landed(ctx: GitContext, record: dict[str, Any]) -> bool:
     for trunk in (f"origin/{base}", "origin/HEAD"):
         if is_ancestor(ctx, work, trunk):
             return True
-    if branch != ctx.branch:
+    if not by_content or branch != ctx.branch:
         return False
     delivered = delivered_paths(ctx, base, branch)
     return bool(delivered) and len(evidence.landed(ctx, delivered)) == len(delivered)
@@ -510,8 +558,11 @@ def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
 
     Called by the surfaces that ACT on an open pull request — the Stop gate and the status
     line — rather than from `outstanding`, so reading the board never writes to it. The
-    trunk test runs for one branch when named, because the Stop gate only ever asks about
-    the one it is standing on, and `landed`'s content test can only answer for that tree.
+    content test runs for one branch when named, because the Stop gate only ever asks about
+    the one it is standing on, and `landed`'s content test can only answer for that tree. The
+    ancestor test runs for every record: it answers the same from any tree, and a session that
+    merged its pull request with a merge commit naming no number and went on to its next branch
+    left the last one open.
 
     A branch this clone no longer has anywhere — not as a branch, not as a remote-tracking
     ref — is asked of every record, because that answer is the same from any tree. It is
@@ -542,7 +593,7 @@ def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
             settle(ctx, name, MERGED)
         elif present is not None and not {name, local_branch(record)} & present:
             settle(ctx, name, CLOSED, by=GONE)
-        elif (not branch or branch in (name, local_branch(record))) and landed(ctx, record):
+        elif landed(ctx, record, by_content=not branch or branch in (name, local_branch(record))):
             settle(ctx, name, MERGED)
         else:
             continue
@@ -885,6 +936,7 @@ def refresh_blockers(ctx: GitContext, branch: str, problems: list[str] | None = 
     if now == list(record.get("blockers") or []):
         return False
     _write(ctx, {**record, "blockers": now})
+    post_hand_off(ctx, branch, now, str(record.get("session_id") or ""))
     return True
 
 
@@ -920,8 +972,12 @@ def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
     problems.extend(_not_merged_past(ctx, branch, _findings(ctx, base, branch)))
     # What the `independent-reviewer` came back with, read nowhere before #426: four blocking
     # verdicts on one branch, and the status line said "ready to merge".
-    problems.extend(_not_merged_past(ctx, branch, mergecheck.blocking_review(
-        ctx, _record_of(ctx, branch) or {"branch": branch, "base": base}, branch)))
+    record = _record_of(ctx, branch) or {"branch": branch, "base": base}
+    problems.extend(_not_merged_past(ctx, branch, mergecheck.blocking_review(ctx, record, branch)))
+    # What the merge gate reads off the diff with git alone: the review its size or places ask
+    # for, and the files that decide green. The hand-off said "passes every check, waiting for
+    # the founder" and the merge then found both, so the word sent after it covered neither.
+    problems.extend(_not_merged_past(ctx, branch, mergecheck.standing(ctx, record, base, branch)))
     problems.extend(migration_numbers.clashes(ctx, base, branch))
     return problems
 
@@ -1500,7 +1556,21 @@ def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = Tr
         "green at merge time are often ones nobody wanted.\n"
         "This will not be raised again; it is now on the board until the pull request is "
         f"merged or closed.{_how_a_finish_is_decided(problems)}"
+        f"{_how_findings_are_decided(problems)}{_what_is_the_sessions(problems)}"
     )
+
+
+def _what_is_the_sessions(problems: list[str]) -> str:
+    """How many items of a list put to the founder the session clears itself: a review it
+    starts, a rebase, a run. "" where none is."""
+    from . import mergecheck
+
+    yours = [problem for problem in problems if mergecheck.the_sessions(problem)]
+    if not yours:
+        return ""
+    return (f"\n{len(yours)} of them {'is' if len(yours) == 1 else 'are'} yours to clear, not "
+            "theirs: do what each says (an `independent-reviewer` started on the diff, a rebase, "
+            "a run) and tell them it is done.")
 
 
 # Raised once per branch, and the marker is per clone rather than per session: a founder

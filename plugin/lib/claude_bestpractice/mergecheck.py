@@ -203,6 +203,18 @@ def judge(ctx: GitContext, record: dict[str, Any], base: str, branch: str, sessi
     return judged
 
 
+def standing(ctx: GitContext, record: dict[str, Any], base: str, branch: str) -> list[str]:
+    """What `judge` would hold of this diff that git alone answers: the review its size or
+    places ask for, what decides green, and a migration that loses data. For the Stop's hand-off
+    and the status, which judge no merge and must not call ready what the merge then refuses."""
+    judged = Judged()
+    diff = _diff_of(ctx, record, base, branch)
+    if diff.head and diff.trunk:
+        _route(ctx, diff, branch, patch_of(ctx, record, diff.head), judged)
+        _founders_word_on(ctx, record, diff, "", "", judged)
+    return judged.problems
+
+
 def _diff_of(ctx: GitContext, record: dict[str, Any], base: str, branch: str) -> _Diff:
     """The pull request's diff: from where its branch left the branch it merges into, to the
     commit the merge takes."""

@@ -109,6 +109,12 @@ def cmd_status(ctx) -> int:
     else:
         print("  none live")
 
+    # A status line that lists a merged pull request as waiting is the surface teaching the
+    # founder to stop reading it. Settled before anything here is listed, the board's items
+    # included, for the branch this checkout is on — the only one whose content this tree can
+    # speak for (#205).
+    pullrequest.reconcile(ctx, ctx.branch)
+
     # The board leaves these off first when it is over its budget, and names this as where
     # they are read (decision 0115). Asked for this branch's, as the board asks: the newest of
     # every branch, kept to this one's after, were all about other branches and listed none.
@@ -142,11 +148,9 @@ def cmd_status(ctx) -> int:
         heading("PLUGIN")
         print(f"  {captured}")
 
-    # A status line that lists a merged pull request as waiting is the surface teaching
-    # the founder to stop reading it. Settled here, where the list is about to be shown,
-    # for the branch this checkout is on — the only one whose content this tree can speak
-    # for (#205).
-    pullrequest.reconcile(ctx, ctx.branch)
+    # What stands in the way of this branch's handed-off pull request now, not what its hand-off
+    # found: the merge gate judges it as it stands.
+    pullrequest.refresh_blockers(ctx, ctx.branch)
     waiting = pullrequest.outstanding(ctx)
     if waiting:
         heading("PULL REQUESTS")

@@ -56,6 +56,10 @@ def build_record(ctx: GitContext, event: hookio.HookEvent) -> sessions.SessionRe
     # A resume says the chat came back in this process: whatever another process of it wrote
     # before now is its past (`sessions._resumed_past`, #310).
     resumed = str(event.raw.get("source") or "") == "resume"
+    # On another branch since the record was written, it is measured from that branch's base.
+    known = sessions.get(ctx, event.session_id)
+    if known is not None:
+        sessions.follow_the_branch(ctx, known)
     existing = sessions.restarted(ctx, event.session_id, pid, pid_trust, ctx.branch, resumed)
     if existing:
         return existing

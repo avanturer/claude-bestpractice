@@ -1289,3 +1289,89 @@ class TestParallelHooksOfOneSessionAllCount(RepoCase):
 
         self.assertEqual(before + 1, sessions.get(ctx, self.me).tool_calls)
         self.assertEqual(before + 1, kept.tool_calls)
+
+
+class TestTheBaselineFollowsTheBranch(RepoCase):
+    """A YooKassa session merged its pull request, fetched, and went on with
+    `git switch -c feat/safety-net origin/main`. Its baseline stayed at the commit it started on,
+    which the trunk no longer carried, and "Files changed since baseline" listed the whole tree
+    (audit item 8). A new branch is measured from where it left the trunk."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        add_origin(self.repo, self.tmp)
+        git(["checkout", "-q", "-b", "feat/work"], self.repo)
+        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
+        self.started = self.record().baseline_commit
+        self.write("src/work.py", "work = 1\n")
+        self.commit("the work")
+        git(["push", "-q", "origin", "feat/work"], self.repo)
+        self.upstream = self.tmp / "upstream"
+        git(["clone", "-q", str(self.tmp / "origin.git"), str(self.upstream)], self.tmp)
+        for key, value in (("user.email", "u@claude-bestpractice"), ("user.name", "u"),
+                           ("commit.gpgsign", "false")):
+            git(["config", key, value], self.upstream)
+
+    def record(self):
+        return sessions.get(self.ctx(), sid(self.repo, "s1"))
+
+    def merged_on_github(self) -> None:
+        git(["merge", "-q", "--no-ff", "-m", "Merge pull request #1 from o/feat/work",
+             "origin/feat/work"], self.upstream)
+        git(["push", "-q", "origin", "main"], self.upstream)
+
+    def history_rewritten_on_github(self) -> None:
+        """The trunk as one commit holding the work, on no history the session started on."""
+        git(["checkout", "-q", "origin/feat/work"], self.upstream)
+        git(["checkout", "-q", "--orphan", "fresh"], self.upstream)
+        git(["commit", "-qm", "the repository as GitHub has it"], self.upstream)
+        git(["push", "-q", "-f", "origin", "fresh:main"], self.upstream)
+
+    def on_the_next_branch(self) -> None:
+        git(["fetch", "-q", "--prune", "origin"], self.repo)
+        git(["switch", "-q", "-c", "feat/next", "origin/main"], self.repo)
+        self.write("src/next.py", "following = 1\n")
+
+    def compacted(self) -> None:
+        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
+                                        "source": "compact"})
+
+    def test_the_baseline_is_taken_again_where_the_new_branch_left_the_trunk(self):
+        self.merged_on_github()
+        self.on_the_next_branch()
+        self.compacted()
+        rec = self.record()
+        self.assertEqual("feat/next", rec.branch)
+        self.assertEqual(git(["merge-base", "HEAD", "origin/main"], self.repo), rec.baseline_commit)
+
+    def test_a_trunk_rewritten_under_the_old_baseline_is_not_the_sessions_work(self):
+        from claude_bestpractice.gitctx import changed_files
+
+        self.history_rewritten_on_github()
+        self.on_the_next_branch()
+        self.assertIn("src/work.py", changed_files(self.ctx(), self.started), "the fixture")
+        self.compacted()
+        self.assertEqual(["src/next.py"], changed_files(self.ctx(), self.record().baseline_commit))
+
+    def test_the_stop_gate_follows_the_branch_as_well(self):
+        self.history_rewritten_on_github()
+        self.on_the_next_branch()
+        self.run_hook("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop",
+                                        "stop_hook_active": False})
+        rec = self.record()
+        self.assertEqual(("feat/next", git(["rev-parse", "origin/main"], self.repo)),
+                         (rec.branch, rec.baseline_commit))
+
+    def test_a_branch_cut_from_the_sessions_own_commits_keeps_them(self):
+        """The commits a new branch carries over are still this session's: nothing on the trunk
+        stands past the baseline, so it stays."""
+        git(["switch", "-q", "-c", "feat/split"], self.repo)
+        self.compacted()
+        self.assertEqual(("feat/split", self.started),
+                         (self.record().branch, self.record().baseline_commit))
+
+    def test_a_branch_with_no_remote_trunk_keeps_the_baseline(self):
+        git(["remote", "remove", "origin"], self.repo)
+        git(["switch", "-q", "-c", "feat/local"], self.repo)
+        self.compacted()
+        self.assertEqual(self.started, self.record().baseline_commit)
