@@ -236,7 +236,7 @@ BOUNDED = {
     ("shellcmd", "_Reader.a_word _Reader.arithmetic _Reader.braced _Reader.commands "
                  "_Reader.dollar _Reader.double _Reader.quoted_or_expanded "
                  "_Reader.past_in_arithmetic _Reader.read_arithmetic _Reader.read_braced "
-                 "_Reader.read_single_expanded _Reader.read_word "
+                 "_Reader.past_single _Reader.read_word "
                  "_Reader.redirection _Reader.substitution _Reader.target _Reader.token "
                  "_Reader.word"): "_deep_enough(depth)",
     ("shellcmd", "_hidden _runs_text"): "MAX_DEPTH",

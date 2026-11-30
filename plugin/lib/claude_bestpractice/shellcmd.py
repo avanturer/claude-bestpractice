@@ -250,6 +250,9 @@ _IN_DOUBLE_RUN = re.compile(r"[^\\\"$\x60]+")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]|[@*#?$!-]")
 # The parameter a `${` names, its `#` (length) or `!` (indirection) before it.
 _BRACED_PARAMETER = re.compile(r"[#!]?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])")
+# After it: an offset (`:` before none of `-=+?`), and the operators that take a default word.
+_ARITHMETIC_OPERATOR = re.compile(r":(?![-=+?])")
+_DEFAULT_OPERATOR = re.compile(r":?[-=+]")
 _DESCRIPTOR = re.compile(r"\d+|\{[A-Za-z_][A-Za-z0-9_]*\}")
 # The one depth budget of a line (#437): past this many levels of `$(…)`, `${…}`, `$((…))` and
 # `<(…)`, or of lines run inside lines (`hidden`), the rest is not read and the line is
@@ -656,11 +659,8 @@ class _Reader:
             char = text[at]
             if char == "\\":
                 at += 2
-            elif char == "'" and literal[0] <= at < literal[1]:
-                at = self.read_single_expanded(at, depth, found)
             elif char == "'":
-                end = text.find("'", at + 1)
-                at = len(text) if end < 0 else end + 1
+                at = self.past_single(at, depth, found, literal)
             elif char == '"':
                 at = self.double(at + 1, [], [], found, depth + 1, flags)
             elif char in "$\x60" and self.dollar(at, [], [], found, depth + 1, flags, quoted):
@@ -671,12 +671,15 @@ class _Reader:
                 at += 1
         return len(text) + 1
 
-    def read_single_expanded(self, at: int, depth: int, found: list[str]) -> int:
-        """Past a `'…'` at `at` inside a `${…}` where bash takes the quote for a character
-        (`_quote_is_a_character`): its span still holds a `}`, and each expansion in it runs."""
+    def past_single(self, at: int, depth: int, found: list[str], literal: tuple[int, int]) -> int:
+        """Past a `'…'` at `at` inside a `${…}`. Within `literal` (`_quote_is_a_character`)
+        bash takes the quote for a character: the span still holds a `}`, and each expansion in
+        it runs. Elsewhere it is a quote, and nothing in it does."""
         text = self.text
         end = text.find("'", at + 1)
         stop = len(text) if end < 0 else end
+        if not literal[0] <= at < literal[1]:
+            return stop + 1 if end >= 0 else len(text)
         at += 1
         while at < stop:
             if text[at] == "\\":
@@ -805,24 +808,18 @@ def _quote_is_a_character(text: str, at: int, quoted: bool) -> tuple[int, int]:
     single quote for a character and expands what it holds, as bash 5.3 does: in a subscript and
     an offset or length, which are arithmetic, anywhere; in the word of `-`, `=` and `+` (with or
     without `:`) where the `${…}` is `quoted` (in double quotes, or a document bash expands).
-    `(0, 0)` where every single quote is a quote: `?`, and the patterns of `#`, `%`, `/`, `^`,
-    `,` and `@`. Skipping every span let `echo "${x:-'$(gh pr merge 5)'}"` merge unseen."""
+    Empty where every single quote is a quote: `?`, and the patterns of `#`, `%`, `/`, `^`, `,`
+    and `@`. Skipping every span let `echo "${x:-'$(gh pr merge 5)'}"` merge unseen."""
     name = _BRACED_PARAMETER.match(text, at)
     if not name:
         return 0, 0
-    after = name.end()
-    subscript = after if text.startswith("[", after) else -1
-    if subscript >= 0:
+    start = after = name.end()
+    if text.startswith("[", after):
         close = text.find("]", after)
-        if close < 0:
-            return subscript, len(text)
-        after = close + 1
-    operator = text[after:after + 2]
-    arithmetic = operator[:1] == ":" and operator[1:2] not in ("-", "=", "+", "?")
-    default = operator[:1] in ("-", "=", "+") or operator in (":-", ":=", ":+")
-    if arithmetic or (default and quoted):
-        return (subscript if subscript >= 0 else after), len(text)
-    return (subscript, after) if subscript >= 0 else (0, 0)
+        after = len(text) if close < 0 else close + 1
+    if _ARITHMETIC_OPERATOR.match(text, after) or (quoted and _DEFAULT_OPERATOR.match(text, after)):
+        return start, len(text)
+    return start, after
 
 
 def _document_end(text: str, at: int, delimiter: str, tabs: bool, expands: bool,
