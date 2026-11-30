@@ -153,7 +153,11 @@ class Lines:
         forms = [f"$({one})", f"`{one}`", f'$({one} "$({two})")', f"$({one} `{two}`)",
                  f"${{u:-$({one})}}", f"$({one}; {two})", f"$( {one} )",
                  # Nested where the readers of `${…}` and `$((…))` once started again (#437).
-                 f"${{u:-${{v:-$({one})}}}}", f"$(( $({one}) ))", f'${{u:-"$({one} $(( $({two}) )))"}}']
+                 f"${{u:-${{v:-$({one})}}}}", f"$(( $({one}) ))", f'${{u:-"$({one} $(( $({two}) )))"}}',
+                 # A single quote bash reads as a character, and runs what it holds: in the word of
+                 # a default inside double quotes or a document, in an offset or subscript anywhere.
+                 f"${{u:-'$({one})'}}", f"${{x+'}}$({one})'}}", f"${{x:0:'$({one})'}}",
+                 f"${{x['$({one})']}}"]
         if quoted:
             forms += [f"\\$({one})", f"\\`{one}\\`"]
         return tuple(forms)
