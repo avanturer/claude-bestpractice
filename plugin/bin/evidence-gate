@@ -1044,10 +1044,10 @@ def main() -> None:
             pullrequest.post_hand_off(ctx, ctx.branch, blocking, rec.session_id)
             # What only a run clears is not put to anybody: the run is this Stop's own, below,
             # and a pass the founder's word covers is said as the merge to make (#381, #382).
-            if not pullrequest.the_sessions_to_clear(blocking):
-                hookio.tell(pullrequest.stop_demand(
-                    waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting))
-                ) + pullrequest.collision_note(ctx, ctx.branch))
+            said = pullrequest.stop_demand(
+                waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting)))
+            if said and not pullrequest.the_sessions_to_clear(blocking):
+                hookio.tell(said + pullrequest.collision_note(ctx, ctx.branch))
         elif lacking is not None and not pullrequest.declined(ctx, opener):
             # Finished work that never became a pull request, where the founder's `+nopr` in
             # this chat on this branch did not say none is wanted (decision 0128). Same budget

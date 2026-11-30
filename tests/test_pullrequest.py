@@ -909,13 +909,11 @@ class TestAPullRequestIsNeverLeftHanging(PRCase):
         self.assertIn("+merge", proc.stderr, "the way through must be named")
         self.assertNotIn("Merge it now", proc.stderr)
 
-    def test_once_the_word_is_on_record_the_turn_cannot_end_quietly(self):
-        """The other half, and the reason this is not simply a softer gate: once the word
-        is on record the assistant merges on its own, without asking again.
-
-        The instruction stays; what left with #192 is the gate reporting the founder's
-        state of mind. It now says what is on record and what that record cannot tell.
-        """
+    def test_once_the_word_is_on_record_the_turn_ends_quietly(self):
+        """The other half. Once the word is on record the session merges on its own, having
+        read the word itself; told "merge it now" by a gate that could not say which pull
+        request the word meant, it was pushed toward merges nobody named, 7 times in 7
+        (decision 0141)."""
         self.write("src/app.py", "x = 1\n")
         self.commit("add the app module")
         evidence.record_green(self.ctx(), ["pytest"])
@@ -924,9 +922,8 @@ class TestAPullRequestIsNeverLeftHanging(PRCase):
         self.accept()
 
         proc = self.stop()
-        self.assertEqual(2, proc.returncode, proc.stdout)
-        self.assertIn("merge it now", proc.stderr, "the instruction has to survive")
-        self.assertNotIn("has accepted", proc.stderr, "the gate spoke for the founder")
+        self.assertNotEqual(2, proc.returncode, proc.stderr)
+        self.assertNotIn("merge it now", proc.stderr)
 
     def test_a_blocked_pull_request_is_reported_rather_than_repaired(self):
         self.write("src/app.py", "x = 1\n")
@@ -1256,7 +1253,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
                      "next step: release", "расскажи, что такое migration"):
             self.assertEqual({}, config.approvals_in(said), said)
 
-    def test_the_demand_never_reports_an_approval_it_cannot_see(self):
+    def test_the_demand_never_pushes_a_merge_the_word_on_record_may_not_mean(self):
         """The sentence in the issue title.
 
         The Stop gate wrote "the founder has accepted it" and "Their word is already
@@ -1270,12 +1267,9 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
         """
         from claude_bestpractice import pullrequest
 
-        said = pullrequest.stop_demand({"number": 48}, [], accepted=True)
-        for claim in ("has accepted", "Their word is already given", "founder has"):
-            self.assertNotIn(claim, said, f"the gate spoke for the founder: {claim!r}")
-        self.assertIn("+merge", said, "it must still say what is on record")
-        self.assertIn("may have been given for other work", said,
-                      "the record's own limit has to be stated, not hidden")
+        # Nothing at all since decision 0141: told "a `+merge` on record covers it, merge it
+        # now", sessions were pushed toward merges the founder had not named, 7 of 7 times.
+        self.assertEqual("", pullrequest.stop_demand({"number": 48}, [], accepted=True))
 
     def test_an_unaccepted_pull_request_is_still_left_to_the_founder(self):
         """Unchanged, and asserted because the fix must not blur the two branches: with
@@ -3543,7 +3537,7 @@ class TestTheWordIsReadWhereTheHarnessWroteIt(TranscriptCase):
         self.say("+merge")
         told = self.gate("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop",
                                            "stop_hook_active": False})
-        self.assertIn("A `+merge` that covers it is on record", told.stderr)
+        self.assertNotIn("waiting for the founder", told.stderr)
 
     def test_a_release_sent_while_the_session_worked_is_allowed_once(self):
         self.configure(stage_override="traction")

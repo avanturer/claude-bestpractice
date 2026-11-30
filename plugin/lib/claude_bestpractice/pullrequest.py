@@ -1540,8 +1540,8 @@ def _how_a_finish_is_decided(problems: list[str]) -> str:
 def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = True) -> str:
     """The one interruption a pull request gets: merge it, or say why it cannot be.
 
-    `accepted` is whether a `+merge` on record covers this pull request, and without it
-    this does not demand a merge at all. The demand used to read "there is no reviewer and no approval
+    `accepted` is whether a `+merge` on record covers this pull request: with it and nothing in
+    the way, nothing is said ("" — the founder's word is what merges it, decision 0141). The demand used to read "there is no reviewer and no approval
     step in this repository", which was true about GitHub and false about the product: the
     reviewer is the founder and the review happens in the chat. So a session that had been
     told "не кати, буду смотреть" was instructed on every turn to merge anyway, and had to
@@ -1563,28 +1563,10 @@ def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = Tr
             "This will not be raised again."
         )
     if not problems:
-        # WHAT IS ON RECORD, never what the founder feels. The line here read "the founder
-        # has accepted it" and "Their word is already given" — a claim about a person,
-        # made by a gate that cannot see one. It is not merely unverified, it is
-        # unverifiable: the record is one repository-wide flag with no pull request
-        # attached, so even a real `+merge` may have been given for other work in another
-        # session of the same clone.
-        #
-        # It was believed over a check that contradicted it. The session read an empty
-        # `reviewDecision`, was told by this sentence that the word was already given,
-        # and merged two pull requests the founder had explicitly asked it to leave alone
-        # (#192). A gate that asserts a fact it cannot hold outranks the model's own
-        # evidence, which is the opposite of what this plugin is for.
-        return (
-            f"claude-bestpractice: pull request {named} is open, every check passes, and this "
-            "turn was about to end without it being merged. A `+merge` that covers it is "
-            "on record in this repository.\n"
-            "That record cannot say what the founder had in mind, so it may have been "
-            "given for other work: if it was meant for this one, merge it now — a pull "
-            "request left open is work that is finished everywhere except where it counts.\n"
-            "If it was not, or you believe this must not be merged yet, say so to the "
-            "founder in one line and leave it open; this will not be raised again."
-        )
+        # Nothing, where a `+merge` on record covers it. "Merge it now" pushed a session toward a
+        # merge the founder had not named in its chat 7 times in 7 (decision 0141): the word they
+        # said is what merges it, and they said it to the session, which has read it.
+        return ""
     listed = "\n".join(f"  - {p}" for p in problems[:6])
     if the_sessions_to_clear(problems):
         # Theirs to clear, not the founder's: sent to the founder, the session asked them about
