@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-2.25.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.26.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#verified)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#verified)
 [![python](https://img.shields.io/badge/python-3.9%2B-blue)](#requirements)
@@ -652,7 +652,7 @@ A pack holds skills only, never hooks or servers. Each skill in one records when
 checked. A skill copied from another
 repository names its upstream, the commit it was copied at and a licence that allows the copy.
 Where a step of the upstream's would be wrong under this plugin, the copy's first section says
-so. A weekly job files an issue when that upstream moves. `landing-not-slop` was part of the plugin
+so. A weekly job rebuilds a copy whose upstream moved and opens one pull request with it, for a session to review and merge (decision 0152). `landing-not-slop` was part of the plugin
 until 2.17.0, and a repository that read it is told once where it went. `bestpractice` itself
 depends on no pack, so a pack that fails to load never disables a gate.
 

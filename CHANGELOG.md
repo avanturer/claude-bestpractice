@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.26.0
+
+Issues #436–#449, each fixed at its cause, with the sibling sites of that cause and a check that
+keeps the class from coming back.
+
+- **What a gate reads is read in one pass under one budget** (#437, decision 0146): `${…}`, `$((…))`, quotes and heredoc expansions are read by the shell reader at the depth they stand at, so a line nested past `shellcmd.MAX_DEPTH` (16) is unreadable in linear time instead of crashing `pre-tool` with `RecursionError` or outrunning its hook (20 levels of `${a:-$(…)}` took 14 s); `uv run`×600, a self-calling gh alias, a 1,500-term SQL concatenation, a 3,000-deep search query, deep hook JSON and a 1,100-group rule glob no longer crash or hang; a guarded state file spelled in a line too deep to read is taken as written; one `shellcmd.program_name` reads `C:\…\gh.exe` as `gh` everywhere. A test sweeps the code for any recursion not listed with its bound.
+- **Windows is answered in one module** (#439, #442, #443, decision 0147): `hostos` retries a replace or unlink a reader holds, reads `EACCES` on a lock as busy, is the one pid probe (dead sessions are reaped on Windows; `os.kill` never runs there), and gives the doctor a sandbox Windows can run in (15 of 36 checks had failed); an ast sweep refuses the old patterns anywhere else. A Windows job runs the relevant tests in CI.
+- **A defect report publishes no path** (#440, #436, #437): Windows drive, UNC, escaped and spaced paths, the home, the login and session ids are scrubbed from the title and body; `claude-bp-report defect` takes its text on stdin from one quoted-heredoc instruction every refusal quotes, so a report keeps the code it describes; only an installed release files a crash on its own, a checkout records it locally as `+checkout`. #436's own false refusal was gone in 2.25.0 (decision 0142) and is now pinned by tests.
+- **A freeze is per tree and card** (#438, #445, decision 0148, repair 0067): parallel planners in one tree freeze their own cards' tests side by side; an acceptance test belongs to one card, shared helpers are re-stamped while no product code exists; `+refreeze` lifts only the cards holding the file written and says which; `--lift <card>`; the freeze and `show` list every file held. #444's sequence, tests amended after a review before any code, is pinned without the word (decision 0126).
+- **Harness text is never the founder's words** (#441, decision 0149, repair 0068): a tag of the harness's shape (`<browser_instruction>` from Claude in Chrome among them) is taken off the task, a card's title, the kept words and decision drafts by one reader; a closing tag with attributes closes; the stored statements, cards, words and drafts it polluted are repaired.
+- **A card's body is its spec** (#447, #446, decision 0150): the planner writes it with `claude-bp-plan update <card> --note -` from stdin, every brief names `claude-bp-plan show <id>`, and no definition points at a spec file or the ledger folder; planner and implementer are shown the LSP call by its input and report the calls they made; a test holds every definition to the tools, commands and flags it actually has.
+- **An edit is linted when its batch has resolved** (#448, decision 0151): a script's batch `edit` no longer reports F401/F821/E501 for names or lines a later pair supplies; a new `PostToolBatch` entry (12 of 12) lints each file once, on the lines the batch wrote.
+- **A moved upstream comes in as one pull request** (#449, decision 0152): security-and-hardening, aso, expo-upgrade (now `npx --yes @expo/agent-cli@latest`, upstream's choice) and customer-research refreshed; the weekly job rebuilds moved copies into one pull request it never merges, and `vendor_skill.py` refuses a link that leaves the upstream's clone.
+
 ## v2.25.0
 
 The wrong refusals and wrong reports filed in one day from several projects (#417, #420–#434),

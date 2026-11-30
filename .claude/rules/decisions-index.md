@@ -1,14 +1,14 @@
 # Decisions
 
-- [0134] A session's CLI is the one Claude Code names, and its registry says which conversation it holds — `decisions/0134-a-sessions-cli-is-the-one-claude-code-names.md`
-- [0135] A run's outcome is its runner's own summary, and a runner's config is read by its file's grammar — `decisions/0135-a-runs-outcome-is-its-runners-own-summary.md`
-- [0136] A dependency, a parked note, a database, a branch's type and a plugin's agent are read off their source — `decisions/0136-a-dependency-a-note-a-database-a-branch-and-an-agent-are-read-off-their-source.md`
-- [0137] The trunk is the branch git names, asked in one place — `decisions/0137-the-trunk-is-the-branch-git-names.md`
-- [0139] A shell line is read once, as bash reads it, and every gate asks that reading — `decisions/0139-a-shell-line-is-read-once-as-bash-reads-it.md`
-- [0140] A test is what a runner collects by its default naming, asked of one classifier — `decisions/0140-a-test-is-what-a-runner-collects.md`
-- [0141] The state gate guards the files that grant or disable, by their path, against an honest mistake — `decisions/0141-the-state-gate-guards-what-grants-by-its-path.md`
 - [0142] A credential is a key in a known format, vendored from gitleaks, and nothing is judged by its name — `decisions/0142-a-credential-is-a-key-in-a-known-format.md`
 - [0143] What nobody acted on is cut, each gate reads its own fact, and decision numbers come from one counter — `decisions/0143-what-nobody-acted-on-is-cut.md`
 - [0144] The Stop gate and the merge refuse only what was right when measured, and keep the board without a refusal — `decisions/0144-a-stop-and-a-merge-refuse-only-what-was-right.md`
 - [0145] A gate earns its place by what it rightly refuses; the rest is said, done for the session, or gone — `decisions/0145-a-gate-earns-its-place-by-what-it-rightly-refuses.md`
-- ... 127 older, see `decisions/`
+- [0146] What a gate reads is read in one pass under one budget — `decisions/0146-what-a-gate-reads-is-read-in-one-pass-under-one-budget.md`
+- [0147] Windows is answered in one module, and only a release files a defect — `decisions/0147-windows-is-answered-in-one-module-and-only-a-release-files-a.md`
+- [0148] A freeze is kept per tree and card, and names every file it holds — `decisions/0148-a-freeze-is-kept-per-tree-and-card-and-names-every-file-it-h.md`
+- [0149] Harness text is known by the shape of its tag, and taken off in one place — `decisions/0149-harness-text-is-known-by-the-shape-of-its-tag-and-taken-off.md`
+- [0150] A card's body is its spec, and a role is shown every call its definition names — `decisions/0150-a-card-s-body-is-its-spec-and-a-role-is-shown-every-call-its.md`
+- [0151] An edit is linted when its batch has resolved, never per call — `decisions/0151-an-edit-is-linted-when-its-batch-has-resolved-never-per-call.md`
+- [0152] A moved upstream comes in as one pull request the weekly job opens — `decisions/0152-a-moved-upstream-comes-in-as-one-pull-request-the-weekly-job.md`
+- ... 134 older, see `decisions/`
