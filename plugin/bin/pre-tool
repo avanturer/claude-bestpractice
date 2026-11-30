@@ -1944,11 +1944,24 @@ def commit_message_in(command: str, cwd: Path) -> str:
     -m wip` on the next line read as one `git status` with five arguments, and the message
     went unjudged from the day it began to be read from the parsed words.
     """
-    for _segment, literal, _here, _start in _segments_with_cwd(_blanked(command), cwd, command):
+    for _segment, literal, here, _start in _segments_with_cwd(_blanked(command), cwd, command):
         message = gitpolicy.commit_message(literal)
-        if message:
+        if message and all(hookio.judged_at(str(where)) for where in _git_runs_in(literal, here)):
             return message
     return ""
+
+
+def _git_runs_in(literal: str, here: Path) -> list[Path]:
+    """Where each `git` of a segment run at `here` works: `here`, moved by its `-C`s."""
+    places = []
+    for command in shellcmd.parse(literal).commands:
+        pointed, verb, _args = gitpolicy.split_git(shellcmd.unwrapped(command.argv()))
+        if verb:
+            where = here
+            for directory in pointed:
+                where = where / directory
+            places.append(where)
+    return places or [here]
 
 
 def bash_write_targets(command: str, cwd: Path) -> list[Path]:
@@ -3195,7 +3208,10 @@ def main() -> None:
         # A test's own literals, `"test-session-secret"`, are fixtures where every file written is
         # a test's (`redact.find`): `tests/test_web.py` was refused for one.
         in_tests = bool(writing_now) and all(_written_as_a_test(rel) for rel in writing_now)
-        hits = [] if _a_credential_belongs_here(ctx, absolute) else redact.find(scanned, in_tests)
+        # A file in a repository the session does not work in is that repository's own (0124).
+        elsewhere = bool(absolute) and not any(hookio.judged_at(str(path)) for path in absolute)
+        hits = [] if elsewhere or _a_credential_belongs_here(ctx, absolute) else \
+            redact.find(scanned, in_tests)
         if hits:
             # WHERE, not just what. Naming the detector alone left a founder deleting
             # lines they suspected, being refused again, and having no way to learn what

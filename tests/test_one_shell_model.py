@@ -199,5 +199,67 @@ class TestOneWrapperStripper(unittest.TestCase):
         self.assertFalse(shellcmd.hidden("timeout 60 gh pr merge 48", "gh", "pr", "merge"))
 
 
+
+class TestARepositoryTheSessionDoesNotWorkInIsItsOwn(unittest.TestCase):
+    """A commit in a throwaway repository under a scratchpad, and a probe file written there, were
+    refused by the commit and credential rules of the project the session was started in
+    (decision 0124). The project itself is still judged."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.repo = make_repo(self.tmp / "project")
+        self.other = self.tmp / "scratch" / "throwaway"
+        self.other.mkdir(parents=True)
+        git(["init", "-q"], self.other)
+
+    def decision(self, tool: str, tool_input: dict) -> str:
+        event = {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": tool,
+                 "tool_input": tool_input, "cwd": str(self.repo)}
+        done = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event),
+                              capture_output=True, text=True, cwd=str(self.repo), timeout=60,
+                              env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.repo),
+                                   "HOME": str(self.tmp)})
+        return json.loads(done.stdout or "{}").get("hookSpecificOutput", {}).get(
+            "permissionDecision", "")
+
+    def test_elsewhere_is_not_judged(self):
+        # Spelled at run time: the credential scan reads this file's own text too.
+        written = "aws_" + "secret_access_key" + " = '" + "x" * 40 + "'\n"
+        for tool, given in (("Bash", {"command": f"cd {self.other} && git commit -m wip"}),
+                            ("Bash", {"command": f"git -C {self.other} commit -m wip"}),
+                            ("Write", {"file_path": str(self.other / "probe.py"), "content": written})):
+            with self.subTest(given=given):
+                self.assertNotEqual("deny", self.decision(tool, given))
+
+    def test_the_project_still_is(self):
+        self.assertEqual("deny", self.decision("Bash", {"command": "git commit -m wip"}))
+
+
+
+class TestAGhAliasIsWhatItExpandsTo(unittest.TestCase):
+    """\`gh alias set mm "pr merge" && gh mm 12\` and \`gh mm 12\` merged on nobody's word: the merge
+    reader read \`mm\` as no subcommand of gh. gh's own table says what an alias runs."""
+
+    def setUp(self) -> None:
+        from unittest import mock
+
+        home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-gh-"))
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        (home / "config.yml").write_text("version: 1\naliases:\n    mm: pr merge\n"
+                                         "    co: pr checkout\ngit_protocol: https\n")
+        patched = mock.patch.dict(os.environ, {"GH_CONFIG_DIR": str(home)})
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_an_alias_that_merges_is_a_merge(self):
+        from claude_bestpractice import pullrequest
+
+        self.assertEqual(12, pullrequest.merge_target("Bash", "gh mm 12", {}))
+        self.assertEqual(0, pullrequest.merge_target("Bash", 'gh alias set mm "pr merge"', {}))
+        self.assertTrue(pullrequest.merge_line("Bash", 'gh alias set mm "pr merge" && gh mm 12'))
+        self.assertIsNone(pullrequest.merge_target("Bash", "gh co 12", {}))
+
+
 if __name__ == "__main__":
     unittest.main()

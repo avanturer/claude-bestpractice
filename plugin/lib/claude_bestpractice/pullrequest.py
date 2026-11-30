@@ -37,7 +37,9 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import subprocess
 import time
+from pathlib import Path
 from typing import Any, Callable
 
 from . import config, store
@@ -1939,8 +1941,102 @@ def _merge_call(command: str):
 
     if not shellcmd.commands(command):
         return _MERGES_SHELL.search(shellcmd.outside_quotes(command))
-    merging = (argv for argv in shellcmd.runs(command, "gh", "pr", "merge") if _merges(argv))
+    merging = (argv for argv in [*shellcmd.runs(command, "gh", "pr", "merge"),
+                                 *_aliased_merges(command)] if _merges(argv))
     return next(merging, None)
+
+
+# gh's own commands, which an alias of the same name never shadows.
+_GH_COMMANDS = frozenset({
+    "alias", "api", "attestation", "auth", "browse", "cache", "co", "codespace", "completion",
+    "config", "extension", "gist", "gpg-key", "help", "issue", "label", "org", "pr", "project",
+    "release", "repo", "ruleset", "run", "search", "secret", "ssh-key", "status", "variable",
+    "version", "workflow", "agent-task", "preview", "copilot",
+})
+
+
+def _aliased_merges(command: str) -> list[list[str]]:
+    """Each merge this line makes through a gh alias, as the `gh pr merge …` it runs: an alias
+    the line calls, expanded from gh's own table (`_gh_aliases`) or from a `gh alias set` earlier
+    on the line, and a `gh alias set` whose expansion merges, which is a merge set up to run on a
+    word given for something else (`gh alias set mm "pr merge" && gh mm 12`)."""
+    from . import shellcmd
+
+    found: list[list[str]] = []
+    made: dict[str, str] = {}
+    table: dict[str, str] | None = None
+    for each in shellcmd.parse(command or "").commands:
+        argv = shellcmd.unwrapped(each.argv())
+        if len(argv) < 2 or argv[0].rsplit("/", 1)[-1] != "gh":
+            continue
+        if argv[1:3] == ["alias", "set"] and len(argv) > 4:
+            made[argv[3]] = argv[4]
+            found += [["gh", "pr", "merge"]] if _expansion_merges(argv[4], []) else []
+            continue
+        if argv[1] in _GH_COMMANDS:
+            continue
+        if argv[1] not in made and table is None:
+            table = _gh_aliases()
+        expansion = made.get(argv[1]) or (table or {}).get(argv[1], "")
+        if expansion and _expansion_merges(expansion, argv[2:]):
+            found.append(_as_a_merge(expansion, argv[2:]))
+    return found
+
+
+def _expansion_merges(expansion: str, args: list[str]) -> bool:
+    """Does a gh alias's expansion, called with `args`, merge: `pr merge`, a merge through
+    `gh api`, or a shell alias (`!…`) whose line does either?"""
+    if expansion.startswith("!"):
+        line = " ".join([expansion[1:], *map(shlex.quote, args)])
+        return bool(merge_line("Bash", line) or _merge_call(line))
+    words = expansion.split()
+    return words[:2] == ["pr", "merge"] or (words[:1] == ["api"] and "merge" in expansion)
+
+
+def _as_a_merge(expansion: str, args: list[str]) -> list[str]:
+    """The `gh pr merge` an alias that merges runs, its own words and the caller's after them."""
+    words = expansion.split()
+    if words[:2] == ["pr", "merge"]:
+        return ["gh", *words, *args]
+    return ["gh", "pr", "merge", *[arg for arg in args if arg.isdigit()][:1]]
+
+
+def _gh_aliases() -> dict[str, str]:
+    """gh's own alias table: what `gh alias list` prints, or where gh cannot be run, the
+    `aliases:` of its `config.yml` (under `GH_CONFIG_DIR`, else `$XDG_CONFIG_HOME/gh` or
+    `~/.config/gh`)."""
+    try:
+        done = subprocess.run(["gh", "alias", "list"], capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=10, check=False)
+        if done.returncode == 0:
+            return _alias_lines(done.stdout.splitlines())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    home = os.environ.get("GH_CONFIG_DIR") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gh")
+    try:
+        lines = Path(home, "config.yml").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    start = next((at for at, line in enumerate(lines) if line.rstrip() == "aliases:"), None)
+    if start is None:
+        return {}
+    block = []
+    for line in lines[start + 1:]:
+        if line and not line[0].isspace():
+            break
+        block.append(line.strip())
+    return _alias_lines(block)
+
+
+def _alias_lines(lines: list[str]) -> dict[str, str]:
+    """`name: expansion` lines, as `gh alias list` and `config.yml` write them, quotes taken off."""
+    table = {}
+    for line in lines:
+        name, colon, expansion = line.partition(":")
+        if colon and name.strip():
+            table[name.strip().strip("'\"")] = expansion.strip().strip("'\"")
+    return table
 
 
 def _merges(argv: list[str]) -> bool:
@@ -2007,7 +2103,8 @@ def merge_line(tool_name: str, command: str) -> str:
 
     if _merge_hidden(command):
         return _UNREADABLE_MERGE
-    merges = [argv for argv in shellcmd.runs(command, "gh", "pr", "merge") if _merges(argv)]
+    merges = [argv for argv in [*shellcmd.runs(command, "gh", "pr", "merge"),
+                                *_aliased_merges(command)] if _merges(argv)]
     if len(merges) > 1:
         return _several_merges(merges)
     return _as_written(merges[0], command) if merges else ""
