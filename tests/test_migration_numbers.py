@@ -21,7 +21,7 @@ class TestAClashIsNamedAtMerge(RepoCase):
         self.write(f"{FOLDER}/0187_billing.sql", "select 1;\n")
         self.write(f"{FOLDER}/0186_lavka.sql", "select 1;\n")
         self.commit("migrations so far")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         git(["checkout", "-q", "-b", "feat/feedback"], self.repo)
 
     def test_a_number_the_trunk_gave_another_file_is_a_clash_with_the_next_free_one(self):

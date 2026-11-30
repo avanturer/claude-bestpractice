@@ -5,8 +5,8 @@ repository whose trunk is `develop`, `trunk_ref` said there was none while `defa
 said `develop`, and `branch_point` handed a re-adopted record HEAD as its baseline. And
 `git merge alice/main` passed as the trunk because its last word was `main`.
 
-The trunk is asked of git: `refs/remotes/origin/HEAD`, then `init.defaultBranch` (git's own
-default when unset), then the current branch's local upstream, and only then the one of
+The trunk is asked of git: `refs/remotes/origin/HEAD`, then `init.defaultBranch` where it is
+configured (never git's built-in name for a new repository), then the current branch's local upstream, and only then the one of
 `main`/`master` that exists. A named ref is the trunk when git resolves it to the trunk.
 """
 
@@ -104,6 +104,22 @@ class TestTheTrunkIsTheOneGitNames(_Trunks):
         git(["branch", "main"], self.repo)
         git(["branch", "master"], self.repo)
         self.assertEqual("", gitctx.trunk(self.ctx()).name)
+
+    def test_gits_built_in_name_for_a_new_repository_is_not_this_ones_trunk(self):
+        """`git var GIT_DEFAULT_BRANCH` answers git's own default where nothing is configured,
+        `master` today and `main` from git 3.0: a fact about the binary. Read as the trunk it
+        picked one of two held names, the case the last resort refuses to guess."""
+        import os
+        from unittest import mock
+
+        nothing_configured = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+        with mock.patch.dict(os.environ, nothing_configured):
+            self.assertIn(git(["var", "GIT_DEFAULT_BRANCH"], self.repo), ("main", "master"),
+                          "precondition: git answers its built-in name with nothing configured")
+            git(["branch", "-m", "main", "work"], self.repo)
+            git(["branch", "main"], self.repo)
+            git(["branch", "master"], self.repo)
+            self.assertEqual("", gitctx.trunk(self.ctx()).name)
 
     def test_one_function_answers(self):
         """The others are gone, not kept beside it."""
