@@ -14,7 +14,7 @@ An ast sweep (`tests/test_hostos.py`) refuses `os.replace`, `os.rename`, `os.kil
 `ctypes` and a `/proc` literal anywhere else. Paths compared with git's are `as_posix()`.
 **A defect report publishes no path**: `defects.sanitize` takes out the home directory in every
 separator form, then drive, UNC, doubled-backslash and spaced paths, session ids and the login,
-in the title too. **Only an installed release files a defect on its own**; a copy run from a
+from every field of the title and body. An unquoted path is cut at its last separator, so a space in its final part can leave the word after it. **Only an installed release files a defect on its own**; a copy run from a
 checkout records it locally, stamped `<version>+checkout`. **A session reports through a quoted
 heredoc on stdin**, one instruction (`defects.HOW_TO_REPORT`) quoted by every refusal, the CLI
 and the founder-defaults skill. A `RecursionError` names the frame that repeats most.
@@ -35,5 +35,7 @@ automatically from a reviewer's probe of a dev tree, under a version that did no
   would leak into gates under test.
 
 ## Cost accepted
-A Windows write behind a reader waits up to a second. A dev copy's crash is never filed by
+A Windows write behind a reader waits up to a second. Where Windows cannot name a session's own
+CLI (no `/proc`), its record stays parent-trusted and is cleared by the heartbeat ceiling, not by
+its pid. A dev copy's crash is never filed by
 itself. The Windows CI job runs only where the repository's CI switch is on.
