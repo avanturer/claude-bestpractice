@@ -645,7 +645,7 @@ class TestTheTrunksOwnContentIsNotDrift(RepoCase):
 
         self.write("shared.py", "x = 1\n")
         self.commit("the trunk's content")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)  # a stand-in for the remote
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)  # a stand-in for the remote
         self.write("shared.py", "x = 2\n")
         self.commit("move on locally")
         # The session brings the file back to what the trunk holds, which is what greened
@@ -659,7 +659,7 @@ class TestTheTrunksOwnContentIsNotDrift(RepoCase):
 
         self.write("shared.py", "x = 1\n")
         self.commit("the trunk's content")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         (self.repo / "shared.py").write_text("x = 99  # this session's own\n", encoding="utf-8")
 
         self.assertEqual([], evidence.landed(self.ctx(), ["shared.py"]))

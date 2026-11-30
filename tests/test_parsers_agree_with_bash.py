@@ -171,13 +171,7 @@ class Lines:
         """A heredoc's operator, its document kept until the line next ends."""
         pick = self.pick
         opener, delimiter = pick.choice(self.OPENERS)
-        lines = []
-        for _ in range(pick.randint(0, 3)):
-            near = pick.choice(self.NEAR_ENDS)
-            if (near.lstrip("\t") if "<<-" in opener else near) == delimiter:
-                near = "x" + near
-            lines.append(pick.choice((HEAD + " " + self.spell(), near,
-                                      self.spell() + " " + self.spell())))
+        lines = [self.document_line(opener, delimiter) for _ in range(pick.randint(0, 3))]
         if not any(mark in opener for mark in "'\"\\") and not self.substitutes:
             # Bash expands an unquoted document, and one whose substitution never closes makes
             # its command fail before it runs, which no reading of the line can know.
@@ -187,10 +181,28 @@ class Lines:
         self.documents.append("".join(line + "\n" for line in lines))
         return opener
 
+    def document_line(self, opener: str, delimiter: str) -> str:
+        """A line of a document opened by `opener`, never the one that ends it."""
+        near = self.pick.choice(self.NEAR_ENDS)
+        if (near.lstrip("\t") if "<<-" in opener else near) == delimiter:
+            near = "x" + near
+        return self.pick.choice((HEAD + " " + self.spell(), near, self.spell() + " " + self.spell()))
+
     def newline(self) -> str:
         """A newline, and the documents the line opened before it, as bash reads them there."""
         documents, self.documents = "".join(self.documents), []
         return "\n" + documents
+
+    def pipeline(self, joint: str) -> str:
+        """A command, piped on into another or not, negated where `||` follows it."""
+        pick = self.pick
+        piped = pick.random() < 0.4
+        negated = NOT if joint.strip() == "||" else ""
+        out = negated + self.command(LEFT if piped else HEAD)
+        if piped:
+            pipe = pick.choice((" | ", " |& ", " |"))
+            out += pipe + (self.newline() if pipe == " |" else "") + self.command(HEAD)
+        return out
 
     def line(self) -> str:
         pick = self.pick
@@ -198,12 +210,7 @@ class Lines:
         count = pick.randint(1, 3)
         for at in range(count):
             joint = pick.choice((" ; ", " && ", " || ", "\n", ";")) if at < count - 1 else "\n"
-            piped = pick.random() < 0.4
-            negated = NOT if joint.strip() == "||" else ""
-            out.append(negated + self.command(LEFT if piped else HEAD))
-            if piped:
-                pipe = pick.choice((" | ", " |& ", " |"))
-                out.append(pipe + (self.newline() if pipe == " |" else "") + self.command(HEAD))
+            out.append(self.pipeline(joint))
             if joint == "\n" and pick.random() < 0.2:
                 comment = self.some(self.SINGLE) + self.spell()
                 out.append(" # " + comment.replace("\n", " "))

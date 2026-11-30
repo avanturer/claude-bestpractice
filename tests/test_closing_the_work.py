@@ -35,8 +35,8 @@ class TreeCase(RepoCase):
         self.trunk()
 
     def trunk(self) -> None:
-        """A local ref literally named `origin/main`, which is what the code resolves."""
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        """The remote's copy of the trunk, where a fetch would leave it (decision 0137)."""
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
 
     def a_tree(self, task: str = "the work") -> tuple:
         tree = worktree.provision(self.ctx(), task, self.session)

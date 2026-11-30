@@ -352,11 +352,11 @@ class TestATreeBehindTheTrunkSaysSo(RepoCase):
     def test_it_names_the_distance_and_the_command(self):
         self.write("src/app.py", "x = 1\n")
         self.commit("first")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         # The trunk moves on; this tree does not.
         self.write("src/app.py", "x = 2\n")
         self.commit("the trunk moves on")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         git(["reset", "--hard", "-q", "HEAD~1"], self.repo)
 
         said = evidence.behind_the_trunk(self.ctx())
@@ -366,7 +366,7 @@ class TestATreeBehindTheTrunkSaysSo(RepoCase):
     def test_a_tree_level_with_the_trunk_says_nothing(self):
         self.write("src/app.py", "x = 1\n")
         self.commit("first")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         self.assertEqual("", evidence.behind_the_trunk(self.ctx()))
 
     def test_no_trunk_at_all_says_nothing(self):

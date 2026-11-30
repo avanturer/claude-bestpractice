@@ -560,30 +560,39 @@ def trunk(ctx: GitContext) -> Trunk:
     """The trunk, read from git, and the one place anything here asks (decision 0137).
 
     `refs/remotes/origin/HEAD` first: it is the remote's own HEAD as `clone`, and every plain
-    `fetch` since git 2.48, recorded it. Without it, what git itself names: `init.defaultBranch`
-    (git's built-in default where unset, as `git var GIT_DEFAULT_BRANCH` says), then the local
-    branch the checked-out one tracks. Only when git has no answer, the one of `main` and
-    `master` this clone holds, and nothing where it holds both.
+    `fetch` since git 2.48, recorded it. Without it, what this repository's config names:
+    `init.defaultBranch` where it is set, then the local branch the checked-out one tracks.
+    Only when git has no answer, the one of `main` and `master` this clone holds, and nothing
+    where it holds both.
+
+    Not `git var GIT_DEFAULT_BRANCH`: where nothing is configured it answers git's own built-in
+    name for a NEW repository, `master` today and `main` from git 3.0, which is a fact about
+    the git binary and not about this clone, and it made `master` the trunk of a clone that
+    holds both names, the one case the last resort refuses to guess.
+
+    One git process where the remote's HEAD is recorded: the refs, their upstreams and where
+    `origin/HEAD` points come back from one `for-each-ref`, since every gate asks this.
 
     Seven readers used to answer this from four lists of names, and disagreed: in a repository
     whose trunk was `develop` and had no `origin/HEAD` one said there was no trunk while three
     said `develop`, and a re-adopted record was measured from HEAD.
     """
-    code, head = _status(["rev-parse", "--verify", "--quiet", "--symbolic-full-name",
-                          f"refs/remotes/{TRUNK_REMOTE}/HEAD"], ctx.worktree_root)
+    code, listed = _status(["for-each-ref", "--format=%(refname)%09%(upstream)%09%(symref)",
+                            "refs/heads/", f"refs/remotes/{TRUNK_REMOTE}/"], ctx.worktree_root)
+    # Padded: the output is stripped, so the last line loses the tabs of its empty fields.
+    rows = [(*line.split("\t"), "", "")[:3] for line in listed.splitlines()] if code == 0 else []
+    held = {ref: upstream for ref, upstream, _ in rows}
     prefix = f"refs/remotes/{TRUNK_REMOTE}/"
-    if code == 0 and head.startswith(prefix) and head != f"{prefix}HEAD":
-        name = head[len(prefix):]
-        return Trunk(name, f"{TRUNK_REMOTE}/{name}", f"{TRUNK_REMOTE}/{name}")
-    return _trunk_git_names(ctx)
+    pointed = next((target for ref, _, target in rows if ref == f"{prefix}HEAD"), "")
+    if pointed.startswith(prefix) and pointed in held:
+        return _held_as(held, pointed[len(prefix):])
+    return _trunk_git_names(ctx, held)
 
 
-def _trunk_git_names(ctx: GitContext) -> Trunk:
-    """The trunk where the remote's HEAD is not recorded: the branch git names, held here."""
-    code, listed = _status(["for-each-ref", "--format=%(refname)%09%(upstream)", "refs/heads/",
-                            f"refs/remotes/{TRUNK_REMOTE}/"], ctx.worktree_root)
-    held = dict(line.partition("\t")[::2] for line in listed.splitlines()) if code == 0 else {}
-    named = [_run(["var", "GIT_DEFAULT_BRANCH"], ctx.worktree_root, check=False)]
+def _trunk_git_names(ctx: GitContext, held: dict[str, str]) -> Trunk:
+    """The trunk where the remote's HEAD is not recorded: the branch git is configured to name,
+    held here. `held` is every local and `origin` ref, to its upstream."""
+    named = [_run(["config", "--get", "init.defaultBranch"], ctx.worktree_root, check=False)]
     tracked = held.get(f"refs/heads/{ctx.branch}", "")
     if tracked.startswith("refs/heads/"):
         named.append(tracked[len("refs/heads/"):])

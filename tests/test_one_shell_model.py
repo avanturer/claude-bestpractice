@@ -209,8 +209,8 @@ class TestARepositoryTheSessionDoesNotWorkInIsItsOwn(unittest.TestCase):
 
 
 class TestAGhAliasIsWhatItExpandsTo(unittest.TestCase):
-    """\`gh alias set mm "pr merge" && gh mm 12\` and \`gh mm 12\` merged on nobody's word: the merge
-    reader read \`mm\` as no subcommand of gh. gh's own table says what an alias runs."""
+    """`gh alias set mm "pr merge" && gh mm 12` and `gh mm 12` merged on nobody's word: the merge
+    reader read `mm` as no subcommand of gh. gh's own table says what an alias runs."""
 
     def setUp(self) -> None:
         from unittest import mock

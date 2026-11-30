@@ -271,6 +271,21 @@ def parse(line: str) -> Line:
     return read
 
 
+class _Scan:
+    """Where `_Reader.commands` stands: the command being read, the heredocs waiting for their
+    documents, whether an operator owes a command (`owed`) or a group just closed (`closed`),
+    and how deep the parentheses and `case`s are."""
+
+    __slots__ = ("at", "command", "pending", "owed", "closed", "parens", "cases")
+
+    def __init__(self, at: int) -> None:
+        self.at = at
+        self.command = Command()
+        self.pending: list = []
+        self.owed = self.closed = False
+        self.parens = self.cases = 0
+
+
 class _Reader:
     def __init__(self, text: str, into: Line, documents: list | None = None) -> None:
         self.text, self.into = text, into
@@ -290,79 +305,113 @@ class _Reader:
         line of their own by whoever asks for it."""
         if depth > _MAX_DEPTH:
             raise _TooDeep
-        text, top = self.text, not closing
-        command, pending = Command(), []
-        owed = closed = False
-        parens = cases = 0
-        while at < len(text):
-            char = text[at]
-            if text.startswith("\\\n", at):
-                at += 2
-            elif char in " \t":
-                at += 1
-            elif char == "#":
-                end = text.find("\n", at)
-                end = len(text) if end < 0 else end
-                if top:
-                    self.into.comments.append((at, end))
-                at = end
-            elif char == "\n":
-                at += 1
-                if command.tokens:
-                    self.end(command, ";", top)
-                    command, owed = Command(), False
-                at = self.documents(at, pending, closing)
-                pending = []
-            elif closing and char == ")" and parens == 0 and cases == 0:
-                if owed or (pending and not command.tokens):
-                    self.broken()
-                if command.tokens:
-                    self.end(command, "", top)
-                return at
-            elif char in "<>" and text[at + 1:at + 2] == "(":
-                at = self.word(at, command, depth)
-                owed = False
+        scan, top = _Scan(at), not closing
+        while scan.at < len(self.text):
+            if self.skip(scan, top):
+                continue
+            if self.text[scan.at] == "\n":
+                self.newline(scan, top, closing)
+            elif closing and self.closes(scan):
+                return self.close(scan, top)
             else:
-                operator = next((op for op in _OPERATORS if text.startswith(op, at)), "")
-                if not operator:
-                    at = self.word(at, command, depth)
-                    owed = False
-                    if len(command.words) == 1 and not command.redirections:
-                        cases += {"case": 1, "esac": -1}.get(command.words[0].value, 0)
-                        cases = max(cases, 0)
-                elif operator in _REDIRECTING:
-                    at = self.redirection(at, operator, command, pending, depth)
-                else:
-                    at += len(operator)
-                    if operator in ("(", ")", ";;", ";&", ";;&"):
-                        # A group, a subshell or a `case` branch: its commands are read, and
-                        # `segments` declines the line.
-                        self.into.modelled = False
-                        parens += {"(": 1, ")": -1}.get(operator, 0)
-                        if parens < 0 and not cases:
-                            self.broken()
-                        parens = max(parens, 0)
-                        if command.tokens:
-                            command = self.end(command, operator, top)
-                        owed, closed = False, operator == ")"
-                        continue
-                    if command.tokens:
-                        self.end(command, operator, top)
-                        command = Command()
-                    elif closed and top and self.into.commands:
-                        # `( a ) | b`, `( a ); b`: the operator after a group joins the group.
-                        self.into.commands[-1].joint = operator
-                    elif not closed:
-                        self.broken()
-                    owed, closed = operator in _NEEDS_A_FOLLOWER, False
-        if closing:
+                self.token(scan, top, depth)
+        return self.finish(scan, top, closing)
+
+    def skip(self, scan: _Scan, top: bool) -> bool:
+        """Step over a line continuation, a blank or a comment at `scan.at`; False where none
+        stands there. A comment is recorded at the top."""
+        text, at = self.text, scan.at
+        if text.startswith("\\\n", at):
+            scan.at += 2
+        elif text[at] in " \t":
+            scan.at += 1
+        elif text[at] == "#":
+            end = text.find("\n", at)
+            scan.at = len(text) if end < 0 else end
+            if top:
+                self.into.comments.append((at, scan.at))
+        else:
+            return False
+        return True
+
+    def newline(self, scan: _Scan, top: bool, closing: bool) -> None:
+        """A newline ends the command, and the documents its heredocs opened follow it."""
+        scan.at += 1
+        if scan.command.tokens:
+            self.end(scan.command, ";", top)
+            scan.command, scan.owed = Command(), False
+        scan.at = self.documents(scan.at, scan.pending, closing)
+        scan.pending = []
+
+    def closes(self, scan: _Scan) -> bool:
+        """Is the character at `scan.at` the `)` closing the substitution being read?"""
+        return self.text[scan.at] == ")" and not scan.parens and not scan.cases
+
+    def close(self, scan: _Scan, top: bool) -> int:
+        if scan.owed or (scan.pending and not scan.command.tokens):
             self.broken()
-        if owed:
+        if scan.command.tokens:
+            self.end(scan.command, "", top)
+        return scan.at
+
+    def token(self, scan: _Scan, top: bool, depth: int) -> None:
+        """Read the word, the redirection or the operator at `scan.at`. A `<(` or `>(` is a word."""
+        text, at = self.text, scan.at
+        substituted = text[at] in "<>" and text[at + 1:at + 2] == "("
+        operator = "" if substituted else next(
+            (op for op in _OPERATORS if text.startswith(op, at)), "")
+        if not operator:
+            self.a_word(scan, depth)
+        elif operator in _REDIRECTING:
+            scan.at = self.redirection(at, operator, scan.command, scan.pending, depth)
+        else:
+            scan.at += len(operator)
+            self.operator(scan, operator, top)
+
+    def a_word(self, scan: _Scan, depth: int) -> None:
+        """A word, counted into the `case` nesting where it is a command's first."""
+        scan.at = self.word(scan.at, scan.command, depth)
+        scan.owed = False
+        words = scan.command.words
+        if len(words) == 1 and not scan.command.redirections:
+            scan.cases = max(scan.cases + {"case": 1, "esac": -1}.get(words[0].value, 0), 0)
+
+    def operator(self, scan: _Scan, operator: str, top: bool) -> None:
+        """A control operator: it ends the command before it, and `&&`, `||` and a pipe owe one
+        after it."""
+        if operator in ("(", ")", ";;", ";&", ";;&"):
+            self.group(scan, operator, top)
+            return
+        if scan.command.tokens:
+            self.end(scan.command, operator, top)
+            scan.command = Command()
+        elif scan.closed and top and self.into.commands:
+            # `( a ) | b`, `( a ); b`: the operator after a group joins the group.
+            self.into.commands[-1].joint = operator
+        elif not scan.closed:
             self.broken()
-        if command.tokens:
-            self.end(command, "", top)
-        self.documents(at, pending, closing)
-        return at
+        scan.owed, scan.closed = operator in _NEEDS_A_FOLLOWER, False
+
+    def group(self, scan: _Scan, operator: str, top: bool) -> None:
+        """A group, a subshell or a `case` branch: its commands are read, and `segments`
+        declines the line."""
+        self.into.modelled = False
+        scan.parens += {"(": 1, ")": -1}.get(operator, 0)
+        if scan.parens < 0 and not scan.cases:
+            self.broken()
+        scan.parens = max(scan.parens, 0)
+        if scan.command.tokens:
+            scan.command = self.end(scan.command, operator, top)
+        scan.owed, scan.closed = False, operator == ")"
+
+    def finish(self, scan: _Scan, top: bool, closing: bool) -> int:
+        """The text ran out: a substitution left open or an operator owed a command is broken."""
+        if closing or scan.owed:
+            self.broken()
+        if scan.command.tokens:
+            self.end(scan.command, "", top)
+        self.documents(scan.at, scan.pending, closing)
+        return scan.at
 
     def end(self, command: Command, joint: str, top: bool) -> Command:
         command.joint = joint
@@ -389,73 +438,91 @@ class _Reader:
         typed: list[str] = []
         value: list[str] = []
         nested: list[str] = []
-        flags = {"quoted": False, "expands": False}
+        flags = {"quoted": False, "expands": text.startswith("~", at)}
         start = at
-        if text.startswith("~", at):
-            flags["expands"] = True
         while at < len(text):
             char = text[at]
-            if char == "\\":
-                if text.startswith("\n", at + 1):
-                    at += 2
-                    continue
-                if at + 1 >= len(text):
-                    typed.append("\\")
-                    value.append("\\")
-                    at += 1
-                    continue
-                typed.append(text[at:at + 2])
-                value.append(text[at + 1])
-                flags["quoted"] = True
-                at += 2
-            elif char in "<>" and at == start and text[at + 1:at + 2] == "(":
+            if char in "<>" and at == start and text[at + 1:at + 2] == "(":
                 self.into.modelled = False
                 at = self.substitution(at + 2, typed, value, nested, depth, opened=char + "(")
                 flags["expands"] = True
             elif char in _ENDS_A_WORD:
                 break
+            elif char == "\\":
+                at = self.backslash(at, typed, value, flags)
             elif char == "'":
-                end = text.find("'", at + 1)
-                if end < 0:
-                    self.broken()
-                    end = len(text)
-                typed.append(text[at:end + 1])
-                value.append(text[at + 1:end])
-                flags["quoted"] = True
-                at = end + 1
-            elif char == '"':
-                at = self.double(at + 1, typed, value, nested, depth, flags)
-                flags["quoted"] = True
-            elif char == "$" and text.startswith("'", at + 1):
-                end, decoded = _ansi_quote(text, at + 2)
-                if end > len(text):
-                    self.broken()
-                typed.append(_single_quoted(decoded))
-                value.append(decoded)
-                flags["quoted"] = True
-                at = end
-            elif char == "$" and text.startswith('"', at + 1):
-                at = self.double(at + 2, typed, value, nested, depth, flags)
-                flags["quoted"] = True
-            elif char in "$\x60":
-                if not self.dollar(at, typed, value, nested, depth, flags):
-                    typed.append(char)
-                    value.append(char)
-                    at += 1
-                else:
-                    if char == "`" or text.startswith("$(", at):
-                        self.into.modelled = False
-                    at = self.after
+                at = self.single(at, typed, value, flags)
+            elif char in "\"$\x60":
+                at = self.quoted_or_expanded(at, typed, value, nested, depth, flags)
             else:
-                run = _PLAIN_RUN.match(text, at)
-                piece = run.group() if run else char
-                if "=~" in piece or ":~" in piece:
-                    flags["expands"] = True
-                typed.append(piece)
-                value.append(piece)
-                at += len(piece)
+                at = self.plain(at, typed, value, flags)
         return Word("".join(typed), "".join(value), flags["quoted"], flags["expands"],
                     tuple(nested)), at
+
+    def backslash(self, at: int, typed: list[str], value: list[str], flags: dict) -> int:
+        """A backslash outside quotes: a line continuation is nothing, the last character of the
+        line is itself, and anything else is the character it quotes."""
+        text = self.text
+        if text.startswith("\n", at + 1):
+            return at + 2
+        if at + 1 >= len(text):
+            typed.append("\\")
+            value.append("\\")
+            return at + 1
+        typed.append(text[at:at + 2])
+        value.append(text[at + 1])
+        flags["quoted"] = True
+        return at + 2
+
+    def single(self, at: int, typed: list[str], value: list[str], flags: dict) -> int:
+        """A single-quoted span from `at`; just past its closing quote."""
+        end = self.text.find("'", at + 1)
+        if end < 0:
+            self.broken()
+            end = len(self.text)
+        typed.append(self.text[at:end + 1])
+        value.append(self.text[at + 1:end])
+        flags["quoted"] = True
+        return end + 1
+
+    def quoted_or_expanded(self, at: int, typed: list[str], value: list[str], nested: list[str],
+                           depth: int, flags: dict) -> int:
+        """A `"…"`, `$"…"`, `$'…'`, expansion or backquote at `at`; a `$` that starts none is
+        the character itself."""
+        text = self.text
+        if text[at] == '"' or text.startswith('$"', at):
+            flags["quoted"] = True
+            return self.double(at + (1 if text[at] == '"' else 2), typed, value, nested, depth,
+                               flags)
+        if text.startswith("$'", at):
+            return self.ansi(at, typed, value, flags)
+        if not self.dollar(at, typed, value, nested, depth, flags):
+            typed.append(text[at])
+            value.append(text[at])
+            return at + 1
+        if text[at] == "\x60" or text.startswith("$(", at):
+            self.into.modelled = False
+        return self.after
+
+    def ansi(self, at: int, typed: list[str], value: list[str], flags: dict) -> int:
+        """A `$'…'` at `at`, decoded as bash decodes it and spelled as one single-quoted word."""
+        end, decoded = _ansi_quote(self.text, at + 2)
+        if end > len(self.text):
+            self.broken()
+        typed.append(_single_quoted(decoded))
+        value.append(decoded)
+        flags["quoted"] = True
+        return end
+
+    def plain(self, at: int, typed: list[str], value: list[str], flags: dict) -> int:
+        """A run of characters no quote, expansion or operator starts; `=~` and `:~` expand."""
+        run = _PLAIN_RUN.match(self.text, at)
+        piece = run.group() if run else self.text[at]
+        if "=~" in piece or ":~" in piece:
+            flags["expands"] = True
+        typed.append(piece)
+        value.append(piece)
+        return at + len(piece)
 
     def double(self, at: int, typed: list[str], value: list[str], nested: list[str], depth: int,
                flags: dict) -> int:
@@ -548,17 +615,8 @@ class _Reader:
 
     def redirection(self, at: int, operator: str, command: Command, pending: list,
                     depth: int) -> int:
-        text = self.text
         descriptor, self.descriptor = self.descriptor, ""
-        opened = at
-        at += len(operator)
-        while at < len(text) and (text[at] in " \t" or text.startswith("\\\n", at)):
-            at += 2 if text[at] == "\\" else 1
-        if at >= len(text) or text[at] in _ENDS_A_WORD:
-            self.broken()
-            target = None
-        else:
-            target, at = self.read_word(at, depth)
+        target, end = self.target(at + len(operator), depth)
         redirection = Redirection(descriptor, operator, target)
         command.redirections.append(redirection)
         if descriptor:
@@ -566,9 +624,19 @@ class _Reader:
         command.tokens.append(operator)
         if target is not None:
             command.tokens.append(_Quoted(target.value) if target.quoted else target.value)
-        if operator in ("<<", "<<-") and target is not None:
-            pending.append((redirection, opened, at))
-        return at
+            if operator in ("<<", "<<-"):
+                pending.append((redirection, at, end))
+        return end
+
+    def target(self, at: int, depth: int) -> tuple[Word | None, int]:
+        """The word a redirection names from `at`, past blanks; None where no word stands."""
+        text = self.text
+        while at < len(text) and (text[at] in " \t" or text.startswith("\\\n", at)):
+            at += 2 if text[at] == "\\" else 1
+        if at >= len(text) or text[at] in _ENDS_A_WORD:
+            self.broken()
+            return None, at
+        return self.read_word(at, depth)
 
     def documents(self, at: int, pending: list, closing: bool) -> int:
         """Read the document of each heredoc in `pending`, from `at`; where the line goes on."""
@@ -576,35 +644,47 @@ class _Reader:
         for redirection, opened, closed in pending:
             delimiter = redirection.target
             expands = not delimiter.quoted
-            tabs = redirection.operator == "<<-"
-            start = at
-            end = after = len(text)
-            line_at = at
-            while line_at < len(text):
-                newline = text.find("\n", line_at)
-                stop = len(text) if newline < 0 else newline
-                logical = text[line_at:stop]
-                # In a document bash expands, a backslash-newline joins the next line on.
-                while expands and _ends_escaped(text, stop) and stop < len(text):
-                    newline = text.find("\n", stop + 1)
-                    stop = len(text) if newline < 0 else newline
-                    logical = text[line_at:stop]
-                compared = logical.lstrip("\t") if tabs else logical
-                if compared == delimiter.value:
-                    end, after = line_at, min(stop + 1, len(text))
-                    break
-                if closing and compared.startswith(delimiter.value) and \
-                        compared[len(delimiter.value):].lstrip(" \t").startswith(")"):
-                    end = line_at
-                    after = line_at + logical.index(delimiter.value) + len(delimiter.value)
-                    break
-                line_at = stop + 1
-            document = Document(text[opened:closed], text[start:end], expands, opened, closed,
-                                start, after)
+            end, after = _document_end(text, at, delimiter.value, redirection.operator == "<<-",
+                                       expands, closing)
+            document = Document(text[opened:closed], text[at:end], expands, opened, closed, at,
+                                after)
             redirection.document = document
             self.found.append(document)
             at = after
         return at
+
+
+def _document_end(text: str, at: int, delimiter: str, tabs: bool, expands: bool,
+                  closing: bool) -> tuple[int, int]:
+    """Where a document starting at `at` ends, and where the line goes on past its delimiter:
+    the line that is the delimiter (its leading tabs off for `<<-`) or, inside a substitution
+    (`closing`), a line the delimiter starts before the `)`. The end of the text for both where
+    none comes."""
+    line_at = at
+    while line_at < len(text):
+        logical, stop = _logical_line(text, line_at, expands)
+        compared = logical.lstrip("\t") if tabs else logical
+        if compared == delimiter:
+            return line_at, min(stop + 1, len(text))
+        if closing and compared.startswith(delimiter) and \
+                compared[len(delimiter):].lstrip(" \t").startswith(")"):
+            return line_at, line_at + logical.index(delimiter) + len(delimiter)
+        line_at = stop + 1
+    return len(text), len(text)
+
+
+def _logical_line(text: str, at: int, expands: bool) -> tuple[str, int]:
+    """A document's line from `at` and the index of the newline ending it. In a document bash
+    expands, a backslash-newline joins the next line on."""
+    stop = _line_end(text, at)
+    while expands and stop < len(text) and _ends_escaped(text, stop):
+        stop = _line_end(text, stop + 1)
+    return text[at:stop], stop
+
+
+def _line_end(text: str, at: int) -> int:
+    newline = text.find("\n", at)
+    return len(text) if newline < 0 else newline
 
 
 def _ends_escaped(text: str, newline: int) -> bool:
@@ -654,22 +734,13 @@ def _braced_end(text: str, at: int) -> int:
     expansions are not its braces."""
     depth = 1
     while at < len(text):
-        char = text[at]
-        if char == "\\":
-            at += 2
-        elif char == "'":
-            end = text.find("'", at + 1)
-            at = len(text) if end < 0 else end + 1
-        elif char == '"':
-            at = _past_double(text, at + 1)
-        elif char == "\x60":
-            at = _backquoted(text, at + 1)[0]
-        elif text.startswith("$(", at):
-            at = _Reader(text, Line()).commands(at + 2, closing=True, depth=1) + 1
+        past = _past_quoting(text, at)
+        if past != at:
+            at = past
         elif text.startswith("${", at):
             depth += 1
             at += 2
-        elif char == "}":
+        elif text[at] == "}":
             depth -= 1
             at += 1
             if not depth:
@@ -677,6 +748,29 @@ def _braced_end(text: str, at: int) -> int:
         else:
             at += 1
     return len(text) + 1
+
+
+def _past_quoting(text: str, at: int) -> int:
+    """Just past the escape, quoted span, backquote or `$(…)` at `at`, as bash steps over it
+    looking for a brace; `at` where none stands there."""
+    char = text[at]
+    if char == "\\":
+        return at + 2
+    if char == "'":
+        end = text.find("'", at + 1)
+        return len(text) if end < 0 else end + 1
+    if char == '"':
+        return _past_double(text, at + 1)
+    return _past_substitution(text, at)
+
+
+def _past_substitution(text: str, at: int) -> int:
+    """Just past the backquote or `$(…)` at `at`; `at` where none stands there."""
+    if text[at] == "\x60":
+        return _backquoted(text, at + 1)[0]
+    if text.startswith("$(", at):
+        return _Reader(text, Line()).commands(at + 2, closing=True, depth=1) + 1
+    return at
 
 
 def _past_double(text: str, at: int) -> int:
@@ -690,19 +784,11 @@ def _arithmetic_end(text: str, at: int) -> int | None:
     depth = 0
     while at < len(text):
         char = text[at]
-        if char == "\\":
-            at += 2
-            continue
         if char in "'\"":
             return None
-        if char == "`":
-            at = _backquoted(text, at + 1)[0]
-            continue
-        if text.startswith("${", at):
-            at = _braced_end(text, at + 2)
-            continue
-        if text.startswith("$(", at) and not text.startswith("$((", at):
-            at = _Reader(text, Line()).commands(at + 2, closing=True, depth=1) + 1
+        past = _past_in_arithmetic(text, at)
+        if past != at:
+            at = past
             continue
         if char == "(":
             depth += 1
@@ -712,6 +798,18 @@ def _arithmetic_end(text: str, at: int) -> int | None:
             depth -= 1
         at += 1
     return None
+
+
+def _past_in_arithmetic(text: str, at: int) -> int:
+    """Just past the escape, backquote, `${…}` or `$(…)` at `at` inside `$((…))`; `at` where
+    none stands there. A `$((` is its parentheses, counted by the caller."""
+    if text[at] == "\\":
+        return at + 2
+    if text.startswith("${", at):
+        return _braced_end(text, at + 2)
+    if text.startswith("$((", at):
+        return at
+    return _past_substitution(text, at)
 
 
 def _expansions_in(text: str, braced: bool = False) -> Iterator[str]:

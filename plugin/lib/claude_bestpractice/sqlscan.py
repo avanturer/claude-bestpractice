@@ -125,9 +125,14 @@ def _token_at(text: str, at: int, found: list[Token]) -> int:
         return end
     if char == "$" and _DOLLAR.match(text, at):
         return _dollar_body(text, _DOLLAR.match(text, at), found)
+    return _word_at(text, at, found)
+
+
+def _word_at(text: str, at: int, found: list[Token]) -> int:
+    """Read the word, `E'…'` string or punctuation at `at` into `found`; where the next begins."""
     word = _WORD.match(text, at)
     if word is None:
-        found.append(("punct", char))
+        found.append(("punct", text[at]))
         return at + 1
     if word.group().upper() == "E" and text.startswith("'", word.end()):
         end = _closing(text, word.end() + 1, "'", backslash=True)
@@ -419,10 +424,16 @@ def _string_of(node: ast.AST) -> str | None:
     if isinstance(node, ast.JoinedStr):
         return "".join(_string_of(part) or _A_VALUE for part in node.values)
     if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
-        left = _string_of(node.left)
-        right = _string_of(node.right) if isinstance(node.op, ast.Add) else None
-        return None if left is None else left + (right if right is not None else _A_VALUE)
+        return _joined(node)
     return None
+
+
+def _joined(node: ast.BinOp) -> str | None:
+    """The text `a + b` or `a % b` spells, a value where the right is no string; None where the
+    left is none."""
+    left = _string_of(node.left)
+    right = _string_of(node.right) if isinstance(node.op, ast.Add) else None
+    return None if left is None else left + (right if right is not None else _A_VALUE)
 
 
 def _called(node: ast.AST) -> list[Finding]:

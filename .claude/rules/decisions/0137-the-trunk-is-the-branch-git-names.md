@@ -7,9 +7,9 @@ date: 2026-11-30
 ## Decision
 **`gitctx.trunk` is the only answer to "which branch is the trunk"**: its `name`, its `ref` (the
 remote's copy, else the local branch) and its `remote` (that copy alone). Read from git:
-`refs/remotes/origin/HEAD`, then `init.defaultBranch` (`git var GIT_DEFAULT_BRANCH`), then the
-local branch the checked-out one tracks, each where this clone holds it. **`main`/`master` is the
-last resort**, only when git has no answer, and only the one of them held. Nothing is fetched.
+`refs/remotes/origin/HEAD`, then `init.defaultBranch` where it is configured, then the local
+branch the checked-out one tracks, each where this clone holds it. **`main`/`master` is the last
+resort**, only when git has no answer, and only the one of them held. Nothing is fetched.
 
 **A named ref is the trunk when git resolves it to the trunk**: `origin`, `origin/HEAD`,
 `heads/main` are; `alice/main`, `upstream/main`, `feat/main` are not. **`git pull` naming a
@@ -30,6 +30,9 @@ its last word was `main`, and `git pull origin feat/x` was no merge at all.
   0061 refused for the fetch; `ls-remote` is the same call.
 - **A list of names beside git's answer.** It is how the readers disagreed.
 - **The last word of a ref.** That is the text, not the ref.
+- **`git var GIT_DEFAULT_BRANCH`.** With nothing configured it answers git's built-in name for a
+  new repository (`master`, `main` from git 3.0), a fact about the binary: it made `master` the
+  trunk of a clone holding both names, the case the last resort refuses to guess.
 
 ## Cost accepted
 A remote set up by a push has no `origin/HEAD` until its first fetch: until then a trunk git does

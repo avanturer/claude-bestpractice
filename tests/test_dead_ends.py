@@ -106,7 +106,7 @@ class TestARedSuiteIsJudgedAgainstTheTrunk(RepoCase):
         self.write("tests/test_theirs.py", "def test_a():\n    assert True\n")
         self.write("src/mine.py", "x = 1\n")
         self.commit("a history")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
 
     def test_a_tree_level_with_the_trunk_says_nothing(self):
         self.assertEqual("", evidence.behind_the_trunk(self.ctx()))
@@ -116,7 +116,7 @@ class TestARedSuiteIsJudgedAgainstTheTrunk(RepoCase):
         # one the trunk has already replaced.
         self.write("tests/test_theirs.py", "def test_a():\n    assert True  # fixed upstream\n")
         self.commit("the trunk fixes it")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         git(["reset", "--hard", "-q", "HEAD~1"], self.repo)
 
         said = evidence.not_this_trees_code(self.ctx(), ["tests/test_theirs.py"], ["src/mine.py"])
@@ -135,7 +135,7 @@ class TestARedSuiteIsJudgedAgainstTheTrunk(RepoCase):
         self.assertNotIn("--ff-only", said, "there is nothing to fast-forward to")
 
     def test_it_says_nothing_without_a_trunk_to_compare_against(self):
-        git(["branch", "-D", "origin/main"], self.repo)
+        git(["update-ref", "-d", "refs/remotes/origin/main"], self.repo)
         self.assertEqual("", evidence.not_this_trees_code(
             self.ctx(), ["tests/test_theirs.py"], ["src/mine.py"]))
 
@@ -148,7 +148,7 @@ class TestARedSuiteIsJudgedAgainstTheTrunk(RepoCase):
         self.write("tests/test café.py", "def test_a():\n    assert True\n")
         self.write("tests/test_naïve.py", "def test_a():\n    assert True\n")
         self.commit("names git quotes")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         self.write("tests/test café.py", "def test_a():\n    assert False\n")
         self.write("tests/test_naïve.py", "def test_a():\n    assert False\n")
         self.commit("this tree's own edits to them")

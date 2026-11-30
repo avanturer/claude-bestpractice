@@ -2043,8 +2043,10 @@ def landed(ctx, changed: list[str]) -> list[str]:
     from .gitctx import trunk
 
     remote = trunk(ctx).remote
+    if not remote:
+        return []
     paths = [rel for rel in changed if rel and "\n" not in rel]
-    known = _objects(ctx, [f"{ref}:{rel}" for rel in paths for ref in ("HEAD", remote) if ref])
+    known = _objects(ctx, [f"{ref}:{rel}" for rel in paths for ref in ("HEAD", remote)])
     # The WORKING TREE's content, not HEAD's. Drift is about what the tree holds now, and a
     # session that brought a file to the trunk's content — `git checkout origin/main --
     # <path>`, the one move that greened a suite red only because the tree lagged — had that
@@ -2053,12 +2055,14 @@ def landed(ctx, changed: list[str]) -> list[str]:
     # opposite things until a person intervened (#217). HEAD answers for a file that is gone
     # from the tree.
     here = _working_blobs(ctx, [rel for rel in paths if (ctx.worktree_root / rel).is_file()])
-    settled = []
-    for rel in paths:
-        mine = here.get(rel) or known.get(f"HEAD:{rel}")
-        if mine and remote and known.get(f"{remote}:{rel}") == mine:
-            settled.append(rel)
-    return settled
+    return [rel for rel in paths if _same_on(remote, rel, here, known)]
+
+
+def _same_on(remote: str, rel: str, here: dict[str, str], known: dict[str, str]) -> bool:
+    """Does `remote` hold for `rel` the object this tree holds, the working file's or, for a file
+    gone from the tree, HEAD's?"""
+    mine = here.get(rel) or known.get(f"HEAD:{rel}")
+    return bool(mine) and known.get(f"{remote}:{rel}") == mine
 
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")

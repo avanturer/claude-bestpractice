@@ -24,7 +24,7 @@ class AgentTreeCase(GateCase):
         super().setUp()
         self.write("src/app.py", "x = 1\n")
         self.commit("a history to branch from")
-        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
         self.start()
 
     def an_agents_tree(self, name: str = "agent-a1b2", chat: str = "s1") -> Path:

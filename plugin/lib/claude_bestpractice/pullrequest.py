@@ -534,17 +534,13 @@ def landed(ctx: GitContext, record: dict[str, Any], by_content: bool = True) -> 
     `by_content` False asks the ancestor test alone.
     """
     from . import evidence
-    from .gitctx import _status, is_ancestor, trunk
+    from .gitctx import is_ancestor, trunk
 
     branch = local_branch(record)
     if not branch:
         return False
     base = str(record.get("base") or "") or "main"
-    # The branch as this clone has it; once that is gone, as the remote has the head GitHub
-    # opened it on, which is what the pull request holds (#325).
-    work = branch
-    if _status(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], ctx.worktree_root)[0]:
-        work = f"origin/{record.get('branch')}"
+    work = _work_of(ctx, record, branch)
     for into in dict.fromkeys(ref for ref in (f"origin/{base}", trunk(ctx).remote) if ref):
         if is_ancestor(ctx, work, into):
             return True
@@ -552,6 +548,16 @@ def landed(ctx: GitContext, record: dict[str, Any], by_content: bool = True) -> 
         return False
     delivered = delivered_paths(ctx, base, branch)
     return bool(delivered) and len(evidence.landed(ctx, delivered)) == len(delivered)
+
+
+def _work_of(ctx: GitContext, record: dict[str, Any], branch: str) -> str:
+    """The record's work as this clone has its branch; once that is gone, as the remote has the
+    head GitHub opened it on, which is what the pull request holds (#325)."""
+    from .gitctx import _status
+
+    if _status(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], ctx.worktree_root)[0]:
+        return f"origin/{record.get('branch')}"
+    return branch
 
 
 def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
@@ -1980,12 +1986,18 @@ def _merges_through_alias(argv: list[str], made: dict[str, str], table: list) ->
         return [["gh", "pr", "merge"]] if _expansion_merges(argv[4], []) else []
     if argv[1] in _GH_COMMANDS:
         return []
-    if argv[1] not in made and not table:
-        table.append(_gh_aliases())
-    expansion = made.get(argv[1]) or (table[0] if table else {}).get(argv[1], "")
+    expansion = _alias_expansion(argv[1], made, table)
     if expansion and _expansion_merges(expansion, argv[2:]):
         return [_as_a_merge(expansion, argv[2:])]
     return []
+
+
+def _alias_expansion(name: str, made: dict[str, str], table: list) -> str:
+    """What gh alias `name` expands to: one set earlier on the line, else gh's own table, read the
+    first time a call needs it; "" for none."""
+    if name not in made and not table:
+        table.append(_gh_aliases())
+    return made.get(name) or (table[0] if table else {}).get(name, "")
 
 
 def _expansion_merges(expansion: str, args: list[str]) -> bool:

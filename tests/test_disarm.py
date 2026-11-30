@@ -841,7 +841,11 @@ class TestDriftMustNotWedgeTheSession(RepoCase):
 
     def test_what_landed_is_asked_of_git_once_for_the_whole_list(self):
         """Four git processes a file, on every Stop: 1,500 files of one vendored library cost
-        twelve seconds before anything else the gate does."""
+        twelve seconds before anything else the gate does.
+
+        Measured against one file rather than against a fixed count: asking git which branch
+        is the trunk costs its own processes since decision 0137, once a call, and what this
+        guards is that none of them is spent per file."""
         from unittest import mock
 
         from claude_bestpractice import evidence
@@ -857,6 +861,9 @@ class TestDriftMustNotWedgeTheSession(RepoCase):
         ctx = self.ctx()
 
         with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            evidence.landed(ctx, changed[1:2])
+        for_one = run.call_count
+        with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run:
             landed = evidence.landed(ctx, changed)
         self.assertEqual(sorted(changed[1:-1]), sorted(landed))
-        self.assertLessEqual(run.call_count, 2, "git was asked once per file")
+        self.assertEqual(for_one, run.call_count, "git was asked once per file")
