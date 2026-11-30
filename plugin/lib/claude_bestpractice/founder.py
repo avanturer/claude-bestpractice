@@ -248,10 +248,13 @@ def strip_envelopes(text: str) -> str:
     Takes out every element `harness_element` names, wherever it stands and closed however
     (a closing tag can carry the opening one's attributes). An opener nothing closes:
 
-    - before anything of the founder's: the record was cut inside the block (the task
-      statement kept 600 characters and a draft 1,000), so nothing in it is theirs;
-    - of a block the harness is known to write (`ENVELOPES`): it takes the rest of its line;
-    - else it is left, as `<your-topic>` in a sentence is.
+    - of a block the harness is known to write (`ENVELOPES`), before anything of the
+      founder's: a record stored before 2.25.1 was cut inside the block (the task statement kept
+      600 characters, a draft 1,000), so nothing in it is theirs. Live text is stripped before
+      it is cut, so only a known name needs this reading;
+    - of a known block after the founder's words: it takes the rest of its line;
+    - else it is left: `<my-widget> renders blank` opening a message the founder typed, or
+      `<your-topic>` in a sentence, is theirs.
 
     Not for grants: `founders_word` reads the widest reading of every element instead,
     because a block's early closing tag must never let a line after it count as consent.
@@ -280,12 +283,12 @@ def _end_of(text: str, tag: re.Match[str], closing: re.Match[str] | None, cut: b
         return tag.end()
     if closing is not None:
         return closing.end()
+    if tag.group(2).lower() not in _KNOWN:
+        return None
     if cut:
         return len(text)
-    if tag.group(2).lower() in _KNOWN:
-        line_end = text.find("\n", tag.end())
-        return len(text) if line_end < 0 else line_end + 1
-    return None
+    line_end = text.find("\n", tag.end())
+    return len(text) if line_end < 0 else line_end + 1
 
 
 def _closing_of_each(tags: list[re.Match[str]]) -> dict[int, re.Match[str]]:

@@ -85,7 +85,13 @@ class TestTheBlockIsTakenOffWhateverItsName(GateCase):
         """`prompt-capture` kept 600 characters and the inbox 1,000, so a stored record holds the
         opening of a block and never its end: there is nothing of the founder's in it."""
         self.assertEqual("", founder.strip_envelopes(BROWSER[:100] + " […truncated; this is not"))
-        self.assertEqual("", founder.strip_envelopes("<future_thing-x>cut here"))
+
+    def test_an_unknown_opener_nothing_closes_is_the_founders(self):
+        """Only a known block can be a cut record: live text is stripped before it is cut, so
+        an unclosed tag of any other name opening a message is something the founder typed."""
+        typed = "<my-widget> renders blank on Safari, fix it"
+        self.assertEqual(typed, founder.strip_envelopes(typed))
+        self.assertEqual("<future_thing-x>cut here", founder.strip_envelopes("<future_thing-x>cut here"))
 
     def test_xml_the_founder_typed_is_left_alone(self):
         for typed in ("<config><name>x</name></config> fix README.md",
