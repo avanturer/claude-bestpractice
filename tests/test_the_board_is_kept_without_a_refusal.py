@@ -95,7 +95,7 @@ class TestTheUpgradeClearsWhatTheyLeft(StopCase):
         store.write_json(store.tier_b(self.ctx(), "settled-drift.json"), {"s1": ["a.py"]})
         store.write_json(store.tier_a(self.ctx(), "review-dismissed.json"), {"findings": ["x:a.py"]})
 
-        said = migrate._REPAIRS["0064-clear-what-the-stop-refusals-left"][1](self.ctx())
+        said = migrate._REPAIRS["0065-clear-what-the-stop-refusals-left"][1](self.ctx())
 
         kept = json.loads(config.config_path(self.ctx()).read_text(encoding="utf-8"))
         self.assertNotIn("scope_drift_block", kept)
@@ -105,7 +105,7 @@ class TestTheUpgradeClearsWhatTheyLeft(StopCase):
         self.assertFalse(store.tier_b(self.ctx(), "settled-drift.json").exists())
         self.assertFalse(store.tier_a(self.ctx(), "review-dismissed.json").exists())
         self.assertIn("scope_drift_block", said)
-        self.assertEqual("", migrate._REPAIRS["0064-clear-what-the-stop-refusals-left"][1](self.ctx()))
+        self.assertEqual("", migrate._REPAIRS["0065-clear-what-the-stop-refusals-left"][1](self.ctx()))
         self.assertEqual([], config.load_checked(self.ctx())[1])
 
 

@@ -114,6 +114,7 @@ class TestWhatStillHoldsAMerge(MergeCase):
     def test_a_commit_nothing_ran_on_is_still_held(self):
         """Decision 0044's reason stands: `+merge` typed during the run must not merge, on an
         older green, a change nobody ran (#277)."""
+        self.has_a_suite()
         self.pushed_and_green()
         self.write("src/app.py", "x = 3\n")
         self.commit("a change after the green")
@@ -123,6 +124,7 @@ class TestWhatStillHoldsAMerge(MergeCase):
     def test_a_green_only_of_the_tree_with_the_new_file_in_it_does_not_vouch_for_the_commit(self):
         """The file could be what made it pass: a committed test importing an uncommitted
         module is green here and red on the trunk."""
+        self.has_a_suite()
         self.start()
         self.write("src/app.py", "x = 1\n")
         self.commit("add the app module")
@@ -144,6 +146,7 @@ class TestWhatTheSessionClearsIsNotPutToTheFounder(MergeCase):
     run, and the merge they had accepted was refused round and round."""
 
     def test_a_stray_file_and_a_stopped_run_are_the_sessions_to_clear(self):
+        self.has_a_suite()
         self.start()
         self.write("src/app.py", "x = 1\n")
         self.commit("add the app module")
@@ -250,6 +253,7 @@ class TestWhatTheStatusLineSaysIsJudgedAgain(MergeCase):
         self.assertEqual([], self.listed())
 
     def test_a_merge_refused_writes_what_it_was_refused_over(self):
+        self.has_a_suite()
         self.handed_off_as_2_12_left_it()
         self.write("src/app.py", "x = 2\n")
         self.commit("nothing ran on this")

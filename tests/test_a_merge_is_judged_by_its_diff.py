@@ -68,6 +68,7 @@ class DiffCase(MergeCase):
 
 class TestTheSuiteMustHavePassedOnTheHead(DiffCase):
     def test_a_green_of_an_earlier_commit_does_not_stand_for_the_head(self):
+        self.has_a_suite()
         self.ready()
         self.write("src/app.py", "x = 2\n")
         self.commit("a commit nothing ran on")

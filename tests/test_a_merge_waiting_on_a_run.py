@@ -24,6 +24,7 @@ class WaitingCase(PRCase):
                                            "stop_hook_active": False})
 
     def refused_for_want_of_a_run(self) -> None:
+        self.has_a_suite()
         self.finished()
         self.start()  # the session's baseline stays where its first start took it
         self.open_a_pr()

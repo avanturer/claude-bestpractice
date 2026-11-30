@@ -69,6 +69,11 @@ class PRCase(RepoCase):
                                     "tool_response": {"stdout": "", "stderr": ""}})
         return proc
 
+    def has_a_suite(self) -> None:
+        """A test command declared, so the repository has a suite whose green a merge can owe.
+        A repository with none has nothing to be green, and no merge waits on a run (0144)."""
+        self.configure(test_command=["pytest"])
+
     def decision(self, proc) -> str:
         """Kept under the name this file already reads by; the reader is shared."""
         return self.hook_decision(proc)
@@ -191,6 +196,7 @@ class TestTheMergeIsJudged(PRCase):
         self.assertEqual([], pullrequest.outstanding(self.ctx()), "merging left the obligation open")
 
     def test_a_head_the_suite_never_passed_on_refuses_the_merge(self):
+        self.has_a_suite()
         self.green()
         self.start()
         self.open_a_pr()
@@ -649,6 +655,7 @@ class TestMergingWhatThisGateJustClearedIsNotAQuestion(PRCase):
 
     def test_a_merge_with_a_blocker_is_refused_rather_than_vouched_for(self):
         """The vouch is read last, so it can never speak for a call this gate refused."""
+        self.has_a_suite()
         self.remote()
         self.start()
         self.open_a_pr()
@@ -1197,6 +1204,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
         """The refusal promises the merge "as soon as the list above is empty". The word
         used to be spent before the blockers were judged, so once they were fixed the
         founder was asked for it a second time — the question decision 0010 rejects."""
+        self.has_a_suite()
         self.green()
         self.write("src/app.py", "x = 2\n")
         self.commit("a change nothing ran on")
@@ -2033,6 +2041,8 @@ class TestTheMergeIsJudgedOnThePullRequest(PRCase):
         self.commit("real work")
         head = self.ctx().branch
         git(["checkout", "-q", "main"], self.repo)
+        # The founder's config is read in the checkout judging, which is now the trunk's.
+        self.has_a_suite()
 
         self.assertTrue(any(
             mergecheck.NOT_GREEN_AT_HEAD in problem
@@ -2083,6 +2093,7 @@ class TestTheMergeClosesTheCardItDelivered(PRCase):
 
     def test_a_refused_merge_closes_nothing(self):
         """The closure follows the delivery, and a merge this gate refused is not one."""
+        self.has_a_suite()
         from claude_bestpractice import plan
 
         self.green()
@@ -3136,6 +3147,7 @@ class TestAPullRequestIsFiledOnTheBranchItIsFor(PRCase):
         self.assertEqual({}, self.numbers())
 
     def test_it_is_refused_over_that_trees_problems(self):
+        self.has_a_suite()
         self.open_both()
         (self.there / "b.py").write_text("x = 2\n")
         git(["commit", "-qam", "a change nothing ran on"], self.there)
