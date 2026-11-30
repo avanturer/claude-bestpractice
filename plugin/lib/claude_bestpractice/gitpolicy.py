@@ -25,6 +25,7 @@ no teaches the agent to route around it; a rule that says "do this instead" gets
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import shlex
 import subprocess
@@ -1153,11 +1154,12 @@ def _claimed_here(ctx: GitContext, session_id: str) -> set[str]:
 
 
 def _under(path: str, claim: str) -> bool:
-    """Is `path` the claimed path, or inside it when the claim names a directory?"""
-    claim = claim.strip().rstrip("/")
-    if not claim or claim == ".":
-        return False
-    return path == claim or path.startswith(claim + "/")
+    """Is `path` the claimed path, or inside it when the claim names a directory
+    (`plan.covers`)? Not where a sibling's claim names the whole tree: that claims nothing
+    of what this session may commit."""
+    from . import plan
+
+    return posixpath.normpath(claim.strip() or ".") != "." and plan.covers(claim, path)
 
 
 def _dirty_paths(ctx: GitContext) -> list[str]:

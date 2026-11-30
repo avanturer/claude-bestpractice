@@ -31,7 +31,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, attempts, board, config, delivery, discipline, drafts, evidence, founder, hookio, inbox, mergecheck, options, pullrequest, redact, sessions, stage, store, subagents, suites, witness, worktree  # noqa: E402
+from claude_bestpractice import __version__, attempts, board, config, delivery, discipline, drafts, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, sessions, stage, store, subagents, suites, witness, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitError, authored_floor, changed_files, resolve  # noqa: E402
 
 BLOCK_COUNTER = "_consecutive_blocks"
@@ -701,7 +701,7 @@ def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list, lis
     if not changed:
         by_path = [
             rel for rel in everything
-            if not any(rel == p or rel.startswith(p.rstrip("/") + "/") for p in exempt)
+            if not any(plan.covers(p, rel) for p in exempt)
         ]
         if by_path:
             changed = by_path

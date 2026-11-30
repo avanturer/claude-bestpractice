@@ -43,7 +43,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from . import __version__, freeze, hookio, provenance, redact, store, suites, testcount, witness
+from . import __version__, freeze, hookio, plan, provenance, redact, store, suites, testcount, witness
 from .gitctx import GitContext, changed_files, quiet_env
 
 # Consecutive Stop blocks before we stop blocking and leave a durable marker instead.
@@ -456,7 +456,7 @@ def _is_exempt(rel: str, exempt: list[str], globs: list[str], byproducts: set[st
     under reports/ — so a repository whose source lived there had that service made
     invisible and Stop exited 0 over a real regression.
     """
-    if any(rel == p or rel.startswith(p.rstrip("/") + "/") for p in exempt
+    if any(plan.covers(p, rel) for p in exempt
            if not testcount.in_test_directory(p.rstrip("/") + "/")):
         return True
     if byproducts & set(rel.split("/")) and not rel.endswith(SOURCE_SUFFIXES):
@@ -2309,14 +2309,8 @@ def scope_drift(changed: list[str], task_paths: list[str], exempt: list[str],
     if not task_paths:
         return []
     covered = [*task_paths, *declared]
-    drift = []
-    for rel in changed:
-        if any(rel == p or rel.startswith(p.rstrip("/") + "/") for p in exempt):
-            continue
-        if any(rel == p or rel.startswith(p.rstrip("/") + "/") or p in rel for p in covered):
-            continue
-        drift.append(rel)
-    return drift
+    return [rel for rel in changed
+            if not any(plan.covers(p, rel) for p in [*exempt, *covered])]
 
 
 # ------------------------------------------------------------------ the red ledger

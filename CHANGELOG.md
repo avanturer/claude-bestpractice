@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A tree's ignored files go with it only where their tool marked them as made again** (`CACHEDIR.TAG`, `pyvenv.cfg`, `node_modules` beside `package.json`, bytecode alone in `__pycache__`, `.egg-info` with `PKG-INFO`), never by folder name: `exports/target/photo1.png` was counted as cache and deleted with its tree; untagged `build/`, `dist/` and logs now keep it (decision 0131, card 0039).
+- **One rule says a path belongs to a card** (`plan.covers`: the file or what a named folder holds, component by component, `./` and a trailing `/` read as a path reads them), used by the drift gate, the delivery that closes a card, the idle sweep, the commit claim check and the exempt paths: a card of `src` touched at `src/app.py` was swept back as idle, and a card of `x.py` covered `src/box.py` in drift (card 0041).
 
 ## v2.25.0
 
