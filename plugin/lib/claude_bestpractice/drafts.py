@@ -326,10 +326,11 @@ def nobodys_words(quote: str) -> bool:
 
     What 2.11 drafted from, reading every user record of the transcript, and what drafts made
     before 2.26 classified in a block like `<browser_instruction>` (#441). The reader takes
-    only the founder's own words since; this tells the rows it left behind.
+    only the founder's own words since; this tells the rows it left behind, read as the stored
+    records they are, cut at `MAX_DRAFT_CHARS`.
     """
     text = " ".join(str(quote).split())
-    typed = founder.strip_envelopes(text)
+    typed = founder.strip_envelopes(text, stored=True)
     return (not typed or is_synthetic(text) or bool(_EXPANDED_COMMAND.match(typed))
             or (typed != text and classify(typed) is None))
 

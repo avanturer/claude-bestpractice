@@ -2307,7 +2307,8 @@ def _a_freeze_per_card(ctx: GitContext) -> str:
     (#438, #445): nothing reads that name now, so each is moved to its card's, lifted ones too,
     for `freeze._lifted_for` reads the founder's word given for that card. Where the card's file
     is already there it is the newer, and the old one goes. A session still on the old code reads
-    only the old name, and sees no freeze until it upgrades."""
+    only the old name, and sees no freeze until it upgrades; what it freezes there afterwards is
+    read by this code too (`freeze._tree_file`)."""
     from . import freeze
 
     moved = 0
@@ -2489,7 +2490,8 @@ def _take_harness_blocks_off_the_founders_words(ctx: GitContext) -> str:
     A block whose name was on no list, `<browser_instruction>` that Claude in Chrome and VS Code
     put before the founder's message, stayed in the task statement, the title of the card the
     message opened, the words kept for agents, and decision drafts (#441). Each goes through
-    `founder.strip_envelopes` now: a statement is rewritten to what is left (nothing, where it
+    `founder.strip_envelopes` now, as the stored records they are (`stored=True`), so the founder's
+    own XML stays: a statement is rewritten to what is left (nothing, where it
     was cut inside the block); a card a message opened is retitled, or withdrawn where nothing is
     left and nobody took it up or wrote on it, or else titled as the Stop gate titles a card
     with no statement; a kept message that was only the block goes; a draft made from a block
@@ -2522,7 +2524,7 @@ def _strip_statements(ctx: GitContext) -> int:
 
     changed = 0
     for record in sessions.load_all(ctx):
-        typed = founder.strip_envelopes(record.task_statement)
+        typed = founder.strip_envelopes(record.task_statement, stored=True)
         if typed != record.task_statement.strip():
             sessions.amend(ctx, record.session_id, task_statement=typed)
             changed += 1
@@ -2535,12 +2537,12 @@ def _retitle_cards_a_block_titled(ctx: GitContext) -> tuple[int, int]:
     from . import founder, plan
 
     def nothing_left(card) -> bool:
-        return not founder.strip_envelopes(card.title) and plan._untouched(card)
+        return not founder.strip_envelopes(card.title, stored=True) and plan._untouched(card)
 
     withdrawn = plan.withdraw_filed(ctx, plan.FROM_THE_FOUNDER, nothing_left)
     retitled = 0
     for card in plan.load_all(ctx):
-        typed = founder.strip_envelopes(card.title).splitlines()
+        typed = founder.strip_envelopes(card.title, stored=True).splitlines()
         title = (typed[0] if typed else f"work on {card.branch or 'this branch'}")
         if card.source == plan.FROM_THE_FOUNDER and title[:plan.MAX_TITLE_CHARS] != card.title:
             plan.amend(ctx, card.id, title=title[:plan.MAX_TITLE_CHARS])
@@ -2557,7 +2559,7 @@ def _strip_kept_words(path: Path) -> int:
     clean = []
     for row in rows:
         if isinstance(row, dict) and isinstance(row.get("text"), str):
-            typed = founder.strip_envelopes(row["text"])
+            typed = founder.strip_envelopes(row["text"], stored=True)
             if not typed:
                 continue
             row = {**row, "text": typed} if typed != row["text"].strip() else row
