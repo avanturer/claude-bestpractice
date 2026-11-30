@@ -12,6 +12,11 @@ what it could not rebuild goes into an issue. **No workflow merges or approves**
 workflow to that. `vendor_skill.py` refuses a symlink or a `../` path that leaves the upstream's
 clone. Revises the "files an issue" of decisions 0100 and 0101.
 
+A copy the job fails to rebuild is put back as shipped and named in the issue; the tool breaking
+pushes nothing. **No shipped skill runs a package fetched at run time unasked** (`npx --yes`,
+`npm exec`, `dlx`): expo-upgrade's move to `npx --yes @expo/agent-cli@latest` is patched back to
+the project's own `npx expo` (`tools/vendor_patches/expo-upgrade.patch`), kept across refreshes.
+
 ## Why
 #449: four copies moved; refreshing them was a clone and a command each, by hand, every week. The
 refresh is mechanical; the review of what a third party wrote into skills every user loads is not,
