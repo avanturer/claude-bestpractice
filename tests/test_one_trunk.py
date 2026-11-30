@@ -195,7 +195,10 @@ class TestThePullGrammarIsGits(unittest.TestCase):
             if dashes and long_name:
                 takes.add(f"--{long_name}")
         self.assertTrue(takes, "git pull -h listed no option with a value")
-        self.assertEqual(takes, set(gitpolicy.PULL_TAKES_A_VALUE))
+        # Every option this git lists is known; an older git lists fewer, a newer one more, so the
+        # plugin's list is the union of the gits it was held to (git 2.53 locally, CI's newer).
+        self.assertLessEqual(takes, set(gitpolicy.PULL_TAKES_A_VALUE),
+                             "git pull takes a value for options the plugin reads as flags")
 
 
 def add_origin_named(repo: Path, parent: Path, branch: str) -> Path:

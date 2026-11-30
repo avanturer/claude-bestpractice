@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.26.1
+
+The release workflow runs the suite on Python 3.11; every local run was on 3.13, so v2.24.0, v2.25.0
+and v2.26.0 shipped through the marketplace but cut no tag. This is the first tag since v2.23.6 and
+carries them.
+
+- **`claude-bp freeze <card> --refactor <tests>` works below Python 3.12**: argparse there left a test
+  named after the option unread and refused the command; such words now join the tests.
+- **A Python migration too deep for the interpreter's parser is read by its quotes**, never passed:
+  below 3.12, 1,500 `+` in a row made `ast.parse` give up and a `DROP TABLE` in it went unseen.
+- **`git pull --negotiation-restrict` and `--negotiation-include` take a value**, as newer git lists;
+  the test holds the plugin's list to every option the local git lists, older or newer.
+- **`make check-fast` runs the suite again on the release's Python** (`test-release-python`, read
+  off `release.yml`, through uv), so a release is not the first place an older Python runs it.
+
 ## v2.26.0
 
 Issues #436–#449, each fixed at its cause, with the sibling sites of that cause and a check that
