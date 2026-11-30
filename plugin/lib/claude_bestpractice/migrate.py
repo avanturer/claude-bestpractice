@@ -2270,8 +2270,7 @@ def _standing_freezes(ctx: GitContext):
     from . import freeze
     from .gitctx import GitError, resolve
 
-    folder = store.tier_b(ctx, freeze.DIRNAME)
-    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+    for path in freeze.kept_files(ctx):
         record = store.read_json(path, default=None)
         if not isinstance(record, dict) or record.get("lifted") or not record.get("worktree"):
             continue
@@ -2303,6 +2302,30 @@ def _take_tests_out_of_a_freezes_product(ctx: GitContext) -> str:
             store.write_json(path, {**record, "product": product})
             mended += 1
     return f"took tests out of {mended} test freeze(s)' product snapshot" if mended else ""
+
+
+def _a_freeze_per_card(ctx: GitContext) -> str:
+    """Freezes kept one per tree, `freezes/<tree>.json`, before a freeze was kept per tree and card
+    (#438, #445): nothing reads that name now, so each is moved to its card's, lifted ones too,
+    for `freeze._lifted_for` reads the founder's word given for that card. Where the card's file
+    is already there it is the newer, and the old one goes. A session still on the old code reads
+    only the old name, and sees no freeze until it upgrades."""
+    from . import freeze
+
+    moved = 0
+    for path in freeze.kept_files(ctx):
+        record = store.read_json(path, default=None) if re.fullmatch(r"[0-9a-f]{12}", path.stem) \
+            else None
+        card = str(record.get("card") or "") if isinstance(record, dict) else ""
+        if not card:
+            continue
+        target = path.with_name(freeze.file_name(path.stem, card))
+        if target.exists():
+            path.unlink(missing_ok=True)
+        else:
+            os.replace(path, target)
+        moved += 1
+    return f"kept {moved} test freeze(s) by their tree and card" if moved else ""
 
 
 # The switches of refusals decision 0144 deleted, and the state they kept: the drift the Stop gate
@@ -2542,6 +2565,7 @@ _REPAIRS = {
     "0064-take-out-what-the-cut-features-left": (1, _take_out_what_the_cut_features_left),
     "0065-clear-what-the-stop-refusals-left": (1, _clear_what_the_stop_refusals_left),
     "0066-let-go-of-the-cut-gates": (1, _let_go_of_the_cut_gates),
+    "0067-a-freeze-per-card": (1, _a_freeze_per_card),
 }
 
 

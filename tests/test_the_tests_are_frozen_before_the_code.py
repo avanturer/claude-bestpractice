@@ -20,7 +20,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, add_origin, another_clone, git, push_from
 
-from claude_bestpractice import config, evidence, freeze, plan
+from claude_bestpractice import config, evidence, freeze, migrate, plan
 
 NEW_SYMBOL = "from app.core import new\n\n\ndef test_new():\n    assert new() == 2\n"
 OLD_BEHAVIOUR = "from app.core import old\n\n\ndef test_old():\n    assert old() == 1\n"
@@ -60,13 +60,19 @@ class FrozenCase(RepoCase):
                               cwd=str(self.repo), capture_output=True, text=True, timeout=300,
                               env=env)
 
-    def frozen(self, *tests: str, chat: str = "") -> subprocess.CompletedProcess:
-        done = self.freeze_cli(self.card, *tests, chat=chat)
+    def frozen(self, *tests: str, chat: str = "", card: str = "") -> subprocess.CompletedProcess:
+        done = self.freeze_cli(card or self.card, *tests, chat=chat)
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         return done
 
-    def record(self) -> dict | None:
-        return freeze.live(self.ctx())
+    def record(self, card: str = "") -> dict | None:
+        """The freeze standing for `card` (this case's own by default) in this tree, or None."""
+        return freeze.live(self.ctx(), card or self.card)
+
+    def said(self, proc: subprocess.CompletedProcess) -> str:
+        """What a hook told the session beside its decision."""
+        out = json.loads(proc.stdout or "{}").get("hookSpecificOutput") or {}
+        return str(out.get("additionalContext") or "")
 
     def implementation_begins(self) -> None:
         """The implementer's first product edit since the freeze: from here the tests are the
@@ -115,7 +121,7 @@ class TestTheFreezeRecordsWhatTheCodeMustNotTouch(FrozenCase):
     def test_the_freeze_is_kept_in_tier_b_where_no_session_writes(self):
         self.write("tests/test_new.py", NEW_SYMBOL)
         self.frozen("tests/test_new.py")
-        path = freeze.record_path(self.ctx())
+        path = freeze.record_path(self.ctx(), self.card)
         self.assertTrue(path.is_file())
         self.assertTrue(self.refused_or_denied(self.pre_tool(
             "Write", {"file_path": str(path), "content": "{}"})))
@@ -259,10 +265,6 @@ class TestARiskyPathWrittenUnplannedIsSaidOnce(FrozenCase):
     """Issue #428. The defaults said the planner goes before code on every risky path, marked
     enforced, and nothing said a word to a session writing a payments module itself. Advisory,
     as the defaults now say: one note per tree, and the write goes through."""
-
-    def said(self, proc: subprocess.CompletedProcess) -> str:
-        out = json.loads(proc.stdout or "{}").get("hookSpecificOutput") or {}
-        return str(out.get("additionalContext") or "")
 
     def write_payments(self, rel: str = "app/payments.py") -> subprocess.CompletedProcess:
         return self.pre_tool("Write", {"file_path": str(self.repo / rel),
@@ -511,12 +513,30 @@ class TestThePlannerAmendsItsTestsBeforeTheCode(FrozenCase):
         self.write("tests/test_new.py", self.amended())
         self.assertEqual(1, self.freeze_cli(self.card, "tests/test_new.py").returncode)
 
-    def test_another_cards_freeze_still_takes_the_word(self):
+    def test_another_cards_freeze_needs_no_word_and_leaves_this_one(self):
+        """Inverted from "another card's freeze still takes the word", which held the defect of
+        #438 and #445: one freeze per tree, so a second card's planner stopped on the founder."""
+        self.implementation_begins()
         other = plan.add(self.ctx(), "another symbol", done_when="it is there").id
         self.write("tests/test_newer.py", NEW_SYMBOL.replace("test_new", "test_newer"))
         done = self.freeze_cli(other, "tests/test_newer.py")
-        self.assertEqual(1, done.returncode, done.stdout)
-        self.assertEqual(self.card, self.record()["card"])
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual(["tests/test_new.py"], self.record()["acceptance"])
+        self.assertEqual(["tests/test_newer.py"], self.record(other)["acceptance"])
+
+    def test_a_review_before_the_code_is_put_in_without_the_word(self):
+        """Issue #444, pinned: the planner froze, the independent reviewer then found gaps in the
+        tests before any code, and the planner puts them in and freezes again on its own."""
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
+                                       "content": self.amended()})
+        self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
+        self.write("tests/test_new.py", self.amended())
+        self.write("tests/test_new_gap.py", NEW_SYMBOL.replace("test_new", "test_new_gap"))
+        done = self.freeze_cli(self.card, "tests/test_new.py", "tests/test_new_gap.py")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual(["tests/test_new.py", "tests/test_new_gap.py"],
+                         self.record()["acceptance"])
+        self.assertEqual([], freeze.moved(self.ctx()))
 
     def test_lifting_still_takes_the_word(self):
         self.assertEqual(1, self.freeze_cli("--lift").returncode)
@@ -677,7 +697,7 @@ class TestTheHotPathHashesOnlyWhatIsWritten(FrozenCase):
     def test_a_write_elsewhere_reads_the_record_and_hashes_nothing(self):
         with mock.patch.object(freeze, "blob_hashes", side_effect=AssertionError("hashed")):
             said = freeze.refusal(self.ctx(), ["app/core.py"], "Write", {"content": "x"})
-        self.assertEqual("", said)
+        self.assertEqual(("", ""), said)
 
     def test_a_section_file_is_read_only_when_it_is_the_one_written(self):
         reads: list[str] = []
@@ -691,6 +711,212 @@ class TestTheHotPathHashesOnlyWhatIsWritten(FrozenCase):
             freeze.refusal(self.ctx(), ["app/core.py"], "Edit", {"old_string": "a"})
         self.assertNotIn("pyproject.toml", reads)
         self.assertNotIn("package.json", reads)
+
+
+class TestEachCardHasItsOwnFreeze(FrozenCase):
+    """Issues #438 and #445. Parallel planners wrote tests for several cards in one tree: one
+    freeze stood per tree, so the second card's freeze stopped on the founder, and once the word
+    was given it silently replaced the first card's, whose tests were then held by nothing. And
+    "5 file(s) by hash" named one of them. A freeze is per tree and card; it names every file."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.other = plan.add(self.ctx(), "another symbol", done_when="it is there").id
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.write("tests/test_newer.py", NEW_SYMBOL.replace("test_new", "test_newer"))
+        self.frozen("tests/test_new.py")
+
+    def test_a_second_card_freezes_beside_the_first(self):
+        done = self.freeze_cli(self.other, "tests/test_newer.py")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual(["tests/test_new.py"], self.record()["acceptance"])
+        self.assertEqual(["tests/test_newer.py"], self.record(self.other)["acceptance"])
+        self.assertNotEqual(freeze.record_path(self.ctx(), self.card),
+                            freeze.record_path(self.ctx(), self.other))
+        self.assertEqual([], freeze.moved(self.ctx()))
+        shown = self.freeze_cli()
+        self.assertIn(self.card, shown.stdout)
+        self.assertIn(self.other, shown.stdout)
+
+    def test_a_card_cannot_take_another_cards_acceptance_test(self):
+        done = self.freeze_cli(self.other, "tests/test_new.py", "tests/test_newer.py")
+        self.assertEqual(1, done.returncode, done.stdout)
+        self.assertIn(self.card, done.stdout + done.stderr)
+        self.assertIsNone(self.record(self.other))
+        # Named none, the card takes the tests changed since the baseline but the other's.
+        self.assertEqual(0, self.freeze_cli(self.other).returncode)
+        self.assertEqual(["tests/test_newer.py"], self.record(self.other)["acceptance"])
+
+    def test_refreeze_of_one_card_leaves_the_other_standing(self):
+        self.frozen("tests/test_newer.py", card=self.other)
+        held = self.record(self.other)
+        self.implementation_begins()
+        self.founder_says("+refreeze")
+        self.write("tests/test_new.py", NEW_SYMBOL + "\n\ndef test_more():\n    assert new() == 2\n")
+        self.frozen("tests/test_new.py")
+        self.assertEqual(held, self.record(self.other))
+        self.assertIn("test_more", " ".join(self.record()["ids"]))
+
+    def test_a_write_under_the_word_lifts_only_the_cards_holding_it(self):
+        self.frozen("tests/test_newer.py", card=self.other)
+        self.implementation_begins()
+        self.founder_says("+refreeze")
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
+                                       "content": NEW_SYMBOL + "\n"})
+        self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
+        self.assertIn(self.card, self.said(proc))
+        self.assertIsNone(self.record())
+        self.assertIsNotNone(self.record(self.other))
+        self.assertFalse(config.approved(self.ctx(), config.APPROVE_REFREEZE))
+        again = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_newer.py"),
+                                        "content": "def test_newer():\n    pass\n"})
+        self.assertTrue(self.refused_as_frozen(again), again.stdout)
+        self.assertIn(self.other, self.hook_reason(again))
+
+    def test_a_shared_file_is_refused_naming_each_card_that_holds_it(self):
+        self.frozen("tests/test_newer.py", card=self.other)
+        self.implementation_begins()
+        proc = self.pre_tool("Edit", {"file_path": str(self.repo / "tests/conftest.py"),
+                                      "old_string": "import sys", "new_string": "import os, sys"})
+        self.assertTrue(self.refused_as_frozen(proc), proc.stdout)
+        self.assertIn(self.card, self.hook_reason(proc))
+
+    def test_the_freeze_names_every_file_it_holds(self):
+        self.write("tests/fixtures/data.json", '{"rows": 4}\n')
+        done = self.freeze_cli(self.other, "tests/test_newer.py")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        for rel in ("tests/test_newer.py", "tests/conftest.py", "tests/fixtures/data.json",
+                    "pyproject.toml", "package.json"):
+            self.assertIn(rel, done.stdout)
+        shown = self.freeze_cli().stdout
+        for rel in ("tests/test_new.py", "tests/test_newer.py", "tests/conftest.py",
+                    "tests/fixtures/data.json"):
+            self.assertIn(rel, shown)
+
+    def test_a_shared_conftest_edited_before_the_code_is_restamped_in_the_other_card(self):
+        """The second card's planner changes the shared conftest while no code exists: the
+        first card's tests are still amendable, so that freeze takes the new bytes too, and the
+        Stop does not read the conftest as rigged."""
+        self.write("tests/conftest.py", CONFTEST_ON_THE_TRUNK)
+        self.frozen("tests/test_newer.py", card=self.other)
+        self.assertEqual([], freeze.moved(self.ctx()))
+        self.assertEqual(git(["hash-object", "tests/conftest.py"], self.repo),
+                         self.record()["paths"]["tests/conftest.py"])
+
+    def test_lift_names_the_card_when_several_stand(self):
+        self.frozen("tests/test_newer.py", card=self.other)
+        self.implementation_begins()
+        self.founder_says("+refreeze")
+        unnamed = self.freeze_cli("--lift")
+        self.assertEqual(1, unnamed.returncode, unnamed.stdout)
+        self.assertIn(self.other, unnamed.stdout + unnamed.stderr)
+        lifted = self.freeze_cli("--lift", self.other)
+        self.assertEqual(0, lifted.returncode, lifted.stdout + lifted.stderr)
+        self.assertIsNone(self.record(self.other))
+        self.assertIsNotNone(self.record())
+
+    def test_a_card_done_ends_only_its_own_freeze(self):
+        self.frozen("tests/test_newer.py", card=self.other)
+        landed, error = plan.complete(self.ctx(), self.other)
+        self.assertIsNotNone(landed, error)
+        self.assertIsNone(self.record(self.other))
+        self.assertIsNotNone(self.record())
+
+
+class TestACardWithNoSpecIsToldSo(FrozenCase):
+    """Issue #447: one planner put its spec in `docs/specs/`, two on the card. The freeze names a
+    card whose body is still `plan.NO_DETAIL`, and where its spec goes. Advisory: it freezes."""
+
+    def test_a_card_with_no_detail_is_named(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        done = self.frozen("tests/test_new.py")
+        self.assertIn("claude-bp-plan update", done.stdout)
+
+    def test_a_card_with_its_spec_is_told_nothing(self):
+        self.card = plan.add(self.ctx(), "specced", body="1. new() is 2", done_when="it is").id
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        done = self.frozen("tests/test_new.py")
+        self.assertNotIn("claude-bp-plan update", done.stdout)
+
+
+class TestRepair0067SplitsATreeFreezeByCard(FrozenCase):
+    """A freeze kept by the code before 2.25.1 is `freezes/<tree>.json`, which nothing reads now."""
+
+    def kept_the_old_way(self, record: dict) -> Path:
+        old = freeze.record_path(self.ctx(), self.card).with_name(
+            f"{freeze.record_path(self.ctx(), self.card).name.split('-')[0]}.json")
+        freeze.record_path(self.ctx(), self.card).unlink()
+        freeze.store.write_json(old, record)
+        return old
+
+    def repaired(self) -> str:
+        return migrate._REPAIRS["0067-a-freeze-per-card"][1](self.ctx())
+
+    def test_repair_0067_splits_a_tree_freeze_by_card(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        record = self.record()
+        old = self.kept_the_old_way(record)
+        self.assertIsNone(self.record())
+        self.assertTrue(self.repaired())
+        self.assertFalse(old.exists())
+        self.assertEqual(record, self.record())
+        self.assertEqual("", self.repaired())
+
+    def test_a_lifted_one_is_carried_too(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        record = self.record()
+        self.kept_the_old_way({"card": self.card, "tree": record["tree"],
+                               "worktree": record["worktree"], "lifted": 1.0})
+        self.repaired()
+        self.assertTrue(freeze._lifted_for(self.ctx(), self.card))
+
+
+def _plugin_sources() -> list[Path]:
+    """Every Python source of the plugin: its library and its extensionless gates and commands."""
+    plugin = Path(__file__).resolve().parent.parent / "plugin"
+    gates = [path for path in sorted((plugin / "bin").iterdir())
+             if path.is_file() and not path.suffix
+             and path.read_text(encoding="utf-8").startswith("#!/usr/bin/env python")]
+    return [*sorted((plugin / "lib" / "claude_bestpractice").glob("*.py")), *gates]
+
+
+def _called(node) -> str:
+    """The name a call calls, bare or as an attribute; "" for anything else."""
+    import ast
+
+    func = node.func if isinstance(node, ast.Call) else None
+    return getattr(func, "attr", "") or getattr(func, "id", "")
+
+
+def _names_the_freezes_dir(arg) -> bool:
+    import ast
+
+    if isinstance(arg, ast.Constant):
+        return arg.value == freeze.DIRNAME
+    return isinstance(arg, ast.Attribute) and arg.attr == "DIRNAME" \
+        and getattr(arg.value, "id", "") == "freeze"
+
+
+class TestOnlyTheFreezeModuleNamesItsRecords(unittest.TestCase):
+    """One source of truth for where a freeze is kept: a reader that built `freezes/<tag>.json`
+    itself would read one card's record per tree again, as every reader did before #445."""
+
+    def test_nothing_outside_freeze_builds_a_freezes_path(self):
+        import ast
+
+        found = []
+        for path in _plugin_sources():
+            if path.name == "freeze.py":
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                named = _called(node)
+                if named == "record_path" or named == "tier_b" and any(
+                        _names_the_freezes_dir(arg) for arg in node.args):
+                    found.append(f"{path.name}:{node.lineno} {named}")
+        self.assertGreater(len(_plugin_sources()), 10)
+        self.assertEqual([], found)
 
 
 class TestGoTestsAreJudgedByWhatGoSaid(unittest.TestCase):

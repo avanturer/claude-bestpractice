@@ -2748,12 +2748,15 @@ def main() -> None:
                     "own and run the rest without naming it."
                 )
 
-        # A card's acceptance tests, frozen in this tree before the code: the code makes them
-        # pass, an edit to them does not. One Tier B read; only a section file being written is
-        # hashed (decision 0121).
-        held = freeze.refusal(ctx, writing_now, event.tool_name, ti)
+        # The cards' acceptance tests, each card's frozen in this tree before its code: the code
+        # makes them pass, an edit to them does not. A small Tier B read per card frozen here;
+        # only a section file being written is hashed (decision 0121). What the founder's word
+        # lifted is told to the session.
+        held, lifted = freeze.refusal(ctx, writing_now, event.tool_name, ti)
         if held:
             deny(ctx, rec, held)
+        if lifted:
+            noted.append(lifted)
         # And a risky path written with nothing frozen: said once per tree, refused never (#428).
         risk_noted = freeze.unplanned_risk(ctx, writing_now)
 

@@ -562,12 +562,13 @@ def cmd_verify(ctx) -> int:
 
 
 def cmd_freeze(ctx, args) -> int:
-    """Freeze a card's acceptance tests in this tree before the code, or show, lift or restore
-    the freeze. Lifting and replacing are the founder's: `+refreeze` (decision 0121)."""
+    """Freeze a card's acceptance tests in this tree before the code, or show every card's freeze
+    here, lift one or restore them. Once the code has begun, lifting and replacing a card's freeze
+    are the founder's: `+refreeze` (decision 0121)."""
     from claude_bestpractice import freeze
 
     if args.lift:
-        code, lines = freeze.lift(ctx)
+        code, lines = freeze.lift(ctx, args.card)
     elif args.restore:
         code, lines = freeze.restore(ctx)
     elif args.card:
@@ -853,14 +854,17 @@ def main() -> int:
         "verify", help="run, now and where this plugin watches it, the run that clears this "
                        "tree's red suite record; it takes as long as that suite does")
     frozen = sub.add_parser(
-        "freeze", help="freeze a card's acceptance tests in this tree before the code; lifted "
-                       "or replaced only on the founder's `+refreeze`")
+        "freeze", help="freeze a card's acceptance tests in this tree before the code, one freeze "
+                       "per card; once the code has begun, lifted or replaced only on the "
+                       "founder's `+refreeze`")
     frozen.add_argument("card", nargs="?", default="", help="the card whose tests these are")
     frozen.add_argument("tests", nargs="*",
                         help="the acceptance test files (default: tests changed since the baseline)")
     frozen.add_argument("--refactor", action="store_true",
                         help="tests of behaviour that stays: green now, on the baseline's code")
-    frozen.add_argument("--lift", action="store_true", help="take the freeze away (`+refreeze`)")
+    frozen.add_argument("--lift", action="store_true",
+                        help="take the card's freeze away (`+refreeze`); the card is needed where "
+                             "several cards' freezes stand")
     frozen.add_argument("--restore", action="store_true",
                         help="put back each frozen file changed since, as it was frozen")
     rules = sub.add_parser(
