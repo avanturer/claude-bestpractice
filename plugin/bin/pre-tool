@@ -198,7 +198,7 @@ def _git_moves(here: str | None, run: list) -> tuple[list, str | None]:
     """git's `-C` words, each with the directory it is resolved from, and where the command runs:
     after every `-C` from `here`, else `here`."""
     moves: list = []
-    if here is None or not run or run[0].value.rsplit("/", 1)[-1] != "git":
+    if here is None or not run or shellcmd.program_name(run[0].value) != "git":
         return moves, here
     at = 1
     while at + 1 < len(run) and run[at].value == "-C":
@@ -209,7 +209,7 @@ def _git_moves(here: str | None, run: list) -> tuple[list, str | None]:
 
 
 def _only_looks(argv: list[str]) -> bool:
-    program = argv[0].rsplit("/", 1)[-1]
+    program = shellcmd.program_name(argv[0])
     if program == "git":
         return gitpolicy.split_git(argv)[1] in _GIT_LOOKS and \
             not shellcmd.opens_a_door("git", shellcmd.without_redirections(argv[1:]))
@@ -238,7 +238,7 @@ def as_the_kernel_resolves(path: str) -> str:
 def _reads_what_it_names(argv: list[str]) -> bool:
     """Is this command, from its program on, one that reads what it names and writes nothing
     to it? Its redirections are asked about apart."""
-    program = argv[0].rsplit("/", 1)[-1]
+    program = shellcmd.program_name(argv[0])
     words = shellcmd.without_redirections(argv[1:])
     if shellcmd.opens_a_door(program, words):
         return False
@@ -507,7 +507,7 @@ _PROMOTES = {
 def _what_runs(argv: list[str]) -> tuple[str, list[str]]:
     """The program a command really runs, and its arguments: past `npx`, `npm run`, `make`
     and an interpreter handed a script."""
-    name, rest = argv[0].rsplit("/", 1)[-1], argv[1:]
+    name, rest = shellcmd.program_name(argv[0]), argv[1:]
     if name in _PACKAGE_MANAGERS and rest[:1] and rest[0] in _SCRIPT_VERBS:
         rest = rest[1:]
     elif name not in _RUNS_A_SCRIPT and not _INTERPRETER.match(name):
@@ -519,7 +519,7 @@ def _what_runs(argv: list[str]) -> tuple[str, list[str]]:
         return rest[target], rest[:target] + rest[target + 1:]
     for index, word in enumerate(rest):
         if not word.startswith("-"):
-            return word.rsplit("/", 1)[-1], rest[index + 1:]
+            return shellcmd.program_name(word), rest[index + 1:]
     return name, rest
 
 
@@ -562,12 +562,14 @@ def promotes(argv: list[str], declared: frozenset = frozenset()) -> bool:
 _WORD = re.compile(r"[^\s'\"`$();|&<>]+")
 
 
-def promotes_to_production(command: str, cwd: Path, declared: frozenset = frozenset()) -> bool:
+def promotes_to_production(command: str, cwd: Path, declared: frozenset = frozenset(),
+                           depth: int = 0) -> bool:
     """Does anything this line runs promote to production — its text about one never counts.
 
     Read per segment, so `(cd web && vercel --prod)` is read at all. A segment the tokeniser
     declines is not a way past: its words are still searched for a deploying program, which
-    is the only thing that could make it one. A shell's `-c` is read as the line it is.
+    is the only thing that could make it one. A shell's `-c` is read as the line it is, to
+    `_DEEPEST` shells deep, and past that read as one that promotes (`depth`: how deep this is).
     """
     for _segment, literal, _here, _start in _segments_with_cwd(_blanked(command), cwd, command):
         commands = _commands_in(literal)
@@ -575,17 +577,18 @@ def promotes_to_production(command: str, cwd: Path, declared: frozenset = frozen
             words = _WORD.findall(literal)
             known = {*_PROMOTES, *declared}
             commands = [words[at:] for at, word in enumerate(words)
-                        if word.rsplit("/", 1)[-1] in known]
+                        if shellcmd.program_name(word) in known]
         for argv in commands:
             code = _shell_code(argv)
-            if promotes(argv, declared) or (code and promotes_to_production(code, cwd, declared)):
+            if promotes(argv, declared) or (code and (
+                    depth >= _DEEPEST or promotes_to_production(code, cwd, declared, depth + 1))):
                 return True
     return False
 
 
 def _shell_code(argv: list[str]) -> str:
     """The line a `sh -c` hands its shell to run, or "" for any other command."""
-    if argv[0].rsplit("/", 1)[-1] in ("sh", "bash", "zsh") and "-c" in argv[1:-1]:
+    if shellcmd.program_name(argv[0]) in ("sh", "bash", "zsh") and "-c" in argv[1:-1]:
         return argv[argv.index("-c") + 1]
     return ""
 
@@ -670,7 +673,7 @@ def _polls(argv: list[str]) -> bool:
     run = argv[_past_what_stands_in_front(argv, at):]
     if not run:
         return bool(argv)
-    program = run[0].rsplit("/", 1)[-1]
+    program = shellcmd.program_name(run[0])
     words = [str(word) for word in shellcmd.without_redirections(run[1:])]
     if program == "git":
         return gitpolicy.split_git(run)[1] in _GIT_POLLS
@@ -1549,7 +1552,7 @@ def _launched(argv: list[str], *programs: str) -> list[str]:
     """`argv` from the first of `programs` on, run directly or behind one of `_LAUNCHERS`;
     nothing when it runs none of them."""
     argv = shellcmd.unwrapped(argv)
-    names = [word.rsplit("/", 1)[-1] for word in argv]
+    names = [shellcmd.program_name(word) for word in argv]
     if not names:
         return []
     if names[0] in programs:
@@ -1573,7 +1576,7 @@ def _runs_inline_code(literal: str) -> bool:
 def _inline(argv: list[str]) -> bool:
     """Is this one command an interpreter running code it was given here, not a script?"""
     argv = shellcmd.unwrapped(argv)
-    names = [word.rsplit("/", 1)[-1] for word in argv]
+    names = [shellcmd.program_name(word) for word in argv]
     if not names:
         return False
     at = next((index for index, name in enumerate(names) if _INTERPRETER.match(name)), None)
@@ -1737,7 +1740,7 @@ def _copied_onto(argv: list[str]) -> list[str]:
             operands.append(word)
     if not into and operands:
         into = operands.pop()
-    taken = operands if argv[0].rsplit("/", 1)[-1] == "mv" else []
+    taken = operands if shellcmd.program_name(argv[0]) == "mv" else []
     return [into, *taken] if into else taken
 
 

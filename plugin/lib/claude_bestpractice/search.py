@@ -58,11 +58,16 @@ def refusal(tool: str, found: list[str]) -> str:
 
 
 def _strings(value: Any) -> list[str]:
-    """Every string in a tool's input, however deep."""
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, dict):
-        return [text for item in value.values() for text in _strings(item)]
-    if isinstance(value, (list, tuple)):
-        return [text for item in value for text in _strings(item)]
-    return []
+    """Every string in a tool's input, however deep, in order. A stack, not recursion: a query
+    nested 3,000 deep raised RecursionError in the gate (#437)."""
+    out: list[str] = []
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            out.append(item)
+        elif isinstance(item, dict):
+            stack.extend(reversed(list(item.values())))
+        elif isinstance(item, (list, tuple)):
+            stack.extend(reversed(item))
+    return out

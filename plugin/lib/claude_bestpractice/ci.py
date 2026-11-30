@@ -98,7 +98,7 @@ def verbs_run(command: str) -> list[str]:
     verbs = []
     for argv in shellcmd.acting(command):
         named = [i for i, token in enumerate(argv)
-                 if token.replace("\\", "/").rsplit("/", 1)[-1] in _PROGRAM_NAMES]
+                 if shellcmd.program_name(token) in _PROGRAM_NAMES]
         if named:
             rest = [token for token in argv[named[0] + 1:] if not token.startswith("-")]
             # argparse's own default, so a bare `claude-bp-ci` reads as the look it is.

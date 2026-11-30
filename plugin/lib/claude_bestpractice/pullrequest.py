@@ -41,7 +41,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import config, store
+from . import config, shellcmd, store
 from .gitctx import GitContext
 
 PR_FILE = "pull-requests.jsonl"
@@ -1657,8 +1657,9 @@ def merge_target(tool_name: str, command: str, tool_input: dict[str, Any]) -> in
     return _number(found)
 
 
-def _merge_call(command: str):
+def _merge_call(command: str, depth: int = 0):
     """The `gh pr merge` this line runs, as `_gh_subcommand` hands one back; None for none.
+    `depth`: how many gh aliases deep the line is (`_aliased_merges`).
 
     Asking for its help or switching auto-merge off merges nothing, and both were refused for
     want of the founder's `+merge`.
@@ -1668,7 +1669,7 @@ def _merge_call(command: str):
     if not shellcmd.commands(command):
         return _MERGES_SHELL.search(shellcmd.outside_quotes(command))
     merging = (argv for argv in [*shellcmd.runs(command, "gh", "pr", "merge"),
-                                 *_aliased_merges(command)] if _merges(argv))
+                                 *_aliased_merges(command, depth)] if _merges(argv))
     return next(merging, None)
 
 
@@ -1681,11 +1682,12 @@ _GH_COMMANDS = frozenset({
 })
 
 
-def _aliased_merges(command: str) -> list[list[str]]:
+def _aliased_merges(command: str, depth: int = 0) -> list[list[str]]:
     """Each merge this line makes through a gh alias, as the `gh pr merge …` it runs: an alias
     the line calls, expanded from gh's own table (`_gh_aliases`) or from a `gh alias set` earlier
     on the line, and a `gh alias set` whose expansion merges, which is a merge set up to run on a
-    word given for something else (`gh alias set mm "pr merge" && gh mm 12`)."""
+    word given for something else (`gh alias set mm "pr merge" && gh mm 12`). `depth`: how many
+    shell aliases deep this line already is (`_expansion_merges`)."""
     from . import shellcmd
 
     found: list[list[str]] = []
@@ -1693,21 +1695,22 @@ def _aliased_merges(command: str) -> list[list[str]]:
     table: list[dict[str, str]] = []
     for each in shellcmd.parse(command or "").commands:
         argv = shellcmd.unwrapped(each.argv())
-        if len(argv) > 1 and argv[0].rsplit("/", 1)[-1] == "gh":
-            found += _merges_through_alias(argv, made, table)
+        if len(argv) > 1 and shellcmd.program_name(argv[0]) == "gh":
+            found += _merges_through_alias(argv, made, table, depth)
     return found
 
 
-def _merges_through_alias(argv: list[str], made: dict[str, str], table: list) -> list[list[str]]:
+def _merges_through_alias(argv: list[str], made: dict[str, str], table: list,
+                          depth: int) -> list[list[str]]:
     """`_aliased_merges` for one `gh` call: `made` holds the aliases set earlier on the line, and
     `table` gh's own, read once, the first time a call needs it."""
     if argv[1:3] == ["alias", "set"] and len(argv) > 4:
         made[argv[3]] = argv[4]
-        return [["gh", "pr", "merge"]] if _expansion_merges(argv[4], []) else []
+        return [["gh", "pr", "merge"]] if _expansion_merges(argv[4], [], depth) else []
     if argv[1] in _GH_COMMANDS:
         return []
     expansion = _alias_expansion(argv[1], made, table)
-    if expansion and _expansion_merges(expansion, argv[2:]):
+    if expansion and _expansion_merges(expansion, argv[2:], depth):
         return [_as_a_merge(expansion, argv[2:])]
     return []
 
@@ -1720,12 +1723,16 @@ def _alias_expansion(name: str, made: dict[str, str], table: list) -> str:
     return made.get(name) or (table[0] if table else {}).get(name, "")
 
 
-def _expansion_merges(expansion: str, args: list[str]) -> bool:
+def _expansion_merges(expansion: str, args: list[str], depth: int) -> bool:
     """Does a gh alias's expansion, called with `args`, merge: `pr merge`, a merge through
-    `gh api`, or a shell alias (`!…`) whose line does either?"""
+    `gh api`, or a shell alias (`!…`) whose line does either? A shell alias runs gh again,
+    and `mm: !gh mm` runs itself: past `shellcmd.MOST_WRAPPERS` aliases deep it is read as a
+    merge, never followed further (it raised RecursionError in the gate, #437)."""
     if expansion.startswith("!"):
+        if depth >= shellcmd.MOST_WRAPPERS:
+            return True
         line = " ".join([expansion[1:], *map(shlex.quote, args)])
-        return bool(merge_line("Bash", line) or _merge_call(line))
+        return bool(_merge_line(line, depth + 1) or _merge_call(line, depth + 1))
     words = expansion.split()
     return words[:2] == ["pr", "merge"] or (words[:1] == ["api"] and "merge" in expansion)
 
@@ -1841,14 +1848,19 @@ def merge_line(tool_name: str, command: str) -> str:
     one merge, written so that what it merges and whether it merged can both be read
     (decision 0040).
     """
-    if tool_name != "Bash" or "merge" not in command.lower():
+    return _merge_line(command) if tool_name == "Bash" else ""
+
+
+def _merge_line(command: str, depth: int = 0) -> str:
+    """`merge_line` of a shell line `depth` gh aliases deep (`_aliased_merges`)."""
+    if "merge" not in command.lower():
         return ""
     from . import shellcmd
 
     if _merge_hidden(command):
         return _UNREADABLE_MERGE
     merges = [argv for argv in [*shellcmd.runs(command, "gh", "pr", "merge"),
-                                *_aliased_merges(command)] if _merges(argv)]
+                                *_aliased_merges(command, depth)] if _merges(argv)]
     if len(merges) > 1:
         return _several_merges(merges)
     return _as_written(merges[0]) if merges else ""
@@ -2385,14 +2397,14 @@ def _switched_to(command: str, verb: str, cwd: str) -> str | None:
         if argv[0] == "cd" and len(argv) > 1:
             moved = os.path.join(moved, os.path.expanduser(argv[1]))
             switched = None
-        elif argv[0].rsplit("/", 1)[-1] == "git" and argv[1:2] in (["checkout"], ["switch"]):
+        elif shellcmd.program_name(argv[0]) == "git" and argv[1:2] in (["checkout"], ["switch"]):
             switched = _switch_target(argv[2:], os.path.join(cwd, moved) if moved else cwd)
     return None
 
 
 def _is_the_call(argv: list[str], verb: str) -> bool:
     """Is this command the `gh pr <verb>` a line is read up to? A merge only as `_merges` has it."""
-    return (argv[0].rsplit("/", 1)[-1] == "gh" and argv[1:3] == ["pr", verb]
+    return (shellcmd.program_name(argv[0]) == "gh" and argv[1:3] == ["pr", verb]
             and (verb != "merge" or _merges(argv)))
 
 
@@ -2584,7 +2596,7 @@ def _repositories_named(tool_name: str, tool_input: dict[str, Any], command: str
 
     named: set[str] = set()
     for argv in shellcmd.commands(command):
-        if argv[0].rsplit("/", 1)[-1] == "gh":
+        if shellcmd.program_name(argv[0]) == "gh":
             named |= _repositories_in(argv, command)
     return named
 
@@ -2812,7 +2824,7 @@ def _shown_on_the_line(ctx: GitContext, command: str, cwd: str) -> list[int]:
 
 def _shows(argv: list[str]) -> bool:
     """Is this command a `gh pr view|checks|diff`?"""
-    return argv[0].rsplit("/", 1)[-1] == "gh" and argv[1:2] == ["pr"] \
+    return shellcmd.program_name(argv[0]) == "gh" and argv[1:2] == ["pr"] \
         and argv[2:3] != [] and argv[2] in _SHOWING_VERBS
 
 
