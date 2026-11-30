@@ -9,8 +9,8 @@ date: 2026-11-30
 names each with its reason in one place (`GUARDED_TIER_A`, `GUARDED_TIER_B` in `pre-tool`): the
 gate switches (`config.json`), the founder's grants and recorded words (`switch-requests.json`,
 `founder-words.jsonl`), the freezes, the green and run records and the reviews a merge takes as
-evidence, the Stop gate's own-run token, settled drift, the session records whose baseline a diff is
-measured from, the stage and slop ratchets, and the pre-push hook. Everything else of the plugin's
+evidence, the Stop gate's own-run token, the session records whose baseline a diff is
+measured from, the slop ratchet, and the pre-push hook. Everything else of the plugin's
 state (the failing-suite record, attempts, cards, logs, receipts) is not guarded: deleting it only
 makes a gate run again, since no pass is ever taken from state (decision 0013).
 

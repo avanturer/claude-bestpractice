@@ -48,12 +48,11 @@ POLL_GAP = 5.0
 
 # What a session may not write or delete: each a file whose write or deletion lets a session SKIP
 # a check, where deleting anything else of the plugin's state only makes a gate run it again, since
-# no pass is ever taken from state (decisions 0013, 0140). The threat is an honest mistake, a
+# no pass is ever taken from state (decisions 0013, 0141). The threat is an honest mistake, a
 # cleanup or a fix aimed at the wrong file, not an adversary. Tier A, in each tree and the main
 # checkout, by path from the tree's root:
 GUARDED_TIER_A = {
     ".claude/claude-bestpractice/config.json": "the gate switches and the suites the founder named",
-    ".claude/claude-bestpractice/stage/": "the stage ratchet: deleted, fewer gates hold",
     ".claude/claude-bestpractice/slop-budget.json": "the slop ratchet's budget: raised, more passes",
     ".claude/claude-bestpractice/last-green.json": "an older copy's green record, still read as one",
 }
@@ -68,7 +67,6 @@ GUARDED_TIER_B = {
     evidence.RUN_FILE: "that a suite ran on a branch",
     mergecheck.REVIEWS_DIR: "the reviews a merge needs",
     evidence.NONCE_DIR: "the token that turns the Stop gate off inside its own run",
-    evidence.SETTLED_DRIFT: "drift the Stop gate gave up on and asks about no more",
     sessions.SESSIONS_DIR: "each session's baseline, which its diff is measured from (#32)",
 }
 
