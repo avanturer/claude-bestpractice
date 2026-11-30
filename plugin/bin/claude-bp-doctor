@@ -65,8 +65,9 @@ class Result:
 # the first fixture commit died in a traceback before one result was printed.
 #
 # Both are `hostos.sandbox_env`, which the suite's sandbox uses too: every home a program
-# reads, Windows' USERPROFILE and APPDATA among them, and the rest of the environment kept.
-# HOME alone and a five-name allowlist made every gate raise in `Path.home()` on Windows (#443).
+# reads, Windows' USERPROFILE and APPDATA among them, and of the rest only what a program needs
+# to start (`hostos._CARRIED`). HOME alone and a five-name allowlist made every gate raise in
+# `Path.home()` on Windows (#443); the whole environment carried the founder's GIT_DIR in.
 
 
 def isolate(home: Path) -> None:

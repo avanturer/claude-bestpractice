@@ -106,6 +106,49 @@ class TestAWindowsPathIsNeverPublished(unittest.TestCase):
                 self.assertEqual(text, defects.sanitize(text))
 
 
+class TestEveryFieldPublishedIsScrubbed(unittest.TestCase):
+    """`title` and `body` put `report["gate"]`, free text from `claude-bp-report defect --gate`,
+    into a public issue unscrubbed, beside the fields that were scrubbed. Every field a report
+    holds is scrubbed on the way out, through one view, and the two read the report only
+    through it."""
+
+    LEAK = r"C:\Users\alice\clients\acme\billing.py and /home/alice/clients/acme/billing.py"
+    STRINGS = ("signature", "gate", "error", "where", "refused", "version", "python", "platform",
+               "url", "_kept_in")
+
+    def setUp(self) -> None:
+        patched = mock.patch.dict(os.environ, {"USERNAME": "alice", "USER": "alice", "LOGNAME": "alice"})
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_a_path_in_any_field_is_not_published(self):
+        for kind, refused in ((defects.CRASH, True), (defects.OBSERVED, True),
+                              (defects.OBSERVED, False)):
+            report = {name: f"{name}: {self.LEAK}" for name in self.STRINGS}
+            report.update(kind=kind, seen=3)
+            if not refused:
+                del report["refused"]
+            for published in (defects.title(report), defects.body(report)):
+                with self.subTest(kind=kind, refused=refused, published=published[:40]):
+                    for private in PRIVATE:
+                        self.assertNotIn(private, published)
+                    self.assertNotIn(":\\", published)
+                    self.assertNotIn("/home/", published)
+
+    def test_title_and_body_read_the_report_only_through_the_scrubbed_view(self):
+        import ast
+        import inspect
+
+        for function in (defects.title, defects.body):
+            tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+            through = {id(call.args[0]) for call in ast.walk(tree)
+                       if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "_published"
+                       and call.args}
+            raw = [node.lineno for node in ast.walk(tree)
+                   if isinstance(node, ast.Name) and node.id == "report" and id(node) not in through]
+            self.assertEqual([], raw, f"{function.__name__} reads `report` unscrubbed")
+
+
 class TestACrashNamesTheFrameAFixTouches(unittest.TestCase):
     def test_a_recursion_names_the_frame_that_repeats(self):
         """A RecursionError's deepest frame is wherever the limit happened to land; the frame

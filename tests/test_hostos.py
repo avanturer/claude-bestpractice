@@ -234,6 +234,71 @@ class TestTheDoctorsSandboxIsWindowsToo(unittest.TestCase):
             self.assertNotIn(name, env)
 
 
+class TestTheSandboxCarriesOnlyWhatAProgramNeedsToStart(unittest.TestCase):
+    """Decision 0147 rejects inheriting the founder's variables into the doctor's sandbox, yet
+    `sandbox_env` started from the whole environment and dropped a few names: a gate under test
+    got the founder's GIT_DIR, GIT_INDEX_FILE and GH_CONFIG_DIR, and whatever else they exported.
+    What the system and the interpreter need to start a program is carried; nothing else is."""
+
+    HOME = os.path.join(tempfile.gettempdir(), "sandbox-home")
+    FOUNDERS = {
+        "GIT_DIR": "/founder/repo/.git", "GIT_INDEX_FILE": "/founder/repo/.git/index",
+        "GIT_WORK_TREE": "/founder/repo", "GIT_CONFIG_PARAMETERS": "'core.hookspath'='/founder'",
+        "GH_CONFIG_DIR": "/founder/gh", "GH_HOST": "ghe.example", "GH_REPO": "founder/private",
+        "GH_TOKEN": "t", "FOUNDER_SECRET": "s3cret", "PYTHONPATH": "/founder/site",
+        "XDG_DATA_HOME": "/founder/.local/share", "XDG_CONFIG_HOME": "/founder/.config",
+        "HOMEDRIVE": "C:", "HOMEPATH": r"\Users\founder", "SSH_AUTH_SOCK": "/founder/agent",
+        "CLAUDE_CODE_SESSION_ID": "s", "CLAUDE_CONFIG_DIR": "/founder/.claude",
+    }
+    NEEDED = {
+        "PATH": "/usr/bin", "SYSTEMROOT": r"C:\Windows", "SYSTEMDRIVE": "C:",
+        "WINDIR": r"C:\Windows", "COMSPEC": r"C:\Windows\cmd.exe", "PATHEXT": ".COM;.EXE",
+        "TEMP": r"C:\Temp", "TMP": r"C:\Temp", "TMPDIR": "/tmp", "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+    }
+
+    def test_none_of_the_founders_variables_reach_the_sandbox(self):
+        env = hostos.sandbox_env(self.HOME, base={**self.FOUNDERS, **self.NEEDED})
+        self.assertEqual([], sorted(set(self.FOUNDERS) & set(env)))
+
+    def test_nor_from_this_processs_own_environment(self):
+        with mock.patch.dict(os.environ, {**self.FOUNDERS, **self.NEEDED}):
+            env = hostos.sandbox_env(self.HOME)
+            hostos.enter_sandbox(self.HOME)
+            entered = dict(os.environ)
+        self.assertEqual([], sorted(set(self.FOUNDERS) & set(env)))
+        self.assertEqual([], sorted(set(self.FOUNDERS) & set(entered)))
+
+    def test_what_windows_and_the_interpreter_need_is_carried(self):
+        env = hostos.sandbox_env(self.HOME, base={**self.FOUNDERS, **self.NEEDED})
+        for name, value in self.NEEDED.items():
+            self.assertEqual(value, env.get(name), name)
+        self.assertEqual(self.HOME, env["HOME"])
+        self.assertEqual(self.HOME, env["USERPROFILE"])
+
+    def test_a_name_is_matched_in_any_case_as_windows_does(self):
+        env = hostos.sandbox_env(self.HOME, base={"Path": "C:\\bin", "SystemRoot": "C:\\Windows",
+                                                  "Git_Dir": "/founder/.git"})
+        self.assertEqual("C:\\bin", env.get("Path"))
+        self.assertEqual("C:\\Windows", env.get("SystemRoot"))
+        self.assertNotIn("Git_Dir", env)
+
+    def test_what_the_caller_keeps_is_carried_and_nothing_beside_it(self):
+        env = hostos.sandbox_env(self.HOME, keep=("CLAUDE_BP_", "GH_HOST"),
+                                 base={**self.FOUNDERS, "CLAUDE_BP_X": "1"})
+        self.assertEqual("1", env["CLAUDE_BP_X"])
+        self.assertEqual("ghe.example", env["GH_HOST"])
+        for name in ("GH_CONFIG_DIR", "CLAUDE_CODE_SESSION_ID", "GIT_DIR"):
+            self.assertNotIn(name, env)
+
+    def test_git_reads_only_the_sandboxs_config(self):
+        env = hostos.sandbox_env(self.HOME, base=self.FOUNDERS)
+        self.assertEqual(os.devnull, env["GIT_CONFIG_GLOBAL"])
+        self.assertEqual("1", env["GIT_CONFIG_NOSYSTEM"])
+        self.assertNotIn("GIT_CONFIG_GLOBAL", hostos.sandbox_env(self.HOME, git=False,
+                                                                 base=self.FOUNDERS))
+
+
 class TestTheDoctorWhereNoProcIs(RepoCase):
     """#443: where no /proc lists a process's parents, Windows and macOS, `CLAUDE_PID` cannot be
     checked against them, and `claude_process` names no CLI there by design (decision 0134). The

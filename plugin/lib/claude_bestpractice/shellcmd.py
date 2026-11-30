@@ -248,6 +248,11 @@ _ENDS_A_WORD = frozenset(" \t\n;&|()<>")
 _PLAIN_RUN = re.compile(r"[^\\\s;&|()<>'\"$\x60]+")
 _IN_DOUBLE_RUN = re.compile(r"[^\\\"$\x60]+")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]|[@*#?$!-]")
+# The parameter a `${` names, its `#` (length) or `!` (indirection) before it.
+_BRACED_PARAMETER = re.compile(r"[#!]?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])")
+# After it: an offset (`:` before none of `-=+?`), and the operators that take a default word.
+_ARITHMETIC_OPERATOR = re.compile(r":(?![-=+?])")
+_DEFAULT_OPERATOR = re.compile(r":?[-=+]")
 _DESCRIPTOR = re.compile(r"\d+|\{[A-Za-z_][A-Za-z0-9_]*\}")
 # The one depth budget of a line (#437): past this many levels of `$(…)`, `${…}`, `$((…))` and
 # `<(…)`, or of lines run inside lines (`hidden`), the rest is not read and the line is
@@ -562,7 +567,8 @@ class _Reader:
                 typed.append("\\")
                 value.append("\\")
                 at += 1
-            elif char in "$\x60" and self.dollar(at, typed, value, nested, depth, flags):
+            elif char in "$\x60" and self.dollar(at, typed, value, nested, depth, flags,
+                                                  quoted=True):
                 at = self.after
             elif char in "$\x60":
                 typed.append(char)
@@ -577,9 +583,10 @@ class _Reader:
         return at
 
     def dollar(self, at: int, typed: list[str], value: list[str], nested: list[str], depth: int,
-               flags: dict) -> bool:
+               flags: dict, quoted: bool = False) -> bool:
         """Read an expansion at `at` (`$(…)`, `$((…))`, a backquote, `${…}`, `$name`) into the
-        word, its end in `self.after`; False where the `$` is a character."""
+        word, its end in `self.after`; False where the `$` is a character. `quoted`: it stands
+        in double quotes or in a document bash expands, where a `${…}` reads quotes otherwise."""
         text = self.text
         if text[at] == "\x60":
             end, body = _backquoted(text, at + 1)
@@ -595,7 +602,7 @@ class _Reader:
             end = self.substitution(at + 2, inner, [], nested, depth, opened="$(")
             piece = "".join(inner)
         elif text.startswith("${", at):
-            end = self.braced(at + 2, nested, depth)
+            end = self.braced(at + 2, nested, depth, quoted)
             if end > len(text):
                 self.broken()
             piece = text[at:end]
@@ -629,38 +636,61 @@ class _Reader:
         value.append(piece)
         return min(end + 1, len(text))
 
-    def braced(self, at: int, nested: list[str], depth: int) -> int:
+    def braced(self, at: int, nested: list[str], depth: int, quoted: bool = False) -> int:
         """Just past the `}` closing a `${` whose text starts at `at` (past the end where none
         does), the command lines its expansions run added to `nested`. Quotes, escapes and
         nested expansions are not its braces."""
-        key = ("{", at, depth)
+        key = ("{", at, depth, quoted)
         if key not in self.memo:
-            self.memo[key] = self.apart(self.read_braced, at, depth)
+            self.memo[key] = self.apart(
+                lambda start, deeper, found: self.read_braced(start, deeper, found, quoted),
+                at, depth)
         end, found, complete = self.memo[key]
         nested.extend(found)
         if not complete:
             self.broken()
         return end
 
-    def read_braced(self, at: int, depth: int, found: list[str]) -> int:
+    def read_braced(self, at: int, depth: int, found: list[str], quoted: bool = False) -> int:
         text = self.text
         flags = {"quoted": False, "expands": False}
+        literal = _quote_is_a_character(text, at, quoted)
         while at < len(text):
             char = text[at]
             if char == "\\":
                 at += 2
             elif char == "'":
-                end = text.find("'", at + 1)
-                at = len(text) if end < 0 else end + 1
+                at = self.past_single(at, depth, found, literal)
             elif char == '"':
                 at = self.double(at + 1, [], [], found, depth + 1, flags)
-            elif char in "$\x60" and self.dollar(at, [], [], found, depth + 1, flags):
+            elif char in "$\x60" and self.dollar(at, [], [], found, depth + 1, flags, quoted):
                 at = self.after
             elif char == "}":
                 return at + 1
             else:
                 at += 1
         return len(text) + 1
+
+    def past_single(self, at: int, depth: int, found: list[str], literal: tuple[int, int]) -> int:
+        """Past a `'…'` at `at` inside a `${…}`. Within `literal` (`_quote_is_a_character`)
+        bash takes the quote for a character: the span still holds a `}`, and each expansion in
+        it runs. Elsewhere it is a quote, and nothing in it does."""
+        text = self.text
+        end = text.find("'", at + 1)
+        stop = len(text) if end < 0 else end
+        if not literal[0] <= at < literal[1]:
+            return stop + 1 if end >= 0 else len(text)
+        at += 1
+        while at < stop:
+            if text[at] == "\\":
+                at += 2
+            elif text[at] in "$\x60" and self.dollar(at, [], [], found, depth + 1,
+                                                       {"quoted": False, "expands": False},
+                                                       quoted=True):
+                at = self.after
+            else:
+                at += 1
+        return max(at, stop + 1)
 
     def arithmetic(self, at: int, nested: list[str], depth: int) -> int | None:
         """Just past the `))` closing `$((` whose text starts at `at`, the command lines it runs
@@ -723,7 +753,8 @@ class _Reader:
             if text[at] == "\\":
                 at += 2
             elif text[at] in "$\x60" and \
-                    self.dollar(at, [], [], found, 0, {"quoted": False, "expands": False}):
+                    self.dollar(at, [], [], found, 0, {"quoted": False, "expands": False},
+                                quoted=True):
                 at = self.after
             else:
                 at += 1
@@ -770,6 +801,25 @@ class _Reader:
             self.found.append(document)
             at = after
         return at
+
+
+def _quote_is_a_character(text: str, at: int, quoted: bool) -> tuple[int, int]:
+    """Within the `${…}` whose text starts at `at`, the span `(start, end)` where bash takes a
+    single quote for a character and expands what it holds, as bash 5.3 does: in a subscript and
+    an offset or length, which are arithmetic, anywhere; in the word of `-`, `=` and `+` (with or
+    without `:`) where the `${…}` is `quoted` (in double quotes, or a document bash expands).
+    Empty where every single quote is a quote: `?`, and the patterns of `#`, `%`, `/`, `^`, `,`
+    and `@`. Skipping every span let `echo "${x:-'$(gh pr merge 5)'}"` merge unseen."""
+    name = _BRACED_PARAMETER.match(text, at)
+    if not name:
+        return 0, 0
+    start = after = name.end()
+    if text.startswith("[", after):
+        close = text.find("]", after)
+        after = len(text) if close < 0 else close + 1
+    if _ARITHMETIC_OPERATOR.match(text, after) or (quoted and _DEFAULT_OPERATOR.match(text, after)):
+        return start, len(text)
+    return start, after
 
 
 def _document_end(text: str, at: int, delimiter: str, tabs: bool, expands: bool,

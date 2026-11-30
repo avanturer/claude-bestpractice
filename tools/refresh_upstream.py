@@ -20,7 +20,9 @@ Nothing here commits, pushes or merges. The workflow commits the tree to one bra
 updates one pull request; a session reads the diff before merging, because a skill's text is
 instructions to every session that loads it (decision 0100).
 
-Exit 0: nothing left for a hand. 1: something is, written to --left.
+Exit 0: nothing left for a hand. 1 (`LEFT`): something is, written to --left, and the copies
+that were rebuilt are fit to push. 2 (`BROKEN`, argparse's own too): the run itself failed, and
+`upstream.yml` stops before it commits or pushes anything.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 
@@ -41,6 +44,8 @@ import check_upstream  # noqa: E402
 import vendor_skill  # noqa: E402
 
 Clone = Callable[[str], Path]
+LEFT = 1
+BROKEN = 2
 BODY_HEAD = (
     "Each copy below was rebuilt from its upstream by `tools/vendor_skill.py`, from its entry "
     "in `tools/vendored.json`, and its pack's version raised. Nothing merges on its own "
@@ -74,11 +79,15 @@ def bump(pack: str) -> str:
     new = f"{major}.{minor}.{int(patch) + 1}"
     entry = re.compile(r'("name":\s*"%s",[^{}]*?"version":\s*")%s"'
                        % (re.escape(pack), re.escape(old)))
+    written = {}
     for path in (manifest, root / ".claude-plugin" / "marketplace.json"):
         text, count = entry.subn(lambda found: f'{found.group(1)}{new}"',
                                  path.read_text(encoding="utf-8"))
         if count != 1:
             raise ValueError(f"{path.name}: {count} entries of {pack} at {old}; bump it by hand")
+        written[path] = text
+    # Both checked before either is written: one raised version would fail `make shipped`.
+    for path, text in written.items():
         path.write_text(text, encoding="utf-8")
     return new
 
@@ -106,6 +115,13 @@ def summary(copy: check_upstream.Moved, checkout: Path, rel: Path, relicensed: b
     lines += ["The upstream's commits to it, newest first:", ""]
     lines += [f"    {line}" for line in commits or ["(none on its own: merged in)"]]
     return "\n".join(lines)
+
+
+def _why(exc: BaseException) -> str:
+    """What stopped one copy's rebuild, for its line in --left."""
+    if isinstance(exc, SystemExit):
+        return str(exc.code)
+    return f"{type(exc).__name__}: {exc}"
 
 
 def _bytes(path: Path) -> bytes:
@@ -139,18 +155,23 @@ def refresh(moved: list[check_upstream.Moved], clone: Clone) -> tuple[list[str],
             shutil.copytree(target, shipped, symlinks=True)
             try:
                 vendor_skill.vendor(target.name, clones[slug])
-            except SystemExit as exc:
+                relicensed = _bytes(shipped / "LICENSE") != _bytes(target / "LICENSE")
+                part = summary(copy, clones[slug], rel, relicensed)
+                pack = rel.parts[1]
+                if pack not in bumped:
+                    bump(pack)
+                    bumped.add(pack)
+            # Any failure, not only the vendor tool's refusals: `vendor` deletes the copy and
+            # copies the upstream's folder before it rewrites it, so a UnicodeDecodeError or a
+            # FileNotFoundError halfway left a raw copy, with no commit, guard or patch, for the
+            # workflow to push, and nothing named it.
+            except (SystemExit, Exception) as exc:  # noqa: BLE001 - see above
                 shutil.rmtree(target, ignore_errors=True)
                 shutil.copytree(shipped, target, symlinks=True)
-                why = " ".join(str(exc.code).split())
+                why = " ".join(_why(exc).split())
                 left.append(f"- {rel}: not refreshed, {why}. Refresh by hand: `{copy.refresh}`")
                 continue
-            relicensed = _bytes(shipped / "LICENSE") != _bytes(target / "LICENSE")
-        pack = rel.parts[1]
-        if pack not in bumped:
-            bump(pack)
-            bumped.add(pack)
-        body.append(summary(copy, clones[slug], rel, relicensed))
+        body.append(part)
     return body, left
 
 
@@ -161,20 +182,24 @@ def main(argv: list[str] | None = None, get: check_upstream.Fetch = check_upstre
     parser.add_argument("--body", type=Path, required=True, help="the pull request's text")
     parser.add_argument("--left", type=Path, required=True, help="what was not taken in")
     args = parser.parse_args(argv)
-    args.clones.mkdir(parents=True, exist_ok=True)
-    moved, failed, _ = check_upstream.drift(get)
-    body, left = refresh(moved, clone_into(args.clones))
-    left += failed
-    text = "\n\n".join([BODY_HEAD, *body]) if body else ""
-    if body and left:
-        text += "\n\n### Not refreshed here\n\n" + "\n".join(left)
-    args.body.write_text(text + "\n" if text else "", encoding="utf-8")
-    args.left.write_text("\n".join(left) + "\n" if left else "", encoding="utf-8")
+    try:
+        args.clones.mkdir(parents=True, exist_ok=True)
+        moved, failed, _ = check_upstream.drift(get)
+        body, left = refresh(moved, clone_into(args.clones))
+        left += failed
+        text = "\n\n".join([BODY_HEAD, *body]) if body else ""
+        if body and left:
+            text += "\n\n### Not refreshed here\n\n" + "\n".join(left)
+        args.body.write_text(text + "\n" if text else "", encoding="utf-8")
+        args.left.write_text("\n".join(left) + "\n" if left else "", encoding="utf-8")
+    except Exception:  # noqa: BLE001 - the workflow must not push what a broken run wrote
+        traceback.print_exc()
+        print("refresh: failed; nothing it wrote is to be pushed", file=sys.stderr)
+        return BROKEN
     print(f"refresh: {len(body)} cop(ies) rebuilt, {len(left)} left for a hand")
     for line in left:
         print(line)
-    return 1 if left else 0
-
+    return LEFT if left else 0
 
 if __name__ == "__main__":
     raise SystemExit(main())

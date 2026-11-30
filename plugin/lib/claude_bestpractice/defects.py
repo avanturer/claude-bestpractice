@@ -517,17 +517,27 @@ def mark_sent(ctx: GitContext | None, report: dict[str, Any], url: str = "") -> 
     store.append_jsonl(path, {**kept, "sent_at": time.time(), "url": url})
 
 
+def _published(report: dict[str, Any]) -> dict[str, Any]:
+    """`report` as it may be shown to a stranger: every string in it through `sanitize`, so no
+    field of it, the `--gate` a session typed included, reaches an issue unscrubbed. `title` and
+    `body` read a report only through this (a test walks their code for any other read)."""
+    return {key: sanitize(value, MAX_OBSERVATION_CHARS) if isinstance(value, str) else value
+            for key, value in report.items()}
+
+
 def title(report: dict[str, Any]) -> str:
     """`<gate> crashed:`, `<gate> refused wrongly:` for a session's report that carries the
     refusal it is about, and `plugin misbehaved:` for one that carries none. Every session's
     report was titled a refusal, and status wording, spend and restored context were filed as
     refusals nothing had made (#430). The title is not the report's identity (`signature`).
     Scrubbed again as it is published, as is the body: a report kept by an older scrub (#440)."""
-    said = sanitize(str(report.get("error", "")))[:80]
-    if report.get("kind") != OBSERVED:
-        return f"{report.get('gate', 'gate')} crashed: {said}"
-    if report.get("refused"):
-        return f"{report.get('gate', 'gate')} refused wrongly: {said}"
+    shown = _published(report)
+    said = str(shown.get("error", ""))[:80]
+    gate = str(shown.get("gate") or "gate")[:40]
+    if shown.get("kind") != OBSERVED:
+        return f"{gate} crashed: {said}"
+    if shown.get("refused"):
+        return f"{gate} refused wrongly: {said}"
     return f"plugin misbehaved: {said}"
 
 
@@ -539,25 +549,26 @@ def body(report: dict[str, Any]) -> str:
     is as important as what is here: no repository name, no branch, no task statement, no
     file contents, no paths outside this plugin.
     """
-    seen = int(report.get("seen", 1))
+    shown = _published(report)
+    seen = int(shown.get("seen", 1))
     repeats = f" (seen {seen}×)" if seen > 1 else ""
-    watched = report.get("kind") == OBSERVED
-    refused = sanitize(str(report.get("refused") or ""))
-    error = sanitize(str(report.get("error", "")), MAX_OBSERVATION_CHARS)
+    watched = shown.get("kind") == OBSERVED
+    refused = str(shown.get("refused") or "")[:MAX_ERROR_CHARS]
+    error = str(shown.get("error", ""))
     headline = "crashed" if not watched else "refused the wrong thing" if refused else (
         "did the wrong thing")
     return "\n".join([
-        f"`{report.get('gate')}` {headline}{repeats}.",
+        f"`{shown.get('gate')}` {headline}{repeats}.",
         "",
         "```",
         # In the block, where a backtick in it cannot end the formatting and no `@` notifies.
         *([f"refused: {refused}", ""] if watched and refused else []),
         error,
-        *([] if watched else [f"  at {report.get('where') or 'unknown'}"]),
+        *([] if watched else [f"  at {shown.get('where') or 'unknown'}"]),
         "```",
         "",
-        f"claude-bestpractice {report.get('version')} · "
-        f"Python {report.get('python')} · {report.get('platform')}",
+        f"claude-bestpractice {shown.get('version')} · "
+        f"Python {shown.get('python')} · {shown.get('platform')}",
         "",
         f"_Filed by the plugin's own defect reporter, from a session {_whose(refused)}._"
         if watched else

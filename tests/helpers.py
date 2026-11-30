@@ -31,10 +31,15 @@ if not _os.environ.get("CLAUDE_BP_TEST_HOME"):
 # then its messaging socket and token, so a fixture's "feat/other was merged" was delivered
 # into the live session running the suite; and `CLAUDE_CONFIG_DIR` points past the sandbox
 # HOME at the founder's own. The tests about these set them on what they start. The plugin's
-# own switches (`CLAUDE_BP_*`, `CLAUDE_BESTPRACTICE_*`) are the suite's, and stay. git keeps its
-# config: the tests about a global `core.hooksPath` write one into the sandbox home.
+# own switches (`CLAUDE_BP_*`, `CLAUDE_BESTPRACTICE_*`) are the suite's, and stay, as do its
+# runner's (`tools/run_tests.py` puts `tests/` and the library on PYTHONPATH; pytest and coverage
+# talk to their workers through PYTEST_* and COV_CORE_*). Nothing else of the shell the suite was
+# started from comes in: the GIT_DIR and GIT_INDEX_FILE a git hook exports would point every
+# fixture's git at the founder's repository. git keeps its config: the tests about a global
+# `core.hooksPath` write one into the sandbox home.
 _hostos.enter_sandbox(_os.environ["CLAUDE_BP_TEST_HOME"],
-                      keep=("CLAUDE_BP_", "CLAUDE_BESTPRACTICE_"), git=False)
+                      keep=("CLAUDE_BP_", "CLAUDE_BESTPRACTICE_", "PYTHONPATH", "PYTEST_",
+                            "COV_CORE_", "COVERAGE_"), git=False)
 
 
 import json
