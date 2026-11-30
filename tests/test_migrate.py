@@ -11,7 +11,7 @@ import contextlib
 import time
 import unittest
 
-from helpers import BIN, RepoCase, git, gone_as_it_is_walked
+from helpers import BIN, RepoCase, a_session_created, git, gone_as_it_is_walked
 
 from claude_bestpractice import limits, migrate, plan, store
 
@@ -110,7 +110,9 @@ class TestTheWorkaroundIsTakenOver(RepoCase):
     def seed(self, relpath: str = "docs/scoring/TODO-dictionary-realign.md"):
         self.write("src/dictionary.py", "x = 1\n")
         self.write("docs/algorithm.md", "how\n")
-        return self.write(relpath, self.NOTE)
+        note = self.write(relpath, self.NOTE)
+        a_session_created(self.repo, note)
+        return note
 
     def test_a_hand_written_todo_is_found(self):
         self.seed()
@@ -362,8 +364,9 @@ class TestRepairsRunThemselvesAndRunOnce(RepoCase):
         """Restarting sessions after an upgrade starts them together, and each ran every
         pending repair: in five trials out of five one scratch TODO became two to four cards
         on the one board."""
-        self.write("TODO-refactor-parser.md",
-                   "# Refactor the parser\n\nThe tokenizer in a.py double-counts newlines.\n")
+        a_session_created(self.repo, self.write(
+            "TODO-refactor-parser.md",
+            "# Refactor the parser\n\nThe tokenizer in a.py double-counts newlines.\n"))
         self.commit("a scratch todo from an older session")
         starts = [
             subprocess.Popen([sys.executable, str(BIN / "session-start")], stdin=subprocess.PIPE,
@@ -1085,7 +1088,8 @@ class TestAnUpgradeRepairsTheRepositoryItLandsIn(RepoCase):
     """
 
     def test_a_scratch_todo_a_session_wrote_is_absorbed_on_upgrade(self):
-        self.write("TODO-importer.md", "# Fix the importer\n\nIt falls over on empty prices.\n")
+        a_session_created(self.repo, self.write(
+            "TODO-importer.md", "# Fix the importer\n\nIt falls over on empty prices.\n"))
         self.assertEqual(1, len(migrate.parked_by_hand(self.ctx())))
 
         migrate.repair(self.ctx())
@@ -1098,7 +1102,7 @@ class TestAnUpgradeRepairsTheRepositoryItLandsIn(RepoCase):
                       "the original must point at the task, not vanish")
 
     def test_the_repair_runs_once_and_is_silent_afterwards(self):
-        self.write("TODO-importer.md", "# Fix the importer\n\nprose\n")
+        a_session_created(self.repo, self.write("TODO-importer.md", "# Fix the importer\n\nprose\n"))
         self.assertTrue(any("absorb" in line for line in migrate.repair(self.ctx())))
         self.assertEqual([], [line for line in migrate.repair(self.ctx()) if "absorb" in line])
 

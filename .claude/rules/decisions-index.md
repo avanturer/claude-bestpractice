@@ -1,6 +1,5 @@
 # Decisions
 
-- [0125] A reviewer's blocking verdict holds the pull request until a clean one, new code, or the founder's word — `decisions/0125-a-reviewers-blocking-verdict-holds-the-pull-request.md`
 - [0126] A freeze holds its own card's tests, and they may be amended until the code begins — `decisions/0126-a-freeze-holds-its-own-cards-tests-and-they-may-be-amended-until-the-code-begins.md`
 - [0127] The founder's word replaces frozen tests, and what is shown as ready is what merges — `decisions/0127-the-founders-word-replaces-frozen-tests-and-what-is-shown-ready-is-what-merges.md`
 - [0128] A hand-off a claude -p waits for is said as feedback, and the founder's +nopr stands — `decisions/0128-a-hand-off-a-claude-p-waits-for-is-said-as-feedback.md`
@@ -11,4 +10,5 @@
 - [0133] A migration is read by the grammar of its text, and a merge's route by what its files are — `decisions/0133-a-migration-is-read-by-its-grammar-and-a-route-by-what-its-files-are.md`
 - [0134] A session's CLI is the one Claude Code names, and its registry says which conversation it holds — `decisions/0134-a-sessions-cli-is-the-one-claude-code-names.md`
 - [0135] A run's outcome is its runner's own summary, and a runner's config is read by its file's grammar — `decisions/0135-a-runs-outcome-is-its-runners-own-summary.md`
-- ... 120 older, see `decisions/`
+- [0136] A dependency, a parked note, a database, a branch's type and a plugin's agent are read off their source — `decisions/0136-a-dependency-a-note-a-database-a-branch-and-an-agent-are-read-off-their-source.md`
+- ... 121 older, see `decisions/`

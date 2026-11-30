@@ -31,6 +31,10 @@ _STDLIB_39 = {
     "tomllib",
 }
 
+# Standard library from a later Python, imported only under a `ModuleNotFoundError` guard whose
+# fallback the tests hold to it: `tomllib` (3.11), read below it by `manifests._Toml`.
+_STDLIB_LATER = {"tomllib"}
+
 LOCAL = {"claude_bestpractice", "helpers"}
 
 
@@ -46,7 +50,7 @@ def main() -> int:
     # `sys.stdlib_module_names` is 3.10+, and 3.9 is this project's declared floor — so
     # the very first step of `make check` died on the oldest Python it claims to support.
     # Nothing caught it because the hosted matrix is opt-in and switched off.
-    allowed = set(getattr(sys, "stdlib_module_names", ())) | _STDLIB_39 | LOCAL
+    allowed = set(getattr(sys, "stdlib_module_names", ())) | _STDLIB_39 | _STDLIB_LATER | LOCAL
     problems: list[str] = []
 
     for path in python_files():

@@ -831,8 +831,8 @@ def cmd_database(ctx) -> int:
 
     url = worktree.database_of(ctx.worktree_root)
     if not url:
-        print(f"no DATABASE_URL in {ctx.worktree_root / worktree.ENV_FILE}, so there is "
-              "nothing to create.", file=sys.stderr)
+        print(f"no Postgres URL in {', '.join(worktree.DOTENV)} of {ctx.worktree_root}, so there "
+              "is nothing to create.", file=sys.stderr)
         return 1
 
     done, said = worktree.create_database(url)

@@ -545,3 +545,27 @@ def a_transcript(path, *entries: dict):
     target.write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in entries),
                       encoding="utf-8")
     return target
+
+
+def a_session_created(repo, file_path, moment: float | None = None, kind: str = "create") -> Path:
+    """A transcript of one of `repo`'s sessions recording that its Write created `file_path`
+    (`kind` "update": wrote over one already there), filed where Claude Code files that
+    repository's sessions: under its main checkout's path, each character not a letter or a
+    digit written as `-`. An hour ago by default, before anything a test commits."""
+    import re
+    from datetime import datetime, timezone
+
+    from claude_bestpractice import worktree
+    from claude_bestpractice.gitctx import resolve
+
+    key = re.sub(r"[^A-Za-z0-9]", "-", worktree.main_checkout(resolve(Path(repo))).as_posix())
+    when = datetime.fromtimestamp(time.time() - 3600 if moment is None else moment, timezone.utc)
+    where = Path.home() / ".claude" / "projects" / key
+    where.mkdir(parents=True, exist_ok=True)
+    return a_transcript(where / f"wrote-{kind}-{Path(file_path).name}-{time.time_ns()}.jsonl", {
+        "type": "user", "timestamp": when.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+        "cwd": str(repo),
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": "File created"}]},
+        "toolUseResult": {"type": kind, "filePath": str(file_path), "content": ""},
+    })

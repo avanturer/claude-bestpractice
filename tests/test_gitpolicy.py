@@ -1058,57 +1058,13 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         self.assertEqual(worktree.slugify(".git/config"), "git-config")
         self.assertEqual(worktree.slugify("--force"), "force")
 
-    def test_the_branch_type_follows_the_instruction(self):
-        """Every branch was `feat/` whatever the session was asked to do — a convention
-        this plugin imposed rather than followed. Russian included, because that is what
-        this founder types, and understanding only English would label all of it `feat`."""
-        from claude_bestpractice import worktree
-
-        for task, expected in (
-            ("почини парсер штрихкодов", "fix"),
-            ("fix the barcode parser", "fix"),
-            ("добавь csv экспорт", "feat"),
-            ("add csv export", "feat"),
-            ("отрефактори модуль оплаты", "refactor"),
-            ("обнови readme", "docs"),
-            ("напиши тесты", "test"),
-            ("ускорь запрос", "perf"),
-            ("", "feat"),
-        ):
-            self.assertEqual(worktree.branch_type(task), expected, task)
-
-    def test_both_languages_agree_on_the_type(self):
-        """Every type held in both languages except `docs`, which fired only in Russian.
-
-        `документ` is a prefix and catches документацию/задокументируй; the English side
-        wanted `doc ` with a trailing space, which cannot match `document`,
-        `documentation` or `documented` — the actual words an English prompt uses, so an
-        English documentation task landed on `feat/`. Reported as issue #35 with these
-        pairs measured.
-        """
-        from claude_bestpractice import worktree
-
-        for russian, english in (
-            ("напиши документацию к API", "document the public API"),
-            ("задокументируй модуль", "write documentation for the module"),
-            ("обнови README", "update the README"),
-            ("почини падающий тест", "fix the failing test"),
-            ("добавь тесты на парсер", "add tests for the parser"),
-            ("обнови зависимости", "bump the dependencies"),
-            ("ускорь запрос к базе", "speed up the database query"),
-            ("удали мёртвый код", "remove the dead code"),
-        ):
-            self.assertEqual(
-                worktree.branch_type(russian), worktree.branch_type(english),
-                f"{russian!r} and {english!r} disagree",
-            )
-
-    def test_the_provisioned_branch_carries_that_type(self):
+    def test_the_provisioned_branch_is_named_for_the_work(self):
+        """Its type is the commits', not a word of the instruction (decision 0134)."""
         from claude_bestpractice import worktree
 
         worktree.provision(self.ctx(), "почини парсер", "s1")
         branches = git(["branch", "--format=%(refname:short)"], self.repo)
-        self.assertIn("fix/pochini-parser-", branches)
+        self.assertIn(f"{worktree.BRANCH_PREFIX}/pochini-parser-", branches)
 
     def test_two_sessions_never_share_a_tree(self):
         """The last remaining path to the failure this whole subsystem exists to prevent.
