@@ -5,7 +5,8 @@ a fixture or the runner's configuration. So, before any product code, `claude-bp
 in Tier B, for this worktree and one card, every file that decides what the tests check — the
 acceptance tests, the helpers and fixtures in a test directory (`TEST_DIRS`) changed since the
 baseline, every runner file (`frozen_by_name`) — by git blob hash, and the runner sections of shared config files
-(`_SECTIONS`) by the hash of the section alone. Product code is never frozen.
+(`_SECTIONS`) by the hash of what the section says, read by its file's own grammar (`section_hash`).
+Product code is never frozen.
 
 A freeze is only recorded over tests that fail now (`_not_failing`): a test that passes before the
 code tests nothing the card adds. Failing on an import of a symbol the project does not have yet
@@ -26,6 +27,7 @@ repository's own `make ci` (decision 0121).
 
 from __future__ import annotations
 
+import configparser
 import hashlib
 import json
 import os
@@ -36,6 +38,11 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 from typing import Any
+
+try:
+    import tomllib
+except ImportError:  # Python 3.9 and 3.10 have no TOML reader: `section_hash` hashes the file whole.
+    tomllib = None  # type: ignore[assignment]
 
 from . import config, plan, stage, store, witness
 from .gitctx import GitContext, changed_files, quiet_env, trunk_ref
@@ -52,15 +59,15 @@ TEST_DIRS = frozenset({"tests", "test", "__tests__", "__snapshots__", "testdata"
 _RUNNER_FILES = frozenset({"conftest.py", "pytest.ini", ".pytest.ini", "pytest.toml",
                            ".pytest.toml"})
 _RUNNER_CONFIG = re.compile(
-    r"^(?:(?:jest|vitest|playwright|cypress)\.config|vitest\.workspace)\.[cm]?[jt]s(?:on)?$"
+    r"^(?:(?:jest|vitest|vite|playwright|cypress)\.config|vitest\.workspace)\.[cm]?[jt]s(?:on)?$"
     r"|^\.mocharc(?:\.\w+)?$|^karma\.conf\.[cm]?[jt]s$")
 
 # Shared config files, frozen by the runner's part of them only: a version bump in
 # `pyproject.toml` is product work, `addopts = --deselect …` is rigging. `package.json` by its
-# `jest` key; the others by their pytest section, each header named as pytest reads it.
-_SECTIONS = {"pyproject.toml": "[tool.pytest", "setup.cfg": "[tool:pytest]", "tox.ini": "[pytest]",
+# `jest` key, `pyproject.toml` by its `tool.pytest` table, however TOML spells it; the INI files
+# by their pytest section, each named as pytest reads it.
+_SECTIONS = {"pyproject.toml": "tool.pytest", "setup.cfg": "tool:pytest", "tox.ini": "pytest",
              "package.json": "jest"}
-_HEADER = re.compile(r"^\s*\[\[?[^\[\]=\"']+\]\]?\s*(?:#.*)?$")
 
 _TEST_NAME = re.compile(r"(?:^test_.*\.py|_test\.py|_test\.go|\.(?:test|spec)\.[cm]?[jt]sx?)$")
 
@@ -236,33 +243,48 @@ def _git(ctx: GitContext, args: list[str], given: str | None = None) -> tuple[in
 
 
 def section_hash(rel: str, text: str) -> str:
-    """The hash of the runner's part of a shared config file (`_SECTIONS`), from its text."""
+    """The hash of the runner's part of a shared config file (`_SECTIONS`), from its text.
+
+    Of what the part says, as its file's grammar reads it: a comment, a key moved, or the same
+    setting spelled as a dotted key or an inline table hashes the same, and any setting changed
+    does not. What the grammar cannot read is hashed whole, and so is `pyproject.toml` below
+    Python 3.11, which has no `tomllib`: stricter, never looser."""
     name = PurePosixPath(rel).name
-    if name == "package.json":
-        try:
-            data = json.loads(text)
-        except ValueError:
-            return "unreadable"
-        body = json.dumps(data.get("jest") if isinstance(data, dict) else None, sort_keys=True)
-    else:
-        body = _ini_section(text, _SECTIONS[name])
+    try:
+        body = json.dumps(_runner_part(name, text), sort_keys=True, default=str)
+    except (ValueError, configparser.Error, _Unreadable):
+        body = text
     return hashlib.sha1(body.encode("utf-8", "surrogateescape")).hexdigest()
+
+
+class _Unreadable(Exception):
+    """No reader of this file's grammar is at hand."""
+
+
+def _runner_part(name: str, text: str) -> Any:
+    """The runner's part of the shared config file `name`, as data; None where it has none."""
+    if name == "package.json":
+        data = json.loads(text)
+        return data.get("jest") if isinstance(data, dict) else None
+    if name == "pyproject.toml":
+        if tomllib is None:
+            raise _Unreadable(name)
+        part: Any = tomllib.loads(text)
+        for key in _SECTIONS[name].split("."):
+            part = part.get(key) if isinstance(part, dict) else None
+        return part
+    # As pytest's own INI reader takes it: no interpolation, keys as written, comments only on
+    # their own line. A `[DEFAULT]` section, which pytest does not read, is counted in: stricter.
+    parser = configparser.RawConfigParser()
+    parser.optionxform = str  # type: ignore[assignment,method-assign]
+    parser.read_string(text)
+    section = _SECTIONS[name]
+    return dict(parser.items(section)) if parser.has_section(section) else None
 
 
 def _blank(rel: str) -> str:
     """The section hash of a file that carries no runner section: what a new file is held to."""
     return section_hash(rel, "{}" if rel.endswith(".json") else "")
-
-
-def _ini_section(text: str, prefix: str) -> str:
-    kept: list[str] = []
-    inside = False
-    for line in text.splitlines():
-        if _HEADER.match(line):
-            inside = line.strip().startswith(prefix)
-        if inside and line.strip():
-            kept.append(line.rstrip())
-    return "\n".join(kept)
 
 
 # ---------------------------------------------------------------------------------------------

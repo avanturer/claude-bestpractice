@@ -72,7 +72,9 @@ class TestTheRunnersOwnWordsOutrankItsExitCode(RepoCase):
     def test_it_reads_unittest_as_well_as_pytest(self):
         from claude_bestpractice import evidence
 
-        self.assertEqual(evidence._failures_from_output("FAILED (failures=2, errors=1)"), 3)
+        # unittest's own two lines: a bare "FAILED (…)" is no summary, any log may print it.
+        said = "Ran 5 tests in 0.010s\n\nFAILED (failures=2, errors=1)\n"
+        self.assertEqual(evidence._failures_from_output(said), 3)
         self.assertEqual(evidence._failures_from_output("2 failed, 3 passed in 1.0s"), 2)
 
 
