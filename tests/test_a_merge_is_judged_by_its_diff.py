@@ -258,6 +258,27 @@ class TestHeavyRunsAreOnePerMachine(DiffCase):
         self.assertIn("waited", err)
         self.assertIn("time.sleep(2)", err)
 
+    def test_the_wait_says_up_front_how_long_it_may_be(self):
+        """A push waited behind another repository's `make check-fast`, told only how long that run
+        had gone so far: the session could not tell a wait of seconds from one of minutes."""
+        slow = (sys.executable, "-c", "import time; time.sleep(1.5)")
+        self.run_one(*slow).communicate(timeout=60)
+        first = self.run_one(*slow)
+        time.sleep(0.7)
+        second = self.run_one(sys.executable, "-c", "print('second ran')")
+        err = second.communicate(timeout=60)[1]
+        first.communicate(timeout=60)
+        waiting = err.splitlines()[0]
+        self.assertIn("time.sleep(1.5)", waiting)
+        self.assertRegex(waiting, r"its last run took \d+s")
+
+    def test_a_run_never_timed_says_so(self):
+        first = self.run_one(sys.executable, "-c", "import time; time.sleep(1.5)")
+        time.sleep(0.7)
+        err = self.run_one(sys.executable, "-c", "pass").communicate(timeout=60)[1]
+        first.communicate(timeout=60)
+        self.assertIn("no run of it has finished here before", err.splitlines()[0])
+
     def test_the_exit_status_is_the_runs(self):
         proc = self.run_one(sys.executable, "-c", "raise SystemExit(3)")
         proc.communicate(timeout=60)

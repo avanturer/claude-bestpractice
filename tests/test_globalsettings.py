@@ -322,6 +322,36 @@ class TestARollbackIsTheFoundersWord(RepoCase):
         self.assertEqual("off", config.asked_for(self.ctx(), config.GLOBAL_DEFAULTS))
 
 
+class TestTheSettingsNeedNoRepository(unittest.TestCase):
+    """`claude-bp settings` run from a project folder that was not yet a git repository answered
+    "not inside a git repository", and the founder's global defaults were not applied: they live in
+    the home directory, and no repository has a say in them (decision 0117)."""
+
+    def run_settings(self, *action: str) -> subprocess.CompletedProcess:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        home, folder = Path(scratch.name) / "home", Path(scratch.name) / "you_kassa_mcp"
+        (home / ".claude").mkdir(parents=True)
+        folder.mkdir()
+        env = {**os.environ, "HOME": str(home), "CLAUDE_CONFIG_DIR": "",
+               "GIT_CEILING_DIRECTORIES": scratch.name}
+        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "settings", *action],
+                              cwd=folder, env=env, capture_output=True, text=True, timeout=60)
+
+    def test_show_and_apply_run_outside_a_repository(self):
+        for action in ((), ("show",), ("apply",)):
+            with self.subTest(action=action):
+                out = self.run_settings(*action)
+                self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+                self.assertNotIn("git repository", out.stdout + out.stderr)
+        self.assertIn("autoCompactWindow", self.run_settings("show").stdout)
+
+    def test_a_rollback_outside_one_says_where_the_word_is_read(self):
+        out = self.run_settings("rollback")
+        self.assertEqual(1, out.returncode)
+        self.assertIn("global_defaults off", out.stderr)
+
+
 class TestTheWindowsSide(SettingsCase):
     def test_a_mirror_gets_the_same_values(self):
         mirror = self.home / "win" / ".claude" / "settings.json"

@@ -27,7 +27,7 @@ _upgrade.handover(Path(__file__))
 
 from claude_bestpractice import __version__, board, ci, conflicts, defects, delivery, drafts, hookio, knowledge, onboard, pullrequest  # noqa: E402
 from claude_bestpractice import config, fuse, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, skillcheck, skills, skilluse, spend, stage, startup, upgrade, vouch  # noqa: E402
-from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
+from claude_bestpractice.gitctx import GitError, resolve, resolve_for_cli  # noqa: E402
 
 BOLD = "\033[1m" if sys.stdout.isatty() else ""
 DIM = "\033[2m" if sys.stdout.isatty() else ""
@@ -482,12 +482,17 @@ def cmd_sweep(ctx) -> int:
     return 0
 
 
-def cmd_settings(ctx, action: str) -> int:
+def cmd_settings(action: str) -> int:
     """The founder's global defaults the plugin holds (decision 0117): `show` them, `apply` them
     now, or `rollback` every one to what the first apply found, after which none is applied —
-    the last on the founder's word alone, spent on use, as `claude-bp set` is (decision 0006)."""
+    the last on the founder's word alone, spent on use, as `claude-bp set` is (decision 0006).
+    Run from anywhere: only the rollback reads a repository, for the word its chats keep."""
     if action == "rollback":
-        if config.asked_for(ctx, config.GLOBAL_DEFAULTS) != "off":
+        try:
+            ctx = resolve()
+        except GitError:
+            ctx = None
+        if ctx is None or config.asked_for(ctx, config.GLOBAL_DEFAULTS) != "off":
             print("the founder has not asked for global_defaults off.", file=sys.stderr)
             print("  Ask them, and one line back is enough: `global_defaults off`. A rollback "
                   "stops every apply after it, so it is theirs to say.", file=sys.stderr)
@@ -936,6 +941,10 @@ def main() -> int:
         return cmd_statusline(args.install)
     if args.command == "policy" and args.prune:
         return cmd_prune()
+    # The global defaults live in the home directory (decision 0117): run from a project folder
+    # that was not yet a repository, `claude-bp settings` was refused and none was applied.
+    if args.command == "settings":
+        return cmd_settings(args.action)
     ctx = resolve_for_cli()
 
     if args.command == "init":
@@ -944,8 +953,6 @@ def main() -> int:
         return cmd_dismiss(ctx, args.detector, args.path)
     if args.command == "sweep":
         return cmd_sweep(ctx)
-    if args.command == "settings":
-        return cmd_settings(ctx, args.action)
     if args.command == "spend":
         return cmd_spend(ctx, args.days, args.everywhere, args.fused)
     if args.command == "verify":

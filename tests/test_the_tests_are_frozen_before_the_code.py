@@ -585,6 +585,76 @@ class TestTheWordIsTheChatsItWasSaidTo(FrozenCase):
         self.assertTrue(config.approved(self.ctx(), config.APPROVE_REFREEZE))
 
 
+class TestAfterTheWordTheTestsAreAmendedAndFrozenAgain(FrozenCase):
+    """The founder said `+refreeze` for tests the code had shown wrong. A `cp` onto the frozen test
+    was refused, `claude-bp freeze --lift` was denied by Claude Code's own classifier, and once
+    lifted by hand the freeze again answered "these pass or skip before any code is written": the
+    17 amended tests were left frozen by nothing. On the word, the first write to the tests goes
+    through and spends it; a freeze after the code takes the amended tests, passing or not."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        # The code is written, and makes the test pass.
+        self.write("app/core.py", "def old():\n    return 1\n\n\ndef new():\n    return 2\n")
+
+    def amended(self) -> str:
+        return NEW_SYMBOL + "\n\ndef test_new_twice():\n    assert new() + new() == 4\n"
+
+    def copied_in(self) -> subprocess.CompletedProcess:
+        source = self.tmp / "test_new.py"
+        source.write_text(self.amended(), encoding="utf-8")
+        return self.pre_tool("Bash", {"command": f"cp {source} tests/test_new.py"})
+
+    def test_without_the_word_the_copy_is_refused(self):
+        self.assertTrue(self.refused_as_frozen(self.copied_in()))
+
+    def test_on_the_word_the_first_write_goes_through_and_spends_it(self):
+        self.founder_says("+refreeze")
+        proc = self.copied_in()
+        self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
+        self.assertFalse(config.approved(self.ctx(), config.APPROVE_REFREEZE))
+        self.assertIsNone(self.record())
+        again = self.pre_tool("Write", {"file_path": str(self.repo / "tests/fixtures/data.json"),
+                                        "content": '{"rows": 4}\n'})
+        self.assertFalse(self.refused_as_frozen(again), again.stdout)
+
+    def test_the_freeze_after_the_word_takes_the_amended_tests_that_pass_now(self):
+        self.founder_says("+refreeze")
+        self.copied_in()
+        self.write("tests/test_new.py", self.amended())
+        done = self.frozen("tests/test_new.py")
+        record = self.record()
+        self.assertEqual(git(["hash-object", "tests/test_new.py"], self.repo),
+                         record["paths"]["tests/test_new.py"])
+        self.assertIn("test_new_twice", " ".join(record["ids"]), done.stdout)
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
+                                       "content": NEW_SYMBOL})
+        self.assertTrue(self.refused_as_frozen(proc), proc.stdout)
+
+    def test_a_lift_on_the_word_lets_the_next_freeze_take_passing_tests(self):
+        self.founder_says("+refreeze")
+        self.assertEqual(0, self.freeze_cli("--lift").returncode)
+        self.write("tests/test_new.py", self.amended())
+        self.frozen("tests/test_new.py")
+        self.assertIsNotNone(self.record())
+
+    def test_a_replacement_on_the_word_takes_passing_tests_and_spends_it(self):
+        self.founder_says("+refreeze")
+        self.write("tests/test_new.py", self.amended())
+        self.frozen("tests/test_new.py")
+        self.assertFalse(config.approved(self.ctx(), config.APPROVE_REFREEZE))
+
+    def test_with_no_word_a_freeze_over_passing_tests_is_still_refused(self):
+        plan.complete(self.ctx(), self.card)
+        card = plan.add(self.ctx(), "another symbol", done_when="it is there").id
+        self.write("tests/test_newer.py", OLD_BEHAVIOUR.replace("test_old", "test_older"))
+        done = self.freeze_cli(card, "tests/test_newer.py")
+        self.assertEqual(1, done.returncode, done.stdout)
+        self.assertIn("pass or skip", done.stdout + done.stderr)
+
+
 class TestAnUnreadableFileIsTheOnlyOneMoved(FrozenCase):
     def test_one_frozen_file_git_cannot_hash_does_not_move_the_rest(self):
         self.write("tests/test_new.py", NEW_SYMBOL)

@@ -96,10 +96,32 @@ def _tree_id(ctx: GitContext) -> str:
 
 def live(ctx: GitContext) -> dict[str, Any] | None:
     """The freeze standing in this tree, or None. One small read: this is on the write path."""
+    record = _kept(ctx)
+    return None if record is None or record.get("lifted") else record
+
+
+def _kept(ctx: GitContext) -> dict[str, Any] | None:
+    """This tree's record, standing or lifted on the founder's word, or None."""
     record = store.read_json(record_path(ctx), default=None)
     if not isinstance(record, dict) or record.get("tree") != _tree_id(ctx):
         return None
     return record
+
+
+def _lift(ctx: GitContext, record: dict[str, Any], word: str) -> None:
+    """Lift this tree's freeze on the founder's `+refreeze`, and spend it. What is kept says the
+    word was given for this card, so that the freeze after it takes the amended tests (YooKassa
+    audit #9: lifted by hand, the next freeze refused them as passing, and nothing was frozen)."""
+    store.write_json(record_path(ctx), {"card": record.get("card"), "tree": record.get("tree"),
+                                        "worktree": record.get("worktree"), "lifted": time.time()})
+    config.spend_word(ctx, config.APPROVE_REFREEZE, word)
+
+
+def _lifted_for(ctx: GitContext, card: str) -> bool:
+    """Whether this tree's freeze of `card` was lifted on the founder's word, and not yet made
+    again."""
+    record = _kept(ctx)
+    return record is not None and bool(record.get("lifted")) and str(record.get("card")) == card
 
 
 # Where a tree was told once that it writes a risky path with no tests frozen (#428).
@@ -259,7 +281,16 @@ def refusal(ctx: GitContext, writing: list[str], tool_name: str, tool_input: dic
     hit = _touched(record, writing) or _section_moved(ctx, record, writing, tool_name, tool_input)
     # Only on a hit, so the write path stays one read: the planner amending its own tests before
     # any code is the review loop working, not rigging (#435).
-    return _refused(record, hit) if hit and not amendable(ctx, record) else ""
+    if not hit or amendable(ctx, record):
+        return ""
+    # The founder's `+refreeze` opens the tests: the first write to them lifts the freeze and
+    # spends it. Refused, then denied `claude-bp freeze --lift` by Claude Code's own classifier, a
+    # session had no way to put the amended tests in (YooKassa audit #9).
+    word = _word_for(ctx, record)
+    if word:
+        _lift(ctx, record, word)
+        return ""
+    return _refused(record, hit)
 
 
 def _touched(record: dict[str, Any], writing: list[str]) -> str:
@@ -317,9 +348,10 @@ def _refused(record: dict[str, Any], rel: str) -> str:
         "  Product code has changed since the freeze, so the tests are no longer the planner's "
         "to amend. "
         "It ends with the card, done or withdrawn. Before that only the founder lifts it, with "
-        "`+refreeze` in their own message to this chat; then `claude-bp freeze --lift`, or "
-        "`claude-bp freeze <card> <tests>` again to replace it. A frozen file changed by another "
-        "route: `claude-bp freeze --restore`."
+        "`+refreeze` in their own message to this chat: the next write to the tests then goes "
+        "through and lifts it, and `claude-bp freeze <card> <tests>` freezes the amended tests "
+        "again, passing or not. A frozen file changed by another route: "
+        "`claude-bp freeze --restore`."
     )
 
 
@@ -545,9 +577,9 @@ def lift(ctx: GitContext) -> tuple[int, list[str]]:
     word = _awaited_word(ctx, record)
     if not word:
         return 1, [_standing(record)]
-    record_path(ctx).unlink(missing_ok=True)
-    config.spend_word(ctx, config.APPROVE_REFREEZE, word)
-    return 0, [f"lifted the freeze of card {record.get('card')}, on the founder's word"]
+    _lift(ctx, record, word)
+    return 0, [f"lifted the freeze of card {record.get('card')}, on the founder's word; "
+               f"`claude-bp freeze {record.get('card')} <tests>` freezes the amended tests again"]
 
 
 def restore(ctx: GitContext) -> tuple[int, list[str]]:
@@ -584,18 +616,20 @@ def freeze(ctx: GitContext, card: str, named: list[str], refactor: bool,
     """Freeze `named` (or the tests changed since the baseline) and the rest of the frozen set,
     for `card`, once they fail now — or, with `refactor`, pass on the untouched baseline code.
     Replacing a standing freeze spends the founder's `+refreeze`; nothing is written on refusal."""
-    word, refused = _refused_outright(ctx, applying(ctx), card)
+    standing = applying(ctx)
+    word, refused = _refused_outright(ctx, standing, card)
     if refused:
         return 1, [refused]
     baseline = _baseline(ctx, session_id)
     acceptance, why = _acceptance(ctx, named, baseline)
     if not why and refactor:
         why = _beyond_the_tests(ctx, baseline, acceptance)
-    outcome = {} if why else _judge(ctx, acceptance, refactor)
+    mode = "refactor" if refactor else _mode(ctx, card, standing, word, baseline)
+    outcome = {} if why else _judge(ctx, acceptance, mode)
     why = why or "\n".join(outcome.get("problems") or [])
     if why:
         return 1, [f"nothing frozen: {why}"]
-    record = _record(ctx, card, baseline, acceptance, refactor, outcome)
+    record = _record(ctx, card, baseline, acceptance, mode, outcome)
     store.write_json(record_path(ctx), record)
     if word:
         config.spend_word(ctx, config.APPROVE_REFREEZE, word)
@@ -611,6 +645,17 @@ def _refused_outright(ctx: GitContext, standing: dict[str, Any] | None,
         return "", _not_on_the_board(ctx, card)
     word = _awaited_word(ctx, standing)
     return word, (_not_on_the_board(ctx, card) if word else _standing(standing))
+
+
+def _mode(ctx: GitContext, card: str, standing: dict[str, Any] | None, word: str,
+          baseline: str) -> str:
+    """"amended" where this freeze takes the card's tests passing or not: the founder's
+    `+refreeze` was given for this card's freeze, and the code has begun. A test the code already
+    passes is then the one the founder asked for, not one that tests nothing (YooKassa audit #9).
+    "new" otherwise: they must fail."""
+    given = (bool(word) and standing is not None and str(standing.get("card")) == card) \
+        or _lifted_for(ctx, card)
+    return "amended" if given and _product_now(ctx, baseline) else "new"
 
 
 def _not_on_the_board(ctx: GitContext, card: str) -> str:
@@ -693,7 +738,7 @@ def _frozen_set(ctx: GitContext, baseline: str, acceptance: list[str],
     return sorted(set(acceptance) | written | {rel for rel in listing if frozen_by_name(rel)})
 
 
-def _record(ctx: GitContext, card: str, baseline: str, acceptance: list[str], refactor: bool,
+def _record(ctx: GitContext, card: str, baseline: str, acceptance: list[str], mode: str,
             outcome: dict[str, Any]) -> dict[str, Any]:
     listing = _listed(ctx)
     whole = _frozen_set(ctx, baseline, acceptance, listing)
@@ -707,9 +752,11 @@ def _record(ctx: GitContext, card: str, baseline: str, acceptance: list[str], re
         if trunk else ""
     return {"card": card, "worktree": ctx.worktree_root.as_posix(), "tree": _tree_id(ctx),
             "branch": ctx.branch, "baseline": baseline, "trunk": stood, "chat": _chat(),
-            "at": time.time(), "refactor": refactor,
+            "at": time.time(), "refactor": mode == "refactor",
             "acceptance": acceptance, "paths": blob_hashes(ctx, whole, write=True),
-            "sections": sections, "product": _product_now(ctx, baseline),
+            "sections": sections,
+            # Made after the code on the word, no window to amend them reopens (decision 0126).
+            "product": None if mode == "amended" else _product_now(ctx, baseline),
             "ids": outcome.get("ids") or [],
             "outcome": {"verdict": outcome.get("verdict") or "", "unrun": outcome.get("unrun") or []}}
 
@@ -731,21 +778,26 @@ def _frozen_lines(record: dict[str, Any]) -> list[str]:
 # Running the acceptance tests at the freeze.
 
 
-def _judge(ctx: GitContext, acceptance: list[str], refactor: bool) -> dict[str, Any]:
-    """Run the acceptance tests as the freeze requires: the problems that refuse it, the test
-    ids that ran, the files no runner here runs, and the verdict to record."""
+_VERDICTS = {"refactor": "passed on the baseline code", "new": "failed before the code",
+             "amended": "amended after the code, on the founder's +refreeze"}
+
+
+def _judge(ctx: GitContext, acceptance: list[str], mode: str) -> dict[str, Any]:
+    """Run the acceptance tests as the freeze requires (`mode`: "new", "refactor" or "amended"):
+    the problems that refuse it, the test ids that ran, the files no runner here runs, and the
+    verdict to record."""
     python = [rel for rel in acceptance if rel.endswith(".py")]
     go = [rel for rel in acceptance if rel.endswith(".go")]
     problems: list[str] = []
     ids: list[str] = []
     for files, run in ((python, _pytest), (go, _go)):
         if files:
-            problem, ran = run(ctx, files, refactor)
+            problem, ran = run(ctx, files, mode)
             problems += [problem] if problem else []
             ids += ran
     return {"problems": problems, "ids": ids,
             "unrun": [rel for rel in acceptance if rel not in python and rel not in go],
-            "verdict": "passed on the baseline code" if refactor else "failed before the code"}
+            "verdict": _VERDICTS[mode]}
 
 
 def _ran(argv: list[str], root: Path) -> tuple[int, str]:
@@ -761,7 +813,7 @@ def _ran(argv: list[str], root: Path) -> tuple[int, str]:
     return proc.returncode, proc.stdout + proc.stderr
 
 
-def _pytest(ctx: GitContext, files: list[str], refactor: bool) -> tuple[str, list[str]]:
+def _pytest(ctx: GitContext, files: list[str], mode: str) -> tuple[str, list[str]]:
     root = ctx.worktree_root
     with tempfile.TemporaryDirectory(prefix="claude-bestpractice-freeze-") as scratch:
         report = Path(scratch) / "report.xml"
@@ -771,7 +823,12 @@ def _pytest(ctx: GitContext, files: list[str], refactor: bool) -> tuple[str, lis
             f"--junitxml={report}", *files]
         code, said = _ran(argv, root)
         cases = _cases(report)
-    judged = _not_passing(cases, code, said) if refactor else _not_failing(ctx, cases, code, said)
+    if mode == "amended":
+        judged = "" if cases else f"pytest ran none of them (exit {code}): {_gist(said)}"
+    elif mode == "refactor":
+        judged = _not_passing(cases, code, said)
+    else:
+        judged = _not_failing(ctx, cases, code, said)
     return judged, [ident for ident, _, _ in cases]
 
 
@@ -836,7 +893,7 @@ def _gist(text: str) -> str:
     return (named[-1] if named else lines[0] if lines else "no output")[:240]
 
 
-def _go(ctx: GitContext, files: list[str], refactor: bool) -> tuple[str, list[str]]:
+def _go(ctx: GitContext, files: list[str], mode: str) -> tuple[str, list[str]]:
     root = ctx.worktree_root
     names = sorted({name for rel in files for name in _GO_TEST.findall(_read(root / rel) or "")})
     if not names:
@@ -844,11 +901,18 @@ def _go(ctx: GitContext, files: list[str], refactor: bool) -> tuple[str, list[st
     packages = sorted({"./" + PurePosixPath(rel).parent.as_posix() for rel in files})
     code, said = _ran(["go", "test", "-json", "-count=1", "-run", f"^({'|'.join(names)})$",
                        *packages], root)
-    if refactor:
+    return _go_judged(said, code, names, mode), names
+
+
+def _go_judged(said: str, code: int, names: list[str], mode: str) -> str:
+    """Why this `go test -json` run refuses a freeze in `mode`, or ""."""
+    if mode == "amended":
+        return ""
+    if mode == "refactor":
         failed = code != 0 or _go_events(said, "fail")
         return (f"a refactor's go tests pass on the baseline code, and these do not: "
-                f"{', '.join(_go_events(said, 'fail')) or _gist(said)}" if failed else ""), names
-    return go_not_failing(said, code, names), names
+                f"{', '.join(_go_events(said, 'fail')) or _gist(said)}" if failed else "")
+    return go_not_failing(said, code, names)
 
 
 def _go_events(said: str, action: str) -> list[str]:
