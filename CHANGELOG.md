@@ -17,6 +17,12 @@ the ones this release's own session met, and what keeps the next ones from shipp
   `plan/next/9999-fake.md`, from the tree or into the main checkout from a linked one, went
   through, and the plugin even vouched for them; each is refused now, naming the command.
 
+- **Two trees on one file are a merge to expect, and it is said** (an end-to-end checkup): the board
+  says a held file is refused in the same tree and is a merge in another, as leases are keyed, and
+  `claude-bp status` and the hand-off name another open pull request git cannot merge beside it.
+- **A file written beyond a claimed card is written on the card**, beside its files (`also_wrote`,
+  shown by `claude-bp-plan show` and the board), so siblings read every file in flight; still drift.
+
 ### The next wrong refusal is found before it ships
 - **`make check-fast` runs `make replay`** (decision 0124): this tree's gates and `origin/main`'s
   over every call of the last 14 days in every project on the machine, each Bash line in the
@@ -103,6 +109,10 @@ the ones this release's own session met, and what keeps the next ones from shipp
   has gone, and how long its last run to the end took, whichever repository it is in.
 
 ### Wrong reports and missing ones
+- **`claude-bp-plan add/update/park --paths` keeps every file given**: `--paths a b`, `--paths a
+  --paths b` and comma lists merge; a second `--paths` was dropped without a word.
+- **A branch's type is read off whole words** (`worktree.branch_type`): "latest" is no `test/`,
+  "prefix" and "debug" no `fix/`.
 - **A report carries the refusal it is about** (#422 and #423 quoted a later one), and **one that
   is about no refusal is titled `plugin misbehaved:`** (#430).
 - **The restore after a compaction names the opening request**, a `/goal` as typed, from the

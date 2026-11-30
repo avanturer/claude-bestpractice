@@ -159,6 +159,8 @@ def cmd_status(ctx) -> int:
             reasons = row.get("blockers") or []
             state = f"BLOCKED — {reasons[0][:90]}" if reasons else "ready to merge"
             print(f"  {named:<24} {state}{pullrequest.opened_by(ctx, row)}")
+            for line in pullrequest.collisions(ctx, pullrequest.local_branch(row)):
+                print(f"      {line}")
 
     heading("PLAN")
     print(f"  {counts['doing']} in flight · {counts['next']} next · {counts['done']} done")

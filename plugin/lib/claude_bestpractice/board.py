@@ -250,8 +250,12 @@ def _sessions_block(ctx: GitContext, others: list[SessionRecord], leases: dict,
 
     # Facts, never an order: the block is fenced as data, and Claude Code's hooks reference warns
     # that injected text framed as a command trips the model's prompt-injection defences.
-    out = [f"OTHER LIVE SESSIONS ({len(others)}) — files they hold are refused to every other "
-           "session; SendMessage reaches each by the name its row starts with:"]
+    # A lease holds in its own tree (`sessions.lease_key`, #163): the same file written in
+    # another tree is a merge to come. "Refused to every other session" was believed, and
+    # two trees' pull requests on one file were each taken as safe to merge.
+    out = [f"OTHER LIVE SESSIONS ({len(others)}) — a file one holds is refused to a session in "
+           "the same tree; written in another tree, it is a merge to come. SendMessage reaches "
+           "each by the name its row starts with:"]
     for rec in sorted(others, key=lambda r: r.heartbeat_at, reverse=True):
         out.append(
             f"  - {sessions.label(rec)} on {rec.branch} "
