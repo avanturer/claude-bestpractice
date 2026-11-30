@@ -14,6 +14,7 @@ exist; shipped plugins that read them enforce nothing.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
 import shlex
@@ -249,15 +250,31 @@ def _reads_what_it_names(argv: list[str]) -> bool:
     return vouch.own_command(shlex.join(argv))
 
 
-_A_PATH_STARTS = ("/", "~", "./", "../")
+def _a_spaced_path(word: str, here: Path | None) -> bool:
+    """Whether a script's argument holding a space is a path, not text it searches for: a
+    directory comes before the first space (`--config=/mnt/c/Users/First Last/…`, `$HOME/x y/…`),
+    or the part before the first `/` is a directory where the line runs (`probe repo/…`).
+    `head -60 .claude/…/reviews`, a needle, is neither. Only one starting with `/` was kept,
+    and the same path behind a flag or a name went through (found reviewing 2.25.0)."""
+    space = next(at for at, char in enumerate(word) if char.isspace())
+    slash = word.find("/")
+    if 0 <= slash < space:
+        return True
+    head = word.split("/", 1)[0]
+    with contextlib.suppress(OSError, ValueError):
+        return slash > 0 and here is not None and (here / head).is_dir()
+    return False
 
 # A test by its place or by the shapes test runners name their files: `testcount`'s reading,
 # made to count tests, took `special_settings.py` and `latest.py` for tests by a word in them,
 # and a settings file's placeholder may be what production runs on (found reviewing 2.25.0).
+# Not `fixtures/`: Django's and Rails' are loaded into real databases. A `FooTest` name only where
+# the language names its tests so (`SpeedTest.py` is a module).
 _A_TEST_PATH = re.compile(
-    r"(?:^|/)(?:tests?|specs?|__tests__|testdata|fixtures)/"
-    r"|(?:^|/)(?:test_[^/]+|[^/]+_(?:test|spec)\.[a-z]+|[^/]+\.(?:test|spec)\.[a-z]+"
-    r"|[^/]+Tests?\.[a-z]+)$")
+    r"(?i:(?:^|/)(?:tests?|specs?|__tests__|testdata|e2e|cypress)/)"
+    r"|(?:^|/)(?:test_[^/]+|[^/]+_(?:tests?|spec)\.[a-z]+|[^/]+\.(?:test|spec|cy)\.[a-z]+"
+    r"|tests?\.py|conftest\.py"
+    r"|[^/]+(?:Tests?|Spec)\.(?:java|kt|kts|cs|scala|groovy|php|swift|m|mm))$")
 
 
 def _written_as_a_test(relpath: str) -> bool:
@@ -265,10 +282,11 @@ def _written_as_a_test(relpath: str) -> bool:
     return bool(_A_TEST_PATH.search(str(relpath).replace("\\", "/")))
 
 
-def _may_be_written(run: list[str]) -> list[str]:
+def _may_be_written(run: list[str], here: Path | None = None) -> list[str]:
     """The words of a command that can name what it writes: every one, save for `cp`, which
     writes its destination and only reads the rest. A session copies a record out to look at
-    it, and that copy is a read of the record."""
+    it, and that copy is a read of the record. `here` is where the line runs, for a script's
+    argument that names a relative directory with a space in it."""
     words = [str(word) for word in shellcmd.without_redirections(run[1:])]
     if _INTERPRETER.match(run[0].rsplit("/", 1)[-1]) and not _inline(run) \
             and run[0].rsplit("/", 1)[-1] not in ("sh", "bash", "zsh"):
@@ -276,7 +294,7 @@ def _may_be_written(run: list[str]) -> list[str]:
         # needle, not a path. `python3 -I scan.py "head -60 …/reviews" …` was refused. One that
         # starts as a path is one, spaces and all: `/mnt/c/Users/First Last/…` is WSL's home.
         return [word for word in words
-                if not any(char.isspace() for char in word) or word.startswith(_A_PATH_STARTS)]
+                if not any(char.isspace() for char in word) or _a_spaced_path(word, here)]
     if run[0].rsplit("/", 1)[-1] != "cp":
         return words
     for at, word in enumerate(words):
@@ -355,7 +373,7 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path) -> str:
             reads = _reads_what_it_names(run)
             acts = acts or not reads
             named = named or handed
-            named = named or next((word for word in _may_be_written(run) if names(word)), "")
+            named = named or next((word for word in _may_be_written(run, here) if names(word)), "")
             if not named and not reads and _inline(run):
                 named = next((" ".join(found.group(0).split())[:120]
                               for found in _HEREDOC.finditer(literal)

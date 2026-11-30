@@ -110,9 +110,18 @@ class TestWhatTheFourthReviewFound(RepoCase):
         spaced = make_repo(self.tmp, "probe repo")
         tier_b = spaced / ".git" / "claude-bestpractice"
         for command in (f"python3 /tmp/w.py '{spaced}/.claude/claude-bestpractice/config.json'",
-                        f"node /tmp/w.js '{spaced}/.git/claude-bestpractice/sessions'"):
+                        f"node /tmp/w.js '{spaced}/.git/claude-bestpractice/sessions'",
+                        # Sixth review of 2.25.0: the same path behind a flag, a name, a variable.
+                        f"python3 /tmp/w.py --config='{spaced}/.claude/claude-bestpractice/config.json'",
+                        f"python3 /tmp/w.py 'out={spaced}/.claude/claude-bestpractice/config.json'",
+                        "python3 /tmp/w.py \"$HOME/x y/.claude/claude-bestpractice/config.json\""):
             with self.subTest(command=command):
                 self.assertNotEqual("", gate.guarded_state_named(command, spaced, tier_b))
+        relative = "python3 /tmp/w.py 'probe repo/.claude/claude-bestpractice/config.json'"
+        self.assertNotEqual("", gate.guarded_state_named(relative, self.tmp, tier_b))
+        # A needle it searches for is text: the first space comes before any directory.
+        needle = "python3 -I /tmp/scan.py 'head -60 .claude/claude-bestpractice/reviews' /tmp/x.jsonl"
+        self.assertEqual("", gate.guarded_state_named(needle, spaced, tier_b))
 
     def test_a_substitution_never_closed_fills_nothing(self):
         name = "DB_" + "PASS" + "WORD"
@@ -123,10 +132,12 @@ class TestWhatTheFourthReviewFound(RepoCase):
     def test_a_product_file_is_not_a_test_by_a_word_in_its_name(self):
         gate = gate_module("pre-tool")
         for rel in ("app/special_settings.py", "config/latest.py", "settings/respect.py",
-                    "app/contest.py"):
+                    "app/contest.py", "app/fixtures/admin.json", "app/ABTest.py", "SpeedTest.py"):
             self.assertFalse(gate._written_as_a_test(rel), rel)
         for rel in ("tests/test_web.py", "app/test_web.py", "app/web_test.go", "src/web.test.ts",
-                    "src/web.spec.js", "src/FooTest.java", "spec/models/user_spec.rb"):
+                    "src/web.spec.js", "src/FooTest.java", "spec/models/user_spec.rb",
+                    "app/tests.py", "conftest.py", "test.py", "app/foo_tests.py",
+                    "cypress/e2e/a.cy.ts", "e2e/login.ts", "Test/x.cs", "app/Tests/x.cs"):
             self.assertTrue(gate._written_as_a_test(rel), rel)
 
 
