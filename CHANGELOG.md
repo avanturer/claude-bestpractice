@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The shell models are checked against bash itself** (`tests/test_parsers_agree_with_bash.py`, card 0037): seeded random lines for word splitting and quotes, `$'…'`, heredocs, substitutions, braces and `..` paths, compared with what bash does; the 160 of 700 state-writing lines the gate let through (ANSI-C quoting, a backslash-newline, `//` and `/./`, a heredoc read in quotes or a comment or ended where bash reads on, the rest of a heredoc's line, a pipe continued on the next line) are refused, and a substitution after `$'…\'…'` is no longer missed by the merge gate.
+
 ## v2.25.0
 
 The wrong refusals and wrong reports filed in one day from several projects (#417, #420–#434),

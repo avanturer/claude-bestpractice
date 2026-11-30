@@ -344,7 +344,9 @@ class TestALineIsReadOnceAndInLinearTime(unittest.TestCase):
     )
 
     def stock_words(self, line: str) -> list[str]:
-        lexer = shlex.shlex(line, posix=True, punctuation_chars="();<>|&`")
+        # Its double-quoted spans spelled as bash reads them (`"\$HOME"` is `$HOME`), which the
+        # stock lexer does not: what is compared is the lexer, not the quoting.
+        lexer = shlex.shlex(shellcmd._as_shlex_reads(line), posix=True, punctuation_chars="();<>|&`")
         lexer.whitespace_split = True
         return [word for word in lexer if word not in ("&&", "||", ";", "|", "&")]
 
