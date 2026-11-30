@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import functools
 import re
-from typing import Iterator
 
 # A redirection's operator, as a token of `segments`.
 _REDIRECTION = re.compile(r"[<>&|]*[<>][<>&|]*-?")
@@ -175,7 +174,7 @@ class Document:
 
     def nested(self) -> list[str]:
         """The command lines bash runs inside this document, where it expands one."""
-        return list(_expansions_in(self.body)) if self.expands else []
+        return _expansions_in(self.body) if self.expands else []
 
 
 class Redirection:
@@ -250,21 +249,30 @@ _PLAIN_RUN = re.compile(r"[^\\\s;&|()<>'\"$\x60]+")
 _IN_DOUBLE_RUN = re.compile(r"[^\\\"$\x60]+")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]|[@*#?$!-]")
 _DESCRIPTOR = re.compile(r"\d+|\{[A-Za-z_][A-Za-z0-9_]*\}")
-# Past this many nested substitutions a line is read as bash might run anything in it.
-_MAX_DEPTH = 64
+# The one depth budget of a line (#437): past this many levels of `$(…)`, `${…}`, `$((…))` and
+# `<(…)`, or of lines run inside lines (`hidden`), the rest is not read and the line is
+# `complete = False` (decision 0139), which every caller refuses or declines on. No real line
+# nests past four; the bound keeps the deepest read near 200 frames, under any stack a hook has.
+MAX_DEPTH = 16
+# Programs that run the next words as the program, one in front of another: `sudo env nice gh`,
+# `uv run poetry run pytest`, a gh alias that runs gh. Past this many, what runs is not read.
+MOST_WRAPPERS = 8
 
 
 class _TooDeep(Exception):
-    pass
+    """Raised where a construct opens at `MAX_DEPTH`: the line is read no further."""
 
 
 @functools.lru_cache(maxsize=16)
 def parse(line: str) -> Line:
-    """`line` read as bash reads it. Never raises: what bash would reject is `complete = False`."""
+    """`line` read as bash reads it, in one pass and linear time. Never raises: what bash would
+    reject is `complete = False`, and so is a line nesting past `MAX_DEPTH`, read no further
+    than where it went too deep. Read no further, rather than stepped over and read on: every
+    line a reader hands on as nested was then read whole within the budget, so a caller reading
+    those lines again (`hidden`, the state gate) is bounded by the same budget."""
     read = Line()
-    reader = _Reader(line or "", read)
     try:
-        reader.commands(0, closing=False, depth=0)
+        _Reader(line or "", read).commands(0, closing=False, depth=0)
     except _TooDeep:
         read.complete = False
     read.documents.sort(key=lambda document: document.opened)
@@ -287,12 +295,21 @@ class _Scan:
 
 
 class _Reader:
-    def __init__(self, text: str, into: Line, documents: list | None = None) -> None:
+    """Reads one text in one pass. A substitution's commands are read by a reader of its own over
+    the same text, sharing `found` and `memo`; every nested construct is read here, at the depth
+    it stands at, and never by a fresh reader starting again at the top (#437: each did, which
+    reset the bound and read each level again, in exponential time)."""
+
+    def __init__(self, text: str, into: Line, documents: list | None = None,
+                 memo: dict | None = None) -> None:
         self.text, self.into = text, into
         self.descriptor = ""
         self.after = 0
         # Every document of the line, a substitution's among them: they stand in the same text.
         self.found = into.documents if documents is None else documents
+        # What each nested construct read to, by kind, position and depth: `$((` that does not
+        # close as arithmetic is read again as `$( (`, and what nests inside it is read once.
+        self.memo: dict = {} if memo is None else memo
 
     def broken(self) -> None:
         self.into.complete = False
@@ -303,8 +320,6 @@ class _Reader:
         """Read commands from `at`; inside a substitution (`closing`) up to the `)` that closes it,
         returned. Commands are recorded only at the top: a substitution's are read again as a
         line of their own by whoever asks for it."""
-        if depth > _MAX_DEPTH:
-            raise _TooDeep
         scan, top = _Scan(at), not closing
         while scan.at < len(self.text):
             if self.skip(scan, top):
@@ -572,19 +587,17 @@ class _Reader:
                 self.broken()
             nested.append(body)
             piece = text[at:end]
-        elif text.startswith("$((", at) and _arithmetic_end(text, at + 3) is not None:
-            end = _arithmetic_end(text, at + 3)
-            nested.extend(_expansions_in(text[at + 3:end - 2]))
+        elif text.startswith("$((", at) and \
+                (end := self.arithmetic(at + 3, nested, depth)) is not None:
             piece = text[at:end]
         elif text.startswith("$(", at):
             inner = []
             end = self.substitution(at + 2, inner, [], nested, depth, opened="$(")
             piece = "".join(inner)
         elif text.startswith("${", at):
-            end = _braced_end(text, at + 2)
+            end = self.braced(at + 2, nested, depth)
             if end > len(text):
                 self.broken()
-            nested.extend(_expansions_in(text[at + 2:end - 1], braced=True))
             piece = text[at:end]
         else:
             name = _NAME.match(text, at + 1)
@@ -601,15 +614,120 @@ class _Reader:
     def substitution(self, at: int, typed: list[str], value: list[str], nested: list[str],
                      depth: int, opened: str) -> int:
         """Read the command line of a substitution opened at `at` up to its `)`; just past it."""
-        inner = _Reader(self.text, Line(), self.found)
-        end = inner.commands(at, closing=True, depth=depth + 1)
-        if not inner.into.complete or end >= len(self.text):
+        text, key = self.text, ("(", at, depth)
+        if key not in self.memo:
+            _deep_enough(depth)
+            inner = _Reader(text, Line(), self.found, self.memo)
+            end = inner.commands(at, closing=True, depth=depth + 1)
+            self.memo[key] = (end, inner.into.complete)
+        end, complete = self.memo[key]
+        if not complete or end >= len(text):
             self.broken()
-        nested.append(self.text[at:end])
-        piece = opened + self.text[at:end + 1]
+        nested.append(text[at:end])
+        piece = opened + text[at:end + 1]
         typed.append(piece)
         value.append(piece)
-        return min(end + 1, len(self.text))
+        return min(end + 1, len(text))
+
+    def braced(self, at: int, nested: list[str], depth: int) -> int:
+        """Just past the `}` closing a `${` whose text starts at `at` (past the end where none
+        does), the command lines its expansions run added to `nested`. Quotes, escapes and
+        nested expansions are not its braces."""
+        key = ("{", at, depth)
+        if key not in self.memo:
+            self.memo[key] = self.apart(self.read_braced, at, depth)
+        end, found, complete = self.memo[key]
+        nested.extend(found)
+        if not complete:
+            self.broken()
+        return end
+
+    def read_braced(self, at: int, depth: int, found: list[str]) -> int:
+        text = self.text
+        flags = {"quoted": False, "expands": False}
+        while at < len(text):
+            char = text[at]
+            if char == "\\":
+                at += 2
+            elif char == "'":
+                end = text.find("'", at + 1)
+                at = len(text) if end < 0 else end + 1
+            elif char == '"':
+                at = self.double(at + 1, [], [], found, depth + 1, flags)
+            elif char in "$\x60" and self.dollar(at, [], [], found, depth + 1, flags):
+                at = self.after
+            elif char == "}":
+                return at + 1
+            else:
+                at += 1
+        return len(text) + 1
+
+    def arithmetic(self, at: int, nested: list[str], depth: int) -> int | None:
+        """Just past the `))` closing `$((` whose text starts at `at`, the command lines it runs
+        added to `nested`; None where the parentheses do not close as arithmetic, which bash then
+        reads as a substitution of a subshell."""
+        key = ("((", at, depth)
+        if key not in self.memo:
+            self.memo[key] = self.apart(self.read_arithmetic, at, depth)
+        end, found, complete = self.memo[key]
+        if end is not None:
+            nested.extend(found)
+            if not complete:
+                self.broken()
+        return end
+
+    def read_arithmetic(self, at: int, depth: int, found: list[str]) -> int | None:
+        text = self.text
+        parens = 0
+        while at < len(text):
+            char = text[at]
+            if char in "'\"":
+                return None
+            if char == ")" and not parens:
+                return at + 2 if text.startswith("))", at) else None
+            parens += {"(": 1, ")": -1}.get(char, 0)
+            at = self.past_in_arithmetic(at, depth, found)
+        return None
+
+    def past_in_arithmetic(self, at: int, depth: int, found: list[str]) -> int:
+        """Just past what stands at `at` inside `$((…))`: an escape, an expansion, its command
+        lines added to `found`, or one character. A `$((` inside is its parentheses, counted by
+        the caller."""
+        text = self.text
+        if text[at] == "\\":
+            return at + 2
+        if text[at] in "$\x60" and not text.startswith("$((", at) and \
+                self.dollar(at, [], [], found, depth + 1, {"quoted": False, "expands": False}):
+            return self.after
+        return at + 1
+
+    def apart(self, read, at: int, depth: int) -> tuple:
+        """`read(at, depth, found)` with what it finds broken kept apart from the line's: `(its
+        answer, the command lines found, whether all it read was whole)`, so that a `$((` read
+        as arithmetic and then as a subshell breaks the line once, by the reading that holds."""
+        _deep_enough(depth)
+        found: list[str] = []
+        before, self.into.complete = self.into.complete, True
+        try:
+            end = read(at, depth, found)
+        finally:
+            complete, self.into.complete = self.into.complete, before
+        return end, found, complete
+
+    def expansions(self, at: int = 0) -> list[str]:
+        """The command lines bash runs when it expands this text as it expands a heredoc's
+        document, where a quote is a character: each `$(…)`, `$((…))` holding one, `${…}` and
+        backquote."""
+        text, found = self.text, []
+        while at < len(text):
+            if text[at] == "\\":
+                at += 2
+            elif text[at] in "$\x60" and \
+                    self.dollar(at, [], [], found, 0, {"quoted": False, "expands": False}):
+                at = self.after
+            else:
+                at += 1
+        return found
 
     # -- redirections and documents ------------------------------------------------------------
 
@@ -729,110 +847,16 @@ def _single_quoted(text: str) -> str:
     return "'" + text.replace("'", "'\\''") + "'"
 
 
-def _braced_end(text: str, at: int) -> int:
-    """Just past the `}` that closes a `${` whose text starts at `at`: quotes, escapes and nested
-    expansions are not its braces."""
-    depth = 1
-    while at < len(text):
-        past = _past_quoting(text, at)
-        if past != at:
-            at = past
-        elif text.startswith("${", at):
-            depth += 1
-            at += 2
-        elif text[at] == "}":
-            depth -= 1
-            at += 1
-            if not depth:
-                return at
-        else:
-            at += 1
-    return len(text) + 1
+def _deep_enough(depth: int) -> None:
+    """Where a construct opens `depth` levels in: at `MAX_DEPTH` the line is read no further."""
+    if depth >= MAX_DEPTH:
+        raise _TooDeep
 
 
-def _past_quoting(text: str, at: int) -> int:
-    """Just past the escape, quoted span, backquote or `$(…)` at `at`, as bash steps over it
-    looking for a brace; `at` where none stands there."""
-    char = text[at]
-    if char == "\\":
-        return at + 2
-    if char == "'":
-        end = text.find("'", at + 1)
-        return len(text) if end < 0 else end + 1
-    if char == '"':
-        return _past_double(text, at + 1)
-    return _past_substitution(text, at)
-
-
-def _past_substitution(text: str, at: int) -> int:
-    """Just past the backquote or `$(…)` at `at`; `at` where none stands there."""
-    if text[at] == "\x60":
-        return _backquoted(text, at + 1)[0]
-    if text.startswith("$(", at):
-        return _Reader(text, Line()).commands(at + 2, closing=True, depth=1) + 1
-    return at
-
-
-def _past_double(text: str, at: int) -> int:
-    reader = _Reader(text, Line())
-    return reader.double(at, [], [], [], 1, {"quoted": True, "expands": False})
-
-
-def _arithmetic_end(text: str, at: int) -> int | None:
-    """Just past the `))` closing `$((` whose text starts at `at`, or None where the parentheses
-    do not close as arithmetic, which bash then reads as a substitution of a subshell."""
-    depth = 0
-    while at < len(text):
-        char = text[at]
-        if char in "'\"":
-            return None
-        past = _past_in_arithmetic(text, at)
-        if past != at:
-            at = past
-            continue
-        if char == "(":
-            depth += 1
-        elif char == ")":
-            if not depth:
-                return at + 2 if text.startswith("))", at) else None
-            depth -= 1
-        at += 1
-    return None
-
-
-def _past_in_arithmetic(text: str, at: int) -> int:
-    """Just past the escape, backquote, `${…}` or `$(…)` at `at` inside `$((…))`; `at` where
-    none stands there. A `$((` is its parentheses, counted by the caller."""
-    if text[at] == "\\":
-        return at + 2
-    if text.startswith("${", at):
-        return _braced_end(text, at + 2)
-    if text.startswith("$((", at):
-        return at
-    return _past_substitution(text, at)
-
-
-def _expansions_in(text: str, braced: bool = False) -> Iterator[str]:
-    """The command lines bash runs when it expands `text` as it expands a heredoc's document (or,
-    `braced`, the inside of `${…}`): each `$(…)`, `$((…))` holding one, and backquote, nested."""
-    reader = _Reader(text, Line())
-    at = 0
-    while at < len(text):
-        char = text[at]
-        if char == "\\":
-            at += 2
-        elif braced and char == "'":
-            end = text.find("'", at + 1)
-            at = len(text) if end < 0 else end + 1
-        elif char in "$\x60":
-            nested: list[str] = []
-            if reader.dollar(at, [], [], nested, 1, {"quoted": False, "expands": False}):
-                yield from nested
-                at = reader.after
-            else:
-                at += 1
-        else:
-            at += 1
+def _expansions_in(text: str) -> list[str]:
+    """The command lines bash runs when it expands `text` as it expands a heredoc's document: a
+    text of its own, read by a reader of its own."""
+    return _Reader(text, Line()).expansions()
 
 
 # An escape inside `$'…'`, as bash 5 decodes it: a named one, up to three octal digits, up to two
@@ -867,13 +891,13 @@ def unwrapped(argv: list[str], through_cover: bool = True) -> list[str]:
     """`argv` from the program that really runs: leading `FOO=bar` assignments, the wrappers of
     `_WRAPPERS`, their options and the words they take, stripped.
 
-    Bounded rather than recursive: a line wrapping a wrapper eight deep is not a shape any
-    real command takes, and an unbounded walk over attacker-supplied argv is a loop.
+    Bounded rather than recursive: a line wrapping a wrapper `MOST_WRAPPERS` deep is not a
+    shape any real command takes, and an unbounded walk over attacker-supplied argv is a loop.
     """
-    for _ in range(8):
+    for _ in range(MOST_WRAPPERS):
         if not argv:
             return []
-        name = argv[0].rsplit("/", 1)[-1]
+        name = program_name(argv[0])
         if _a_lookup(argv):
             return argv
         if _is_assignment(argv[0]):
@@ -886,6 +910,16 @@ def unwrapped(argv: list[str], through_cover: bool = True) -> list[str]:
 
 
 _unwrap = unwrapped
+
+
+def program_name(word: str) -> str:
+    """The program a command's first word names, as every gate compares it: its directory gone,
+    written with either separator, and a `.exe` off. `/usr/bin/gh`, `C:\\…\\gh.exe` and `gh` are
+    one program; each reader taking its own basename was a spelling short somewhere (only the
+    CI reader knew a backslash). The sweep in tests/test_unreadable_input_is_bounded.py keeps a
+    basename from being taken by hand anywhere else."""
+    name = word.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    return name[:-4] if name[-4:].lower() == ".exe" else name
 
 
 def _a_lookup(argv: list[str]) -> bool:
@@ -925,7 +959,7 @@ def runs(line: str, program: str, *subcommand: str) -> list[list[str]]:
     """
     found: list[list[str]] = []
     for argv in commands(line):
-        name = argv[0].rsplit("/", 1)[-1]
+        name = program_name(argv[0])
         if name != program:
             continue
         argv = _subcommand_first(argv) if name == "gh" else argv
@@ -1058,7 +1092,7 @@ def only_reads(argv: list[str]) -> bool:
     subcommand of `GIT_READS`, with no door of its own opened?"""
     if not argv:
         return False
-    name = argv[0].rsplit("/", 1)[-1]
+    name = program_name(argv[0])
     args = without_redirections(argv[1:])
     if name == "git":
         from .gitpolicy import split_git
@@ -1149,23 +1183,34 @@ def hidden(line: str, program: str, *subcommand: str) -> bool:
     in front of it is no cover, every line the line runs (`lines_inside`) is read as a line, and
     a reader's arguments are data, as everywhere else.
     """
-    try:
-        return _hidden(line, [program, *subcommand], 0)
-    except RecursionError:
-        # Nested past what a stack can follow: read as running it, never as running nothing.
+    wanted = [program, *subcommand]
+    # A line not read whole (decision 0139), past `MAX_DEPTH` among them, is read as running it
+    # wherever its words stand in it.
+    if not parse(line).complete and _words(wanted).search(line):
         return True
+    return _hidden(line, wanted, 0, set())
 
 
-def _hidden(line: str, wanted: list[str], depth: int) -> bool:
-    if depth > _MAX_DEPTH:
+def _hidden(line: str, wanted: list[str], depth: int, seen: set[str]) -> bool:
+    """`hidden` for a line `depth` lines inside the one asked about. `seen`: the lines already
+    read for this question, each read once: `eval $(eval …)` hands on the same line two ways at
+    every level, and read each time that was 2^n."""
+    if depth > MAX_DEPTH:
         return True
-    for command in parse(line).commands:
-        argv = unwrapped(command.argv(), through_cover=False)
-        names = [word.rsplit("/", 1)[-1] for word in argv]
-        if names and not only_reads(argv) and \
-                any(_begins(names[at:], wanted) for at in range(1, len(names))):
-            return True
-    return any(_runs_text(inner, wanted, depth + 1) for inner in lines_inside(line))
+    if any(_runs_behind_a_word(command, wanted) for command in parse(line).commands):
+        return True
+    inner = [one for one in lines_inside(line) if one not in seen]
+    seen.update(inner)
+    return any(_runs_text(one, wanted, depth + 1, seen) for one in inner)
+
+
+def _runs_behind_a_word(command: Command, wanted: list[str]) -> bool:
+    """Does `command` run `wanted` after a word of its own that is no cover: `xargs`, `sudo`,
+    `exec`, `!`, a loop's `do`?"""
+    argv = unwrapped(command.argv(), through_cover=False)
+    names = [program_name(word) for word in argv]
+    return bool(names) and not only_reads(argv) and \
+        any(_begins(names[at:], wanted) for at in range(1, len(names)))
 
 
 def _begins(names: list[str], wanted: list[str]) -> bool:
@@ -1176,14 +1221,14 @@ def _begins(names: list[str], wanted: list[str]) -> bool:
     return names[:len(wanted)] == wanted
 
 
-def _runs_text(text: str, wanted: list[str], depth: int) -> bool:
+def _runs_text(text: str, wanted: list[str], depth: int, seen: set[str]) -> bool:
     """Does `text`, run as a shell line, run `wanted`? Matched as words where bash would not
     read it, which errs towards seeing the command."""
     read = parse(text)
     if not read.complete and _words(wanted).search(text):
         return True
-    return any(_begins([word.rsplit("/", 1)[-1] for word in _unwrap(command.argv())], wanted)
-               for command in read.commands) or _hidden(text, wanted, depth)
+    return any(_begins([program_name(word) for word in _unwrap(command.argv())], wanted)
+               for command in read.commands) or _hidden(text, wanted, depth, seen)
 
 
 def lines_inside(line: str) -> list[str]:
@@ -1198,19 +1243,31 @@ def lines_inside(line: str) -> list[str]:
 
 
 def lines_run_by(read: Line, at: int) -> list[str]:
-    """The command lines command `at` of `read` runs as lines of their own (`lines_inside`)."""
+    """The command lines command `at` of `read` runs as lines of their own (`lines_inside`),
+    each once."""
     command = read.commands[at]
-    out = command.nested()
-    argv = _unwrap(command.argv())
-    name = argv[0].rsplit("/", 1)[-1] if argv else ""
-    if name in _SCRIPT_RUNNERS:
-        out += argv[1:]
-        out += [" ".join(argv[1:])] if name in ("eval", "watch") else []
-        out += [printed for word in command.words for inner in word.nested
-                for printed in _printed_by(inner)]
+    out = command.nested() + _run_as_strings(command)
     if _a_shell_reads(read.commands, at):
         out += _written_for(command)
-    return out
+    return list(dict.fromkeys(out))
+
+
+def _run_as_strings(command: Command) -> list[str]:
+    """What a script runner (`bash -c`, `eval`, `ssh`) runs of its words, each a line of its
+    own, and what its substitutions print. A word that is one substitution and nothing else
+    runs what it prints, and the line it runs is in `Command.nested` already: read again as a
+    line of its own, `eval $(eval $(…))` handed every level on twice, and a reader that reads
+    each line it is handed took 2^n."""
+    argv = _unwrap(command.argv())
+    name = program_name(argv[0]) if argv else ""
+    if name not in _SCRIPT_RUNNERS:
+        return []
+    whole = {f"$({inner})" for word in command.words for inner in word.nested}
+    joined = " ".join(argv[1:])
+    run = [*argv[1:], joined] if name in ("eval", "watch") else argv[1:]
+    printed = [line for word in command.words for inner in word.nested
+               for line in _printed_by(inner)]
+    return [line for line in run if line not in whole] + printed
 
 
 def _written_for(command: Command) -> list[str]:
@@ -1220,7 +1277,7 @@ def _written_for(command: Command) -> list[str]:
     written += [found.target.value for found in command.redirections
                 if found.operator == "<<<" and found.target]
     argv = _unwrap(command.argv())
-    if argv and argv[0].rsplit("/", 1)[-1] in ("echo", "printf"):
+    if argv and program_name(argv[0]) in ("echo", "printf"):
         written.append(" ".join(argv[1:]))
     return written
 
@@ -1231,29 +1288,24 @@ def _printed_by(line: str) -> list[str]:
     out: list[str] = []
     for command in parse(line).commands:
         argv = _unwrap(command.argv())
-        if argv and argv[0].rsplit("/", 1)[-1] in ("echo", "printf", "cat"):
+        if argv and program_name(argv[0]) in ("echo", "printf", "cat"):
             out += _written_for(command)
     return out
 
 
 def _a_shell_reads(commands_: list[Command], at: int) -> bool:
-    """Is command `at` a script runner, or does its output reach one through pipes?"""
-    for command in commands_[at:]:
+    """Is command `at` a script runner, or does its output reach one through pipes? Walked from
+    `at`, not from a copy of the rest: asked of each command, a copy made 10,000 commands
+    quadratic."""
+    for index in range(at, len(commands_)):
+        command = commands_[index]
         argv = _unwrap(command.argv())
-        names = [word.rsplit("/", 1)[-1] for word in argv]
+        names = [program_name(word) for word in argv]
         if names and not only_reads(argv) and any(name in _SCRIPT_RUNNERS for name in names):
             return True
         if command.joint not in _PIPES:
             return False
     return False
-
-
-def substitutions(text: str, quoting: bool = True) -> list[str]:
-    """The command each outermost `$(…)` or backquote substitution in `text` runs; with
-    `quoting` False, as bash expands a heredoc's document, where a quote is a character."""
-    if not quoting:
-        return list(_expansions_in(text))
-    return [inner for command in parse(text).commands for inner in command.nested()]
 
 
 def _words(wanted: list[str]) -> re.Pattern[str]:

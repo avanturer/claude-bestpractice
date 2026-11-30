@@ -151,7 +151,9 @@ class Lines:
         self.marks += 2
         one, two = f"printf Z{self.marks}Z >&4", f"printf Z{self.marks + 1}Z >&4"
         forms = [f"$({one})", f"`{one}`", f'$({one} "$({two})")', f"$({one} `{two}`)",
-                 f"${{u:-$({one})}}", f"$({one}; {two})", f"$( {one} )"]
+                 f"${{u:-$({one})}}", f"$({one}; {two})", f"$( {one} )",
+                 # Nested where the readers of `${…}` and `$((…))` once started again (#437).
+                 f"${{u:-${{v:-$({one})}}}}", f"$(( $({one}) ))", f'${{u:-"$({one} $(( $({two}) )))"}}']
         if quoted:
             forms += [f"\\$({one})", f"\\`{one}\\`"]
         return tuple(forms)

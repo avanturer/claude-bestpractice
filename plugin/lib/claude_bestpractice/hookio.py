@@ -247,6 +247,10 @@ def read_event(stream: Any = None) -> HookEvent:
         raw = json.loads(text)
     except json.JSONDecodeError as exc:
         raise HookInputError(f"malformed event payload: {exc}") from exc
+    except RecursionError as exc:
+        # `json` reads nesting by recursion and has no depth of its own to set: a payload nested
+        # past the stack is one no gate can read, refused as malformed (#437, decision 0069).
+        raise HookInputError("event payload nested past what can be read") from exc
     if not isinstance(raw, dict):
         raise HookInputError("event payload was not an object")
     return HookEvent(raw)

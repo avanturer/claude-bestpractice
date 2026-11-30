@@ -25,6 +25,7 @@ says whether its first line is inside a string.
 from __future__ import annotations
 
 import ast
+import itertools
 import re
 import textwrap
 from collections import Counter
@@ -194,11 +195,21 @@ def statements(tokens: list[Token]) -> list[list[Token]]:
 def sql_findings(text: str) -> list[Finding]:
     """The findings of the SQL `text`, and of the SQL it runs: the body of a `DO` block and
     the strings an `EXECUTE` is given."""
+    # A stack of the statements still to read, not recursion: `DO $a$ DO $b$ … $b$ $a$` nests
+    # with no quoting to pay for it, and 1,500 deep raised RecursionError in the gate (#437).
     out: list[Finding] = []
-    for statement in statements(sql_tokens(text)):
+    stack = [iter(statements(sql_tokens(text)))]
+    while stack:
+        statement = next(stack[-1], None)
+        if statement is None:
+            stack.pop()
+            continue
         spelled = " ".join(text for _, text in statement)
         out += [Finding(kind, what, spelled) for kind, what in _what_it_does(statement)]
-        out += [found for inner in _run_inside(statement) for found in sql_findings(inner)]
+        inner = _run_inside(statement)
+        if inner:
+            stack.append(itertools.chain.from_iterable(
+                statements(sql_tokens(each)) for each in inner))
     return out
 
 
@@ -418,22 +429,41 @@ def _rolls_back(node: ast.AST) -> bool:
 
 
 def _string_of(node: ast.AST) -> str | None:
-    """The text a string expression spells, its values as words; None for any other."""
+    """The text a string expression spells, its values as words; None for any other. `a + b`
+    and `a % b` spell the left and the right, a value where the right is no string, and None
+    where the left is none. Walked with a stack: 1,500 `+` in a row raised RecursionError in
+    the gate (#437)."""
+    stack: list[tuple[ast.AST, bool]] = [(node, False)]
+    spelled: list[str | None] = []
+    while stack:
+        current, joined = stack.pop()
+        if not _concatenation(current):
+            spelled.append(_literal(current))
+        elif not joined:
+            stack.append((current, True))
+            if isinstance(current.op, ast.Add):
+                stack.append((current.right, False))
+            stack.append((current.left, False))
+        else:
+            right = spelled.pop() if isinstance(current.op, ast.Add) else None
+            left = spelled.pop()
+            spelled.append(None if left is None else
+                           left + (right if right is not None else _A_VALUE))
+    return spelled[0]
+
+
+def _concatenation(node: ast.AST) -> bool:
+    return isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod))
+
+
+def _literal(node: ast.AST) -> str | None:
+    """A string constant, or an f-string with its values as words; None for any other."""
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else None
     if isinstance(node, ast.JoinedStr):
-        return "".join(_string_of(part) or _A_VALUE for part in node.values)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
-        return _joined(node)
+        return "".join(part.value if isinstance(part, ast.Constant) else _A_VALUE
+                       for part in node.values)
     return None
-
-
-def _joined(node: ast.BinOp) -> str | None:
-    """The text `a + b` or `a % b` spells, a value where the right is no string; None where the
-    left is none."""
-    left = _string_of(node.left)
-    right = _string_of(node.right) if isinstance(node.op, ast.Add) else None
-    return None if left is None else left + (right if right is not None else _A_VALUE)
 
 
 def _called(node: ast.AST) -> list[Finding]:
@@ -442,11 +472,19 @@ def _called(node: ast.AST) -> list[Finding]:
         return []
     name = node.func.attr if isinstance(node.func, ast.Attribute) else \
         node.func.id if isinstance(node.func, ast.Name) else ""
-    spelled = ast.unparse(node)
     named = {keyword.arg for keyword in node.keywords}
     if name in _LOSING_CALLS or named & _LOSING_KEYWORDS.get(name, frozenset()):
-        return [Finding(SCHEMA, name, spelled)]
-    return [Finding(DATA, name, spelled)] if name in _ROW_CALLS else []
+        return [Finding(SCHEMA, name, _spelled(node, name))]
+    return [Finding(DATA, name, _spelled(node, name))] if name in _ROW_CALLS else []
+
+
+def _spelled(node: ast.Call, name: str) -> str:
+    """A call as `ast.unparse` spells it, which recurses as deep as the call nests (#437): past
+    what the stack holds, its name and `(…)`."""
+    try:
+        return ast.unparse(node)
+    except RecursionError:
+        return f"{name}(…)"
 
 
 # ---------------------------------------------------------------------------------------------

@@ -145,13 +145,28 @@ def _split_items(value: str) -> list[str]:
 _TOKEN = re.compile(r"\*\*/|/\*\*$|\*\*|\*|\?|\[[^\]]*\]|.", re.DOTALL)
 
 
+# Past this many alternatives a rule's glob matches nothing: `{a,b}` twenty times over is a
+# million, and a rule file is a repository's text, read on every edit (#437).
+_MOST_ALTERNATIVES = 256
+
+
 def _expand(pattern: str) -> list[str]:
-    """Brace expansion, innermost first: `src/*.{ts,tsx}` is `src/*.ts` and `src/*.tsx`."""
-    match = re.search(r"\{([^{}]*)\}", pattern)
-    if not match:
-        return [pattern]
-    head, tail = pattern[:match.start()], pattern[match.end():]
-    return [out for option in match.group(1).split(",") for out in _expand(head + option + tail)]
+    """Brace expansion, innermost first: `src/*.{ts,tsx}` is `src/*.ts` and `src/*.tsx`. A
+    worklist, not recursion: 1,100 groups raised RecursionError. Empty past
+    `_MOST_ALTERNATIVES`."""
+    done: list[str] = []
+    pending = [pattern]
+    while pending:
+        if len(done) + len(pending) > _MOST_ALTERNATIVES:
+            return []
+        one = pending.pop()
+        match = re.search(r"\{([^{}]*)\}", one)
+        if not match:
+            done.append(one)
+            continue
+        head, tail = one[:match.start()], one[match.end():]
+        pending += [head + option + tail for option in reversed(match.group(1).split(","))]
+    return done
 
 
 @functools.lru_cache(maxsize=512)
