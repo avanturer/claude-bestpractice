@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -73,9 +72,22 @@ VERDICTS = "verdicts"
 # named mid-sentence, is no verdict.
 _VERDICT = re.compile(r"(?i)[\s*_`]*VERDICT\b\W{0,6}(\d+)\s+blocking")
 # How much of a reviewer's reply is kept with its verdict, for the review after it: its findings
-# open it, ranked by damage, so the head is what is kept. Its verdict lines are not: the next
-# reviewer is told the count, and a verdict echoed in its own reply would be read as its own.
-FINDINGS_CHARS = 2_500
+# open it, ranked by damage, so the head is what is kept, and a whole reply (~600 words, the
+# replies measured ran 3.5-4k characters) fits. Its verdict lines are not: the next reviewer is
+# told the count, and a verdict echoed in its own reply would be read as its own. A reply past it
+# is kept cut and its row says so (`FINDINGS_CUT`): what the next reviewer never sees it cannot
+# check, so after a blocking one it reads the whole diff again (`_findings_lost`).
+FINDINGS_CHARS = 5_000
+FINDINGS_CUT = "findings_cut"
+# The most a reviewer's SubagentStart brief gives the review section. `subagent-brief` adds what
+# the section takes to its own 7,000, and Claude Code keeps 10,000 characters of one hook's context
+# (`hookio.MAX_ADDITIONAL_CONTEXT_CHARS`; past it the rest is a file the agent is pointed at), so
+# this is all there is: of it `_HEADER_CHARS` for what was read and how to see what changed, the
+# rest for the findings, and findings past that are handed as a file the section names.
+REVIEW_BRIEF_CHARS = 3_000
+_HEADER_CHARS = 1_000
+# Of `_Since.whole_because`, what the section says: each reason names up to three paths.
+_BECAUSE_CHARS = 600
 # How a reviewer's brief opens when a review of its branch came back before it: the definition
 # (plugin/agents/independent-reviewer.md) says what each asks of it. Each is a fact about the
 # branch; the definition holds the instruction.
@@ -438,10 +450,9 @@ def _how_to_review(since: _Since | None, head: str, blocking: dict[str, Any] | N
     where what changed is enough. `since` is the review before (None where none came back);
     `blocking`, the blocking verdict row the session is told to fix first."""
     if blocking is not None:
-        if blocking.get("findings"):
-            kept = "its brief hands it these findings and what changed since"
-        else:
-            kept = "it reads the whole diff again: these findings were not kept"
+        lost = _findings_lost(blocking)
+        kept = f"it reads the whole diff again: {lost}" if lost else \
+            "its brief hands it these findings and what changed since"
         return ("Fix them and spawn the `independent-reviewer` again on the result: "
                 f"{kept}. Its `VERDICT: 0 blocking` clears this, and so does new code. Or show "
                 "the founder what it found: their `+merge` after seeing this merges past it")
@@ -457,9 +468,9 @@ def _how_to_review(since: _Since | None, head: str, blocking: dict[str, Any] | N
                 "the diff as it stands is what counts")
     return (f"{read}; only what changed since needs reading. Spawn a new "
             f"`independent-reviewer` agent in this pull request's tree, prompted \"Review what "
-            f"changed since {since.head[:8]}\": its brief hands it `git diff {since.head[:8]} "
-            f"{head[:8]} -- <the files>` and the earlier findings, and its start on the diff as it "
-            "stands is what counts. A new one, not the earlier one resumed with SendMessage: "
+            f"changed since {since.head[:8]}\": its brief hands it the command that shows what "
+            f"changed from {since.head[:8]} to {head[:8]} in the pull request's own files, and the "
+            "earlier findings, and its start on the diff as it stands is what counts. A new one, not the earlier one resumed with SendMessage: "
             "that one carries its whole first read, and its reply is not the Agent call's")
 
 
@@ -467,13 +478,15 @@ def _how_to_review(since: _Since | None, head: str, blocking: dict[str, Any] | N
 class _Since:
     """The newest review of a branch that came back, as the next review of it reads it: the
     commit it read, its count and kept findings, what changed since in the pull request's own
-    files, and why the next one reads the whole diff again ("" where what changed is enough)."""
+    files, why the next one reads the whole diff again ("" where what changed is enough), and the
+    commit the trunk the pull request is measured from was at."""
 
     head: str
     blocking: int
     findings: str
     changed: dict[str, int]
     whole_because: str
+    trunk: str
 
 
 def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str, head: str,
@@ -487,7 +500,7 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
     `git diff <its head> <head>` over the files the pull request changes at either head, so a
     base merge or a rebase brings in none of the trunk's own changes. The whole diff again where
     what changed is past `FULL_PATH_LOGIC_LINES` itself, where it reaches a risky kind of
-    place the earlier diff did not, or where a blocking verdict's findings were not kept."""
+    place the earlier diff did not, or where a blocking verdict's findings were not kept whole."""
     row, trunk = _newest_review(ctx, record, branch) if branch and patch else ({}, "")
     if not row or row.get("patch") == patch:
         return None
@@ -496,9 +509,22 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
     files = sorted(set(before) | set(_numstat(ctx, [f"{trunk}...{head}"])))
     changed = _numstat(ctx, [then, head, "--", *files]) if files else {}
     blocking, findings = int(row.get("blocking") or 0), str(row.get("findings") or "")
-    why = ["its findings were not kept"] if blocking and not findings else []
+    lost = _findings_lost(row) if blocking else ""
+    at = (_git(ctx, ["rev-parse", "--verify", "--quiet", f"{trunk}^{{commit}}"]) or "").strip()
     return _Since(then, blocking, findings, changed,
-                  "; ".join(why + _past_what_was_read(ctx, before, _Diff(then, head, changed))))
+                  "; ".join(([lost] if lost else [])
+                            + _past_what_was_read(ctx, before, _Diff(then, head, changed))),
+                  at or trunk)
+
+
+def _findings_lost(row: dict[str, Any]) -> str:
+    """Why the review after the verdict `row` cannot check all its findings, "" where it can: the
+    one test of it, for the refusal that asks for that review and the brief that starts it."""
+    if not row.get("findings"):
+        return "its findings were not kept"
+    if row.get(FINDINGS_CUT):
+        return f"its findings were cut at {FINDINGS_CHARS:,} characters"
+    return ""
 
 
 def _newest_review(ctx: GitContext, record: dict[str, Any], branch: str) -> tuple[dict[str, Any], str]:
@@ -527,21 +553,64 @@ def _past_what_was_read(ctx: GitContext, before: dict[str, int], delta: _Diff) -
            "read" for kind, paths in new.items()]
 
 
-def _review_brief(since: _Since | None) -> str:
-    """What an `independent-reviewer` starting after `since` is told of it: the head the
-    earlier review read, its count, what changed since and its findings. "" where none came back."""
+def _review_brief(since: _Since | None, findings_file: str = "") -> str:
+    """What an `independent-reviewer` starting after `since` is told of it, within
+    `REVIEW_BRIEF_CHARS`: the head the earlier review read, its count, how to see what changed
+    since, and its findings, those past the room left named in `findings_file`, where
+    `_hand_over_findings` wrote them. "" where none came back.
+
+    Findings that do not fit and could not be written down take the whole diff again: a delta
+    reviewer told of part of them is told the rest was read."""
     if since is None:
         return ""
+    label = "\nThe earlier review's findings"
+    room = REVIEW_BRIEF_CHARS - _HEADER_CHARS - len(label) - 2
+    because = since.whole_because or ("" if len(since.findings) <= room or findings_file
+                                      else "its findings do not fit this brief")
     said = f"an `independent-reviewer` read this pull request's diff at {since.head} and came " \
         f"back `VERDICT: {since.blocking} blocking`"
-    if since.whole_because:
-        text = f"{WHOLE_REVIEW}: {said}. What changed since takes the whole diff again: " \
-            f"{since.whole_because}."
+    if because:
+        cut = because if len(because) <= _BECAUSE_CHARS else because[:_BECAUSE_CHARS - 1] + "…"
+        text = f"{WHOLE_REVIEW}: {said}. What changed since takes the whole diff again: {cut}."
     else:
-        files = " ".join(shlex.quote(path) for path in sorted(since.changed))
-        text = f"{DELTA_REVIEW}: {said}. What changed since, in the pull request's own files: " \
-            f"`git diff {since.head} HEAD -- {files}`."
-    return text + (f"\nThe earlier review's findings:\n{since.findings}" if since.findings else "")
+        text = f"{DELTA_REVIEW}: {said}. What changed since, in {len(since.changed)} of the pull " \
+            f"request's own files: `{_delta_command(since)}`."
+    if not since.findings:
+        return text
+    if len(since.findings) <= room:
+        return f"{text}{label}:\n{since.findings}"
+    where = f"; all of them are in {findings_file}: read it before you start" if findings_file else ""
+    total = f" of {len(since.findings):,} characters{where}"
+    shown = max(0, room - len(f", the first {room:,}{total}"))
+    return f"{text}{label}, the first {shown:,}{total}:\n{since.findings[:shown]}"
+
+
+def _delta_command(since: _Since) -> str:
+    """The command that shows what changed from `since.head` to HEAD in the files the pull
+    request changes at either head, measured from the trunk's commit: the files are listed by
+    git as it runs, not in the brief, so no count of them outgrows it (a list of ~120 filled the
+    whole brief and the fence cut it unsaid). `-z` and `xargs -0` keep any name whole and
+    split a list past the command line's limit; Git Bash on Windows runs it as bash does."""
+    return (f"{{ git diff --name-only -z {since.trunk}...{since.head}; "
+            f"git diff --name-only -z {since.trunk}...HEAD; }} | xargs -0 git diff {since.head} HEAD --")
+
+
+def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> str:
+    """Where the findings `since` kept are written whole for the reviewer starting after it,
+    who is pointed there when they outgrow the brief; "" where there are none or the write
+    failed. One file a branch, written again at each start: every reviewer of it reads the same
+    newest verdict."""
+    from . import evidence
+
+    if since is None or not since.findings:
+        return ""
+    path = store.tier_b(ctx, REVIEWS_DIR, f"{evidence._record_name(branch)}.findings.md")
+    try:
+        store.ensure_dir(path.parent)
+        store.atomic_write(path, since.findings + "\n")
+    except OSError:
+        return ""
+    return str(path)
 
 
 def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
@@ -559,7 +628,8 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     patch = patch_of(ctx, record, "HEAD")
     if not patch:
         return ""
-    brief = _review_brief(_since_the_last_review(ctx, record, ctx.branch, ctx.head, patch))
+    since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
+    brief = _review_brief(since, _hand_over_findings(ctx, ctx.branch, since))
     began = {agent_id: {"patch": patch, "head": ctx.head}} if agent_id else {}
     try:
         with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
@@ -641,7 +711,10 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) 
     branch, row = _a_verdict(ctx, agent_id, blocking, at or time.time())
     if row is None:
         return False
-    row["findings"] = _findings_in(reply)
+    findings = _findings_in(reply)
+    row["findings"] = findings[:FINDINGS_CHARS]
+    if len(findings) > FINDINGS_CHARS:
+        row[FINDINGS_CUT] = True
     try:
         with store.guarded_json(_reviews_file(ctx, branch), default={}) as box:
             held = box[0] if isinstance(box[0], dict) else {}
@@ -654,9 +727,9 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) 
 
 def _findings_in(reply: str) -> str:
     """What of a reviewer's reply the review after it is handed: the reply without its verdict
-    lines, credentials scrubbed, its head up to `FINDINGS_CHARS`."""
+    lines, credentials scrubbed, whole; `heard_a_review` keeps up to `FINDINGS_CHARS` of it."""
     kept = [line for line in redact.strip_control(reply).splitlines() if not _VERDICT.match(line)]
-    return redact.scrub("\n".join(kept).strip())[:FINDINGS_CHARS]
+    return redact.scrub("\n".join(kept).strip())
 
 
 def _a_verdict(ctx: GitContext, agent_id: str, blocking: int,

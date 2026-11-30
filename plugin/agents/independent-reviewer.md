@@ -49,11 +49,11 @@ The brief may open with one of two lines about a review of this branch that came
 you. They decide your scope, whatever the prompt says about it.
 
 - **"Review only what changed since an earlier review"**: that review read the diff at the
-  commit it names; you read what changed after it, with the `git diff <that commit> HEAD -- …`
-  the brief gives. Every hunk of it is yours, and so is any code the hunk changes the behaviour
+  commit it names; you read what changed after it, with the command the brief gives, which lists
+  the pull request's files itself. Every hunk of it is yours, and so is any code the hunk changes the behaviour
   of: callers, the tests that cover it, the invariants in `entities.yaml` it touches. Code
   outside that reach was reviewed already; do not read it for findings. Each blocking finding
-  the brief quotes is yours to check: fixed by what changed (say where), or still blocking and
+  the brief quotes, and in the file it names where they did not all fit, is yours to check: fixed by what changed (say where), or still blocking and
   counted in your verdict. A fix that only silences a finding, by weakening its test or
   catching its error, is not a fix.
 - **"Review the whole diff again after an earlier review"**: review the whole diff as above,

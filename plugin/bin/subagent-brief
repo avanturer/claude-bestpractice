@@ -130,7 +130,13 @@ def main() -> None:
         except Exception:  # noqa: BLE001 - a map is a hint; never fail a spawn over one
             pass
     brief = "\n\n".join(p for p in parts if p.strip())
-    hookio.emit_context("SubagentStart", brief, limit=BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000,
+    # Raised by what the review section takes, at most `mergecheck.REVIEW_BRIEF_CHARS`: it goes
+    # first and the fence cuts last, so without its room it pushed out the founder's newest words
+    # and the card. Any other agent's brief is the size it was; the sum stays within the 10,000
+    # characters Claude Code keeps of one hook's context.
+    hookio.emit_context("SubagentStart", brief,
+                        limit=min(BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000 + len(scope),
+                                  hookio.MAX_ADDITIONAL_CONTEXT_CHARS),
                         lead=DELEGATION)
 
 
