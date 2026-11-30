@@ -282,9 +282,9 @@ class TestTheStopGateLetsTheFounderIn(RepoCase):
         proc, _ = self.stop(slow=0)
         self.assertIn("additionalContext", proc.stdout, "precondition: a finish is asked")
 
-    def test_a_block_the_turn_ended_on_is_still_asked_about_once(self):
-        """Decision 0014: a turn that ends on a refusal nothing answered is asked about it once.
-        Their message then reaches the session with its next call."""
+    def test_a_block_the_turn_ended_on_is_not_asked_about(self):
+        """The turn ends for their message, and the refusal it ended on is not asked about
+        again: the refusal said what to do (decision 0141)."""
         self.work()
         # Put together here rather than written out: a credential-shaped literal in a test file
         # is what the commit review and every secret scanner exist to flag.
@@ -295,8 +295,8 @@ class TestTheStopGateLetsTheFounderIn(RepoCase):
                            "content": 'API_TOKEN = "' + token + '"\n'},
         })
         proc, _ = self.stop(slow=60, said="+merge")
-        self.assertEqual(2, proc.returncode, proc.stdout + proc.stderr)
-        self.assertIn("ending on a block nothing was done about", proc.stderr)
+        self.assertNotEqual(2, proc.returncode, proc.stdout + proc.stderr)
+        self.assertNotIn("nothing was done about", proc.stderr)
         self.assertTrue((evidence.last_run(self.ctx()) or {}).get("cut_short"))
 
     def test_with_more_to_refuse_it_refuses_and_still_records_the_cut(self):

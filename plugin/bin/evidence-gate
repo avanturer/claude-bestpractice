@@ -620,57 +620,6 @@ def _drift_refusal(ctx, event, rec: sessions.SessionRecord, drift: list[str],
     )
 
 
-def _take_refusal(ctx, rec) -> dict:
-    """The block this session was last given, cleared from the record as it is read.
-
-    Cleared on EVERY Stop, whatever the gate goes on to decide. The question is about the
-    turn that just ended, so carrying the marker into the next turn would hold an
-    answered block against work that has nothing to do with it — which is what happened
-    across the lifecycle fixture: refused in one phase, still being asked about it three
-    phases and two suite runs later.
-    """
-    pending = rec.refusal if isinstance(rec.refusal, dict) else {}
-    if pending:
-        sessions.touch(ctx, rec.session_id, refusal={})
-    return pending
-
-
-def _refuse_to_end_on_an_unanswered_block(ctx, rec, pending: dict) -> None:
-    """Refuse, once, a turn that ends on a block from this plugin nothing was done about.
-
-    Asked LAST, where the turn would otherwise be allowed to end. Everything above is
-    about the tree and answers first; this is about the shape of the turn, and putting it
-    earlier would have it speak over the evidence demand that is the whole point of the
-    gate.
-
-    What it refuses is not the refusal — that one already happened and may well have been
-    right. It is what the founder keeps being handed instead of their work: a gate says
-    no, the session stops and reports that a plugin is in its way, and the person who
-    installed this so they would not have to read hooks is asked what to do about a hook.
-    The session is the one that can tell a right gate from a wrong one; it has the
-    refusal, the call and the repository, and the founder has a sentence in a chat window.
-
-    Raised at most ONCE per refusal — `_take_refusal` clears it before this can fire,
-    exactly like the pull-request hand-off — and never for the refusals that genuinely
-    wait on a person: `deny_for_founder` records nothing, so an unapproved merge still
-    ends the turn (decision 0006).
-    """
-    if not pending or rec.tool_calls > int(pending.get("calls") or 0):
-        return
-    unresolved = pending
-    hookio.block(
-        "claude-bestpractice: this turn is ending on a block nothing was done about:\n"
-        f"  {unresolved.get('said') or 'a gate refused a call'}\n"
-        "  That block is this session's to resolve. Either the gate is right — in which "
-        "case what it asked for is still owed and the work is unfinished — or it is "
-        "wrong, and "
-        '`claude-bp-report defect "<what it refused and why that is wrong>"` records it '
-        "against the plugin without costing this turn.\n"
-        "  Pick one, then finish the work by the shortest correct route. Reporting a "
-        "gate to the founder is not a finish, and this is asked once."
-    )
-
-
 def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list, list]:
     """(exempt, everything, changed): what a Stop leaves out of the diff, every path in it,
     and the paths it judges."""
@@ -948,9 +897,6 @@ def main() -> None:
     # A session that went on to another branch is measured from where that one left the trunk.
     rec = sessions.follow_the_branch(ctx, rec)
 
-    # Read and cleared here, at the top, so it can only ever be about THIS turn.
-    pending_refusal = _take_refusal(ctx, rec)
-
     resolved_stage, _ = stage.current(ctx, cfg.stage_override)
     gates = stage.gates_for(resolved_stage)
 
@@ -1072,11 +1018,6 @@ def main() -> None:
             pullrequest.refresh_blockers(ctx, ctx.branch)
 
     if not changed:
-        # A turn that wrote nothing is the commonest way to end on a block: the write was
-        # refused, so there is nothing to verify and nothing above this has anything to
-        # say. Asked here as well as at the verified exit, and nowhere earlier — the
-        # checks between the two are about the tree and answer first.
-        _refuse_to_end_on_an_unanswered_block(ctx, rec, pending_refusal)
         _allow(ctx, rec, cfg, opener, shell, at_work)
 
     # Which suites answer for these files. In a single-project repository this is the one
@@ -1314,9 +1255,6 @@ def main() -> None:
         # which a merge reads as no green. With nothing else to say, the turn is theirs now.
         evidence.record_cut_short(ctx, list(cfg.test_command or ()))
         if not problems:
-            # A block the turn ended on with nothing done about it is still asked about, once
-            # (decision 0014): their message then reaches the session with its next call.
-            _refuse_to_end_on_an_unanswered_block(ctx, rec, pending_refusal)
             sys.stderr.write(
                 "claude-bestpractice: the founder wrote while the suite ran, so it was stopped "
                 "and the turn ends for their message. Nothing was verified: the suite runs at "
@@ -1333,7 +1271,6 @@ def main() -> None:
         if waiting_merge:
             _bump_blocks(ctx, rec, 0)
             hookio.tell(waiting_merge)
-        _refuse_to_end_on_an_unanswered_block(ctx, rec, pending_refusal)
         if paused is not None:
             sys.stderr.write(
                 f"claude-bestpractice: paused, not finished — {paused.id} waits on: "

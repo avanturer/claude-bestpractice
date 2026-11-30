@@ -155,8 +155,7 @@ A refusal from this plugin is yours to resolve, and the founder is not the next 
    nothing and sends nothing without `claude-bp-report send`. Then take the shortest
    correct route to the same work.
 
-Reporting a gate to the founder is not a finish, and the Stop gate refuses a turn that
-ends on a block nothing was done about. The exceptions are the refusals that genuinely
+Reporting a gate to the founder is not a finish. The exceptions are the refusals that genuinely
 wait on a person — an unapproved merge, a production deploy, a switch that is theirs to
 set. Those say so, and stopping is the right answer to them.
 
