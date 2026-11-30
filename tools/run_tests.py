@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import subprocess
+import signal
 import sys
 import tempfile
 import time
@@ -280,6 +281,25 @@ def collect(scratch: Path, count: int) -> list[dict]:
     return results
 
 
+def failure(bucket: list[str], code: int, log: Path) -> str:
+    """A failing shard as the report shows it: what it held, how it ended, then its log. A shard
+    the kernel killed (out of memory, say) can leave an empty log; this line is then all there is."""
+    how = f"killed by {signal.Signals(-code).name}" if code < 0 else f"exit {code}"
+    held = ", ".join(bucket[:6]) + (f" and {len(bucket) - 6} more" if len(bucket) > 6 else "")
+    said = log.read_text(encoding="utf-8", errors="replace").rstrip() if log.exists() else ""
+    return f"\n--- failing shard ({how}): {held}\n{said or '(it printed nothing)'}"
+
+
+def keep_times(path: Path, measured: list[dict]) -> bool:
+    """Record the times, or say they were not kept: they only balance the next run's shards, and
+    a git dir a sandbox will not let this write must not turn a green run red."""
+    try:
+        record_times(path, measured)
+    except OSError:
+        return False
+    return True
+
+
 def choose_jobs(requested: int | None, record: dict) -> tuple[int, str]:
     """The shard count and the line that says where it came from."""
     if requested:
@@ -312,13 +332,14 @@ def main() -> int:
     buckets = shards(weigh(counts, record["classes"]), jobs)
     with tempfile.TemporaryDirectory(prefix="claude-bestpractice-shards-") as scratch:
         running = [start(bucket, Path(scratch), i) for i, bucket in enumerate(buckets)]
-        failed = [log.read_text(encoding="utf-8") for proc, log in running if proc.wait() != 0]
-        record_times(path, collect(Path(scratch), len(buckets)))
+        failed = [failure(bucket, proc.wait(), log)
+                  for bucket, (proc, log) in zip(buckets, running) if proc.wait() != 0]
+        kept = keep_times(path, collect(Path(scratch), len(buckets)))
 
     elapsed = time.time() - started
     if failed:
         for output in failed:
-            print(f"\n--- failing shard\n{output.rstrip()}")
+            print(output)
         print(f"\n{len(failed)} of {len(running)} shard(s) failed in {elapsed:.0f}s", file=sys.stderr)
         # Say it here rather than let a green `make check` be the discovery. A shard that
         # passes alone and fails in the serial run is state leaking between tests, which is
@@ -326,7 +347,8 @@ def main() -> int:
         print("`make test` runs the same tests in one process — the gate is that one.", file=sys.stderr)
         return 1
 
-    print(f"{len(counts)} class(es) across {len(running)} shard(s) ({why}): OK in {elapsed:.0f}s")
+    print(f"{len(counts)} class(es) across {len(running)} shard(s) ({why}): OK in {elapsed:.0f}s"
+          + ("" if kept else f" (times not kept: {path} cannot be written)"))
     return 0
 
 

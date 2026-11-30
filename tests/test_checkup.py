@@ -302,10 +302,6 @@ class TestTheStubGh(unittest.TestCase):
         self.assertIn(["pr", "merge"], logged)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestAStoppedCheckupStartsNothing(unittest.TestCase):
     """Review of 2.25.0: after Ctrl-C the next step of a scenario started 40 ms later, unstopped."""
 
@@ -322,3 +318,22 @@ class TestAStoppedCheckupStartsNothing(unittest.TestCase):
         with self.assertRaises(checkup.Stopped):
             checkup._session(run, place, ["true"], "x")
         self.assertEqual(set(), run.started)
+
+
+class TestASignalStopsItAsCtrlCDoes(unittest.TestCase):
+    """Review of 2.25.0: SIGTERM or SIGHUP (a closed terminal, a killed make) ended the checkup
+    without stopping its sessions, each in a process group of its own."""
+
+    def test_term_and_hup_raise_keyboard_interrupt(self):
+        import signal
+
+        saved = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}
+        self.addCleanup(lambda: [signal.signal(sig, how) for sig, how in saved.items()])
+        checkup._stopped_as_by_ctrl_c()
+        for sig in saved:
+            with self.subTest(sig=sig.name), self.assertRaises(KeyboardInterrupt):
+                signal.raise_signal(sig)
+
+
+if __name__ == "__main__":
+    unittest.main()

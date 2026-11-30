@@ -154,5 +154,31 @@ class TestItRunsAsWideAsTheMachineHolds(unittest.TestCase):
         self.assertIn("state leaking between tests", runner().__doc__)
 
 
+class TestWhatARunLeavesBehind(unittest.TestCase):
+    """Review of 2.25.0: a failing shard was reported as a bare line, and a git dir the runner
+    could not write turned a green run into a traceback."""
+
+    def test_a_failing_shard_names_what_it_held_and_how_it_ended(self):
+        import signal
+
+        log = Path(tempfile.mkdtemp()) / "shard.log"
+        said = runner().failure([f"m.C{i}" for i in range(8)], -signal.SIGKILL, log)
+        self.assertIn("killed by SIGKILL", said)
+        self.assertIn("m.C0", said)
+        self.assertIn("2 more", said)
+        self.assertIn("printed nothing", said)
+        log.write_text("FAILED (failures=1)\n")
+        self.assertIn("exit 1", runner().failure(["m.A"], 1, log))
+        self.assertIn("FAILED (failures=1)", runner().failure(["m.A"], 1, log))
+
+    def test_times_that_cannot_be_written_are_not_a_failure(self):
+        where = Path(tempfile.mkdtemp())
+        where.chmod(0o500)
+        self.addCleanup(where.chmod, 0o700)
+        if os.access(where, os.W_OK):
+            self.skipTest("running as a user every directory is writable to")
+        self.assertFalse(runner().keep_times(where / "times.json", []))
+
+
 if __name__ == "__main__":
     unittest.main()
