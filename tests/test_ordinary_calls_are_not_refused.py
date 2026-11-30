@@ -53,9 +53,6 @@ ORDINARY_LINES = (
     "hookErrors\": \\[\\{|preventedContinuation\": true|blocking error|PreToolUse:[A-Za-z]+ hook' "
     "'/home/u/.claude/projects/-home-u-dev-shop/01e108e1.jsonl' > "
     f"'{SCRATCH}'/hits.txt; wc -l '{SCRATCH}'/hits.txt",
-    # And one whose needle is the text of a path: a sentence handed to a script, not a path.
-    f"ulimit -v 2000000; python3 -I '{SCRATCH}'/find_cmd.py \"head -60 "
-    ".claude/claude-bestpractice/reviews\" /home/u/.claude/projects/-home-u-dev-shop/a.jsonl | head -60",
 )
 
 # What the brace was there to catch, which must still be caught from a linked tree.
@@ -119,9 +116,17 @@ class TestWhatTheFourthReviewFound(RepoCase):
                 self.assertNotEqual("", gate.guarded_state_named(command, spaced, tier_b))
         relative = "python3 /tmp/w.py 'probe repo/.claude/claude-bestpractice/config.json'"
         self.assertNotEqual("", gate.guarded_state_named(relative, self.tmp, tier_b))
-        # A needle it searches for is text: the first space comes before any directory.
+        # Seventh review: relative behind a flag or a name, and a path in a structured argument.
+        for command in ("python3 /tmp/w.py --config='probe repo/.claude/claude-bestpractice/config.json'",
+                        "python3 /tmp/w.py 'out=probe repo/.claude/claude-bestpractice/config.json'",
+                        "python3 /tmp/w.py 'my key=probe repo/.claude/claude-bestpractice/config.json'",
+                        "python3 w.py '{\"path\": \".claude/claude-bestpractice/config.json\"}'",
+                        "python3 w.py 'path: .claude/claude-bestpractice/config.json'"):
+            with self.subTest(command=command):
+                self.assertNotEqual("", gate.guarded_state_named(command, self.tmp, tier_b))
+        # The cost: a needle spelling a path to the state is refused too; it goes in a file.
         needle = "python3 -I /tmp/scan.py 'head -60 .claude/claude-bestpractice/reviews' /tmp/x.jsonl"
-        self.assertEqual("", gate.guarded_state_named(needle, spaced, tier_b))
+        self.assertNotEqual("", gate.guarded_state_named(needle, spaced, tier_b))
 
     def test_a_substitution_never_closed_fills_nothing(self):
         name = "DB_" + "PASS" + "WORD"

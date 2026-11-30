@@ -36,6 +36,10 @@ def gone(pid: int) -> bool:
         return True
     try:
         state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except FileNotFoundError:
+        # Reaped between the two looks: its /proc entry goes first. Read as alive, the test
+        # failed under load while the process was long gone (/proc/<pid>/status: ENOENT).
+        return True
     except (OSError, IndexError):
         return False
     return state == "Z"

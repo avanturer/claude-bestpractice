@@ -38,8 +38,8 @@ the ones this release's own session met, and what keeps the next ones from shipp
   path (`/mnt/c/Users/First Last/…`), a `$(` never closed fills nothing in a value, a test file
   is told by its place and its runner's name shapes and not by a word like `special` or
   `latest`, and a `+migration` sent while the session worked lets the merge through. The sixth: a
-  spaced path behind a flag, a name or a variable, or relative to where the line runs, is a path
-  too; `tests.py`, `conftest.py`, `e2e/` and `*.cy.ts` are tests, `fixtures/` and `SpeedTest.py` are not.
+  spaced path behind a flag, a name, a variable or in a `key: value` is a path too, the exception
+  that read a spaced argument as text being gone; `tests.py`, `conftest.py`, `e2e/` and `*.cy.ts` are tests, `fixtures/` and `SpeedTest.py` are not.
 - **`tools/drill.py` reads the clone's calls through `replay.harvest`**, each line asked in the
   tree it ran in: from the main checkout, #417's lines passed the drill, and a `git push` of a
   worktree's own branch read as a push of the copy's trunk.
@@ -76,7 +76,9 @@ the ones this release's own session met, and what keeps the next ones from shipp
   still refused however far apart.
 - **A shell's `-c` line is judged as the line it is.** An Explore agent's `bash -c 'ls …/reviews/;
   head …'` was refused as not a plain read, and `cd .claude && bash -c 'rm -rf claude-bestpractice'`
-  went through. A script's argument with a space in it (a pattern, a needle) is text, not a path.
+  went through. A script's argument is judged as a path wherever it spells one, spaces and all:
+  three reviews of this release each found a path to the state that "a spaced argument is text"
+  let through, so a needle that spells such a path goes in a file the script reads.
 - **After `+refreeze` the tests are the founder's to replace.** A `cp` onto the frozen test was
   refused, `claude-bp freeze --lift` was denied by Claude Code's classifier, and the freeze after a
   lift by hand refused the amended tests as passing, so none was frozen. On the word the first
