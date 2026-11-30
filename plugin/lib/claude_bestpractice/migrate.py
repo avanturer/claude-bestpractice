@@ -30,7 +30,6 @@ from __future__ import annotations
 import calendar
 import hashlib
 import json
-import os
 import re
 import subprocess
 import time
@@ -2320,9 +2319,9 @@ def _a_freeze_per_card(ctx: GitContext) -> str:
             continue
         target = path.with_name(freeze.file_name(path.stem, card))
         if target.exists():
-            path.unlink(missing_ok=True)
+            hostos.unlink(path)
         else:
-            os.replace(path, target)
+            hostos.replace(path, target)
         moved += 1
     return f"kept {moved} test freeze(s) by their tree and card" if moved else ""
 
