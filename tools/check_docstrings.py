@@ -174,8 +174,11 @@ def check_content(path: pathlib.Path) -> list[Problem]:
     except (SyntaxError, UnicodeDecodeError, OSError):
         return []
 
-    problems: list[Problem] = []
+    return [*_docstring_problems(path, tree), *_comment_problems(path, text)]
 
+
+def _docstring_problems(path: pathlib.Path, tree: ast.AST) -> list[Problem]:
+    problems: list[Problem] = []
     for name, (node, doc) in functions(tree).items():
         if doc and DERIVABLE.search(doc):
             problems.append(
@@ -190,7 +193,11 @@ def check_content(path: pathlib.Path) -> list[Problem]:
             problems.append(
                 Problem(path, node.lineno, "`__init__` docstring: put it on the class instead.")
             )
+    return problems
 
+
+def _comment_problems(path: pathlib.Path, text: str) -> list[Problem]:
+    problems: list[Problem] = []
     for line_no, comment in real_comments(text):
         if NARRATION.search(comment):
             problems.append(
