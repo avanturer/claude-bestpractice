@@ -103,7 +103,7 @@ def _protected_state(relpath: str) -> bool:
 
 
 # ---------------------------------------------------------------------------------------------
-# A guarded file named on a shell line (decision 0140).
+# A guarded file named on a shell line (decision 0141).
 #
 # A word of the line, as bash hands it on, that resolves from where its command runs to a
 # guarded file or a directory holding one, in a command that does more than look. Words only:
