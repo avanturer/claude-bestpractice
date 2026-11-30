@@ -33,7 +33,7 @@ import json  # noqa: E402
 import re  # noqa: E402
 import shlex  # noqa: E402
 
-from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, stage, store, subagents, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, stage, store, subagents, testcount, vouch, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -2934,7 +2934,10 @@ def main() -> None:
         # `JWT_SECRET=testsecret npm test` — the suite the Stop gate demands — were each
         # refused as "this write" with nothing being written anywhere.
         scanned = shell_writes if event.tool_name == "Bash" else content
-        hits = [] if _a_credential_belongs_here(ctx, absolute) else redact.find(scanned)
+        # A test's own literals, `"test-session-secret"`, are fixtures where every file written is
+        # a test's (`redact.find`): `tests/test_web.py` was refused for one.
+        in_tests = bool(writing_now) and all(testcount.is_test_file(rel) for rel in writing_now)
+        hits = [] if _a_credential_belongs_here(ctx, absolute) else redact.find(scanned, in_tests)
         if hits:
             # WHERE, not just what. Naming the detector alone left a founder deleting
             # lines they suspected, being refused again, and having no way to learn what
@@ -2943,7 +2946,7 @@ def main() -> None:
             # would put it in the transcript, which is the thing being prevented.
             where = "\n".join(
                 f"  line {number}: {excerpt}  [{name}]"
-                for name, number, excerpt in redact.locate(scanned)[:5]
+                for name, number, excerpt in redact.locate(scanned, in_tests)[:5]
             )
             deny(
                 ctx, rec,

@@ -361,7 +361,7 @@ class TestAReportCarriesTheRefusalItIsAbout(RepoCase):
     def test_words_that_name_none_carry_none_of_several(self):
         said = ["claude-bestpractice: refused X", "claude-bestpractice: refused Y"]
         self.assertEqual("", defects.refusal_meant("the gate was wrong about something else", said))
-        self.assertEqual(said[0], defects.refusal_meant("the gate was wrong", said[:1]))
+        self.assertEqual("", defects.refusal_meant("the gate was wrong", said[:1]))
 
     def test_the_session_keeps_its_recent_refusals(self):
         gate = gate_module("pre-tool")
@@ -375,6 +375,128 @@ class TestAReportCarriesTheRefusalItIsAbout(RepoCase):
         self.assertEqual(gate.RECENT_REFUSALS, len(kept))
         self.assertEqual(f"claude-bestpractice: refusal {gate.RECENT_REFUSALS + 1}", kept[-1])
         self.assertEqual(kept[-1], sessions.get(self.ctx(), sid).refusal["said"])
+
+
+# The audit of a hackathon session under 2.24.1 (table A, #1-#3, #11). Each literal is built from
+# parts, as LITERAL above is, so this file can be written through the gate it tests.
+_EQ = "="
+FIXTURE_LINE = "app = create_app(AppDeps(session_secret" + _EQ + '"test-session-secret"))\n'
+FIXTURE_WORDS = ("test-session-secret", "fake-api-key-for-tests", "dummy-token-value",
+                 "wrong-password", "example_secret_key")
+RANDOM_IN_A_TEST = ("Zx8Lq2Wv9Rt4Yp1N", "test_9f8a7b6c5d4e3f2a1b0c")
+PRINTF_LINE = 'printf "GITHUB_TOKEN' + _EQ + 'ghp_%s\\n" "$(openssl rand -hex 18)" > deploy.env'
+GITHUB_LITERAL = "ghp_" + "Zx8Lq2Wv9Rt4Yp1NZx8Lq2Wv9Rt4Yp1NAb"
+REPORT_421 = ("PreToolUse:Write assigned-secret refused a new .env.example whose secret-named variables "
+              "are all EMPTY (e.g. LLM_API_KEY" + _EQ + " followed by a newline and the next variable "
+              "name). Expected: an empty assignment in *.example is not a credential. Plugin 2.24.1.")
+REPORT_422 = ("PreToolUse:Write assigned-secret refused a shop profile TOML where the value is the NAME of "
+              "an environment variable, not a secret" + ": yookassa_token_env " + _EQ + ' "YOOKASSA_MCP_TOKEN_'
+              'CATERING". Expected: an UPPER_SNAKE env-var name assigned to a *_env key is a reference, '
+              "not a credential. Plugin 2.24.1.")
+
+
+class TestAPlaceholderInATestIsNoCredential(RepoCase):
+    """#1: `tests/test_web.py` was refused for `session_secret` set to "test-session-secret"."""
+
+    def write(self, relpath: str, content: str):
+        return self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": str(self.repo / relpath), "content": content}})
+
+    def test_words_that_say_test_are_no_credential_in_a_test(self):
+        for value in FIXTURE_WORDS:
+            with self.subTest(value=value):
+                self.assertEqual([], redact.find("session_secret" + _EQ + f'"{value}"', test_file=True))
+        proc = self.write("tests/test_web.py", FIXTURE_LINE)
+        self.assertNotIn("credential", self.hook_reason(proc), proc.stdout)
+
+    def test_a_random_value_in_a_test_is_still_one(self):
+        for value in RANDOM_IN_A_TEST:
+            with self.subTest(value=value):
+                self.assertEqual(["assigned-secret"],
+                                 redact.find("session_secret" + _EQ + f'"{value}"', test_file=True))
+        proc = self.write("tests/test_web.py", FIXTURE_LINE.replace("test-session-secret", LITERAL))
+        self.assertIn("credential", self.hook_reason(proc), proc.stdout)
+
+    def test_the_same_words_outside_a_test_are_still_one(self):
+        self.assertEqual(["assigned-secret"], redact.find(FIXTURE_LINE))
+        proc = self.write("app/settings.py", FIXTURE_LINE)
+        self.assertIn("credential", self.hook_reason(proc), proc.stdout)
+
+
+class TestAValueMadeAtRunTimeHoldsNoLiteral(RepoCase):
+    """#2: a fake key for a gitleaks negative test, printed from a format whose value is made by
+    `openssl` when the line runs."""
+
+    def bash(self, command: str):
+        return self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_input": {"command": command}, "cwd": str(self.repo)})
+
+    def test_a_format_and_its_substitution_go_through(self):
+        self.assertEqual([], redact.find("GITHUB_TOKEN" + _EQ + "ghp_%s\\n"))
+        proc = self.bash(PRINTF_LINE)
+        self.assertNotIn("credential", self.hook_reason(proc), proc.stdout)
+
+    def test_a_literal_token_is_still_refused(self):
+        proc = self.bash(f'printf "GITHUB_TOKEN{_EQ}{GITHUB_LITERAL}\\n" > deploy.env')
+        self.assertIn("github-token", self.hook_reason(proc), proc.stdout)
+        self.assertEqual(["assigned-secret"], redact.find("TOKEN" + _EQ + f'"{LITERAL}%s"'))
+
+
+class TestARefusalNamesTheLineAndJudgesAsTheShellDoes(RepoCase):
+    """#3: an `.env.example` written whole was refused naming no line, while the same lines
+    appended with `printf >>` passed."""
+
+    LINES = ENV_EXAMPLE + "CHAT_LIMIT_MESSAGES=10\nCHAT_LIMIT_WINDOW_S=600\n"
+
+    def written(self, tool: str, content: str):
+        target = self.repo / ".env.example"
+        tool_input = ({"file_path": str(target), "content": content} if tool == "Write" else
+                      {"command": f"cat > {target} <<'EOF'\n{content}EOF"})
+        return self.hook_reason(self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": tool,
+            "tool_input": tool_input, "cwd": str(self.repo)}))
+
+    def test_a_value_on_the_next_line_is_named_by_its_line(self):
+        text = f"db:\n  password:\n    {LITERAL}\n"
+        found = redact.locate(text)
+        self.assertEqual([("assigned-secret", 2)], [(name, number) for name, number, _ in found])
+        self.assertNotIn(LITERAL, str(found))
+
+    def test_a_tool_and_the_shell_get_the_same_answer(self):
+        for tool in ("Write", "Bash"):
+            with self.subTest(tool=tool):
+                self.assertNotIn("credential", self.written(tool, self.LINES))
+                said = self.written(tool, self.LINES.replace(VARIABLE + _EQ, VARIABLE + _EQ + LITERAL))
+                self.assertRegex(said, r"line 1[45]: SESSION_SECRET=\[REDACTED\]")
+                self.assertNotIn(LITERAL, said)
+
+
+class TestAReportKeepsItsProse(RepoCase):
+    """#11: the scrubber took a word of a report's prose after a name for its value."""
+
+    def test_the_reports_come_back_whole(self):
+        for text in (REPORT_421, REPORT_422):
+            with self.subTest(text=text[60:120]):
+                self.assertEqual(text, redact.scrub(text))
+                self.assertEqual([], redact.find(text))
+
+    def test_a_value_after_the_same_names_is_still_scrubbed(self):
+        for text in ("LLM_API_KEY" + _EQ + LITERAL + " in the report", "not a secret: " + LITERAL,
+                     "LLM_API_KEY" + _EQ + " " + LITERAL):
+            with self.subTest(text=text):
+                scrubbed = redact.scrub(text)
+                self.assertNotIn(LITERAL, scrubbed)
+                self.assertTrue(scrubbed.startswith(text[:text.index(LITERAL)]), scrubbed)
+
+    def test_a_report_about_no_refusal_quotes_none(self):
+        said = ["claude-bestpractice: refusing this write — it contains what looks like a credential "
+                "(assigned-secret)."]
+        self.assertEqual("", defects.refusal_meant(
+            "After compaction the SessionStart RESTORED AFTER COMPACTION block names the wrong card", said))
+        self.assertEqual(said[0], defects.refusal_meant(
+            "assigned-secret refused a credential that was an empty value", said))
 
 
 if __name__ == "__main__":

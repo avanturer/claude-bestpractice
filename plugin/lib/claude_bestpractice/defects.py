@@ -201,17 +201,16 @@ def _stems(text: str) -> set[str]:
 
 def refusal_meant(what: str, said: list[str]) -> str:
     """The refusal of `said` (first lines, newest last) that a report's words `what` are about:
-    the one sharing the most words with them, the newest of equals. "" when they share none
-    with any of several, since a report carrying the wrong refusal misleads whoever fixes it:
-    #422 and #423 quoted a card refusal that came after the one each described."""
+    the one sharing the most words with them, the newest of equals. "" when they share none,
+    since a report carrying the wrong refusal misleads whoever fixes it: #422 and #423 quoted a
+    card refusal that came after the one each described, and #424-#435, reports about no refusal
+    at all, the one credential refusal their session had been given."""
     wanted = _stems(what)
     scored = [(len(wanted & _stems(line)), at) for at, line in enumerate(said) if line]
     if not scored:
         return ""
     best, at = max(scored)
-    if best == 0 and len({line for line in said if line}) > 1:
-        return ""
-    return said[at]
+    return said[at] if best else ""
 
 
 def observed(ctx: GitContext | None, what: str, gate: str = "",

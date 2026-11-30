@@ -177,6 +177,21 @@ def _is_prose(value: str) -> bool:
     return first.isalpha() and not first.isascii()
 
 
+# A value made when the line runs holds no literal: a format's `%s` filled by `$(openssl rand …)`,
+# a `printf` of `GITHUB_TOKEN`, the equals sign and `ghp_%s`: a fake key a gitleaks negative test
+# wrote, and was refused for. What is left once the directives, escapes and substitutions are taken out is judged:
+# shorter than the eight characters this rule reads, it is a prefix and no credential. A
+# literal token has a shape of its own (`github-token`) and is still refused by it.
+_FILLED_AT_RUN_TIME = re.compile(
+    r"%[-+ #0]*\d*(?:\.\d+)?[sdiuxXofeEgGcbq]|\\[nrt]|\$\{[^}]*\}?|\$\(\S*")
+
+
+def _is_filled_at_run_time(value: str) -> bool:
+    literal = value.strip().strip("\"'`")
+    rest = _FILLED_AT_RUN_TIME.sub("", literal)
+    return rest != literal and len(rest) < 8
+
+
 # The name of an HTTP header, as code keeps it in a constant: words joined by hyphens, written
 # `X-Csrf-Token` or `x-csrf-token`, one of them a word headers are made of. A lowercase one
 # starts `x-`: `"test-key"` is a test's literal, and stays one. `CSRF_TOKEN =
@@ -439,12 +454,58 @@ def _is_not_a_secret(match: "re.Match") -> bool:
         return True
     if match.group("quote"):
         return False
-    return any(rule(value) for rule in _CODE_WHEN_BARE) or _is_code(match)
+    return any(rule(value) for rule in _CODE_WHEN_BARE) or _is_code(match) or _starts_a_text(match)
+
+
+# What follows a bare value says it was no value: a name that is assigned next, `secret:
+# yookassa_token_env` then ` = "…"`, and a word after `= ` that a sentence goes on from: `LLM_API_KEY`,
+# the equals sign, then ` followed by a newline`. Both from reports the scrubber garbled under 2.24.1 (#421, #422). Only
+# after `=` and a space for the second: a YAML passphrase of several words is still a value.
+_ASSIGNED_NEXT = re.compile(r"[ \t]*=(?!=)")
+_A_WORD = re.compile(r"^[a-z]+$")
+_SENTENCE_GOES_ON = re.compile(r"[ \t]+[a-z]+[ \t]+[a-z]")
+
+
+def _starts_a_text(match: "re.Match") -> bool:
+    value, text, end = match.group("value"), match.string, match.end("value")
+    if _CODE_NAME.match(value) and _ASSIGNED_NEXT.match(text, end):
+        return True
+    between = text[match.end("name"):match.start("value")]
+    spaced = "=" in between and between[-1:] in " \t"
+    return spaced and bool(_A_WORD.match(value) and _SENTENCE_GOES_ON.match(text, end))
+
+
+# A test's literal made of words that say what it is, `"test-session-secret"`, `"wrong-password"`:
+# a fixture, refused in `tests/test_web.py` (audit of 2.24.1, #1). Only where the caller says the
+# file is a test, since a settings file's `"test-secret-key"` may well be what production runs
+# on; and only every word one of these, one saying it is not real: a random part anywhere,
+# `"test_9f8a7b6c…"`, is still a credential.
+_NOT_REAL = frozenset({
+    "test", "testing", "fake", "dummy", "example", "sample", "placeholder", "changeme", "mock",
+    "stub", "fixture", "bogus", "invalid", "wrong", "bad", "expired", "other", "another", "demo",
+    "unused", "not"})
+_WHAT_IT_STANDS_FOR = frozenset({
+    "secret", "session", "key", "api", "apikey", "token", "password", "pass", "pwd", "credential",
+    "auth", "jwt", "signing", "client", "access", "refresh", "webhook", "bearer", "user", "admin",
+    "manager", "value", "for", "only", "a", "the", "of", "real", "my", "your", "do", "use", "id",
+    "hmac", "private", "public", "app", "shop", "string"})
+_FIXTURE_WORDS = _NOT_REAL | _WHAT_IT_STANDS_FOR
+_FIXTURE_PARTS = re.compile(r"[-_.]+")
+
+
+def _singular(word: str) -> str:
+    return word[:-1] if word.endswith("s") and word[:-1] in _FIXTURE_WORDS else word
+
+
+def _is_fixture_words(value: str) -> bool:
+    words = [_singular(word) for word in _FIXTURE_PARTS.split(value.strip("\"'`").lower())
+             if word and not (word.isdigit() and len(word) <= 4)]
+    return all(word in _FIXTURE_WORDS for word in words) and any(word in _NOT_REAL for word in words)
 
 
 # Quoted or bare. A bare value is also code in the shapes after these; a quoted one is a literal.
 _NEVER_A_CREDENTIAL = (_is_indirection, _is_measurement, _is_address, _is_elided, _is_path,
-                       _is_prose, _is_header_name)
+                       _is_prose, _is_header_name, _is_filled_at_run_time)
 _CODE_WHEN_BARE = (_is_reference, _is_expression, _is_coordinate, _is_regex_literal, _is_constant)
 
 
@@ -498,7 +559,11 @@ def _scrub_url_user(match: "re.Match") -> str:
 
 
 def _scrub_assigned(match: "re.Match") -> str:
-    return match.group(0) if _is_not_a_secret(match) else f"{match.group('name')}={REDACTED}"
+    """The value out, the name and what stood between them kept: `not a secret: …` came back
+    `not a secret=[REDACTED]`, which no longer said what the sentence had."""
+    if _is_not_a_secret(match):
+        return match.group(0)
+    return match.string[match.start("name"):match.start("value")] + REDACTED
 
 
 def _scrub_url_credentials(match: "re.Match") -> str:
@@ -530,21 +595,31 @@ def scrub(text: str) -> str:
     return out
 
 
-def find(text: str) -> list[str]:
-    """Names of the detectors that fired. Used by gates that must refuse a write."""
+def _passes(name: str, match: "re.Match", test_file: bool) -> bool:
+    """Whether a detector's match is one its rules let through."""
+    if name == "assigned-secret":
+        return _is_not_a_secret(match) or (test_file and _is_fixture_words(match.group("value")))
+    if name == "url-credentials":
+        return _is_local_default(match.group("user"), match.group("secret"), match.group("host"))
+    return False
+
+
+def _refused(text: str, test_file: bool):
+    """(detector, match) for every match no rule lets through. Skipped rather than stopped at:
+    one development default early in a file must not end the scan before a real credential."""
+    for name, pattern in _PATTERNS:
+        for match in pattern.finditer(text):
+            if not _passes(name, match, test_file):
+                yield name, match
+
+
+def find(text: str, test_file: bool = False) -> list[str]:
+    """Names of the detectors that fired. Used by gates that must refuse a write. `test_file`:
+    the text is a test's, where a literal of words saying it is not real is a fixture."""
     hits: set[str] = set()
     for name, pattern in _PATTERNS:
-        for match in pattern.finditer(text or ""):
-            if name == "assigned-secret" and _is_not_a_secret(match):
-                continue
-            # Skipped rather than broken out of: one development default early in a file
-            # must not stop the scan before a real credential later in it.
-            if name == "url-credentials" and _is_local_default(
-                match.group("user"), match.group("secret"), match.group("host")
-            ):
-                continue
+        if next((m for m in pattern.finditer(text or "") if not _passes(name, m, test_file)), None):
             hits.add(name)
-            break
     return sorted(hits)
 
 
@@ -588,7 +663,7 @@ def strip_control(text: str) -> str:
     )
 
 
-def locate(text: str) -> list[tuple[str, int, str]]:
+def locate(text: str, test_file: bool = False) -> list[tuple[str, int, str]]:
     """(detector, line number, redacted excerpt) for each hit, so it can be FOUND.
 
     `find` returns names, and a name is not a location. A write was refused for "what looks
@@ -600,9 +675,26 @@ def locate(text: str) -> list[tuple[str, int, str]]:
     The excerpt is scrubbed before it is shown. Printing the matched value to prove a
     credential was matched would put it in the transcript, which is the thing being
     prevented.
+
+    Read off the same matches `find` refuses for, at the line each starts on: read line by line,
+    a value on the indented line after its name (`password:`) was refused and named on no line.
     """
-    out: list[tuple[str, int, str]] = []
-    for number, line in enumerate((text or "").splitlines(), start=1):
-        for name in find(line):
-            out.append((name, number, scrub(line).strip()[:120]))
-    return out
+    text = text or ""
+    lines = text.split("\n")
+    found: dict[tuple[int, str], str] = {}
+    for name, match in _refused(text, test_file):
+        number = text.count("\n", 0, match.start()) + 1
+        if (number, name) not in found:
+            found[(number, name)] = _excerpt(lines[number - 1], match)
+    return [(name, number, excerpt) for (number, name), excerpt in sorted(found.items())]
+
+
+def _excerpt(line: str, match: "re.Match") -> str:
+    """`line` scrubbed, and the secret of `match` taken out of it besides, where scrubbing the
+    line alone did not reach it."""
+    shown = scrub(line.rstrip("\r"))
+    group = next((g for g in ("value", "secret") if g in match.re.groupindex), 0)
+    for piece in match.group(group).split("\n"):
+        if len(piece.strip()) >= 4 and piece.strip() in shown:
+            shown = shown.replace(piece.strip(), REDACTED)
+    return shown.strip()[:120]
