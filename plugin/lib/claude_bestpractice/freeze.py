@@ -311,15 +311,16 @@ def _section_moved(ctx: GitContext, record: dict[str, Any], writing: list[str], 
     for rel in writing:
         if PurePosixPath(rel).name not in _SECTIONS:
             continue
-        after = _after(ctx.worktree_root / rel, tool_name, tool_input)
+        after = after_the_call(ctx.worktree_root / rel, tool_name, tool_input)
         if after is None or section_hash(rel, after) != (sections.get(rel) or _blank(rel)):
             return rel
     return ""
 
 
-def _after(path: Path, tool_name: str, tool_input: dict) -> str | None:
+def after_the_call(path: Path, tool_name: str, tool_input: dict) -> str | None:
     """The file's text once this call has run, or None where that cannot be told before it: a
-    shell line, whose effect on the file only running it shows."""
+    shell line, whose effect on the file only running it shows. Read by the migration gate in
+    `pre-tool` too, which judges what a write adds to a file against what it held."""
     if tool_name == "Write":
         return str(tool_input.get("content") or "")
     text = _read(path) if tool_name in ("Edit", "MultiEdit") else None

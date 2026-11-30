@@ -306,6 +306,11 @@ def _one_line(line: str) -> str:
     return _read(line)[0]
 
 
+def documents(line: str) -> list[str]:
+    """The document of every heredoc `line` opens, as written."""
+    return [document for _, document in _read(line)[1]]
+
+
 def _read(line: str) -> tuple[str, list[tuple[str, str]]]:
     """`line` as `_one_line` gives it, and each document it took out, after the operator that
     opened it: `[("<<'EOF'", "gh pr merge 5\\n")]`."""

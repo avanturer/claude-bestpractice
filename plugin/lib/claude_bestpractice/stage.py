@@ -87,59 +87,6 @@ def is_migration_path(rel: str) -> bool:
     return bool(MIGRATION_PATH.search(rel.replace("\\", "/")))
 
 
-# Irreversible and data-shaped: the tests pass either way, and corruption only shows up
-# under production concurrency long after the change looked fine. Read by the write gate in
-# `pre-tool` and by the merge gate (`mergecheck`), which reads the whole pull request's diff.
-DESTRUCTIVE_DDL = re.compile(
-    r"(?i)\b(?:DROP\s+(?:TABLE|COLUMN|SCHEMA|DATABASE)|TRUNCATE\b|"
-    # Dropping a constraint, a default or NOT NULL loses no row: fuddy drops a CHECK to add a
-    # wider one in 14 of its migrations.
-    r"ALTER\s+(?:TABLE\s+\w+\s+)?(?:DROP(?!\s+(?:CONSTRAINT|DEFAULT|NOT\s+NULL)\b)|"
-    r"ALTER\s+COLUMN\s+\w+\s+TYPE)|RENAME\s+COLUMN|"
-    # The same loss spelled in Python: Alembic operations and Django's migration ops.
-    r"op\.(?:drop_(?:table|column)|rename_table)\s*\(|"
-    r"migrations\.(?:RemoveField|DeleteModel)\s*\()"
-)
-
-# The rollback half of a migration, which undoes the change and is not the change. Alembic writes
-# `downgrade()` beside every `upgrade()`, and for an added table it drops it; dbmate, goose and
-# sql-migrate keep theirs under a marker in the same file. Read whole, every ordinary additive
-# migration was refused. A Python rollback ends at the next line at column 0 (the next definition,
-# or a heredoc's terminator); an SQL one at the next forward marker or a heredoc's terminator.
-# An Edit whose new text is only lines inside `downgrade()` is still read as the change.
-_PY_ROLLBACK = re.compile(r"def\s+downgrade\b")
-_SQL_COMMENT = re.compile(r"--.*$")
-_SQL_ROLLBACK = re.compile(r"(?i)\s*--\s*(?:migrate:down|\+goose\s+down|\+migrate\s+down)\b")
-_SQL_FORWARD = re.compile(r"(?i)\s*--\s*(?:migrate:up|\+goose\s+up|\+migrate\s+up)\b|[A-Za-z_]+\s*$")
-
-
-def forward_half(body: str, paths: list[str]) -> str:
-    """`body` without its rollback sections; nothing for a write of rollback files alone
-    (`000012_orders.down.sql`)."""
-    if paths and all(path.endswith(".down.sql") for path in paths):
-        return ""
-    kept, skipping = [], ""
-    for line in body.splitlines():
-        skipping = _still_rolling_back(skipping, line)
-        if skipping:
-            continue
-        skipping = "py" if _PY_ROLLBACK.match(line) else "sql" if _SQL_ROLLBACK.match(line) else ""
-        if not skipping:
-            # An SQL comment says what a statement does; it is not one. fuddy's 0116 explains
-            # in a comment that `TRUNCATE products` clears the index, and it truncates nothing.
-            kept.append(_SQL_COMMENT.sub("", line))
-    return "\n".join(kept)
-
-
-def _still_rolling_back(skipping: str, line: str) -> str:
-    """The rollback section ("py", "sql") `line` is still inside, or "" where it ends there."""
-    if skipping == "py" and line[:1].strip():
-        return ""
-    if skipping == "sql" and _SQL_FORWARD.match(line):
-        return ""
-    return skipping
-
-
 # Directories that hold someone else's code or the build's output, never the project's own
 # migrations or manifests. Hidden directories are skipped too, which keeps `.git` and every
 # sibling worktree under `.claude/worktrees/` out of the walk.
