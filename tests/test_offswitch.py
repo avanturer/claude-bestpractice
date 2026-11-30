@@ -688,11 +688,11 @@ class TestEveryChatsWordIsKept(RepoCase):
 
     def test_a_switch_used_leaves_the_others_asked_for(self):
         ctx = self.ctx()
-        config.record_switches(ctx, {"scope_drift_block": "off", "require_task": "off"})
+        config.record_switches(ctx, {"loop_detect": "off", "require_task": "off"})
 
-        config.clear_switch(ctx, "scope_drift_block")
+        config.clear_switch(ctx, "loop_detect")
 
-        self.assertIsNone(config.asked_for(ctx, "scope_drift_block"))
+        self.assertIsNone(config.asked_for(ctx, "loop_detect"))
         self.assertEqual("off", config.asked_for(ctx, "require_task"))
 
 

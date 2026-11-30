@@ -2358,6 +2358,39 @@ def _take_tests_out_of_a_freezes_product(ctx: GitContext) -> str:
     return f"took tests out of {mended} test freeze(s)' product snapshot" if mended else ""
 
 
+# The switches of refusals decision 0141 deleted, and the state they kept: the drift the Stop gate
+# had given up on, by session.
+_RETIRED_KEYS = ("compare_dependencies", "scope_drift_block")
+_SETTLED_DRIFT = "settled-drift.json"
+
+
+def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
+    """The Stop gate's dependency, drift and no-card refusals are gone (decision 0141).
+
+    Their switches in the founder's `config.json` would be named "unknown key" at every session
+    start, and a word of theirs recorded for one would wait for a `set` that no longer accepts
+    it; both go, every other key kept as they wrote it. The drift the gate had let go of, kept
+    in Tier B, has no reader.
+    """
+    from . import config
+
+    done = []
+    path = config.config_path(ctx)
+    raw, broken = config._read_config(path)
+    if not broken and isinstance(raw, dict) and any(key in raw for key in _RETIRED_KEYS):
+        store.write_json(path, {k: v for k, v in raw.items() if k not in _RETIRED_KEYS}, mode=0o644)
+        done.append(f"dropped {', '.join(k for k in _RETIRED_KEYS if k in raw)} from {path.name}")
+    for key in _RETIRED_KEYS:
+        if config.asked_for(ctx, key) is not None:
+            config.clear_switch(ctx, key)
+            done.append(f"forgot the word for {key}")
+    drift = store.tier_b(ctx, _SETTLED_DRIFT)
+    if drift.is_file():
+        drift.unlink()
+        done.append(f"removed {_SETTLED_DRIFT}")
+    return "; ".join(done)
+
+
 _VITE_CONFIG = re.compile(r"^vite\.config\.[cm]?[jt]s$")
 
 
@@ -2484,6 +2517,7 @@ _REPAIRS = {
     "0061-let-go-of-a-stage-letters-in-a-name-raised": (1, _let_go_of_a_stage_letters_in_a_name_raised),
     "0062-scrub-the-founders-kept-words-again": (1, _scrub_the_founders_kept_words),
     "0063-take-tests-out-of-a-freezes-product": (1, _take_tests_out_of_a_freezes_product),
+    "0064-clear-what-the-stop-refusals-left": (1, _clear_what_the_stop_refusals_left),
 }
 
 

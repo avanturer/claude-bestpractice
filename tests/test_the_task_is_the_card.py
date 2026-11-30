@@ -12,7 +12,6 @@ for the card, `evidence-gate` for the verdict.
 
 from __future__ import annotations
 
-import shlex
 import subprocess
 import sys
 import time
@@ -71,38 +70,17 @@ class TestTheCardIsTheTask(TheCase):
         self.assertEqual("", self.drift_in(proc), proc.stderr)
         self.assertEqual(0, proc.returncode, proc.stderr)
 
-    def test_the_refusal_quotes_the_card_and_not_the_question(self):
+    def test_a_file_not_on_the_card_is_put_on_it_and_not_the_question(self):
+        """Decision 0141: the finish puts the file on the card the session holds, keeping what
+        it named; nothing is refused, and the question is no part of it."""
         card = self.claim_a_task("s1", "src/score.py")
         self.say(QUESTION)
         self.write(CONFIG, "data_hash: new\n")
 
-        drift = self.drift_in(self.stop())
-        self.assertIn(CONFIG, drift)
-        self.assertIn(f"Task: {card.id} {card.title}", drift)
-        self.assertNotIn("v2 системе", drift)
-
-    def test_the_way_out_is_the_sessions_own_and_it_works(self):
-        """Decisions 0014 and 0020: the refusal names a command the session can run, and
-        running it as printed is enough. "Ask the founder to name those paths" was the
-        remedy, which handed them a question about a hook."""
-        card = self.claim_a_task("s1", "src/score.py")
-        self.write("src/score.py", "VERSION = 2\n")
-        self.write(CONFIG, "data_hash: new\n")
-        time.sleep(0.02)
-        self.write("junit.xml", JUNIT_PASS)
-
-        drift = self.drift_in(self.stop())
-        self.assertNotIn("ask the founder", drift)
-        line = next((ln.strip() for ln in drift.splitlines()
-                     if ln.strip().startswith(f"claude-bp-plan update {card.id} --paths")), "")
-        self.assertTrue(line, drift)
-
-        ran = self.plan_cli(*shlex.split(line)[1:])
-        self.assertEqual(0, ran.returncode, ran.stderr)
-        self.assertEqual({"src/score.py", CONFIG}, set(plan.find(self.ctx(), card.id).paths),
-                         "the command dropped what the card already named")
         proc = self.stop()
         self.assertEqual("", self.drift_in(proc), proc.stderr)
+        self.assertEqual({"src/score.py", CONFIG}, set(plan.find(self.ctx(), card.id).paths))
+        self.assertNotIn("v2 системе", plan.find(self.ctx(), card.id).title)
 
     def test_a_card_this_session_closed_still_covers_its_files(self):
         card = self.claim_a_task("s1", "src/score.py", CONFIG)
@@ -115,15 +93,17 @@ class TestTheCardIsTheTask(TheCase):
         self.start("s2")
         task = plan.add(self.ctx(), "someone else's work", paths=[CONFIG], done_when="x")
         plan.claim(self.ctx(), task.id, sid(self.repo, "s2"), self.ctx().branch)
-        self.claim_a_task("s1", "src/score.py")
+        card = self.claim_a_task("s1", "src/score.py")
         self.write(CONFIG, "data_hash: new\n")
-        self.assertIn(CONFIG, self.drift_in(self.stop()))
+        self.stop()
+        self.assertIn(CONFIG, plan.find(self.ctx(), card.id).paths)
 
-    def test_without_a_card_the_statement_is_still_quoted(self):
+    def test_without_a_card_the_one_the_statement_opened_is_taken(self):
         self.write(CONFIG, "data_hash: new\n")
-        drift = self.drift_in(self.stop())
-        self.assertIn("Task was: довести v4 до готовности", drift)
-        self.assertIn("claude-bp-plan", drift)
+        self.assertEqual("", self.drift_in(self.stop()))
+        held = plan.held_by(self.ctx(), sid(self.repo, "s1"))
+        self.assertEqual([[CONFIG]], [card.paths for card in held])
+        self.assertIn("довести v4 до готовности", held[0].title)
 
 
 class TestACardNeverTurnsTheCheckOn(GateCase):

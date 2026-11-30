@@ -222,7 +222,7 @@ class TestFullLifecycle(Scenario):
         self.phase_green_finish()
         self.phase_next_session_inherits()
 
-    def test_scope_drift_is_caught_before_the_turn_ends(self):
+    def test_a_file_the_task_did_not_name_goes_on_the_sessions_card(self):
         self.build_app()
         self.hook("setup", session_id="s1", hook_event_name="Setup")
         self.hook("session-start", session_id="s1", hook_event_name="SessionStart")
@@ -238,12 +238,12 @@ class TestFullLifecycle(Scenario):
         time.sleep(0.02)
         self.write("junit.xml", JUNIT_PASS)
 
-        blocked = self.hook(
+        ended = self.hook(
             "evidence-gate", session_id="s1", hook_event_name="Stop", stop_hook_active=False
         )
-        self.assertEqual(blocked.returncode, 2)
-        self.assertIn("Scope drift", blocked.stderr)
-        self.assertIn("src/api.js", blocked.stderr)
+        self.assertNotIn("Scope drift", ended.stderr)
+        held = plan.held_by(self.ctx(), sid(self.repo, "s1"))
+        self.assertIn("src/api.js", [path for card in held for path in card.paths])
 
 
 class TestTwoSessionsInParallel(Scenario):

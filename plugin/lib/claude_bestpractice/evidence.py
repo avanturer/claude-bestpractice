@@ -2250,63 +2250,6 @@ def _dash_m(command: list[str] | tuple) -> str:
     return ""
 
 
-SETTLED_DRIFT = "settled-drift.json"
-
-
-def settle_drift(ctx, session_id: str, paths: list[str]) -> None:
-    """Remember drift the gate has already given up on, so it stops asking.
-
-    The ceiling exists to end a turn the gate cannot resolve — but `stop_hook_active` is
-    false on the first Stop of every NEW user message, so the ceiling was never consulted
-    there and each message bought one guaranteed block on the same paths. A founder who
-    asked an unrelated question was refused over an edit from three turns ago, forever,
-    with the escape reachable only by them (#106).
-
-    Giving up and then asking again is the gate contradicting its own decision. What it
-    let go of once is recorded here, and it does not come back — the founder still sees it,
-    as an unverified attempt and an open item on the board, which is where a decision the
-    plugin could not make belongs.
-    """
-    from . import store
-
-    path = store.tier_b(ctx, SETTLED_DRIFT)
-    with store.guarded_json(path, default={}) as box:
-        table = box[0] if isinstance(box[0], dict) else {}
-        known = set(table.get(session_id) or []) | set(paths)
-        table[session_id] = sorted(known)[:256]
-        box[0] = table
-
-
-def settled_drift(ctx, session_id: str) -> list[str]:
-    from . import store
-
-    table = store.read_json(store.tier_b(ctx, SETTLED_DRIFT), default={})
-    if not isinstance(table, dict):
-        return []
-    return [p for p in (table.get(session_id) or []) if isinstance(p, str)]
-
-
-def committed(ctx: GitContext, changed: list[str]) -> set[str]:
-    """Files whose changes are already in a commit on this branch.
-
-    Drift is about unreviewed spill, and a committed file is on its way through the flow
-    this plugin enforces: it is in the branch, it will be in the pull request, and the
-    review gate reads that diff. Counting it again at every Stop of an eleven-hour session
-    produced a demand for 140 files to be reverted, four times in one turn, that nobody
-    present could satisfy — the founder was asleep and the gate cannot be answered in prose.
-
-    The cost is stated rather than hidden: drift now catches spill that is still
-    uncommitted. Committing something to escape it is not a bypass — it is the work
-    entering the flow where the next gate reads it.
-    """
-    entries = _status_entries(ctx)
-    if entries is None:
-        # Unreadable status is not permission to forgive everything.
-        return set()
-    dirty = {path for _, path in entries}
-    return {path for path in changed if path not in dirty}
-
-
 def _status_entries(ctx: GitContext) -> list[tuple[str, str]] | None:
     """Every entry `git status` reports, as (XY, path). None when it cannot be read.
 
@@ -2408,29 +2351,6 @@ def _working_blobs(ctx, paths: list[str]) -> dict[str, str]:
     )
     shas = proc.stdout.split()
     return dict(zip(paths, shas)) if proc.returncode == 0 and len(shas) == len(paths) else {}
-
-
-def scope_drift(changed: list[str], task_paths: list[str], exempt: list[str],
-                declared: tuple[str, ...] | list[str] = ()) -> list[str]:
-    """Files touched that the task never mentioned.
-
-    With the fix already applied and abstention correct, four frontier models still
-    edited already-correct code on 60-90% of runs. Across parallel sessions that is
-    the mechanism by which one session quietly rewrites another's work.
-
-    A task naming a directory covers everything under it; a task naming no path at all
-    disables the check rather than blocking everything, because an empty task statement
-    is our failure to capture, not the agent's failure to comply.
-
-    `declared` is what this session's cards on the board name. It widens what the task
-    covers and never turns the check on by itself: a file the board already says this
-    session is working on is not quiet, which is all drift is about (#236).
-    """
-    if not task_paths:
-        return []
-    covered = [*task_paths, *declared]
-    return [rel for rel in changed
-            if not any(plan.covers(p, rel) for p in [*exempt, *covered])]
 
 
 # ------------------------------------------------------------------ the red ledger

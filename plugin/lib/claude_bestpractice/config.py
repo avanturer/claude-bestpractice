@@ -133,7 +133,6 @@ class Config:
     # plugin that hardcodes it breaks on the first repository that is not.
     worktree_setup: list[str] = field(default_factory=list)
     clean_rerun: bool | None = None
-    scope_drift_block: bool = True
     loop_detect: bool = True
     leases_enabled: bool = True
     lease_ttl_seconds: float = 1800.0
@@ -248,7 +247,6 @@ class Config:
             "isolate_databases": self.isolate_databases,
             "worktree_setup": self.worktree_setup,
             "clean_rerun": self.clean_rerun,
-            "scope_drift_block": self.scope_drift_block,
             "loop_detect": self.loop_detect,
             "leases_enabled": self.leases_enabled,
             "lease_ttl_seconds": self.lease_ttl_seconds,
@@ -374,7 +372,6 @@ _EXPECTED: dict[str, type] = {
     "isolate_databases": bool,
     "worktree_setup": list,
     "clean_rerun": bool,
-    "scope_drift_block": bool,
     "loop_detect": bool,
     "leases_enabled": bool,
     "lease_ttl_seconds": float,
@@ -434,7 +431,7 @@ PUSH_GATE = "pre_push"
 # stops every apply after it (decision 0117), so only `global_defaults off` from them opens it.
 GLOBAL_DEFAULTS = "global_defaults"
 
-# `scope_drift_block off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
+# `loop_detect off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
 # narrow: the key is a literal this plugin printed for them to repeat, so there is no
 # prose to interpret and no way for an agent to phrase its way into a match.
 _SWITCH = re.compile(
