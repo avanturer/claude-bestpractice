@@ -183,7 +183,7 @@ def _is_prose(value: str) -> bool:
 # shorter than the eight characters this rule reads, it is a prefix and no credential. A
 # literal token has a shape of its own (`github-token`) and is still refused by it.
 _FILLED_AT_RUN_TIME = re.compile(
-    r"%[-+ #0]*\d*(?:\.\d+)?[sdiuxXofeEgGcbq]|\\[nrt]|\$\{[^}]*\}?|\$\(\S*")
+    r"%[-+ #0]*\d*(?:\.\d+)?[sdiuxXofeEgGcbq]|\\[nrt]|\$\{[^}]*\}|\$\([^)]*\)")
 
 
 def _is_filled_at_run_time(value: str) -> bool:

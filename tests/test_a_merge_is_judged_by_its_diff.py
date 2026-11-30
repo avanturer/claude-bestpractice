@@ -23,7 +23,7 @@ import sys
 import time
 from unittest import mock
 
-from helpers import BIN, add_origin, another_clone, git, stub_program
+from helpers import BIN, add_origin, another_clone, git, queued, stub_program
 from test_a_merge_takes_the_pushed_commit import MERGE, MergeCase
 
 from claude_bestpractice import ci, config, evidence, mergecheck, pullrequest, store
@@ -645,6 +645,16 @@ class TestAMigrationsWholeDiffIsRead(DiffCase):
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
         self.assertFalse(config.approved(self.ctx(), config.APPROVE_MIGRATION),
                          "the word outlived the merge it allowed")
+
+
+    def test_the_word_sent_while_the_session_worked_lets_it_through(self):
+        """Final review of 2.25.0: `blockers` listed the drop before the transcript was read,
+        and `judge`, which read the word there, could not take that copy back."""
+        self.migrated("DROP TABLE users;\n")
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(queued("+migration", time.time() + 1)) + "\n")
+        proc = self.ran("Bash", {"command": MERGE})
+        self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
 
 
 class TestTheStampsThisGateWroteOutliveTheOldRepair(DiffCase):

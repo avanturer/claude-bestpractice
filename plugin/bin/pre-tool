@@ -249,6 +249,22 @@ def _reads_what_it_names(argv: list[str]) -> bool:
     return vouch.own_command(shlex.join(argv))
 
 
+_A_PATH_STARTS = ("/", "~", "./", "../")
+
+# A test by its place or by the shapes test runners name their files: `testcount`'s reading,
+# made to count tests, took `special_settings.py` and `latest.py` for tests by a word in them,
+# and a settings file's placeholder may be what production runs on (found reviewing 2.25.0).
+_A_TEST_PATH = re.compile(
+    r"(?:^|/)(?:tests?|specs?|__tests__|testdata|fixtures)/"
+    r"|(?:^|/)(?:test_[^/]+|[^/]+_(?:test|spec)\.[a-z]+|[^/]+\.(?:test|spec)\.[a-z]+"
+    r"|[^/]+Tests?\.[a-z]+)$")
+
+
+def _written_as_a_test(relpath: str) -> bool:
+    """Whether a file written is a test's, where its literals are fixtures (`redact.find`)."""
+    return bool(_A_TEST_PATH.search(str(relpath).replace("\\", "/")))
+
+
 def _may_be_written(run: list[str]) -> list[str]:
     """The words of a command that can name what it writes: every one, save for `cp`, which
     writes its destination and only reads the rest. A session copies a record out to look at
@@ -257,8 +273,10 @@ def _may_be_written(run: list[str]) -> list[str]:
     if _INTERPRETER.match(run[0].rsplit("/", 1)[-1]) and not _inline(run) \
             and run[0].rsplit("/", 1)[-1] not in ("sh", "bash", "zsh"):
         # A script's arguments: one with a space in it is text it was handed, a pattern or a
-        # needle, not a path. `python3 -I scan.py "head -60 …/reviews" …` was refused.
-        return [word for word in words if not any(char.isspace() for char in word)]
+        # needle, not a path. `python3 -I scan.py "head -60 …/reviews" …` was refused. One that
+        # starts as a path is one, spaces and all: `/mnt/c/Users/First Last/…` is WSL's home.
+        return [word for word in words
+                if not any(char.isspace() for char in word) or word.startswith(_A_PATH_STARTS)]
     if run[0].rsplit("/", 1)[-1] != "cp":
         return words
     for at, word in enumerate(words):
@@ -2375,6 +2393,9 @@ def main() -> None:
                 # its migrations (decision 0120).
                 judged = mergecheck.judge(here, gated, base, pr_branch, event.session_id,
                                           event.transcript_path)
+                # `judge` read the founder's words the transcript holds, `+migration` among them:
+                # what `blockers` listed before it may be a word since heard (found reviewing 2.25.0).
+                problems = pullrequest.blockers(here, base, pr_branch)
                 # Once each: `blockers` reads the diff's review and what decides green too.
                 problems += [problem for problem in judged.problems if problem not in problems]
                 # What the founder's status line says of it, as it stands now (#309).
@@ -3009,7 +3030,7 @@ def main() -> None:
         scanned = shell_writes if event.tool_name == "Bash" else content
         # A test's own literals, `"test-session-secret"`, are fixtures where every file written is
         # a test's (`redact.find`): `tests/test_web.py` was refused for one.
-        in_tests = bool(writing_now) and all(testcount.is_test_file(rel) for rel in writing_now)
+        in_tests = bool(writing_now) and all(_written_as_a_test(rel) for rel in writing_now)
         hits = [] if _a_credential_belongs_here(ctx, absolute) else redact.find(scanned, in_tests)
         if hits:
             # WHERE, not just what. Naming the detector alone left a founder deleting

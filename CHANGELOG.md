@@ -34,7 +34,10 @@ the ones this release's own session met, and what keeps the next ones from shipp
   next-line secret with base64 padding or a comment after it is caught, and `.claude/worktrees/../`
   resolves to the state it names, each path apart from the code around it. A brace with a quoted
   space in it, one inside the word `claude`, and Tier B through a brace (`.git/claude-{…}`) are
-  read as bash expands them.
+  read as bash expands them. The fifth: a path with a space in it handed to a script is still a
+  path (`/mnt/c/Users/First Last/…`), a `$(` never closed fills nothing in a value, a test file
+  is told by its place and its runner's name shapes and not by a word like `special` or
+  `latest`, and a `+migration` sent while the session worked lets the merge through.
 - **`tools/drill.py` reads the clone's calls through `replay.harvest`**, each line asked in the
   tree it ran in: from the main checkout, #417's lines passed the drill, and a `git push` of a
   worktree's own branch read as a push of the copy's trunk.

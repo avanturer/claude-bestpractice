@@ -102,6 +102,34 @@ STILL_TAKEN = (
 )
 
 
+class TestWhatTheFourthReviewFound(RepoCase):
+    """Final review of 2.25.0, each a refusal the trunk made that the YooKassa fixes dropped."""
+
+    def test_a_path_with_a_space_handed_to_a_script_is_still_a_path(self):
+        gate = gate_module("pre-tool")
+        spaced = make_repo(self.tmp, "probe repo")
+        tier_b = spaced / ".git" / "claude-bestpractice"
+        for command in (f"python3 /tmp/w.py '{spaced}/.claude/claude-bestpractice/config.json'",
+                        f"node /tmp/w.js '{spaced}/.git/claude-bestpractice/sessions'"):
+            with self.subTest(command=command):
+                self.assertNotEqual("", gate.guarded_state_named(command, spaced, tier_b))
+
+    def test_a_substitution_never_closed_fills_nothing(self):
+        name = "DB_" + "PASS" + "WORD"
+        for text in (f'{name}="p$(Zq8vLm3Kx9RtW2"\n', f'{name.lower()} = "Tr0u$(b4dor9Lk"\n'):
+            with self.subTest(text=text):
+                self.assertEqual(["assigned-secret"], redact.find(text), text)
+
+    def test_a_product_file_is_not_a_test_by_a_word_in_its_name(self):
+        gate = gate_module("pre-tool")
+        for rel in ("app/special_settings.py", "config/latest.py", "settings/respect.py",
+                    "app/contest.py"):
+            self.assertFalse(gate._written_as_a_test(rel), rel)
+        for rel in ("tests/test_web.py", "app/test_web.py", "app/web_test.go", "src/web.test.ts",
+                    "src/web.spec.js", "src/FooTest.java", "spec/models/user_spec.rb"):
+            self.assertTrue(gate._written_as_a_test(rel), rel)
+
+
 class TestABraceIsNotAPathToTheState(RepoCase):
     def setUp(self) -> None:
         super().setUp()
