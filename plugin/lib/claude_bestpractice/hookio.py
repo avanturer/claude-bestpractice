@@ -278,12 +278,20 @@ def fence(body: str, limit: int = MAX_ADDITIONAL_CONTEXT_CHARS) -> str:
     return preamble + header + body + footer
 
 
-def emit_context(event_name: str, body: str, limit: int = MAX_ADDITIONAL_CONTEXT_CHARS) -> NoReturn:
-    """Inject context and exit successfully."""
+def emit_context(event_name: str, body: str, limit: int = MAX_ADDITIONAL_CONTEXT_CHARS,
+                 lead: str = "") -> NoReturn:
+    """Inject context and exit successfully.
+
+    `lead` is the plugin's own constant words, said before the fence and never inside it: the
+    fence calls what it holds data, never instructions, right for repository state and wrong for
+    an instruction this plugin wrote. Never put repository text in it. With a lead, an empty body
+    adds no fence, and the two together stay within `limit`.
+    """
+    said = fence(body, max(0, limit - len(lead) - 1) if lead else limit) if body.strip() or not lead else ""
     payload = {
         "hookSpecificOutput": {
             "hookEventName": event_name,
-            "additionalContext": fence(body, limit),
+            "additionalContext": "\n".join(part for part in (lead, said) if part),
         }
     }
     sys.stdout.write(json.dumps(payload))
