@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A tree's ignored files go with it only where their tool marked them as made again** (`CACHEDIR.TAG`, `pyvenv.cfg`, `node_modules` beside `package.json`, bytecode alone in `__pycache__`, `.egg-info` with `PKG-INFO`), never by folder name: `exports/target/photo1.png` was counted as cache and deleted with its tree; untagged `build/`, `dist/` and logs now keep it (decision 0131, card 0039).
+
 ## v2.25.0
 
 The wrong refusals and wrong reports filed in one day from several projects (#417, #420–#434),

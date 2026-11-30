@@ -1682,18 +1682,10 @@ def _nothing_left_in(ctx: GitContext, tree: Path) -> bool:
     return _nothing_but_ledger_copies(ctx, tree) and lost_with(ctx, tree) == []
 
 
-# What a removal this plugin decides on may take with a tree, because any tree grows it back:
-# dependency trees, bytecode and tool caches, matched as a whole path component. Build output
-# is built again from the tree's own sources, and a log is what a run printed while it ran:
-# kept for them, five of six finished trees of a founder's clone stayed over `backend/logs/`,
-# `logs/` and Android `build/` alone (#285).
-_REGROWS = frozenset({
-    "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".venv",
-    "venv", ".tox", ".nox", ".expo", ".gradle", ".next", ".turbo", ".parcel-cache",
-    "build", "dist", "target", ".cxx", "Pods", "DerivedData", "coverage", "htmlcov",
-    "logs", "log",
-})
-_REGROWS_SUFFIXES = (".pyc", ".pyo", ".egg-info", ".log")
+# The first bytes of every `CACHEDIR.TAG` (https://bford.info/cachedir/): the tool that made a
+# directory says by it that the directory is a cache it makes again. Cargo's `target/`, pytest,
+# ruff and mypy write it, and uv into the virtual environments it makes.
+_CACHEDIR_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
 
 # A wholly ignored directory counts as a copy only where every file in it is byte-identical
 # in the main checkout, compared up to this many files. Past that it is kept rather than read.
@@ -1707,8 +1699,8 @@ def lost_with(ctx: GitContext, tree: Path) -> list[str] | None:
     `git worktree remove` without `--force` refuses a modified or untracked file and takes
     every ignored one without a word: measured on a founder's repository, a tree that read
     clean in `git status` went with 75 exported product photos in it that existed nowhere
-    else. What may go is what comes back by itself — the caches in `_REGROWS`, this plugin's
-    own reports, a file the main checkout holds byte for byte (what `.worktreeinclude`
+    else. What may go is what comes back by itself — a directory its producing tool marked as
+    one it makes again (`_made_again`), this plugin's own reports, a file the main checkout holds byte for byte (what `.worktreeinclude`
     copied in), and the `.env` this plugin seeded. Anything else is somebody's data.
 
     So is a tracked file changed under `--skip-worktree` or `--assume-unchanged`
@@ -1783,24 +1775,59 @@ def _git_said(tree: Path, args: list[str], stdin: str | None = None) -> str | No
     return proc.stdout if proc.returncode == 0 else None
 
 
-def _regrows(rel: str) -> bool:
-    parts = [part for part in rel.split("/") if part]
-    return any(part in _REGROWS or part.endswith(_REGROWS_SUFFIXES) for part in parts)
-
-
 def _regrows_in(tree: Path, rel: str) -> bool:
-    """Whether an ignored entry grows back: by its name, or, for a directory git reports whole
-    because nothing in it is tracked, by everything in it. Read down to the first file that
-    does not, never into a directory that does."""
-    if _regrows(rel):
+    """Whether an ignored entry grows back: it lies in a directory its producing tool marked
+    (`_made_again`), or it is a directory git reports whole, because nothing in it is
+    tracked, that holds no file outside such a directory. Read down to the first file that
+    is not, never into a directory that is."""
+    parts = [part for part in rel.split("/") if part]
+    if any(_made_again(tree.joinpath(*parts[:depth])) for depth in range(1, len(parts) + 1)):
         return True
     if not rel.endswith("/"):
         return False
-    for _where, dirs, files in os.walk(tree / rel):
-        dirs[:] = [name for name in dirs if not _regrows(name)]
-        if not all(_regrows(name) for name in files):
+    for where, dirs, files in os.walk(tree / rel):
+        if files:
             return False
+        dirs[:] = [name for name in dirs if not _made_again(Path(where) / name)]
     return True
+
+
+def _made_again(directory: Path) -> bool:
+    """Did the tool that made `directory` leave the mark that it makes it again?
+
+    Read off the producing tool, never off the folder's name: `target`, `build`, `logs` are
+    what anybody may call their data, and a name list counted `exports/target/photo1.png` as a
+    cache (card 0039). The marks are the tools' own: a `CACHEDIR.TAG` with its signature, the
+    `pyvenv.cfg` at a virtual environment's root (PEP 405), the `package.json` that npm,
+    pnpm, yarn and bun all install `node_modules` beside (bun leaves nothing inside it),
+    bytecode alone in the `__pycache__` Python writes it to (PEP 3147), setuptools' `PKG-INFO`
+    in an `.egg-info`. A directory with none of them is data, and keeps its tree.
+    """
+    if not directory.is_dir() or directory.is_symlink():
+        return False
+    if directory.name == "node_modules":
+        return (directory.parent / "package.json").is_file()
+    if directory.name == "__pycache__":
+        return _holds_only_bytecode(directory)
+    if directory.name.endswith(".egg-info"):
+        return (directory / "PKG-INFO").is_file()
+    return (directory / "pyvenv.cfg").is_file() or _tagged_a_cache(directory)
+
+
+def _tagged_a_cache(directory: Path) -> bool:
+    try:
+        with (directory / "CACHEDIR.TAG").open("rb") as tag:
+            return tag.read(len(_CACHEDIR_SIGNATURE)) == _CACHEDIR_SIGNATURE
+    except OSError:
+        return False
+
+
+def _holds_only_bytecode(directory: Path) -> bool:
+    try:
+        return all(entry.is_file(follow_symlinks=False) and entry.name.endswith(".pyc")
+                   for entry in os.scandir(directory))
+    except OSError:
+        return False
 
 
 def _held_in(main: Path, tree: Path, rel: str) -> bool:
