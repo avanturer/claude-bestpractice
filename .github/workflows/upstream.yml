@@ -1,9 +1,17 @@
 name: upstream
 
 # A skill a pack copied from another repository says where from and at which commit. Once a
-# week this asks GitHub whether each upstream moved past its commit, and files one issue for
-# what did. Nothing is merged on its own: a skill's text is instructions to an agent, and an
-# upstream change is read and taken in by a pull request like any other (decision 0100).
+# week this asks GitHub whether each upstream moved past its commit, rebuilds each moved copy
+# from a clone of its upstream (`tools/refresh_upstream.py`, #449), and opens or updates ONE
+# pull request on the branch `upstream-refresh` with the copies and the upstream's commits.
+# Nothing merges on its own: a skill's text is instructions to an agent, so a session reads the
+# diff before merging (decision 0100). What the refresh could not take in (a patch that no
+# longer fits, gitleaks' formats, a pull request Actions may not open here) goes in one issue.
+#
+# A pull request opened with this token starts no workflow, so `check` is started on the
+# branch by hand below. Opening it at all needs Settings -> Actions -> General -> "Allow GitHub
+# Actions to create and approve pull requests"; without it the branch is pushed and the issue
+# says how to open the pull request.
 
 on:
   schedule:
@@ -11,12 +19,17 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  issues: write
+  contents: write       # push the refresh branch; the default branch is never pushed
+  pull-requests: write  # open or update its one pull request
+  issues: write         # file what the refresh could not take in
+  actions: write        # start `check` on the refresh branch
 
 jobs:
   upstream:
     runs-on: ubuntu-latest
+    env:
+      BRANCH: upstream-refresh
+      BOT: "41898549+github-actions[bot]@users.noreply.github.com"
     steps:
       - uses: actions/checkout@v7
 
@@ -30,16 +43,60 @@ jobs:
           echo "code=$?" >> "$GITHUB_OUTPUT"
           cat drift.txt
 
-      # One open issue at a time: the next week's run finds it and files nothing.
-      - name: File what moved, once
+      # The clones are data: nothing in them is run, and the vendor tool refuses a link out.
+      - name: Rebuild each moved copy from a clone of its upstream
+        if: steps.drift.outputs.code == '1'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          python3 tools/refresh_upstream.py --clones "$RUNNER_TEMP/upstream" \
+            --body "$RUNNER_TEMP/refresh.md" --left "$RUNNER_TEMP/left.md"
+          git status --short
+
+      # A commit of a session's on the branch (a guard, a patch) is never pushed over.
+      - name: Open or update the one pull request that carries them
+        if: steps.drift.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ -z "$(git status --porcelain -- packs .claude-plugin)" ]; then exit 0; fi
+          if git fetch -q origin "$BRANCH" 2>/dev/null && [ "$(git log -1 --format=%ae FETCH_HEAD)" != "$BOT" ]; then
+            echo "- \`$BRANCH\` holds a commit this workflow did not make, so this week's refresh was not pushed over it. Merge or close its pull request." >> "$RUNNER_TEMP/left.md"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "$BOT"
+          git switch -q -C "$BRANCH"
+          git add -A -- packs .claude-plugin
+          git commit -q -m "packs: refresh the skills whose upstream moved" -m "Made by .github/workflows/upstream.yml with tools/refresh_upstream.py; read the diff before merging."
+          git push -q --force origin "$BRANCH"
+          open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --body-file "$RUNNER_TEMP/refresh.md"
+          elif ! gh pr create --base "$DEFAULT" --head "$BRANCH" --title "Refresh the skills a pack copied from upstreams that moved" --body-file "$RUNNER_TEMP/refresh.md"; then
+            echo "- The refresh is on \`$BRANCH\`, and this repository does not let Actions open a pull request. Open it: \`gh pr create --head $BRANCH --fill\`" >> "$RUNNER_TEMP/left.md"
+          fi
+          gh workflow run check.yml --ref "$BRANCH" || true
+
+      # One open issue at a time, its text replaced by this week's, and closed once the pull
+      # request carries everything.
+      - name: File what the refresh left, once
         if: steps.drift.outputs.code == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           title="A skill a pack copied has changed upstream"
-          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq 'length')
-          if [ "$open" = "0" ]; then
-            gh issue create --title "$title" --body-file drift.txt
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ ! -s "$RUNNER_TEMP/left.md" ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "The \`$BRANCH\` pull request carries every moved copy."; fi
+            exit 0
+          fi
+          if [ -n "$open" ]; then
+            gh issue edit "$open" --body-file "$RUNNER_TEMP/left.md"
+          else
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/left.md"
           fi
 
       - name: Fail where GitHub could not be asked

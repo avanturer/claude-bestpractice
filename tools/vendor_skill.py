@@ -6,8 +6,9 @@
 Every copy a pack ships has an entry in `tools/vendored.json` under its name (decision 0101):
 `repo` (owner/name on github.com), `path` (the skill's folder there), `pack`, `license` (an
 SPDX id), `recheck_days`, `description`, and where needed `guard`, `move_sections` and `patch`.
-A copy is added by writing its entry and running this on a clone of the upstream, and refreshed,
-when the weekly upstream issue names it, by running this again on a newer clone. The entry is
+A copy is added by writing its entry and running this on a clone of the upstream, and refreshed
+by running this again on a newer clone: weekly by `tools/refresh_upstream.py` for the upstream
+pull request, by hand for a copy that run left in the issue. The entry is
 what makes a copy reproducible: what was cut, moved or patched is written there, so a refresh
 cannot quietly drop it.
 
@@ -30,8 +31,9 @@ upstream's root) is brought into its `references/` and the link rewritten. Left 
 for other agents (`agents/`, `evals/`), `POWER.md`, and images, each image a copied Markdown
 file shows replaced by its caption: a profiler's screenshot is nothing a session acts on, and
 one upstream's thirteen were 6.2 MB beside an 18 MB history every clone of this marketplace
-carries. The run refuses a licence outside `skills.REDISTRIBUTABLE` and a description over 40
-words, and writes nothing outside `packs/`; read `git diff` before committing.
+carries. The run refuses a licence outside `skills.REDISTRIBUTABLE`, a description over 40
+words and a link or `../` path leading out of the checkout, and writes nothing outside
+`packs/`; read `git diff` before committing.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -166,6 +169,24 @@ def apply_patch(patch: Path, target: Path) -> None:
                  f"{proc.stderr.strip()}")
 
 
+def refuse_what_leaves(checkout: Path, paths: list[Path]) -> None:
+    """Stop the run, before anything is written, when one of `paths` or anything under it
+    resolves outside `checkout`. The copy follows links, so a link in an upstream to
+    `~/.ssh/id_rsa`, or on the weekly job's runner to its checkout's `.git/config` and the
+    token in it, would ship that file's text in the pack and the pull request (#449)."""
+    root = checkout.resolve()
+    seen: set[Path] = set()
+    pending = list(paths)
+    while pending:
+        path = pending.pop()
+        resolved = path.resolve()
+        if resolved != root and root not in resolved.parents:
+            sys.exit(f"vendor: {path} leads outside the upstream's checkout, to {resolved}")
+        if resolved.is_dir() and resolved not in seen:
+            seen.add(resolved)
+            pending.extend(resolved / child for child in os.listdir(resolved))
+
+
 def entry_for(name: str) -> dict:
     """The manifest's entry for `name`, refused when it lacks a field or says too much."""
     entries = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -192,6 +213,8 @@ def vendor(name: str, checkout: Path) -> Path:
     licence_file = next(iter(sorted(checkout.glob("LICENSE*"))), None)
     if licence_file is None:
         sys.exit("vendor: the upstream has no LICENSE file to keep beside the copy")
+    refuse_what_leaves(checkout, [source, licence_file,
+                                  *(source / link for link in _OUTSIDE.findall(body))])
     commit = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"],
                             capture_output=True, text=True, check=True).stdout.strip()
     target = ROOT / "packs" / entry["pack"] / "skills" / name
