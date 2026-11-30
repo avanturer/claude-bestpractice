@@ -52,6 +52,9 @@ the ones this release's own session met, and what keeps the next ones from shipp
 - **`tools/drill.py` reads the clone's calls through `replay.harvest`**, each line asked in the
   tree it ran in: from the main checkout, #417's lines passed the drill, and a `git push` of a
   worktree's own branch read as a push of the copy's trunk.
+- **`make test-fast` runs one shard per usable CPU, split by TestCase class and balanced on last
+  run's durations** (kept in the git common dir, `run_tests-times.json`), capped by memory at 60% of
+  what is free: 383-407s by module on eight shards became 143-169s on 24. `make check` stays serial.
 
 ### Wrong refusals
 - **The plugin's own commands need no approval by their bare name**, and **this project's check
