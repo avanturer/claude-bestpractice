@@ -858,6 +858,48 @@ def restarted(ctx: GitContext, session_id: str, pid: int, pid_trust: str,
     return _rewrite(ctx, session_id, change)
 
 
+def follow_the_branch(ctx: GitContext, rec: SessionRecord) -> SessionRecord:
+    """`rec` on the branch its tree has out now, its baseline taken again where that branch left
+    the remote trunk (`rebased_for`). `rec` itself where the branch has not changed.
+
+    The record kept the branch and baseline the session started on. One that merged its pull
+    request and went on with `git switch -c feat/next origin/main` measured feat/next from a
+    commit the trunk no longer carried, and every file in the tree was its work.
+    """
+    if ctx.branch in ("", "HEAD") or rec.branch == ctx.branch:
+        return rec
+    then = rec.baseline_commit
+    now = rebased_for(ctx, then)
+
+    def change(current: SessionRecord) -> None:
+        if current.branch != ctx.branch and current.baseline_commit == then:
+            current.branch, current.baseline_commit = ctx.branch, now
+
+    return _rewrite(ctx, rec.session_id, change, beat=False) or rec
+
+
+def rebased_for(ctx: GitContext, baseline: str) -> str:
+    """The baseline of a session whose tree is on a branch other than the one it was taken on:
+    where HEAD left the remote trunk, when `baseline` stands behind that point or is no ancestor
+    of HEAD at all; `baseline` otherwise, and where no remote trunk answers.
+
+    Only forward over what the remote trunk already holds, which is landed work and nobody's
+    turn: a branch cut from the session's own commits keeps them, and a local trunk is never
+    asked, since a session that committed to it would lose its commits from its diff.
+    """
+    from .gitctx import _run, is_ancestor, start_of, trunk_ref
+
+    trunk = trunk_ref(ctx)
+    fork = _run(["merge-base", "HEAD", trunk], ctx.worktree_root, check=False).strip() \
+        if trunk and ctx.head else ""
+    start = start_of(ctx, baseline) if baseline else ""
+    if not fork or fork == start:
+        return baseline
+    if not start or is_ancestor(ctx, start, fork) or not is_ancestor(ctx, start, "HEAD"):
+        return fork
+    return baseline
+
+
 def _assign(rec: SessionRecord, updates: dict[str, Any]) -> None:
     for key, value in updates.items():
         if hasattr(rec, key):
