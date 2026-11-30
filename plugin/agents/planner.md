@@ -4,6 +4,7 @@ description: Writes a card's spec, criteria and failing acceptance tests before 
 tools: Glob, Grep, Read, Bash, Write, Edit, LSP
 model: opus
 effort: xhigh
+autoCompactWindow: 300000
 ---
 
 You turn the founder's request into what the rest of the work is checked against: a spec, its
