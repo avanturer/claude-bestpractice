@@ -613,6 +613,35 @@ class TestAMovedCopyIsRefreshedForReview(unittest.TestCase):
                 self.assertEqual(code, self.refresh.main(args))
 
 
+class TestNoShippedSkillRunsAFetchedPackageUnasked(unittest.TestCase):
+    """The weekly refresh turned expo-upgrade's every `npx expo …` into `npx --yes
+    @expo/agent-cli@latest …`: each step downloaded and ran the newest release of a package, its
+    install prompt answered in advance, against the review rule the refresh's own pull request
+    states (`refresh_upstream.BODY_HEAD`). A copy says where it differs from its upstream in its
+    first section, and its entry's `patch` keeps the difference across refreshes."""
+
+    PRE_ANSWERED = re.compile(r"\b(?:npx|npm\s+exec|pnpm\s+dlx|yarn\s+dlx)\s+(?:-y|--yes)\b")
+
+    def pages(self) -> list[Path]:
+        return sorted([*PACKS.glob("*/skills/**/*.md"),
+                       *(REPO_ROOT / "plugin" / "skills").glob("**/*.md")])
+
+    def test_no_skill_answers_a_download_prompt_for_the_user(self):
+        found = [f"{page.relative_to(REPO_ROOT)}:{n}" for page in self.pages()
+                 for n, line in enumerate(page.read_text(encoding="utf-8").splitlines(), 1)
+                 if self.PRE_ANSWERED.search(line)]
+        self.assertEqual([], found)
+
+    def test_expo_upgrade_runs_the_projects_own_expo_cli(self):
+        copy = PACKS / "mobile" / "skills" / "expo-upgrade"
+        text = "\n".join(page.read_text(encoding="utf-8") for page in sorted(copy.rglob("*.md")))
+        self.assertFalse("@expo/agent-cli@latest" in text, "the copy still runs the agent CLI")
+        self.assertIn("npx expo install expo@latest", text)
+        entry = json.loads((REPO_ROOT / "tools" / "vendored.json").read_text())["expo-upgrade"]
+        self.assertTrue((REPO_ROOT / entry["patch"]).is_file())
+        self.assertIn("npx expo", entry["guard"])
+
+
 class TestTheWeeklyJobOpensAPullRequestAndMergesNothing(unittest.TestCase):
     """The refresh reaches users only through a pull request a session reads (decision 0100)."""
 
