@@ -304,3 +304,21 @@ class TestTheStubGh(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAStoppedCheckupStartsNothing(unittest.TestCase):
+    """Review of 2.25.0: after Ctrl-C the next step of a scenario started 40 ms later, unstopped."""
+
+    def test_no_step_starts_once_it_is_stopping(self):
+        import argparse
+        import tempfile
+        from types import SimpleNamespace
+
+        where = Path(tempfile.mkdtemp())
+        run = checkup.Run(logs=where, work=where, env={}, slots=None,
+                          args=argparse.Namespace(memory_mb=64, timeout=5))
+        checkup.stop_all(run)
+        place = SimpleNamespace(repo=where, gh_log=where / "gh.log", gh_state=where / "gh.json")
+        with self.assertRaises(checkup.Stopped):
+            checkup._session(run, place, ["true"], "x")
+        self.assertEqual(set(), run.started)

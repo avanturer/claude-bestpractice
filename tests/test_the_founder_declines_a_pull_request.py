@@ -114,6 +114,25 @@ class TestTheStopGateHearsIt(StopCase):
         self.assertTrue(self.demanded())
 
 
+class TestItIsFiledWhereTheStopGateJudges(StopCase):
+    def test_typed_from_the_main_checkout_it_holds_for_the_tree_made_for_the_chat(self):
+        """Review of 2.25.0: a chat whose shell stood in the main checkout while its work was in
+        the tree made for it had `+nopr` filed under main, and the Stop gate, judging the tree
+        (#213), demanded a pull request anyway."""
+        from helpers import sid
+        from claude_bestpractice import worktree
+        from claude_bestpractice.gitctx import resolve
+
+        self.finished()
+        git(["branch", "-f", "origin/main", "HEAD"], self.repo)
+        self.start()
+        tree = worktree.provision(self.ctx(), "the work", sid(self.repo, "s1"))
+        self.assertIsNotNone(tree, "precondition: the plugin provisioned a tree")
+        self.type("+nopr")
+        self.assertTrue(pullrequest.declined(resolve(tree), "s1"))
+        self.assertFalse(pullrequest.declined(self.ctx(), "s1"))
+
+
 class TestReadBackFromTheTranscript(TranscriptCase, StopCase):
     def test_sent_while_the_session_worked_it_stands_the_demand_down(self):
         """No hook hears a message sent into a running turn (#251): the gate reads it back."""

@@ -799,8 +799,12 @@ def heard(ctx: GitContext, approvals: dict[str, str], session_id: str, *, at: fl
         # another chat's to spend on its own (decision 0121).
         config.pool_word(ctx, config.APPROVE_REFREEZE, harness or config.ANY_CHAT)
     if config.APPROVE_NOPR in granted:
-        # About the branch the chat is on as it is said, and that chat's (decision 0128).
-        pullrequest.decline(ctx, harness or config.ANY_CHAT)
+        # About the branch the chat is on as it is said, and that chat's (decision 0128). That
+        # branch is the one its Stop gate judges: a chat whose shell stands in the main checkout
+        # while its work is in the tree made for it is owed no demand there (#213, 0124).
+        from . import worktree
+
+        pullrequest.decline(worktree.working_context(ctx, session_id), harness or config.ANY_CHAT)
     config.record_switches(ctx, {key: value for key, value in granted.items()
                                  if key not in (config.APPROVE_REFREEZE, config.APPROVE_NOPR)})
     _log(ctx)

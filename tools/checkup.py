@@ -530,6 +530,9 @@ class Run:
     args: argparse.Namespace
     started: set[int] = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    # Set once the checkup is stopping: no step starts after it (a review found the next step of
+    # a scenario started 40 ms after Ctrl-C, unstopped, on the founder's login).
+    stopping: bool = False
 
 
 def _stop(group: int) -> None:
@@ -543,10 +546,17 @@ def _stop(group: int) -> None:
 
 
 def stop_all(run: Run) -> None:
+    """Stop every session this checkup started, and start none after: under the lock a step
+    takes to start, so none slips between the flag and the list."""
     with run.lock:
+        run.stopping = True
         groups = sorted(run.started)
     for group in groups:
         _stop(group)
+
+
+class Stopped(Exception):
+    """The checkup is stopping; this step does not start."""
 
 
 def _session(run: Run, place: Place, cmd: list[str], log: str) -> int | None:
@@ -554,9 +564,11 @@ def _session(run: Run, place: Place, cmd: list[str], log: str) -> int | None:
     limited = ["sh", "-c", 'ulimit -v "$1" 2>/dev/null; shift; exec "$@"', "sh", str(run.args.memory_mb * 1024)]
     env = {**run.env, "GH_STUB_LOG": str(place.gh_log), "GH_STUB_STATE": str(place.gh_state)}
     with open(run.logs / f"{log}.jsonl", "w") as out, open(run.logs / f"{log}.err", "w") as err:
-        proc = subprocess.Popen(limited + cmd, cwd=place.repo, env=env, stdout=out, stderr=err,
-                                stdin=subprocess.DEVNULL, start_new_session=True)
         with run.lock:
+            if run.stopping:
+                raise Stopped()
+            proc = subprocess.Popen(limited + cmd, cwd=place.repo, env=env, stdout=out, stderr=err,
+                                    stdin=subprocess.DEVNULL, start_new_session=True)
             run.started.add(proc.pid)
         (run.logs / f"{log}.pid").write_text(str(proc.pid))
         try:
@@ -689,9 +701,13 @@ def main(argv: list[str] | None = None) -> int:
     chosen = [each for each in data.SCENARIOS if not args.only or each["name"] in args.only]
     run = _started(args)
     print(f"checkup: {len(chosen)} scenario(s), logs in {run.logs}", flush=True)
+    # A closed terminal or a killed make is a Ctrl-C too: each session has its own process
+    # group, so nothing else would stop them, and their stub bin/ would be deleted under them.
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.default_int_handler)
     try:
         verdicts = _verdicts(run, chosen, data)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, Stopped):
         print("interrupted: every session this checkup started is stopped", file=sys.stderr)
         return 130
     finally:
