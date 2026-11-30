@@ -34,10 +34,8 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -504,7 +502,7 @@ def _issue_nonce(ctx: GitContext) -> str:
     One file per run, named by its token. It was one file for the whole clone — Tier B is
     the common git directory, shared by every worktree — so a Stop in a sibling tree
     overwrote a run's token mid-flight, whichever run ended first deleted the other's, and
-    the clean re-run never deleted its own: the guard lapsed exactly while two sessions
+    a run never deleted its own: the guard lapsed exactly while two sessions
     were verifying at once, which is the ordinary state of this product.
     """
     nonce = hashlib.sha256(os.urandom(32)).hexdigest()[:32]
@@ -615,8 +613,8 @@ def verify(ctx: GitContext, globs: list[str], changed: list[str], command: list[
     before anybody guessed (#206).
 
     `deadline` is when the Stop hook's time for running suites is spent, and everything run
-    here shares it — the plan, and the repository's command after it. It is the caller's
-    because the clean re-run that follows shares it too. Left out, the plan starts its own
+    here shares it — the plan, and the repository's command after it. It is the caller's,
+    who names the Stop's one clock. Left out, the plan starts its own
     clock and a lone repository-wide run is given the whole budget, as before.
     """
     if not changed:
@@ -777,7 +775,7 @@ def _run_one(ctx: GitContext, globs: list[str], changed: list[str], suite, tree:
     # Under this gate's recursion token like every other run it starts: a suite that fires
     # the Stop gate on this clone — this plugin's own does — would otherwise have the gate
     # it started drive the suite again, one level deeper each time, until the hook's budget
-    # ran out. Only the project's own command and the clean re-run carried one.
+    # ran out. Only the project's own command carried one.
     nonce = _issue_nonce(ctx)
     try:
         seen = witness.run(ctx, {VERIFYING_ENV: nonce, **own}, suite.root(ctx), seconds)
@@ -1498,9 +1496,8 @@ def _shadowed_package(root: Path, env: dict[str, str] | None = None,
     put a different copy of the same package first on `sys.path`. The gate ran the suite
     itself, observed exit 0, and was right about the exit code and wrong about the tree.
 
-    This is the failure the clean-checkout re-run exists for, but that is gated on stage
-    and every library is `prototype`, so on exactly the repositories most likely to be
-    pip-installed the defence was off. This costs one interpreter start per top-level
+    Nothing else here catches it: the gate runs only in the working tree, and a library is the
+    repository most likely to be pip-installed. This costs one interpreter start per top-level
     package before the gate's own run, and again on its green path.
     """
     candidates = [name for parent in (root, root / "src") for name in _packages_in(parent)]
@@ -1831,295 +1828,6 @@ def _go_said(lines: list[str]) -> list[tuple[int, int]]:
 
 _SUMMARIES = (_pytest_said, _unittest_said, _node_said, _mocha_said, _jest_said, _vitest_said,
               _cargo_said, _go_said)
-
-
-# Installed dependencies are gitignored by every ecosystem, so a clean checkout has none
-# of them and the suite fails on imports rather than on the code. Symlinking the real
-# ones in was the obvious fix and the wrong one: a suite that writes anything —
-# node_modules/.cache, a compiled artifact, a lockfile touch — then writes through the
-# link into the founder's actual dependency tree. A verification step is not allowed to
-# mutate the thing it is verifying.
-#
-# So the missing-dependency case is detected and reported as INCONCLUSIVE instead. A
-# re-run that cannot import the project proves nothing about the committed tree, and
-# reporting it as a failure is worse than not running it: it is a red result no correct
-# work can clear.
-_MISSING_DEPENDENCY = re.compile(
-    r"(?i)(ModuleNotFoundError|ImportError: No module named|Cannot find module|"
-    r"cannot find package|error: could not find|command not found|"
-    r"no such file or directory: '?(?:node|npm|npx|cargo|go|bundle))"
-)
-
-
-# The module name inside an import failure, across the runners this plugin detects.
-_UNRESOLVED = re.compile(
-    r"(?i)(?:ModuleNotFoundError: No module named ['\"]([\w.]+)|"
-    r"ImportError: No module named ['\"]?([\w.]+)|"
-    r"Cannot find module ['\"]([^'\"]+))"
-)
-
-
-def _uncommitted_local_modules(ctx: GitContext, tail: str) -> list[str]:
-    """Of the modules the committed tree could not import, which are your own uncommitted files.
-
-    The discriminator the exemption was missing. `pandas` missing from a bare checkout is
-    a dependency problem and says nothing; `src/helper.py` missing is the regression the
-    clean re-run exists to catch, and both arrive as ModuleNotFoundError.
-    """
-    from .gitctx import _run
-
-    names: set[str] = set()
-    for match in _UNRESOLVED.finditer(tail):
-        name = next((g for g in match.groups() if g), "")
-        if name:
-            names.add(name.split(".")[0].strip("./"))
-    if not names:
-        return []
-
-    untracked = _run(
-        ["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"],
-        ctx.worktree_root, check=False,
-    ).splitlines()
-    out = []
-    for rel in untracked:
-        stem = PurePosixPath(rel).stem
-        if stem in names or PurePosixPath(rel).parts[:1] and PurePosixPath(rel).parts[0] in names:
-            out.append(rel)
-    return sorted(set(out))[:6]
-
-
-def _judge_clean_failure(ctx: GitContext, command: list[str], tail: str) -> Verdict:
-    """Why the committed tree failed: your missing file, their missing package, or a bug.
-
-    All three arrive as a non-zero exit and the first two both look like
-    ModuleNotFoundError, which is why the exemption used to swallow the finding: an
-    uncommitted `src/helper.py` — the literal example the README gives for why this check
-    exists — disabled the check that exists for it, silently, with a reassuring message.
-    """
-    if not _MISSING_DEPENDENCY.search(tail):
-        return Verdict(
-            False,
-            "The suite passes in your working tree but FAILS on the committed tree. "
-            "Something you rely on is uncommitted, ignored, or local.\n"
-            f"$ {' '.join(command)}\n" + tail,
-        )
-
-    yours = _uncommitted_local_modules(ctx, tail)
-    if yours:
-        it_is = "it is" if len(yours) == 1 else "they are"
-        return Verdict(
-            False,
-            "The suite passes in your working tree but the committed tree cannot even "
-            f"import {', '.join(yours)} — {it_is} not committed. Anyone who clones this "
-            "gets a broken build.\n"
-            f"  git add {' '.join(yours)}\n"
-            f"$ {' '.join(command)}\n" + tail,
-        )
-
-    # A genuine missing dependency proves nothing either way, so it is recorded as
-    # unverified rather than counted as a pass. A plain True here let "we could not
-    # check" read as "we checked and it was fine".
-    return Verdict(
-        True,
-        "clean re-run skipped: the committed tree has no installed dependencies, "
-        "so this says nothing about the code",
-        unverified=True,
-    )
-
-
-def clean_rerun(ctx: GitContext, command: list[str], where: str = "",
-                deadline: float | None = None) -> Verdict:
-    """Tier 2: run the suite against the COMMITTED tree, in a throwaway worktree.
-
-    This is what catches the whole class of green-in-my-directory results: an
-    uncommitted file, a stale build artifact, a local environment variable. The
-    worktree is detached and removed afterwards, so the founder's checkout is never
-    touched and no branch is created.
-
-    `where` is the suite's own directory inside that checkout, for a repository whose
-    suites are per subproject: re-running a scoped suite from the repository root would
-    re-run the wide one instead, which is the thing the plan exists to avoid (#206).
-
-    `deadline` is the Stop's own, shared with the runs before this one; left out, it starts
-    now. The re-run had a fixed 300 seconds on top of whatever those had used, so a suite
-    between five minutes and the hook's budget passed the gate's own run and was then refused
-    on every Stop — ten minutes each, with a message that named nothing to run — and a long
-    enough pair carried the gate past the hook's budget, where the harness kills it and says
-    nothing. It gets what is left now, and running out is inconclusive, as a checkout with no
-    dependencies installed is: the committed tree simply was not re-checked.
-    """
-    if not command:
-        return Verdict(False, "No test command configured or detected for a clean re-run.")
-    if _inside_our_own_run(ctx):
-        return Verdict(True, "already inside a verification run")
-    if not ctx.head or ctx.head == "HEAD":
-        # `git rev-parse HEAD` echoes the literal string on an unborn branch, so the
-        # guard below never fired and the re-run tried to check out a commit that does
-        # not exist — breaking Stop on every zero-commit repository past prototype.
-        return Verdict(True, "unborn branch: nothing committed to re-run")
-
-    until = time.time() + witness.timeout_for() if deadline is None else deadline
-    tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-verify-"))
-    target = tmp / "tree"
-    try:
-        failed = _check_out_committed(ctx, target, until)
-        if failed:
-            return Verdict(False, f"could not create verification worktree: {failed}")
-        missing = _provide_submodules(ctx, target, until)
-        return _rerun_committed(ctx, command, target / where, until, missing)
-    except witness.RanOutOfTime as killed:
-        return _committed_tree_unchecked(command, killed.seconds)
-    except OSError as exc:
-        # A missing or unexecutable runner used to escape as an exception, straight past
-        # the gate's escalation counter and into the fail-closed handler. That wedged the
-        # session permanently: every Stop returned exit 2, the counter never advanced, and
-        # the four-strikes release could never fire. A setup problem must be reportable.
-        return Verdict(False, f"could not run the clean re-run ({exc}). Check the test command.")
-    finally:
-        _remove_verification_tree(ctx, tmp, target)
-
-
-def _check_out_committed(ctx: GitContext, target: Path, until: float) -> str:
-    """Put the committed tree at `target`. What went wrong, or "" when it is there."""
-    try:
-        add = subprocess.run(
-            ["git", "worktree", "add", "--detach", "--quiet", str(target), ctx.head],
-            cwd=str(ctx.worktree_root),
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=max(1.0, min(120.0, until - time.time())),
-        )
-    except subprocess.TimeoutExpired as killed:
-        raise witness.RanOutOfTime(killed.timeout) from None
-    return "" if add.returncode == 0 else add.stderr.strip()
-
-
-def _rerun_committed(ctx: GitContext, command: list[str], where: Path, until: float,
-                     missing: list[str]) -> Verdict:
-    """The suite, in the checkout of the committed tree, in the time the Stop has left.
-
-    `missing` is the submodules that checkout could not be given. A failure beside them is no
-    evidence about the committed tree — it is the tree without them — so it is inconclusive.
-    """
-    left = until - time.time()
-    if left <= 0:
-        raise witness.RanOutOfTime(0)
-    env = dict(os.environ)
-    env[VERIFYING_ENV] = _issue_nonce(ctx)
-    try:
-        proc = witness.run_bounded(command, where, env, left, witness.cpus_for(ctx),
-                                   witness.places_for(ctx))
-    finally:
-        _retire_nonce(ctx, env[VERIFYING_ENV])
-    if proc.returncode == 0:
-        return Verdict(True, "clean-checkout re-run passed")
-    if missing:
-        return Verdict(
-            True,
-            f"clean re-run inconclusive: the committed tree's submodules {', '.join(missing)} "
-            "could not be checked out beside it, so its failure says nothing about the code. "
-            f"`git submodule update --init` and `{' '.join(command)}` in a fresh checkout of "
-            "HEAD answer it.",
-            unverified=True,
-        )
-    return _judge_clean_failure(ctx, command, hookio.tail_of(proc.stdout + proc.stderr))
-
-
-def _provide_submodules(ctx: GitContext, target: Path, until: float) -> list[str]:
-    """Give the committed tree its submodules. The ones it could not be given, by path.
-
-    A detached `worktree add` checks out a submodule as an empty directory, so a suite that
-    reads a committed submodule's file failed there and was reported as "passes in your
-    working tree but FAILS on the committed tree" — on every finish past prototype, in every
-    repository with a submodule its tests use.
-
-    From the checkouts THIS tree already has, never from the network: each submodule's URL
-    is pointed at its checkout here for this one command, so nothing is fetched, a commit
-    not yet pushed is still found, and nothing is written to the repository's own config —
-    the clone lands under the throwaway worktree's git directory and goes with it. A
-    submodule this tree never checked out is one the suite that passed here ran without,
-    and is named rather than fetched.
-    """
-    if not (target / ".gitmodules").is_file():
-        return []
-    wanted = _declared_submodules(target)
-    here = {name: path for name, path in wanted.items()
-            if (ctx.worktree_root / path / ".git").exists()}
-    if here and not _check_out_from_here(ctx, target, here, until):
-        return sorted(wanted.values())
-    # A submodule's OWN submodules are not given. Recursing would fetch them from wherever
-    # their URLs point, which is the network this deliberately stays off.
-    nested = [f"{path}/{inner}" for path in here.values()
-              for inner in _declared_submodules(target / path).values()]
-    return sorted([path for name, path in wanted.items() if name not in here] + nested)
-
-
-def _declared_submodules(root: Path) -> dict[str, str]:
-    """Name to path, for every submodule the `.gitmodules` at `root` declares."""
-    listed = subprocess.run(
-        ["git", "config", "-z", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"],
-        cwd=str(root), capture_output=True, encoding="utf-8", errors="surrogateescape",
-        timeout=30,
-    ).stdout
-    pairs = (entry.split("\n", 1) for entry in listed.split("\0") if "\n" in entry)
-    return {key[len("submodule."):-len(".path")]: path for key, path in pairs}
-
-
-def _check_out_from_here(ctx: GitContext, target: Path, here: dict[str, str], until: float) -> bool:
-    """Check these submodules out in `target`, cloned from this tree's own checkouts of them."""
-    urls = [part for name, path in here.items()
-            for part in ("-c", f"submodule.{name}.url={ctx.worktree_root / path}")]
-    try:
-        given = subprocess.run(
-            ["git", "-c", "protocol.file.allow=always", *urls, "submodule", "update", "--init",
-             "--", *here.values()],
-            cwd=str(target), capture_output=True, encoding="utf-8", errors="replace",
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-            timeout=max(1.0, until - time.time()),
-        )
-    except subprocess.TimeoutExpired as killed:
-        raise witness.RanOutOfTime(killed.timeout) from None
-    return given.returncode == 0
-
-
-def _committed_tree_unchecked(command: list[str], seconds: float) -> Verdict:
-    """The Stop's time ran out before the committed tree could answer. Inconclusive.
-
-    Said with the command that would answer it, which the refusal this replaces never did:
-    "clean re-run exceeded 300s and was killed" was a block nothing in the session could
-    act on, repeated on every Stop over a suite that had just passed (decision 0020).
-    """
-    ran = f"stopped at {int(seconds)}s" if seconds >= 1 else "not started"
-    return Verdict(
-        True,
-        f"clean re-run {ran}: the Stop hook's time ran out, so the committed tree was not "
-        f"re-checked here. `{' '.join(command)}` in a fresh checkout of HEAD answers it.",
-        unverified=True,
-    )
-
-
-def _remove_verification_tree(ctx: GitContext, tmp: Path, target: Path) -> None:
-    """Take the throwaway checkout back out, its registration with it.
-
-    The directory goes before the prune, so a `worktree remove` that refuses still leaves
-    nothing registered: prune forgets only a worktree whose directory is gone.
-    """
-    subprocess.run(
-        ["git", "worktree", "remove", "--force", str(target)],
-        cwd=str(ctx.worktree_root),
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=60,
-    )
-    shutil.rmtree(tmp, ignore_errors=True)
-    subprocess.run(
-        ["git", "worktree", "prune"],
-        cwd=str(ctx.worktree_root),
-        capture_output=True,
-        timeout=60,
-    )
 
 
 def detect_loop(signatures: list[str], n: int = 3, repeats: int = 3) -> str | None:

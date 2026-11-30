@@ -12,7 +12,7 @@ them.
 
 ## The whole file
 
-Twelve entries across ten events. Budget is 12 for the whole plugin; a thirteenth requires deleting one.
+Eleven entries across nine events. Budget is 12 for the whole plugin; a thirteenth requires deleting one.
 
 PROTOCOL, because these are the cheap ways to ship a gate that enforces nothing:
   - Exit 2 blocks. Exit 1 is a NON-blocking error and the tool RUNS.

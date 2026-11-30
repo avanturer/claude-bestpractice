@@ -153,9 +153,7 @@ def role_refusal(ctx: GitContext, subagent_type: str, model: str, effort: str,
     A role's model and effort are its definition's, and a call cannot move them. An agent that
     can write runs on Opus or above when the call names its model: a definition that pins a
     smaller one is somebody's decision (0051) and stands. Nothing that only reads runs at
-    `max`, which costs about five times `xhigh` for answers measured no better. While the fuse
-    stands on a rung (decision 0123), the planner runs at `high`: named, or its own effort
-    spelled out; a call naming none is sent back for it.
+    `max`, which costs about five times `xhigh` for answers measured no better.
     """
     named, asked = (model or "").strip().lower(), (effort or "").strip().lower()
     return (_moved_a_role(ctx, subagent_type, named, asked, home)
@@ -163,30 +161,12 @@ def role_refusal(ctx: GitContext, subagent_type: str, model: str, effort: str,
             or _small_for_a_writer(ctx, subagent_type, named, home))
 
 
-# The role the fuse moves from its first rung on, and the effort it runs at there (decision 0123).
-FUSED_ROLE, FUSED_EFFORT = "planner", "high"
-
-
-def _fused(ctx: GitContext, kind: str) -> int:
-    """The fuse's rung where this is the planner, else 0."""
-    from . import fuse
-
-    return fuse.rung(ctx) if (kind or "").strip().split(":")[-1].lower() == FUSED_ROLE else 0
-
-
 def _moved_a_role(ctx: GitContext, kind: str, named: str, asked: str, home: Path | None) -> str:
     pinned_model, pinned = pinned_tier(ctx, kind, home), pinned_effort(ctx, kind, home)
     if not pinned:
         return ""
     same_model = _same_model(named, pinned_model)
-    rung = _fused(ctx, kind) if same_model else 0
-    if rung and not asked:
-        return (f"claude-bestpractice: the fuse stands on rung {rung} (`claude-bp spend --fuse`): "
-                f"the cards cost past their baseline, and `{kind}` runs at {FUSED_EFFORT}.\n"
-                f"  Send it again with `effort: \"{FUSED_EFFORT}\"`; `effort: \"{pinned}\"` keeps its "
-                "own effort for a card that needs it.")
-    allowed = ("", pinned, FUSED_EFFORT) if rung else ("", pinned)
-    if same_model and asked in allowed:
+    if same_model and asked in ("", pinned):
         return ""
     return (f"claude-bestpractice: `{kind}` is a role: its definition runs it on {pinned_model} at "
             f"{pinned} effort, and this call asks for {named or pinned_model} at {asked or pinned}.\n"

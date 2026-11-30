@@ -202,27 +202,19 @@ class TestTheBoardFitsItsBudget(StartupCase):
 
 
 class TestWhatIsSaidOnceIsNeverHeldBack(StartupCase):
-    def test_a_card_filed_and_a_refresh_are_said_at_the_start_they_happened(self):
-        """Each is true at one start only. In the rotation they came last among the notices
-        never shown, were left off for room, and no later start had them to show."""
-        from claude_bestpractice import board, store
-
-        from test_a_skill_followed_as_written import BROKEN
+    def test_a_refresh_is_said_at_the_start_it_happened(self):
+        """True at one start only. In the rotation it came last among the notices never shown,
+        was left off for room, and no later start had it to show."""
+        from claude_bestpractice import board
 
         self._crowd()
-        self.write(".claude/skills/stack/SKILL.md", BROKEN)
         ctx = self.ctx()
-        store.write_json(store.tier_b(ctx, "auto-mode-denials.json"),
-                         [{"tool": "Bash", "detail": "rm -rf build"}] * 4)
         proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
                                                "source": "startup"})
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("auto-mode policy: refreshed", body)
-        self.assertIn("cannot be followed as written", body)
         self.assertLessEqual(board.size(body), board.SESSION_START_BYTES)
-        left = " ".join(board.notices_left_off(ctx))
-        self.assertNotIn("auto-mode policy", left)
-        self.assertNotIn("cannot be followed", left)
+        self.assertNotIn("auto-mode policy", " ".join(board.notices_left_off(ctx)))
 
 
 class TestNoticesTakeTurns(StartupCase):

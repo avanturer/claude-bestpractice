@@ -1,6 +1,6 @@
 ---
 title: A migration is read by the grammar of its text, and a merge's route by what its files are
-paths: plugin/lib/claude_bestpractice/sqlscan.py, plugin/lib/claude_bestpractice/mergecheck.py, plugin/lib/claude_bestpractice/stage.py, plugin/lib/claude_bestpractice/testcount.py, plugin/bin/pre-tool
+paths: plugin/lib/claude_bestpractice/sqlscan.py, plugin/lib/claude_bestpractice/mergecheck.py, plugin/lib/claude_bestpractice/projectfiles.py, plugin/lib/claude_bestpractice/testcount.py, plugin/bin/pre-tool
 date: 2026-11-30
 ---
 

@@ -92,7 +92,7 @@ def tier_a(ctx: GitContext, *parts: str) -> Path:
 # the one checkout they all share and tracking them refused the founder's `merge --ff-only`
 # (#219) — so a probe inside it would report the plugin's own design as a fault, on every
 # session start. What this asks is whether the COMMITTED half is reachable: the config the
-# gates read, the stage ratchet, the attempts a later session must not blindly redo.
+# gates read and the attempts a later session must not blindly redo.
 _VISIBILITY_PROBE = (".visibility-probe",)
 
 # The ledger, which is expected to be invisible and is not a record anybody loses: the files
@@ -742,18 +742,9 @@ CARRIED = (
     # skill on (decision 0080), and the file each was loaded from. Purged, it began again at
     # none, and a skill gone since could no longer be missed.
     "skill-uses.json",
-    # skilluse.NOTICES — which skills the board already said can no longer load. Purged, every
-    # one of them was said again.
-    "skill-notices.json",
-    # skillcheck.FILED — the findings each skill's card was filed for. Purged, every one of
-    # those cards was filed a second time.
-    "skill-findings.json",
     # safetynet.FILE — which safety-net pieces were filed as cards. Purged, the ledger still
     # keeps them from being filed twice; the record is what spares reading it.
     "safety-net.json",
-    # fuse.FILE — when each card was claimed and what each closed one cost (decision 0123).
-    # Purged, the baseline began again and the claim moments of the cards in flight were gone.
-    "fuse.json",
 )
 # `failing-suite.json` is deliberately absent: the red ledger is Tier A, committed, and
 # this function never reaches it.
@@ -763,6 +754,9 @@ CARRIED = (
 # purged stamp is a staleness marker that can never be shown again.
 CARRIED_PATTERNS = (
     "attempt-*.stamp",        # attempts.record — the blobs a dead end was about
+    # numbering — the last number each kind handed out. Purged, a number allocated and not yet
+    # written by its tree was handed out again.
+    "numbers-*.json",
 )
 
 
@@ -790,7 +784,7 @@ def purge_tier_b(ctx: GitContext) -> None:
     """Drop derived coordination state, keeping the records that cannot be rebuilt.
 
     Everything else here IS derivable — session records re-register on the next hook, the
-    repomap cache rescans, the stage signals re-probe, locks are meaningless once the
+    repomap cache rescans, locks are meaningless once the
     holders are gone. Those are what this is for.
 
     What is kept goes back byte for byte, and in a `finally`. It was decoded and encoded

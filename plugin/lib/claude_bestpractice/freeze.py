@@ -44,7 +44,7 @@ try:
 except ImportError:  # Python 3.9 and 3.10 have no TOML reader: `section_hash` hashes the file whole.
     tomllib = None  # type: ignore[assignment]
 
-from . import config, plan, stage, store, testcount, witness
+from . import config, plan, projectfiles, store, testcount, witness
 from .gitctx import GitContext, changed_files, quiet_env, trunk
 
 DIRNAME = "freezes"
@@ -897,9 +897,9 @@ def _not_passing(cases: list[tuple[str, str, str]], code: int, said: str) -> str
 
 def _a_symbol_not_yet_written(root: Path, text: str) -> bool:
     """Whether an error is an import of something the project itself does not have yet. The
-    package is looked for where `stage` finds a project's own files, two levels down included:
+    package is looked for where `projectfiles.project_dirs` finds a project's own files, two levels down included:
     fuddy's is `backend/src/fuddy`, and read from the root alone its new symbol was a third party's."""
-    bases = stage._project_dirs(root)
+    bases = projectfiles.project_dirs(root)
     for match in _MISSING.finditer(text):
         module = match.group("module") or match.group("missing") or match.group("owner")
         top = module.split(".")[0]

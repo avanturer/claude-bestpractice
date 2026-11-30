@@ -1,6 +1,6 @@
 ---
 title: Every skill a session can load is listed, counted, checked and missed when it goes
-paths: plugin/lib/claude_bestpractice/skills.py, plugin/lib/claude_bestpractice/skilluse.py, plugin/lib/claude_bestpractice/skillcheck.py, plugin/hooks/bestpractice.ts, plugin/bin/claude-bp-mod, plugin/bin/claude-bp, plugin/bin/session-start, tools/check_skills.py
+paths: plugin/lib/claude_bestpractice/skills.py, plugin/lib/claude_bestpractice/skilluse.py, plugin/hooks/bestpractice.ts, plugin/bin/claude-bp-mod, plugin/bin/claude-bp, plugin/bin/session-start, tools/check_skills.py
 date: 2026-11-14
 ---
 

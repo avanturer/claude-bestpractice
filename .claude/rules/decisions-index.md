@@ -1,6 +1,5 @@
 # Decisions
 
-- [0130] A release is run end to end in live sessions on throwaway repositories, and judged on their logs — `decisions/0130-a-release-is-run-end-to-end-in-live-sessions.md`
 - [0131] A gate switch is read by the reader a grant is read by, and only as a clause of its own — `decisions/0131-a-gate-switch-is-read-as-a-grant-is.md`
 - [0132] What regrows is read off the mark its producing tool leaves, and a folder's name is data — `decisions/0132-what-regrows-is-read-off-the-mark-its-tool-leaves.md`
 - [0133] A migration is read by the grammar of its text, and a merge's route by what its files are — `decisions/0133-a-migration-is-read-by-its-grammar-and-a-route-by-what-its-files-are.md`
@@ -11,4 +10,5 @@
 - [0138] A credential is a literal its file's grammar finds, judged by thresholds fitted on data — `decisions/0138-a-credential-is-a-literal-its-grammar-finds-judged-by-fitted-thresholds.md`
 - [0139] A shell line is read once, as bash reads it, and every gate asks that reading — `decisions/0139-a-shell-line-is-read-once-as-bash-reads-it.md`
 - [0140] A test is what a runner collects by its default naming, asked of one classifier — `decisions/0140-a-test-is-what-a-runner-collects.md`
-- ... 125 older, see `decisions/`
+- [0141] What nobody acted on is cut, each gate reads its own fact, and decision numbers come from one counter — `decisions/0141-what-nobody-acted-on-is-cut.md`
+- ... 124 older, see `decisions/`

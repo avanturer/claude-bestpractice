@@ -215,9 +215,6 @@ Stop gate **丢弃智能体的自述文字**，自己去运行你的测试套件
 测试来衡量，从不按旁边的 Vitest 套件。它通过时会清除它自己那次红色运行的记录；而 gate 驱动的
 任何运行都没跑到的其他语言的测试，会让这一轮保持"未经验证"，判定会点名它们。
 
-在原型之后的阶段，它还会针对已提交树的干净检出再跑一次，用来抓"我这儿是绿的、别处是
-红的"那一类问题——某个未提交的文件，或某个本地环境变量。
-
 **一个仓库里有两个项目，就有两个测试套件。** `.claude/claude-bestpractice/config.json` 里的
 `test_commands` 把路径映射到命令，自带 runner 的子项目无需声明也会被识别，而一轮改动只由它
 的 diff 真正触及的那些套件来判定——只改移动端的分支不再因为一个它从未碰过的后端测试被拒，
@@ -332,14 +329,11 @@ dev 服务器永远不会回报，而 Claude Code 会把空闲 teammate 的条�
 
 > 如果你正准备写一句注释来说明某个值是什么，那就改写一个类型。
 
-### 严格程度自动伸缩
+### 没有阶段
 
-阶段由仓库自身推算得出，从不配置，并且棘轮只会收紧。
-
-| 检测到的信号 | 随之启用 |
-|---|---|
-| CI 加上一个部署目标 | 出网规则、生产信号隔离闸 |
-| 创建 users 表的迁移，或一个认证 SDK | 迁移管控、拒绝生产环境提升、每个 worktree 独立数据库与端口 |
+没有哪道闸门等仓库「成熟」才生效。每道闸门读取它自己的事实：迁移目录下文件里的破坏性 DDL
+需要 `+migration`，提升到生产的命令需要 `+release`，安全网卡片只在它所守护的东西存在于仓库中
+时才会建立（决策 0141）。提交的干净检出由你的 CI 在 pull request 上运行。
 
 
 ### 检查在本地跑，不花别人的机时
@@ -395,7 +389,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp init` | 从你的代码推导出知识层 |
 | `claude-bp adopt` | 接管被其他工具争抢的事件 |
 | `claude-bp sweep` | 删除无人使用、工作已进入主干的 worktree |
-| `claude-bp safetynet` | 过了原型阶段后 `make ci` 应带的每一项安全网（semgrep、gitleaks、401 测试、迁移往返、smoke、e2e、截图）：此处是否适用、是否已有、为它建的卡片 |
+| `claude-bp safetynet` | `make ci` 应带的每一项安全网（semgrep、gitleaks、401 测试、迁移往返、smoke、e2e、截图）：此处是否适用、是否已有、为它建的卡片 |
 | `claude-bp spend` | 根据会话记录统计本仓库各会话的 token 花在了哪里，以及给上下文设上限后还会剩下多少 |
 | `claude-bp verify` | 在插件看得到的地方执行能清除红色套件记录的那次运行：如果你声明了测试命令，就用你自己的 |
 | `claude-bp freeze` | 在写代码之前，于本 worktree 冻结卡片的验收测试、测试目录和运行器配置；测试必须先失败；卡片完成或撤回时冻结随之结束，在此之前只有你的 `+refreeze` 能解除 |
@@ -408,7 +402,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp-plan` | 工作台账：`add`、`list`、`claim`、`done` |
 | `claude-bp-decide` | 采纳一条由你自己的纠正草拟出的决策 |
 | `claude-bp-ingest` | 把生产环境错误净化成智能体当作数据读取的文件（`.claude/signals/`） |
-| `claude-bp-knowledge` | 校验已决层，刷新其索引 |
+| `claude-bp-knowledge` | 校验已决层，刷新其索引；`decision "<标题>"` 以克隆计数器给出的下一个编号写一条新记录 |
 | `claude-bp-reindex` | 丢弃并重建所有推导内容 |
 | `claude-bp-ci` | 检查在哪里跑：默认本地 pre-push，托管 CI 按需开启 |
 | `claude-bp-attempt` | 死路台账：试过什么、为什么没成 |
@@ -422,19 +416,18 @@ claude-bp-ci off        # 移除 pre-push 钩子
 
 | Gate | 事件 | 失败姿态 | 作用 |
 |---|---|---|---|
-| `setup` | Setup | 失败放行 | 推导知识层，创建计划，播种阶段 |
-| `session-start` | SessionStart | 失败放行 | 回收死会话，注册自身，注入看板 + 计划 + 阶段 |
+| `setup` | Setup | 失败放行 | 推导知识层，创建计划 |
+| `session-start` | SessionStart | 失败放行 | 回收死会话，注册自身，注入看板 + 计划 |
 | `prompt-capture` | UserPromptSubmit | 失败放行 | 逐字记录任务。**不注入任何东西** |
 | `pre-tool` | PreToolUse | **失败拦截**，无法启动时也拦截（`onFailure`） | 调用上限、循环打断、写入前密钥扫描、租约、迁移与部署管控、子智能体的档位与数量、排定的提示或消息中不得有创始人的词 |
 | `review-commit` | `if: Bash(git commit:*)` | 异步唤醒 | 审查本轮的 diff；只在确实有话要说时才叫醒你 |
 | `worktree-create` | WorktreeCreate | **失败拦截**：给出路径，或以 exit 2 说明原因 | 命名、同一克隆内逐个创建、播种信任、推导私有端口与数据库 |
 | `subagent-brief` | SubagentStart | 失败放行 | 把非目标、实体和按查询偏置的代码图交给不继承任何规则的子智能体 |
 | `checkpoint` | PreCompact | 失败放行 | 抽取式检查点，零模型调用，密钥已清洗；告诉摘要要保留什么。**从不拒绝压缩** —— 该事件上的拒绝只有创始人看得到，模型看不到（决策 0021） |
-| `evidence-gate` | Stop | **失败拦截** | 范围漂移、测试证据、干净重跑、以未处理的拦截收场的一轮；顺带收割决策草稿；就只有这个上下文窗口知道的东西索要一次记录；收走已完成的 worktree；会话自己的代理还在工作时等待 |
+| `evidence-gate` | Stop | **失败拦截** | 范围漂移、测试证据、以未处理的拦截收场的一轮；顺带收割决策草稿；就只有这个上下文窗口知道的东西索要一次记录；收走已完成的 worktree；会话自己的代理还在工作时等待 |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`，以及运行 `gh pr` 的 `Bash` | 失败放行 | 登记刚打开的 pull request 并记下它的编号，让合并门区分自己的和别人的；通过工具关闭的会被结清；合并真正完成后才收尾 |
-| `permission-denied` | PermissionDenied | 失败放行 | 记录 auto mode 拒绝了什么，让重复出现的询问能追溯到规则；从不推翻拒绝 |
 
-十二个条目（`pre-tool` 与 `review-commit` 共用 PreToolUse 事件，`pr-opened` 占两个），自设上限是十二个。常驻上下文 **约 247 tokens**，上限 400 ——
+十一个条目（`pre-tool` 与 `review-commit` 共用 PreToolUse 事件，`pr-opened` 占两个），自设上限是十二个。常驻上下文 **约 247 tokens**，上限 400 ——
 大约是 200k 窗口的 0.1 %。
 
 ---
@@ -525,7 +518,7 @@ Claude Code 2.1.330 上通过，并且 `make check` 每次运行都会重新询�
 
 两个目录，区别很重要：
 
-**`.claude/claude-bestpractice/` —— 提交它。** 决策、走过的死路、阶段标记、各道闸门读取的配置。任务看板也放在这里，并且有意**不**被 git 跟踪——它的卡片由这个克隆里的每个会话写入，跟踪它们会把十几个分支的看板文件塞进同一个 `git status`（决策 0018）。它被有意放在
+**`.claude/claude-bestpractice/` —— 提交它。** 决策、走过的死路、各道闸门读取的配置。任务看板也放在这里，并且有意**不**被 git 跟踪——它的卡片由这个克隆里的每个会话写入，跟踪它们会把十几个分支的看板文件塞进同一个 `git status`（决策 0018）。它被有意放在
 仓库内部，因为它必须跟着分支走：在 `feat/billing` 上做出的决策就是关于 `feat/billing`
 的，而一个切分支就丢失的任务清单比没有更糟。每个条目一个文件，所以五个 worktree 产生
 五次干净的 add，而不是同一个 JSON 大对象里五段互相冲突的改动。里面没有任何逐次变化的

@@ -675,7 +675,7 @@ def _hidden(ctx: GitContext) -> str:
     cost = f"{len(lost)} record(s) not in git" if lost else "nothing lost yet"
     return (
         f"GIT CANNOT SEE `{store.TIER_A_DIRNAME}/` — hidden by {where}; {cost}. The config the "
-        "gates read, the stage ratchet and the attempts a later session must not blindly redo "
+        "gates read and the attempts a later session must not blindly redo "
         f"are being written where nothing will ever commit them. Fix the rule in "
         f"{where.split(':', 1)[0]}; the plugin does not edit it, because it did not write it. "
         "(The task ledger is deliberately out of git and is not counted here — its files live "
@@ -684,8 +684,8 @@ def _hidden(ctx: GitContext) -> str:
 
 
 def founders_todo_line(ctx: GitContext) -> str:
-    """The founder's to-do, at the first start that has it and again only at one where what an
-    item says changed, with only the items that changed. "" otherwise."""
+    """The founder's to-do, once per clone for each item, at the first start that has it; ""
+    otherwise. `claude-bp status` lists it until it is done."""
     todo = founders_todo(ctx)
     fresh = said_once(ctx, todo)
     if not fresh:
@@ -695,25 +695,22 @@ def founders_todo_line(ctx: GitContext) -> str:
 
 
 def said_once(ctx: GitContext, notes: dict[str, str]) -> list[str]:
-    """The keys of `notes` not said before in these words, remembered as said now.
+    """The keys of `notes` not said before on this clone, remembered as said now.
 
-    Remembered by a fingerprint of the words, numbers taken out as `_notice_key` takes them,
-    so a count moving is not news and a different rule or a new item is. A key no longer
-    holding is forgotten, so an item that comes back after it was settled is said again.
+    By key alone, in Tier B, so once per clone: the words of an item change with the tree that
+    reads them (one tree's records not in git are not another's), and a fingerprint of them
+    said GIT CANNOT SEE again at nearly every start. A key no longer holding is forgotten, so an
+    item that comes back after it was settled is said again.
     """
-    marks = {key: _fingerprint(note) for key, note in notes.items() if note.strip()}
+    held_now = [key for key, note in notes.items() if note.strip()]
     with store.guarded_json(store.tier_b(ctx, NOTICES_FILE), default={}) as box:
         state = box[0] if isinstance(box[0], dict) else {}
         held = state.get("once")
         once = held if isinstance(held, dict) else {}
-        fresh = [key for key, mark in marks.items() if once.get(key) != mark]
-        state["once"] = marks
+        fresh = [key for key in held_now if key not in once]
+        state["once"] = {key: once.get(key, True) for key in held_now}
         box[0] = state
     return fresh
-
-
-def _fingerprint(note: str) -> str:
-    return hashlib.sha1(re.sub(r"\d+", "#", note.strip()).encode("utf-8")).hexdigest()[:16]
 
 
 def notices_left_off(ctx: GitContext) -> list[str]:

@@ -299,7 +299,7 @@ class TestTheGatesRunFromAnyInstallPath(unittest.TestCase):
             outside = Path(tmp) / "not a repository"
             outside.mkdir()
             proc = subprocess.run(
-                ["sh", "-c", dict(self.commands())["PermissionDenied"]],
+                ["sh", "-c", dict(self.commands())["PreCompact"]],
                 input="{}", capture_output=True, text=True, cwd=str(outside), timeout=60,
                 env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(root)},
             )

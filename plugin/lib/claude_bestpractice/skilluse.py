@@ -175,8 +175,6 @@ def _numbers(table: dict, kind: str) -> dict[str, int]:
             if isinstance(count, int)} if isinstance(found, dict) else {}
 
 
-NOTICES = "skill-notices.json"
-
 # How many counted skills `report` names on its read line, most read first; ours always.
 _NAMED = 10
 
@@ -186,7 +184,7 @@ _KINDS = (skills.PROJECT, skills.USER, skills.SYNCED, skills.PLUGIN)
 def report(ctx: GitContext, home: Path | None = None) -> list[str]:
     """`claude-bp status`'s SKILLS lines: what a session here can load, by source; what was read,
     by expansion and by file; what was read and can no longer be loaded; the skills of a
-    claude.ai account this machine stopped syncing; and what is due for a fresh look."""
+    claude.ai account this machine stopped syncing."""
     listed = skills.inventory(ctx.worktree_root, home)
     given = served(ctx, home)
     lines = [_loadable_line(listed, given), _read_line(ctx), _unread_line(ctx, listed)]
@@ -194,7 +192,7 @@ def report(ctx: GitContext, home: Path | None = None) -> list[str]:
     lines += [f"left behind: {', '.join(account.names)}, synced from a claude.ai account until "
               f"{_day(account.synced_at)}, load in no session now ({account.folder})"
               for account in skills.left_behind(home)]
-    return [line for line in [*lines, skills.overdue_line(listed=listed)] if line]
+    return [line for line in lines if line]
 
 
 def inventory_lines(ctx: GitContext, home: Path | None = None) -> list[str]:
@@ -256,33 +254,3 @@ def _unread_line(ctx: GitContext, listed: list[skills.Listed]) -> str:
 def _day(stamp: float) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(stamp)) if stamp else "an unknown day"
 
-
-def notice(ctx: GitContext, home: Path | None = None) -> str:
-    """One line for the session-start board, once per skill: a skill read here that no source
-    lists any longer, and the skills of a claude.ai account this machine stopped syncing. ""
-    when there is nothing new, which is every start but the first after it happened.
-
-    Three synced skills, one the second most used in the repository, went with an account
-    change and no session noticed for four weeks (#364).
-    """
-    found = {f"gone:{name}": f"{name} ({where})"
-             for name, where in vanished(ctx, skills.inventory(ctx.worktree_root, home),
-                                         served(ctx, home))}
-    found.update({f"behind:{name}": f"{name} (synced from a claude.ai account until "
-                                    f"{_day(account.synced_at)})"
-                  for account in skills.left_behind(home) for name in account.names})
-    said = _not_told(ctx, found)
-    if not said:
-        return ""
-    return (f"\nskills no session here can load any longer: {', '.join(said)}. A rule or a skill "
-            "that names one sends the session to nothing; `claude-bp status` lists what loads.")
-
-
-def _not_told(ctx: GitContext, found: dict[str, str]) -> list[str]:
-    """The texts of `found` the board has not said yet, by key, each marked said."""
-    with store.guarded_json(store.tier_b(ctx, NOTICES), default={}) as box:
-        told = box[0] if isinstance(box[0], dict) else {}
-        fresh = [key for key in found if key not in told]
-        told.update({key: time.time() for key in fresh})
-        box[0] = told
-    return [found[key] for key in fresh]

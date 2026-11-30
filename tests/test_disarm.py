@@ -277,10 +277,10 @@ class TestConfigTyposCannotBrickTheRepository(RepoCase):
     def test_a_bad_value_is_reported_rather_than_swallowed(self):
         from claude_bestpractice import config
 
-        self.write_config({"lease_ttl_seconds": True, "stage_override": "banana"})
+        self.write_config({"lease_ttl_seconds": True, "autonomy": "banana"})
         cfg, complaints = config.load_checked(self.ctx())
         self.assertEqual(cfg.lease_ttl_seconds, 1800.0)
-        self.assertIsNone(cfg.stage_override)
+        self.assertEqual("vibecode", cfg.autonomy)
         self.assertEqual(len(complaints), 2, complaints)
 
 
@@ -602,17 +602,6 @@ class TestTheGateCannotReEnterItself(RepoCase):
             self.assertTrue(evidence._inside_our_own_run(here), "a sibling's end ended this run")
             evidence._retire_nonce(here, mine)
             self.assertFalse(evidence._inside_our_own_run(here))
-
-    def test_the_clean_rerun_takes_its_token_back(self):
-        """A token left behind is a guard that stays up after the run it guarded."""
-        from claude_bestpractice import evidence, store
-
-        self.write("app.py", "x = 1\n")
-        self.commit("something to re-run")
-        evidence.clean_rerun(self.ctx(), ["python3", "-c", "print('1 passed')"])
-        tokens = store.tier_b(self.ctx(), evidence.NONCE_DIR)
-        self.assertEqual([], list(tokens.iterdir()) if tokens.is_dir() else [])
-        self.assertFalse(store.tier_b(self.ctx(), "verifying.nonce").exists())
 
 
 class TestARenameActuallyFailsValidation(RepoCase):

@@ -1492,13 +1492,6 @@ class TestPromotingToProductionTakesTheFoundersWord(PRCase):
     gate on the one irreversible action was openable by the party it gates. Decision 0006
     closed that hole for config switches and this was left behind."""
 
-    def setUp(self) -> None:
-        super().setUp()
-        # The gate scales with the repository's maturity and is off at prototype, which is
-        # what a fresh fixture is. A test that skipped this would assert on a gate that
-        # never ran.
-        self.configure(stage_override="traction")
-
     def deploying(self):
         return self.tool("Bash", {"command": "fly deploy"})
 
@@ -1528,8 +1521,7 @@ class TestPromotingToProductionTakesTheFoundersWord(PRCase):
     def test_a_projects_own_way_to_ship_takes_the_word_once_it_is_declared(self):
         """`make mobile-ota` and `deploy_standalone.sh` name neither a deploy tool nor
         production, so one founder's two ways to ship reached every user with no word asked."""
-        self.configure(stage_override="traction",
-                       release_commands=["mobile-ota", "deploy_standalone.sh"])
+        self.configure(release_commands=["mobile-ota", "deploy_standalone.sh"])
         self.start()
         shipping = ('make mobile-ota MSG="fix the colour"', "make -C . mobile-ota MSG=x",
                     "FUDDY_HOST=root@203.0.113.7 ./infra/scripts/deploy_standalone.sh")
@@ -1581,7 +1573,6 @@ class TestTheFoundersWordIsWaitedFor(PRCase):
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
 
     def test_a_promotion_asked_for_before_the_word_was_recorded_goes_through(self):
-        self.configure(stage_override="traction")
         self.start()
         deploying = self.underway("fly deploy")
         time.sleep(2)
@@ -3546,7 +3537,6 @@ class TestTheWordIsReadWhereTheHarnessWroteIt(TranscriptCase):
         self.assertIn("A `+merge` that covers it is on record", told.stderr)
 
     def test_a_release_sent_while_the_session_worked_is_allowed_once(self):
-        self.configure(stage_override="traction")
         self.start()
         self.say("+release")
         self.assertNotEqual("deny", self.decision(self.tool("Bash", {"command": "fly deploy"})))

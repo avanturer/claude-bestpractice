@@ -118,10 +118,6 @@ path in a tree with no tests frozen is told so once.
     - `bestpractice:web-researcher` (Sonnet, high) — anything only the web answers: a question,
       a fact-check of many claims, a competitor survey. Never `general-purpose` for that: it
       starts at about four times the context, every tool loaded, on Opus.
-- **The fuse** (decision 0123, `claude-bp spend --fuse`): when the last ten cards cost past the
-  first twenty's median, rung 1 runs the planner at `effort: "high"` — pass it; the gate sends a
-  planner call with no effort back for it. Rung 2 also asks the second review pass only on auth,
-  payments and migrations. Tests, the reviewer's first pass and the merge check never move.
 - **A small, clear change outside the risky paths** is yours: the failing test, the code,
   then the reviewer.
 - **Solo when the founder says so** ("сам", "без агентов"): the planner's and implementer's

@@ -1,6 +1,6 @@
 """What a rule judges is read off the structure of the thing it judges, never off examples of it.
 
-Card 0048. Five rules each encoded examples: the stage probe looked for payment SDKs' names as
+Card 0048. Five rules each encoded examples: a probe looked for payment SDKs' names as
 letters anywhere in a manifest's text; the upgrade adopted a TODO note by its name; database
 isolation knew one key in one dotenv file; a new branch's type was guessed from words in the
 task; a plugin-scoped agent was looked up by its last segment in the project's own agents. Each
@@ -21,7 +21,7 @@ from unittest import mock
 
 from helpers import REPO_ROOT, RepoCase, a_session_created, git
 
-from claude_bestpractice import manifests, migrate, stage, subagents, worktree
+from claude_bestpractice import manifests, migrate, subagents, worktree
 from claude_bestpractice.gitctx import resolve
 
 try:
@@ -40,44 +40,41 @@ BACKSLASH = chr(92)
 # --- 1. a dependency is a name its manifest lists ---------------------------------------------
 
 class TestADependencyIsANameItsManifestLists(RepoCase):
-    def probe(self, relpath: str, text: str) -> stage.StageSignals:
+    def listed(self, relpath: str, text: str) -> dict[str, str]:
         path = self.write(relpath, text)
         try:
-            return stage.probe(self.ctx())
+            return manifests.dependencies(path.parent)
         finally:
             path.unlink()
 
     def test_a_name_inside_another_or_in_prose_is_no_dependency(self):
-        """The audit's input: `pinstripe-css`, "not paypal-related", was revenue for good."""
+        """The audit's input: `pinstripe-css`, "not paypal-related", was read as payments."""
         self.write("package.json", json.dumps({
             "name": "pinstripe-css", "description": "not paypal-related",
             "dependencies": {"left-pad": "1"}}))
         self.write("requirements.txt", "paddlepaddle==2.6\n# stripe comes later\n")
         self.write("pyproject.toml", '[project]\nname = "x"\ndescription = "a stripe alternative"\n'
                                      'dependencies = ["requests"]\n')
-        resolved, signals = stage.current(self.ctx())
-        self.assertEqual(stage.PROTOTYPE, resolved)
-        self.assertFalse(signals.has_payment_dep or signals.has_auth_dep or signals.has_error_tracking)
+        self.assertEqual({"left-pad", "paddlepaddle", "requests"}, set(manifests.dependencies(self.repo)))
 
     def test_each_manifest_names_its_dependencies_by_its_own_grammar(self):
-        for relpath, text in (
-            ("package.json", '{"devDependencies": {"@stripe/stripe-js": "4"}}'),
-            ("requirements-prod.txt", "Stripe[async] >= 5 ; python_version > '3.8'\n"),
-            ("pyproject.toml", '[project]\ndependencies = [\n  "yookassa>=3",  # payments\n]\n'),
-            ("pyproject.toml", '[tool.poetry.dependencies]\npython = "^3.9"\nstripe = "^5"\n'),
-            ("go.mod", "module x\n\nrequire (\n\tgithub.com/stripe/stripe-go/v76 v76.0.0 // indirect\n)\n"),
-            ("Gemfile", "source 'https://rubygems.org'\ngem 'stripe', '~> 10'\n"),
-            ("Cargo.toml", '[dependencies]\npay = { package = "async-stripe", version = "0.3" }\n'),
+        for relpath, text, name in (
+            ("package.json", '{"devDependencies": {"@stripe/stripe-js": "4"}}', "@stripe/stripe-js"),
+            ("requirements-prod.txt", "Stripe[async] >= 5 ; python_version > '3.8'\n", "stripe"),
+            ("pyproject.toml", '[project]\ndependencies = [\n  "yookassa>=3",  # payments\n]\n', "yookassa"),
+            ("pyproject.toml", '[tool.poetry.dependencies]\npython = "^3.9"\nstripe = "^5"\n', "stripe"),
+            ("go.mod", "module x\n\nrequire (\n\tgithub.com/stripe/stripe-go/v76 v76.0.0 // indirect\n)\n",
+             "github.com/stripe/stripe-go"),
+            ("Gemfile", "source 'https://rubygems.org'\ngem 'stripe', '~> 10'\n", "stripe"),
+            ("Cargo.toml", '[dependencies]\npay = { package = "async-stripe", version = "0.3" }\n',
+             "async-stripe"),
         ):
             with self.subTest(relpath=relpath, text=text):
-                signals = self.probe(f"backend/{relpath}", text)
-                self.assertTrue(signals.has_payment_dep, signals.reasons)
-                self.assertEqual(stage.REVENUE, stage.classify(signals))
+                self.assertIn(name, self.listed(f"backend/{relpath}", text))
 
-    def test_a_reason_names_the_dependency_and_its_manifest(self):
-        signals = self.probe("mobile/package.json", '{"dependencies": {"@sentry/react-native": "5"}}')
-        self.assertIn("error tracking dependency @sentry/react-native in mobile/package.json",
-                      signals.reasons)
+    def test_each_is_named_with_its_manifest(self):
+        listed = self.listed("mobile/package.json", '{"dependencies": {"@sentry/react-native": "5"}}')
+        self.assertEqual({"@sentry/react-native": "package.json"}, listed)
 
     def test_a_key_or_a_comment_that_names_a_provider_is_none(self):
         for relpath, text in (
@@ -87,7 +84,7 @@ class TestADependencyIsANameItsManifestLists(RepoCase):
             ("requirements.txt", "-r stripe.txt\nhttps://example.com/stripe-1.0.tar.gz\n"),
         ):
             with self.subTest(relpath=relpath):
-                self.assertFalse(self.probe(relpath, text).has_payment_dep)
+                self.assertFalse([name for name in self.listed(relpath, text) if "stripe" in name])
 
 
 class TestTheSafetyNetReadsTheSameManifests(RepoCase):
@@ -204,32 +201,6 @@ class TestARequirementsNameIsThePep508Name(unittest.TestCase):
             compared += 1
             self.assertEqual(expected, manifests.requirement_name(line), line)
         self.assertGreater(compared, 1000)
-
-
-class TestAStageOnlyLettersRaisedIsLetGo(RepoCase):
-    """The ratchet never lowers, so a stage the old reading reached on letters inside a name stood
-    for good. The upgrade takes back only a marker today's tree explains that way and no other."""
-
-    def test_a_marker_the_old_reading_alone_explains_is_taken_back(self):
-        self.write("package.json", '{"name": "pinstripe-css", "description": "not paypal-related"}')
-        stage._record(self.ctx(), stage.REVENUE, stage.StageSignals())
-
-        said = migrate._let_go_of_a_stage_letters_in_a_name_raised(self.ctx())
-
-        self.assertIn("revenue", said)
-        self.assertEqual(stage.PROTOTYPE, stage.current(self.ctx())[0])
-
-    def test_a_marker_nothing_in_the_tree_explains_is_held(self):
-        """A real SDK, since removed: the case the ratchet exists for."""
-        stage._record(self.ctx(), stage.REVENUE, stage.StageSignals())
-        self.assertEqual("", migrate._let_go_of_a_stage_letters_in_a_name_raised(self.ctx()))
-        self.assertEqual(stage.REVENUE, stage.current(self.ctx())[0])
-
-    def test_a_marker_the_tree_still_reaches_is_held(self):
-        self.write("package.json", '{"dependencies": {"stripe": "14"}}')
-        stage._record(self.ctx(), stage.REVENUE, stage.StageSignals())
-        self.assertEqual("", migrate._let_go_of_a_stage_letters_in_a_name_raised(self.ctx()))
-        self.assertEqual(stage.REVENUE, stage.current(self.ctx())[0])
 
 
 # --- 2. a scratch note is a session's by the record of the Write that made it -----------------

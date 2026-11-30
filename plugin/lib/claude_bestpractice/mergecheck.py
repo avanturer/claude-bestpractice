@@ -39,7 +39,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import config, sqlscan, stage, store, testcount
+from . import config, projectfiles, sqlscan, store, testcount
 from .gitctx import GitContext
 
 # Past this many changed lines of logic a pull request has outgrown the short path and needs
@@ -121,7 +121,7 @@ _ATTRIBUTES = ("linguist-generated", "linguist-vendored")
 # Measured on fuddy's 1,230 merged changes: it fires on 365 (30%), the list before it, which
 # matched inside words (`authors`), on 338 (27%); `session` adds most of that, scrapers' among it.
 # Not a test's file, and not prose.
-# Migrations are `stage.is_migration_path`; SQL and env files are known by their names.
+# Migrations are `projectfiles.is_migration_path`; SQL and env files are known by their names.
 _RISKY_WORDS = (
     ("auth", frozenset({"auth", "authn", "authz", "authentication", "authenticate",
                         "authenticator", "authorization", "authorize", "authorizer", "oauth",
@@ -468,7 +468,7 @@ def risky_places(changed: dict[str, int], ctx: GitContext | None = None) -> dict
         if testcount.a_test_path(path, ctx) or _not_code(path):
             continue
         kinds = _risky_kinds(path)
-        kinds += ["migrations"] if stage.is_migration_path(path) else []
+        kinds += ["migrations"] if projectfiles.is_migration_path(path) else []
         for kind in kinds:
             found.setdefault(kind, []).append(path)
     return found
@@ -742,7 +742,7 @@ def _migrations(ctx: GitContext, diff: _Diff) -> tuple[list[str], list[str]]:
     left = (_git(ctx, ["merge-base", diff.trunk, diff.head]) or "").strip() or diff.trunk
     losing, data = [], []
     for path in sorted(diff.changed):
-        if not stage.is_migration_path(path):
+        if not projectfiles.is_migration_path(path):
             continue
         kinds = {found.kind for found in
                  sqlscan.added(_text_at(ctx, left, path), _text_at(ctx, diff.head, path), path)}

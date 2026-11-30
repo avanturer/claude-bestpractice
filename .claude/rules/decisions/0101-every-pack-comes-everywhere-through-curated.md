@@ -1,6 +1,6 @@
 ---
 title: Curated skills ship as packs, and every pack comes to every project through `curated`
-paths: packs, .claude-plugin/marketplace.json, tools/check_budget.py, tools/check_shipped.py, tools/check_skills.py, tools/check_upstream.py, tools/vendor_skill.py, tools/vendored.json, .github/workflows/upstream.yml, plugin/lib/claude_bestpractice/skills.py, plugin/lib/claude_bestpractice/skillcheck.py
+paths: packs, .claude-plugin/marketplace.json, tools/check_budget.py, tools/check_shipped.py, tools/check_skills.py, tools/check_upstream.py, tools/vendor_skill.py, tools/vendored.json, .github/workflows/upstream.yml, plugin/lib/claude_bestpractice/skills.py
 date: 2026-11-14
 supersedes: "0100"
 ---

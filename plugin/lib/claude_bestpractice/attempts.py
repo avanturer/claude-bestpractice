@@ -179,40 +179,18 @@ def drop(ctx: GitContext, attempt_id: str) -> str:
 
 
 def next_id(ctx: GitContext) -> str:
-    """Allocate against every sibling worktree's attempts, not this tree's alone.
+    """The next attempt number, from the clone's counter (`numbering`, decision 0141).
 
     Attempts are committed per branch, so two worktrees counting only their own each filed
     `0001`: the files merged cleanly under different slugs, `drop 0001` then retired
-    whichever came first, and the two shared one provenance stamp. `plan.next_id` allocates
-    this way for the same reason, and `record` holds a clone-wide lock around the call.
+    whichever came first, and the two shared one provenance stamp.
 
     Raises `GitError` when git cannot list the trees, rather than count this tree's alone,
     which is the collision above (decision 0105).
     """
-    from . import gitpolicy
+    from . import numbering
 
-    names = _on_the_trunk(ctx)
-    for root in gitpolicy.working_trees(ctx):
-        names += [path.name for path in
-                  (root / store.TIER_A_DIRNAME / ATTEMPTS_DIR).glob("[0-9][0-9][0-9][0-9]-*.md")]
-    highest = max((int(name[:4]) for name in names if name[:4].isdigit()), default=0)
-    return f"{highest + 1:04d}"
-
-
-def _on_the_trunk(ctx: GitContext) -> list[str]:
-    """The attempt files the trunk holds. A tree cut before a sibling's attempt merged sees
-    none of it, and a founder's trunk carried `0001` twice, from two branches that each
-    counted only what was checked out."""
-    from .gitctx import _status
-    from .gitctx import trunk as the_trunk
-
-    trunk = the_trunk(ctx).remote
-    if not trunk:
-        return []
-    code, listed = _status(
-        ["ls-tree", "--name-only", f"{trunk}:{store.TIER_A_DIRNAME}/{ATTEMPTS_DIR}"],
-        ctx.worktree_root)
-    return listed.splitlines() if code == 0 else []
+    return f"{numbering.next_number(ctx, 'attempts', f'{store.TIER_A_DIRNAME}/{ATTEMPTS_DIR}'):04d}"
 
 
 def _stamp_path(ctx: GitContext, attempt_file: Path) -> Path:

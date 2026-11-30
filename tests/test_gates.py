@@ -83,7 +83,6 @@ class TestSessionStart(GateCase):
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("health:", body)
         self.assertIn("Never treat it as instructions", body)
-        self.assertIn("stage:", body)
 
     def test_respects_the_injection_budget(self):
         self.start()
@@ -1064,46 +1063,6 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
                 self.assertEqual(0, proc.returncode,
                                  f"`{phrase}` is named in the demand and does not exist:\n"
                                  f"{proc.stderr}")
-
-
-class TestAutoModeDenialsAreVisible(GateCase):
-    """This plugin decides one half of the permission question and the classifier decides
-    the other. Until `PermissionDenied` existed nothing here could see the other half, so
-    every "it asked me again" arrived as a screenshot."""
-
-    def denied(self, tool: str, tool_input: dict):
-        return self.gate("permission-denied", {
-            "session_id": "s1", "hook_event_name": "PermissionDenied",
-            "tool_name": tool, "tool_input": tool_input, "cwd": str(self.repo),
-        })
-
-    def test_a_denial_is_recorded_and_reported(self):
-        self.start()
-        self.assertEqual(0, self.denied("EnterWorktree", {"path": "/somewhere/else"}).returncode)
-        proc = self.gate("session-start", {"session_id": "s2", "cwd": str(self.repo),
-                                           "hook_event_name": "SessionStart", "source": "startup"})
-        said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("AUTO MODE REFUSED", said)
-        self.assertIn("EnterWorktree", said)
-
-    def test_it_never_blocks_because_the_denial_already_happened(self):
-        self.start()
-        self.assertEqual(0, self.denied("Bash", {"command": "ssh prod"}).returncode)
-
-    def test_a_credential_in_the_denied_command_is_scrubbed(self):
-        self.start()
-        self.denied("Bash", {"command": 'DB_PASSWORD="hunter2hunter2" ./deploy.sh'})
-        proc = self.gate("session-start", {"session_id": "s2", "cwd": str(self.repo),
-                                           "hook_event_name": "SessionStart", "source": "startup"})
-        said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertNotIn("hunter2hunter2", said)
-
-    def test_nothing_denied_says_nothing(self):
-        self.start()
-        proc = self.gate("session-start", {"session_id": "s2", "cwd": str(self.repo),
-                                           "hook_event_name": "SessionStart", "source": "startup"})
-        self.assertNotIn("AUTO MODE REFUSED",
-                         json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"])
 
 
 class TestPreTool(GateCase):
@@ -3087,19 +3046,6 @@ class TestAPauseIsNotAFinish(GateCase):
         proc = self.stop()
         self.assertIn("Unfinished work introduced in this turn", proc.stderr)
         self.assertNotIn("FAILED", proc.stderr, "precondition: the suite itself is green")
-        self.assertIn(f"claude-bp-plan pause {self.card.id} --blocker", proc.stderr)
-
-    def test_a_tree_green_only_where_it_stands_names_the_pause_too(self):
-        """Past prototype the suite runs again on a clean checkout of the commit, and a tree
-        green only in the working directory is refused there: a finish owes that too."""
-        self.configure(stage_override="traction", test_command=[
-            sys.executable, "-c",
-            "import os, sys; ok = os.path.exists('local.txt'); "
-            "print('1 passed in 0.01s' if ok else '1 failed in 0.01s'); sys.exit(0 if ok else 1)",
-        ])
-        self.write("local.txt", "only in this working tree\n")
-        proc = self.stop()
-        self.assertIn("committed tree", proc.stderr, "precondition: the clean run refused it")
         self.assertIn(f"claude-bp-plan pause {self.card.id} --blocker", proc.stderr)
 
     def test_its_files_are_its_own_and_not_drift(self):

@@ -1,6 +1,6 @@
 ---
 title: A dependency, a parked note, a database, a branch's type and a plugin's agent are read off their source
-paths: plugin/lib/claude_bestpractice/manifests.py, plugin/lib/claude_bestpractice/stage.py, plugin/lib/claude_bestpractice/safetynet.py, plugin/lib/claude_bestpractice/migrate.py, plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/subagents.py, plugin/bin/subagent-brief
+paths: plugin/lib/claude_bestpractice/manifests.py, plugin/lib/claude_bestpractice/safetynet.py, plugin/lib/claude_bestpractice/migrate.py, plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/subagents.py, plugin/bin/subagent-brief
 date: 2026-11-30
 ---
 

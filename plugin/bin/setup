@@ -7,7 +7,7 @@ so provisioning from SessionStart would be a concurrent read-modify-write from e
 session at once.
 
 What it does is deliberately small — derive the knowledge layer from the code, create
-the plan directories, seed the stage — and it is idempotent. It never overwrites an
+the plan directories — and it is idempotent. It never overwrites an
 answer a human already gave.
 """
 
@@ -25,7 +25,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import ci, config, hookio, onboard, plan, policy, stage, store  # noqa: E402
+from claude_bestpractice import ci, config, hookio, onboard, plan, policy, store  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
 
 
@@ -38,7 +38,6 @@ def main() -> None:
         store.ensure_dir(plan.plan_dir(ctx, state))
 
     written = onboard.write(ctx)
-    resolved, _ = stage.current(ctx)
     gaps = onboard.unanswered(ctx)
 
     # Local checks are the DEFAULT, installed here rather than offered. An opt-in check
@@ -54,7 +53,7 @@ def main() -> None:
     # untouched (#113).
     written_policy = policy.apply(ctx, config.load(ctx).test_command)
 
-    lines = [f"claude-bestpractice is set up. Detected stage: {resolved}."]
+    lines = ["claude-bestpractice is set up."]
     if hook_installed:
         # `github` switches a workflow gated on CLAUDE_BESTPRACTICE_CI and writes none, so it
         # is named only where there is one to switch — offered everywhere as the way "to add
