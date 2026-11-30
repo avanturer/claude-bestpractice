@@ -292,9 +292,7 @@ dev 服务器永远不会回报，而 Claude Code 会把空闲 teammate 的条�
 
 **在 GitHub 上合并的 PR，按 GitHub 写入主干历史的编号结清**：squash 是 `标题 (#N)`，合并提交是
 `Merge pull request #N`——因此仍检出在某处的 squash 分支不再被列为待合并。没有钩子听到编号的 PR
-（被 Claude Code 放到后台的 `gh pr create`）会在该分支的 Stop 时向 GitHub 询问。PR 若新增一个
-编号迁移，而主干已把这个编号给了另一个文件，合并会被拒绝，并给出下一个空闲编号：两个各自取了
-"下一个编号"的会话，在第二个合并之前都是对的。
+（被 Claude Code 放到后台的 `gh pr create`）会在该分支的 Stop 时向 GitHub 询问。
 
 发布是根据一行命令实际运行的程序来识别的：`vercel --prod`、`fly deploy`、`eas update --channel production`，或名字里带 deploy 且指明生产环境的脚本。项目自己的发布方式两者都不提，所以请在 `config.json` 里按该行运行它时的名字声明它，即 make 目标或脚本：`"release_commands": ["mobile-ota", "deploy_standalone.sh"]`。这样它也会等待 `+release`。
 
@@ -333,7 +331,7 @@ dev 服务器永远不会回报，而 Claude Code 会把空闲 teammate 的条�
 
 没有哪道闸门等仓库「成熟」才生效。每道闸门读取它自己的事实：迁移目录下文件里的破坏性 DDL
 需要 `+migration`，提升到生产的命令需要 `+release`，安全网卡片只在它所守护的东西存在于仓库中
-时才会建立（决策 0141）。提交的干净检出由你的 CI 在 pull request 上运行。
+时才会建立（决策 0143）。提交的干净检出由你的 CI 在 pull request 上运行。
 
 
 ### 检查在本地跑，不花别人的机时
@@ -369,7 +367,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 
 **压缩会保留你说过的话。** 压缩前保存上下文窗口的那个钩子会告诉摘要要保留什么：你的请求和决定、每个 `+merge` 及其范围、进行中的卡片（本会话的卡片带编号、标题和完成条件）、失败的测试、仍在运行的代理和已保存输出的路径；把之前的摘要合并进来，而不是原样照抄；并丢弃可以重新读取的日志。摘要本身不是任何人的话：它复述的 `+merge` 不授予任何东西，因为 Claude Code 写入摘要所用的那条记录永远不会被当作你的消息来读。
 
-**会话能找到彼此。** 当一个会话列出可以发消息的代理时，仓库里的每个其他会话都会附上它的卡片、分支和工作树，消息因此发给负责那项工作的会话。以低于 `subagent_min_model`（`sonnet`）的级别启动的子代理会以该级别运行。fork 不需要指定级别：无论调用里写了什么，Claude Code 都在会话自己的模型上运行它。子代理的简报会写明启动它的会话正在处理的卡片：编号、完成条件和文件，超出这些文件的写入算作漂移。
+**会话能找到彼此。** 当一个会话列出可以发消息的代理时，仓库里的每个其他会话都会附上它的卡片、分支和工作树，消息因此发给负责那项工作的会话。以低于 `subagent_min_model`（`sonnet`）的级别启动的子代理会以该级别运行。fork 不需要指定级别：无论调用里写了什么，Claude Code 都在会话自己的模型上运行它。子代理的简报会写明启动它的会话正在处理的卡片：编号、完成条件和文件；超出这些文件写下的文件会在收尾时记到它的卡片上。
 
 每一项都是你说出来的开关：`compress_output off`、`subagent_min_model off`。
 
@@ -419,12 +417,12 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `setup` | Setup | 失败放行 | 推导知识层，创建计划 |
 | `session-start` | SessionStart | 失败放行 | 回收死会话，注册自身，注入看板 + 计划 |
 | `prompt-capture` | UserPromptSubmit | 失败放行 | 逐字记录任务。**不注入任何东西** |
-| `pre-tool` | PreToolUse | **失败拦截**，无法启动时也拦截（`onFailure`） | 调用上限、循环打断、写入前密钥扫描、租约、迁移与部署管控、子智能体的档位与数量、排定的提示或消息中不得有创始人的词 |
+| `pre-tool` | PreToolUse | **失败拦截**，无法启动时也拦截（`onFailure`） | 调用上限、循环打断、写入前密钥扫描、租约、迁移与部署管控、排定的提示或消息中不得有创始人的词 |
 | `review-commit` | `if: Bash(git commit:*)` | 异步唤醒 | 审查本轮的 diff；只在确实有话要说时才叫醒你 |
 | `worktree-create` | WorktreeCreate | **失败拦截**：给出路径，或以 exit 2 说明原因 | 命名、同一克隆内逐个创建、播种信任、推导私有端口与数据库 |
 | `subagent-brief` | SubagentStart | 失败放行 | 把非目标、实体和按查询偏置的代码图交给不继承任何规则的子智能体 |
 | `checkpoint` | PreCompact | 失败放行 | 抽取式检查点，零模型调用，密钥已清洗；告诉摘要要保留什么。**从不拒绝压缩** —— 该事件上的拒绝只有创始人看得到，模型看不到（决策 0021） |
-| `evidence-gate` | Stop | **失败拦截** | 范围漂移、测试证据、以未处理的拦截收场的一轮；顺带收割决策草稿；就只有这个上下文窗口知道的东西索要一次记录；收走已完成的 worktree；会话自己的代理还在工作时等待 |
+| `evidence-gate` | Stop | **失败拦截** | 测试证据；会话写下而它自己的卡片都没有列出的文件会记到它的卡片上；顺带收割决策草稿；就只有这个上下文窗口知道的东西索要一次记录；收走已完成的 worktree；会话自己的代理还在工作时等待 |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`，以及运行 `gh pr` 的 `Bash` | 失败放行 | 登记刚打开的 pull request 并记下它的编号，让合并门区分自己的和别人的；通过工具关闭的会被结清；合并真正完成后才收尾 |
 
 十一个条目（`pre-tool` 与 `review-commit` 共用 PreToolUse 事件，`pr-opened` 占两个），自设上限是十二个。常驻上下文 **约 247 tokens**，上限 400 ——

@@ -5,25 +5,23 @@
 The wrong refusals and wrong reports filed in one day from several projects (#417, #420–#434),
 the ones this release's own session met, and what keeps the next ones from shipping.
 ### Cut to what is measured right (decisions 0141–0145)
-- **A gate refuses only what it was measured to be right about** (decision 0145, repair 0066): of about 2,049 refusals in 30 days, about 150 were right. A write or a git command with no card is put on one by the gate and goes, one line saying which; a new file a scoped rule governs is told the rule in one line instead of being refused; a spawn naming no model, a role on another model or effort, the fan-out ceilings, the search routing (WebSearch to Parallel, Exa held back), the commit subject convention, the same call repeated and the database another session uses refuse nothing, and their keys go from `config.json`; a merge line whose status is another command's (`| tail`, `; gh pr view`) goes and is finished on GitHub's word; from the main checkout `git worktree add`/`lock`/`prune` and `git fetch` go; another tree is refused only while a CLI still runs its occupant's conversation; a removal that does more besides runs as written unless it leaves this shell in the tree.
+- **A gate refuses only what it was measured to be right about** (decision 0145, repair 0066): of about 2,049 refusals in 30 days, about 150 were right. A write or a git command with no card is put on one by the gate and goes, one line saying which; a new file a scoped rule governs is told the rule in one line instead of being refused; a spawn naming no model, a role on another model or effort, the fan-out ceilings, the search routing (WebSearch to Parallel, Exa held back), the commit subject convention and the database another session uses refuse nothing, and their keys go from `config.json`; the same-call refusal (`max_repeat_signature`) is gone with its key, and the cycle detector (`loop_detect`) stays; a merge line whose status is another command's (`| tail`, `; gh pr view`) goes and is finished on GitHub's word; from the main checkout `git worktree add`/`lock`/`prune` and `git fetch` go; another tree is refused only while a CLI still runs its occupant's conversation; a removal that does more besides runs as written unless it leaves this shell in the tree.
 - **The state gate guards what grants, by its path** (card 0045, decision 0141): only the files whose write or deletion would let a session skip a check are guarded, each named with its reason; a Write is refused at their resolved path and a Bash word where it resolves to one from where it runs, outside a short read list. `.git/claude-bestpractice` from a linked tree, where it names nothing, is no longer refused (199 of 3,000 random lines were), nor is deleting the failing-suite record, attempts or logs, which only makes a gate run again; the brace engine and the name rules are gone.
 - **The gate's bookkeeping is the plugin's own folder, and a tree is what git lists** (card 0048): a write under `.claude/` outside `.claude/claude-bestpractice/` (a skill, a setting, a rule) is owed a card like any other, and `EnterWorktree` into a directory named `<repo>-<slug>` beside the repository is no longer approved by its name; a tree git lists for this clone still is.
 - **What nobody acted on is cut, each gate reads its own fact, and decision numbers come from one counter** (decision 0143): the inferred stage, its ratchet, `stage_override` and the board's stage line are gone, so the migration and `+release` gates apply in every repository and the clean-checkout re-run (`clean_rerun`) is gone, left to the pull request's CI; the safety net files a card where what it guards is in the repository; the skill check, its cards and its notices, the spend fuse and `spend --fuse`, the AUTO MODE REFUSED notice with its `permission-denied` hook, the dead-allow-rules and checkbox-document notices are gone; GIT CANNOT SEE is said once per clone; decision and attempt numbers come from a counter in the git common dir seeded from every tree and the trunk, and `claude-bp-knowledge decision "<title>"` writes one. Repair 0064 removes what the cut features left: Tier B files, stage markers, the two config keys, the skill check's cards.
 - **The Stop gate and the merge refuse only what was right when measured** (cut/stop-and-merge, decision 0144): no Stop refusal for a new dependency (one line, once), scope drift or work no card names (the files go on the session's card and the turn ends), a turn that ended on a refusal, or "merge it now"; a runner missing from the committed checkout is unverified, not red; a merge, its hand-off and the status line list one thing each of the suite on the head, the word against the diff, `+migration`, the reviewer and CI files, and nothing of red records, UNVERIFIED finishes, review findings, migration numbers, GitHub or the base; the commit review reads product code only and has no secret class (repair 0065).
-- **A gate switch is read as a grant is** (card 0038, decision 0136): a question, a negation, code, a paste, a quoted line or prose that names `enabled off` no longer switches anything; the switch has to be a clause of the founder's own, and the unspent switches the old reader recorded are forgotten (repair 0059).
-- **A run's outcome is read from its runner's own summary, and a freeze reads runner config by its grammar** (card 0044, decision 0137): an exit-0 run that logged "gave up after 3 errors" before "50 passed" is no longer refused as 3 failures, and output with no runner's summary is outcome unknown (unverified, never green); a `[tool]` table or dotted key that deselects a frozen test in `pyproject.toml` is seen, a comment or reordered key inside the section is not, `vite.config.*` is frozen, and the freezes standing at the upgrade are re-stamped (repair 0060).
-- **One model of a shell line** (`shellcmd.parse`, card 0045, decision 0139): one reader of a line as bash's parser reads it hands every gate the same words, redirections, heredocs and lines run inside; the lines PR #429's review found reaching the state (two words with one unquoted form, a bare `$(…)`, `$'\''`, a backslash-newline in a brace, a shell's `-c` line, a document a shell reads, `cd` into the state) are refused, brace expansion is bash's exactly with a per-line cost; one reader list with its doors (`tree -o`, `rg --pre`, `git grep -O` on the state are refused; `sed -n …p` and `awk '$1 > 5'` read, by their own script grammar), one wrapper stripper (`exec`/`setsid`/`ionice` before a trunk push, `sudo git merge`), staging asked of `git add --dry-run`, gh aliases expanded before a merge, `git worktree remove /x 2>&1` alone, and no commit or credential rule in a repository the session does not work in.
+- **One model of a shell line** (`shellcmd.parse`, card 0045, decision 0139): one reader of a line as bash's parser reads it hands every gate the same words, redirections, heredocs and lines run inside, a shell's `-c` line and a document a shell reads judged where they run (the state gate's parts are superseded by decision 0141); one reader list with its doors (`tree -o`, `rg --pre`, `git grep -O` do more than read; `sed -n …p` and `awk '$1 > 5'` read, by their own script grammar), one wrapper stripper (`exec`/`setsid`/`ionice` before a trunk push, `sudo git merge`), staging asked of `git add --dry-run`, gh aliases expanded before a merge, `git worktree remove /x 2>&1` alone, and no commit or credential rule in a repository the session does not work in.
 - **A test is what a runner collects by its default naming, asked of one classifier** (card 0047, decision 0140): `testcount.a_test_path` answers for the count, the freeze, the review, the merge's route, the safety net, onboarding, the evidence gate and the credential scan, from each runner's default naming on whole path components and the tree's pytest `python_files`, held to pytest, unittest and `node --test` on generated names; five example lists are gone, so `spec/…_spec.rb` and `FooTest.java` are tests to every gate, `config/latest.py` to none, and a `check_*.py` suite is a suite. Freezes standing at the upgrade have those tests taken out of their product snapshot (repair 0063).
 - **A gate switch is read as a grant is** (card 0038, decision 0131): a question, a negation, code, a paste, a quoted line or prose that names `enabled off` no longer switches anything; the switch has to be a clause of the founder's own, and the unspent switches the old reader recorded are forgotten (repair 0059).
 - **A run's outcome is read from its runner's own summary, and a freeze reads runner config by its grammar** (card 0044, decision 0135): an exit-0 run that logged "gave up after 3 errors" before "50 passed" is no longer refused as 3 failures, and output with no runner's summary is outcome unknown (unverified, never green); a `[tool]` table or dotted key that deselects a frozen test in `pyproject.toml` is seen, a comment or reordered key inside the section is not, `vite.config.*` is frozen, and the freezes standing at the upgrade are re-stamped (repair 0060).
 - **The trunk is the branch git names, asked in one place** (card 0040, decision 0137): `gitctx.trunk` reads `origin/HEAD`, then `init.defaultBranch` and a tracked local branch, and only then the one of `main`/`master` held; the seven readers and their four name lists are gone, so a `develop` trunk with no `origin/HEAD` no longer gives a re-adopted session HEAD as its baseline, `git merge alice/main` and `git rebase upstream/main` ask for a card, `git pull origin feat/x` is read as the merge it is, and a push refuses the trunk rather than every branch called `master` or `develop`.
 - **A tree's ignored files go with it only where their tool marked them as made again** (`CACHEDIR.TAG`, `pyvenv.cfg`, `node_modules` beside `package.json`, bytecode alone in `__pycache__`, `.egg-info` with `PKG-INFO`), never by folder name: `exports/target/photo1.png` was counted as cache and deleted with its tree; untagged `build/`, `dist/` and logs now keep it (decision 0132, card 0039).
-- **One rule says a path belongs to a card** (`plan.covers`: the file or what a named folder holds, component by component, `./` and a trailing `/` read as a path reads them), used by the drift gate, the delivery that closes a card, the idle sweep, the commit claim check and the exempt paths: a card of `src` touched at `src/app.py` was swept back as idle, and a card of `x.py` covered `src/box.py` in drift (card 0041).
-- **The shell models are checked against bash itself** (`tests/test_parsers_agree_with_bash.py`, card 0037): seeded random lines for word splitting and quotes, `$'…'`, heredocs, substitutions, braces and `..` paths, compared with what bash does; the 160 of 700 state-writing lines the gate let through (ANSI-C quoting, a backslash-newline, `//` and `/./`, a heredoc read in quotes or a comment or ended where bash reads on, the rest of a heredoc's line, a pipe continued on the next line) are refused, and a substitution after `$'…\'…'` is no longer missed by the merge gate.
+- **One rule says a path belongs to a card** (`plan.covers`: the file or what a named folder holds, component by component, `./` and a trailing `/` read as a path reads them), used by the delivery that closes a card, the idle sweep, the commit claim check and the exempt paths: a card of `src` touched at `src/app.py` was swept back as idle, and a card of `x.py` covered `src/box.py` in drift (card 0041).
+- **The shell models are checked against bash itself** (`tests/test_parsers_agree_with_bash.py`, card 0037): seeded random lines for word splitting and quotes, `$'…'`, heredocs, substitutions, braces and `..` paths, compared with what bash does; a substitution after `$'…\'…'` is no longer missed by the merge gate.
 - **A migration is read by the grammar of its text** (card 0042, decision 0133): SQL is lexed as Postgres lexes it and Python's literals by Python's own parser, so `ALTER TABLE public.users DROP email` and `DROP MATERIALIZED VIEW` are refused, a WHERE inside a comment guards nothing, a literal in two pieces is one statement, a trigger function's TRUNCATE is not run, and an Edit or a merge is judged by what it adds to the file.
 - **A merge's review route is read off what its files are** (card 0043, decision 0133): generated means `.gitattributes` or the file's own header says so, not a directory named `gen/` or `build/`; prose by extension; every `conftest.py` decides green; risky paths match whole words, `security`, `session`, `middleware` and `wallet` added; a reviewer's verdict counts only on a line of its own, outside a quote or a fenced draft.
 - **A session's CLI is the one Claude Code names** (decision 0134): `CLAUDE_PID` on the hook, never a process's name, so a CLI started by its real path and a `claude -p` under a chat are told right and an `exec -a claude` wrapper is no CLI; Claude Code's registry (`~/.claude/sessions/<pid>.json`) says which conversation a CLI holds at every gate, and `claude-bp doctor` checks its fields.
-- **What a rule judges is read off its source** (card 0048, decision 0136): a dependency is a name its manifest lists by that manifest's grammar (`pinstripe-css` "not paypal-related" was revenue for good; repair 0061 lets go of such a stage), the safety net reads the same names; a TODO note is adopted only where a transcript records the Write that created it (a committed, hand-kept `docs/TODO-launch-checklist.md` was rewritten to a pointer); a database is any key's Postgres URL in `.env.development.local`, `.env.local`, `.env.development` or `.env`, renamed in the tree under its own key, and a tree reading one the plugin did not derive is said not isolated; a branch the plugin makes is `work/<topic>` ("Add tests for the bug report form" was `fix/`); `someplugin:reviewer` is that plugin's agent, not the project's `reviewer`.
+- **What a rule judges is read off its source** (card 0048, decision 0136): a dependency is a name its manifest lists by that manifest's grammar (`pinstripe-css` "not paypal-related" was revenue for good), the safety net reads the same names; a TODO note is adopted only where a transcript records the Write that created it (a committed, hand-kept `docs/TODO-launch-checklist.md` was rewritten to a pointer); a database is any key's Postgres URL in `.env.development.local`, `.env.local`, `.env.development` or `.env`, renamed in the tree under its own key, and a tree reading one the plugin did not derive is said not isolated; a branch the plugin makes is `work/<topic>` ("Add tests for the bug report form" was `fix/`); `someplugin:reviewer` is that plugin's agent, not the project's `reviewer`.
 - **A credential is a key in a known format, and nothing else** (card 0049, decision 0142, superseding 0138): the write gate refuses, and every record, signal and kept word is scrubbed of, a vendor's token by its own prefix and shape (110 format rules vendored from gitleaks' default config by `tools/vendor_gitleaks.py`, watched weekly by `tools/check_upstream.py`), a private key block, and a password in a URL that opens something off the machine; a value is no longer judged by the name it is set under or by its characters, so a password of words is for gitleaks in `make ci` and GitHub's push protection. The grammar readers (`literals.py`), the fitted judge (`tools/fit_secret_judge.py`) and the test, template and placeholder exemptions are gone; over 14 days of this machine's writes 42 of `origin/main`'s 47 credential refusals vanish. A write is still scanned only where a commit could carry it, and a read that can reach a git-ignored file is not vouched (repairs 0027, 0030 and 0062 scrub again).
 
 
@@ -40,37 +38,29 @@ the ones this release's own session met, and what keeps the next ones from shipp
   says a held file is refused in the same tree and is a merge in another, as leases are keyed, and
   `claude-bp status` and the hand-off name another open pull request git cannot merge beside it.
 - **A file written beyond a claimed card is written on the card**, beside its files (`also_wrote`,
-  shown by `claude-bp-plan show` and the board), so siblings read every file in flight; still drift.
+  shown by `claude-bp-plan show` and the board), so siblings read every file in flight.
 
 ### The next wrong refusal is found before it ships
 - **`make check-fast` runs `make replay`** (decision 0124): this tree's gates and `origin/main`'s
   over every call of the last 14 days in every project on the machine, each Bash line in the
   directory it ran in, each Write and Edit inside a repository. A call refused here that the trunk
-  let through fails it. On the founder's machine `origin/main` refused 57 of 26,156 calls, this
-  release 14, none new; it caught one this release's own change made before it was pushed. The
-  inputs of every filed wrong refusal are in `tests/test_ordinary_calls_are_not_refused.py`.
+  let through fails it. Over 14 days of the founder's machine, 34,817 distinct calls: `origin/main`
+  refused 194, this branch 17, none newly refused; it caught one this release's own change made
+  before it was pushed. The inputs of every filed wrong refusal are in
+  `tests/test_ordinary_calls_are_not_refused.py`.
 - **`make checkup` runs the plugin end to end before a release** (decision 0130): live `claude -p`
   sessions of this tree on throwaway repositories with a stub `gh`, eight scenarios from the first
   checkup, each log judged on missed, unexpected and hook-error refusals; RELEASING.md requires it.
-- **Found by the independent review of this release, fixed before it shipped.** A brace sequence
-  (`c{o..o}nfig.json`) or a brace list past 64 spellings named the plugin's state unrefused; a
-  reviewer's verdict is filed under the branch its start was recorded on, wherever its reply is
-  heard, so another branch's clean verdict clears nothing here; a secret on the next, indented
-  line (`password:\n  <value>`) is caught again, where it stands alone there. The second review:
-  quotes or a backslash inside the name (`claude-best''practice`) no longer slip past the line's
-  first look, a long sequence is spelled no further than its cap, and a linked tree's own
-  `.claude/worktrees/` path no longer makes a long brace list a pattern of the state. The third:
-  a long heredoc line is judged in milliseconds (13 KB of minified JSON from a linked tree took 22 s,
-  past the hook's 15, and was refused), a long brace list is built no further than its cap, a
-  next-line secret with base64 padding or a comment after it is caught, and `.claude/worktrees/../`
-  resolves to the state it names, each path apart from the code around it. A brace with a quoted
-  space in it, one inside the word `claude`, and Tier B through a brace (`.git/claude-{…}`) are
-  read as bash expands them. The fifth: a path with a space in it handed to a script is still a
-  path (`/mnt/c/Users/First Last/…`), a `$(` never closed fills nothing in a value, a test file
-  is told by its place and its runner's name shapes and not by a word like `special` or
-  `latest`, and a `+migration` sent while the session worked lets the merge through. The sixth: a
-  spaced path behind a flag, a name, a variable or in a `key: value` is a path too, the exception
-  that read a spaced argument as text being gone; `tests.py`, `conftest.py`, `e2e/` and `*.cy.ts` are tests, `fixtures/` and `SpeedTest.py` are not.
+- **Found by the independent reviews of this release, fixed before it shipped.** A reviewer's
+  verdict is filed under the branch its start was recorded on, wherever its reply is heard, so
+  another branch's clean verdict clears nothing here. A long heredoc line is judged in
+  milliseconds (13 KB of minified JSON from a linked tree took 22 s, past the hook's 15, and was
+  refused), and `.claude/worktrees/../` resolves to the state it names. A path with a space in it
+  handed to a script is still a path (`/mnt/c/Users/First Last/…`), a test file is told by its
+  place and its runner's name shapes and not by a word like `special` or `latest`, and a
+  `+migration` sent while the session worked lets the merge through. `tests.py`, `conftest.py`,
+  `e2e/` and `*.cy.ts` are tests, `fixtures/` and `SpeedTest.py` are not.
+
 - **`tools/drill.py` reads the clone's calls through `replay.harvest`**, each line asked in the
   tree it ran in: from the main checkout, #417's lines passed the drill, and a `git push` of a
   worktree's own branch read as a push of the copy's trunk.
@@ -87,25 +77,18 @@ the ones this release's own session met, and what keeps the next ones from shipp
 - **A write refused in the main checkout also says the card it needs**, with the `claude-bp-plan`
   command: a 20 KB heredoc was generated three times, refused for the checkout, then for no card.
 - **What one real session met, from a project's own chat (the YooKassa hackathon, 2.24.1).** A
-  placeholder in a test file (`test-session-secret`) is no credential, and a random one there
-  still is; a `printf` whose value a substitution fills at run time holds no literal secret, a
-  whole `ghp_` token still does; a refused write names the line it was refused for, a value on
-  the next line included; a report quotes no refusal its words do not name, and its scrubbed
-  prose keeps its words: an empty key followed by a newline, said in a sentence, stays a sentence.
-- **A placeholder spelled out is no credential, in any file** (end-to-end checkup): a value made only
-  of placeholder words with a change-me, replace-me, set-me, fill-me or todo marker, as a settings
-  default in `app/settings.py` was; one with a random-looking part is still refused.
-- **A brace is read as bash expands it (#417).** Any `{` in a word made it a pattern that might
+  placeholder in a test file (`test-session-secret`) is no credential; a `printf` whose value a
+  substitution fills at run time holds no literal secret, a whole `ghp_` token still does; a
+  refused write names the line it was refused for; a report quotes no refusal its words do not
+  name, and its scrubbed prose keeps its words: an empty key followed by a newline, said in a sentence, stays a sentence.
+- **A brace names no state (#417).** Any `{` in a word made it a pattern that might
   name the plugin's state, and from a linked tree every word is read under `.claude/worktrees/…`:
   `find … -exec rm {} +`, `docker ps --format '{{.Names}}'`, a `python3 -c` holding a dict and a
-  grep for minified JavaScript were refused as writes of it. Only a comma list expands now
-  (`shellcmd.brace_expanded`); a brace against a word is no longer trimmed as a group's; a bare
-  `$(…)` is judged as its quoted form, so `ls $(git rev-parse --git-common-dir)/claude-bestpractice`
-  reads, and `rm -rf` of the same still does not. A path quoted in prose names nothing; one
-  handed to a call in code (`Path('.claude/claude-bestpractice')`) still does.
+  grep for minified JavaScript were refused as writes of it. A word now names the state only where
+  it resolves to a guarded file by its path (decision 0141); a brace, a variable or `$(…)` is
+  not seen.
 - **An empty assignment takes nothing from the next line (#421).**
-- **The name of an environment variable is not its value (#422).** A key ending `_env`, `_var`,
-  `Env` or `Var` given a name in capitals says where the secret is read from.
+- **The name of an environment variable is not its value (#422).**
 - **A call is judged only where the session works (#420, decision 0124).** A zip copied into
   `~/Downloads`, which was somebody's git repository, was refused as its main checkout and a
   worktree was made in it.
@@ -116,13 +99,11 @@ the ones this release's own session met, and what keeps the next ones from shipp
   `sleep(8000)` between the same `gh run list` was refused seven times as "run 4…10 times in a
   row". A line that writes nothing and only asks how something stands (`gh run`/`pr` reads, `git
   status`/`log`/`fetch`, a `curl` that sends nothing, `ls`, `cat`), five seconds or more after
-  the call before it, is let through by the repeat and the cycle detectors; a write repeated is
-  still refused however far apart.
+  the call before it, is let through by the cycle detector (`evidence.detect_loop`, three calls
+  repeated three times); a write's cycle is still refused however far apart.
 - **A shell's `-c` line is judged as the line it is.** An Explore agent's `bash -c 'ls …/reviews/;
   head …'` was refused as not a plain read, and `cd .claude && bash -c 'rm -rf claude-bestpractice'`
-  went through. A script's argument is judged as a path wherever it spells one, spaces and all:
-  three reviews of this release each found a path to the state that "a spaced argument is text"
-  let through, so a needle that spells such a path goes in a file the script reads.
+  went through.
 - **After `+refreeze` the tests are the founder's to replace.** A `cp` onto the frozen test was
   refused, `claude-bp freeze --lift` was denied by Claude Code's classifier, and the freeze after a
   lift by hand refused the amended tests as passing, so none was frozen. On the word the first
@@ -147,7 +128,7 @@ the ones this release's own session met, and what keeps the next ones from shipp
   founder's words kept whole, and **a card says what finishes it** instead of `(no detail)`, at
   the restore and on the board (#424, #432). `claude-bp-plan add` with no `--done-when` says how
   to give one (#434).
-- **`claude-bp spend` and the fuse find a session started a folder above the repository** by its
+- **`claude-bp spend` finds a session started a folder above the repository** by its
   id, and so do the start's skill listing and the servers used (#425, #433).
 - **A skill Claude Code ships is never reported gone** (#433).
 - **A blocking verdict of `independent-reviewer` holds the pull request** (#426, decision 0125):

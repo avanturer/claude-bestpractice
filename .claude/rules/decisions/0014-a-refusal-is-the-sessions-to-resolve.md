@@ -5,7 +5,7 @@ date: 2026-09-19
 ---
 
 ## Decision
-*The Stop gate's second ask of a turn that ended on a refusal is gone (decision 0141).*
+*The Stop gate's second ask of a turn that ended on a refusal is gone (decision 0144).*
 
 Every refusal this plugin makes about something the session can act on carries one standing
 instruction — work out whether the gate is right and do what it names, or decide it is wrong

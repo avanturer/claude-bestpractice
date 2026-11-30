@@ -400,9 +400,6 @@ pull request's branch, as an integration branch is — is asked for none.
 for a squash, `Merge pull request #N` for a merge — so a squash-merged branch still checked out
 somewhere stops being offered as ready to merge. One whose number no hook heard, a `gh pr
 create` that Claude Code put in the background, is asked of GitHub at the Stop on its branch.
-And a merge is refused while the pull request adds a numbered migration under a number the
-trunk already gave another file, naming the next one free: two sessions that each took "the
-next number" are both right until the second merges.
 
 ### Closing the work, not just doing it
 
@@ -588,7 +585,7 @@ session on the repository is named with its card, branch and tree, so a message 
 one whose work it is. A subagent spawned on a tier below `subagent_min_model` (`sonnet`) runs on it.
 A fork is never asked for a tier: Claude Code runs it on the session's own model whatever the
 call names. A subagent's brief names the card the session that started it works under —
-its id, its condition and its files, beyond which a write counts as drift. How many agents a
+its id, its condition and its files; a file written beyond them goes on its card at the finish. How many agents a
 turn starts, and on what model, is Claude Code's to decide.
 
 **An edit is linted where it was written.** After an `Edit`, `Write` or `MultiEdit`, the
@@ -698,7 +695,7 @@ In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:r
 | `setup` | Setup | fails open | Derives the knowledge layer, creates the plan |
 | `session-start` | SessionStart | fails open | Reaps the dead, registers, injects board + plan |
 | `prompt-capture` | UserPromptSubmit | fails open | Records the verbatim task. **Injects nothing** |
-| `pre-tool` | PreToolUse | **fails closed**, even when it cannot start (`onFailure`) | Call ceiling, loop break, secret pre-write scan, leases, migration and deploy gating, subagent tier and fan-out, no founder's word in a scheduled prompt or message |
+| `pre-tool` | PreToolUse | **fails closed**, even when it cannot start (`onFailure`) | Call ceiling, loop break, secret pre-write scan, leases, migration and deploy gating, no founder's word in a scheduled prompt or message |
 | `review-commit` | `if: Bash(git commit:*)` | async rewake | Reviews this turn's diff; wakes you only when there is something to say |
 | `worktree-create` | WorktreeCreate | **fails closed**: a path, or exit 2 and why | Names it, makes it one at a time in a clone, seeds trust, derives a private port and database |
 | `subagent-brief` | SubagentStart | fails open | Non-goals, entities and a query-biased map to agents that inherit no rules |

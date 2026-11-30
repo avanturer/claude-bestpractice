@@ -5,7 +5,7 @@ date: 2026-10-30
 ---
 
 ## Decision
-*Review findings and the dismiss command are off the merge since decision 0141; the word still takes off CI files and a reviewer's block.*
+*Review findings and the dismiss command are off the merge since decision 0144; the word still takes off CI files and a reviewer's block.*
 
 **A `+merge` sent after a refusal or a hand-off listed review findings takes those findings off
 that pull request's list**, as it does an UNVERIFIED finish (decision 0036). Kept for the pull

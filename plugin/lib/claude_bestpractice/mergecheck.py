@@ -1,4 +1,4 @@
-"""What a merge's own diff and its own head say about it (decisions 0120, 0141).
+"""What a merge's own diff and its own head say about it (decisions 0120, 0144).
 
 The whole of what stands in a merge's way, for `gh pr merge`, the Stop gate's hand-off and the
 founder's status line alike (`pullrequest.blockers`), read off git alone:

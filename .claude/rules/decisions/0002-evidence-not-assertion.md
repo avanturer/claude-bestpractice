@@ -7,8 +7,7 @@ date: 2026-07-25
 ## Decision
 The Stop gate discards the agent's prose entirely and accepts completion only on a
 machine-readable test artifact that exists, is newer than the newest changed file, and
-passes. Past prototype stage it is additionally re-run from a clean checkout of the
-committed tree in a separate process.
+passes.
 
 ## Why
 Self-report is measured worthless: a 0.97 submit rate against a 0.65 test-verified

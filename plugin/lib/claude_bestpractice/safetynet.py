@@ -5,7 +5,7 @@ gets 401, migration lint with expand/contract, up-down-up on a filled database a
 dump, a build with a smoke test of the start, e2e with mobile flows one at a time, and two or
 three screenshots for the founder. The plugin writes none of it into the repository: each
 piece the repository lacks becomes one card on the ledger, filed once, and a session builds it
-under every gate it already meets (decisions 0122, 0141). A piece is proposed where the thing it
+under every gate it already meets (decisions 0122, 0143). A piece is proposed where the thing it
 guards is in the repository: a web backend, a web or mobile app, a migrations directory. Writing CI into someone's repository from a
 hook would be the one change no gate here checks.
 
