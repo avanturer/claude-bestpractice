@@ -1294,8 +1294,11 @@ def _printed_by(line: str) -> list[str]:
 
 
 def _a_shell_reads(commands_: list[Command], at: int) -> bool:
-    """Is command `at` a script runner, or does its output reach one through pipes?"""
-    for command in commands_[at:]:
+    """Is command `at` a script runner, or does its output reach one through pipes? Walked from
+    `at`, not from a copy of the rest: asked of each command, a copy made 10,000 commands
+    quadratic."""
+    for index in range(at, len(commands_)):
+        command = commands_[index]
         argv = _unwrap(command.argv())
         names = [program_name(word) for word in argv]
         if names and not only_reads(argv) and any(name in _SCRIPT_RUNNERS for name in names):
