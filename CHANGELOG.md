@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A credential is a literal its file's own grammar finds, judged by thresholds fitted on data** (card 0049, decision 0131): `tokenize`, JSON, dotenv lines, `shlex`, a YAML line grammar and one C-family tokenizer say what a literal is, a shell's `${NAME:-…}` default is one, and class switches at fitted thresholds (`tools/fit_secret_judge.py`: recall 0.997, none of 39 named negatives refused) replace twenty example exemptions; a write is scanned only where a commit could carry it, and a read that can reach a git-ignored file is not vouched (repairs 0027, 0030 again and 0059).
+
 ## v2.25.0
 
 The wrong refusals and wrong reports filed in one day from several projects (#417, #420–#434),

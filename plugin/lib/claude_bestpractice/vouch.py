@@ -32,11 +32,12 @@ Three rules keep a predicate from becoming a bypass:
 from __future__ import annotations
 
 import functools
+import glob
 import re
 from pathlib import Path
 
 from . import ci, shellcmd
-from .gitctx import GitContext
+from .gitctx import GitContext, _run
 
 WORKTREE = (
     "claude-bestpractice: this gate orders a worktree and names `git worktree` for making "
@@ -183,13 +184,12 @@ _DOORS = {
 _BLIND = tuple(sorted({door for doors in _DOORS.values() for door in doors
                        if door.startswith("--")}))
 
-# What this plugin will not vouch for reading, whatever the program. The boundary names
-# these explicitly rather than trusting "it is inside the repository": a credential in the
-# tree is still a credential, and putting it in the transcript is the loss.
-_SECRETISH = re.compile(
-    r"(^|/)(\.env(\.|$)|\.secrets?(/|$)|\.aws(/|$)|\.ssh(/|$)|id_[a-z]+|\.netrc|\.npmrc|"
-    r"\.pypirc|credentials(\.|$))|\.(pem|key|p12|pfx|keystore)$"
-)
+# A reader that descends into a directory it is given, by its flags; `tree` always does. `rg`
+# descends too, but skips what git ignores unless told not to (its own `--no-ignore`, `-u`),
+# and `git grep` reads only what git tracks.
+_DESCENDS = {"grep": ("-r", "-R", "--recursive", "--dereference-recursive", "-d"),
+             "egrep": ("-r", "-R", "--recursive"), "fgrep": ("-r", "-R", "--recursive"),
+             "ls": ("-R", "--recursive"), "rg": ("-u", "--no-ignore", "--no-ignore-vcs")}
 
 # Tokens that mean the shell is doing something this cannot see: a redirection, a
 # substitution, an expansion. Their presence ends the vouch rather than being interpreted.
@@ -275,18 +275,57 @@ def _option_values(argv: list[str]) -> list[str]:
 
 
 def _paths_are_ours(root: Path, here: Path, argv: list[str]) -> bool:
-    """Every path-shaped argument lands inside this tree, and none of them is a credential.
+    """Every path-shaped argument lands inside this tree, and none reaches what git ignores.
 
     An argument that is a pattern rather than a path — `grep TODO src/` — resolves under
     the segment's own directory and passes, which is correct: it names nothing outside.
     """
-    for token in _arguments(argv) + _option_values(argv):
-        if _SECRETISH.search(token):
-            return False
+    tokens = _arguments(argv) + _option_values(argv)
+    for token in tokens:
         resolved = _resolve(here, token)
         if resolved is None or not _inside(root, resolved):
             return False
-    return True
+    return not _reaches_what_git_ignores(root, here, argv, tokens)
+
+
+def _reaches_what_git_ignores(root: Path, here: Path, argv: list[str], tokens: list[str]) -> bool:
+    """Whether a read can reach a file git ignores: where a credential is kept (`.env`, a key,
+    a token file), since a tracked one is already in every clone. Asked of git, not of names:
+    each argument, its glob expanded where the command runs, and every file under a directory
+    a reader descends into (`_DESCENDS`), the directory it runs in where it names none."""
+    named = [path for token in tokens for path in _expanded(here, token) if _inside(root, path)]
+    relative = [path.relative_to(root).as_posix() or "." for path in named]
+    if relative and _run(["check-ignore", "--", *relative], root, check=False).strip():
+        return True
+    if not _descends(argv):
+        return False
+    folders = [rel for path, rel in zip(named, relative) if path.is_dir()] or \
+        [here.relative_to(root).as_posix() or "."]
+    return bool(_run(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory",
+                      "--", *folders], root, check=False).strip())
+
+
+def _expanded(here: Path, token: str) -> list[Path]:
+    """What a word names where it runs: the paths its glob matches, or the path it spells."""
+    if not glob.has_magic(token):
+        resolved = _resolve(here, token)
+        return [resolved] if resolved is not None else []
+    base = token if token.startswith("/") else str(here / token)
+    return [Path(found).resolve() for found in glob.glob(base, recursive=True)]
+
+
+def _descends(argv: list[str]) -> bool:
+    program = _program(argv)
+    if program == "tree":
+        return True
+    flags = _DESCENDS.get(program, ())
+    for word in argv[1:]:
+        if word in flags or word.split("=", 1)[0] in flags:
+            return True
+        if word.startswith("-") and not word.startswith("--") and any(
+                "-" + letter in flags for letter in word[1:]):
+            return True
+    return False
 
 
 def _git_arguments(argv: list[str]) -> list[str]:
@@ -571,7 +610,9 @@ def for_write(ctx: GitContext, session_id: str, paths: list[Path]) -> str:
     if not paths:
         return ""
     for path in paths:
-        if _SECRETISH.search(path.as_posix()):
+        landed = path.resolve()
+        tree = next((parent for parent in landed.parents if (parent / ".git").exists()), None)
+        if tree is not None and gitpolicy.git_ignores(tree, landed.relative_to(tree).as_posix()):
             return ""
         if (not gitpolicy.owned_by_session(ctx, path)
                 and gitpolicy.provisioned_tree_of(ctx, session_id, path) is None):

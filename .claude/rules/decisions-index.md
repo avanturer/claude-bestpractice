@@ -11,4 +11,5 @@
 - [0128] A hand-off a claude -p waits for is said as feedback, and the founder's +nopr stands — `decisions/0128-a-hand-off-a-claude-p-waits-for-is-said-as-feedback.md`
 - [0129] A chat is not told about its own agents, and its board names them as its own — `decisions/0129-a-chat-is-not-told-about-its-own-agents.md`
 - [0130] A release is run end to end in live sessions on throwaway repositories, and judged on their logs — `decisions/0130-a-release-is-run-end-to-end-in-live-sessions.md`
-- ... 115 older, see `decisions/`
+- [0131] A credential is a literal its file's grammar finds, judged by thresholds fitted on data — `decisions/0131-a-credential-is-a-literal-its-grammar-finds-judged-by-fitted-thresholds.md`
+- ... 118 older, see `decisions/`

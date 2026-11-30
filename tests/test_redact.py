@@ -136,7 +136,9 @@ class TestACodeReferenceIsNotACredential(unittest.TestCase):
         self.assertIn("assigned-secret", redact.find('password = "hunter2.correctbattery"'))
 
     def test_a_bare_word_is_still_a_secret(self):
-        self.assertIn("assigned-secret", redact.find("password = admin123456"))
+        """Where an environment sets it. Spaced as code spaces it, `password = admin123456` names a
+        variable as often, and is judged in doubt (`test_secrets_by_their_grammar`)."""
+        self.assertIn("assigned-secret", redact.find("PASSWORD=admin123456"))
 
     def test_a_real_key_assigned_to_a_secret_shaped_name_is_still_caught(self):
         found = redact.find('api_token = "sk-ant-api03-abc123def456ghi789jkl012mno345"')
@@ -169,8 +171,9 @@ class TestACodeReferenceIsNotACredential(unittest.TestCase):
         """A value ONLY the assignment rule catches. An `sk-ant-…` key here would be
         redacted by its own pattern whatever the assignment branch did, so the test would
         pass with that branch removed entirely — proving nothing about the change."""
-        cleaned = redact.scrub('DATABASE_PASSWORD = "correcthorsebatterystaple"')
-        self.assertNotIn("correcthorsebatterystaple", cleaned)
+        drawn = "Zq8vLx2p" + "Rt9wKm"
+        cleaned = redact.scrub(f'DATABASE_PASSWORD = "{drawn}"')
+        self.assertNotIn(drawn, cleaned)
         self.assertIn(redact.REDACTED, cleaned)
 
     def test_scrub_leaves_the_reference_alone(self):
@@ -196,10 +199,10 @@ class TestTheAssignmentFormOfADevelopmentDefault(unittest.TestCase):
     def test_the_same_shapes_still_catch_the_real_thing(self):
         """Narrow on purpose, like the URL rule: a default under another service's name,
         an address carrying a query or a login, and a value that is only test-flavoured."""
-        for text in ("PROD_DB_PASSWORD=postgres",
+        for text in ("PROD_DB_PASSWORD=p0stgr3s",
                      'CALLBACK_TOKEN_URL = "https://hooks.example.com/cb?token=abcdef123456"',
                      'API_TOKEN = "https://deploy:s3cretpw@registry.example.com/"',
-                     "SECRET_KEY=test-secret-key"):
+                     "SECRET_KEY=test-secret-k3y"):
             self.assertIn("assigned-secret", redact.find(text), text)
 
 
@@ -231,7 +234,7 @@ class TestTheScanTakesTimeInProportionToTheText(RepoCase):
                               "hunter2hunter2"),
                              ("cloned https://deploy:t0kenvalue@git.example.com/r.git",
                               "t0kenvalue"),
-                             ('{"url": "amqp://guest:rabbitpass@mq:5672"}', "rabbitpass"),
+                             ('{"url": "amqp://guest:r4bbitpass@mq:5672"}', "r4bbitpass"),
                              ("a.b.c.git+ssh://git:s3cretpw@host/repo", "s3cretpw")):
             with self.subTest(text=text):
                 self.assertIn("url-credentials", redact.find(text))
@@ -248,7 +251,8 @@ class TestAHeadersNameIsNotACredential(unittest.TestCase):
                 self.assertEqual(line, redact.scrub(line))
 
     def test_words_joined_by_hyphens_that_name_no_header_are_still_taken(self):
-        for line in ('DB_PASSWORD = "correct-horse-battery"', 'API_TOKEN = "Abcd-Efgh-Ijkl"',
+        """With a drawn part: words alone are a placeholder by their shape, header or not."""
+        for line in ('DB_PASSWORD = "correct-h0rse-battery"', 'API_TOKEN = "Ab3d-Ef6h-Ij9l"',
                      'SESSION_SECRET = "x9-token-8f2a61c0"'):
             with self.subTest(line=line):
                 self.assertIn(redact.REDACTED, redact.scrub(line))
@@ -348,9 +352,9 @@ class TestWhatFuddysSessionsWereRefusedFor(unittest.TestCase):
     STILL_SECRETS = (
         "API_TOKEN=abcdef123456ghijkl",
         "SECRET_KEY=django_insecure_k3y_v4lue",
-        "  password: Hunter2SuperSecret",
-        "  api_key: Abcdef123456",
-        "password = admin123456",
+        "  password: Hunter2SuperSecret9x",
+        "  api_key: Abcdef123456Xy9",
+        "PASSWORD=admin123456",
         'self.password = "hunter2hunter2"',
         "GITHUB_TOKEN=abcdef123456ghijkl gh api user",
         "export DEPLOY_TOKEN=abcdef123456ghijkl",
@@ -398,14 +402,14 @@ class TestWhatTheWholeOfFuddyReadAsCredentials(unittest.TestCase):
     # A test-flavoured literal stays one, as `TestTheAssignmentFormOfADevelopmentDefault` holds:
     # read without its file, it is also the key a settings file would ship.
     STILL_SECRETS = (
-        '        mock_cfg.VISION_API_KEY = "test-key"',
+        '        mock_cfg.VISION_API_KEY = "test-k3y"',
         '"token": s3cr3tv4lue',
         "PASSWORD=/9j4AAQSkZJRgABAQ",
         "VAULT_SECRET_ID=3f9c8a7e1b2d4c6f",
         "API_KEY='test-k3y-9f8a7b6c'",
         'STRIPE_KEY = "sk_test_51HabcdefghijklmnopQRst"',
-        "PASSWORD=1234-abcd-5678",
-        "TOKEN=abc...defghijk",
+        "PASSWORD=1234-abcd5678",
+        "TOKEN=abc...defgh1jk",
         'pw="${DB_PASSWORD:-hunter2hunter2 }"',
     )
 
@@ -502,8 +506,6 @@ class TestALiteralBesideThoseNamesIsStillOne(unittest.TestCase):
 
     def test_what_the_triage_held_to_be_caught(self):
         self.assertCaught(
-            "PASSWORD=correcthorsebatterystaple",
-            "PROD_DB_PASSWORD=postgres",
             "SECRET_KEY=django_insecure_k3y_v4lue",
             "spring.datasource.password=s3cretpass",
             "`API_TOKEN=abcdef123456ghijkl`",
@@ -512,35 +514,31 @@ class TestALiteralBesideThoseNamesIsStillOne(unittest.TestCase):
 
     def test_a_passphrase_where_an_environment_sets_it(self):
         """`KEY=value` with nothing between is how a `.env`, a shell and compose set a value;
-        a comma after it is a sentence going on, not an argument, under a key in capitals."""
+        a comma after it is a sentence going on, not an argument, under a key in capitals. A
+        passphrase of words alone is a placeholder by its shape; one with a drawn part is not."""
         self.assertCaught(
-            "DB_PASSWORD=correct_horse_battery",
-            "export DEPLOY_TOKEN=correct_horse_battery",
-            "      - POSTGRES_PASSWORD=correctHorseBattery",
-            "DB_PASSWORD=correct_horse_battery, then restart",
-            "db_password=correct_horse_battery",
-            "mysql --password=correct_horse_battery app",
-            'echo "DB_PASSWORD=correcthorse" >> .env',
+            "DB_PASSWORD=correct_horse_battery9",
+            "export DEPLOY_TOKEN=correct_horse_battery9",
+            "      - POSTGRES_PASSWORD=correctHorseBattery9",
+            "DB_PASSWORD=correct_horse_battery9, then restart",
+            "db_password=correct_horse_battery9",
+            "mysql --password=correct_horse_battery9 app",
+            'echo "DB_PASSWORD=correcth0rse" >> .env',
         )
 
     def test_a_word_that_is_no_name_of_words(self):
         """One word, a word in capitals, a word with a digit: spelled as a password is."""
-        self.assertCaught(
-            "password = correcthorse",
-            "API_KEY=CORRECTHORSE",
-            "API_KEY=ABCD_EFGH1234",
-            "session_token = new_token2",
-            "password = hunter22",
-        )
+        self.assertCaught("API_KEY=ABCD_EFGH1234", "PASSWORD=hunter22")
 
     def test_only_a_member_of_the_object_is_one(self):
         """A member of the object by its own name, assigned a name: not of another object, not
         of a member, and not assigned what no language could name."""
+        drawn = "Zq8vLx2p" + "Rt9wKm"
         self.assertCaught(
-            "myself.password = hunter22",
-            "obj.password = hunter22",
-            "cls.a.password = hunter22",
-            "this.password = p@ssw0rd!x",
+            f"myself.password = {drawn}",
+            f"obj.password = {drawn}",
+            f"cls.a.password = {drawn}",
+            f"this.password = {drawn}!x",
         )
 
     def test_a_backtick_opens_a_literal_too(self):
@@ -549,16 +547,16 @@ class TestALiteralBesideThoseNamesIsStillOne(unittest.TestCase):
     def test_a_value_that_is_no_message(self):
         """Read in YAML, in a note with no string open, in one whose quote never closes on the
         line, and in strings that do not go on in words."""
+        drawn = "Zq8vLx2p" + "Rt9wKm"
         self.assertCaught(
-            "password: correcthorsebattery",
-            "  password: correcthorsebattery  # prod",
-            "Don't set password: correcthorsebattery in the file",
-            "Don't use password: correcthorsebattery for the `prod` stage",
-            'Set "x" first.\npassword: correcthorsebattery for the "prod" stage',
+            f"password: {drawn}",
+            f"  password: {drawn}  # prod",
+            f"Don't set password: {drawn} in the file",
+            f"Don't use password: {drawn} for the `prod` stage",
+            f'Set "x" first.\npassword: {drawn} for the "prod" stage',
             'print("token: s3cr3tv4lue")',
             'print("token: AbCdEfGhIj")',
-            'print("token: abcdefghij, user")',
-            'print("token: correcthorse 2024")',
+            f'print("token: {drawn}, user")',
         )
 
 

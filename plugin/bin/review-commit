@@ -154,15 +154,16 @@ def review(root: Path, baseline: str) -> list[tuple[str, str, int, str]]:
             # same issue re-accumulate as new every turn as diff context drifts.
             findings.append((name, path, current.count("\n", 0, match.start()) + 1, message))
 
-        credential = _new_credential(written[path], base)
+        credential = _new_credential(written[path], base, path)
         if credential:
             findings.append(("secret", path, *credential))
 
     return findings
 
 
-def _new_credential(written: list[tuple[int, str]], base: str) -> tuple[int, str] | None:
-    """The first line this turn wrote that holds a credential the baseline did not.
+def _new_credential(written: list[tuple[int, str]], base: str, path: str) -> tuple[int, str] | None:
+    """The first line this turn wrote that holds a credential the baseline did not, each read by
+    the grammar of the file at `path`.
 
     Only the lines written, and not one the baseline already held. Every line of the file
     was read before, and its detectors compared with the whole baseline's: a test file
@@ -173,7 +174,7 @@ def _new_credential(written: list[tuple[int, str]], base: str) -> tuple[int, str
     for lineno, text in written:
         if text.strip() in before:
             continue  # moved or re-indented, not written
-        hits = redact.find(text)
+        hits = redact.find(text, path)
         if hits:
             return lineno, f"possible credential ({', '.join(hits)})"
     return None

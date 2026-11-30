@@ -174,17 +174,6 @@ class TestWhatTheFourthReviewFound(RepoCase):
             with self.subTest(text=text):
                 self.assertEqual(["assigned-secret"], redact.find(text), text)
 
-    def test_a_product_file_is_not_a_test_by_a_word_in_its_name(self):
-        gate = gate_module("pre-tool")
-        for rel in ("app/special_settings.py", "config/latest.py", "settings/respect.py",
-                    "app/contest.py", "app/fixtures/admin.json", "app/ABTest.py", "SpeedTest.py"):
-            self.assertFalse(gate._written_as_a_test(rel), rel)
-        for rel in ("tests/test_web.py", "app/test_web.py", "app/web_test.go", "src/web.test.ts",
-                    "src/web.spec.js", "src/FooTest.java", "spec/models/user_spec.rb",
-                    "app/tests.py", "conftest.py", "test.py", "app/foo_tests.py",
-                    "cypress/e2e/a.cy.ts", "e2e/login.ts", "Test/x.cs", "app/Tests/x.cs"):
-            self.assertTrue(gate._written_as_a_test(rel), rel)
-
 
 class TestABraceIsNotAPathToTheState(RepoCase):
     def setUp(self) -> None:
@@ -357,7 +346,7 @@ class TestAnEmptyOrNamedValueIsNoCredential(RepoCase):
         self.assertEqual(PROFILE, redact.scrub(PROFILE))
 
     def test_a_literal_under_such_a_name_is_still_a_credential(self):
-        for text in ("agent_token_env" + _IS + f'"{LITERAL}"\n', "token" + _IS + '"YOOKASSA_MCP_TOKEN_CATERING"\n'):
+        for text in ("agent_token_env" + _IS + f'"{LITERAL}"\n', "token" + _IS + f'"{LITERAL}"\n'):
             with self.subTest(text=text):
                 self.assertEqual(["assigned-secret"], redact.find(text))
 
@@ -613,7 +602,8 @@ REPORT_422 = ("PreToolUse:Write assigned-secret refused a shop profile TOML wher
 
 
 class TestAPlaceholderInATestIsNoCredential(RepoCase):
-    """#1: `tests/test_web.py` was refused for `session_secret` set to "test-session-secret"."""
+    """#1: `tests/test_web.py` was refused for `session_secret` set to "test-session-secret". Words
+    are a placeholder by their shape in any file (card 0049), so a test's role is no longer asked."""
 
     def write(self, relpath: str, content: str):
         return self.run_hook("pre-tool", {
@@ -623,7 +613,7 @@ class TestAPlaceholderInATestIsNoCredential(RepoCase):
     def test_words_that_say_test_are_no_credential_in_a_test(self):
         for value in FIXTURE_WORDS:
             with self.subTest(value=value):
-                self.assertEqual([], redact.find("session_secret" + _EQ + f'"{value}"', test_file=True))
+                self.assertEqual([], redact.find("session_secret" + _EQ + f'"{value}"', "tests/test_web.py"))
         proc = self.write("tests/test_web.py", FIXTURE_LINE)
         self.assertNotIn("credential", self.hook_reason(proc), proc.stdout)
 
@@ -631,13 +621,15 @@ class TestAPlaceholderInATestIsNoCredential(RepoCase):
         for value in RANDOM_IN_A_TEST:
             with self.subTest(value=value):
                 self.assertEqual(["assigned-secret"],
-                                 redact.find("session_secret" + _EQ + f'"{value}"', test_file=True))
+                                 redact.find("session_secret" + _EQ + f'"{value}"', "tests/test_web.py"))
         proc = self.write("tests/test_web.py", FIXTURE_LINE.replace("test-session-secret", LITERAL))
         self.assertIn("credential", self.hook_reason(proc), proc.stdout)
 
-    def test_the_same_words_outside_a_test_are_still_one(self):
-        self.assertEqual(["assigned-secret"], redact.find(FIXTURE_LINE))
+    def test_the_same_words_outside_a_test_are_none_either(self):
+        self.assertEqual([], redact.find(FIXTURE_LINE, "app/settings.py"))
         proc = self.write("app/settings.py", FIXTURE_LINE)
+        self.assertNotIn("credential", self.hook_reason(proc), proc.stdout)
+        proc = self.write("app/settings.py", FIXTURE_LINE.replace("test-session-secret", LITERAL))
         self.assertIn("credential", self.hook_reason(proc), proc.stdout)
 
 
