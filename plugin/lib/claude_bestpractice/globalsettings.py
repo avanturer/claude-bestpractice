@@ -33,7 +33,7 @@ import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import store
+from . import hostos, store
 
 # key path -> the plugin's value. The effort of the main session per model (Fable a long run's
 # orchestrator at high, xhigh by the founder's own `/effort`), `max` never, the ceiling the
@@ -109,7 +109,7 @@ def _accounts_home() -> Path | None:
     """This account's home as /etc/passwd names it, under WSL only; None anywhere else. Read
     from the file rather than `pwd`, which native Windows lacks."""
     try:
-        if "microsoft" not in Path("/proc/version").read_text(encoding="utf-8", errors="replace").lower():
+        if "microsoft" not in hostos.proc("version").read_text(encoding="utf-8", errors="replace").lower():
             return None
         uid = str(os.getuid())
         rows = Path("/etc/passwd").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -358,7 +358,7 @@ def _replace_if_unmoved(path: Path, text: str, settings: dict) -> bool:
         os.chmod(temp, mode)
         if _read(path)[0] != text:
             return False
-        os.replace(temp, path.resolve() if path.is_symlink() else path)
+        hostos.replace(temp, path.resolve() if path.is_symlink() else path)
         return True
     finally:
         if temp.exists():

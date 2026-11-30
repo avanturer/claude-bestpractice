@@ -28,6 +28,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from . import hostos
+
 PID_ENV = "CLAUDE_PID"
 REGISTRY = "sessions"
 MACHINE_ID = Path("/etc/machine-id")
@@ -46,7 +48,7 @@ def registry_dir() -> Path:
 def _stat_fields(pid: int) -> list[bytes]:
     """`/proc/<pid>/stat` after the command name, which can itself hold ')'; empty where unread."""
     try:
-        with open(f"/proc/{pid}/stat", "rb") as handle:
+        with open(hostos.proc(pid, "stat"), "rb") as handle:
             return handle.read().rsplit(b")", 1)[1].split()
     except (OSError, IndexError):
         return []
@@ -92,11 +94,7 @@ def pid_domain() -> str:
         machine = MACHINE_ID.read_text(encoding="ascii").strip()
     except (OSError, UnicodeDecodeError):
         machine = ""
-    try:
-        namespace = os.readlink("/proc/self/ns/pid")
-    except OSError:
-        namespace = ""
-    return f"linux:{machine}:{namespace}"
+    return f"linux:{machine}:{hostos.pid_namespace()}"
 
 
 def registered(pid: int) -> dict[str, Any] | None:

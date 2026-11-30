@@ -1,0 +1,250 @@
+"""What Windows does differently from POSIX, answered in one place (#439, #442, #443).
+
+Every call whose behaviour differs on Windows goes through here: replacing and removing a file
+another process may hold open, asking whether a pid is alive, signalling a process, reading
+`/proc`, loading `kernel32`, and the environment a sandboxed child runs in. Written at each call
+site, every Windows fix reached the site it was reported at and the next site shipped the same
+defect: `store._pid_alive` had Windows' own probe while `sessions.pid_alive` called every pid
+alive there, and `atomic_write` retried nothing where nine other replaces did not either.
+
+`tests/test_hostos.py` fails on `os.replace`, `os.rename`, `os.kill`, `os.killpg`, `ctypes`, a
+`/proc` path literal or a one-argument `.replace`/`.rename` anywhere under `plugin/` but here.
+Standard library only, and nothing from this package: everything else imports this.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import errno
+import os
+import signal
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+
+def windows() -> bool:
+    """Is this Windows? Asked at each call, never cached, so a test stands Windows in anywhere."""
+    return os.name == "nt"
+
+
+def _posix() -> bool:
+    return os.name == "posix" and not windows()
+
+
+# --------------------------------------------------------------------------- files
+
+# Windows refuses to replace or remove a file while another process holds it open without
+# FILE_SHARE_DELETE, which is how Python opens every file: PermissionError, WinError 5 or 32,
+# until the holder closes it. Every hook reads session records, so a write met a sibling's read
+# on any busy machine and the gate crashed (#439). A reader holds a file for one read; this waits
+# about a second in all, then raises what Windows said.
+_WAITS = (0.01, 0.02, 0.04, 0.08, 0.15, 0.25, 0.45)
+
+
+def _patiently(call: Callable[..., Any], *args: Any) -> Any:
+    """`call(*args)`, retried over `_WAITS` on Windows while it raises PermissionError. Elsewhere
+    a PermissionError is a real permission and is raised at once."""
+    for wait in (*_WAITS, None):
+        try:
+            return call(*args)
+        except PermissionError:
+            if wait is None or not windows():
+                raise
+            time.sleep(wait)
+    return None
+
+
+def replace(src: str | os.PathLike, dst: str | os.PathLike) -> None:
+    """`os.replace`: atomic on one filesystem, and on Windows waiting out a reader of either."""
+    _patiently(os.replace, src, dst)
+
+
+def unlink(path: str | os.PathLike) -> None:
+    """Remove `path`, waiting out a reader on Windows. One already gone is not an error."""
+    try:
+        _patiently(os.unlink, path)
+    except FileNotFoundError:
+        return
+
+
+def exists_error(exc: OSError) -> bool:
+    """Did an O_CREAT|O_EXCL open fail because the file is there? EEXIST everywhere, and on Windows
+    EACCES too: a file being deleted keeps its name until its last handle closes, and creating it
+    then is refused as access denied. A lock file is exactly such a file between two holders."""
+    return exc.errno == errno.EEXIST or (windows() and exc.errno == errno.EACCES)
+
+
+# --------------------------------------------------------------------------- processes
+
+# What OpenProcess leaves in GetLastError for a pid no process holds, the exit code
+# GetExitCodeProcess reports for one still running, and the one right a query needs.
+ERROR_INVALID_PARAMETER = 87
+STILL_ACTIVE = 259
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+def pid_alive(pid: int) -> bool:
+    """Is a process with this pid running? "Cannot tell" answers yes.
+
+    That is the rule of every caller: a wrong "dead" reaps a working session's record or steals a
+    live holder's lock, while a wrong "alive" waits out a backstop (the heartbeat ceiling, a lock's
+    mtime). `PermissionError` from signal 0 means another user's process, which exists.
+
+    NEVER `os.kill` on Windows. There signal 0 is CTRL_C_EVENT and every other signal goes through
+    TerminateProcess, so the probe interrupts or kills the process it asks about: a sibling Claude
+    Code session, on a founder's machine. Windows is asked through a handle that can only query.
+    """
+    if pid <= 0:
+        return False
+    if windows():
+        return _windows_pid_alive(pid)
+    if not _posix():
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _windows_pid_alive(pid: int) -> bool:
+    """Windows' own answer: OpenProcess, then GetExitCodeProcess. Answered "alive" for every pid
+    until 2.23.4, and a lock a killed hook left stood for the whole mtime backstop (#406, #407). A
+    reused pid reads alive; anything Windows will not say reads alive too."""
+    import ctypes
+
+    kernel = kernel32()
+    if kernel is None:
+        return True
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+    kernel.GetExitCodeProcess.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32))
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    handle = kernel.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+    if not handle:
+        return _last_error() != ERROR_INVALID_PARAMETER
+    try:
+        code = ctypes.c_uint32()
+        if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return True
+        return code.value == STILL_ACTIVE
+    finally:
+        kernel.CloseHandle(handle)
+
+
+_KERNEL32: list[Any] = []
+
+
+def kernel32() -> Any | None:
+    """Windows' kernel32, loaded once, keeping each call's last error; None where there is none."""
+    if not _KERNEL32:
+        try:
+            import ctypes
+
+            _KERNEL32.append(ctypes.WinDLL("kernel32", use_last_error=True))  # type: ignore[attr-defined]
+        except (ImportError, OSError, AttributeError):
+            _KERNEL32.append(None)
+    return _KERNEL32[0]
+
+
+def _last_error() -> int:
+    import ctypes
+
+    return ctypes.get_last_error()  # type: ignore[attr-defined]
+
+
+def stop(pid: int, force: bool = False) -> None:
+    """Ask a process to end (SIGTERM), or end it (`force`, SIGKILL); gone or not ours is no error.
+
+    POSIX only. Windows has no SIGKILL (`signal.SIGKILL` is an AttributeError there) and nothing
+    in this plugin finds a process to stop on it: what runs in a tree is read off `/proc`."""
+    if not _posix():
+        return
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+
+
+def kill_group(pid: int) -> bool:
+    """SIGKILL the process group `pid` leads. False where there are no process groups (Windows),
+    and the caller ends the process itself."""
+    if not _posix():
+        return False
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pid, signal.SIGKILL)
+    return True
+
+
+# --------------------------------------------------------------------------- /proc
+
+# Linux's view of its processes. Absent on macOS and Windows: every reader of a path under it
+# handles OSError, and decision 0134 says what each caller does where it is absent.
+PROC = Path("/proc")
+
+
+def proc(*parts: object) -> Path:
+    """A path under /proc: `proc(pid, "stat")`, `proc("self", "ns", "pid")`, `proc()` itself."""
+    return PROC.joinpath(*(str(part) for part in parts))
+
+
+def has_proc() -> bool:
+    return PROC.is_dir()
+
+
+def pid_namespace() -> str:
+    """This process's pid namespace as the kernel names it (`pid:[4026531836]`); "" where none.
+
+    Two containers on one host share a boot and a clock but not a pid namespace, so a pid is a
+    number in one namespace only: `store.lock_identity` and `claude_process.pid_domain` both
+    carry this beside a pid."""
+    try:
+        return os.readlink(proc("self", "ns", "pid"))
+    except OSError:
+        return ""
+
+
+# --------------------------------------------------------------------------- sandbox
+
+# Where git reads no config but each repository's own: a founder's global core.hooksPath or
+# commit-msg hook reaching a throwaway repository is what the doctor's sandbox is for.
+GIT_ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+# Credentials that decide whose account a child's `gh` acts as, whatever its config says.
+_TOKENS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+
+
+def sandbox_env(home: str | os.PathLike, keep: tuple[str, ...] = (), git: bool = True,
+                base: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment of a child that must touch nothing of the founder's: this process's own
+    (`base`), with every home a program reads pointed at `home`.
+
+    Started from the whole environment, because Windows needs what an allowlist forgets
+    (SYSTEMROOT, PATHEXT, COMSPEC): the doctor's gates ran with HOME, PATH and three more, and
+    every one raised in `Path.home()`, which reads USERPROFILE there (#443). HOME and USERPROFILE
+    are the home; APPDATA and LOCALAPPDATA are where Windows programs keep config and caches (gh's
+    `%APPDATA%\\GitHub CLI`). Dropped: every `CLAUDE*` variable but those starting with a prefix in
+    `keep` (Claude Code's session, CLI and config directory are the founder's), gh's tokens and
+    XDG_CONFIG_HOME. `git` adds `GIT_ISOLATED`.
+    """
+    env = dict(os.environ if base is None else base)
+    for name in [name for name in env if name.upper().startswith("CLAUDE")
+                 and not name.upper().startswith(tuple(prefix.upper() for prefix in keep))]:
+        del env[name]
+    for name in (*_TOKENS, "XDG_CONFIG_HOME"):
+        env.pop(name, None)
+    home = os.fspath(home)
+    env.update({"HOME": home, "USERPROFILE": home,
+                "APPDATA": os.path.join(home, "AppData", "Roaming"),
+                "LOCALAPPDATA": os.path.join(home, "AppData", "Local")})
+    if git:
+        env.update(GIT_ISOLATED)
+    return env
+
+
+def enter_sandbox(home: str | os.PathLike, keep: tuple[str, ...] = (), git: bool = True) -> None:
+    """`sandbox_env` made this process's own environment, for its own calls and every child."""
+    env = sandbox_env(home, keep, git)
+    for name in [name for name in os.environ if name not in env]:
+        del os.environ[name]
+    os.environ.update(env)

@@ -34,7 +34,7 @@ _upgrade.handover(Path(__file__))
 import json  # noqa: E402
 import re  # noqa: E402
 
-from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
 from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError  # noqa: E402
 
@@ -875,14 +875,16 @@ def _owed_a_card(ctx, session_id: str, absolute: list[Path]) -> list[str]:
 #
 # Both branches are real and the session is the one that can tell them apart. It has the
 # refusal, the call it was making and the repository in front of it; the founder has a
-# sentence in a chat window. So it decides, and it keeps working either way.
+# sentence in a chat window. So it decides, and it keeps working either way. The report's form
+# is `defects.HOW_TO_REPORT`, the one instruction every surface quotes (#436).
 REFUSAL_IS_YOURS = (
     "\n--\n"
     "  A GATE refused this, not the founder. Work out which it is before anything else: "
-    "if the gate is right, do what it names and carry on; if it is wrong, "
-    '`claude-bp-report defect "<what it refused and why that is wrong>"` files it '
-    "without costing this turn, and the work still goes on by another route.\n"
-    "  Do not stop to ask the founder what to do about a block."
+    "if the gate is right, do what it names and carry on; if it is wrong, file it without "
+    "costing this turn, the words on stdin where the shell expands nothing, and the work still "
+    "goes on by another route:\n"
+    + "".join(f"    {line}\n" for line in defects.HOW_TO_REPORT.splitlines())
+    + "  Do not stop to ask the founder what to do about a block."
 )
 
 
@@ -1955,7 +1957,7 @@ def main() -> None:
         target = ""
         if absolute:
             try:
-                target = str(absolute[0].relative_to(ctx.worktree_root.resolve()))
+                target = absolute[0].relative_to(ctx.worktree_root.resolve()).as_posix()
             except ValueError:
                 target = ""
     elif event.tool_name == "Bash":
@@ -1964,7 +1966,7 @@ def main() -> None:
         # speak, so the ones inside our tree are converted and the rest stay out of it.
         for path in absolute:
             try:
-                shell_targets.append(str(path.relative_to(ctx.worktree_root.resolve())))
+                shell_targets.append(path.relative_to(ctx.worktree_root.resolve()).as_posix())
             except ValueError:
                 continue
         target = shell_targets[0] if shell_targets else ""

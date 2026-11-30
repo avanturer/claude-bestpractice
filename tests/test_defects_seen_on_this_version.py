@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN, RepoCase, gate_module, stub_program
+from helpers import RepoCase, gate_module, stub_program
 
 from claude_bestpractice import __version__, defects, store
 
@@ -62,7 +62,7 @@ class SeenOnVersionsCase(RepoCase):
 
     def report(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-report"), *args],
+            [sys.executable, str(self.plugin_bin / "claude-bp-report"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=60,
         )
 

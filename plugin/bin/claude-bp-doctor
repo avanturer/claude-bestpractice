@@ -38,7 +38,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, config, hookio  # noqa: E402
+from claude_bestpractice import __version__, config, hookio, hostos  # noqa: E402
 
 GREEN = "\033[32m" if sys.stdout.isatty() else ""
 RED = "\033[31m" if sys.stdout.isatty() else ""
@@ -63,24 +63,25 @@ class Result:
 # core.hooksPath the pushes check installed this plugin's hook into the founder's global
 # hooks and never took it out, and with a global commit-msg hook that wants a ticket id
 # the first fixture commit died in a traceback before one result was printed.
-_ISOLATED_GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+#
+# Both are `hostos.sandbox_env`, which the suite's sandbox uses too: every home a program
+# reads, Windows' USERPROFILE and APPDATA among them, and the rest of the environment kept.
+# HOME alone and a five-name allowlist made every gate raise in `Path.home()` on Windows (#443).
 
 
 def isolate(home: Path) -> None:
-    """Point this process, and everything it starts, at a sandbox HOME and at no git config
+    """Point this process, and everything it starts, at a sandbox home and at no git config
     but each repository's own. In-process calls too: several checks drive the library
     directly, and its git calls inherit this environment."""
     home.mkdir(parents=True, exist_ok=True)
-    os.environ.update({"HOME": str(home), **_ISOLATED_GIT})
-    os.environ.pop("XDG_CONFIG_HOME", None)
+    hostos.enter_sandbox(home)
 
 
 def gate_env(home: Path | None = None) -> dict:
     # No wait for a founder's word: every one the doctor gives is recorded before the call
     # it allows, so the wait only delayed the refusals it provokes, five seconds each. What
     # the wait is for is proven in the suite, against the real one.
-    return {"HOME": str(home or os.environ["HOME"]), "PATH": os.environ.get("PATH", ""),
-            config.GRACE_ENV: "0", **_ISOLATED_GIT}
+    return {**hostos.sandbox_env(home or os.environ["HOME"]), config.GRACE_ENV: "0"}
 
 
 def run_gate(
@@ -185,13 +186,17 @@ def check_claude_code_names_its_cli() -> Result:
     cli = claude_process.cli_of_this_process()
     entry = claude_process.registered(cli) if cli else None
     conversation = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    if asked and not cli:
+    # Where no /proc lists this process's parents (Windows, macOS) nothing can check CLAUDE_PID
+    # against them, and no CLI is named there by design (decision 0134): that is the outcome.
+    unchecked = asked and not cli and claude_process.ancestors(os.getpid()) is None
+    if asked and not cli and not unchecked:
         problems.append(f"CLAUDE_PID={asked} names no process above this one")
     elif cli and entry is None:
         problems.append(f"CLI {cli} is not listed with its start time {sessions.pid_fingerprint(cli)}")
     elif entry is not None and conversation and entry.get("sessionId") != conversation:
         problems.append(f"CLI {cli} is listed under {entry.get('sessionId')}, not {conversation}")
-    here = f"; this one is {cli}, conversation {conversation[:8]}" if entry else ""
+    here = f"; this one is {cli}, conversation {conversation[:8]}" if entry else (
+        f"; CLAUDE_PID={asked} unchecked: no /proc lists this process's parents" if unchecked else "")
     return Result(CLI_NAMED, not problems,
                   "; ".join(problems) or f"{listed} running CLI(s) listed at {registry}{here}")
 
@@ -1502,8 +1507,7 @@ def check_worktree_provisioning(repo: Path) -> Result:
     # `EnterWorktree` prompts unconditionally for any path outside `.claude/worktrees/`,
     # before permissions are consulted at all — so a tree anywhere else is one the founder
     # is asked to authorise every time this gate orders the move (#111).
-    home = str((repo / ".claude" / "worktrees").resolve()) + "/"
-    placed = path.startswith(home)
+    placed = Path(path).resolve().is_relative_to((repo / ".claude" / "worktrees").resolve())
     # And the reason those trees used to sit outside the repository, paid rather than
     # dropped: provisioning must not leave the founder's status reporting untracked work.
     listed = subprocess.run(

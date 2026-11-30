@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Iterable, NoReturn
 
-from . import claude_process
+from . import claude_process, hostos
 
 # The documented ceiling for injected context. The knowledge layer is sized to sit
 # exactly under it so the same payload works as a committed file or as an injection.
@@ -348,7 +348,7 @@ def _the_cli_waits() -> bool:
     if not cli:
         return False
     try:
-        argv = Path(f"/proc/{cli}/cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+        argv = hostos.proc(cli, "cmdline").read_bytes().decode("utf-8", "replace").split("\0")
     except OSError:
         return False
     return waits_for_the_hook(argv)
