@@ -39,12 +39,12 @@ ESLINT_SAYS = [{"filePath": "x", "messages": [
      "column": 7}]}]
 
 # A stand-in ruff that reads the file it is handed, as the real one does: every line holding
-# FIXME is a finding. What it says therefore depends on the file as it stands when it is run.
+# FLAGGED is a finding. What it says therefore depends on the file as it stands when it is run.
 READS_THE_FILE = (
     "import json, sys\n"
     "rows = open(sys.argv[-1]).read().splitlines()\n"
-    "print(json.dumps([{'code': 'X1', 'message': 'fixme', 'location': {'row': n, 'column': 1}}\n"
-    "                  for n, row in enumerate(rows, 1) if 'FIXME' in row]))\n"
+    "print(json.dumps([{'code': 'X1', 'message': 'flagged', 'location': {'row': n, 'column': 1}}\n"
+    "                  for n, row in enumerate(rows, 1) if 'FLAGGED' in row]))\n"
 )
 
 
@@ -221,14 +221,14 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
         self.write("ruff.toml", "")
         self.a_linter(".venv/bin/ruff", None)
         self.pairs("app.py",
-                   "a = 1\nb = FIXME\n",
-                   "c = FIXME\na = 1\nb = FIXME\n",            # pair 1 writes a FIXME...
-                   "c = 3\na = 1\nb = FIXME\n",                # ...pair 2 writes it away
-                   "c = 3\na = 1\nb = FIXME\nd = FIXME\n",     # pair 3 writes one that stays
-                   "e = 0\nf = 0\nc = 3\na = 1\nb = FIXME\nd = FIXME\n")  # pair 4 moves it
+                   "a = 1\nb = FLAGGED\n",
+                   "c = FLAGGED\na = 1\nb = FLAGGED\n",            # pair 1 writes a FLAGGED...
+                   "c = 3\na = 1\nb = FLAGGED\n",                # ...pair 2 writes it away
+                   "c = 3\na = 1\nb = FLAGGED\nd = FLAGGED\n",     # pair 3 writes one that stays
+                   "e = 0\nf = 0\nc = 3\na = 1\nb = FLAGGED\nd = FLAGGED\n")  # pair 4 moves it
         said = self.context(self.batch(*[("Edit", "app.py")] * 4))
         self.assertIn("1 problem(s)", said)
-        self.assertIn("  6:1  X1  fixme", said)   # pair 3's line, where pair 4 left it
+        self.assertIn("  6:1  X1  flagged", said)   # pair 3's line, where pair 4 left it
         self.assertNotIn("  5:1", said)           # in the file before the batch: not its own
         self.assertNotIn("  1:1", said)
         self.assertNotIn("  3:1", said)
@@ -237,8 +237,8 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
         self.write("ruff.toml", "")
         argv = self.tmp / "argv.jsonl"
         self.a_linter(".venv/bin/ruff", None, argv_to=str(argv))
-        self.pairs("app.py", "a = 1\n", "a = FIXME\n", "a = FIXME\nb = FIXME\n",
-                   "a = FIXME\nb = FIXME\nc = 1\n")
+        self.pairs("app.py", "a = 1\n", "a = FLAGGED\n", "a = FLAGGED\nb = FLAGGED\n",
+                   "a = FLAGGED\nb = FLAGGED\nc = 1\n")
         said = self.context(self.batch(*[("Edit", "app.py")] * 3))
         self.assertEqual(1, said.count("problem(s)"))
         self.assertEqual(1, said.count("  1:1  X1"))
@@ -248,9 +248,9 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
     def test_the_next_batch_says_only_its_own_lines(self) -> None:
         self.write("ruff.toml", "")
         self.a_linter(".venv/bin/ruff", None)
-        self.pairs("app.py", "a = 1\n", "a = FIXME\n")
+        self.pairs("app.py", "a = 1\n", "a = FLAGGED\n")
         self.assertIn("1:1", self.context(self.batch(("Edit", "app.py"))))
-        self.pairs("app.py", "a = FIXME\n", "a = FIXME\nb = FIXME\n")
+        self.pairs("app.py", "a = FLAGGED\n", "a = FLAGGED\nb = FLAGGED\n")
         said = self.context(self.batch(("Edit", "app.py")))
         self.assertIn("  2:1  X1", said)
         self.assertNotIn("  1:1", said)
@@ -258,14 +258,14 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
     def test_a_batch_says_nothing_of_another_chats_edits(self) -> None:
         self.write("ruff.toml", "")
         self.a_linter(".venv/bin/ruff", None)
-        self.pairs("app.py", "a = 1\n", "a = FIXME\n", agent="agent-a")
+        self.pairs("app.py", "a = 1\n", "a = FLAGGED\n", agent="agent-a")
         self.assertEqual("", self.context(self.batch(("Edit", "app.py"), agent="agent-b")))
         self.assertIn("1:1", self.context(self.batch(("Edit", "app.py"), agent="agent-a")))
 
     def test_a_batch_without_an_edit_says_nothing(self) -> None:
         self.write("ruff.toml", "")
         self.a_linter(".venv/bin/ruff", None)
-        self.pairs("app.py", "a = 1\n", "a = FIXME\n")
+        self.pairs("app.py", "a = 1\n", "a = FLAGGED\n")
         self.assertEqual("", self.context(self.batch(("Bash", "app.py"))))
 
     @unittest.skipUnless(shutil.which("ruff"), "no ruff on this machine")
