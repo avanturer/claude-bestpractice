@@ -23,8 +23,8 @@ NOTE = "## Handoff\n\nllm.py:60 sets `self.out_of_tokens = out_of_tokens` (a boo
 MESSAGE = 'def check(ok):\n    if not ok:\n        raise ValueError("token: malformed")\n'
 NAMES = {"assistant/llm.py": LLM, "tests/test_client.py": CLIENT, "notes/handoff.md": NOTE,
          "app/check.py": MESSAGE}
-# A literal only the assignment rule catches, so the controls prove that rule still runs.
-LITERAL = 'API_TOKEN = "Zr8Kq2Wm5Np7Tx3Lv9Bc"\n'
+# A key in a known format beside the names, so the controls prove the scan still runs there.
+LITERAL = 'API_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n'
 
 
 class TestTheWriteGateWritesThem(ReviewCase):

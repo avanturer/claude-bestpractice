@@ -1744,8 +1744,8 @@ def _scrub_what_was_captured_with_a_secret_in_it(ctx: GitContext) -> str:
 
 def _scrub_the_founders_kept_words(ctx: GitContext) -> str:
     """The founder's messages kept for 14 days (decision 0119), scrubbed at capture by the rules
-    of their day: a pasted compose file's `${POSTGRES_PASSWORD:-…}` default went into every
-    writer's brief whole. Scrubbed again by today's (card 0049); a clean record is left as it was."""
+    of their day, which knew ten formats of a key. Scrubbed again by today's, the formats
+    vendored from gitleaks (decision 0140); a clean record is left as it was."""
     from . import verbatim
 
     folder = store.tier_b(ctx, verbatim.DIRNAME)
@@ -2409,14 +2409,14 @@ _REPAIRS = {
         (1, _forget_numbers_carried_to_the_next_pull_request),
     "0025-carry-checkpoints-out-of-trees": (1, _carry_checkpoints_out_of_trees),
     "0026-forget-a-red-suite-that-never-ran": (1, _forget_a_red_suite_that_never_ran),
-    # Revision 2 of 0027 and 0030: run again with the scrub that reads a literal by its file's
-    # grammar and judges it by its characters (card 0049), which takes what the example rules let
-    # through: a shell's `${PASSWORD:-…}` default, an unquoted value with a dot or a bracket.
-    "0027-scrub-what-a-failing-suite-printed": (2, _scrub_what_a_failing_suite_printed),
+    # Revision 3 of 0027 and 0030, 2 of 0062: run again with the known formats vendored from
+    # gitleaks (decision 0140), which take keys the old list of ten formats let through:
+    # `glpat-`, `npm_`, `hf_`, `dop_v1_`, `SG.`, `xoxe-`, a webhook URL and the rest.
+    "0027-scrub-what-a-failing-suite-printed": (3, _scrub_what_a_failing_suite_printed),
     "0028-drop-the-shared-verification-token": (1, _drop_the_shared_verification_token),
     "0029-unstamp-greens-a-changed-tracked-file-could-hide":
         (1, _unstamp_greens_a_changed_tracked_file_could_hide),
-    "0030-scrub-captured-secrets": (2, _scrub_what_was_captured_with_a_secret_in_it),
+    "0030-scrub-captured-secrets": (3, _scrub_what_was_captured_with_a_secret_in_it),
     "0031-quote-the-status-line": (1, _quote_the_status_line),
     "0032-restore-cards-a-pull-took": (1, _restore_cards_a_pull_took),
     "0033-let-a-run-as-configured-clear-a-red-suite": (1, _let_a_run_as_configured_clear_a_red_suite),
@@ -2453,7 +2453,7 @@ _REPAIRS = {
     "0059-forget-switches-a-second-reader-recorded": (1, _forget_switches_a_second_reader_recorded),
     "0060-restamp-freezes-by-their-grammar": (1, _restamp_freezes_by_their_grammar),
     "0061-let-go-of-a-stage-letters-in-a-name-raised": (1, _let_go_of_a_stage_letters_in_a_name_raised),
-    "0062-scrub-the-founders-kept-words-again": (1, _scrub_the_founders_kept_words),
+    "0062-scrub-the-founders-kept-words-again": (2, _scrub_the_founders_kept_words),
 }
 
 

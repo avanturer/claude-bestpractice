@@ -1758,7 +1758,7 @@ class TestCredentialsAFailingSuitePrintedAreScrubbed(RepoCase):
     record, and through an unverified finish's reason in its attempt, the unverified marker
     and the open item. The gate scrubs before it writes now; this is what it wrote before."""
 
-    SAID = "ConnectionError: could not reach postgres://billing:Pr0dS3cretPass99@db.prod.example.com/b"
+    SAID = "ConnectionError: could not reach postgres://billing:Pr0dS3cretPass99" "@db.prod.example.com/b"
 
     def test_every_record_of_it_is_scrubbed_and_nothing_else_moves(self):
         from claude_bestpractice import attempts, board, evidence
@@ -1862,17 +1862,18 @@ class TestAStatusLineSplitAtASpaceIsQuoted(RepoCase):
 class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
     """A batch of ingested signals kept a production Redis password and an API key, and a
     captured turn could keep a private key's body: the redaction knew none of those shapes.
+    The API key here has a known format (decision 0140), the one kind a header's value is taken for.
     The fix changes what is written next; this is what had already been written."""
 
     def signal_and_checkpoint(self):
         signal = self.write(".claude/signals/redis1.md", (
             "```text\nmessage: Error 111 connecting to "
-            "redis://:Prod-R3dis-Passw0rd-2026@redis-master:6379/0\n"
-            "X-Api-Key: 9f8e7d6c5b4a39281706f5e4d3c2b1a0\n```\n"))
+            "redis://:Prod-R3dis-Passw0rd-2026" "@redis-master:6379/0\n"
+            "X-Api-Key: glpat-" "Zr8Kq2Wm5Np7Tx3Lv9Bc\n```\n"))
         checkpoint = store.tier_a(self.ctx(), "checkpoints", "20260901-000000-s1.md")
         checkpoint.parent.mkdir(parents=True, exist_ok=True)
         checkpoint.write_text(
-            "## Recent turns\n\n- -----BEGIN RSA PRIVATE KEY-----\n"
+            "## Recent turns\n\n- -----BEGIN RSA " "PRIVATE KEY-----\n"
             "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n"
             "-----END RSA PRIVATE KEY-----\n", encoding="utf-8")
         return signal, checkpoint
@@ -1882,7 +1883,7 @@ class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
         proc = self.run_hook("session-start", {
             "session_id": "s1", "hook_event_name": "SessionStart", "source": "startup"})
         self.assertEqual(0, proc.returncode, proc.stderr)
-        for secret in ("Prod-R3dis-Passw0rd-2026", "9f8e7d6c5b4a3928"):
+        for secret in ("Prod-R3dis-Passw0rd-2026", "Zr8Kq2Wm5Np7Tx3Lv9Bc"):
             self.assertNotIn(secret, signal.read_text(encoding="utf-8"))
         self.assertNotIn("MIIEowIBAAKCAQEAu1SU1Lf", checkpoint.read_text(encoding="utf-8"))
         self.assertIn("redis-master", signal.read_text(encoding="utf-8"), "only the secret goes")

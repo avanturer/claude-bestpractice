@@ -288,7 +288,7 @@ class TestTheStopGateLetsTheFounderIn(RepoCase):
         self.work()
         # Put together here rather than written out: a credential-shaped literal in a test file
         # is what the commit review and every secret scanner exist to flag.
-        token = "gh" + "p_" + "abcdefghijklmnopqrstuvwxyz0123456789"
+        token = "gh" + "p_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U"
         self.run_hook("pre-tool", {
             "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
             "tool_input": {"file_path": str(self.repo / "src" / "config.py"),

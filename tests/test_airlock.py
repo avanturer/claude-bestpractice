@@ -74,28 +74,26 @@ class TestIngest(RepoCase):
         self.assertIn("missing", text)
 
     def test_secrets_are_scrubbed(self):
-        self.ingest(self.full_signal(message="failed with key AKIAIOSFODNN7EXAMPLE"))
+        self.ingest(self.full_signal(message="failed with key AKIA" + "Q2W3E4R5T6Y7U2I3"))
         text = self.signals()[0].read_text()
-        self.assertNotIn("AKIAIOSFODNN7EXAMPLE", text)
+        self.assertNotIn("Q2W3E4R5T6Y7U2I3", text)
         self.assertIn("[REDACTED]", text)
 
     def test_a_credential_is_scrubbed_in_every_shape_a_signal_carries_one(self):
-        """A real batch reached `.claude/signals/` with a key's body, a Redis password, a
-        Basic credential and an API key intact — files that sit untracked in the tree."""
+        """A real batch reached `.claude/signals/` with a key's body, a Redis password and an
+        API key intact — files that sit untracked in the tree. A header's value is taken where it
+        has a key's format (decision 0140)."""
         body = "MHcCAQEEIBzfZzzrxvZYjEeV5N9Ls7AutBIEi4rjqsMrhSfciX+MoAoGCCqGSM49"
+        begin, end = "-----BEGIN EC " + "PRIVATE KEY-----", "-----END EC " + "PRIVATE KEY-----"
         proc = self.ingest([
-            self.full_signal(fingerprint="pem", message=(
-                f"bad key:\n-----BEGIN EC PRIVATE KEY-----\n{body}\n-----END EC PRIVATE KEY-----")),
+            self.full_signal(fingerprint="pem", message=f"bad key:\n{begin}\n{body}\n{end}"),
             self.full_signal(fingerprint="redis", message=(
-                "Error 111 connecting to redis://:Prod-R3dis-Passw0rd-2026@redis-master:6379/0")),
-            self.full_signal(fingerprint="basic", message=(
-                "401 for /v1/charge; sent {'Authorization': 'Basic YWRtaW46UzNjcjN0LUJpbGxpbmc='}")),
-            self.full_signal(fingerprint="key", message="X-Api-Key: 9f8e7d6c5b4a39281706f5e4d3c2b1a0"),
+                "Error 111 connecting to redis://:Prod-R3dis-Passw0rd-2026" + "@redis-master:6379/0")),
+            self.full_signal(fingerprint="key", message="X-Api-Key: " + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U"),
         ])
         self.assertEqual(0, proc.returncode, proc.stderr)
         written = "\n".join(path.read_text() for path in self.signals())
-        for secret in (body, "END EC PRIVATE KEY", "Prod-R3dis-Passw0rd-2026",
-                       "YWRtaW46UzNjcjN0", "9f8e7d6c5b4a3928"):
+        for secret in (body, "END EC PRIVATE KEY", "Prod-R3dis-Passw0rd-2026", "Zr8Kq2Wm5Np7Tx3L"):
             self.assertNotIn(secret, written)
 
     def test_frames_resolve_to_repo_relative_paths(self):
@@ -593,8 +591,8 @@ class TestReviewCommit(GateCase):
         """Every line of a touched file was searched, and its detectors compared with the whole
         baseline's: a test file holding two kinds of fixture secret had its old password charged
         to the session that added a test below it. Measured in this repository's own suite."""
-        fixtures = ('DB_PASSWORD = "hunter2hunter2"\n'
-                    'DSN = "postgres://admin:Wq9zLp2Vx7Rt@db.example.com/app"\n')
+        fixtures = ('STRIPE_KEY = "sk_live_' + 'Zr8Kq2Wm5Np7Tx3Lv9BcXa4Y"\n'
+                    'DSN = "postgres://admin:Wq9zLp2Vx7Rt' + '@db.example.com/app"\n')
         self.write("tests/test_fixtures.py", fixtures)
         self.commit("the fixtures")
         self.start()
@@ -602,7 +600,7 @@ class TestReviewCommit(GateCase):
         self.assertEqual(0, self.review().returncode, "a pre-existing credential was blamed")
 
         self.write("tests/test_fixtures.py",
-                   fixtures + '\n\nAPI_TOKEN = "Zr8Kq2Wm5Np7Tx3Lv9Bc"\n')
+                   fixtures + '\n\nAPI_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n')
         found = self.review()
         self.assertEqual(2, found.returncode, "a credential this turn wrote went unseen")
         self.assertIn("secret at tests/test_fixtures.py:5", self.context(found))
@@ -610,11 +608,11 @@ class TestReviewCommit(GateCase):
     def test_a_credential_moved_within_its_file_is_not_written(self):
         """A line the diff shows as added is not new when the baseline held it: moving a
         fixture into a class re-indents it, and nothing was written."""
-        self.write("tests/test_fixtures.py", 'DB_PASSWORD = "hunter2hunter2"\n')
+        self.write("tests/test_fixtures.py", 'API_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n')
         self.commit("the fixture")
         self.start()
         self.write("tests/test_fixtures.py",
-                   'class Fixtures:\n    DB_PASSWORD = "hunter2hunter2"\n')
+                   'class Fixtures:\n    API_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n')
         self.assertEqual(0, self.review().returncode, "a moved credential was blamed")
 
     def test_a_command_that_commits_nothing_is_not_reviewed(self):

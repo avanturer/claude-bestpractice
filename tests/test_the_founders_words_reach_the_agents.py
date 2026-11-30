@@ -23,7 +23,7 @@ from claude_bestpractice import plan, sessions, store, verbatim
 OPENING = "Сделай экран входа по коду из письма, без пароля; код живёт десять минут. OPENING-MARK"
 
 # Built here, so that no file of the suite holds one whole.
-A_KEY = "sk_" + "live_" + "a" * 24
+A_KEY = "sk_" + "live_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Y"
 
 
 class WordsCase(RepoCase):

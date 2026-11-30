@@ -382,4 +382,5 @@ class TestAnUpstreamThatMovedIsNamed(unittest.TestCase):
             self.upstream.main(lambda url: asked.append(url) or {})
         copies = [path for path in PACKS.glob("*/skills/*/SKILL.md") if skills.upstream(path)]
         self.assertTrue(copies)
-        self.assertEqual(len(copies), len(asked))
+        # And gitleaks' credential formats, vendored as `secretformats` (decision 0140).
+        self.assertEqual(len(copies) + 1, len(asked))

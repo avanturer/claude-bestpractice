@@ -160,7 +160,7 @@ class TestFullLifecycle(Scenario):
             tool_name="Write",
             tool_input={
                 "file_path": str(self.repo / "src" / "keys.js"),
-                "content": "export const KEY = 'sk_live_abcdefghijklmnopqrs'\n",
+                "content": "export const KEY = 'sk_live_" "abcdefghijklmnopqrs'\n",
             },
         )
         self.assertEqual(self.decision_of(leaked), "deny")

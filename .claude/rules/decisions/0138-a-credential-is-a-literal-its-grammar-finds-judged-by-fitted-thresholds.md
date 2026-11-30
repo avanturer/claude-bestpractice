@@ -1,6 +1,6 @@
 ---
 title: A credential is a literal its file's grammar finds, judged by thresholds fitted on data
-paths: plugin/lib/claude_bestpractice/redact.py, plugin/lib/claude_bestpractice/literals.py, plugin/lib/claude_bestpractice/vouch.py, plugin/bin/pre-tool, tools/fit_secret_judge.py, tools/replay.py
+paths: plugin/lib/claude_bestpractice/redact.py, plugin/lib/claude_bestpractice/vouch.py, plugin/bin/pre-tool, tools/replay.py
 date: 2026-11-30
 ---
 

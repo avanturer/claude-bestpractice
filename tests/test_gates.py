@@ -1092,11 +1092,11 @@ class TestAutoModeDenialsAreVisible(GateCase):
 
     def test_a_credential_in_the_denied_command_is_scrubbed(self):
         self.start()
-        self.denied("Bash", {"command": 'DB_PASSWORD="hunter2hunter2" ./deploy.sh'})
+        self.denied("Bash", {"command": 'GITHUB_TOKEN="' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '" ./deploy.sh'})
         proc = self.gate("session-start", {"session_id": "s2", "cwd": str(self.repo),
                                            "hook_event_name": "SessionStart", "source": "startup"})
         said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertNotIn("hunter2hunter2", said)
+        self.assertNotIn("Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U", said)
 
     def test_nothing_denied_says_nothing(self):
         self.start()
@@ -1148,7 +1148,7 @@ class TestPreTool(GateCase):
                 "tool_name": "Write",
                 "tool_input": {
                     "file_path": str(self.repo / "cfg.py"),
-                    "content": 'KEY = "AKIAIOSFODNN7EXAMPLE"\n',
+                    "content": 'KEY = "' + "AKIA" + "Q2W3E4R5T6Y7U2I3" + '"\n',
                 },
             },
         )
@@ -1796,7 +1796,7 @@ class TestCheckpoint(GateCase):
         # typed, which an entry with no moment and no sender is not.
         from helpers import turn
 
-        transcript.write_text(json.dumps(turn("deploy with AKIAIOSFODNN7EXAMPLE please",
+        transcript.write_text(json.dumps(turn("deploy with AKIA" + "Q2W3E4R5T6Y7U2I3 please",
                                               time.time())) + "\n")
         self.gate(
             "checkpoint",
@@ -1808,7 +1808,7 @@ class TestCheckpoint(GateCase):
             },
         )
         text = next((self.repo / ".claude" / "claude-bestpractice" / "checkpoints").glob("*.md")).read_text()
-        self.assertNotIn("AKIAIOSFODNN7EXAMPLE", text)
+        self.assertNotIn("Q2W3E4R5T6Y7U2I3", text)
         self.assertIn("[REDACTED]", text)
 
     def test_survives_an_unreadable_transcript(self):
@@ -2777,7 +2777,8 @@ class TestARefusalSaysWhereToLook(RepoCase):
             "pre-tool",
             {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
              "tool_input": {"file_path": str(self.repo / "conf.py"),
-                            "content": 'SALT_EXTREME = 15.0\nAPI_TOKEN = "sk_live_51H8xQ2eZvKYlo2C0"\n'}},
+                            "content": "".join(("SALT_EXTREME = 15.0\nAPI_TOKEN = ", '"', "sk_live_",
+                                                "51H8xQ2eZvKYlo2C0", '"\n'))}},
         )
         reason = json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertIn("line 2", reason, "the refusal did not say where")

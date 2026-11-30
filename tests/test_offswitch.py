@@ -254,7 +254,7 @@ class TestTheKeyFromBeforeTheRenameIsStillTheSwitch(OffCase):
     def a_secret_write(self):
         """A call every enforcing gate refuses, whatever the worktree rule says."""
         return self.tool("Write", {"file_path": str(self.repo / "cfg.py"),
-                                   "content": 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"\n'})
+                                   "content": 'GITHUB_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n'})
 
     def test_the_precondition_is_a_refusal(self):
         self.assertEqual("deny", self.hook_decision(self.a_secret_write()))

@@ -22,9 +22,9 @@ class TestNothingFromTheRepositoryLeaves(unittest.TestCase):
     """
 
     def test_a_credential_in_an_error_never_reaches_the_report(self):
-        dirty = "KeyError: token=sk-ant-abcdefghijklmnopqrstuvwxyz012345 rejected"
+        dirty = "KeyError: token=gh" + "p_Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U rejected"
         clean = defects.sanitize(dirty)
-        self.assertNotIn("sk-ant-abcdefghij", clean)
+        self.assertNotIn("Zr8Kq2Wm5Np7", clean)
         self.assertIn("REDACTED", clean)
 
     def test_the_founders_tree_never_reaches_the_report(self):

@@ -133,7 +133,7 @@ class TestClassification(RepoCase):
         self.assertEqual(["migrations"], [d.name for d in stage._migration_dirs(self.ctx().worktree_root)])
 
     def test_live_key_shape_in_committed_config_reaches_revenue(self):
-        self.write("fly.toml", 'STRIPE = "sk_live_abcdefghijklmnop"\n')
+        self.write("fly.toml", 'STRIPE = "sk_live_' 'abcdefghijklmnop"\n')
         resolved, _ = stage.current(self.ctx())
         self.assertEqual(resolved, stage.REVENUE)
 

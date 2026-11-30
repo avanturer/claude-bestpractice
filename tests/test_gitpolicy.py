@@ -2446,9 +2446,9 @@ class TestOneDatabasePerSession(RepoCase):
         the URL's last slash renamed the certificate instead of the database."""
         from claude_bestpractice import worktree
 
-        url = "postgres://u:p@db.example.com:5432/shop?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem"
+        url = "postgres://u:p" "@db.example.com:5432/shop?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem"
         self.assertEqual(
-            ("postgres://u:p@db.example.com:5432", "shop",
+            ("postgres://u:p" "@db.example.com:5432", "shop",
              "?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem"),
             worktree.split_dsn(url))
 
