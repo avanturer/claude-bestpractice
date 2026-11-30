@@ -1,4 +1,4 @@
-.PHONY: check check-fast replay checkup test test-fast needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-fast replay checkup test test-fast test-release-python needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
@@ -84,9 +84,23 @@ needs-pytest:
 test-fast: needs-pytest
 	@$(PY) tools/run_tests.py
 
+# The sharded suite again under the Python the release workflow runs, read off release.yml, so
+# what passes here passes where the tag is cut. v2.24.0 and v2.25.0 cut no tag: argparse below
+# 3.12 refused `freeze <card> --refactor <test>`, and Python's parser below 3.12 could not read a
+# deep migration, while every local run was on 3.13. Through uv, which fetches that Python once;
+# without uv it says so and passes, as the replay does without transcripts.
+RELEASE_PY := $(shell sed -n 's/.*python-version: *"\([0-9.]*\)".*/\1/p' .github/workflows/release.yml | head -1)
+test-release-python:
+	@if command -v uv >/dev/null 2>&1; then \
+		echo "test-release-python: the suite on Python $(RELEASE_PY), as the release runs it"; \
+		uv run -q --python $(RELEASE_PY) --with pytest python tools/run_tests.py; \
+	else \
+		echo "test-release-python: no uv here, so not run — the release runs Python $(RELEASE_PY)"; \
+	fi
+
 # The edit loop's whole gate: every cheap check (2s together) plus the sharded suite.
 # `check` stays what decides — this is what you run twenty times before you get there.
-check-fast: lint docs slop polyglot knowledge skills shipped replay test-fast
+check-fast: lint docs slop polyglot knowledge skills shipped replay test-fast test-release-python
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
 

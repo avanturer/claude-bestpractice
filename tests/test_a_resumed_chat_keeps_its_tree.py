@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import time
 import unittest
 from pathlib import Path
 
@@ -145,6 +146,17 @@ class TestARemovalEndsNoProcessASessionStarted(ResumedCase):
         proc = subprocess.Popen(["sleep", "300"], cwd=str(where), env={**os.environ, **env})
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
+        # Until it has exec'd, the child is a fork of this process and `/proc/<pid>/environ`
+        # reads this process's environment: under load a test read the parent's and failed.
+        deadline = time.monotonic() + 10
+        cmdline = Path(f"/proc/{proc.pid}/cmdline")
+        while time.monotonic() < deadline:
+            try:
+                if cmdline.read_bytes().startswith(b"sleep"):
+                    break
+            except OSError:
+                break
+            time.sleep(0.01)
         return proc
 
     def session_command(self, where: Path, harness: str = "S") -> subprocess.Popen:

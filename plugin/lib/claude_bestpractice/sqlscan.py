@@ -399,11 +399,15 @@ _A_VALUE = " _ "
 
 def _python_findings(text: str) -> list[Finding]:
     """The findings of a Python migration's forward half: the calls it makes, and the SQL in its
-    string literals. A module Python cannot parse runs nothing, and finds nothing."""
+    string literals. A module Python cannot parse runs nothing, and finds nothing. One too deep for
+    this interpreter's parser (1,500 `+` in a row below Python 3.12) is valid Python all the same,
+    and is read as other code is, by its quotes: never passed for having outrun the parser."""
     try:
         tree = ast.parse(textwrap.dedent(text))
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
+    except (SyntaxError, ValueError):
         return []
+    except (RecursionError, MemoryError):
+        return [found for literal in code_literals(text, ".py") for found in sql_findings(literal)]
     out: list[Finding] = []
     stack: list[ast.AST] = [tree]
     while stack:

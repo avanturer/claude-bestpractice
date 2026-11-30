@@ -872,7 +872,8 @@ def _takes_the_trunk_in(ctx: GitContext, args: list[str]) -> bool:
 # words left once these values are set aside.
 PULL_TAKES_A_VALUE = ("--cleanup", "-s", "--strategy", "-X", "--strategy-option", "--upload-pack",
                       "--depth", "--shallow-since", "--shallow-exclude", "--deepen", "--refmap",
-                      "-o", "--server-option", "--negotiation-tip")
+                      "-o", "--server-option", "--negotiation-tip", "--negotiation-restrict",
+                      "--negotiation-include")
 
 
 def _pulls_another_branch(ctx: GitContext, args: list[str]) -> bool:

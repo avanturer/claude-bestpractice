@@ -908,7 +908,15 @@ def main() -> int:
     switch.add_argument("key", help="a config key, e.g. loop_detect")
     switch.add_argument("value", help="on/off, a number, or a string")
 
-    args = parser.parse_args()
+    args, extra = parser.parse_known_args()
+    # Below Python 3.12 argparse leaves a word after an option unread when the positionals before
+    # it are optional (`freeze 0010 --refactor tests/x.py`); 3.12 reads it. Fold such words into
+    # the subcommand's list positional, and refuse anything else as parse_args would.
+    if extra and isinstance(getattr(args, "tests", None), list) \
+            and not any(word.startswith("-") for word in extra):
+        args.tests.extend(extra)
+    elif extra:
+        parser.error("unrecognized arguments: " + " ".join(extra))
 
     # Commands about this machine rather than a repository: the doctor builds throwaway
     # repositories of its own, and the status line and the prune touch only the settings in

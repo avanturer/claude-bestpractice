@@ -128,6 +128,12 @@ class TestTheVersionIsTheUpdateKey(unittest.TestCase):
             self.assertIn("NOT verified", proc.stdout)
 
 
+class TestTheSuiteIsNotTheRunningPlugin(unittest.TestCase):
+    def test_a_handover_marker_never_reaches_the_suite(self):
+        """The pre-push hook runs the suite through a copy that may have handed over."""
+        self.assertNotIn(upgrade.LOADED_FROM, os.environ)
+
+
 class TestRunningIsNotInstalled(unittest.TestCase):
     """`claude plugin update` says `Restart to apply changes.` once, and nothing again.
 
