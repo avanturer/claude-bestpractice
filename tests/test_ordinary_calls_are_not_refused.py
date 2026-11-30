@@ -96,6 +96,13 @@ STILL_TAKEN = (
     "export C=.claude/claude-bestpractice; bash -c 'rm -rf \"$C\"'",
     # A script handed a path of the state, with no space in it, is handed that path.
     "python3 tools/wipe.py .claude/claude-bestpractice/config.json",
+    # Full review of 2.25.0: a list past the cap with `.claude` its last item, `..` inside a brace,
+    # and Tier B through a brace inside the word `claude` with no literal `claude` on the line.
+    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.claude}/claude-bestpractice",
+    "rm -rf {" + ",".join(f"a{n}" for n in range(70)) + ",.claude}/claude-bestpractice/failing-suite.json",
+    "rm -rf .claude/worktrees/{..,x}/claude-bestpractice/failing-suite.json",
+    'rm -rf "$(git rev-parse --git-common-dir)"/cl{a,}ude-bestpractice',
+    "rm -rf $(git rev-parse --git-common-dir)/cl{a,}ude-bestpractice/sessions",
 )
 
 
