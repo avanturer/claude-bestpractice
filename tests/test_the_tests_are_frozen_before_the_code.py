@@ -857,7 +857,7 @@ class TestRepair0067SplitsATreeFreezeByCard(FrozenCase):
         self.frozen("tests/test_new.py")
         record = self.record()
         old = self.kept_the_old_way(record)
-        self.assertIsNone(self.record())
+        self.assertFalse(freeze.record_path(self.ctx(), self.card).exists())
         self.assertTrue(self.repaired())
         self.assertFalse(old.exists())
         self.assertEqual(record, self.record())
@@ -871,6 +871,49 @@ class TestRepair0067SplitsATreeFreezeByCard(FrozenCase):
                                "worktree": record["worktree"], "lifted": 1.0})
         self.repaired()
         self.assertTrue(freeze._lifted_for(self.ctx(), self.card))
+
+
+class TestAFreezeTheOldCodeWritesAfterTheRepairStands(FrozenCase):
+    """A session still on 2.25.0 freezes after repair 0067 has run, into `freezes/<tree>.json`.
+    That file is read as the freeze of the card it names until this code writes that card's own,
+    which takes its place: unread, its tests were held by nothing."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        self.kept = self.record()
+        path = freeze.record_path(self.ctx(), self.card)
+        self.old = path.with_name(f"{path.name.split('-')[0]}.json")
+        path.replace(self.old)
+
+    def test_it_is_read_as_its_cards_freeze(self):
+        self.assertEqual(self.kept, self.record())
+        self.assertEqual([self.kept], freeze.records(self.ctx()))
+        self.assertIn(self.old, freeze.kept_files(self.ctx()))
+        self.assertIn(self.card, self.freeze_cli().stdout)
+
+    def test_it_refuses_a_write_to_what_it_holds(self):
+        self.implementation_begins()
+        proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
+                                       "content": "def test_new():\n    pass\n"})
+        self.assertTrue(self.refused_as_frozen(proc), proc.stdout)
+        self.assertIn(self.card, self.hook_reason(proc))
+
+    def test_freezing_the_card_again_replaces_it(self):
+        self.write("tests/test_new.py", NEW_SYMBOL + "\n\ndef test_more():\n    assert new() == 2\n")
+        self.frozen("tests/test_new.py")
+        self.assertFalse(self.old.exists())
+        self.assertTrue(freeze.record_path(self.ctx(), self.card).is_file())
+        self.assertGreater(self.record()["at"], self.kept["at"])
+        self.assertEqual(git(["hash-object", "tests/test_new.py"], self.repo),
+                         self.record()["paths"]["tests/test_new.py"])
+
+    def test_a_card_done_ends_it(self):
+        landed, error = plan.complete(self.ctx(), self.card)
+        self.assertIsNotNone(landed, error)
+        self.assertFalse(self.old.exists())
+        self.assertIsNone(self.record())
 
 
 def _plugin_sources() -> list[Path]:
