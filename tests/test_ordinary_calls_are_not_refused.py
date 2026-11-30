@@ -376,7 +376,7 @@ class TestAnEmptyOrNamedValueIsNoCredential(RepoCase):
         self.assertEqual(PROFILE, redact.scrub(PROFILE))
 
     def test_a_literal_under_such_a_name_is_still_a_credential(self):
-        for text in ("agent_token_env" + _IS + f'"{LITERAL}"\n', "token" + _IS + '"YOOKASSA_MCP_TOKEN_CATERING"\n'):
+        for text in ("agent_token_env" + _IS + f'"{LITERAL}"\n', "token" + _IS + f'"{LITERAL}"\n'):
             with self.subTest(text=text):
                 self.assertEqual(["assigned-secret"], redact.find(text))
 
@@ -632,7 +632,9 @@ REPORT_422 = ("PreToolUse:Write assigned-secret refused a shop profile TOML wher
 
 
 class TestAPlaceholderInATestIsNoCredential(RepoCase):
-    """#1: `tests/test_web.py` was refused for `session_secret` set to "test-session-secret"."""
+    """#1: `tests/test_web.py` was refused for `session_secret` set to "test-session-secret". A
+    test's literal is judged by its characters (`testcount.is_test_file`); outside a test, under a
+    name that is the secret itself, it is a credential whatever they are (decision 0138)."""
 
     def write(self, relpath: str, content: str):
         return self.run_hook("pre-tool", {
@@ -642,7 +644,7 @@ class TestAPlaceholderInATestIsNoCredential(RepoCase):
     def test_words_that_say_test_are_no_credential_in_a_test(self):
         for value in FIXTURE_WORDS:
             with self.subTest(value=value):
-                self.assertEqual([], redact.find("session_secret" + _EQ + f'"{value}"', test_file=True))
+                self.assertEqual([], redact.find("session_secret" + _EQ + f'"{value}"', "tests/test_web.py"))
         proc = self.write("tests/test_web.py", FIXTURE_LINE)
         self.assertNotIn("credential", self.hook_reason(proc), proc.stdout)
 
@@ -650,13 +652,18 @@ class TestAPlaceholderInATestIsNoCredential(RepoCase):
         for value in RANDOM_IN_A_TEST:
             with self.subTest(value=value):
                 self.assertEqual(["assigned-secret"],
-                                 redact.find("session_secret" + _EQ + f'"{value}"', test_file=True))
+                                 redact.find("session_secret" + _EQ + f'"{value}"', "tests/test_web.py"))
         proc = self.write("tests/test_web.py", FIXTURE_LINE.replace("test-session-secret", LITERAL))
         self.assertIn("credential", self.hook_reason(proc), proc.stdout)
 
-    def test_the_same_words_outside_a_test_are_still_one(self):
-        self.assertEqual(["assigned-secret"], redact.find(FIXTURE_LINE))
-        proc = self.write("app/settings.py", FIXTURE_LINE)
+    def test_the_same_words_outside_a_test(self):
+        """`test-session-secret` holds the words of its own name, `session_secret`, and nothing drawn:
+        a placeholder by its shape in any file. Words that are not its name's are a password there."""
+        self.assertEqual([], redact.find(FIXTURE_LINE, "app/settings.py"))
+        chosen = FIXTURE_LINE.replace("test-session-secret", "correct-horse-battery")
+        self.assertEqual([], redact.find(chosen, "tests/test_web.py"))
+        self.assertEqual(["assigned-secret"], redact.find(chosen, "app/settings.py"))
+        proc = self.write("app/settings.py", chosen)
         self.assertIn("credential", self.hook_reason(proc), proc.stdout)
 
 

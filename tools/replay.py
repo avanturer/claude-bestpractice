@@ -33,6 +33,7 @@ import argparse
 import hashlib
 import importlib.machinery
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -109,7 +110,10 @@ def _call(block, cwd: str) -> dict | None:
         return None
     cwd = cwd if kind == "bash" else ""
     digest = hashlib.sha256(f"{kind}\0{cwd}\0{text}".encode("utf-8", "surrogatepass")).hexdigest()
-    return {"id": digest[:16], "kind": kind, "cwd": cwd, "text": text}
+    # The file a write lands in, whose grammar `redact.find` reads it by; kept out of the id, so
+    # a call accepted before it was recorded keeps its id.
+    path = str(given.get("file_path") or "") if kind == "write" else ""
+    return {"id": digest[:16], "kind": kind, "cwd": cwd, "text": text, "path": path}
 
 
 def _what_it_asks(tool: str, given: dict) -> tuple[str, str]:
@@ -146,12 +150,20 @@ def judge(root: Path, calls_file: Path) -> dict[str, str]:
                 if gate.guarded_state_named(call["text"], here, _tier_b(here)):
                     refused[call["id"]] = "names the plugin's state"
             else:
-                found = redact.find(call["text"])
+                found = _found(redact, call)
                 if found:
                     refused[call["id"]] = "credential: " + ", ".join(found)
         except Exception as failed:  # noqa: BLE001 - a line a parser dies on is a finding
             refused[call["id"]] = f"parser failed: {type(failed).__name__}"
     return refused
+
+
+def _found(redact, call: dict) -> list[str]:
+    """What `redact.find` refuses in a write, read by the file's grammar where the tree asked
+    reads one: a trunk from before it did takes no path."""
+    if "path" in inspect.signature(redact.find).parameters:
+        return redact.find(call["text"], call.get("path") or None)
+    return redact.find(call["text"])
 
 
 def _tier_b(here: Path) -> Path:

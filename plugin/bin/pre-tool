@@ -487,25 +487,26 @@ def _is_env_file(name: str) -> bool:
     return name == worktree.ENV_FILE or name.startswith(worktree.ENV_FILE + ".")
 
 
-def _a_credential_belongs_here(ctx, targets: list) -> bool:
-    """An env file git ignores, which is where the scan's own advice sends a credential.
+def _a_commit_could_carry(targets: list[Path]) -> bool:
+    """Whether a write lands where a commit could carry it: in a git working tree, at a path
+    that tree's git does not ignore.
 
-    The scan exists to stop a secret reaching a file a commit will carry. An ignored `.env`
-    is the one place it cannot: the refusal says "put it in an environment variable and
-    reference it", and this is that file. Refusing it made the third grain of one circle —
-    the isolation gate sends the session to write `DATABASE_URL` there, every DSN worth
-    writing carries a password, and this gate then refused the write the other one ordered
-    (#216).
-
-    Both halves required, and the second is what keeps this from being a hole: a `.env`
-    that is TRACKED is a file a commit does carry, and that is the leak this gate is for.
+    The scan exists to stop a credential reaching a file a commit will carry. A scratch file
+    outside every repository carries nothing, and an ignored file cannot: an ignored `.env` is
+    where the scan's own advice sends a credential, and refusing it made the isolation gate's
+    order to write `DATABASE_URL` there unanswerable (#216). Asked of the tree that holds each
+    path, with git's own `check-ignore`, rather than of names: a TRACKED `.env` is a file a
+    commit does carry, and that is the leak this gate is for.
     """
-    if not targets:
-        return False
-    return all(
-        _is_env_file(path.name) and gitpolicy.ignored_by_git(ctx.worktree_root, path)
-        for path in targets
-    )
+    for path in targets:
+        try:
+            landed = path.resolve()
+        except OSError:
+            return True
+        tree = next((parent for parent in landed.parents if (parent / ".git").exists()), None)
+        if tree is not None and not gitpolicy.git_ignores(tree, landed.relative_to(tree).as_posix()):
+            return True
+    return False
 
 
 def _turns_it_off(content: str) -> bool:
@@ -3125,10 +3126,10 @@ def main() -> None:
         # `JWT_SECRET=testsecret npm test` — the suite the Stop gate demands — were each
         # refused as "this write" with nothing being written anywhere.
         scanned = shell_writes if event.tool_name == "Bash" else content
-        # A test's own literals, `"test-session-secret"`, are fixtures where every file written is
-        # a test's (`redact.find`): `tests/test_web.py` was refused for one.
-        in_tests = bool(writing_now) and all(testcount.a_test_path(rel) for rel in writing_now)
-        hits = [] if _a_credential_belongs_here(ctx, absolute) else redact.find(scanned, in_tests)
+        # Read by the grammar of the file written; a shell command's words by none, since what it
+        # writes is the shell's text and the document's both.
+        grammar = None if event.tool_name == "Bash" else str(ti.get("file_path") or "") or None
+        hits = redact.find(scanned, grammar) if _a_commit_could_carry(absolute) else []
         if hits:
             # WHERE, not just what. Naming the detector alone left a founder deleting
             # lines they suspected, being refused again, and having no way to learn what
@@ -3137,7 +3138,7 @@ def main() -> None:
             # would put it in the transcript, which is the thing being prevented.
             where = "\n".join(
                 f"  line {number}: {excerpt}  [{name}]"
-                for name, number, excerpt in redact.locate(scanned, in_tests)[:5]
+                for name, number, excerpt in redact.locate(scanned, grammar)[:5]
             )
             deny(
                 ctx, rec,

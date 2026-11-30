@@ -138,7 +138,7 @@ def still_fires(root: Path, detector: str, relative: str) -> bool:
     if detector == "secret":
         from . import redact
 
-        return bool(redact.find(text))
+        return bool(redact.find(text, str(relative)))
     pattern = _BY_NAME.get(detector)
     if pattern is None:
         return True
