@@ -185,10 +185,12 @@ class TestARemovalAskedForByHand(CleanupCase):
 
         self.assertNotIn(branch, self.branches())
 
-    def test_a_line_that_does_more_than_remove_it_is_refused_and_nothing_goes(self):
+    def test_a_line_that_does_more_than_remove_it_runs_as_written(self):
         """Reported on 2.7.1: `cp` of the tree's ignored records, then the removal, on one line.
         The gate removed the tree before the line ran and refused the line, so `cp` never ran
-        and the records went with the tree. Refused now, the removal named to run alone."""
+        and the records went with the tree. Then it refused every such line, 40 of 46 times
+        over a tree no process stood in. Now the line runs as written, `cp` first, and the
+        gate takes nothing before it (decision 0145)."""
         tree, _branch = self.a_tree()
         self.a_live_session(tree)
 
@@ -197,10 +199,23 @@ class TestARemovalAskedForByHand(CleanupCase):
             "tool_input": {"command": f"cp -r {tree}/.claude /tmp/kept && git worktree remove {tree}"},
         }, cwd=self.repo)
 
-        self.assertEqual("deny", self.hook_decision(proc), proc.stdout)
+        self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout)
         self.assertTrue(tree.is_dir(), "the tree went before the rest of the line could run")
+
+    def test_a_line_that_leaves_this_shell_in_the_tree_it_removes_is_refused(self):
+        tree, _branch = self.a_tree()
+        self.a_live_session(tree)
+
+        proc = self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_input": {"command": f"cd {tree} && ls && git -C {self.repo} worktree remove {tree}"},
+        }, cwd=self.repo)
+
+        self.assertEqual("deny", self.hook_decision(proc), proc.stdout)
+        self.assertTrue(tree.is_dir())
         self.assertIn("as a command of its own", self.hook_reason(proc))
         self.assertIn(f"worktree remove {tree}", self.hook_reason(proc))
+
 
     def test_a_move_into_the_main_checkout_first_is_still_the_removal_alone(self):
         tree, _branch = self.a_tree()

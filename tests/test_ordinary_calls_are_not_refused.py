@@ -382,12 +382,14 @@ class TestAWriteOfNewContentIsNoRepeat(RepoCase):
                 "tool_input": {"file_path": target, "content": f"draft {number}\n"}})
             self.assertNotIn("in a row", self.hook_reason(proc), proc.stdout)
 
-    def test_the_same_body_is_still_a_repeat(self):
+    def test_the_same_body_is_no_repeat_either(self):
+        """Decision 0142: the repeat refusal is gone, none of its 303 in a month right."""
         target = str(self.repo / "notes.txt")
         said = [self.hook_reason(self.run_hook("pre-tool", {
             "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
             "tool_input": {"file_path": target, "content": "same\n"}})) for _ in range(6)]
-        self.assertTrue(any("in a row" in reason for reason in said), said)
+        self.assertFalse(any("in a row" in reason for reason in said), said)
+
 
 
 class TestAPollWithTimeBetweenIsNoRepeat(RepoCase):
@@ -436,9 +438,9 @@ class TestAPollWithTimeBetweenIsNoRepeat(RepoCase):
                            if "in a row" in reason or "repeating cycle" in reason]
                 self.assertEqual([], refused)
 
-    def test_the_same_poll_with_no_time_between_is_still_a_repeat(self):
+    def test_the_same_poll_with_no_time_between_is_no_repeat_either(self):
         said = self.polled(f"cd '{self.repo}' && {self.POLL}", times=6, apart=0)
-        self.assertTrue(any("in a row" in reason for reason in said), [r[:160] for r in said])
+        self.assertFalse(any("in a row" in reason for reason in said), [r[:160] for r in said])
 
     def test_a_call_that_writes_is_still_a_repeat_however_far_apart(self):
         for command in ("echo x >> notes.txt", f"{self.POLL} > runs.json",

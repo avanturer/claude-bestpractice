@@ -120,19 +120,6 @@ class SessionRecord:
     # The first lines of its last few refusals, newest last, for the defect report to choose
     # the one it is about from (`defects.refusal_meant`).
     refusals: list[str] = field(default_factory=list)
-    # Subagents started since the founder's last message. Per TURN and not per session,
-    # because the cost being bounded is the fan-out — five agents at once — and not the
-    # fifth question of a long conversation. `prompt-capture` puts it back to zero.
-    spawns_this_turn: int = 0
-    # The calls those spawns were, by the id the harness gave each (`tool_use_id`), so that one
-    # that came back an error is given back: three spawns of an agent type nobody had defined
-    # started nothing, and refused the next three that would have (#316). A spawn whose event
-    # named no id stays counted, as every spawn was before.
-    spawn_calls: list[str] = field(default_factory=list)
-    # The same two for the agents that only search the web (`subagents.reads_no_tree`), which
-    # are counted against `research_fanout` apart from the ones above (#378).
-    research_spawns_this_turn: int = 0
-    research_spawn_calls: list[str] = field(default_factory=list)
     # The name Claude Code gives this session, which `SendMessage` takes as its address —
     # `fuddy-8b`, where everything here said `80672d34` and the only way to tell which chat
     # to write to was reading `~/.claude/sessions/` by hand (#253). As `running` last
@@ -591,6 +578,12 @@ def _its_cli_holds_it(rec: SessionRecord) -> bool:
     return claude_process.registered(rec.pid) is not None or not claude_process.keeps_a_registry()
 
 
+def works_now(rec: SessionRecord) -> bool:
+    """Is a CLI still running `rec`'s conversation? Where its pid was never resolved to a CLI,
+    nothing here can say otherwise, and `is_live` stands as the answer."""
+    return rec.pid_trust != PID_TRUST_OWNER or _its_cli_holds_it(rec)
+
+
 def taken_back_from_the_past(ctx: GitContext) -> int:
     """Stamp a chat's resumed CLI onto each record an older version left naming the CLI before
     the resume, though the resumed chat wrote it since. Returns how many.
@@ -866,9 +859,8 @@ def count(ctx: GitContext, session_id: str, counter: str, ceiling: int = 0,
     """Add one to a counter on this session's record, and return what it held before.
 
     Read and added in one step under the lock, because a value read when the hook started
-    is stale by the time it is written: six subagents started in one message all read
-    `spawns_this_turn` as 0, and a fan-out ceiling of three let all six through — the
-    founder's number, failing in exactly the case it exists for (decision 0015).
+    is stale by the time it is written: parallel calls each wrote the count they read plus
+    one, and every one but the last was lost.
 
     With a `ceiling`, a counter already at it is left where it is: a call refused for it
     is not work the session did. `updates` land in the same write. 0 for no record.
@@ -880,34 +872,6 @@ def count(ctx: GitContext, session_id: str, counter: str, ceiling: int = 0,
         if ceiling <= 0 or before[0] < ceiling:
             setattr(rec, counter, before[0] + 1)
         _assign(rec, updates)
-
-    _rewrite(ctx, session_id, add_one)
-    return before[0] if before else 0
-
-
-def spawn(ctx: GitContext, session_id: str, call: str, ceiling: int,
-          never_started: set[str] | frozenset[str] = frozenset(), research: bool = False) -> int:
-    """Count one subagent spawn of this turn, and return how many had started before it.
-
-    `count` for `spawns_this_turn`, in the same one locked step and for the reason it gives,
-    with the turn's spawns that `never_started` names given back first: their call came back
-    an error, so no agent ran (#316). `call` is kept beside the count to be given back too.
-    `research` counts an agent that only searches the web, on its own two fields (#378).
-    """
-    before: list[int] = []
-    counter, calls = (("research_spawns_this_turn", "research_spawn_calls") if research
-                      else ("spawns_this_turn", "spawn_calls"))
-
-    def add_one(rec: SessionRecord) -> None:
-        made_before = list(getattr(rec, calls) or [])
-        kept = [made for made in made_before if made not in never_started]
-        started = max(int(getattr(rec, counter) or 0) - (len(made_before) - len(kept)), 0)
-        before.append(started)
-        if ceiling <= 0 or started < ceiling:
-            started += 1
-            kept += [call] if call else []
-        setattr(rec, counter, started)
-        setattr(rec, calls, kept)
 
     _rewrite(ctx, session_id, add_one)
     return before[0] if before else 0

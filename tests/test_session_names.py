@@ -273,15 +273,3 @@ class TestTheOneToAskIsNamed(ClaudeCodeSays, GateCase):
         refused = gitpolicy.foreign_git_refusal(owner, self.ctx())
         self.assertIn(f"another session's worktree ({owner})", refused)
         self.assertNotIn("works there", refused)
-
-
-class TestTheSessionOnTheSameDatabaseIsNamed(MovedSession):
-    def test_the_refusal_names_it(self):
-        sibling = self.a_sibling(self.repo, "B")
-        sessions.learn_names(resolve(self.repo), {"B": {"name": "fuddy-ae"}})
-        (self.repo / ".env").write_text(f"DATABASE_URL={DSN}\n", encoding="utf-8")
-        (self.tree / ".env").write_text(f"DATABASE_URL={DSN}\n", encoding="utf-8")
-        proc = self.write_in(self.tree)
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn(f"session fuddy-ae ({sibling[:8]}) is already using the database",
-                      self.hook_reason(proc))

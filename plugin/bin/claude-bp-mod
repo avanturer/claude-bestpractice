@@ -13,7 +13,7 @@ included, leaves the call as it was, so a fault here costs a digest and never a 
                `path` Claude Code gave it
   skill-read -> {} once a read of a skill's or a command's file, `request["path"]`, is counted
   map       -> {"text": the files a subagent's task is about, ranked} or {}
-  settings  -> {"enabled", "compress_output", "route_search": true or false,
+  settings  -> {"enabled", "compress_output": true or false,
                 "subagent_min_model": the least tier a subagent runs on, "" for none}
 
 Asked on the call it is about, never cached by the module, so `enabled off` and the
@@ -35,7 +35,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import board, config, hookio, outputs, repomap, rulescope, skilluse  # noqa: E402
+from claude_bestpractice import board, config, hookio, outputs, repomap, skilluse  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
 
 
@@ -52,7 +52,6 @@ def _settings(ctx) -> dict:
     cfg = config.load(ctx) if ctx is not None else config.Config()
     on = ctx is None or config.enforcing(ctx)[0]
     return {"enabled": bool(on), "compress_output": bool(on and cfg.compress_output),
-            "route_search": bool(on and cfg.route_search),
             "subagent_min_model": str(cfg.subagent_min_model or "") if on else ""}
 
 
@@ -81,16 +80,6 @@ def _answer(asked: str, request: dict) -> dict:
     if asked == "skill-read" and ctx is not None:
         skilluse.read_directly(ctx, str(request.get("path") or ""))
         return {}
-    # What the gate in `pre-tool` reads (decision 0113): the module is running for this
-    # session, and a scoped rule reached a loop's request or was read as a file.
-    if asked == "rules-heard" and ctx is not None:
-        rulescope.heard(ctx, harness)
-        return {}
-    if asked == "rules-loaded" and ctx is not None:
-        found = rulescope.loaded(ctx, harness, str(request.get("loop") or ""),
-                                 text=str(request.get("text") or ""),
-                                 path=str(request.get("path") or ""))
-        return {"loaded": found}
     if asked == "map" and ctx is not None:
         text = repomap.for_a_task(ctx, str(request.get("task") or ""))
         return {"text": text} if text else {}

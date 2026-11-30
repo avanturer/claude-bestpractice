@@ -175,7 +175,6 @@ class TestItsCardComesWithIt(MovedSession):
         (self.repo / ".env").write_text(f"DATABASE_URL={DSN}\n", encoding="utf-8")
         (self.tree / ".env").write_text(f"DATABASE_URL={DSN}\n", encoding="utf-8")
         proc = self.write_in(self.tree)
-        self.assertNotIn("already using the database", self.hook_reason(proc))
         self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
 
     def test_removing_its_own_tree_from_inside_is_done_from_the_main_checkout(self):
@@ -425,8 +424,8 @@ class TestASiblingIsStillASibling(MovedSession):
         checkout is now another process's, and this session holds nothing."""
         self.pin(self.repo, "S", ANOTHER_PROCESS)
         proc = self.write_in(self.tree)
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn("nothing on the board says this session is working", self.hook_reason(proc))
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertNotIn("card 0001", proc.stdout, "the other process's card was taken for it")
         claim = self.cli(self.tree, "claim", "0001")
         self.assertEqual(1, claim.returncode)
         self.assertIn("held by live session", claim.stderr)
@@ -438,28 +437,13 @@ class TestASiblingIsStillASibling(MovedSession):
         self.assertIn("held by live session", proc.stderr)
         self.assertEqual(plan.DOING, plan.find(self.ctx(), "0001").state)
 
-    def test_a_sibling_on_the_same_database_is_still_refused(self):
+    def test_a_sibling_on_the_same_database_refuses_nothing(self):
+        """Decision 0142: eight refusals of a shared database in a month, none right."""
         self.a_sibling(self.repo, "B")
         (self.repo / ".env").write_text(f"DATABASE_URL={DSN}\n", encoding="utf-8")
         (self.tree / ".env").write_text(f"DATABASE_URL={DSN}\n", encoding="utf-8")
         proc = self.write_in(self.tree)
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn("already using the database", self.hook_reason(proc))
-
-    def test_a_note_in_a_folder_git_ignores_is_not_held_up_by_the_database(self):
-        """Reported three times on 2.2.0: a research note in an ignored `research_notes/` was
-        refused over the shared database, though the write reached no database and no code.
-        The same tree's code is refused as before."""
-        self.a_sibling(self.repo, "B")
-        (self.repo / ".env").write_text(f"DATABASE_URL={DSN}\n", encoding="utf-8")
-        (self.tree / ".env").write_text(f"DATABASE_URL={DSN}\n", encoding="utf-8")
-        (self.tree / ".gitignore").write_text("research_notes/\n", encoding="utf-8")
-
-        note = self.write_in(self.tree, "research_notes/alternatives.md")
-        code = self.write_in(self.tree)
-
-        self.assertNotIn("already using the database", self.hook_reason(note))
-        self.assertIn("already using the database", self.hook_reason(code))
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
 
     def test_a_tree_made_for_another_process_is_not_this_ones_to_remove(self):
         """The interception acts for the session standing in its own tree only; a tree the
@@ -566,9 +550,8 @@ class TestWithNoProcToNameTheProcess(MovedSession):
         for tree in (self.tree, made):
             self.standing_in(tree, "B", UNRESOLVED + 3, "fix the importer in src/app.py")
             proc = self.write_in(tree, session="B")
-            self.assertEqual("deny", self.hook_decision(proc), f"{tree}: {proc.stdout}")
-            self.assertIn("nothing on the board says this session is working",
-                          self.hook_reason(proc))
+            self.assertNotEqual("deny", self.hook_decision(proc), f"{tree}: {proc.stdout}")
+            self.assertNotIn("card 0001", proc.stdout, "S's card was claimed for B")
             self.assertNotIn(sid(self.repo, "S"),
                              sessions.identities(self.ctx(), sid(tree, "B")))
             self.assertNotIn(sid(tree, "B"),
@@ -746,10 +729,12 @@ class TestTheInstructionComesWithIt(RepoCase):
                          tool_input={"file_path": str(self.tree / "src" / "app.py"),
                                      "content": "x = 1\n"})
 
-    def test_the_first_write_in_its_tree_asks_for_the_card_it_was_given(self):
+    def test_the_first_write_in_its_tree_takes_the_card_it_was_given(self):
+        """Decision 0142: claimed for it, the write let through and said in one line."""
         proc = self.write_in_the_tree()
-        self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
-        self.assertIn("claude-bp-plan update 0001", self.hook_reason(proc))
+        self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
+        self.assertIn("card 0001", proc.stdout)
+        self.assertEqual(plan.DOING, plan.find(self.ctx(), "0001").state)
 
     def test_another_session_in_that_tree_is_not_given_it(self):
         self.write_in_the_tree(session="B")

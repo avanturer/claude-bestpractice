@@ -1851,18 +1851,17 @@ def merge_line(tool_name: str, command: str) -> str:
                                 *_aliased_merges(command)] if _merges(argv)]
     if len(merges) > 1:
         return _several_merges(merges)
-    return _as_written(merges[0], command) if merges else ""
+    return _as_written(merges[0]) if merges else ""
 
 
-def _as_written(argv: list[str], command: str) -> str:
-    """Why the one merge on this line cannot be judged as it is written; "" when it can."""
-    from . import shellcmd
-
+def _as_written(argv: list[str]) -> str:
+    """Why the one merge on this line cannot be judged as it is written; "" when it can. What
+    the line does around it is no reason: a line whose status is not the merge's is settled on
+    GitHub's word, not on that status (`merged_as_held`, decision 0145)."""
     selector = _merge_selector(argv)
     if selector and not selector.isdigit() and not number_in(selector):
         return _nameless_merge(argv, selector)
-    masked = shellcmd.masked_by(command, argv)
-    return _masked_merge(argv, masked) if masked else ""
+    return ""
 
 
 def _merge_hidden(command: str) -> bool:
@@ -1958,24 +1957,44 @@ def _nameless_merge(argv: list[str], selector: str) -> str:
     )
 
 
-# How each operator lets a line succeed when its merge did not.
-_MASKS = {
-    "|": "hands the line the status of the command the merge's output goes to",
-    "|&": "hands the line the status of the command the merge's output goes to",
-    ";": "runs what follows whatever the merge did",
-    "||": "lets the line succeed when the merge failed, or never ran",
-    "&": "leaves the merge running in the background, where it has no status",
-}
+def merged_as_held(ctx: GitContext, tool_name: str, command: str, merge: dict[str, Any]) -> bool:
+    """Whether the merge held under a call that succeeded did merge (or queue), so it is finished.
+
+    The call's success where its status is the merge's own: a tool's result, a shell line whose
+    status nothing after the merge stands in for. Where something does (`| tail`, `; gh pr view`,
+    `|| true`, a `&`), the call can succeed when the merge did not, and GitHub is asked; where it
+    cannot answer, nothing is finished, and `reconcile` settles the record once the trunk holds
+    the work. The refusal of such lines this replaces was wrong 57 times of 65 (decision 0145).
+    """
+    from . import shellcmd
+
+    found = _merge_call(command) if tool_name == "Bash" else None
+    if not isinstance(found, list) or not shellcmd.masked_by(command, found):
+        return True
+    return _github_says_merged(ctx, merge)
 
 
-def _masked_merge(argv: list[str], joint: str) -> str:
-    shown = _as_a_call(argv)
-    return (
-        f"claude-bestpractice: `{joint}` on this line {_MASKS[joint]}, so "
-        f"the call can succeed when `{shown}` did not, and a merge is finished on the call's "
-        "result: the founder's word spent, the pull request settled and its cards closed. Run "
-        f"it as a call of its own, or join the line around it with `&&`:\n  {shown}"
-    )
+def _github_says_merged(ctx: GitContext, merge: dict[str, Any]) -> bool:
+    """Does GitHub say the pull request `merge` names is merged, or queued to merge when the
+    merge only asked for that? False where it cannot be asked or does not say."""
+    import json
+    import shutil
+
+    gh = shutil.which("gh")
+    selector = str(_as_number(merge.get("number")) or merge.get("head") or merge.get("branch") or "")
+    if not gh or not selector:
+        return False
+    try:
+        proc = subprocess.run([gh, "pr", "view", selector, "--json", "state,autoMergeRequest"],
+                              cwd=str(ctx.worktree_root), stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=_GH_LOOK_SECONDS, check=False)
+        said = json.loads(proc.stdout or "{}") if proc.returncode == 0 else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+    if not isinstance(said, dict):
+        return False
+    return said.get("state") == "MERGED" or bool(merge.get("queued") and said.get("autoMergeRequest"))
 
 
 def head_of(tool_name: str, command: str, tool_input: dict[str, Any], cwd: str = "") -> str:

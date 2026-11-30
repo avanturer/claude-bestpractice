@@ -114,13 +114,6 @@ class Config:
     # its findings on the lines the edit wrote reach the session with the result (decision
     # 0112). Off leaves an edit's result as Claude Code made it.
     lint_on_edit: bool = True
-    # A write a scoped rule's `paths:` matches, or a command its `commands:` matches, is
-    # refused once while that rule is not in the conversation (decision 0113). Off leaves a
-    # scoped rule to load whenever Claude Code loads it.
-    rules_in_context: bool = True
-    # WebSearch goes to the plugin's Parallel server first and its Exa server next, and Exa
-    # waits for Parallel (decision 0049). Off leaves every search tool as the harness has it.
-    route_search: bool = True
     # The least a subagent runs on: a spawn naming a lower tier runs on this one (decision
     # 0051). Haiku's answers to a research question were not good enough to act on, and the
     # founder said so. Empty or `off` lets every spawn run on what it names.
@@ -136,8 +129,8 @@ class Config:
     leases_enabled: bool = True
     lease_ttl_seconds: float = 1800.0
     # Off. A ceiling on tool calls catches DURATION, and a runaway is a SHAPE — the two
-    # detectors that read shape, `max_repeat_signature` and `loop_detect`, are what
-    # actually stop one. By count alone an eleven-hour measuring session is indistinguishable
+    # detector that reads shape, `loop_detect`, is what actually
+    # stops one. By count alone an eleven-hour measuring session is indistinguishable
     # from a loop, so the ceiling only ever fired on the wrong one, and when it fired it
     # refused everything including the read that would have shown the result.
     #
@@ -145,18 +138,6 @@ class Config:
     # chose is a different thing from a number this plugin invented. Any value above zero
     # enforces again.
     max_tool_calls: int = 0
-    max_repeat_signature: int = 3
-    # How many subagents one turn may start. Three, because that is the point past which
-    # a fan-out stops being delegation and starts being the same question asked in
-    # parallel: each agent pays for its own context of the repository before it reads a
-    # line of the answer, and the founder pays for all of them. Zero switches it off.
-    subagent_fanout: int = 3
-    # How many agents that only search the web one turn may start, counted apart from the
-    # ones above: such an agent reads none of the repository, so the copies of one answer
-    # `subagent_fanout` exists to stop are not what it brings back (#378). Eight, because a
-    # question worth researching on the web splits into more subjects than a repository
-    # search does, and each agent still pays for its own context. Zero switches it off.
-    research_fanout: int = 8
     require_worktree: bool = True
     # A tree whose work is in the trunk and whose cards are all closed removes itself, on
     # the turn that finishes it. On, because the founder asked for it in those terms — "так
@@ -193,7 +174,6 @@ class Config:
     # the ask is feedback, not a refusal. Zero switches it off.
     notes_after_calls: int = 40
     block_unfinished_work: bool = True
-    commit_conventions: bool = True
     autonomy: str = "vibecode"
     protect_trunk: bool = True
     manage_pull_requests: bool = True
@@ -239,8 +219,6 @@ class Config:
             "witness_cpus": self.witness_cpus,
             "compress_output": self.compress_output,
             "lint_on_edit": self.lint_on_edit,
-            "rules_in_context": self.rules_in_context,
-            "route_search": self.route_search,
             "subagent_min_model": self.subagent_min_model,
             "isolate_databases": self.isolate_databases,
             "worktree_setup": self.worktree_setup,
@@ -248,9 +226,6 @@ class Config:
             "leases_enabled": self.leases_enabled,
             "lease_ttl_seconds": self.lease_ttl_seconds,
             "max_tool_calls": self.max_tool_calls,
-            "max_repeat_signature": self.max_repeat_signature,
-            "subagent_fanout": self.subagent_fanout,
-            "research_fanout": self.research_fanout,
             "require_worktree": self.require_worktree,
             "remove_finished_trees": self.remove_finished_trees,
             "branch_without_pr_hours": self.branch_without_pr_hours,
@@ -260,7 +235,6 @@ class Config:
             "require_task": self.require_task,
             "notes_after_calls": self.notes_after_calls,
             "block_unfinished_work": self.block_unfinished_work,
-            "commit_conventions": self.commit_conventions,
             "autonomy": self.autonomy,
             "protect_trunk": self.protect_trunk,
             "manage_pull_requests": self.manage_pull_requests,
@@ -362,8 +336,6 @@ _EXPECTED: dict[str, type] = {
     "witness_cpus": int,
     "compress_output": bool,
     "lint_on_edit": bool,
-    "rules_in_context": bool,
-    "route_search": bool,
     "subagent_min_model": str,
     "isolate_databases": bool,
     "worktree_setup": list,
@@ -371,7 +343,6 @@ _EXPECTED: dict[str, type] = {
     "leases_enabled": bool,
     "lease_ttl_seconds": float,
     "max_tool_calls": int,
-    "max_repeat_signature": int,
     "require_worktree": bool,
     "remove_finished_trees": bool,
     "branch_without_pr_hours": float,
@@ -381,11 +352,8 @@ _EXPECTED: dict[str, type] = {
     "require_task": bool,
     "notes_after_calls": int,
     "block_unfinished_work": bool,
-    "commit_conventions": bool,
     "autonomy": str,
     "protect_trunk": bool,
-    "subagent_fanout": int,
-    "research_fanout": int,
     "manage_pull_requests": bool,
     "report_defects": str,
     "exempt_paths": list,
