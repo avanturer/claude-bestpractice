@@ -22,11 +22,15 @@ const NOT_FOUND = new Set([127, 9009])
 
 // The tiers a subagent can name, cheapest first, as `spend.MODEL_TIERS` in the library has them.
 const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
-// The built-in searcher, as Claude Code names it in `subagentType`, and the model it runs on when
-// the call names none. Unnamed it runs on the session's own model, Opus under a Fable or Opus chat,
-// and `CLAUDE_CODE_SUBAGENT_MODEL` does not move it: it reads excerpts to locate code, and Sonnet
-// finds what Opus finds. A model the call names is kept; the founder's floor still applies.
+// The built-in searcher, as Claude Code names it in `subagentType` and `provider`, and the model
+// it runs on when the call names none. Unnamed it runs on the session's own model, Opus under a
+// Fable or Opus chat, and `CLAUDE_CODE_SUBAGENT_MODEL` does not move it: it reads excerpts to
+// locate code, and Sonnet finds what Opus finds. A model the call names is kept; the founder's
+// floor still applies. An Explore the founder defined in .claude/agents comes as `provider`
+// `project` or `user` (2.1.333), and its definition's model is not in the event: a model set
+// here would replace it, so that one is left to Claude Code.
 const EXPLORE = 'Explore'
+const BUILT_IN = 'engine'
 const EXPLORE_MODEL = 'sonnet'
 // The pane the founder opens with `/sessions`, and how often the board is read again besides the
 // end of every turn: a session that only waits still sees a sibling's pull request come in.
@@ -188,7 +192,8 @@ export const register: Register = (on) => {
   on('agent.spawn', async ($, e, next) => {
     if (e.fork) return next(e)
     const floor = String((await ask($, 'settings', {})).subagent_min_model ?? '')
-    const asked = e.model || (e.subagentType === EXPLORE ? EXPLORE_MODEL : e.model)
+    const searcher = e.subagentType === EXPLORE && e.provider.plugin === BUILT_IN
+    const asked = e.model || (searcher ? EXPLORE_MODEL : e.model)
     const named = asked ? tierOf(asked) : -1
     const model = named >= 0 && named < TIERS.indexOf(floor) ? floor : asked
     const map = await ask($, 'map', { task: `${e.description}\n${e.prompt}` })

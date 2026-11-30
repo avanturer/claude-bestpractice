@@ -5,9 +5,13 @@ date: 2026-12-01
 ---
 
 ## Decision
-**An Explore spawn that names no model runs on Sonnet**, set by the hooks module's `agent.spawn`
-(`EXPLORE_MODEL`), nested ones included; a model named on the call is kept, and the founder's
-`subagent_min_model` floor still lifts it. Plan, forks and other agents are unchanged.
+**A built-in Explore spawn that names no model runs on Sonnet**, set by the hooks module's
+`agent.spawn` (`EXPLORE_MODEL`), nested ones included; a model named on the call is kept, and the
+founder's `subagent_min_model` floor still lifts it. An Explore the founder defined in
+`.claude/agents` is left to its own definition's model: the event's `provider` is `engine` only
+for the built-in (`project`/`user` for theirs, measured on 2.1.333), and its `model` is the call's
+alone, so a model set there would replace the definition's. Plan, forks and other agents are
+unchanged.
 **Each role compacts at its own ceiling**: planner, implementer and independent-reviewer carry
 `autoCompactWindow: 300000`, web-researcher `200000`, as integers (a role without one inherits the
 session's 600,000). **The implementer runs the tests its files reach**; the session that integrates

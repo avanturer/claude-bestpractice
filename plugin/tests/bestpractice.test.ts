@@ -106,6 +106,19 @@ test('an Explore that names no model runs on Sonnet, whatever model the session 
   expect(started()).toBe('sonnet')
 })
 
+test('an Explore the founder defined in their own settings runs on the model its definition names', async ($, on) => {
+  inASession(on as On)
+  on('process.run', library({ settings: { enabled: true, subagent_min_model: 'haiku' } }))
+  const started = spawnedOn(on as On)
+  // As Claude Code 2.1.333 hands a spawn of .claude/agents/Explore.md: its `model` is the call's
+  // alone, so the definition's model is not in the event, and `provider` says whose agent it is.
+  for (const provider of [{ plugin: 'project', tier: 'user' as const }, { plugin: 'user', tier: 'user' as const }]) {
+    await $.agent.spawn({ ...spawned({ prompt: 'find the config', description: 'find', subagentType: 'Explore' }),
+      provider })
+    expect(started()).toBe('')
+  }
+})
+
 test('an Explore the session named a model for runs on that model', async ($, on) => {
   inASession(on as On)
   on('process.run', library({ settings: { enabled: true, subagent_min_model: 'haiku' } }))

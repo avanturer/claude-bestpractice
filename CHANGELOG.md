@@ -7,7 +7,8 @@ advised against: Explore inheriting Opus, roles growing to 563k of context under
 and whole re-reviews of the same pull request. Each is now a mechanism, checked live.
 
 - **An Explore that names no model runs on Sonnet** (decision 0153): set by the hooks module, nested
-  Explore included; a model named on the call is kept and `subagent_min_model` still lifts it.
+  Explore included; a model named on the call is kept and `subagent_min_model` still lifts it. Only
+  the built-in one: an `Explore` the founder defined in `.claude/agents` keeps its own model.
 - **Each role compacts at its own ceiling**: planner, implementer and reviewer at 300k,
   web-researcher at 200k, instead of inheriting the session's 600k.
 - **The implementer runs the tests its files reach**; the integrating session runs the full check
@@ -16,7 +17,10 @@ and whole re-reviews of the same pull request. Each is now a mechanism, checked 
   brief's existing budget.
 - **A re-review after a returned review reads only what changed** (decision 0154, card 0036), handed
   the earlier findings; a large delta or a new risky area still gets a whole review. Verdicts keep
-  their findings, credentials scrubbed; the merge refusal says how to ask for the delta.
+  their findings, credentials scrubbed, up to 5,000 characters; one cut there gets a whole review.
+  The brief's review section has its own 3,000 characters beside the founder's words and the card,
+  hands findings past that as a file, and gives a command that lists the pull request's files
+  itself, whatever their count; the merge refusal says how to ask for the delta.
 - **`make check-fast` runs the hooks module's tests** (`test-mod`, `claude plugin test plugin`).
 
 ## v2.26.1
