@@ -874,27 +874,32 @@ def can_spell(word: str, needle: str) -> bool:
     at = 0
     while at < len(word):
         kind = kinds.get(at)
-        if kind == "list":
-            frames.append((states, set()))
-        elif kind == "seq":
+        if kind == "seq":
             low, high, step = _SEQUENCE.fullmatch(word, at, closes[at] + 1).groups()
             states = {_step(state, item, needle, fail) for state in states
                       for item in _spelled(low, high, step) or [word[at:closes[at] + 1]]}
-            at = closes[at] + 1
-            continue
-        elif kind == "comma":
-            entry, union = frames[-1]
-            frames[-1] = (entry, union | states)
-            states = entry
-        elif kind == "close":
-            entry, union = frames.pop()
-            states = union | states
+            at = closes[at]
+        elif kind:
+            states = _through_a_list(kind, states, frames)
         else:
             states = {_step(state, word[at], needle, fail) for state in states}
         if len(needle) in states:
             return True
         at += 1
     return False
+
+
+def _through_a_list(kind: str, states: set[int], frames: list[tuple[set[int], set[int]]]) -> set[int]:
+    """The states after a list's `{`, comma or `}`: each item starts where the list did, and the
+    list ends in the union of where its items ended."""
+    if kind == "list":
+        frames.append((states, set()))
+        return states
+    entry, union = frames.pop()
+    if kind == "comma":
+        frames.append((entry, union | states))
+        return entry
+    return union | states
 
 
 def _brace_kinds(word: str) -> tuple[dict[int, str], dict[int, int]]:
@@ -911,15 +916,21 @@ def _brace_kinds(word: str) -> tuple[dict[int, str], dict[int, int]]:
         elif char == "," and opened:
             opened[-1][1].append(at)
         elif char == "}" and opened:
-            start, commas = opened.pop()
-            if commas:
-                kinds[start] = "list"
-                kinds[at] = "close"
-                kinds.update((comma, "comma") for comma in commas)
-            elif _SEQUENCE.fullmatch(word, start, at + 1):
-                kinds[start] = "seq"
-                closes[start] = at
+            _pair(word, *opened.pop(), at, kinds, closes)
     return kinds, closes
+
+
+def _pair(word: str, start: int, commas: list[int], end: int, kinds: dict[int, str],
+          closes: dict[int, int]) -> None:
+    """Record the pair `{` at `start`, `}` at `end`: a list where a comma stands at its level, a
+    sequence where it has that shape, and otherwise nothing, its braces then plain text."""
+    if commas:
+        kinds[start] = "list"
+        kinds[end] = "close"
+        kinds.update((comma, "comma") for comma in commas)
+    elif _SEQUENCE.fullmatch(word, start, end + 1):
+        kinds[start] = "seq"
+        closes[start] = end
 
 
 def _kmp_failure(needle: str) -> list[int]:
