@@ -683,30 +683,29 @@ class TestOnlyTheMergeGateTellsASessionHowToReview(unittest.TestCase):
         for line in (mergecheck.DELTA_REVIEW, mergecheck.WHOLE_REVIEW):
             self.assertIn(f'"{line}"', text)
 
-    def test_no_other_string_asks_for_a_reviewer(self):
+    ASKING = re.compile(
+        r"(?i)spawn\W+(?:the\W+|an\W+|a\W+)?\W*`?(?:bestpractice:)?independent-reviewer")
+
+    def asking_in(self, path) -> list[str]:
+        """Where `path` holds a string that asks for a reviewer, outside `_how_to_review`."""
         import ast
+
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        allowed = {id(inner) for node in ast.walk(tree) if path.name == "mergecheck.py"
+                   and isinstance(node, ast.FunctionDef) and node.name == "_how_to_review"
+                   for inner in ast.walk(node)}
+        return [f"{path.name}:{node.lineno}" for node in ast.walk(tree)
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and self.ASKING.search(node.value) and id(node) not in allowed]
+
+    def test_no_other_string_asks_for_a_reviewer(self):
         from pathlib import Path
 
         root = Path(mergecheck.__file__).resolve().parents[2]
         sources = [*sorted((root / "lib").rglob("*.py")),
                    *(path for path in sorted((root / "bin").iterdir())
                      if path.is_file() and not path.suffix)]
-        asking = re.compile(r"(?i)spawn\W+(?:the\W+|an\W+|a\W+)?\W*`?(?:bestpractice:)?independent-reviewer")
-        found = []
-        for path in sources:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            owners = {}
-            for node in ast.walk(tree):
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    for inner in ast.walk(node):
-                        owners.setdefault(id(inner), node.name)
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Constant) and isinstance(node.value, str) \
-                        and asking.search(node.value) and not (
-                            path.name == "mergecheck.py"
-                            and owners.get(id(node)) == "_how_to_review"):
-                    found.append(f"{path.name}:{node.lineno}")
-        self.assertEqual([], found)
+        self.assertEqual([], [where for path in sources for where in self.asking_in(path)])
 
 
 class TestAMigrationsWholeDiffIsRead(DiffCase):

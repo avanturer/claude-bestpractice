@@ -488,28 +488,43 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
     base merge or a rebase brings in none of the trunk's own changes. The whole diff again where
     what changed is past `FULL_PATH_LOGIC_LINES` itself, where it reaches a risky kind of
     place the earlier diff did not, or where a blocking verdict's findings were not kept."""
-    held = store.read_json(_reviews_file(ctx, branch), default={}) if branch and patch else {}
-    rows = sorted(_kept(held, VERDICTS).values() if isinstance(held, dict) else [],
-                  key=lambda row: float(row.get("at") or 0), reverse=True)
-    trunk = _trunk(ctx, record, str(record.get("base") or "main")) if rows else ""
-    row = next((row for row in rows if trunk and row.get("head") and _git(
-        ctx, ["rev-parse", "--verify", "--quiet", f"{row['head']}^{{commit}}"])), None)
-    if row is None or row.get("patch") == patch:
+    row, trunk = _newest_review(ctx, record, branch) if branch and patch else ({}, "")
+    if not row or row.get("patch") == patch:
         return None
     then = str(row["head"])
     before = _numstat(ctx, [f"{trunk}...{then}"])
     files = sorted(set(before) | set(_numstat(ctx, [f"{trunk}...{head}"])))
     changed = _numstat(ctx, [then, head, "--", *files]) if files else {}
     blocking, findings = int(row.get("blocking") or 0), str(row.get("findings") or "")
-    lines = logic_lines(ctx, _Diff(then, head, changed))
+    why = ["its findings were not kept"] if blocking and not findings else []
+    return _Since(then, blocking, findings, changed,
+                  "; ".join(why + _past_what_was_read(ctx, before, _Diff(then, head, changed))))
+
+
+def _newest_review(ctx: GitContext, record: dict[str, Any], branch: str) -> tuple[dict[str, Any], str]:
+    """The newest verdict row of `branch` whose head git still has, and the trunk the pull
+    request is measured from; ({}, "") where there is none or no trunk."""
+    held = store.read_json(_reviews_file(ctx, branch), default={})
+    rows = sorted(_kept(held, VERDICTS).values() if isinstance(held, dict) else [],
+                  key=lambda row: float(row.get("at") or 0), reverse=True)
+    trunk = _trunk(ctx, record, str(record.get("base") or "main")) if rows else ""
+    found = next((row for row in rows if trunk and row.get("head") and _git(
+        ctx, ["rev-parse", "--verify", "--quiet", f"{row['head']}^{{commit}}"])), None)
+    return (found, trunk) if found else ({}, "")
+
+
+def _past_what_was_read(ctx: GitContext, before: dict[str, int], delta: _Diff) -> list[str]:
+    """Why `delta`, what changed since a review of the diff that changed `before`, needs the
+    whole diff read again: past the short path itself, or into a risky kind of place the
+    earlier diff did not touch. A fix inside an auth file the review read is no new kind."""
+    lines = logic_lines(ctx, delta)
     earlier = risky_places(before, ctx)
-    new = {kind: paths for kind, paths in risky_places(changed, ctx).items() if kind not in earlier}
-    why = (["its findings were not kept"] if blocking and not findings else []) \
-        + ([f"what changed since is {lines} lines of logic (the short path ends at "
-            f"{FULL_PATH_LOGIC_LINES})"] if lines > FULL_PATH_LOGIC_LINES else []) \
+    new = {kind: paths for kind, paths in risky_places(delta.changed, ctx).items()
+           if kind not in earlier}
+    return ([f"what changed since is {lines} lines of logic (the short path ends at "
+             f"{FULL_PATH_LOGIC_LINES})"] if lines > FULL_PATH_LOGIC_LINES else []) \
         + [f"it now touches {kind} ({', '.join(paths[:3])}), which the earlier review did not "
            "read" for kind, paths in new.items()]
-    return _Since(then, blocking, findings, changed, "; ".join(why))
 
 
 def _review_brief(since: _Since | None) -> str:
@@ -556,7 +571,7 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     except (store.LockTimeout, OSError):
         # The agent starts all the same (`subagent-brief` fails open); the merge then asks for
         # a review this record would have shown, which is one more spawn and nothing worse.
-        pass
+        return brief
     return brief
 
 
