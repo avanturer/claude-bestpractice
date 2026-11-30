@@ -27,6 +27,9 @@ the ones this release's own session met, and what keeps the next ones from shipp
   let through fails it. On the founder's machine `origin/main` refused 57 of 26,156 calls, this
   release 14, none new; it caught one this release's own change made before it was pushed. The
   inputs of every filed wrong refusal are in `tests/test_ordinary_calls_are_not_refused.py`.
+- **`make checkup` runs the plugin end to end before a release** (decision 0129): live `claude -p`
+  sessions of this tree on throwaway repositories with a stub `gh`, eight scenarios from the first
+  checkup, each log judged on missed, unexpected and hook-error refusals; RELEASING.md requires it.
 - **Found by the independent review of this release, fixed before it shipped.** A brace sequence
   (`c{o..o}nfig.json`) or a brace list past 64 spellings named the plugin's state unrefused; a
   reviewer's verdict is filed under the branch its start was recorded on, wherever its reply is

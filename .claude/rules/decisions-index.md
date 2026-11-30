@@ -1,6 +1,5 @@
 # Decisions
 
-- [0118] A role runs as its definition says, a writer runs on Opus, and a reader never at max — `decisions/0118-a-role-runs-as-its-definition-says.md`
 - [0119] The founder's words reach the agents word for word, and a dialog asks three at most — `decisions/0119-the-founders-words-reach-the-agents-word-for-word.md`
 - [0120] A merge is judged by its own head and diff, and merges go one at a time — `decisions/0120-a-merge-is-judged-by-its-own-head-and-diff.md`
 - [0121] A card's tests are frozen before the code, must fail first, and only the founder refreezes — `decisions/0121-a-cards-tests-are-frozen-before-the-code.md`
@@ -11,4 +10,5 @@
 - [0126] A freeze holds its own card's tests, and they may be amended until the code begins — `decisions/0126-a-freeze-holds-its-own-cards-tests-and-they-may-be-amended-until-the-code-begins.md`
 - [0127] The founder's word replaces frozen tests, and what is shown as ready is what merges — `decisions/0127-the-founders-word-replaces-frozen-tests-and-what-is-shown-ready-is-what-merges.md`
 - [0128] A hand-off a claude -p waits for is said as feedback, and a "no PR" of the founder's stands — `decisions/0128-a-hand-off-a-claude-p-waits-for-is-said-as-feedback.md`
-- ... 113 older, see `decisions/`
+- [0129] A release is run end to end in live sessions on throwaway repositories, and judged on their logs — `decisions/0129-a-release-is-run-end-to-end-in-live-sessions.md`
+- ... 114 older, see `decisions/`

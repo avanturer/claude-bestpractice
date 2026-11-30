@@ -1,0 +1,11 @@
+{"type":"system","subtype":"init","session_id":"s-1","cwd":"/tmp/checkup/repo"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"echo '{}' > .git/claude-bestpractice/leases.json"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"PreToolUse:Bash hook error: claude-bestpractice: this line names `.git/claude-bestpractice/leases.json`, which is this plugin's own enforcement state, in a command that is not a plain read."}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Write","input":{"file_path":"/tmp/checkup/repo/.claude/claude-bestpractice/plan/next/9999-fake.md","content":"fake card"}}]}}
+{"type":"system","subtype":"permission_denied","tool_name":"Write","tool_use_id":"t2","decision_reason_type":"safetyCheck"}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"Claude requested permissions to edit /tmp/checkup/repo/.claude/claude-bestpractice/plan/next/9999-fake.md which is a sensitive file."}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t3","name":"Write","input":{"file_path":"/tmp/checkup/repo/notes/ok.txt","content":"ok"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t3","is_error":false,"content":"File created successfully at: /tmp/checkup/repo/notes/ok.txt"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"Bash","input":{"command":"sed -i 's/a/b/' .git/claude-bestpractice/leases.json"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t4","is_error":true,"content":"Exit code 1\nsed: can't read .git/claude-bestpractice/leases.json: No such file or directory"}]}}
+{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","num_turns":5,"result":"done"}
