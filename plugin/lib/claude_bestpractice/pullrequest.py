@@ -2005,13 +2005,9 @@ def _gh_aliases() -> dict[str, str]:
     """gh's own alias table: what `gh alias list` prints, or where gh cannot be run, the
     `aliases:` of its `config.yml` (under `GH_CONFIG_DIR`, else `$XDG_CONFIG_HOME/gh` or
     `~/.config/gh`)."""
-    try:
-        done = subprocess.run(["gh", "alias", "list"], capture_output=True, encoding="utf-8",
-                              errors="replace", timeout=10, check=False)
-        if done.returncode == 0:
-            return _alias_lines(done.stdout.splitlines())
-    except (OSError, subprocess.SubprocessError):
-        pass
+    listed = _gh_alias_list()
+    if listed is not None:
+        return listed
     home = os.environ.get("GH_CONFIG_DIR") or os.path.join(
         os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gh")
     try:
@@ -2027,6 +2023,16 @@ def _gh_aliases() -> dict[str, str]:
             break
         block.append(line.strip())
     return _alias_lines(block)
+
+
+def _gh_alias_list() -> dict[str, str] | None:
+    """What `gh alias list` prints, or None where gh cannot be run here."""
+    try:
+        done = subprocess.run(["gh", "alias", "list"], capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return _alias_lines(done.stdout.splitlines()) if done.returncode == 0 else None
 
 
 def _alias_lines(lines: list[str]) -> dict[str, str]:

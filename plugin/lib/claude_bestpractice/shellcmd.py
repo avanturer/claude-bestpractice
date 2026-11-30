@@ -291,7 +291,7 @@ class _Reader:
             raise _TooDeep
         text, top = self.text, not closing
         command, pending = Command(), []
-        owed = False
+        owed = closed = False
         parens = cases = 0
         while at < len(text):
             char = text[at]
@@ -343,14 +343,17 @@ class _Reader:
                         parens = max(parens, 0)
                         if command.tokens:
                             command = self.end(command, operator, top)
-                        owed = False
+                        owed, closed = False, operator == ")"
                         continue
-                    if not command.tokens:
-                        self.broken()
-                    else:
+                    if command.tokens:
                         self.end(command, operator, top)
                         command = Command()
-                    owed = operator in _NEEDS_A_FOLLOWER
+                    elif closed and top and self.into.commands:
+                        # `( a ) | b`, `( a ); b`: the operator after a group joins the group.
+                        self.into.commands[-1].joint = operator
+                    elif not closed:
+                        self.broken()
+                    owed, closed = operator in _NEEDS_A_FOLLOWER, False
         if closing:
             self.broken()
         if owed:

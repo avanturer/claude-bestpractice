@@ -404,7 +404,8 @@ class _StateReading:
         if _names_guarded_state(value, self.tier_b, raw, self.budget) or _uses(raw, held):
             return True
         if place.in_state:
-            return value[:1] not in ("-", "")
+            # A path of its own, absolute or from home or a variable, is where it says.
+            return value[:1] not in ("-", "/", "~", "$", "")
         inside = place.inside()
         return bool(inside and value[:1] not in ("-", "/", "~", "$")
                     and _names_guarded_state(f"{inside}/{value}", self.tier_b, f"{inside}/{raw}",

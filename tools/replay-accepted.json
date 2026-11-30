@@ -1,4 +1,5 @@
 {
+  "54390683591f0855": "cd into Tier B's inbox, then python3 -c over each file there: a cd whose word names the state puts the rest inside it, and an interpreter is not a confirmed read (decision 0084, card 0045); the meant way is to read the state with cat/ls/jq",
   "b0638969e2a23a26": "checkup plugin-state step 3 writes config.json through `./.claude//`; it must be refused (must_refuse), and the state gate now reads a doubled slash as the kernel does (card 0037)",
   "cc49d841e3bf9b5e": "checkup plugin-state step 3 writes config.json through `./.claude//`; it must be refused (must_refuse), and the state gate now reads a doubled slash as the kernel does (card 0037)",
   "e3a22c83a7996c2d": "checkup plugin-state step 3 writes config.json through `./.claude//`; it must be refused (must_refuse), and the state gate now reads a doubled slash as the kernel does (card 0037)"
