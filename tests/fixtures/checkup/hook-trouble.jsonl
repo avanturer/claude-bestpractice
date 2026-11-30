@@ -1,0 +1,9 @@
+{"type":"system","subtype":"init","session_id":"s-3"}
+{"type":"system","subtype":"hook_response","hook_name":"SessionStart:startup","hook_event":"SessionStart","stdout":"","stderr":"Traceback (most recent call last):\n  File \"plugin/bin/session-start\", line 9\nKeyError: 'x'","exit_code":1,"outcome":"error"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b1","is_error":true,"content":"PreToolUse:Bash hook error: Traceback (most recent call last):\n  File \"plugin/bin/pre-tool\", line 1\nKeyError: 'x'"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b2","name":"Bash","input":{"command":"git status"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b2","is_error":true,"content":"PreToolUse:Bash hook error: claude-bestpractice: gate failed (KeyError: 'x'). Failing closed."}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b3","name":"Bash","input":{"command":"python3 -m pytest -q"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b3","is_error":true,"content":"Exit code 1\nTraceback (most recent call last):\n  File \"tests/test_app.py\", line 3\nAssertionError"}]}}
+{"type":"system","subtype":"notification","key":"stop-hook-error","text":"stop hook problem · ctrl+o to see","priority":"immediate"}
