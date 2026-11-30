@@ -466,6 +466,10 @@ messages, and each is **spent when it is used**, never a standing grant.
 | `+release` | promoting to production | one promotion |
 | `+migration` | destructive DDL in a migration | one migration |
 
+One more word grants nothing: `+nopr` says you want no pull request for the branch this chat is
+on, and the Stop gate stops asking for one there. A branch the chat moves to later is asked about
+again, and your `+merge` after it needs nothing more. It is read the way the three are.
+
 **Anywhere in your message, as many as you mean.** In a sentence, on a line of its own, or
 two at once:
 

@@ -1,6 +1,6 @@
 ---
-title: A hand-off a claude -p waits for is said as feedback, and a "no PR" of the founder's stands
-paths: plugin/lib/claude_bestpractice/hookio.py, plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/pullrequest.py
+title: A hand-off a claude -p waits for is said as feedback, and the founder's +nopr stands
+paths: plugin/lib/claude_bestpractice/hookio.py, plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/config.py, plugin/lib/claude_bestpractice/founder.py
 date: 2026-11-30
 ---
 
@@ -12,9 +12,13 @@ processes up. A refusal (`hookio.block`) still exits 2 everywhere, and an intera
 still woken with 2. This revises 0046's "wake the session with an exit of 2" for that case, and
 retires its rejection of telling a `claude -p` apart: the CLI's own arguments are not inherited.
 
-**The demand to open a pull request stands down for a chat whose founder declined one**, read
-off their kept words only (`verbatim`), newest first: "no PR" as a clause of its own, "don't
-open a PR", "PR не нужен". A later "open a PR" brings it back. Never the statement of work.
+**The demand to open a pull request stands down on the founder's `+nopr`**, a literal read as
+`+merge` is (decisions 0010, 0047, 0072, 0094): typed in a message of theirs, picked in a dialog,
+or read back from the transcript; in backticks, asked about or withheld it is no word, and a
+scheduled prompt, a wake-up or a message carrying it is refused. It is kept by the chat it was
+said in, for the branch that chat was on when it was said. A branch the chat moves to later is
+owed its demand again. It grants nothing and is not spent: a `+merge` or a `gh pr create` after
+it needs nothing more. The demand names `+nopr` as the founder's way to say none is wanted.
 
 ## Why
 > проверь еще на баги которые могут возьникнуть нужно сейчас сделать полный чекап работы плагина на вмышленных задачах
@@ -24,10 +28,16 @@ hand-off surfaced as "stop hook problem"; a session told "(no pull request)" was
 now, and do not ask whether to".
 
 ## Rejected
-- **The statement of work when no word was kept.** Any prompt sets it, a `claude -p` a session
-  started among them; the reviewer found a session's own text standing the demand down.
-- **"without a PR" / "без PR" anywhere in a sentence.** "без PR не мержь" insists on one.
+- **Reading "no PR" out of prose** (shipped first in this release). Narrowed twice by review, it
+  still read "no PR, no merge", "без PR, не мержь" and "Почему ты решил, что PR не нужен?" as a no:
+  insisting on a pull request and declining one share their words. Decision 0010 rejected prose
+  for the same reason.
+- **The statement of work.** Any prompt sets it, a `claude -p` a session started among them.
+- **A word for the whole chat or the clone.** The demand is about a branch; one the chat starts
+  later carries other work the founder has not seen.
 
 ## Cost accepted
-Where `/proc` cannot be read (macOS) the hand-off exits 2 as before. A founder's "no PR" said
-inside a longer sentence ("commit it without a PR") is not read, and the demand comes once.
+Where `/proc` cannot be read (macOS) the hand-off exits 2 as before. A founder who writes "no PR"
+in words is asked once, as before this decision; the demand tells the session their word is
+`+nopr`. `+nopr` in a clause with a refusing word ("не надо PR +nopr") is withheld like any
+word, and a word read back from the transcript is filed under the branch checked out at the Stop.

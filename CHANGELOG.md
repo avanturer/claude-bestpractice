@@ -132,9 +132,9 @@ the ones this release's own session met, and what keeps the next ones from shipp
   go in without `+refreeze` until a product file changes.
 - **The way into a new tree names `EnterWorktree` and the language server** left rooted where the
   session started (#431).
-- **The founder's "no pull request" stands the Stop gate's demand for one down** (end-to-end
-  checkup): "no PR", "don't open a PR", "без PR", "PR не нужен" in their words in the chat; a later
-  word asking for one turns it back on.
+- **The founder's `+nopr` stands the Stop gate's demand for a pull request down** for the branch
+  the chat is on (end-to-end checkup, decision 0128): a literal read as `+merge` is, never prose,
+  since "no PR, no merge" and "без PR, не мержь" insist on one.
 - **A pull request's hand-off is Stop feedback, not a hook error, under `claude -p`** (end-to-end
   checkup): Claude Code holds the turn for the Stop gate there, and an exit of 2 reached the
   founder as "stop hook problem" in five sessions. A chat is still woken by it; a refusal is a block.

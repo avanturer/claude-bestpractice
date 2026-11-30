@@ -47,7 +47,7 @@ _MOST_BYTES = 64 * 1024 * 1024
 
 # A line worth decoding at all. Nearly none are, and this keeps a large transcript cheap: one
 # holding a word, or a message sent into a running turn, whose moment no hook records.
-_A_LITERAL = re.compile(rb"(?i)\+(?:merge|release|deploy|migration|refreeze)")
+_A_LITERAL = re.compile(rb"(?i)\+(?:merge|release|deploy|migration|refreeze|nopr)")
 _QUEUED = b'"queued_command"'
 
 
@@ -431,7 +431,8 @@ TURN_TEXT = {"CronCreate": "prompt", "ScheduleWakeup": "prompt", "SendMessage": 
 # Each grant as a refusal names it: in backticks, as every message of this plugin's names the
 # founder's word, so that no line it prints is one that grants.
 _NAMED = {config.APPROVE_MERGE: "`+merge`", config.APPROVE_RELEASE: "`+release`",
-          config.APPROVE_MIGRATION: "`+migration`", config.APPROVE_REFREEZE: "`+refreeze`"}
+          config.APPROVE_MIGRATION: "`+migration`", config.APPROVE_REFREEZE: "`+refreeze`",
+          config.APPROVE_NOPR: "`+nopr`"}
 
 
 def written_for_a_turn(tool_name: str, tool_input: Any) -> list[str]:
@@ -797,8 +798,11 @@ def heard(ctx: GitContext, approvals: dict[str, str], session_id: str, *, at: fl
         # Kept by the chat it was said to: a word about the freeze in front of one chat is not
         # another chat's to spend on its own (decision 0121).
         config.pool_word(ctx, config.APPROVE_REFREEZE, harness or config.ANY_CHAT)
+    if config.APPROVE_NOPR in granted:
+        # About the branch the chat is on as it is said, and that chat's (decision 0128).
+        pullrequest.decline(ctx, harness or config.ANY_CHAT)
     config.record_switches(ctx, {key: value for key, value in granted.items()
-                                 if key != config.APPROVE_REFREEZE})
+                                 if key not in (config.APPROVE_REFREEZE, config.APPROVE_NOPR)})
     _log(ctx)
     store.append_jsonl(store.tier_b(ctx, WORDS), {
         "id": ident, "at": at, "source": source, "kinds": sorted(approvals), "harness": harness,

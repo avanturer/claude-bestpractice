@@ -10,5 +10,5 @@
 - [0125] A reviewer's blocking verdict holds the pull request until a clean one, new code, or the founder's word — `decisions/0125-a-reviewers-blocking-verdict-holds-the-pull-request.md`
 - [0126] A freeze holds its own card's tests, and they may be amended until the code begins — `decisions/0126-a-freeze-holds-its-own-cards-tests-and-they-may-be-amended-until-the-code-begins.md`
 - [0127] The founder's word replaces frozen tests, and what is shown as ready is what merges — `decisions/0127-the-founders-word-replaces-frozen-tests-and-what-is-shown-ready-is-what-merges.md`
-- [0128] A hand-off a claude -p waits for is said as feedback, and a "no PR" of the founder's stands — `decisions/0128-a-hand-off-a-claude-p-waits-for-is-said-as-feedback.md`
+- [0128] A hand-off a claude -p waits for is said as feedback, and the founder's +nopr stands — `decisions/0128-a-hand-off-a-claude-p-waits-for-is-said-as-feedback.md`
 - ... 113 older, see `decisions/`
