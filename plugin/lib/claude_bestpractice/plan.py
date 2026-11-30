@@ -1704,7 +1704,7 @@ def hold(ctx: GitContext, task_id: str, session_id: str, branch: str) -> Task | 
     card is gone, done, or a live sibling's. `claim` asks a plan first, which is owed before work
     begins: the Stop gate holds a card for files the session wrote that no card of its own named,
     and the paths are the plan it can be sure of (decision 0144)."""
-    from . import fuse, sessions
+    from . import sessions
 
     with store.file_lock(store.tier_b(ctx, CLAIM_LOCK)):
         task = find(ctx, task_id)
@@ -1715,7 +1715,6 @@ def hold(ctx: GitContext, task_id: str, session_id: str, branch: str) -> Task | 
             taken = _move(task, DOING, owner=session_id, branch=branch)
         except FileNotFoundError:
             return None
-    fuse.claimed(ctx, task_id, session_id, time.time())
     return taken
 
 
