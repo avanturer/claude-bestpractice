@@ -14,7 +14,7 @@ import time
 
 from helpers import LIB, RepoCase, add_origin, gate_module, git, make_repo
 
-from claude_bestpractice import defects, hookio, redact, sessions
+from claude_bestpractice import defects, hookio, redact, sessions, testcount
 
 STATE = ".claude/claude-bestpractice"
 SCRATCH = "/tmp/claude-1000/-home-u-dev-claude-bestpractice/8c1fb747-62ba-4ecd-8295-9caf36bf56c3/scratchpad"
@@ -168,15 +168,14 @@ class TestWhatTheFourthReviewFound(RepoCase):
                 self.assertEqual(["assigned-secret"], redact.find(text), text)
 
     def test_a_product_file_is_not_a_test_by_a_word_in_its_name(self):
-        gate = gate_module("pre-tool")
         for rel in ("app/special_settings.py", "config/latest.py", "settings/respect.py",
                     "app/contest.py", "app/fixtures/admin.json", "app/ABTest.py", "SpeedTest.py"):
-            self.assertFalse(gate._written_as_a_test(rel), rel)
+            self.assertFalse(testcount.a_test_path(rel), rel)
         for rel in ("tests/test_web.py", "app/test_web.py", "app/web_test.go", "src/web.test.ts",
                     "src/web.spec.js", "src/FooTest.java", "spec/models/user_spec.rb",
                     "app/tests.py", "conftest.py", "test.py", "app/foo_tests.py",
                     "cypress/e2e/a.cy.ts", "e2e/login.ts", "Test/x.cs", "app/Tests/x.cs"):
-            self.assertTrue(gate._written_as_a_test(rel), rel)
+            self.assertTrue(testcount.a_test_path(rel), rel)
 
 
 class TestABraceIsNotAPathToTheState(RepoCase):

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A migration is read by the grammar of its text** (card 0042, decision 0131): SQL is lexed as Postgres lexes it and Python's literals by Python's own parser, so `ALTER TABLE public.users DROP email` and `DROP MATERIALIZED VIEW` are refused, a WHERE inside a comment guards nothing, a literal in two pieces is one statement, a trigger function's TRUNCATE is not run, and an Edit or a merge is judged by what it adds to the file.
+- **A merge's review route is read off what its files are** (card 0043, decision 0131): generated means `.gitattributes` or the file's own header says so, not a directory named `gen/` or `build/`; prose by extension; every `conftest.py` decides green; risky paths match whole words, `security`, `session`, `middleware` and `wallet` added; a reviewer's verdict counts only on a line of its own, outside a quote or a fenced draft.
+
 ## v2.25.0
 
 The wrong refusals and wrong reports filed in one day from several projects (#417, #420–#434),

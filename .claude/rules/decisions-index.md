@@ -1,6 +1,5 @@
 # Decisions
 
-- [0120] A merge is judged by its own head and diff, and merges go one at a time — `decisions/0120-a-merge-is-judged-by-its-own-head-and-diff.md`
 - [0121] A card's tests are frozen before the code, must fail first, and only the founder refreezes — `decisions/0121-a-cards-tests-are-frozen-before-the-code.md`
 - [0122] What `make ci` lacks of the safety net past prototype comes as cards, once each — `decisions/0122-what-make-ci-lacks-past-prototype-comes-as-cards.md`
 - [0123] A card is costed against the first twenty, and a dearer repository steps down a fuse that bugs step back — `decisions/0123-a-card-is-costed-and-a-dearer-repository-steps-down-a-fuse.md`
@@ -11,4 +10,5 @@
 - [0128] A hand-off a claude -p waits for is said as feedback, and the founder's +nopr stands — `decisions/0128-a-hand-off-a-claude-p-waits-for-is-said-as-feedback.md`
 - [0129] A chat is not told about its own agents, and its board names them as its own — `decisions/0129-a-chat-is-not-told-about-its-own-agents.md`
 - [0130] A release is run end to end in live sessions on throwaway repositories, and judged on their logs — `decisions/0130-a-release-is-run-end-to-end-in-live-sessions.md`
-- ... 115 older, see `decisions/`
+- [0131] A migration is read by the grammar of its text, and a merge's route by what its files are — `decisions/0131-a-migration-is-read-by-its-grammar-and-a-route-by-what-its-files-are.md`
+- ... 116 older, see `decisions/`
