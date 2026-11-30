@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.27.0
+
+Measured on this machine's chats: agents were most of the spend, and three causes the skill only
+advised against: Explore inheriting Opus, roles growing to 563k of context under the session's 600k,
+and whole re-reviews of the same pull request. Each is now a mechanism, checked live.
+
+- **An Explore that names no model runs on Sonnet** (decision 0153): set by the hooks module, nested
+  Explore included; a model named on the call is kept and `subagent_min_model` still lifts it.
+- **Each role compacts at its own ceiling**: planner, implementer and reviewer at 300k,
+  web-researcher at 200k, instead of inheriting the session's 600k.
+- **The implementer runs the tests its files reach**; the integrating session runs the full check
+  once.
+- **Every agent, nested ones too, is told in one line when and to whom to delegate**, inside the
+  brief's existing budget.
+- **A re-review after a returned review reads only what changed** (decision 0154, card 0036), handed
+  the earlier findings; a large delta or a new risky area still gets a whole review. Verdicts keep
+  their findings, credentials scrubbed; the merge refusal says how to ask for the delta.
+- **`make check-fast` runs the hooks module's tests** (`test-mod`, `claude plugin test plugin`).
+
 ## v2.26.1
 
 The release workflow runs the suite on Python 3.11; every local run was on 3.13, so v2.24.0, v2.25.0

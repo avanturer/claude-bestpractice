@@ -1,4 +1,4 @@
-.PHONY: check check-fast replay checkup test test-fast test-release-python needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-fast replay checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
@@ -98,9 +98,19 @@ test-release-python:
 		echo "test-release-python: no uv here, so not run — the release runs Python $(RELEASE_PY)"; \
 	fi
 
+# The hooks module's own tests (plugin/tests/*.test.ts), run by Claude Code's mod runner: nothing
+# else runs them, so the module's Explore-on-Sonnet and spawn rules shipped tested only by hand.
+# Under a second; where no `claude` is on the PATH (CI) it says so and passes.
+test-mod:
+	@if command -v claude >/dev/null 2>&1; then \
+		claude plugin test plugin; \
+	else \
+		echo "test-mod: no claude here, so the hooks module's tests were not run"; \
+	fi
+
 # The edit loop's whole gate: every cheap check (2s together) plus the sharded suite.
 # `check` stays what decides — this is what you run twenty times before you get there.
-check-fast: lint docs slop polyglot knowledge skills shipped replay test-fast test-release-python
+check-fast: lint docs slop polyglot knowledge skills shipped replay test-mod test-fast test-release-python
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
 
