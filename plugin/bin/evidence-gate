@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Stop: the spine. Completion is accepted on evidence, never on assertion.
 
-Order matters. Scope drift is checked first because it is free and because a session
-that edited files it was never asked to touch has a problem no passing suite excuses.
+What a session wrote that no card of its own names is put on its card, never refused
+(decision 0144): the board stays true without a turn spent on it.
 
 Escalation: the platform overrides a Stop hook after 8 consecutive blocks, so blocking
 forever just burns turns and ends the turn anyway. After MAX_CONSECUTIVE_BLOCKS we
@@ -18,7 +18,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-import shlex
 import sys
 import time
 from pathlib import Path
@@ -538,146 +537,71 @@ def _work_the_siblings_cannot_see(ctx) -> bool:
     return not pullrequest.landed(ctx, {"branch": ctx.branch, "base": base})
 
 
-def _card_commands(ctx, event, paths: list[str]) -> str:
-    """The commands that put `paths` on this session's card, as a refusal prints them.
+# How many of the files it put on a card the line names.
+SHOWN = 3
 
-    Quoted, and the card given its `--done-when`: printed any other way the second command
-    failed on the first one's card, or the first on a path with a space in it (decision
-    0020 — every command a refusal names runs as printed).
 
-    The card the founder's message already opened for this session, when there is one.
-    Sent to `add` instead, every session filed a duplicate of it and left the original
-    sitting in NEXT over finished work — a card inviting the next session to do the same
-    job again. And before either, the card this chat holds under another id that `claim`
-    would hand over, as `pre-tool` names it (`plan.to_take_back`, #320).
+def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paused,
+                      opener: str) -> str:
+    """Put the files this session wrote that no card of its own names on a card it holds. The
+    line that says so; "" where every file was on one already.
+
+    The card it holds; else the one its turn pauses; else the one the founder's message opened
+    for it, taken; else one filed from the founder's last message and taken. Its own cards are
+    the ones it holds, closed and paused, under any id it has had (#131, #220, #264): a file one
+    of them names is on the board. A file whose content the trunk already holds is no work of
+    this branch's (#106).
+
+    "Scope drift" and "Nothing on the board says this session is working" refused the finish
+    instead, 18 times in thirty days, and each was answered by putting the files on a card. The
+    board needed the files on a card, not the refusal (decision 0144).
     """
     from claude_bestpractice import plan
 
-    held = plan.taking_it_back(ctx, event.session_id, paths)
-    if held:
-        return held
-    named = shlex.quote(",".join(paths))
-    opened = plan.opened_for(ctx, str(event.raw.get("session_id") or ""))
-    if opened is not None:
-        return (
-            f"  Your founder's instruction is already on it as {opened.id} — name it, plan "
-            "it and claim it:\n"
-            f'  claude-bp-plan update {opened.id} --title "<what the work is>" '
-            f'--paths {named} --done-when "<what has to become true>"\n'
-            f"  then: claude-bp-plan claim {opened.id}"
-        )
-    return (
-        f'  claude-bp-plan add "<what this turn is doing>" --paths {named} '
-        '--done-when "<what has to become true>"\n'
-        "  then: claude-bp-plan claim <id>   (or claim the task you are already on)"
-    )
+    held = plan.held_by(ctx, rec.session_id)
+    mine = held + plan.closed_by(ctx, rec.session_id) + plan.paused_by(ctx, rec.session_id)
+    landed = set(evidence.landed(ctx, changed))
+    loose = [rel for rel in changed if rel not in landed
+             and not any(plan.covers(named, rel) for card in mine for named in card.paths)]
+    if not loose:
+        return ""
+    card = held[0] if held else paused
+    if card is None:
+        # The card this chat holds under an id from another tree, which `claim` would hand over:
+        # a new one beside it is the same work twice (#320).
+        taken = plan.to_take_back(ctx, rec.session_id)
+        card = plan.hold(ctx, taken.id, rec.session_id, ctx.branch) if taken else \
+            _a_card_taken(ctx, rec, opener)
+        if card is None:
+            return ""
+    plan.amend(ctx, card.id, paths=list(dict.fromkeys([*card.paths, *loose])))
+    shown = ", ".join(loose[:SHOWN]) + (f" (+{len(loose) - SHOWN} more)" if len(loose) > SHOWN else "")
+    return (f"claude-bestpractice: card {card.id} \"{card.title}\" now names what this session "
+            f"wrote and no card of its own did: {shown}.")
 
 
-# How many drifted files a refusal lists, and writes into the command that declares them.
-# Past this the work is a subsystem, and a card names that as its directory.
-DRIFT_SHOWN = 8
+def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
+    """The card the founder's message opened for this session, or one filed from their last
+    message, held by it now. None where neither can be."""
+    from claude_bestpractice import plan
+
+    from claude_bestpractice.statements import opens_a_card
+
+    card = plan.opened_for(ctx, opener)
+    if card is None:
+        # What the founder last said that is work, by the rule that opens a card from their
+        # message; a question or a remark titles nothing (#256).
+        said = (rec.task_statement or "").strip()
+        title = said.splitlines()[0] if said and opens_a_card(said, rec.task_paths) \
+            else f"work on {ctx.branch or 'this branch'}"
+        card = plan.add(ctx, title[:plan.MAX_TITLE_CHARS], branch=ctx.branch,
+                        source=plan.FROM_THE_FOUNDER, opened_by=opener or rec.session_id)
+    return plan.hold(ctx, card.id, rec.session_id, ctx.branch)
 
 
-def _drift_refusal(ctx, event, rec: sessions.SessionRecord, drift: list[str],
-                   held: list) -> str:
-    """What drifted, what the task was, and the command that settles it.
-
-    The task is the card this session holds, when it holds one. It used to be whatever the
-    founder said last that read as an instruction, and in a long session that is as often
-    a question asked in passing — «а ты же всё по v2 системе скоринга делаешь?» — as the
-    work: a build config the work needed was measured against the question, and the
-    session was told to revert it (#236).
-
-    The way out is the session's own (decision 0014). "Ask the founder to name those
-    paths" handed them a question about a hook; the card's paths are what this gate reads,
-    and they are also what every sibling reads to decide what is safe to touch, so
-    declaring a file there is the opposite of the quiet rewrite drift exists to catch.
-    "State why it was necessary" is not offered either: nothing here reads prose, by
-    decision 0002.
-    """
-    shown = ", ".join(drift[:DRIFT_SHOWN])
-    if len(drift) > DRIFT_SHOWN:
-        shown += f" (+{len(drift) - DRIFT_SHOWN} more)"
-    if held:
-        card = held[0]
-        # `--paths` REPLACES the card's list, so the command carries what it already names.
-        declared = (",".join(dict.fromkeys([*card.paths, *drift]))
-                    if len(drift) <= DRIFT_SHOWN else "<its files and directories>")
-        task = f"Task: {card.id} {card.title}"
-        way_out = (
-            "If it IS in scope, put it on the card — its paths are what this gate reads:\n"
-            f"  claude-bp-plan update {card.id} --paths {shlex.quote(declared)}\n"
-        )
-    else:
-        task = f"Task was: {rec.task_statement[:200]}"
-        way_out = ("If it IS in scope, put it on a card — its paths are what this gate "
-                   "reads:\n" + _card_commands(ctx, event, drift[:DRIFT_SHOWN]) + "\n")
-    return (
-        f"Scope drift: {shown} were modified but the task did not mention them.\n"
-        f"{task}\n"
-        "Revert what is out of scope. " + way_out
-        + config.switch_advice("scope_drift_block", False)
-    )
-
-
-def _take_refusal(ctx, rec) -> dict:
-    """The block this session was last given, cleared from the record as it is read.
-
-    Cleared on EVERY Stop, whatever the gate goes on to decide. The question is about the
-    turn that just ended, so carrying the marker into the next turn would hold an
-    answered block against work that has nothing to do with it — which is what happened
-    across the lifecycle fixture: refused in one phase, still being asked about it three
-    phases and two suite runs later.
-    """
-    pending = rec.refusal if isinstance(rec.refusal, dict) else {}
-    if pending:
-        sessions.touch(ctx, rec.session_id, refusal={})
-    return pending
-
-
-def _refuse_to_end_on_an_unanswered_block(ctx, rec, pending: dict) -> None:
-    """Refuse, once, a turn that ends on a block from this plugin nothing was done about.
-
-    Asked LAST, where the turn would otherwise be allowed to end. Everything above is
-    about the tree and answers first; this is about the shape of the turn, and putting it
-    earlier would have it speak over the evidence demand that is the whole point of the
-    gate.
-
-    What it refuses is not the refusal — that one already happened and may well have been
-    right. It is what the founder keeps being handed instead of their work: a gate says
-    no, the session stops and reports that a plugin is in its way, and the person who
-    installed this so they would not have to read hooks is asked what to do about a hook.
-    The session is the one that can tell a right gate from a wrong one; it has the
-    refusal, the call and the repository, and the founder has a sentence in a chat window.
-
-    Raised at most ONCE per refusal — `_take_refusal` clears it before this can fire,
-    exactly like the pull-request hand-off — and never for the refusals that genuinely
-    wait on a person: `deny_for_founder` records nothing, so an unapproved merge still
-    ends the turn (decision 0006).
-    """
-    if not pending or rec.tool_calls > int(pending.get("calls") or 0):
-        return
-    unresolved = pending
-    hookio.block(
-        "claude-bestpractice: this turn is ending on a block nothing was done about:\n"
-        f"  {unresolved.get('said') or 'a gate refused a call'}\n"
-        "  That block is this session's to resolve. Either the gate is right — in which "
-        "case what it asked for is still owed and the work is unfinished — or it is "
-        "wrong, and "
-        '`claude-bp-report defect "<what it refused and why that is wrong>"` records it '
-        "against the plugin without costing this turn.\n"
-        "  Pick one, then finish the work by the shortest correct route. Reporting a "
-        "gate to the founder is not a finish, and this is asked once."
-    )
-
-
-def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list, list]:
-    """(exempt, everything, changed): what a Stop leaves out of the diff, every path in it,
-    and the paths it judges."""
-    # The test artifact is exempt from scope drift because THIS GATE demands it. Without
-    # this the two checks deadlock: finish without evidence and you are blocked for the
-    # missing artifact, produce it and you are blocked for touching a file the task did
-    # not name. Found by running a whole project lifecycle end to end, not by reading.
+def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list]:
+    """(everything, changed): every path in the diff, and the paths a Stop judges: not the
+    gate's own bookkeeping, the test artifact it demands, or what a run leaves behind."""
     exempt = (
         list(cfg.exempt_paths)
         + [".claude/claude-bestpractice/", ".claude/"]
@@ -706,7 +630,7 @@ def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list, lis
         ]
         if by_path:
             changed = by_path
-    return exempt, everything, changed
+    return everything, changed
 
 
 def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list):
@@ -948,8 +872,6 @@ def main() -> None:
     # A session that went on to another branch is measured from where that one left the trunk.
     rec = sessions.follow_the_branch(ctx, rec)
 
-    # Read and cleared here, at the top, so it can only ever be about THIS turn.
-    pending_refusal = _take_refusal(ctx, rec)
 
     # Harvest decision candidates from the turn's corrections. Cheap, textual, no model,
     # and it never blocks: drafting is a convenience and its failure must cost nothing.
@@ -969,7 +891,7 @@ def main() -> None:
     # four was unreachable past one. So the flag now bounds the LOOP, not the check:
     # verification still runs, and only the escalation ceiling can end the turn.
     blocked = _blocks(rec)
-    exempt, everything, changed = _the_changes(ctx, rec, cfg)
+    everything, changed = _the_changes(ctx, rec, cfg)
     # Asked before the ceiling: a turn that ends on a pause is not a finish, and the ceiling
     # would let it go UNVERIFIED, a mark its branch carries until the founder accepts it.
     paused = _ends_on_a_pause(ctx, rec, changed)
@@ -991,10 +913,6 @@ def main() -> None:
         _give_up(ctx, rec, ceiling_reason, ceiling_paths)
         _let_go(ctx, rec, str(rec.tool_signatures.get(BLOCK_SEEN) or ""),
                 str(rec.tool_signatures.get(BLOCK_SAID) or ""))
-        # What it just let go of does not come back. The founder still sees it — as an
-        # unverified attempt and an open item — which is where a decision this gate could
-        # not make belongs.
-        evidence.settle_drift(ctx, rec.session_id, ceiling_paths)
         _bump_blocks(ctx, rec, 0)
         sys.stderr.write("claude-bestpractice: finishing UNVERIFIED — continuation ceiling reached.\n")
         _allow(ctx, rec, cfg, opener, shell)
@@ -1041,10 +959,10 @@ def main() -> None:
             pullrequest.post_hand_off(ctx, ctx.branch, blocking, rec.session_id)
             # What only a run clears is not put to anybody: the run is this Stop's own, below,
             # and a pass the founder's word covers is said as the merge to make (#381, #382).
-            if not pullrequest.the_sessions_to_clear(blocking):
-                hookio.tell(pullrequest.stop_demand(
-                    waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting))
-                ) + pullrequest.collision_note(ctx, ctx.branch))
+            said = pullrequest.stop_demand(
+                waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting)))
+            if said and not pullrequest.the_sessions_to_clear(blocking):
+                hookio.tell(said + pullrequest.collision_note(ctx, ctx.branch))
         elif lacking is not None and not pullrequest.declined(ctx, opener):
             # Finished work that never became a pull request, where the founder's `+nopr` in
             # this chat on this branch did not say none is wanted (decision 0128). Same budget
@@ -1069,11 +987,6 @@ def main() -> None:
             pullrequest.refresh_blockers(ctx, ctx.branch)
 
     if not changed:
-        # A turn that wrote nothing is the commonest way to end on a block: the write was
-        # refused, so there is nothing to verify and nothing above this has anything to
-        # say. Asked here as well as at the verified exit, and nowhere earlier — the
-        # checks between the two are about the tree and answer first.
-        _refuse_to_end_on_an_unanswered_block(ctx, rec, pending_refusal)
         _allow(ctx, rec, cfg, opener, shell, at_work)
 
     # Which suites answer for these files. In a single-project repository this is the one
@@ -1088,38 +1001,10 @@ def main() -> None:
 
     problems: list[str] = []
 
-    if cfg.scope_drift_block:
-        # Two things are not drift, and both of them wedged a founder for a whole session.
-        # What the gate has already given up on: asking again after deciding to let it go
-        # is the gate contradicting itself, and `stop_hook_active` is false on the first
-        # Stop of every new message, so each message bought one more block on the same
-        # paths — forever. And what is already merged: that is not this session's
-        # unreviewed change, it has been through whatever review the founder runs (#106).
-        forgiven = set(evidence.settled_drift(ctx, rec.session_id))
-        forgiven.update(evidence.landed(ctx, changed))
-        # And what is already committed on this branch: it is in the flow this plugin
-        # enforces, and re-raising it at every Stop of a long session is a demand nobody
-        # present can satisfy.
-        forgiven.update(evidence.committed(ctx, changed))
-        # And what the board says this session is working on. `claim` demands a card's
-        # paths and its refusal says they are what this gate measures against — and this
-        # gate never read them, so a session that declared a file on its card was still
-        # told to revert it, measured against whatever the founder had said last (#236).
-        # A card it paused is its work too, set down rather than given away (#264).
-        from claude_bestpractice import plan
-
-        held = plan.held_by(ctx, rec.session_id)
-        declared = [path for card in held + plan.closed_by(ctx, rec.session_id)
-                    + plan.paused_by(ctx, rec.session_id) for path in card.paths]
-        drift = [p for p in evidence.scope_drift(changed, rec.task_paths, exempt, declared)
-                 if p not in forgiven]
-        if drift:
-            problems.append(_drift_refusal(ctx, event, rec, drift, held))
-
     # A question a sibling put to this session, unanswered. The same shape as an open pull
-    # request and an unlisted change: something somebody is waiting on that the session
-    # can otherwise walk straight past, so it is refused at the finish rather than
-    # mentioned. The escalation ceiling bounds it — four turns, not forever.
+    # request: something somebody is waiting on that the session can otherwise walk straight
+    # past, so it is refused at the finish rather than mentioned. The escalation ceiling
+    # bounds it — four turns, not forever.
     asked = inbox.open_asks(ctx, rec.session_id)
     if asked:
         first = asked[0]
@@ -1133,18 +1018,10 @@ def main() -> None:
         )
 
     if cfg.require_task:
-        # Work that changed files while the board says nothing is in flight. The ledger was
-        # advisory in a product whose premise is that the board tells the truth about what
-        # the other sessions are doing — so a session could rewrite the importer for three
-        # hours and appear, to every sibling, to be doing nothing at all.
-        #
-        # Satisfied once per session and then never seen again, which is what makes this a
-        # gate rather than nagging: one `claude-bp-plan add` or `claim`, and the rest of
-        # the session passes here silently.
         from claude_bestpractice import plan
 
         # The same fact decides both halves. While there is work the siblings cannot see,
-        # a card is owed; once there is none — nothing over the base branch, nothing
+        # it belongs on a card; once there is none — nothing over the base branch, nothing
         # uncommitted — the work has landed and the card that claimed it is owed a close.
         # The ledger had no closing half at all before this: `complete` had one caller, the
         # CLI, so a card left `doing` only if somebody remembered the command, and card
@@ -1164,15 +1041,17 @@ def main() -> None:
             plan.settle_delivered(
                 ctx, rec.session_id, everything, "the base branch",
                 pullrequest.still_carrying(ctx, rec.session_id, trunk(ctx).name, ctx.branch))
+        else:
+            # What the session wrote that no card of its own names goes on its card, and the
+            # turn is not refused for it (decision 0144).
+            with contextlib.suppress(Exception):
+                said = _put_on_the_board(ctx, rec, changed, paused or unspared, opener)
+                if said:
+                    inbox.post(ctx, rec.session_id, said, sender="claude-bestpractice")
 
         # Under any id this session has had: it claims in the main checkout and works in
-        # its own tree, where the card it holds was otherwise nobody's it knew, and this
-        # demand sent it to `add` the same work a second time (#131).
+        # its own tree (#131).
         mine = plan.held_by(ctx, rec.session_id)
-        # And the ones it has already closed. The demand below is "say what you are doing";
-        # a card this session added, claimed, did and closed answers it, and refusing on it
-        # made closing the card the thing that triggered the refusal (#220).
-        closed = plan.closed_by(ctx, rec.session_id)
         # Not a card reopened over the work that landed: it was reopened because that work did
         # not finish it, and demanding its close sent the session to undo the reopen (#307).
         owed = [card for card in mine if not plan.untouched_since_reopened(ctx, card)]
@@ -1183,25 +1062,10 @@ def main() -> None:
             # `pause`, never a question put to the founder, who accepted this work when
             # they accepted the merge (decision 0010).
             problems.append(plan.closure_demand(owed))
-        # And the card it ended this turn by pausing: the board says what the work is and
-        # what it waits on. Asked to `claim` instead, a session was told to take back the
-        # card it had just set down at the founder's word (#264).
-        if not mine and not closed and not landed and paused is None and unspared is None:
-            # Quoted, and the card given its `--done-when`: printed any other way the second
-            # command failed on the first one's card, or the first on a path with a space in
-            # it (decision 0020 — every command a refusal names runs as printed).
-            problems.append(
-                f"Nothing on the board says this session is working: {len(changed)} file(s) "
-                "changed and no task in the ledger is claimed by it.\n"
-                "  Every sibling session reads the board to decide what is safe to touch, "
-                "and an unlisted change is invisible to all of them.\n"
-                + _card_commands(ctx, event, changed[:3])
-            )
 
-    if cfg.compare_dependencies:
-        uncompared = options.demand(ctx, changed, rec.baseline_commit)
-        if uncompared:
-            problems.append(uncompared)
+    # A new dependency is one line to the session, once, and never what keeps the turn open.
+    with contextlib.suppress(Exception):
+        options.note_added(ctx, rec, changed)
 
     # What only a finish owes — nothing left unfinished, the suite green on the tree and on
     # the commit — is not asked of a turn that ends on a pause, which claims nothing is done.
@@ -1289,9 +1153,6 @@ def main() -> None:
         # which a merge reads as no green. With nothing else to say, the turn is theirs now.
         evidence.record_cut_short(ctx, list(cfg.test_command or ()))
         if not problems:
-            # A block the turn ended on with nothing done about it is still asked about, once
-            # (decision 0014): their message then reaches the session with its next call.
-            _refuse_to_end_on_an_unanswered_block(ctx, rec, pending_refusal)
             sys.stderr.write(
                 "claude-bestpractice: the founder wrote while the suite ran, so it was stopped "
                 "and the turn ends for their message. Nothing was verified: the suite runs at "
@@ -1308,7 +1169,6 @@ def main() -> None:
         if waiting_merge:
             _bump_blocks(ctx, rec, 0)
             hookio.tell(waiting_merge)
-        _refuse_to_end_on_an_unanswered_block(ctx, rec, pending_refusal)
         if paused is not None:
             sys.stderr.write(
                 f"claude-bestpractice: paused, not finished — {paused.id} waits on: "

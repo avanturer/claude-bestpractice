@@ -1,4 +1,4 @@
-"""The evidence gate's logic: artifacts, freshness, loops, scope drift."""
+"""The evidence gate's logic: artifacts, freshness, loops."""
 
 from __future__ import annotations
 
@@ -217,15 +217,12 @@ class TestMaterialChanges(unittest.TestCase):
         """`docs/` must not exempt `docsite/`."""
         self.assertEqual(evidence.material_changes(["docsite/a.py"], ["docs/"]), ["docsite/a.py"])
 
-    def test_a_test_directory_is_exempt_from_drift_and_never_from_verification(self):
-        """The default list exempts `tests/`, `test/`, `spec/` and `__tests__/` so that the test
-        this gate demands is not called scope drift. The same list decided what was material,
-        so a turn that only added a failing test had nothing to verify and finished silent."""
+    def test_a_test_directory_is_never_exempt_from_verification(self):
+        """A turn that only added a failing test has something to verify."""
         exempt = ["docs/", "tests/", "test/", "spec/", "__tests__/", "backend/tests/"]
         tests = ["tests/test_billing.py", "test/fixtures/cart.json", "spec/cart_spec.rb",
                  "__tests__/app.test.js", "backend/tests/conftest.py"]
         self.assertEqual(tests, evidence.material_changes(tests + ["docs/guide.md"], exempt))
-        self.assertEqual([], evidence.scope_drift(tests, ["src/billing.py"], exempt))
 
 
 class TestLoopDetection(unittest.TestCase):
@@ -247,34 +244,6 @@ class TestLoopDetection(unittest.TestCase):
 
     def test_detects_a_tight_single_command_loop(self):
         self.assertIsNotNone(evidence.detect_loop(["Bash:npm test"] * 12))
-
-
-class TestScopeDrift(unittest.TestCase):
-    def test_flags_untouched_by_task(self):
-        drift = evidence.scope_drift(
-            changed=["src/auth.py", "src/billing.py"], task_paths=["src/auth.py"], exempt=[]
-        )
-        self.assertEqual(drift, ["src/billing.py"])
-
-    def test_directory_in_task_covers_children(self):
-        drift = evidence.scope_drift(
-            changed=["src/auth/login.py"], task_paths=["src/auth"], exempt=[]
-        )
-        self.assertEqual(drift, [])
-
-    def test_exempt_paths_are_never_drift(self):
-        drift = evidence.scope_drift(
-            changed=["docs/x.md", ".claude/claude-bestpractice/config.json"],
-            task_paths=["src/auth.py"],
-            exempt=["docs/", ".claude/"],
-        )
-        self.assertEqual(drift, [])
-
-    def test_empty_task_disables_the_check(self):
-        """No captured task is our failure, not the agent's. Do not block on it."""
-        self.assertEqual(
-            evidence.scope_drift(changed=["a.py", "b.py"], task_paths=[], exempt=[]), []
-        )
 
 
 class TestAGreenRunIsStampedWithItsTree(RepoCase):

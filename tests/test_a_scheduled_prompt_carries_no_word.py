@@ -110,7 +110,7 @@ class TestTheTextIsReadAsItWillBeRecorded(TestTheTextIsRead):
 
     def test_every_character_the_recorder_strips_is_stripped_here(self):
         for text in ("+\u00admerge", "+\u2060merge", "+mer\u200bge", "+\u0007release",
-                     "ena\u200bbled off", "scope_drift_block\u00ad off"):
+                     "ena\u200bbled off", "loop_detect\u00ad off"):
             with self.subTest(text=repr(text)):
                 self.assertTrue(founder.written_for_a_turn("CronCreate", {"prompt": text}))
         for text in ("`+merge`", "waiting for the founder's `+merge`", "check CI, then report"):

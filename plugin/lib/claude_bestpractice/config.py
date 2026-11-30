@@ -132,7 +132,6 @@ class Config:
     # migrations create it on first use. Cannot be guessed: `createdb` is Postgres, and a
     # plugin that hardcodes it breaks on the first repository that is not.
     worktree_setup: list[str] = field(default_factory=list)
-    scope_drift_block: bool = True
     loop_detect: bool = True
     leases_enabled: bool = True
     lease_ttl_seconds: float = 1800.0
@@ -194,7 +193,6 @@ class Config:
     # the ask is feedback, not a refusal. Zero switches it off.
     notes_after_calls: int = 40
     block_unfinished_work: bool = True
-    compare_dependencies: bool = True
     commit_conventions: bool = True
     autonomy: str = "vibecode"
     protect_trunk: bool = True
@@ -246,7 +244,6 @@ class Config:
             "subagent_min_model": self.subagent_min_model,
             "isolate_databases": self.isolate_databases,
             "worktree_setup": self.worktree_setup,
-            "scope_drift_block": self.scope_drift_block,
             "loop_detect": self.loop_detect,
             "leases_enabled": self.leases_enabled,
             "lease_ttl_seconds": self.lease_ttl_seconds,
@@ -263,7 +260,6 @@ class Config:
             "require_task": self.require_task,
             "notes_after_calls": self.notes_after_calls,
             "block_unfinished_work": self.block_unfinished_work,
-            "compare_dependencies": self.compare_dependencies,
             "commit_conventions": self.commit_conventions,
             "autonomy": self.autonomy,
             "protect_trunk": self.protect_trunk,
@@ -371,7 +367,6 @@ _EXPECTED: dict[str, type] = {
     "subagent_min_model": str,
     "isolate_databases": bool,
     "worktree_setup": list,
-    "scope_drift_block": bool,
     "loop_detect": bool,
     "leases_enabled": bool,
     "lease_ttl_seconds": float,
@@ -386,7 +381,6 @@ _EXPECTED: dict[str, type] = {
     "require_task": bool,
     "notes_after_calls": int,
     "block_unfinished_work": bool,
-    "compare_dependencies": bool,
     "commit_conventions": bool,
     "autonomy": str,
     "protect_trunk": bool,
@@ -431,7 +425,7 @@ PUSH_GATE = "pre_push"
 # stops every apply after it (decision 0117), so only `global_defaults off` from them opens it.
 GLOBAL_DEFAULTS = "global_defaults"
 
-# `scope_drift_block off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
+# `loop_detect off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
 # narrow: the key is a literal this plugin printed for them to repeat, so there is no
 # prose to interpret and no way for an agent to phrase its way into a match.
 _SWITCH = re.compile(

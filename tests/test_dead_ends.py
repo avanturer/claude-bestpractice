@@ -348,11 +348,13 @@ class TestTheCardARefusalAsksForIsFiledAsPrinted(RepoCase):
         self.run_as_printed(self.hook_reason(refused))
         self.assertNotEqual("deny", self.hook_decision(self.pre_tool("Bash", merge)))
 
-    def test_the_demand_at_the_finish(self):
+    def test_the_finish_demands_no_card_and_files_one(self):
+        """Decision 0141: the finish puts the files on a card instead of printing commands."""
+        from claude_bestpractice import plan
+
         self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
         self.write("src/billing.py", "TOTAL = 1\n")
         stop = {"session_id": "s1", "hook_event_name": "Stop", "stop_hook_active": False}
-        demanded = self.run_hook("evidence-gate", stop)
-        self.assertIn("Nothing on the board", demanded.stderr)
-        self.run_as_printed(demanded.stderr)
         self.assertNotIn("Nothing on the board", self.run_hook("evidence-gate", stop).stderr)
+        held = plan.held_by(self.ctx(), sid(self.repo, "s1"))
+        self.assertEqual(["src/billing.py"], [path for card in held for path in card.paths])

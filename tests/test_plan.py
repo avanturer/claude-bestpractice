@@ -1204,17 +1204,17 @@ class TestTheBoardLearnsTheTaskWhenItArrives(RepoCase):
         self.assertEqual("s1", claimed.opened_by)
         self.assertIsNone(plan.opened_for(self.ctx(), "s1"), "a claimed card is not unclaimed")
 
-    def test_the_finish_names_the_card_instead_of_asking_for_another(self):
+    def test_the_finish_takes_the_card_instead_of_filing_another(self):
         """Told to `add`, a real session filed a duplicate and left its own card in NEXT
-        over finished work — an invitation to the next session to do the job again."""
+        over finished work. The finish now takes the card the message opened (decision 0144)."""
         self.say("почини импортер каталога", session="s1")
         card = self.board("next")[0]
         self.write("importer.py", "x = 1\n")
-        proc = self.run_hook("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop"})
-        self.assertIn(f"claude-bp-plan claim {card.id}", proc.stderr)
-        self.assertIn(f"claude-bp-plan update {card.id} --title", proc.stderr)
-        self.assertIn("--paths importer.py", proc.stderr)
-        self.assertNotIn("claude-bp-plan add", proc.stderr)
+        self.run_hook("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop"})
+        self.assertEqual([], self.board("next"))
+        taken = self.board("doing")
+        self.assertEqual([card.id], [task.id for task in taken])
+        self.assertEqual(["importer.py"], taken[0].paths)
 
     def test_the_write_refusal_names_the_card_too_and_what_it_prints_runs(self):
         """The Stop demand learned to name the card; the refusal at the first write did not,

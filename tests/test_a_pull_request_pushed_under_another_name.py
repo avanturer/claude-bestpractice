@@ -18,7 +18,7 @@ from unittest import mock
 from helpers import add_origin, git, stub_program
 from test_two_pull_requests_on_one_word import LINK, TwoPullRequestsCase
 
-from claude_bestpractice import board, delivery, migrate, pullrequest, store
+from claude_bestpractice import board, migrate, pullrequest, store
 
 LOCAL, HEAD = "tmp/assistant-all", "fix/diet-hidden-animals"
 
@@ -138,15 +138,13 @@ class TestTheTreeOnTheLocalBranchFindsIt(PushedCase):
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
         self.assertEqual(pullrequest.MERGED, self.record(HEAD)["state"])
 
-    def test_an_unverified_finish_on_the_local_branch_is_theirs_to_accept(self):
+    def test_an_unverified_finish_on_the_local_branch_holds_nothing(self):
         self.opened_1135()
         store.append_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"), {
             "session_id": "s1", "branch": LOCAL, "head": self.ctx().head,
             "reason": "no suite covers mobile/", "recorded_at": time.time()})
         self.accept()
-        refused = self.merge(1135)
-        self.assertIn(delivery.UNVERIFIED, self.reason(refused))
-        self.accept()
+        # An UNVERIFIED finish holds no merge since decision 0144.
         proc = self.merge(1135)
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
 
@@ -213,7 +211,7 @@ class TestEveryQuestionAboutTheLocalBranchFindsItsRecord(PushedCase):
         self.assertFalse(self.record(HEAD)["draft"])
 
     def test_findings_a_refusal_listed_are_theirs_to_merge_past(self):
-        finding = "1 review finding(s): sql-interpolation in src/app.py"
+        finding = pullrequest.DECIDES_GREEN + "Makefile"
         pullrequest.note_refusal(self.ctx(), LOCAL, self.ctx().head, [finding], "s1")
         self.assertEqual([finding], self.record(HEAD)[pullrequest.SHOWN_FINDINGS])
         pullrequest._accept_its_findings(self.ctx(), LOCAL, time.time() + 1)

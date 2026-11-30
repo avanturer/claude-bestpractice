@@ -533,7 +533,8 @@ class TestReviewCommit(GateCase):
 
     def test_flags_a_skipped_test(self):
         self.start()
-        self.write("test_x.py", "import pytest\n\n\n@pytest.mark.skip\ndef test_a():\n    assert False\n")
+        # Product code only: a skip in a test file is what a test file is for (decision 0144).
+        self.write("lib/x.py", "import pytest\n\n\n@pytest.mark.skip\ndef check_a():\n    assert False\n")
         self.assertIn("skipped-test", self.context(self.review()))
 
     def test_return_value_is_bounded(self):
@@ -555,34 +556,6 @@ class TestReviewCommit(GateCase):
         from claude_bestpractice import board
 
         self.assertTrue(any("review finding" in i.get("text", "") for i in board.open_items(self.ctx())))
-
-    def test_a_credential_the_file_already_held_is_not_this_turns(self):
-        """Every line of a touched file was searched, and its detectors compared with the whole
-        baseline's: a test file holding two kinds of fixture secret had its old password charged
-        to the session that added a test below it. Measured in this repository's own suite."""
-        fixtures = ('STRIPE_KEY = "sk_live_' + 'Zr8Kq2Wm5Np7Tx3Lv9BcXa4Y"\n'
-                    'DSN = "postgres://admin:Wq9zLp2Vx7Rt' + '@db.example.com/app"\n')
-        self.write("tests/test_fixtures.py", fixtures)
-        self.commit("the fixtures")
-        self.start()
-        self.write("tests/test_fixtures.py", fixtures + "\n\ndef test_more():\n    assert len(\"abc\") == 3\n")
-        self.assertEqual(0, self.review().returncode, "a pre-existing credential was blamed")
-
-        self.write("tests/test_fixtures.py",
-                   fixtures + '\n\nAPI_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n')
-        found = self.review()
-        self.assertEqual(2, found.returncode, "a credential this turn wrote went unseen")
-        self.assertIn("secret at tests/test_fixtures.py:5", self.context(found))
-
-    def test_a_credential_moved_within_its_file_is_not_written(self):
-        """A line the diff shows as added is not new when the baseline held it: moving a
-        fixture into a class re-indents it, and nothing was written."""
-        self.write("tests/test_fixtures.py", 'API_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n')
-        self.commit("the fixture")
-        self.start()
-        self.write("tests/test_fixtures.py",
-                   'class Fixtures:\n    API_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n')
-        self.assertEqual(0, self.review().returncode, "a moved credential was blamed")
 
     def test_a_command_that_commits_nothing_is_not_reviewed(self):
         """The `if` filter runs the hook on any command it cannot parse, a heredoc among

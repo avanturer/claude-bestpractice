@@ -567,12 +567,15 @@ def _claim_a_task(repo: Path, session_id: str, paths: str) -> None:
 
 
 def check_ledger_demand(repo: Path) -> Result:
-    """Changed files while the board says nothing is in flight must not pass.
+    """Changed files while the board says nothing is in flight are put on the board.
 
-    The board's whole claim is that it says what the other sessions are doing, and until
-    this the ledger was advisory: a session could rewrite the importer for three hours and
-    appear, to every sibling, to be doing nothing at all.
+    The board's whole claim is that it says what the other sessions are doing: a session
+    that rewrote the importer with no card is given one at the finish, holding the files it
+    wrote (decision 0144), so no sibling reads it as doing nothing.
     """
+    from claude_bestpractice import hookio, plan
+    from claude_bestpractice.gitctx import resolve
+
     start_session(repo, "doctor-ledger")
     (repo / "unlisted.py").write_text("def h():\n    return 3\n")
     proc = run_gate(
@@ -581,12 +584,14 @@ def check_ledger_demand(repo: Path) -> Result:
          "stop_hook_active": False},
         repo,
     )
-    ok = proc.returncode != 0 and "nothing on the board" in proc.stderr.lower()
+    ctx = resolve(repo)
+    held = plan.held_by(ctx, hookio.compose_session_id("doctor-ledger", str(repo)))
+    ok = any("unlisted.py" in card.paths for card in held)
     (repo / "unlisted.py").unlink(missing_ok=True)
     return Result(
-        "unlisted work is refused at the finish",
+        "unlisted work is put on the board at the finish",
         ok,
-        "refused, and named the command that fixes it" if ok
+        "on a card the session holds" if ok
         else f"exit {proc.returncode}: {proc.stderr[:160]!r} — THE BOARD CAN LIE",
     )
 
@@ -640,18 +645,18 @@ def check_switch_needs_the_founder(repo: Path) -> Result:
     by putting the founder's own word on record and attempting it again (#108).
     """
     unauthorised = subprocess.run(
-        [sys.executable, str(BIN / "claude-bp"), "set", "scope_drift_block", "off"],
+        [sys.executable, str(BIN / "claude-bp"), "set", "loop_detect", "off"],
         capture_output=True, text=True, cwd=str(repo), timeout=120,
         env=gate_env(),
     )
     run_gate(
         "prompt-capture",
         {"session_id": "doctor-switch", "hook_event_name": "UserPromptSubmit",
-         "cwd": str(repo), "prompt": "single-session repo, scope_drift_block off"},
+         "cwd": str(repo), "prompt": "single-session repo, loop_detect off"},
         repo,
     )
     authorised = subprocess.run(
-        [sys.executable, str(BIN / "claude-bp"), "set", "scope_drift_block", "off"],
+        [sys.executable, str(BIN / "claude-bp"), "set", "loop_detect", "off"],
         capture_output=True, text=True, cwd=str(repo), timeout=120,
         env=gate_env(),
     )

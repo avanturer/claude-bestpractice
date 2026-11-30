@@ -599,17 +599,6 @@ def _stop_the_run_with_this_process() -> None:
             signal.signal(getattr(signal, name), interrupted)
 
 
-def cmd_dismiss(ctx, detector: str, path: str) -> int:
-    """Rule one finding false. The only exit a false positive had before this was to
-    rewrite correct code or to stop using the gate (#75)."""
-    from claude_bestpractice import board
-
-    board.dismiss(ctx, detector, path)
-    print(f"{detector} in {path} will not block a merge again")
-    print(f"  recorded in {board.DISMISSED} — commit it, the judgement is about the code")
-    return 0
-
-
 def cmd_set(ctx, key: str, value: str) -> int:
     """Change a gate switch, with the founder's own word as the key.
 
@@ -876,10 +865,6 @@ def main() -> int:
     frozen.add_argument("--lift", action="store_true", help="take the freeze away (`+refreeze`)")
     frozen.add_argument("--restore", action="store_true",
                         help="put back each frozen file changed since, as it was frozen")
-    dismiss = sub.add_parser(
-        "dismiss", help="rule a review finding false, for good — it stops blocking merges")
-    dismiss.add_argument("detector", help="the name in the finding, e.g. sql-interpolation")
-    dismiss.add_argument("path", help="the file it was raised against")
     rules = sub.add_parser(
         "policy", help="keep auto mode told what this repository is, and name dead rules")
     rules.add_argument("--apply", action="store_true", help="write it, rather than showing it")
@@ -918,7 +903,7 @@ def main() -> int:
         "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")
-    switch.add_argument("key", help="a config key, e.g. scope_drift_block")
+    switch.add_argument("key", help="a config key, e.g. loop_detect")
     switch.add_argument("value", help="on/off, a number, or a string")
 
     args = parser.parse_args()
@@ -940,8 +925,6 @@ def main() -> int:
 
     if args.command == "init":
         return cmd_init(ctx, args.force)
-    if args.command == "dismiss":
-        return cmd_dismiss(ctx, args.detector, args.path)
     if args.command == "sweep":
         return cmd_sweep(ctx)
     if args.command == "spend":

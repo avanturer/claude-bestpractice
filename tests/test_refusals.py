@@ -108,51 +108,17 @@ class TheRefusalSaysWhoseItIs(RefusalCase):
         self.assertNotIn("A GATE refused this, not the founder", why)
 
 
-class TheTurnCannotEndOnAnUnansweredBlock(RefusalCase):
-    def test_a_turn_that_ends_on_a_refusal_is_blocked_once(self):
+class TheTurnEndsOnARefusalUnasked(RefusalCase):
+    """A refusal already says what to do. The Stop gate asked again, once, of every turn that
+    ended on one (decision 0014's second half); it is gone (decision 0144)."""
+
+    def test_a_turn_that_ends_on_a_refusal_ends(self):
         self.start()
         self.refused_write()
 
         proc = self.stop()
-        self.assertEqual(2, proc.returncode, proc.stdout)
-        self.assertIn("ending on a block nothing was done about", proc.stderr)
-        self.assertIn("claude-bp-report defect", proc.stderr)
-
-    def test_it_is_asked_once_and_then_carried(self):
-        """One unignorable interruption per refusal, like the pull-request hand-off. A
-        session that ignores it, crashes, or hits the ceiling must not meet it again."""
-        self.start()
-        self.refused_write()
-        self.stop()
-
-        self.assertEqual({}, self.record().refusal)
-
-    def test_doing_something_about_it_clears_it(self):
-        """The refusal is answered by acting, whichever way the session decided. Here it
-        writes the file without the credential, which is the gate having been right."""
-        self.start()
-        self.refused_write()
-        self.run_hook("pre-tool", {
-            "session_id": "s1",
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Write",
-            "tool_input": {
-                "file_path": str(self.repo / "src" / "config.py"),
-                "content": "API_TOKEN = os.environ['API_TOKEN']\n",
-            },
-        })
-
-        proc = self.stop()
-        self.assertNotIn("ending on a block nothing was done about", proc.stderr)
-
-    def test_a_founders_refusal_leaves_nothing_for_the_stop_gate_to_ask(self):
-        """"Tell the founder and stop" IS the finish for those, and a gate that then
-        refuses the stop would be two rules of this plugin deadlocking on each other."""
-        self.start()
-        self.write_to_protected_state()
-
-        proc = self.stop()
-        self.assertNotIn("ending on a block nothing was done about", proc.stderr)
+        self.assertNotEqual(2, proc.returncode, proc.stderr)
+        self.assertNotIn("nothing was done about", proc.stderr)
 
 
 if __name__ == "__main__":

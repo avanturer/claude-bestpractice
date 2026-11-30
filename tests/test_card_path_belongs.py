@@ -40,18 +40,6 @@ class TestTheRule(unittest.TestCase):
 
 
 class TestEveryReaderUsesIt(unittest.TestCase):
-    def test_drift_a_card_of_x_py_does_not_cover_src_box_py(self):
-        self.assertEqual(["src/box.py"], evidence.scope_drift(["src/box.py"], ["x.py"], []))
-
-    def test_drift_a_folder_on_the_task_or_a_card_covers_what_it_holds(self):
-        self.assertEqual([], evidence.scope_drift(["src/app.py"], ["./src/"], []))
-        self.assertEqual(["srcx/a.py"], evidence.scope_drift(["srcx/a.py"], ["src"], []))
-        self.assertEqual([], evidence.scope_drift(["lib/a.py"], ["src"], [], ["./lib"]))
-
-    def test_drift_an_exemption_is_read_the_same_way(self):
-        self.assertEqual([], evidence.scope_drift(["docs/a.md"], ["src"], ["./docs/"]))
-        self.assertEqual(["docsx/a.md"], evidence.scope_drift(["docsx/a.md"], ["src"], ["docs"]))
-
     def test_carried_by_reads_a_spelled_path_as_its_file(self):
         self.assertEqual(["./src/app.py"], plan.carried_by(card("./src/app.py"), ["src/app.py"]))
         self.assertEqual(["src/"], plan.carried_by(card("src/"), ["src/app.py"]))

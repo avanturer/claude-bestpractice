@@ -1,13 +1,10 @@
-"""What a merge's own diff and its own head say about it, asked at `gh pr merge` (decision 0120).
+"""What a merge's own diff and its own head say about it (decisions 0120, 0141).
 
-`pullrequest.blockers` asks what stands in a branch's way: a red record, an unproven run, an
-unverified finish, findings. This module asks what only the pull request itself can say, read
-off git and GitHub when the merge is judged:
+The whole of what stands in a merge's way, for `gh pr merge`, the Stop gate's hand-off and the
+founder's status line alike (`pullrequest.blockers`), read off git alone:
 
-* the repository's suite passed on the very commit the merge takes, not on an earlier one;
-* GitHub has that same commit as the pull request's head; its checks hold nothing, whatever
-  they say ("мы же все локально всегда делаем"), and are one note;
-* the branch holds everything its base has, as just fetched;
+* the repository's suite passed on the very commit the merge takes: the Stop gate's own run or
+  the pre-push hook's, on that commit's tree;
 * the founder's `+merge` was said about this diff: a rebase or a base merge that changes no
   code keeps it (`patch_of`), a code change puts the merge to them again;
 * a change to what decides green — CI workflows, Makefiles, test-runner configuration —
@@ -19,19 +16,22 @@ off git and GitHub when the merge is judged:
   verdict of none, or new code, clears it, and the founder's `+merge` after seeing it merges
   past it, as it does a review finding (#426);
 * a migration that loses data — DROP, TRUNCATE, DELETE or UPDATE with no WHERE, in its forward
-  half — merges on `+migration`; any other data migration is only noted.
+  half — merges on `+migration`.
+
+Nothing else: a red record of another tree, an UNVERIFIED finish, GitHub's head and checks, the
+branch behind its base, and the notes said after a merge stood in front of 50 merges in thirty
+days and were right 3 times (decision 0144).
 
 And one merge at a time per repository: a lane, a Tier B lease taken when a merge is allowed
 and given back when its result arrives (`pr-opened`), so two sessions never both judge
 against a trunk the other is about to move.
 
-Every question git or GitHub cannot answer here answers nothing: a gate that refuses on its
+Every question git cannot answer here answers nothing: a gate that refuses on its
 own failure refuses every merge of a repository it cannot read.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import subprocess
@@ -53,12 +53,7 @@ FULL_PATH_LOGIC_LINES = 100
 LANE_SECONDS = 15 * 60
 LANE_FILE = "merge-lane.json"
 
-# Everything this asks of the network shares this many seconds, inside the fifteen the harness
-# gives `pre-tool` — past which it refuses the call (decision 0069) — and which can also spend
-# up to five waiting for the founder's word.
-NETWORK_SECONDS = 6.0
-_ONE_CALL_SECONDS = 3.0
-# How long a call sent SIGTERM has to clean up before SIGKILL; inside the same fifteen.
+# How long a git call sent SIGTERM has to clean up before SIGKILL.
 _STOP_SECONDS = 1.0
 
 # Where the reviews started on a branch are kept: the diffs (`patch_of`) each one began on.
@@ -77,22 +72,13 @@ _FENCE = re.compile(r"\s*(?:```|~~~)")
 
 # How each item begins on a merge's list, which is how the refusal knows whose it is.
 NOT_GREEN_AT_HEAD = "the suite has not passed on"
-GITHUB_MOVED = "GitHub has"
-BEHIND = "behind its base:"
 LANE_TAKEN = "another session is merging"
 CODE_CHANGED = "the code changed since the founder's `+merge`"
 UNREVIEWED = "no independent review of this diff"
 DESTRUCTIVE = "a migration here loses data"
 
-# Each of these the session clears with nothing asked of the founder: a run, a wait, a rebase,
-# a fetch, a review.
-_THE_SESSIONS = (NOT_GREEN_AT_HEAD, GITHUB_MOVED, BEHIND, LANE_TAKEN, UNREVIEWED)
-
-# How the notes an allowed merge carries begin.
-NO_LOCAL_COMMAND = "no local CI command"
-DATA_NOTED = "data migration, noted"
-CHECKS_NOT_REQUIRED = "GitHub's checks are not required: on"
-NOT_FETCHED = "not fetched"
+# Each of these the session clears with nothing asked of the founder: a run, a wait, a review.
+_THE_SESSIONS = (NOT_GREEN_AT_HEAD, LANE_TAKEN, UNREVIEWED)
 
 # What a tool writes whole, under a name of its own, and marks no other way (JSON and YAML open
 # with no comment to say so): package managers' lock files, source maps, and Jest's and
@@ -151,16 +137,15 @@ _DECIDES_GREEN = re.compile(
 
 @dataclass
 class Judged:
-    """What `judge` found: `problems` hold the merge, `notes` are said once it has run, and
-    `migration_word` is the `+migration` it is allowed on, spent once it has run."""
+    """What `judge` found: `problems` hold the merge, and `migration_word` is the `+migration`
+    it is allowed on, spent once it has run."""
 
     problems: list[str] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
     migration_word: bool = False
 
     def held(self) -> dict[str, Any]:
         """What the held merge carries to `after_the_merge`."""
-        return {"notes": self.notes, "migration_word": self.migration_word}
+        return {"migration_word": self.migration_word}
 
 
 @dataclass
@@ -183,36 +168,22 @@ def decides_green(path: str) -> bool:
     return bool(_DECIDES_GREEN.search(path.replace("\\", "/")))
 
 
-def judge(ctx: GitContext, record: dict[str, Any], base: str, branch: str, session_id: str,
-          transcript_path: str) -> Judged:
+def judge(ctx: GitContext, record: dict[str, Any], base: str, branch: str, session_id: str = "",
+          transcript_path: str = "") -> Judged:
     """Everything the pull request of `branch` (its record `record`, merging into `base`) says
-    against its merge now, and what it notes. Asked in the tree the merge runs in."""
+    against its merge now. Asked in the tree the merge runs in; `session_id` and
+    `transcript_path` are the merging chat's, whose founder's words are read back first."""
     judged = Judged()
     diff = _diff_of(ctx, record, base, branch)
     if not diff.head:
         return judged
-    deadline = time.monotonic() + NETWORK_SECONDS
     _green_at_head(ctx, branch, diff.head, judged)
-    _github(ctx, int(record.get("number") or 0), diff.head, deadline, judged)
-    _behind(ctx, str(record.get("into") or base), branch, diff.head, deadline, judged)
     if diff.trunk:
         patch = patch_of(ctx, record, diff.head)
         _since_the_word(ctx, record, diff.head, patch, judged)
         _route(ctx, diff, branch, patch, judged)
         _founders_word_on(ctx, record, diff, session_id, transcript_path, judged)
     return judged
-
-
-def standing(ctx: GitContext, record: dict[str, Any], base: str, branch: str) -> list[str]:
-    """What `judge` would hold of this diff that git alone answers: the review its size or
-    places ask for, what decides green, and a migration that loses data. For the Stop's hand-off
-    and the status, which judge no merge and must not call ready what the merge then refuses."""
-    judged = Judged()
-    diff = _diff_of(ctx, record, base, branch)
-    if diff.head and diff.trunk:
-        _route(ctx, diff, branch, patch_of(ctx, record, diff.head), judged)
-        _founders_word_on(ctx, record, diff, "", "", judged)
-    return judged.problems
 
 
 def _diff_of(ctx: GitContext, record: dict[str, Any], base: str, branch: str) -> _Diff:
@@ -264,99 +235,27 @@ def patch_of(ctx: GitContext, record: dict[str, Any], head: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------
-# The run, locally and on GitHub.
+# The run.
 
 
 def _green_at_head(ctx: GitContext, branch: str, head: str, judged: Judged) -> None:
-    """The repository's suite must have passed on the tree of `head`. A branch with no green at
-    all is `evidence.unproven`'s to name already; a repository with no command to run and
-    nothing ever run is told so, and not held."""
+    """The repository's suite must have passed on the tree of `head`, the Stop gate's run or the
+    pre-push hook's: what the Stop gate asks of a finish, a merge asks of the commit it takes."""
     from . import evidence
 
-    if evidence.last_green(ctx, branch) is None:
-        if not _a_local_command(ctx):
-            judged.notes.append(f"{NO_LOCAL_COMMAND} here (no `make check`, no runner, no "
-                                "`test_command`): no local green was asked of this merge")
-        return
     tree = (_git(ctx, ["rev-parse", "--verify", "--quiet", f"{head}^{{tree}}"]) or "").strip()
     if not tree or evidence.suite_passed_on(ctx, tree, branch):
         return
     judged.problems.append(
-        f"{NOT_GREEN_AT_HEAD} {head[:8]}, the commit this merge takes: the last green seen on "
-        f"{branch} was of another commit. `git push` runs the checks on it in the pre-push "
-        "hook, and the session's next finish runs the suite; a run in the session's own shell "
-        "is not one this plugin watched")
+        f"{NOT_GREEN_AT_HEAD} {head[:8]}, the commit this merge takes: the session's next "
+        "finish runs the suite, and so does `git push` where the pre-push hook is installed "
+        "(`claude-bp-ci local` installs it). A run in the session's own shell is not one this "
+        "plugin watched")
 
-
-def _a_local_command(ctx: GitContext) -> bool:
-    """Has this repository a command the pre-push hook or the Stop gate would run?"""
-    makefile = ctx.worktree_root / "Makefile"
-    if makefile.is_file() and re.search(r"(?m)^check(?:-fast)?:",
-                                        makefile.read_text(encoding="utf-8", errors="replace")):
-        return True
-    return bool(config.load(ctx).test_command or config.detect_test_command(ctx.worktree_root))
-
-
-def _github(ctx: GitContext, number: int, head: str, deadline: float, judged: Judged) -> None:
-    """GitHub's head of the pull request must be `head`, so that what merges is what passed
-    here. Its checks hold nothing: everything is run locally, and on a free plan whose minutes
-    run out most jobs never start. What they said is one note, read off the same call."""
-    view = _gh_json(ctx, ["pr", "view", str(number), "--json", "headRefOid,statusCheckRollup"],
-                    deadline) if number else None
-    if not isinstance(view, dict):
-        return
-    theirs = str(view.get("headRefOid") or "")
-    if theirs and theirs != head:
-        judged.problems.append(
-            f"{GITHUB_MOVED} {theirs[:8]} as the head of #{number}, and this clone would judge "
-            f"{head[:8]}: fetch the branch, or push it, so that what is judged is what merges")
-        return
-    _note_the_checks(head, view.get("statusCheckRollup"), judged)
-
-
-def _note_the_checks(head: str, rollup: Any, judged: Judged) -> None:
-    """The checks of `rollup` (`statusCheckRollup`) that did not pass, as one note."""
-    unpassed = sorted({str(check.get("name") or check.get("context") or "a check")
-                       for check in rollup if isinstance(check, dict) and not _passed(check)}) \
-        if isinstance(rollup, list) else []
-    if unpassed:
-        judged.notes.append(
-            f"{CHECKS_NOT_REQUIRED} {head[:8]} did not pass or has not finished: "
-            f"{', '.join(unpassed[:4])}{' …' if len(unpassed) > 4 else ''} (the local green on "
-            "this commit is what was required)")
-
-
-def _passed(check: dict[str, Any]) -> bool:
-    """Did this check of `statusCheckRollup` finish and pass, or was it skipped?"""
-    state = str(check.get("conclusion") or check.get("state") or "").upper()
-    return str(check.get("status") or "COMPLETED").upper() == "COMPLETED" and \
-        state in ("SUCCESS", "NEUTRAL", "SKIPPED")
 
 
 # ---------------------------------------------------------------------------------------------
-# The branch against its base, and the word against the diff.
-
-
-def _behind(ctx: GitContext, into: str, branch: str, head: str, deadline: float,
-            judged: Judged) -> None:
-    """Is the branch missing commits of `origin/<into>`, fetched now where that can be done in
-    time? The copy fetched last is used, and said to be, where it cannot."""
-    if not into or _git(ctx, ["remote", "get-url", "origin"]) is None:
-        return
-    if _git(ctx, ["fetch", "--quiet", "--no-tags", "origin", into],
-            timeout=_left(deadline)) is None:
-        judged.notes.append(f"origin/{into} {NOT_FETCHED} in time: judged against the copy "
-                            "this clone fetched last")
-    ref = f"refs/remotes/origin/{into}"
-    if not _git(ctx, ["rev-parse", "--verify", "--quiet", ref]) or \
-            _code(ctx, ["merge-base", "--is-ancestor", ref, head]) != 1:
-        return
-    lacking = (_git(ctx, ["rev-list", "--count", f"{head}..{ref}"]) or "?").strip()
-    judged.problems.append(
-        f"{BEHIND} {branch} lacks {lacking} commit(s) of origin/{into}. Bring it up to date "
-        f"(`git rebase origin/{into}` or `git merge origin/{into}`), push, and let the checks "
-        "pass on the result: one that changes no code of the pull request keeps the founder's "
-        "word")
+# The word against the diff.
 
 
 def _since_the_word(ctx: GitContext, record: dict[str, Any], head: str, patch: str,
@@ -701,13 +600,11 @@ def _founders_word_on(ctx: GitContext, record: dict[str, Any], diff: _Diff, sess
     from . import founder
 
     ci_files = sorted(path for path in diff.changed if decides_green(path))
-    losing, data = _migrations(ctx, diff)
+    losing = _losing_migrations(ctx, diff)
     if ci_files or losing:
         founder.catch_up(ctx, session_id, transcript_path)
     if ci_files:
         _what_decides_green(ctx, record, ci_files, judged)
-    if data:
-        judged.notes.append(f"{DATA_NOTED}, not held: {', '.join(data[:6])}")
     if losing:
         _losing_data(ctx, losing, judged)
 
@@ -736,21 +633,14 @@ def _losing_data(ctx: GitContext, losing: list[str], judged: Judged) -> None:
             "accept it they say `+migration`, which allows this merge once")
 
 
-def _migrations(ctx: GitContext, diff: _Diff) -> tuple[list[str], list[str]]:
-    """The migrations of the diff that lose data, and the other data migrations among them: what
-    each file finds at the head that it did not where the branch left its base."""
+def _losing_migrations(ctx: GitContext, diff: _Diff) -> list[str]:
+    """The migrations of the diff that lose data: what each file finds at the head that it did
+    not where the branch left its base."""
     left = (_git(ctx, ["merge-base", diff.trunk, diff.head]) or "").strip() or diff.trunk
-    losing, data = [], []
-    for path in sorted(diff.changed):
-        if not projectfiles.is_migration_path(path):
-            continue
-        kinds = {found.kind for found in
-                 sqlscan.added(_text_at(ctx, left, path), _text_at(ctx, diff.head, path), path)}
-        if kinds & {sqlscan.SCHEMA, sqlscan.ROWS}:
-            losing.append(path)
-        elif sqlscan.DATA in kinds:
-            data.append(path)
-    return losing, data
+    return [path for path in sorted(diff.changed) if projectfiles.is_migration_path(path)
+            and {found.kind for found in sqlscan.added(_text_at(ctx, left, path),
+                                                       _text_at(ctx, diff.head, path), path)}
+            & {sqlscan.SCHEMA, sqlscan.ROWS}]
 
 
 def _text_at(ctx: GitContext, rev: str, path: str) -> str:
@@ -803,16 +693,12 @@ def _called(held: dict[str, Any]) -> str:
     return f"#{held['number']}" if held.get("number") else f"the pull request of {held.get('branch')}"
 
 
-def after_the_merge(ctx: GitContext, merge: dict[str, Any]) -> str:
-    """Once a merge has run: give its lane back, spend the `+migration` it was allowed on, and
-    say what it noted. The notes, "" for none."""
+def after_the_merge(ctx: GitContext, merge: dict[str, Any]) -> None:
+    """Once a merge has run: give its lane back, and spend the `+migration` it was allowed on."""
     _give_back_the_lane(ctx, str(merge.get("session") or ""))
     held = merge.get("mergecheck") if isinstance(merge.get("mergecheck"), dict) else {}
     if held.get("migration_word"):
         config.clear_switch(ctx, config.APPROVE_MIGRATION)
-    notes = [str(note) for note in held.get("notes") or []]
-    return ("claude-bestpractice: the merge noted, for the founder where it matters:\n"
-            + "\n".join(f"  - {note}" for note in notes)) if notes else ""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -829,17 +715,6 @@ def _code(ctx: GitContext, args: list[str]) -> int:
     """The exit status of one git command, -1 where it could not run."""
     proc = _run(ctx, ["git", *args], 30.0, None)
     return proc.returncode if proc is not None else -1
-
-
-def _gh_json(ctx: GitContext, args: list[str], deadline: float) -> Any:
-    """What one `gh` call prints, as JSON; None where it fails, is logged out or is too slow."""
-    proc = _run(ctx, ["gh", *args], _left(deadline), None)
-    if proc is None or proc.returncode != 0:
-        return None
-    try:
-        return json.loads(proc.stdout or "null")
-    except ValueError:
-        return None
 
 
 def _run(ctx: GitContext, argv: list[str], timeout: float,
@@ -877,8 +752,3 @@ def _stop(proc: subprocess.Popen) -> None:
     for pipe in (proc.stdin, proc.stdout, proc.stderr):
         if pipe is not None:
             pipe.close()
-
-
-def _left(deadline: float) -> float:
-    """The seconds one network call may take: what is left of the shared budget, capped."""
-    return min(_ONE_CALL_SECONDS, deadline - time.monotonic())

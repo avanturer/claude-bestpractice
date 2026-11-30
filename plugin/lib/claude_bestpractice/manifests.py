@@ -157,6 +157,14 @@ _READERS = {
 }
 
 
+def reader(name: str):
+    """The reader of the manifest called `name`, which lists its dependencies' names; None for a
+    file that is no manifest. Every `requirements*.txt` is a pip requirements file."""
+    if name.startswith("requirements") and name.endswith(".txt"):
+        return requirements
+    return _READERS.get(name)
+
+
 def toml(text: str) -> dict:
     """A TOML document as a dict, {} where it is not one. `tomllib` where Python has it; below
     3.11, `_Toml`, which reads the same grammar and is held to `tomllib` by the tests."""
