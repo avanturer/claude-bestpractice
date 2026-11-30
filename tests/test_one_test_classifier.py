@@ -125,10 +125,10 @@ class TestEveryCallerAsksTheOneClassifier(_Tree):
 
     def test_the_review_reads_a_test_by_the_classifier(self):
         for rel in ("src/FooTest.java", "app/tests.py", "spec/models/user_spec.rb"):
-            self.assertTrue(reviewrules.reads("tautology", rel), rel)
-        self.assertFalse(reviewrules.reads("tautology", "config/latest.py"))
+            self.assertFalse(reviewrules.reviewed(rel), rel)
+        self.assertTrue(reviewrules.reviewed("config/latest.py"))
         self.put("pytest.ini", "[pytest]\npython_files = check_*.py\n")
-        self.assertTrue(reviewrules.reads("tautology", "app/check_web.py", self.root))
+        self.assertFalse(reviewrules.reviewed("app/check_web.py", self.root))
 
     def test_onboarding_finds_no_test_in_a_word(self):
         self.assertFalse(onboard.has_test_files(["config/latest.py", "app/contest.py"], self.root))
