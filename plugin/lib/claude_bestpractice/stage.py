@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import store
+from . import manifests, store
 from .gitctx import GitContext
 
 PROTOTYPE = "prototype"
@@ -49,23 +49,41 @@ STAGE_DIR = "stage"
 # merged, rebuilt by `reindex` from the same probe that wrote it.
 SIGNALS_FILE = "stage-signals.json"
 
-_PAYMENT_DEPS = (
-    "stripe",
-    "paddle",
-    "lemonsqueezy",
-    "braintree",
-    "adyen",
-    "razorpay",
-    "paypal",
-    "yookassa",
-    "cloudpayments",
-    "react-native-purchases",
-    "revenuecat",
-)
+# What each signal's SDKs are published as: an exact name in some registry, or a namespace only
+# the provider can publish into — an npm scope or the account a Go module lives under
+# (`manifests.owner`). Never letters inside a name: read that way `pinstripe-css` described as
+# "not paypal-related" was revenue, and so was `paddlepaddle`, the deep learning framework.
+@dataclass(frozen=True)
+class _Packages:
+    names: frozenset
+    owners: frozenset
+
+    def named_in(self, dependencies: dict[str, str]) -> str:
+        """The first of `dependencies` that is one of these, with its manifest, or ""."""
+        return next((f"{name} in {where}" for name, where in dependencies.items()
+                     if name in self.names or manifests.owner(name) in self.owners), "")
+
+
+def _packages(names: str, owners: str) -> _Packages:
+    return _Packages(frozenset(manifests.canonical(name) for name in names.split()),
+                     frozenset(manifests.canonical(name) for name in owners.split()))
+
+
+_PAYMENT = _packages(
+    "stripe async-stripe paddle-python-sdk paddle-billing lemonsqueezy braintree adyen razorpay "
+    "paypalrestsdk paypal-rest-sdk paypal-checkout-serversdk paypal-server-sdk yookassa "
+    "cloudpayments react-native-purchases revenuecat",
+    "stripe paddle paddlehq lemonsqueezy braintree adyen razorpay paypal yoomoney revenuecat")
 # A bank's name is not its SDK: `@tinkoff/utils` and `tinkoff-investments` would have raised a
 # repository to revenue for good, since the ratchet never lowers.
-_AUTH_DEPS = ("next-auth", "authlib", "passport", "devise", "supabase", "clerk", "auth0", "firebase",
-              "expo-auth-session", "expo-apple-authentication", "google-signin")
+_AUTH = _packages(
+    "next-auth authlib passport devise supabase clerk-backend-api auth0-python firebase "
+    "firebase-admin expo-auth-session expo-apple-authentication react-native-google-signin "
+    "@react-native-firebase/auth",
+    "supabase clerk auth0 react-native-google-signin")
+_ERROR_TRACKING = _packages(
+    "sentry sentry-sdk raven sentry-ruby sentry-rails bugsnag",
+    "sentry getsentry bugsnag")
 # Not PyJWT, python-jose or jsonwebtoken: a service signs App Store Connect and GitHub App tokens
 # with them and has no users at all.
 _LIVE_KEY = re.compile(r"\b(?:sk|pk|rk)_live_[A-Za-z0-9]{8,}")
@@ -146,9 +164,6 @@ def _read(path: Path, limit: int = 200_000) -> str:
         return ""
 
 
-_MANIFESTS = ("package.json", "requirements.txt", "pyproject.toml", "Gemfile", "go.mod", "Cargo.toml")
-
-
 def _project_dirs(root: Path) -> list[Path]:
     """The root and the directories two levels under it that can hold a project's own files.
 
@@ -179,14 +194,13 @@ def _is_migration_dir(path: Path) -> bool:
     return path.name in MIGRATION_DIR_NAMES or (path.name == "versions" and path.parent.name == "alembic")
 
 
-def _manifest_text(root: Path) -> str:
-    chunks = []
+def _dependencies(root: Path) -> dict[str, str]:
+    """Every dependency the project's manifests name, each with the manifest that names it."""
+    found: dict[str, str] = {}
     for where in _project_dirs(root):
-        for name in _MANIFESTS:
-            p = where / name
-            if p.is_file():
-                chunks.append(_read(p).lower())
-    return "\n".join(chunks)
+        for name, manifest in manifests.dependencies(where).items():
+            found.setdefault(name, (where / manifest).relative_to(root).as_posix())
+    return found
 
 
 def _migration_dirs(root: Path) -> list[Path]:
@@ -266,16 +280,12 @@ def probe(ctx: GitContext, held: str | None = None) -> StageSignals:
 
     _migrations(root, sig, held)
 
-    manifest = _manifest_text(root)
-    if any(dep in manifest for dep in _AUTH_DEPS):
-        sig.has_auth_dep = True
-        sig.reasons.append("auth dependency in manifest")
-    if any(dep in manifest for dep in _PAYMENT_DEPS):
-        sig.has_payment_dep = True
-        sig.reasons.append("payment dependency in manifest")
-    if "sentry" in manifest or "glitchtip" in manifest or "bugsnag" in manifest:
-        sig.has_error_tracking = True
-        sig.reasons.append("error tracking in manifest")
+    dependencies = _dependencies(root)
+    auth, payment = _AUTH.named_in(dependencies), _PAYMENT.named_in(dependencies)
+    tracking = _ERROR_TRACKING.named_in(dependencies)
+    sig.has_auth_dep, sig.has_payment_dep, sig.has_error_tracking = bool(auth), bool(payment), bool(tracking)
+    sig.reasons += [f"{kind} dependency {said}" for kind, said in
+                    (("auth", auth), ("payment", payment), ("error tracking", tracking)) if said]
 
     # Committed config only. Scanning the whole tree would read node_modules and would
     # itself become a way to surface secrets.

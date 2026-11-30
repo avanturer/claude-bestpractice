@@ -28,6 +28,7 @@ command.
 from __future__ import annotations
 
 import calendar
+import json
 import os
 import re
 import subprocess
@@ -268,6 +269,43 @@ def _quarantine_unreadable_state(ctx: GitContext) -> str:
             continue
         moved += 1
     return f"{moved} unreadable state file(s) set aside as .broken" if moved else ""
+
+
+# What the stage probe read as a dependency before it parsed manifests: these names as letters
+# anywhere in the lowered text of each manifest. Kept only to recognise a stage that reading
+# reached (`_let_go_of_a_stage_letters_in_a_name_raised`), never to judge one.
+_LETTERS_FOR_PAYMENT = ("stripe", "paddle", "lemonsqueezy", "braintree", "adyen", "razorpay", "paypal",
+                        "yookassa", "cloudpayments", "react-native-purchases", "revenuecat")
+_LETTERS_FOR_AUTH = ("next-auth", "authlib", "passport", "devise", "supabase", "clerk", "auth0",
+                     "firebase", "expo-auth-session", "expo-apple-authentication", "google-signin")
+_MANIFESTS_READ_AS_LETTERS = ("package.json", "requirements.txt", "pyproject.toml", "Gemfile", "go.mod",
+                              "Cargo.toml")
+
+
+def _let_go_of_a_stage_letters_in_a_name_raised(ctx: GitContext) -> str:
+    """Take back the ratchet's marker for a stage only letters inside a name reached.
+
+    The probe read a payment or auth SDK's name anywhere in a manifest's text, so `pinstripe-css`
+    described as "not paypal-related" made a repository revenue, and the ratchet holds a stage
+    reached for good. A marker goes when today's tree, read that old way, reaches its stage and,
+    read by the manifests' grammar, does not; one nothing in the tree explains is a stage reached
+    by something since removed, which is what the ratchet is for, and stays.
+    """
+    from . import stage
+
+    signals = stage.probe(ctx)
+    now = stage.ORDER[stage.classify(signals)]
+    text = "\n".join(stage._read(where / name).lower() for where in stage._project_dirs(ctx.worktree_root)
+                     for name in _MANIFESTS_READ_AS_LETTERS if (where / name).is_file())
+    signals.has_payment_dep = any(name in text for name in _LETTERS_FOR_PAYMENT)
+    signals.has_auth_dep = any(name in text for name in _LETTERS_FOR_AUTH)
+    then = stage.ORDER[stage.classify(signals)]
+    let_go = [name for name, order in stage.ORDER.items()
+              if now < order <= then and stage._reached_path(ctx, name).exists()]
+    for name in let_go:
+        stage._reached_path(ctx, name).unlink()
+    return (f"the stage {', '.join(let_go)} was let go: letters inside a name in a manifest had "
+            "reached it, and no dependency the manifests list does") if let_go else ""
 
 
 def _absorb_scratch_todos(ctx: GitContext) -> str:
@@ -2315,6 +2353,7 @@ _REPAIRS = {
     "0057-stamp-the-diff-each-merge-word-named": (2, _stamp_the_diff_each_merge_word_named),
     "0058-close-settled-hand-offs": (1, _close_hand_offs_a_settled_pull_request_left),
     "0059-forget-switches-a-second-reader-recorded": (1, _forget_switches_a_second_reader_recorded),
+    "0060-let-go-of-a-stage-letters-in-a-name-raised": (1, _let_go_of_a_stage_letters_in_a_name_raised),
 }
 
 
@@ -2625,23 +2664,100 @@ def parked_by_hand(ctx: GitContext) -> list[Path]:
     pointer, leaving ` m vendor/upstream` in the founder's status, and filed a card for it.
     Decision 0005 bounds this write to files a session wrote as a stand-in, and a session
     writes into this repository, not into the ones it vendors.
+
+    A session's by the record of it, never by the name alone: a transcript of this repository
+    holds the Write that created the file (`made_by_a_session`), and no commit had it before
+    that Write. The name only picks what is worth looking for: a committed, hand-kept
+    `docs/TODO-launch-checklist.md` matched it and would have been rewritten to a pointer. A
+    file no session made is left where it is, and `registries` reports it if it tracks work.
     """
     root = ctx.worktree_root
     listed = _git_out(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard",
                              "--", ":(glob)**/TODO-*.md"])
-    found: list[Path] = []
-    for relative in sorted(set(listed.split("\0"))):
-        if not _PARKED_BY_HAND.search(relative) or any(
-                part in _SKIP for part in PurePosixPath(relative).parts):
-            continue
-        path = root / relative
+    named = [relative for relative in sorted(set(listed.split("\0")))
+             if _PARKED_BY_HAND.search(relative)
+             and not any(part in _SKIP for part in PurePosixPath(relative).parts)
+             and not is_ignored(ctx, relative) and not _a_pointer(root / relative)]
+    made = made_by_a_session(ctx, set(named)) if named else {}
+    return [root / relative for relative in named
+            if relative in made and not _committed_before(root, relative, made[relative])]
+
+
+def _a_pointer(path: Path) -> bool:
+    """Whether this file is one `adopt` already left, or cannot be read at all."""
+    try:
+        return POINTER in path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+
+
+# A Write that made a new file, as the harness files its result: `toolUseResult` of type
+# `create` with the absolute `filePath` (Claude Code 2.1.3xx). An update is `update`, so a file
+# that was there before the session wrote to it never reads as the session's.
+_CREATED = b'"type":"create"'
+
+
+def made_by_a_session(ctx: GitContext, wanted: set[str]) -> dict[str, float]:
+    """Of `wanted`, paths relative to a tree, those a Write of a session of this repository
+    created, in any of its trees, each with the earliest moment one did."""
+    from . import spend
+
+    names = {PurePosixPath(relative).name.encode() for relative in wanted}
+    made: dict[str, float] = {}
+    for transcript in spend.transcripts(ctx):
         try:
-            if POINTER in path.read_text(encoding="utf-8", errors="replace"):
-                continue
+            with open(transcript, "rb") as handle:
+                found = [_created(raw) for raw in handle
+                         if _CREATED in raw and any(name in raw for name in names)]
         except OSError:
             continue
-        found.append(path)
-    return found
+        for file_path, when in filter(None, found):
+            relative = _in_a_tree(ctx, file_path)
+            if relative in wanted:
+                made[relative] = min(when, made.get(relative, when))
+    return made
+
+
+def _created(raw: bytes) -> tuple[str, float] | None:
+    """(the file a Write created, when) where this transcript line records one."""
+    from . import founder
+
+    try:
+        entry = json.loads(raw)
+    except ValueError:
+        return None
+    result = entry.get("toolUseResult") if isinstance(entry, dict) else None
+    if not isinstance(result, dict) or result.get("type") != "create" \
+            or not isinstance(result.get("filePath"), str):
+        return None
+    return result["filePath"], founder.moment(entry.get("timestamp"))
+
+
+def _in_a_tree(ctx: GitContext, file_path: str) -> str:
+    """`file_path` relative to the working tree of this repository it lies in, or "": a tree
+    under the plugin's home first, then any tree git lists, then the main checkout."""
+    from . import gitpolicy, worktree
+    from .gitctx import GitError
+
+    try:
+        path = Path(file_path).resolve()
+        home, main = worktree.home_of(ctx).resolve(), worktree.main_checkout(ctx)
+        trees = gitpolicy.working_trees(ctx)
+    except (OSError, GitError):
+        return ""
+    if path.is_relative_to(home) and len(path.relative_to(home).parts) > 1:
+        return PurePosixPath(*path.relative_to(home).parts[1:]).as_posix()
+    for tree in sorted(trees, key=lambda tree: -len(tree.parts)) + [main]:
+        if path.is_relative_to(tree):
+            return path.relative_to(tree).as_posix()
+    return ""
+
+
+def _committed_before(tree: Path, relative: str, moment: float) -> bool:
+    """Whether a commit already held this path before `moment`: then it was somebody's file
+    before the session created one of that name, and that one is not the session's to adopt."""
+    added = _git_out(tree, ["log", "--all", "--diff-filter=A", "--format=%ct", "--", relative])
+    return any(int(stamp) < moment for stamp in added.split() if stamp.isdigit())
 
 
 def adopt(ctx: GitContext, path: Path) -> str:
