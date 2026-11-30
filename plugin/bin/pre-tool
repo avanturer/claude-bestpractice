@@ -45,7 +45,8 @@ LAST_CALL_AT = "_last_call_at"
 POLL_GAP = 5.0
 
 # The files that decide what the gates do. Everything else under .claude/claude-bestpractice/ is
-# the agent's to write — tasks, decisions, dead ends are all meant to be written by it.
+# the agent's to write — decisions and dead ends directly, cards through `claude-bp-plan`
+# (`_a_card_written`).
 # These are not: they are the rules, and the party being ruled does not amend them.
 PROTECTED_STATE = (
     ".claude/claude-bestpractice/config.json",
@@ -510,6 +511,33 @@ def _relative_in(path: Path, *roots: Path) -> list:
     return out
 
 
+LEDGER_REFUSAL = (
+    "claude-bestpractice: {card} is the ledger, and `claude-bp-plan` is the only thing that "
+    "writes it: a card written by hand is one the board, the claim lock and the Stop gate never "
+    "agreed to (decision 0005).\n"
+    '  File a card:   claude-bp-plan add "<what the work is>" --paths <files> '
+    '--done-when "<what has to become true>"\n'
+    "  Change one:    claude-bp-plan update <id> --paths <files>\n"
+    "  Move one:      claude-bp-plan claim|pause|done <id>\n"
+    "  Read them:     claude-bp-plan list, or cat the card."
+)
+
+
+def _a_card_written(ctx, absolute: list[Path]) -> str:
+    """The first of these writes that lands in a tree's ledger, as that tree names it.
+
+    `Write` and `echo >` of `plan/next/9999-fake.md` went through, from the tree and into the
+    main checkout from a linked one: the ledger is out of git and ignored, so every rule that
+    spares an ignored file spared it too.
+    """
+    ledger = f"{store.TIER_A_DIRNAME}/{plan.PLAN_DIR}".casefold()
+    for _tree, rel in _landed(ctx, absolute):
+        folded = rel.casefold()
+        if folded == ledger or folded.startswith(ledger + "/"):
+            return rel
+    return ""
+
+
 def _founders_state(ctx, absolute: list) -> list:
     """Enforcement state in the main checkout, written from another tree.
 
@@ -972,6 +1000,23 @@ def _card_commands(ctx, event, paths: str, path: str = "") -> str:
                 f"  then: claude-bp-plan claim {opened.id}")
     return (f'  claude-bp-plan add "<what you are about to do>" --paths {paths} {done_when}\n'
             "  then: claude-bp-plan claim <id>   (or claim the task you are on)")
+
+
+def _and_a_card(ctx, event, rec, cfg, absolute: list[Path]) -> str:
+    """The card demand of the same write, said with the refusal that comes before it.
+
+    A 20 KB heredoc was generated three times: refused as written in the main checkout, then
+    redone in the tree and refused for no card, then passed. The card is the session's, not
+    the tree's, so a claim made here holds where the write is redone (`_holds_a_card`).
+    """
+    if not (cfg.require_task and rec.task_statement):
+        return ""
+    unlisted = _unlisted(ctx, event.session_id, absolute)
+    if not unlisted:
+        return ""
+    return (f"\n  And before redoing it: nothing on the board says this session is working on "
+            f"{unlisted}, which is refused next. Claim it now, from here:\n"
+            + _card_commands(ctx, event, shlex.quote(unlisted), unlisted))
 
 
 def _ledger_covers(ctx, session_id: str, touched: list[str]) -> bool:
@@ -2883,7 +2928,7 @@ def main() -> None:
         if not cfg.protect_trunk:
             breaches = [b for b in breaches if "is the trunk" not in b]
         if breaches:
-            deny(ctx, rec, breaches[0])
+            deny(ctx, rec, breaches[0] + _and_a_card(ctx, event, rec, cfg, absolute))
 
     # The switch above, and who is allowed to throw it. `config.json` is refused to
     # sessions outright; the project settings file is not, and must not be — it carries
@@ -2999,6 +3044,10 @@ def main() -> None:
         # And a risky path written with nothing frozen: said once per tree, refused never (#428).
         risk_noted = freeze.unplanned_risk(ctx, writing_now)
 
+        card = _a_card_written(ctx, absolute)
+        if card:
+            deny(ctx, rec, LEDGER_REFUSAL.format(card=card))
+
         protected = [rel for rel in writing_now if _protected_state(rel)]
         protected += _founders_state(ctx, absolute)
         if protected:
@@ -3012,7 +3061,8 @@ def main() -> None:
                 "of those: no command sets it, it is detected from the project, and where "
                 "detection is wrong the founder edits this file themselves — so ask them "
                 "rather than looking for a command. Everything else under "
-                ".claude/claude-bestpractice/ is yours to write."
+                ".claude/claude-bestpractice/ is yours to write, the ledger through "
+                "`claude-bp-plan`."
             )
 
         # Bash is a write tool. An agent writes files with heredocs, `>`, `tee` and

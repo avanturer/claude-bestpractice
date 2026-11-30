@@ -2472,8 +2472,10 @@ class TestTheEnforcementStateIsNotTheAgentsToEdit(GateCase):
             self.decide("Write", {"file_path": str(self.repo / "a.py"), "content": "x = 2\n"}),
             "allow",
         )
+        # A card is not among them: `claude-bp-plan` writes the ledger in its own process, and a
+        # card written by hand is refused naming it (card 0034, decision 0005).
         task = self.repo / ".claude" / "claude-bestpractice" / "plan" / "next" / "0001.md"
-        self.assertEqual(self.decide("Write", {"file_path": str(task), "content": "task"}), "allow")
+        self.assertEqual(self.decide("Write", {"file_path": str(task), "content": "task"}), "deny")
 
 
 class TestANodIsNotATaskStatement(GateCase):
