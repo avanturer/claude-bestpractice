@@ -528,11 +528,11 @@ def who_works_in(ctx: GitContext, tree: Path, me: SessionRecord | None = None) -
     they told fuddy-71 that fuddy-71 worked there, as if it were somebody else (#263).
     """
     where = tree.resolve()
-    return ", ".join(_as_seen_by(me, rec) for rec in one_per_session(live_sessions(ctx))
+    return ", ".join(as_seen_by(me, rec) for rec in one_per_session(live_sessions(ctx))
                      if Path(rec.worktree).resolve() == where)
 
 
-def _as_seen_by(me: SessionRecord | None, rec: SessionRecord) -> str:
+def as_seen_by(me: SessionRecord | None, rec: SessionRecord) -> str:
     """`label`, marked with what `rec` is to `me` where the two are one chat."""
     if me is None or not same_chat(me, rec):
         return label(rec)
@@ -1397,8 +1397,10 @@ def elsewhere_on(ctx: GitContext, relpath: str, session_id: str,
     its own tree under the chat's harness id, and each file it shared with the chat woke the
     chat with a notice about itself, a dozen in ten minutes from nine agents (#386). The chat
     merges what its agents bring back; a `claude -p` it started is passed over the same way.
-    Two of its agents, or two `claude -p` it started, share that harness id too, and are
-    siblings each merging into the chat without the other: they still hear of each other.
+    Nor two agents of one chat: each runs inside the chat's CLI, so a note queued for one is
+    drained into the chat's own socket, and the chat that sent both was told about itself,
+    dozens of times a day (decision 0129). Two `claude -p` it started are CLIs of their own,
+    each with its own socket: they still hear of each other.
     `agent_id` is the hook's for the call asking, as `acquire_lease` takes it.
     """
     table = _lease_table(store.read_json(_leases_path(ctx), default={}))
@@ -1426,18 +1428,16 @@ def elsewhere_on(ctx: GitContext, relpath: str, session_id: str,
 
 def _a_chat_and_its_own(one: dict[str, Any], other: dict[str, Any]) -> bool:
     """Of two claims under one harness id, is one the chat's and the other its own hand's, an
-    agent's or a `claude -p`'s, or are both the chat's? False for two siblings.
+    agent's or a `claude -p`'s, or are both the chat's or its agents'? False for two siblings.
 
-    Two agent ids are two agents of the chat, and one id is one agent in two trees. Otherwise
-    the CLI process decides, as the claims recorded it: an agent runs inside its chat's, so one
-    process is the chat and its agent; a `claude -p` is a CLI of its own under the chat's, so
-    one process above the other is the chat and its `claude -p`, two side by side are siblings,
-    and an agent beside a `claude -p` is too. Where either pid is not a CLI's, nothing tells
+    The CLI process decides, as the claims recorded it: an agent runs inside its chat's, so one
+    process is the chat, its agents, or two of them, all of whose notes reach the one chat
+    (decision 0129); a `claude -p` is a CLI of its own under the chat's, so one process above
+    the other is the chat and its `claude -p`, two side by side are siblings, and an agent
+    beside a `claude -p` is too. Where either pid is not a CLI's, nothing tells
     them apart, and they are a chat and its own, as #386 asked.
     """
     agents = [str(claim.get("agent_id") or "") for claim in (one, other)]
-    if all(agents):
-        return agents[0] == agents[1]
     pids = [int(claim.get("pid") or 0) if claim.get("pid_trust") == PID_TRUST_OWNER else 0
             for claim in (one, other)]
     if min(pids) <= 0 or pids[0] == pids[1]:

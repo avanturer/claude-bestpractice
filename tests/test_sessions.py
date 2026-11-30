@@ -339,9 +339,10 @@ class TestCrossWorktree(RepoCase):
         self.assertEqual([], sessions.elsewhere_on(wt_ctx, "src/shared.py", agent, "a1"))
         self.assertEqual([], sessions.elsewhere_on(main_ctx, "src/shared.py", chat))
 
-    def test_two_agents_of_one_chat_hear_of_each_other(self):
-        """Siblings: each merges into the chat, and neither knows the other edits the file too.
-        The #386 fix passed over every id of the chat's harness, and they went unheard."""
+    def test_two_agents_of_one_chat_are_not_told_of_each_other(self):
+        """Both run inside the chat's CLI, so a note to either is drained into the chat's own
+        socket: the agent never reads it, and the chat that sent both was told about itself
+        dozens of times a day (decision 0129). Two `claude -p` still hear, below."""
         from claude_bestpractice import hookio
         from claude_bestpractice.gitctx import resolve
 
@@ -353,8 +354,8 @@ class TestCrossWorktree(RepoCase):
         self.assertIsNone(sessions.acquire_lease(main_ctx, chat, "src/shared.py"))
         self.assertIsNone(sessions.acquire_lease(first, one, "src/shared.py", agent_id="a1"))
         self.assertIsNone(sessions.acquire_lease(second, two, "src/shared.py", agent_id="a2"))
-        self.assertEqual([one], sessions.elsewhere_on(second, "src/shared.py", two, "a2"))
-        self.assertEqual([two], sessions.elsewhere_on(first, "src/shared.py", one, "a1"))
+        self.assertEqual([], sessions.elsewhere_on(second, "src/shared.py", two, "a2"))
+        self.assertEqual([], sessions.elsewhere_on(first, "src/shared.py", one, "a1"))
         self.assertEqual([], sessions.elsewhere_on(main_ctx, "src/shared.py", chat))
 
     @unittest.skipIf(sessions._ancestors(os.getpid()) is None, "no /proc to tell processes apart")

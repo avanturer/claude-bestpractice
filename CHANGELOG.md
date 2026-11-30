@@ -106,6 +106,9 @@ the ones this release's own session met, and what keeps the next ones from shipp
   has gone, and how long its last run to the end took, whichever repository it is in.
 
 ### Wrong reports and missing ones
+- **A chat is not told about its own agents** (decision 0129): two agents of one chat on one file
+  queued "… is editing … too" into the chat's own socket, dozens a day; the board and `claude-bp
+  status` name the chat's agents' trees as "this chat's agents", never as other live sessions.
 - **`claude-bp-plan add/update/park --paths` keeps every file given**: `--paths a b`, `--paths a
   --paths b` and comma lists merge; a second `--paths` was dropped without a word.
 - **A branch's type is read off whole words** (`worktree.branch_type`): "latest" is no `test/`,

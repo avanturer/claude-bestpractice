@@ -419,6 +419,32 @@ def _siblings(ctx: GitContext, me: SessionRecord, others: list[SessionRecord]) -
     return [rec for rec in others if rec.session_id not in mine]
 
 
+def this_chats_agents(ctx: GitContext, me: SessionRecord,
+                      records: list[SessionRecord]) -> list[SessionRecord]:
+    """The records of `me`'s chat standing in a tree this plugin made for it, other than the one
+    `me` stands in: its agents', sent off with `isolation: "worktree"` (decision 0129).
+
+    Told apart by the harness id they share with the chat and the registry of trees made for it,
+    never by the pid: where no pid names the CLI they were listed as other live sessions, under
+    the chat's own name, and `claude-bp status` gave each a row of its own.
+    """
+    from . import hookio, worktree
+
+    trees = worktree.made_for(ctx, hookio.harness_of(me.session_id, me.worktree))
+    trees.discard(Path(me.worktree).resolve())
+    return [rec for rec in records
+            if sessions.same_chat(me, rec) and Path(rec.worktree).resolve() in trees]
+
+
+def agents_line(agents: list[SessionRecord]) -> list[str]:
+    """The trees of this chat's agents, said as theirs, or nothing where it has none live."""
+    trees = sorted({Path(rec.worktree).name for rec in agents})
+    if not trees:
+        return []
+    return [f"THIS CHAT'S AGENTS ({len(trees)}), not other sessions, each in a tree made for "
+            f"this chat and merging back here: {', '.join(trees)}"]
+
+
 def render(
     ctx: GitContext,
     me: SessionRecord,
@@ -434,7 +460,9 @@ def render(
     where each is read in full. Only then is the rest cut, at a line.
     """
     leases = leases or {}
-    others = sessions.one_per_session(_siblings(ctx, me, others))
+    agents = this_chats_agents(ctx, me, others)
+    others = sessions.one_per_session([rec for rec in _siblings(ctx, me, others)
+                                       if rec not in agents])
     now = time.time()
     head = [f"repo {ctx.worktree_root.name} | branch {me.branch} | baseline {me.baseline_commit[:12] or 'unborn'}",
             *_alerts(ctx), *_held_lines(ctx, me)]
@@ -448,7 +476,7 @@ def render(
     if tried:
         parts["tried"] = ["", tried]
 
-    parts["sessions"] = ["", *_sessions_block(ctx, others, leases, now)]
+    parts["sessions"] = ["", *_sessions_block(ctx, others, leases, now), *agents_line(agents)]
 
     # Suppressed, not deleted. A claim whose subject was rewritten underneath it is
     # usually still mostly right, and stale context is measurably worse than none —
