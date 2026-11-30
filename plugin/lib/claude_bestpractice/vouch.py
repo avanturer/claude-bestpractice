@@ -197,6 +197,27 @@ _REDIRECTS = {">", ">>", "<", ">|", "<<", "<<<", "&>", ">&", "<&"}
 _INDIRECTION = re.compile(r"[$`]|\$\(|<\(")
 
 
+def _without_duplications(argv: list[str]) -> list[str]:
+    """`argv` less each `N>&M` that only joins one descriptor onto another, which writes no
+    file: `python3 -m pytest -q 2>&1 | tail -3` was declined as a redirection, though
+    `claude-bp status` says this project's checks are vouched in any spelling. `>&word` with a
+    word that is not a descriptor number writes that file, and stays."""
+    out: list[str] = []
+    skip = False
+    for index, token in enumerate(argv):
+        if skip:
+            skip = False
+            continue
+        target = argv[index + 1] if index + 1 < len(argv) else ""
+        if token == ">&" and not isinstance(token, shellcmd._Quoted) and target in ("1", "2"):
+            if out and isinstance(out[-1], shellcmd._Descriptor) and out[-1] in ("1", "2"):
+                out.pop()
+            skip = True
+            continue
+        out.append(token)
+    return out
+
+
 def _accountable(argv: list[str]) -> bool:
     """Is every token of this segment something the rules below actually looked at?
 
@@ -519,6 +540,7 @@ def _judge(root: Path, here: Path, clone: Path | None, argv: list[str],
     line with it, because `allow_tool` approves the line and there is no half of it to
     approve. A commit is judged only where `may_commit` says a write would be allowed.
     """
+    argv = _without_duplications(argv)
     if not _accountable(argv):
         return None, ""
     if _program(argv) in _NAVIGATION:
@@ -626,7 +648,7 @@ def _in_our_bin(token: str) -> bool:
 
     if not token:
         return False
-    found = token if ("/" in token or "\\" in token) else (shutil.which(token) or "")
+    found = token if ("/" in token or "\\" in token) else (shutil.which(token) or _ours(token))
     if not found:
         return False
     try:
@@ -634,6 +656,18 @@ def _in_our_bin(token: str) -> bool:
     except OSError:
         return False
     return resolved.parent == _OWN_BIN and resolved.name.startswith("claude-bp")
+
+
+def _ours(name: str) -> str:
+    """`name` in this install's `bin/`, for a bare name the hook's own PATH does not hold.
+
+    Claude Code puts a plugin's `bin/` on the SESSION's PATH, and the hook process need not
+    have it (seen with `--plugin-dir`): `claude-bp-plan claim 0001`, as the card gate prints
+    it, was put to the founder three times in acceptEdits mode (decisions 0017, 0020). A name
+    some other directory on the hook's PATH answers to is still that one's, never this.
+    """
+    candidate = _OWN_BIN / name
+    return str(candidate) if candidate.is_file() else ""
 
 
 # `discard_changes` is absent by design: it is the one exit that destroys work, and no

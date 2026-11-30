@@ -13,6 +13,9 @@ the ones this release's own session met, and what keeps the next ones from shipp
 - **The hand-off lists the merge gate's own items** (no independent review of this diff, CI or
   runner files changed), so the founder's `+merge` after it covers what it was shown, and
   "passes every check" is said only of what the merge lets through.
+- **A card is written only by `claude-bp-plan`** (decision 0005). `Write` and `echo >` of
+  `plan/next/9999-fake.md`, from the tree or into the main checkout from a linked one, went
+  through, and the plugin even vouched for them; each is refused now, naming the command.
 
 ### The next wrong refusal is found before it ships
 - **`make check-fast` runs `make replay`** (decision 0124): this tree's gates and `origin/main`'s
@@ -45,6 +48,13 @@ the ones this release's own session met, and what keeps the next ones from shipp
   worktree's own branch read as a push of the copy's trunk.
 
 ### Wrong refusals
+- **The plugin's own commands need no approval by their bare name**, and **this project's check
+  piped on after `2>&1` is still the check.** `claude-bp-plan claim 0001`, as the card gate
+  prints it, was put to the founder three times in acceptEdits mode where the hook's PATH lacked
+  `bin/` (`--plugin-dir`); it is found in this install's `bin/` now. `python3 -m pytest -q 2>&1 |
+  tail -3` got no allow: `2>&1` and `>&2` write no file.
+- **A write refused in the main checkout also says the card it needs**, with the `claude-bp-plan`
+  command: a 20 KB heredoc was generated three times, refused for the checkout, then for no card.
 - **What one real session met, from a project's own chat (the YooKassa hackathon, 2.24.1).** A
   placeholder in a test file (`test-session-secret`) is no credential, and a random one there
   still is; a `printf` whose value a substitution fills at run time holds no literal secret, a
