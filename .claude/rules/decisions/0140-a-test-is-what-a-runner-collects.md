@@ -28,8 +28,6 @@ TODO 0047) and 0138 (`is_test_file`).
 ## Why
 > в целом в плагине не должно быть костыля
 
-> продолжай все дальше чинить до полного конца и не уходи в костыли и бесконечные исправления костылей
-
 Five lists of examples answered the one question and disagreed: `spec/models/user_spec.rb` was a
 test to the merge route and not to a freeze, `src/FooTest.java` to the merge route and not to the
 review, `config/latest.py` was a test to onboarding, and a `python_files = check_*.py` suite was
@@ -40,11 +38,8 @@ names (`tests/test_one_test_classifier.py`), the rules agree with each runner ex
 - **One regex of test-shaped names.** It is the list of examples this replaces.
 - **Reading jest, vitest and mocha configuration.** Their files are mostly code, which a gate does
   not run; the founder asked for no rocket science, and their defaults cover what is common.
-- **`testpaths` narrowing what a test is.** It says where a run looks, not what a test is called.
 
 ## Cost accepted
-A project that renames its JavaScript tests by `testMatch` has them read by the defaults. nose's
-`testMatch` is the only rule found that collects `foo_tests.py`, and with it `run_tests.py` reads
-as a test. .NET's real rule is the Test SDK in a `.csproj`; its templates' directory names stand
-in. A freeze standing at the upgrade has the files the runners now call tests taken out of its
+Tests renamed by a JavaScript runner's config are read by its defaults; `run_tests.py` reads as
+a nose test. A freeze standing at the upgrade has the files the runners now call tests taken out of its
 product snapshot (repair 0063).

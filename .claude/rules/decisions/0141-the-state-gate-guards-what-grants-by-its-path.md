@@ -19,14 +19,10 @@ line is refused when a word `shellcmd.parse` hands on, quotes removed, resolves 
 command runs (a `cd` earlier on the line, git's `-C`, a shell's `-c` line) to one of those files
 or a directory holding one**, in a redirection that writes or in a command not on a short read list
 (`cat`, `less`, `head`, `tail`, `grep`, `rg`, `jq`, `wc`, `stat`, `ls`, `file`, `diff`;
-git's `log`, `show`, `diff`, `status`, and `add`/`commit`, which leave the file as it is).
-
-This supersedes decision 0084 and the state-gate parts of 0139. The threat is an honest mistake (a
-cleanup, a fix aimed at the wrong file, `rm -rf .claude/claude-bestpractice`), not an adversary.
+git's `log`, `show`, `diff`, `status`, and `add`/`commit`, which leave the file as it is). Supersedes 0084 and the state-gate parts of 0139. The threat is an honest
+mistake (`rm -rf .claude/claude-bestpractice`), not an adversary.
 
 ## Why
-> доделай потом до конца потом все разом замерджим ... ты все делаешь без рокетсайнса как надо
-
 > в целом в плагине не должно быть костыля
 
 The gate it replaces judged a word by its name and by every spelling a brace or a quote could
@@ -41,11 +37,9 @@ file is exact, and needs no list of spellings.
   cleanups and reads that harmed nothing.
 - **Reading braces, patterns, variables and code for the path they might spell.** That is a
   sandbox's job, done badly by a parser; the threat it served is not this one.
-- **A name rule beside the path rule.** A name is not a place: it was the false refusals.
 
 ## Cost accepted
 A path the line builds at run time (a variable, `$(…)`, a brace, a glob, an interpreter's code, a
 flag glued to it like `--out=…`) is not seen. A read outside the short list, `cp`, `sed -n`,
-`awk`, `find`, on a guarded file is refused; it goes through `cat`. A read program with a door
-of its own (`rg --pre`) is not asked about the door. The brace engine (`brace_expanded`,
+`awk`, `find`, on a guarded file is refused; it goes through `cat`. The brace engine (`brace_expanded`,
 `can_spell`) is gone from `shellcmd`. No repair: no stored state changes.
