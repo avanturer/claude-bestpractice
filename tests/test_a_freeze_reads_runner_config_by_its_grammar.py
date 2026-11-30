@@ -155,7 +155,7 @@ class TestAFreezeRecordedBeforeIsStampedAgain(FrozenCase):
         self.frozen("tests/test_new.py")
         record = self.record()
         record["sections"]["pyproject.toml"] = self.OLD_STAMP
-        freeze.store.write_json(freeze.record_path(self.ctx()), record)
+        freeze.store.write_json(freeze.record_path(self.ctx(), self.card), record)
 
     def test_an_untouched_section_reads_as_moved_until_the_repair(self):
         self.assertEqual(["pyproject.toml"], freeze.moved(self.ctx()))

@@ -37,9 +37,11 @@ printed output is all that enters your context.
 6. **Freeze them**: `claude-bp freeze <card> <test files>` (`--refactor` for tests of behaviour
    that stays). It runs them, refuses tests that do not fail now, and from then on no write in
    this tree reaches them, the helpers and fixtures you changed beside them or the runners'
-   configuration until the card is done or withdrawn, or the founder's `+refreeze`. Until
-   product code changes after the freeze, the tests are still yours: amend them on a review's
-   findings and run the same freeze again; it again refuses tests that do not fail.
+   configuration until the card is done or withdrawn, or the founder's `+refreeze`. Each card
+   has its own freeze: planners of other cards in this tree freeze theirs beside yours, and a
+   test another card froze as acceptance is not yours to name. Until product code changes after
+   the freeze, the tests are still yours: amend them on a review's findings and run the same
+   freeze again; it again refuses tests that do not fail.
 
 ## Output
 
