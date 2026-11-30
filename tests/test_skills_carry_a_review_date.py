@@ -160,11 +160,5 @@ class TestAStaleSkillIsNamed(unittest.TestCase):
         principles = next(skill for skill in skills.ours() if skill.name == "principles")
         self.assertIsNone(principles.due())
 
-    def test_status_names_it_with_its_dates(self):
-        said = skills.overdue_line(TODAY)
-        self.assertIn("trends (reviewed 2026-01-01, due 2026-05-01)", said)
-        self.assertNotIn("principles", said)
-        self.assertNotIn("current (", said)
-
-    def test_nothing_is_said_when_nothing_is_due(self):
-        self.assertEqual("", skills.overdue_line(datetime.date(2026, 2, 1)))
+    def test_nothing_is_due_before_its_date(self):
+        self.assertEqual([], skills.overdue(skills.ours(), datetime.date(2026, 2, 1)))

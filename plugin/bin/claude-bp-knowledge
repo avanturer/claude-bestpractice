@@ -11,7 +11,9 @@ that survives contact with someone who is shipping.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
@@ -22,8 +24,8 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, hookio, knowledge  # noqa: E402
-from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
+from claude_bestpractice import __version__, drafts, hookio, knowledge  # noqa: E402
+from claude_bestpractice.gitctx import GitError, resolve_for_cli  # noqa: E402
 
 PRODUCT_TEMPLATE = """# Product
 
@@ -143,6 +145,28 @@ def cmd_index(ctx) -> int:
     return 0
 
 
+def cmd_decision(ctx, title: str, paths: str) -> int:
+    """A new decision record under the next number the clone's counter gives (decision 0143), so
+    two trees writing one at once never take the same number, and the index with it. Prints its
+    path."""
+    try:
+        number = drafts.next_number(ctx)
+    except GitError as unlisted:
+        print(f"not written: git could not list this clone's trees to number it ({unlisted}). "
+              "Run the same command again once `git worktree list` answers.", file=sys.stderr)
+        return 1
+    words = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60].rstrip("-") or "decision"
+    path = ctx.worktree_root / knowledge.DECISIONS_DIR / f"{number:04d}-{words}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(DECISION_TEMPLATE.replace("<short imperative title>", title.strip())
+                    .replace("src/**", paths.strip() or "src/**")
+                    .replace("<YYYY-MM-DD>", time.strftime("%Y-%m-%d")), encoding="utf-8")
+    index = ctx.worktree_root / knowledge.RULES_DIR / knowledge.INDEX
+    index.write_text(knowledge.build_index(ctx), encoding="utf-8")
+    print(path.relative_to(ctx.worktree_root).as_posix())
+    return 0
+
+
 def cmd_brief(ctx) -> int:
     print(knowledge.subagent_brief(ctx) or "(knowledge layer empty)")
     return 0
@@ -160,6 +184,9 @@ def main() -> int:
     sub.add_parser("validate", help="check caps, anchors and decision records")
     sub.add_parser("index", help="regenerate the decision index")
     sub.add_parser("brief", help="print what a subagent would receive")
+    decision = sub.add_parser("decision", help="write a new decision record under the next free number")
+    decision.add_argument("title", help="the decision in a few words")
+    decision.add_argument("--paths", default="", help="the files it governs, comma separated")
 
     args = parser.parse_args()
     ctx = resolve_for_cli()
@@ -170,6 +197,8 @@ def main() -> int:
         return cmd_validate(ctx)
     if args.command == "index":
         return cmd_index(ctx)
+    if args.command == "decision":
+        return cmd_decision(ctx, args.title, args.paths)
     return cmd_brief(ctx)
 
 

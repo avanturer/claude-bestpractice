@@ -84,13 +84,6 @@ class TestTheSameShapeOneGateOver(RepoCase):
     """`PRODUCTION_DEPLOY` matched flags anywhere in the line. Not reported — nobody had
     tried to write about a deploy yet — and found by looking for the shape #76 describes."""
 
-    def setUp(self) -> None:
-        super().setUp()
-        # The migration gate is off below `traction`, so a prototype fixture proves
-        # nothing about it either way — the first version of this test asserted a refusal
-        # that had never been switched on.
-        self.configure(stage_override="traction")
-
     def bash(self, command: str) -> str:
         return gate_decision(self.repo, command)
 

@@ -615,15 +615,7 @@ class TestLookingDoesNotWrite(CICase):
             "`status` mutated the repository it was asked to report on",
         )
 
-    def test_the_gates_still_record_the_stage(self):
-        """The write was not wrong, only its caller. Something must still ratchet."""
-        from claude_bestpractice import stage
-
-        self.write("package.json", '{"dependencies": {"stripe": "^14.0.0"}}')
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        self.assertEqual(stage.recorded_stage(self.ctx()), stage.REVENUE)
-
-    def test_a_session_start_leaves_a_prototype_clean_too(self):
+    def test_a_session_start_leaves_a_new_repository_clean_too(self):
         """`status` was fixed and the gates were not, so the file came back anyway.
 
         Reported from a real install: `git status` in a repository that had done nothing

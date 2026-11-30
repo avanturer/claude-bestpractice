@@ -19,7 +19,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, sid
 
-from claude_bestpractice import fuse, spend, store
+from claude_bestpractice import spend, store
 
 
 def line(ident: str, read: int = 0, written: int = 0, out: int = 0, fresh: int = 0,
@@ -320,22 +320,6 @@ class TestWhereItLooks(RepoCase):
             found = spend.transcripts(self.ctx(), home=home)
         self.assertEqual(sorted([mine, tree, beside]), sorted(found))
 
-    def test_a_session_the_fuse_holds_is_counted_where_it_was_started(self):
-        """#425: a session started in a folder above the repository, one that is no repository
-        itself, is filed under that folder's name. The fuse names it, and its transcript and its
-        subagents' are counted; the folder's other sessions are not."""
-        home = self.home()
-        above = self.repo.parent
-        own = self.project(home, above, "s1.jsonl")
-        agent = self.project(home, above, "s1/subagents/agent-1.jsonl")
-        self.project(home, above, "somebody-else.jsonl")
-        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": ""}):
-            fuse.claimed(self.ctx(), "0007", sid(self.repo, "s1"), at=1000)
-            found = spend.transcripts(self.ctx(), home=home)
-            self.assertEqual(sorted([own, agent]), sorted(found))
-            self.assertEqual(sorted([own, agent]),
-                             sorted(spend.session_files("s1", home=home)))
-
     def test_a_session_that_worked_here_is_counted_where_it_was_started(self):
         """#433: with no card held, a session started a folder above the repository read as none
         of its own, and the start's skill listing came from no transcript. A record here names it."""
@@ -346,10 +330,12 @@ class TestWhereItLooks(RepoCase):
         home = self.home()
         above = self.repo.parent
         own = self.project(home, above, "s2.jsonl")
+        agent = self.project(home, above, "s2/subagents/agent-1.jsonl")
         self.project(home, above, "somebody-else.jsonl")
         records.register(self.ctx(), session_record_for(self.ctx(), sid(self.repo, "s2"), os.getpid()))
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": ""}):
-            self.assertEqual([own], spend.transcripts(self.ctx(), home=home))
+            self.assertEqual(sorted([own, agent]), sorted(spend.transcripts(self.ctx(), home=home)))
+            self.assertEqual(sorted([own, agent]), sorted(spend.session_files("s2", home=home)))
 
     def test_only_the_days_asked_for(self):
         home = self.home()

@@ -26,7 +26,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 _upgrade.handover(Path(__file__))
 
 from claude_bestpractice import __version__, board, ci, conflicts, defects, delivery, drafts, hookio, knowledge, onboard, pullrequest  # noqa: E402
-from claude_bestpractice import config, fuse, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, skillcheck, skills, skilluse, spend, stage, startup, upgrade, vouch  # noqa: E402
+from claude_bestpractice import config, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, skilluse, spend, startup, upgrade, vouch  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve, resolve_for_cli  # noqa: E402
 
 BOLD = "\033[1m" if sys.stdout.isatty() else ""
@@ -41,10 +41,6 @@ def heading(text: str) -> None:
 
 
 def cmd_status(ctx) -> int:
-    # `record=False`: reading the status must not write a stage marker into the working
-    # tree. It did, and left it untracked, so `git status` came back dirty after a
-    # command whose entire job is to look.
-    resolved_stage, signals = stage.current(ctx, record=False)
     counts = plan.summary(ctx)
     # Asked of Claude Code once: each session by the name it answers to, once, at the tree it
     # works in, and none whose process has moved to another conversation (#253).
@@ -64,7 +60,6 @@ def cmd_status(ctx) -> int:
     pending = drafts.pending(ctx)
 
     print(f"{BOLD}claude-bestpractice {__version__}{OFF}  {ctx.repo_name} @ {ctx.branch}")
-    print(f"{DIM}stage: {resolved_stage} — {'; '.join(signals.reasons[:3]) or 'no signals yet'}{OFF}")
 
     # Only when the running copy is not the installed one. `claude plugin update` says
     # "Restart to apply changes" once and is never heard from again, so a session can run
@@ -209,11 +204,6 @@ def cmd_status(ctx) -> int:
     heading("SKILLS")
     for said in skilluse.report(ctx):
         print(f"  {said}")
-    findings = skillcheck.check(ctx, skills.inventory(ctx.worktree_root))
-    if findings:
-        broken = len({finding.skill for finding in findings})
-        print(f"  {len(findings)} thing(s) in {broken} skill(s) cannot be followed as written: "
-              "`claude-bp skills`")
     # What the cross-session channel has actually carried on this clone. Printed only
     # when it has carried something, and printed at all because the question "is this
     # worth its undocumented socket frame" deserves a number rather than an opinion.
@@ -260,19 +250,14 @@ def cmd_status(ctx) -> int:
 
 
 def cmd_skills(ctx) -> int:
-    """Every skill a session here can load, and each line in the repository's and the
-    founder's own skills that cannot be followed as written, as `file:line` (#364)."""
+    """Every skill a session here can load, where it comes from and how it was read (#364)."""
     heading("SKILLS")
     for said in skilluse.report(ctx):
         print(f"  {said}")
     heading("EACH, WHERE IT COMES FROM AND HOW IT WAS READ")
     for said in skilluse.inventory_lines(ctx):
         print(f"  {said}")
-    findings = skillcheck.check(ctx, skills.inventory(ctx.worktree_root))
-    heading("CANNOT BE FOLLOWED AS WRITTEN")
-    for said in skillcheck.lines(ctx, findings) or ["nothing: every step and reference resolves"]:
-        print(f"  {said}")
-    return 1 if findings else 0
+    return 0
 
 
 def cmd_rules(ctx, since: str, accept_dropped: bool, probe: bool, only: str) -> int:
@@ -532,16 +517,12 @@ def cmd_settings(action: str) -> int:
     return 0
 
 
-def cmd_spend(ctx, days: float, everywhere: bool = False, fused: bool = False) -> int:
+def cmd_spend(ctx, days: float, everywhere: bool = False) -> int:
     """What this repository's sessions spent, or with `--all` every project's on the machine,
     and what a ceiling on the context would have left of it. Read off the transcripts on this
-    machine; nothing is changed. With `--fuse`, each card's cost and escaped bugs (0123)."""
-    if fused:
-        print(fuse.render(ctx))
-        return 0
+    machine; nothing is changed and nothing gates on it."""
     print(spend.render(spend.measure(spend.transcripts(ctx, days, everywhere=everywhere)),
                        spend.ceiling_in_effect(ctx)))
-    print(f"\n{fuse.status(ctx)}")
     return 0
 
 
@@ -858,11 +839,10 @@ def cmd_database(ctx) -> int:
 
 def cmd_safetynet(ctx) -> int:
     """Each safety-net piece: whether it applies here, whether `make ci` has it, its card. Files
-    nothing and records no stage: a session start does that (decision 0122)."""
+    nothing: a session start does that (decisions 0122, 0141)."""
     from claude_bestpractice import safetynet
 
-    held, _signals = stage.current(ctx, config.load(ctx).stage_override, record=False)
-    print("\n".join(safetynet.report(ctx, held)))
+    print("\n".join(safetynet.report(ctx)))
     return 0
 
 
@@ -931,8 +911,6 @@ def main() -> int:
                        help="transcripts written to in the last N days (default 14; 0 for all)")
     spent.add_argument("--all", dest="everywhere", action="store_true",
                        help="every project's sessions on this machine, not only this repository's")
-    spent.add_argument("--fuse", dest="fused", action="store_true",
-                       help="each card's cost against the baseline, its escaped bugs, the ladder")
     held = sub.add_parser(
         "settings", help="the global defaults the plugin holds in ~/.claude/settings.json")
     held.add_argument("action", nargs="?", default="show", choices=("show", "apply", "rollback"))
@@ -967,7 +945,7 @@ def main() -> int:
     if args.command == "sweep":
         return cmd_sweep(ctx)
     if args.command == "spend":
-        return cmd_spend(ctx, args.days, args.everywhere, args.fused)
+        return cmd_spend(ctx, args.days, args.everywhere)
     if args.command == "verify":
         return cmd_verify(ctx)
     if args.command == "freeze":

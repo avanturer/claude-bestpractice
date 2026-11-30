@@ -15,7 +15,7 @@ from unittest import mock
 
 from helpers import RepoCase, gone_as_it_is_walked
 
-from claude_bestpractice import knowledge, stage, store
+from claude_bestpractice import knowledge, projectfiles, store
 
 
 def rglob_as_on_python_310():
@@ -47,12 +47,12 @@ class TheWalk(RepoCase):
 
 
 class EveryWalkAHookRunsGoesThroughIt(RepoCase):
-    def test_the_stage_probe_reads_the_migrations(self):
-        """Run by every session start and, below traction, on every gated tool call."""
-        self.write("migrations/0001_users.sql", "CREATE TABLE users (id int);\n")
+    def test_the_migration_walk_finds_them(self):
+        """Run by the safety net at a session start."""
+        self.write("backend/db/migrations/0001_users.sql", "CREATE TABLE users (id int);\n")
         with rglob_as_on_python_310():
-            signals = stage.probe(self.ctx())
-        self.assertTrue(signals.has_user_table, signals.reasons)
+            found = projectfiles.migration_dirs(self.repo)
+        self.assertEqual([self.repo / "backend" / "db" / "migrations"], found)
 
     def test_an_anchor_on_a_directory_resolves(self):
         self.write("src/billing/order.py", "class Order:\n    pass\n")

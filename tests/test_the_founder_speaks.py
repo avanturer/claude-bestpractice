@@ -192,19 +192,6 @@ SLOW_TEST = (
 )
 
 
-# Slow only away from the repository itself: in the clean checkout of the commit, where the gate
-# runs the suite again past the prototype stage. It says when that run has begun.
-CLEAN_SLOW_TEST = (
-    "import os\nimport time\nimport unittest\nfrom pathlib import Path\n\n\n"
-    "class TestSlowInACleanCheckout(unittest.TestCase):\n"
-    "    def test_takes_its_time_anywhere_but_home(self):\n"
-    "        if Path.cwd().resolve() == Path(os.environ['SLOW_TEST_HOME']).resolve():\n"
-    "            return\n"
-    "        Path(os.environ['SLOW_TEST_MARK']).touch()\n"
-    "        time.sleep(60)\n"
-)
-
-
 def a_session_over_a_slow_suite(case: RepoCase) -> Path:
     """A started session in a repository whose suite takes `SLOW_TEST_SECONDS`, and its empty
     transcript."""
@@ -306,34 +293,6 @@ class TestTheStopGateLetsTheFounderIn(RepoCase):
         self.assertEqual(2, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("TODO", proc.stderr)
         self.assertTrue((evidence.last_run(self.ctx()) or {}).get("cut_short"))
-
-    def test_a_run_of_the_committed_tree_stops_too(self):
-        """Past the prototype stage the suite runs again in a clean checkout of the commit."""
-        mark = self.tmp / "clean-run-began"
-        self.configure(stage_override="traction")
-        self.write("tests/test_clean_slow.py", CLEAN_SLOW_TEST)
-        self.commit("a test that is slow only in a clean checkout")
-
-        def speak_once_it_runs() -> None:
-            deadline = time.monotonic() + 60
-            while not mark.exists() and time.monotonic() < deadline:
-                time.sleep(0.1)
-            with self.transcript.open("a", encoding="utf-8") as handle:
-                handle.write(enqueued("+merge"))
-
-        speaker = threading.Thread(target=speak_once_it_runs)
-        speaker.start()
-        began = time.monotonic()
-        proc = self.run_hook(
-            "evidence-gate",
-            {"session_id": "s1", "hook_event_name": "Stop", "stop_hook_active": False,
-             "transcript_path": str(self.transcript)},
-            env={**os.environ, "SLOW_TEST_MARK": str(mark), "SLOW_TEST_HOME": str(self.repo)})
-        speaker.join()
-        self.assertTrue(mark.exists(), "precondition: the clean checkout's run began")
-        self.assertLess(time.monotonic() - began, 50, "the clean run went on while they waited")
-        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
-        self.assertIn("the founder wrote while the suite ran", proc.stderr)
 
     def test_a_notification_does_not_stop_it(self):
         self.work()

@@ -1,4 +1,4 @@
-"""The production-signal airlock, the background reviewer, and the stage-gated rules."""
+"""The production-signal airlock, the background reviewer, and the migration and release gates."""
 
 from __future__ import annotations
 
@@ -154,11 +154,6 @@ class GateCase(RepoCase):
         except (json.JSONDecodeError, KeyError, TypeError):
             return None
 
-    def reach_traction(self) -> None:
-        """Give the repo the signals that turn the later gates on by themselves."""
-        self.write("migrations/0001_init.sql", "CREATE TABLE users (id serial primary key);")
-        self.commit()
-
 
 class TestMigrationGate(GateCase):
     def bash(self, command: str, session_id: str = "s1"):
@@ -186,8 +181,7 @@ class TestMigrationGate(GateCase):
             },
         }
 
-    def test_destructive_ddl_is_denied_at_traction(self):
-        self.reach_traction()
+    def test_destructive_ddl_is_denied(self):
         self.start()
         proc = self.migration("DROP TABLE users;")
         self.assertEqual(self.decision(proc), "deny")
@@ -200,14 +194,12 @@ class TestMigrationGate(GateCase):
     def test_destructive_ddl_in_a_nested_migrations_directory_is_denied(self):
         """fuddy writes migrations to backend/src/fuddy/db/migrations/, which a prefix match
         against `migrations/` never saw: DROP went through unasked."""
-        self.reach_traction()
         self.start()
         proc = self.gate("pre-tool", self.writing_to("backend/src/app/db/migrations/0300_x.sql",
                                                      "ALTER TABLE users DROP COLUMN name;"))
         self.assertTrue(self.refused_over_the_data(proc))
 
     def test_an_alembic_drop_is_destructive(self):
-        self.reach_traction()
         self.start()
         for body in ('def upgrade():\n    op.drop_column("users", "name")\n',
                      'def upgrade():\n    op.drop_table("orders")\n'):
@@ -218,7 +210,6 @@ class TestMigrationGate(GateCase):
     def test_an_additive_alembic_migration_with_its_rollback_is_allowed(self):
         """Alembic writes `downgrade()` beside every `upgrade()`, and for an added table or column
         that rollback drops it: reading the whole file refused every ordinary migration."""
-        self.reach_traction()
         self.start()
         body = ('def upgrade():\n    op.add_column("users", sa.Column("nick", sa.Text()))\n'
                 '    op.create_table("orders", sa.Column("id", sa.Integer()))\n\n\n'
@@ -227,7 +218,6 @@ class TestMigrationGate(GateCase):
         self.assertFalse(self.refused_over_the_data(proc))
 
     def test_a_drop_in_upgrade_is_still_refused_beside_its_rollback(self):
-        self.reach_traction()
         self.start()
         body = ('def upgrade():\n    op.drop_column("users", "name")\n\n\n'
                 'def downgrade():\n    op.add_column("users", sa.Column("name", sa.Text()))\n')
@@ -236,7 +226,6 @@ class TestMigrationGate(GateCase):
 
     def test_an_sql_rollback_section_is_not_the_change(self):
         """dbmate, goose and sql-migrate keep the rollback in the same file under a marker."""
-        self.reach_traction()
         self.start()
         for up, down in (("-- migrate:up", "-- migrate:down"), ("-- +goose Up", "-- +goose Down"),
                          ("-- +migrate Up", "-- +migrate Down")):
@@ -249,14 +238,12 @@ class TestMigrationGate(GateCase):
         self.assertTrue(self.refused_over_the_data(proc))
 
     def test_a_statement_named_in_a_comment_is_not_run(self):
-        self.reach_traction()
         self.start()
         body = "-- deleting a product or TRUNCATE products clears its row through the trigger\nCREATE INDEX i ON products (name);"
         proc = self.gate("pre-tool", self.writing_to("backend/src/app/db/migrations/0303_x.sql", body))
         self.assertFalse(self.refused_over_the_data(proc))
 
     def test_a_down_file_is_a_rollback(self):
-        self.reach_traction()
         self.start()
         proc = self.gate("pre-tool", self.writing_to("migrations/000012_orders.down.sql",
                                                      "DROP TABLE orders;"))
@@ -264,7 +251,6 @@ class TestMigrationGate(GateCase):
 
     def test_swapping_a_constraint_or_default_loses_no_data(self):
         """14 of fuddy's real migrations drop a CHECK to add a wider one."""
-        self.reach_traction()
         self.start()
         for body in ("ALTER TABLE auth_codes DROP CONSTRAINT auth_codes_purpose_check;\n"
                      "ALTER TABLE auth_codes ADD CONSTRAINT auth_codes_purpose_check "
@@ -276,7 +262,6 @@ class TestMigrationGate(GateCase):
                 self.assertFalse(self.refused_over_the_data(proc))
 
     def test_python_removals_and_renames_are_destructive(self):
-        self.reach_traction()
         self.start()
         for rel, body in (("app/migrations/0007_x.py", "operations = [migrations.RemoveField('user', 'bio')]\n"),
                           ("app/migrations/0008_x.py", "operations = [migrations.DeleteModel('Order')]\n"),
@@ -286,7 +271,6 @@ class TestMigrationGate(GateCase):
 
     def test_a_migration_written_second_in_one_command_is_seen(self):
         """The gate read only the first file a command wrote."""
-        self.reach_traction()
         self.start()
         command = ("cat > backend/README.md <<'EOF'\nnotes\nEOF\n"
                    "cat > backend/alembic/versions/x_drop.py <<'EOF'\n"
@@ -295,21 +279,18 @@ class TestMigrationGate(GateCase):
 
     def test_a_windows_path_is_seen(self):
         """`str(Path)` spells backslashes on Windows, which a `/`-only pattern never matched."""
-        self.reach_traction()
         self.start()
         proc = self.gate("pre-tool", self.writing_to("backend\\src\\app\\db\\migrations\\0302_x.sql",
                                                      "DROP TABLE users;"))
         self.assertTrue(self.refused_over_the_data(proc))
 
     def test_additive_nested_migration_is_allowed(self):
-        self.reach_traction()
         self.start()
         proc = self.gate("pre-tool", self.writing_to("backend/src/app/db/migrations/0300_x.sql",
                                                      "ALTER TABLE users ADD COLUMN nickname text;"))
         self.assertFalse(self.refused_over_the_data(proc))
 
     def test_additive_migration_is_allowed(self):
-        self.reach_traction()
         self.start()
         # Not `is None`: the gate has three answers, and a vouch for work inside the
         # session's own tree (#102) is not a refusal any more than silence is.
@@ -343,20 +324,17 @@ class TestMigrationGate(GateCase):
 
     def test_a_token_in_the_migration_no_longer_opens_the_gate(self):
         """The session writes the migration, so a literal inside it authorised nothing."""
-        self.reach_traction()
         self.start()
         self.assertTrue(self.refused_over_the_data(
             self.migration("-- CLAUDE_BESTPRACTICE_I_ACCEPT_DATA_LOSS\nDROP TABLE users;")))
 
     def test_the_founders_word_permits_it(self):
-        self.reach_traction()
         self.start()
         self.say("checked the column, nothing reads it any more.\n+migration")
         self.assertNotEqual("deny", self.decision(self.migration("DROP TABLE users;")))
 
     def test_one_word_permits_one_migration(self):
         """Spent on use, so accepting one drop is not a standing grant over the schema."""
-        self.reach_traction()
         self.start()
         self.say("checked the column, nothing reads it any more.\n+migration")
         self.assertNotEqual("deny", self.decision(self.migration("DROP TABLE users;")))
@@ -365,7 +343,6 @@ class TestMigrationGate(GateCase):
     def test_the_word_recorded_while_the_write_waits_lets_it_through(self):
         """The founder's message can reach the session before it is recorded (#232)."""
         real_acceptance_grace(self)
-        self.reach_traction()
         self.start()
         self.claim_a_task("s1", "migrations/0002_change.sql")
         writing = a_gate_underway("pre-tool", self.writing_a_migration("DROP TABLE users;"),
@@ -378,25 +355,17 @@ class TestMigrationGate(GateCase):
         self.assertNotEqual("deny", self.decision(proc), proc.stdout)
 
     def test_talking_about_a_migration_is_not_accepting_one(self):
-        self.reach_traction()
         self.start()
         self.say("if +migration then we ship, but check the column first")
         self.assertTrue(self.refused_over_the_data(self.migration("DROP TABLE users;")))
 
-    def test_prototype_stage_does_not_gate_migrations(self):
-        """A three-day prototype does not get the ceremony a revenue system needs."""
-        self.start()
-        self.assertNotEqual("deny", self.decision(self.migration("DROP TABLE users;")))
-
     def test_production_deploy_is_denied(self):
-        self.reach_traction()
         self.start()
         for command in ("vercel --prod", "fly deploy", "railway up"):
             with self.subTest(command=command):
                 self.assertEqual(self.decision(self.bash(command)), "deny")
 
     def test_preview_deploy_is_allowed(self):
-        self.reach_traction()
         self.start()
         self.assertIsNone(self.decision(self.bash("vercel deploy")))
 

@@ -1,8 +1,8 @@
 """What a project's manifests say it depends on, read by each manifest's own grammar.
 
-The stage probe asked whether a payment SDK's name appeared anywhere in the raw text of
-`package.json`, so `pinstripe-css` described as "not paypal-related" was a payment dependency,
-and the ratchet then held the repository at revenue for good. A dependency is a NAME in the
+A probe once asked whether a payment SDK's name appeared anywhere in the raw text of
+`package.json`, so `pinstripe-css` described as "not paypal-related" was a payment dependency.
+A dependency is a NAME in the
 place its manifest lists dependencies: `dependencies` and `devDependencies` of `package.json`
 (JSON), `[project] dependencies` and `[tool.poetry.dependencies]` of `pyproject.toml` and the
 dependency tables of `Cargo.toml` (TOML, by `tomllib` where Python has it), a requirement line
@@ -30,15 +30,6 @@ def canonical(name: str) -> str:
     module), whose dots are a domain's."""
     name = name.strip().lower()
     return name if "/" in name else re.sub(r"[-_.]+", "-", name)
-
-
-def owner(name: str) -> str:
-    """The namespace only its owner can publish into, or "": an npm scope (`@stripe/stripe-js`
-    is `stripe`'s) or the account a Go module lives under (`github.com/stripe/stripe-go/v76`)."""
-    if name.startswith("@") and "/" in name:
-        return name[1:].split("/", 1)[0]
-    parts = name.split("/")
-    return parts[1] if len(parts) >= 3 and "." in parts[0] else ""
 
 
 def dependencies(where: Path) -> dict[str, str]:

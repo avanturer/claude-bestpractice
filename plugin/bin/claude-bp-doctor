@@ -1012,9 +1012,9 @@ def check_provenance_suppression(repo: Path) -> Result:
     )
 
 
-def check_stage_gated_rules(repo: Path) -> Result:
-    """Later gates must stay off at prototype and switch themselves on by stage."""
-    start_session(repo, "doctor-stage")
+def check_migration_gate(repo: Path) -> Result:
+    """Destructive DDL in a migration is refused, and passes on the founder's word alone."""
+    start_session(repo, "doctor-migration")
 
     def write_migration(body: str, name: str = "0002.sql"):
         # The file varies because the loop detector counts repeats of the same call, and
@@ -1023,7 +1023,7 @@ def check_stage_gated_rules(repo: Path) -> Result:
         return run_gate(
             "pre-tool",
             {
-                "session_id": "doctor-stage",
+                "session_id": "doctor-migration",
                 "hook_event_name": "PreToolUse",
                 "cwd": str(repo),
                 "tool_name": "Write",
@@ -1041,20 +1041,6 @@ def check_stage_gated_rules(repo: Path) -> Result:
         except (json.JSONDecodeError, KeyError, TypeError):
             return None
 
-    if decision(write_migration("DROP TABLE users;")) == "deny":
-        return Result(
-            "stage gates scale with the repo",
-            False,
-            "migration gate fired on a bare prototype — rigor is not calibrated",
-        )
-
-    # Give the repo a user table, which is the documented signal for the next stage.
-    (repo / "migrations" / "0001_init.sql").write_text(
-        "CREATE TABLE users (id serial primary key);"
-    )
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-qm", "users"], cwd=repo, check=True)
-
     denied = decision(write_migration("DROP TABLE users;")) == "deny"
     # NOT `is None`. The gate has three answers — deny, silence, and a vouch — and the
     # question this check asks is whether the additive migration was REFUSED. Reading
@@ -1069,7 +1055,7 @@ def check_stage_gated_rules(repo: Path) -> Result:
     run_gate(
         "prompt-capture",
         {
-            "session_id": "doctor-stage",
+            "session_id": "doctor-migration",
             "hook_event_name": "UserPromptSubmit",
             "cwd": str(repo),
             "prompt": "checked it, nothing reads that table.\n+migration",
@@ -1079,15 +1065,14 @@ def check_stage_gated_rules(repo: Path) -> Result:
     # Speaking gives the session a task statement, which arms the ledger gate — so the
     # board has to be satisfied or the write is refused for having no card and never
     # reaches the gate under test. That refusal reads identically from out here.
-    _claim_a_task(repo, "doctor-stage", "migrations/0004.sql")
+    _claim_a_task(repo, "doctor-migration", "migrations/0004.sql")
     on_the_word = decision(write_migration("DROP TABLE users;", "0004.sql")) != "deny"
 
     ok = denied and allowed and self_authorised and on_the_word
     return Result(
-        "stage gates scale with the repo",
+        "the migration gate holds",
         ok,
-        "off at prototype, refused at traction, a token in the file refused too, "
-        "dropped on the founder's word"
+        "destructive DDL refused, a token in the file refused too, passed on the founder's word"
         if ok
         else f"denied={denied} additive_allowed={allowed} "
         f"token_refused={self_authorised} word_worked={on_the_word}",
@@ -1762,7 +1747,7 @@ def main() -> int:
             check_compaction_is_never_blocked,
             check_knowledge_anchor,
             check_provenance_suppression,
-            check_stage_gated_rules,
+            check_migration_gate,
             check_airlock_quarantine,
             check_review_finds_and_bounds,
             check_quiet_session_still_enforces,

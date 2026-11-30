@@ -214,8 +214,8 @@ API-call traces, near chance), while a TF-IDF/XGBoost baseline hit 0.83–0.95. 
 model.**
 
 A session cannot report done unless a machine-readable test artifact exists, has an mtime newer than
-the newest file in the diff, and passes when re-run **from a clean checkout of the committed tree in
-a separate process**. The agent's prose is discarded entirely.
+the newest file in the diff, and passes when the gate runs the suite itself in a separate process; the
+clean checkout of the commit is the CI's. The agent's prose is discarded entirely.
 
 Design around the platform limit: Claude Code overrides the hook and ends the turn after **8
 consecutive blocks**. Escalate the reason across attempts, and after roughly four blocks switch from
@@ -302,19 +302,12 @@ ones. Frontier models still hallucinate package names at 4.62–6.10 %, 43 % of 
 recur on every one of ten identical runs — deterministic, therefore pre-registrable by an attacker —
 and 27.8 % of version recommendations from the leading model do not exist.
 
-### 6.3 Graduated rigor — stage is computed, never configured
+### 6.3 No stage — each gate reads its own fact
 
-Rules activate on machine-detectable signals. The founder never sets a stage flag.
-
-| Trigger | Activates |
-|---|---|
-| **First public deploy** — a deploy command succeeds against a non-preview target, or a DNS-resolvable non-localhost host appears in committed config | Egress allowlist with logged denials; untrusted-content fencing; the production-signal airlock; nightly authorization probe; structured-logging CI check |
-| **First persistent user data** — a migration creates a users/sessions/accounts table, or an auth SDK appears in the manifest | Migration gating, migration lock, per-worktree schema and port, lock-hazard linting in CI |
-| **First money** — a payment SDK in the manifest, or a live-mode key shape in config | 3× runs in separate worktrees for anything touching auth, money or schema, with cross-run patch similarity reported |
-
-The prototype stage also turns rules **off**: no back-compat shims, deprecation paths or version
-branches while the code has no external consumers — and that rule disables itself once a versioned
-public route prefix, a committed OpenAPI file, or a published package appears.
+An inferred maturity stage was tried and removed (decision 0143): it read a live product with
+payments and migrations as a prototype, and nothing was ever done because of it. A gate applies
+where the thing it guards is: destructive DDL in a migration file, a command that promotes to
+production, a web backend or a migrations directory for a safety-net card.
 
 ## 7. Production feedback — the airlock
 

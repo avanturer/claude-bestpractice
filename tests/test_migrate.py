@@ -832,11 +832,10 @@ class TestMigrationIsDelegatedAndThenCounted(RepoCase):
         """A warning nothing can clear is one the founder learns to scroll past, which
         costs the warnings that matter."""
         self.seed()
-        self.assertIn("open item", migrate.line(self.ctx()))
+        self.assertTrue(migrate.registries(self.ctx()))
 
         migrate.ignore(self.ctx(), "docs/TODO.md")
         self.assertEqual([], migrate.registries(self.ctx()))
-        self.assertEqual("", migrate.line(self.ctx()))
 
     def adopt(self, *args, cwd=None):
         return subprocess.run(
@@ -882,7 +881,6 @@ class TestMigrationIsDelegatedAndThenCounted(RepoCase):
         from claude_bestpractice.gitctx import resolve
 
         self.assertEqual([], migrate.registries(resolve(sibling)))
-        self.assertEqual("", migrate.line(resolve(sibling)))
 
     def test_the_check_names_the_checkout_that_actually_holds_the_decision(self):
         """"Delete that entry" is not followable from a tree that has no such file."""
@@ -909,31 +907,6 @@ class TestMigrationIsDelegatedAndThenCounted(RepoCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertIn("not in the tree yet", proc.stdout)
         self.assertTrue(migrate.is_ignored(self.ctx(), "docs/not-yet.md"))
-
-    def test_the_board_counts_items_not_files(self):
-        """"2 documents" says nothing about what is at stake; "31 items" decides it."""
-        self.seed()
-        self.write("docs/pre-release-todo.md", "".join(f"- [ ] item {i}\n" for i in range(26)))
-        self.assertIn("28 open item(s) in 2 checkbox document(s)", migrate.line(self.ctx()))
-
-    def test_the_board_names_the_next_command_not_the_genre(self):
-        """A count with nothing that starts anything is a count that gets scrolled past.
-
-        Issue #65: `adopt` on its own was reported every session forever while the
-        repository carried the same 66 items. The worktree refusal names the destination
-        rather than describing the kind of move to make; this is the same obligation.
-        """
-        self.seed()
-        self.write("docs/pre-release-todo.md", "".join(f"- [ ] item {i}\n" for i in range(26)))
-        line = migrate.line(self.ctx())
-        # The biggest of the two, because that is the one worth a turn.
-        self.assertIn("adopt --brief docs/pre-release-todo.md", line)
-
-    def test_the_board_names_the_way_out_as_well_as_the_way_through(self):
-        """One exit is not a choice. A repository that curates its documents on purpose
-        has to be able to discharge this line, or it learns to ignore the channel."""
-        self.seed()
-        self.assertIn("--ignore", migrate.line(self.ctx()))
 
 
 class TestASecondLedgerIsRefusedWhileItIsStillOneFile(RepoCase):
@@ -1065,14 +1038,11 @@ class TestItNeverClaimsToHaveLookedEverywhere(RepoCase):
         self.assertIn(migrate.INCOMPLETE, empty)
         self.assertIn(migrate.INCOMPLETE, mixed)
 
-    def test_the_board_names_its_own_scope(self):
-        """The line injected into every session had the same completeness problem, and
-        is read far more often than the command. It carries the scope in the words it
-        already spends rather than in an extra sentence."""
+    def test_the_board_counts_no_checkbox_documents(self):
+        """Counted at every start, they were reference checklists and curated lists, and no
+        session acted on the count (decision 0143): `adopt` lists them when asked."""
         self.write("docs/pre-release-todo.md", "- [ ] one\n- [ ] two\n")
-        line = migrate.line(self.ctx())
-        self.assertIn("checkbox document", line)
-        self.assertIn("what it cannot see", line)
+        self.assertEqual("", migrate.line(self.ctx()))
 
     def test_a_countable_document_still_gets_its_arithmetic(self):
         self.write("docs/pre-release-todo.md", "- [ ] one\n- [ ] two\n")

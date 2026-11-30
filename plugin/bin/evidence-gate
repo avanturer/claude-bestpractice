@@ -31,7 +31,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, attempts, board, config, delivery, discipline, drafts, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, sessions, stage, store, subagents, suites, witness, worktree  # noqa: E402
+from claude_bestpractice import __version__, attempts, board, config, delivery, discipline, drafts, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, sessions, store, subagents, suites, witness, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitError, authored_floor, changed_files, resolve  # noqa: E402
 
 BLOCK_COUNTER = "_consecutive_blocks"
@@ -951,9 +951,6 @@ def main() -> None:
     # Read and cleared here, at the top, so it can only ever be about THIS turn.
     pending_refusal = _take_refusal(ctx, rec)
 
-    resolved_stage, _ = stage.current(ctx, cfg.stage_override)
-    gates = stage.gates_for(resolved_stage)
-
     # Harvest decision candidates from the turn's corrections. Cheap, textual, no model,
     # and it never blocks: drafting is a convenience and its failure must cost nothing.
     try:
@@ -1091,7 +1088,7 @@ def main() -> None:
 
     problems: list[str] = []
 
-    if cfg.scope_drift_block and gates["scope_drift"]:
+    if cfg.scope_drift_block:
         # Two things are not drift, and both of them wedged a founder for a whole session.
         # What the gate has already given up on: asking again after deciding to let it go
         # is the gate contradicting itself, and `stop_hook_active` is false on the first
@@ -1135,7 +1132,7 @@ def main() -> None:
             "the others learn to work around."
         )
 
-    if cfg.require_task and gates["ledger"]:
+    if cfg.require_task:
         # Work that changed files while the board says nothing is in flight. The ledger was
         # advisory in a product whose premise is that the board tells the truth about what
         # the other sessions are doing — so a session could rewrite the importer for three
@@ -1225,13 +1222,12 @@ def main() -> None:
         problems = []
 
     unverified_reason = ""
-    # ONE clock for every suite this Stop runs, the clean re-run included. Each tier used to
-    # bring its own, so their sum could pass the hook's budget, where the harness kills the
-    # gate and nobody is told anything.
+    # ONE clock for every suite this Stop runs. Each tier used to bring its own, so their sum
+    # could pass the hook's budget, where the harness kills the gate and nobody is told anything.
     deadline = time.time() + witness.timeout_for()
     # Whether the founder typed while a suite ran, which stopped it: no verdict, either way.
     cut_short = False
-    if gates["evidence_gate"] and not let_go and paused is None and not at_work:
+    if not let_go and paused is None and not at_work:
         try:
             with witness.until_spoken(listening.heard):
                 verdict = evidence.verify(ctx, cfg.artifact_globs, changed, cfg.test_command,
@@ -1285,28 +1281,6 @@ def main() -> None:
             # uninstalls — or accepting a forgeable artifact as proof, which is the hole
             # this gate exists to close.
             unverified_reason = verdict.reason
-        elif gates["clean_rerun"] and (cfg.clean_rerun is not False):
-            # The same plan, or the tier that catches green-in-my-directory would quietly
-            # run the wide suite the plan just decided not to run.
-            #
-            # DECLARED suites only. A fresh checkout of a subproject has no `node_modules`
-            # and no virtualenv, so a runner this gate merely INFERRED would fail there for
-            # reasons that are nothing to do with the code — and a refusal invented by an
-            # inference is the one thing this plugin's guessing is not allowed to produce.
-            for suite in must_pass or [suites.Suite("", tuple(cfg.test_command), True)]:
-                if not suite.declared:
-                    continue
-                try:
-                    with witness.until_spoken(listening.heard):
-                        clean = evidence.clean_rerun(ctx, list(suite.command), suite.path,
-                                                     deadline)
-                except witness.FounderSpoke:
-                    cut_short = True
-                    break
-                if not clean.ok:
-                    problems.append(clean.reason)
-                    owed_by_a_finish = True
-                    break
 
     if cut_short:
         # The founder typed while the suite ran, and their message waited for this hook: five

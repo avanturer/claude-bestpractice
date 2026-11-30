@@ -272,43 +272,6 @@ def _quarantine_unreadable_state(ctx: GitContext) -> str:
     return f"{moved} unreadable state file(s) set aside as .broken" if moved else ""
 
 
-# What the stage probe read as a dependency before it parsed manifests: these names as letters
-# anywhere in the lowered text of each manifest. Kept only to recognise a stage that reading
-# reached (`_let_go_of_a_stage_letters_in_a_name_raised`), never to judge one.
-_LETTERS_FOR_PAYMENT = ("stripe", "paddle", "lemonsqueezy", "braintree", "adyen", "razorpay", "paypal",
-                        "yookassa", "cloudpayments", "react-native-purchases", "revenuecat")
-_LETTERS_FOR_AUTH = ("next-auth", "authlib", "passport", "devise", "supabase", "clerk", "auth0",
-                     "firebase", "expo-auth-session", "expo-apple-authentication", "google-signin")
-_MANIFESTS_READ_AS_LETTERS = ("package.json", "requirements.txt", "pyproject.toml", "Gemfile", "go.mod",
-                              "Cargo.toml")
-
-
-def _let_go_of_a_stage_letters_in_a_name_raised(ctx: GitContext) -> str:
-    """Take back the ratchet's marker for a stage only letters inside a name reached.
-
-    The probe read a payment or auth SDK's name anywhere in a manifest's text, so `pinstripe-css`
-    described as "not paypal-related" made a repository revenue, and the ratchet holds a stage
-    reached for good. A marker goes when today's tree, read that old way, reaches its stage and,
-    read by the manifests' grammar, does not; one nothing in the tree explains is a stage reached
-    by something since removed, which is what the ratchet is for, and stays.
-    """
-    from . import stage
-
-    signals = stage.probe(ctx)
-    now = stage.ORDER[stage.classify(signals)]
-    text = "\n".join(stage._read(where / name).lower() for where in stage._project_dirs(ctx.worktree_root)
-                     for name in _MANIFESTS_READ_AS_LETTERS if (where / name).is_file())
-    signals.has_payment_dep = any(name in text for name in _LETTERS_FOR_PAYMENT)
-    signals.has_auth_dep = any(name in text for name in _LETTERS_FOR_AUTH)
-    then = stage.ORDER[stage.classify(signals)]
-    let_go = [name for name, order in stage.ORDER.items()
-              if now < order <= then and stage._reached_path(ctx, name).exists()]
-    for name in let_go:
-        stage._reached_path(ctx, name).unlink()
-    return (f"the stage {', '.join(let_go)} was let go: letters inside a name in a manifest had "
-            "reached it, and no dependency the manifests list does") if let_go else ""
-
-
 def _absorb_scratch_todos(ctx: GitContext) -> str:
     """Pull the scratch TODO files the plugin's own absence caused into the ledger.
 
@@ -2129,22 +2092,6 @@ def _drop_our_state_from_a_git_dir_that_is_no_repository(ctx: GitContext) -> str
     return "; ".join(said)
 
 
-def _withdraw_skill_cards_filed_in_error(ctx: GitContext) -> str:
-    """The cards `skillcheck` filed that the checker now finds nothing for, taken back (#364).
-
-    It looked for a skill's scripts in the repository alone, never in the skill's folder, and
-    read `./` and `../` paths as present directories: nine cards in one repository, over the
-    founder's copies of Anthropic's and an SEO toolkit's skills, five false and the rest the
-    upstream's to fix. A skill still broken keeps its card.
-    """
-    from . import skillcheck, skills
-
-    taken = skillcheck.withdraw_answered(
-        ctx, skillcheck.check(ctx, skills.inventory(ctx.worktree_root)))
-    return (f"{len(taken)} card(s) about skills taken back: nothing in those skills is broken "
-            "as the checker now reads them" if taken else "")
-
-
 # What `redact.strip_control` dropped from a cp1251 reading of Cyrillic: the second byte of
 # a capital Р (D0 A0, read as a no-break space) and of a capital Э (D0 AD, a soft hyphen).
 _LOST_AFTER_D0 = {"Р": 0xA0, "Э": 0xAD}
@@ -2410,6 +2357,59 @@ def _stamp_before_0044(rel: str, text: str) -> str:
     return hashlib.sha1("\n".join(kept).encode("utf-8", "surrogateescape")).hexdigest()
 
 
+# What decision 0143 cut left behind: the files only the stage probe, the skill check, the fuse and
+# the auto-mode notice read, the config keys only the stage and the clean re-run read, the ratchet's
+# markers and the cards the skill check filed. Nothing reads any of them now.
+_CUT_TIER_B = ("stage-signals.json", "skill-findings.json", "skill-notices.json", "fuse.json",
+               "auto-mode-denials.json")
+_CUT_CONFIG_KEYS = ("stage_override", "clean_rerun")
+_CUT_STAGE_DIR = "stage"
+_CUT_CARDS_FROM = "skillcheck"
+
+
+def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
+    """The state of the stage, the skill check, the fuse and the auto-mode notice, taken out.
+
+    Tier B by name; the stage markers from every tree, where they were committed state and their
+    deletion is the founder's to commit; the two config keys from the copy every tree reads; the
+    skill check's unclaimed cards to `withdrawn/`.
+    """
+    from . import plan
+
+    files = [path for path in (store.tier_b(ctx, name) for name in _CUT_TIER_B) if path.is_file()]
+    for path in files:
+        path.unlink()
+    markers = _cut_stage_markers(ctx)
+    for marker in markers:
+        marker.unlink()
+    keys = _drop_cut_config_keys(ctx)
+    taken = plan.withdraw_filed(ctx, _CUT_CARDS_FROM, lambda _card: True)
+    said = [f"{len(files)} file(s) of features cut by decision 0143 removed" if files else "",
+            f"{len(markers)} stage marker(s) removed; commit their deletion" if markers else "",
+            f"{', '.join(keys)} dropped from the config: nothing reads them" if keys else "",
+            f"{len(taken)} card(s) the skill check filed withdrawn" if taken else ""]
+    return "; ".join(part for part in said if part)
+
+
+def _cut_stage_markers(ctx: GitContext) -> list[Path]:
+    from . import gitpolicy
+
+    return [marker for root in gitpolicy.working_trees(ctx)
+            for marker in (root / store.TIER_A_DIRNAME / _CUT_STAGE_DIR).glob("reached-*.json")]
+
+
+def _drop_cut_config_keys(ctx: GitContext) -> list[str]:
+    """The keys of `_CUT_CONFIG_KEYS` the config held, taken out of it."""
+    from . import config
+
+    path = config.config_path(ctx)
+    raw = store.read_json(path, default=None)
+    keys = [key for key in _CUT_CONFIG_KEYS if isinstance(raw, dict) and key in raw]
+    if keys:
+        store.write_json(path, {key: value for key, value in raw.items() if key not in keys}, mode=0o644)
+    return keys
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2471,7 +2471,6 @@ _REPAIRS = {
     "0051-carry-cards-only-a-tree-holds": (1, _carry_cards_only_a_tree_holds),
     "0052-drop-our-state-from-a-git-dir-that-is-no-repository":
         (1, _drop_our_state_from_a_git_dir_that_is_no_repository),
-    "0053-withdraw-skill-cards-filed-in-error": (1, _withdraw_skill_cards_filed_in_error),
     "0054-mend-words-read-in-the-wrong-code-page": (1, _mend_words_read_in_the_locales_code_page),
     # 0054 read a statement whole and missed what the plugin stored beside the reading; it
     # marked itself done there all the same, so the run-by-run reading needs its own key.
@@ -2481,9 +2480,9 @@ _REPAIRS = {
     "0058-close-settled-hand-offs": (1, _close_hand_offs_a_settled_pull_request_left),
     "0059-forget-switches-a-second-reader-recorded": (1, _forget_switches_a_second_reader_recorded),
     "0060-restamp-freezes-by-their-grammar": (1, _restamp_freezes_by_their_grammar),
-    "0061-let-go-of-a-stage-letters-in-a-name-raised": (1, _let_go_of_a_stage_letters_in_a_name_raised),
     "0062-scrub-the-founders-kept-words-again": (2, _scrub_the_founders_kept_words),
     "0063-take-tests-out-of-a-freezes-product": (1, _take_tests_out_of_a_freezes_product),
+    "0064-take-out-what-the-cut-features-left": (1, _take_out_what_the_cut_features_left),
 }
 
 
@@ -2979,51 +2978,17 @@ def _paths_in(text: str, root: Path) -> list[str]:
 
 
 def line(ctx: GitContext) -> str:
-    """One line when work is still being tracked outside the ledger.
+    """One line when a session parked work in a scratch TODO file instead of the ledger.
 
-    Counts ITEMS, not files. "2 documents" says nothing about how much is at stake;
-    "31 open items in 2 documents" is the number that decides whether it is worth a turn.
+    Not the checkbox documents `claude-bp-plan adopt` lists: counted at every start, they were
+    a pack's reference checklists and the founder's curated lists, and nobody acted on the
+    count (decision 0143). A scratch file is a session's stand-in for a card, and only that.
     """
-    parts: list[str] = []
-
-    # Scratch notes a session wrote because the ledger could not park a task. These carry
-    # no checkbox list — they are prose — so counting items says nothing about them, and
-    # an earlier version of this line dropped them entirely. Caught by its own test.
     scratch = parked_by_hand(ctx)
-    if scratch:
-        parts.append(f"{len(scratch)} scratch TODO file(s)")
-
-    left = 0
-    documents = 0
-    biggest = ""
-    most = 0
-    for path in registries(ctx):
-        total, migrated = coverage(ctx, path)
-        if total > migrated:
-            left += total - migrated
-            documents += 1
-            if total - migrated > most:
-                most = total - migrated
-                biggest = path.relative_to(ctx.worktree_root).as_posix()
-    if left:
-        parts.append(f"{left} open item(s) in {documents} checkbox document(s)")
-
-    if not parts:
+    if not scratch:
         return ""
-    # Name the next action, the way the worktree refusal names the destination instead of
-    # describing the genre of thing to do (#27, restated as #65). `adopt` on its own is a
-    # count repeated every session with nothing that starts anything, and a count nobody
-    # can act on becomes a count nobody reads.
-    #
-    # Both exits are named, deliberately. A signal with only one exit is one a repository
-    # that legitimately curates its documents can never discharge, and that is how a
-    # channel gets tuned out — the same failure #63 was about, from the other direction.
-    call = f"`claude-bp-plan adopt --brief {biggest}`" if biggest else "`claude-bp-plan adopt`"
-    # "checkbox document(s)" is doing the work a whole sentence would otherwise do. This
-    # line is injected into every session, so the honest scope has to be carried by the
-    # words already there rather than by an extra one.
-    return (
-        " and ".join(parts) + " tracked outside the work ledger — "
-        f"{call} to migrate, `adopt --ignore <paths>` if a document is curated and stays "
-        "put; `adopt` alone lists them, including what it cannot see"
-    )
+    # Named with the call that absorbs it, the way the worktree refusal names the destination
+    # instead of describing the genre of thing to do (#27, restated as #65).
+    biggest = scratch[0].relative_to(ctx.worktree_root).as_posix()
+    return (f"{len(scratch)} scratch TODO file(s) tracked outside the work ledger — "
+            f"`claude-bp-plan adopt --brief {biggest}` to migrate")

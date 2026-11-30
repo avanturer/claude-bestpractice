@@ -178,7 +178,6 @@ class TestCodeIsReadByItsOwnGrammar(unittest.TestCase):
 class TestTheWriteGateReadsTheStatements(GateCase):
     def setUp(self) -> None:
         super().setUp()
-        self.reach_traction()
         self.start()
 
     def writing(self, tool: str, tool_input: dict) -> bool:

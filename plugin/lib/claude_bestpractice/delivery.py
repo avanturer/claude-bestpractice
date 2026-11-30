@@ -496,8 +496,8 @@ def _git_lines(ctx: GitContext, args: list[str], given: str = "") -> list[str] |
     return [line for line in proc.stdout.split(separator) if line.strip()]
 
 
-# The plugin's own bookkeeping is not the founder's unfinished work. It writes the stage
-# marker, the green ledger and the config under `.claude/claude-bestpractice/`, and its
+# The plugin's own bookkeeping is not the founder's unfinished work. It writes the green
+# ledger and the config under `.claude/claude-bestpractice/`, and its
 # worktrees under `.claude/worktrees/`, all untracked in a repository that has never
 # committed them — so every session made the tree read as dirty within seconds of starting,
 # and this check reported it as a reason not to ship.

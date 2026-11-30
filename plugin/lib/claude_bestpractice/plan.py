@@ -1695,10 +1695,6 @@ def claim(ctx: GitContext, task_id: str, session_id: str, branch: str) -> tuple[
                 taken = _move(task, DOING, owner=session_id, branch=branch)
             except FileNotFoundError:
                 continue
-            from . import fuse
-
-            # The start of the window its cost is read over (decision 0123).
-            fuse.claimed(ctx, task_id, session_id, time.time())
             return taken, ""
     return None, f"task {task_id} kept moving while it was being claimed — claim it again"
 
@@ -1718,13 +1714,6 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
         landed, refused = _close_every_copy(ctx, task_id, session_id)
     if landed is None:
         return None, refused
-    from . import fuse
-
-    # What its holders spent on it, booked against the baseline, outside the claim lock: it
-    # reads their transcripts (decision 0123). A count, not the close: one that fails leaves the
-    # card done and the rest of a delivery's closes to run.
-    with contextlib.suppress(OSError, ValueError, store.LockTimeout):
-        fuse.closed(ctx, landed, time.time())
     _unfreeze(ctx, landed.id)
 
     # Whoever was waiting on this is waiting right now, in a session that will not be

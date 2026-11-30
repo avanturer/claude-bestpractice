@@ -132,7 +132,6 @@ class Config:
     # migrations create it on first use. Cannot be guessed: `createdb` is Postgres, and a
     # plugin that hardcodes it breaks on the first repository that is not.
     worktree_setup: list[str] = field(default_factory=list)
-    clean_rerun: bool | None = None
     scope_drift_block: bool = True
     loop_detect: bool = True
     leases_enabled: bool = True
@@ -204,7 +203,6 @@ class Config:
     # by default: filing uses the installer's own credentials and posts publicly under
     # their name in a repository they do not own.
     report_defects: str = "local"
-    stage_override: str | None = None
     # Test directories are exempt because THIS PLUGIN demands the test. Without them the
     # scope-drift check and the evidence gate deadlock on the most ordinary task there is:
     # "fix the discount handling in src/billing.py" — the agent fixes it, writes the test
@@ -248,7 +246,6 @@ class Config:
             "subagent_min_model": self.subagent_min_model,
             "isolate_databases": self.isolate_databases,
             "worktree_setup": self.worktree_setup,
-            "clean_rerun": self.clean_rerun,
             "scope_drift_block": self.scope_drift_block,
             "loop_detect": self.loop_detect,
             "leases_enabled": self.leases_enabled,
@@ -272,7 +269,6 @@ class Config:
             "protect_trunk": self.protect_trunk,
             "manage_pull_requests": self.manage_pull_requests,
             "report_defects": self.report_defects,
-            "stage_override": self.stage_override,
             "exempt_paths": self.exempt_paths,
             "release_commands": self.release_commands,
         }
@@ -375,7 +371,6 @@ _EXPECTED: dict[str, type] = {
     "subagent_min_model": str,
     "isolate_databases": bool,
     "worktree_setup": list,
-    "clean_rerun": bool,
     "scope_drift_block": bool,
     "loop_detect": bool,
     "leases_enabled": bool,
@@ -399,7 +394,6 @@ _EXPECTED: dict[str, type] = {
     "research_fanout": int,
     "manage_pull_requests": bool,
     "report_defects": str,
-    "stage_override": str,
     "exempt_paths": list,
     "release_commands": list,
 }
@@ -420,7 +414,7 @@ _BOOL_WORDS = {
 # its verbs are fixed and none of them writes config — and the claim had been copied into
 # two refusals, so a session told to make finishing verifiable was handed a command that
 # errors, by three different messages. Say what is true or say nothing.
-EVIDENCE_KEYS = {"test_command", "test_commands", "artifact_globs", "clean_rerun"}
+EVIDENCE_KEYS = {"test_command", "test_commands", "artifact_globs"}
 
 # The founder's own words, captured by the hook that reads them and stored where no
 # session can write. Tier B by decision 0001: bookkeeping about this clone, not a fact
@@ -1069,10 +1063,6 @@ def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
     if cfg.autonomy not in AUTONOMY:
         complaints.append(f"autonomy {cfg.autonomy!r} is not one of {', '.join(AUTONOMY)}; using vibecode")
         cfg.autonomy = "vibecode"
-
-    if cfg.stage_override is not None and cfg.stage_override not in ("prototype", "traction", "revenue"):
-        complaints.append(f"stage_override {cfg.stage_override!r} is not a known stage; ignored")
-        cfg.stage_override = None
 
     if not cfg.test_command:
         cfg.test_command = detect_test_command(ctx.worktree_root)

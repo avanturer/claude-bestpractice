@@ -1124,8 +1124,8 @@ def status_lines(ctx: GitContext) -> list[str]:
     if state == "absent":
         # "no workflow in this repository" was a claim about the repository made from a
         # test for one specific file. A repo with four workflows of its own was told it
-        # had none, one line under `stage: … CI config present` — two lines of the same
-        # output contradicting each other, and the wrong one sounded authoritative.
+        # had none, beside another line of the same output that had found them — the wrong
+        # one sounded authoritative.
         others = _foreign_workflows(ctx)
         if others:
             # Not "`claude-bp-ci github` adds one": that command switches a workflow gated on

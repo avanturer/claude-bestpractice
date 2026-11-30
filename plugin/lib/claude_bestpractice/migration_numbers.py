@@ -13,7 +13,7 @@ import re
 import subprocess
 
 from .gitctx import GitContext
-from .stage import MIGRATION_DIR
+from .projectfiles import MIGRATION_DIR
 
 # A migration by its place and its name: a file under a `migrations`, `migrate` or `migration`
 # directory whose name starts with its number, as `0188_feedback.sql`, `0042_add_index.py`,

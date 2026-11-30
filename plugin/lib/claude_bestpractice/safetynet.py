@@ -1,11 +1,12 @@
-"""The safety net a repository's `make ci` should carry past prototype, filed as ledger cards.
+"""The safety net a repository's `make ci` should carry, filed as ledger cards.
 
 The founder's plan names it: semgrep and gitleaks, a test that a request with no credentials
 gets 401, migration lint with expand/contract, up-down-up on a filled database and a verified
 dump, a build with a smoke test of the start, e2e with mobile flows one at a time, and two or
 three screenshots for the founder. The plugin writes none of it into the repository: each
 piece the repository lacks becomes one card on the ledger, filed once, and a session builds it
-under every gate it already meets (decision 0122). Writing CI into someone's repository from a
+under every gate it already meets (decisions 0122, 0141). A piece is proposed where the thing it
+guards is in the repository: a web backend, a web or mobile app, a migrations directory. Writing CI into someone's repository from a
 hook would be the one change no gate here checks.
 
 What applies and what is present are both read from the tree with no process started: a few
@@ -23,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import manifests, plan, stage, store, testcount
+from . import manifests, plan, projectfiles, store, testcount
 from .gitctx import GitContext
 
 # What the cards are filed under, and what `plan.withdraw_filed` takes them back by.
@@ -34,11 +35,11 @@ SOURCE = "safety net"
 # Tier A it would be an untracked file in the founder's tree that a merge can trip on (#219).
 FILE = "safety-net.json"
 
-# Set to anything and nothing is proposed. The suite sets it: a fixture past prototype would
+# Set to anything and nothing is proposed. The suite sets it: a fixture with a web backend would
 # otherwise take card numbers 0001 onwards before its own, and dozens of tests name them.
 OFF_ENV = "CLAUDE_BESTPRACTICE_NO_SAFETY_NET"
 
-# A session start looks at most this often; the ratchet only rises, so a day late is harmless.
+# A session start looks at most this often; a piece that newly applies waits a day at most.
 LOOK_EVERY_SECONDS = 86_400.0
 
 _MAKE_ROOTS = ("ci", "check")
@@ -75,6 +76,11 @@ class Shape:
     mobile: bool = False
     migrations: bool = False
 
+    @property
+    def ships(self) -> bool:
+        """A server, a website or an app: code that takes input and runs somewhere else."""
+        return self.web_backend or self.web_frontend or self.mobile
+
 
 @dataclass(frozen=True)
 class Piece:
@@ -108,7 +114,7 @@ PIECES: tuple[Piece, ...] = (
         "the rule. " + _VERIFY + "a scratch branch with a known-bad line (a shell command built "
         "from input) fails it naming the rule, and passes once the line goes.",
         "`make ci` runs semgrep and fails on a finding",
-        lambda _shape: True, (r"\bsemgrep\b",)),
+        lambda shape: shape.ships, (r"\bsemgrep\b",)),
     Piece(
         "gitleaks", "Safety net: gitleaks secret scan in make ci",
         "Add `gitleaks git --redact --exit-code 1` to `make ci` over the history (`gitleaks "
@@ -117,7 +123,7 @@ PIECES: tuple[Piece, ...] = (
         + _VERIFY + "a throwaway commit holding a fake key of a real provider's shape fails it, "
         "and dropping that commit passes it.",
         "`make ci` runs gitleaks over the history and fails on a secret",
-        lambda _shape: True, (r"\b(?:gitleaks|trufflehog)\b",)),
+        lambda shape: shape.ships, (r"\b(?:gitleaks|trufflehog)\b",)),
     Piece(
         "unauthenticated-401", "Safety net: every API route answers 401 without credentials",
         "A test `make ci` runs that calls every route of the API with no credentials and asserts "
@@ -152,7 +158,7 @@ PIECES: tuple[Piece, ...] = (
         "afterwards. " + _VERIFY + "a start that cannot (a required variable unset) fails it "
         "at the smoke step.",
         "`make ci` builds the app, starts it and checks it answers",
-        lambda _shape: True, (r"\bsmoke",)),
+        lambda shape: shape.web_backend, (r"\bsmoke",)),
     Piece(
         "web-e2e", "Safety net: browser e2e of the main flow in make ci",
         "Playwright (or Cypress) in `make ci` against the built web app started locally: "
@@ -197,16 +203,16 @@ def _package(where: Path) -> dict:
 
 def shape(root: Path) -> Shape:
     """Read per manifest, so an Expo app's `react-dom` is not taken for a website while a
-    monorepo's web app beside it still is. The directories and the migration walk are the
-    stage probe's own, so this and the stage cannot disagree about what the project is."""
+    monorepo's web app beside it still is. The directories and the migration walk are
+    `projectfiles`', the ones the migration gate and the freeze read."""
     backend = frontend = mobile = False
-    for where in stage._project_dirs(root):  # noqa: SLF001 - the probe's one definition
+    for where in projectfiles.project_dirs(root):
         listed = manifests.dependencies(where)
         deps = {name for name, manifest in listed.items() if manifest == "package.json"}
         backend = backend or bool(deps & _NODE_BACKEND) or bool(set(listed) & _OTHER_BACKEND)
         mobile = mobile or bool(deps & _NODE_MOBILE)
         frontend = frontend or bool(deps & _NODE_WEB and not deps & _NODE_MOBILE)
-    migrations = bool(stage._migration_dirs(root))  # noqa: SLF001 - the same walk the gate uses
+    migrations = bool(projectfiles.migration_dirs(root))
     return Shape(web_backend=backend, web_frontend=frontend, mobile=mobile, migrations=migrations)
 
 
@@ -263,7 +269,7 @@ _SCRIPT_RUN = re.compile(r"\b(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+)?([\w
 def _scripts(root: Path) -> dict[str, list[str]]:
     """Every `package.json` script in the project's directories, by name."""
     found: dict[str, list[str]] = {}
-    for where in stage._project_dirs(root):  # noqa: SLF001 - the probe's one definition
+    for where in projectfiles.project_dirs(root):
         scripts = _package(where).get("scripts")
         for name, value in (scripts.items() if isinstance(scripts, dict) else ()):
             found.setdefault(str(name), []).append(str(value))
@@ -387,14 +393,12 @@ def _file(ctx: GitContext, rows: list[Row], proposed: dict) -> list[tuple[Piece,
     return added
 
 
-def propose(ctx: GitContext, held: str, now: float | None = None) -> list[tuple[Piece, plan.Task]]:
-    """File the cards for what `make ci` lacks, at most once a day, from traction up: the pieces
-    and the cards filed now. A piece is proposed once per clone; a card withdrawn or finished is
-    never filed again, and a piece the repository adds by itself is simply present.
-
-    Below traction, or switched off, nothing is read or written: a prototype is not handed
-    ceremony, and its tree stays as it was."""
-    if os.environ.get(OFF_ENV) or stage.ORDER.get(held, 0) < stage.ORDER[stage.TRACTION]:
+def propose(ctx: GitContext, now: float | None = None) -> list[tuple[Piece, plan.Task]]:
+    """File the cards for what `make ci` lacks, at most once a day: the pieces and the cards filed
+    now. A piece is proposed once per clone, and only where what it guards is in the repository;
+    a card withdrawn or finished is never filed again, and a piece the repository adds by itself
+    is simply present. Switched off, nothing is read or written."""
+    if os.environ.get(OFF_ENV):
         return []
     now = time.time() if now is None else now
     path = store.tier_b(ctx, FILE)
@@ -411,24 +415,24 @@ def propose(ctx: GitContext, held: str, now: float | None = None) -> list[tuple[
     return added
 
 
-def line(ctx: GitContext, held: str) -> str:
+def line(ctx: GitContext) -> str:
     """The session-start line on the one start that filed cards, "" on every other."""
-    added = propose(ctx, held)
+    added = propose(ctx)
     if not added:
         return ""
     named = ", ".join(f"{task.id} {piece.id}" for piece, task in added)
-    return (f"\nadded {len(added)} safety-net card(s) for what `make ci` lacks at this stage: "
+    return (f"\nadded {len(added)} safety-net card(s) for what `make ci` lacks: "
             f"{named}. `claude-bp safetynet` lists every piece.")
 
 
-def report(ctx: GitContext, held: str) -> list[str]:
+def report(ctx: GitContext) -> list[str]:
     """`claude-bp safetynet`: each piece, whether it applies, whether the CI has it, its card."""
     proposed = store.read_json(store.tier_b(ctx, FILE), default={})
     proposed = proposed.get("proposed") if isinstance(proposed, dict) else None
     proposed = proposed if isinstance(proposed, dict) else {}
     rows = survey(ctx)
     width = max(len(piece.id) for piece in PIECES)
-    out = [f"safety net for `make ci` (stage {held}; cards are filed from {stage.TRACTION} up)"]
+    out = ["safety net for `make ci` (a piece applies where what it guards is here)"]
     for row in rows:
         card = proposed.get(row.piece.id) or on_ledger(ctx, row.piece)
         said = ("present" if row.present else "missing") if row.applies else "does not apply"

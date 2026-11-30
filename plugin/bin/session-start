@@ -26,7 +26,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import board, ci, config, evidence, fuse, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, skillcheck, skilluse, spend, stage, store, upgrade, worktree  # noqa: E402
+from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, skilluse, spend, store, upgrade, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -249,30 +249,6 @@ def _restored_line(ctx: GitContext, event) -> str:
         "compacted, written at the time by this plugin rather than summarised now. Treat it "
         "as the record of what was asked and what was underway, and keep working from it:\n"
         + body
-    )
-
-
-def _denied_line(ctx: GitContext) -> str:
-    """What auto mode refused, so the next fix can be aimed rather than guessed.
-
-    This plugin decides one half of the permission question and the classifier decides the
-    other, and until the `PermissionDenied` event existed nothing here could see the other
-    half. Every "it asked me again" arrived as a screenshot.
-
-    Empty in a repository where nothing has been denied, which is the steady state once
-    the vouch covers the work.
-    """
-    denials = store.read_json(store.tier_b(ctx, "auto-mode-denials.json"), default=[])
-    if not isinstance(denials, list) or not denials:
-        return ""
-    recent = denials[-3:]
-    shown = "; ".join(f"{d.get('tool', '?')} {str(d.get('detail') or '')[:40]}".strip()
-                      for d in recent)
-    return (
-        f"\nAUTO MODE REFUSED {len(denials)} call(s) here, most recently: {shown}. "
-        "This gate did not vouch for those, so the classifier decided. If one of them is "
-        "ordinary work in this repository, say so — the answer is a narrower rule, never a "
-        "broader one."
     )
 
 
@@ -556,32 +532,22 @@ def main() -> None:
     # `claude-bp-plan resume` brings it straight back.
     plan.sweep_queue(ctx, cfg.task_queue_stale_days)
 
-    resolved_stage, _signals = stage.current(ctx, cfg.stage_override)
     send_captured_defects(ctx)
 
     # What this start did, or what holds for this session alone: said every time it holds.
-    body = f"\nstage: {resolved_stage} (computed from the repository, not configured)"
-    body += "\n" + _autonomy_line(cfg.autonomy)
+    body = "\n" + _autonomy_line(cfg.autonomy)
     body += _config_line(ctx, complaints)
     body += _armed_line(ctx)
     body += _swept_line(swept)
     body += f"\n{leveled}" if leveled else ""
     body += _reclaimed_line(returned)
-    # Silent until a skill that was read goes, or an account's synced skills are left behind;
-    # said once each (#364), so never held back for room. So are the cards just filed for
-    # skills that cannot be followed, and what the refresh below changed: each is true at the
-    # one start it happened, and the rotation that left one off had nothing to show it again.
-    with contextlib.suppress(Exception):
-        body += skilluse.notice(ctx)
     # What only the founder can settle — no knowledge layer, a Tier A git cannot see — said at
-    # the first start that has it and again when it changes, never at every start (#427).
+    # the first start that has it, once per clone (#427, decision 0143).
     with contextlib.suppress(Exception):
         body += board.founders_todo_line(ctx)
+    # What `make ci` lacks, filed as cards once a day at most (decisions 0122, 0141).
     with contextlib.suppress(Exception):
-        body += skillcheck.board_line(ctx)
-    # What `make ci` lacks from traction up, filed as cards once a day at most (decision 0122).
-    with contextlib.suppress(Exception):
-        body += safetynet.line(ctx, resolved_stage)
+        body += safetynet.line(ctx)
     # The founder's global defaults, held by the plugin (decision 0117): written where due, and
     # said only when something moved.
     with contextlib.suppress(Exception):
@@ -589,9 +555,6 @@ def main() -> None:
     # Once a week, every project's spend replayed at lower ceilings: local, no model call.
     with contextlib.suppress(Exception):
         body += spend.weekly_line(ctx)
-    # The fuse's rung, at the first start after it moved and never otherwise (decision 0123).
-    with contextlib.suppress(Exception):
-        body += fuse.board_line(ctx)
     # Brought up to date here rather than named as a command, because the command was
     # refused by the classifier it exists to inform (#116). Writes nothing when nothing
     # moved, which is every session after the first.
@@ -630,7 +593,6 @@ def main() -> None:
                # before this line could name it.
                _removable_line(ctx),
                _unfinished_line(ctx, cfg),
-               _denied_line(ctx),
                # Silent until a status line has run once, and again when the numbers go stale.
                limits.line(ctx),
                _knowledge_line(ctx),

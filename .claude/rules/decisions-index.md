@@ -1,6 +1,5 @@
 # Decisions
 
-- [0131] A gate switch is read by the reader a grant is read by, and only as a clause of its own — `decisions/0131-a-gate-switch-is-read-as-a-grant-is.md`
 - [0132] What regrows is read off the mark its producing tool leaves, and a folder's name is data — `decisions/0132-what-regrows-is-read-off-the-mark-its-tool-leaves.md`
 - [0133] A migration is read by the grammar of its text, and a merge's route by what its files are — `decisions/0133-a-migration-is-read-by-its-grammar-and-a-route-by-what-its-files-are.md`
 - [0134] A session's CLI is the one Claude Code names, and its registry says which conversation it holds — `decisions/0134-a-sessions-cli-is-the-one-claude-code-names.md`
@@ -11,4 +10,5 @@
 - [0140] A test is what a runner collects by its default naming, asked of one classifier — `decisions/0140-a-test-is-what-a-runner-collects.md`
 - [0141] The state gate guards the files that grant or disable, by their path, against an honest mistake — `decisions/0141-the-state-gate-guards-what-grants-by-its-path.md`
 - [0142] A credential is a key in a known format, vendored from gitleaks, and nothing is judged by its name — `decisions/0142-a-credential-is-a-key-in-a-known-format.md`
-- ... 126 older, see `decisions/`
+- [0143] What nobody acted on is cut, each gate reads its own fact, and decision numbers come from one counter — `decisions/0143-what-nobody-acted-on-is-cut.md`
+- ... 125 older, see `decisions/`

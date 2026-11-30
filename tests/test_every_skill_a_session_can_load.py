@@ -163,17 +163,6 @@ class TestASkillThatGoesIsMissed(SkillsCase):
         gone = skilluse.vanished(self.ctx(), skills.inventory(self.repo, self.home))
         self.assertEqual([("scraper", f"last loaded from {self.path}")], gone)
 
-    def test_the_board_says_it_once(self):
-        self.path.unlink()
-        first = skilluse.notice(self.ctx(), self.home)
-        self.assertIn("scraper", first)
-        self.assertEqual("", skilluse.notice(self.ctx(), self.home))
-
-    def test_the_board_names_an_accounts_skills_left_behind(self):
-        synced(self.home, "org_old", ["design"], days_ago=29)
-        synced(self.home, "org_new", ["pdf"], days_ago=0)
-        self.assertIn("design (synced from a claude.ai account until", skilluse.notice(self.ctx(), self.home))
-
     def test_status_lists_what_loads_what_was_read_and_what_went(self):
         skill(self.repo / ".claude" / "skills", "unused")
         self.path.unlink()
@@ -183,12 +172,6 @@ class TestASkillThatGoesIsMissed(SkillsCase):
         self.assertIn("never read: unused", lines)
         self.assertTrue(any(line.startswith("gone: scraper") for line in lines), lines)
 
-    def test_a_reindex_keeps_what_was_told(self):
-        """Told once is a record of an event, which a rescan of the tree does not bring back."""
-        self.path.unlink()
-        skilluse.notice(self.ctx(), self.home)
-        store.purge_tier_b(self.ctx())
-        self.assertEqual("", skilluse.notice(self.ctx(), self.home))
 
 
 class TestASkillLoadedFromNoFileIsNotGone(SkillsCase):
@@ -205,9 +188,6 @@ class TestASkillLoadedFromNoFileIsNotGone(SkillsCase):
     def test_it_is_not_gone_where_no_listing_was_read(self):
         self.assertEqual([], skilluse.vanished(self.ctx(), skills.inventory(self.repo, self.home)))
 
-    def test_the_board_says_nothing_of_it(self):
-        self.assertEqual("", skilluse.notice(self.ctx(), self.home))
-
 
 class TestASkillThisPluginMovedIntoAPack(SkillsCase):
     """`landing-not-slop` left the plugin for the `design` pack: a repository that read it is
@@ -219,9 +199,9 @@ class TestASkillThisPluginMovedIntoAPack(SkillsCase):
         skilluse.used(self.ctx(), "landing-not-slop", plugin="bestpractice", source="plugin")
 
     def test_it_is_named_with_the_command_that_brings_it_back(self):
-        said = skilluse.notice(self.ctx(), self.home)
-        self.assertIn("landing-not-slop (moved to the `design` pack: `claude plugin install "
-                      "curated@claude-bestpractice` brings every pack)", said)
+        said = "\n".join(skilluse.report(self.ctx(), self.home))
+        self.assertIn("gone: landing-not-slop, moved to the `design` pack: `claude plugin install "
+                      "curated@claude-bestpractice` brings every pack", said)
 
     def test_with_the_pack_enabled_by_curated_at_user_scope_nothing_is_gone(self):
         """The CLI writes a dependency into the user's `enabledPlugins` (2.1.325)."""

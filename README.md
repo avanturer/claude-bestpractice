@@ -250,10 +250,6 @@ count is of the tests that runner runs: a pytest run is held to the Python tests
 Vitest suite beside them. Its pass clears the record of its own red run; tests of another
 language that nothing the gate drove ran keep the finish unverified, and the verdict names them.
 
-Past prototype stage it additionally re-runs against a clean checkout of the committed
-tree, which catches the green-here-red-there class — an uncommitted file, a local
-environment variable.
-
 **A repository with two projects has two suites.** `test_commands` in
 `.claude/claude-bestpractice/config.json` maps a path to a command, a subproject carrying a
 runner of its own is detected without being named, and a turn is judged by the suites its
@@ -528,14 +524,12 @@ that gets uninstalled on day one.
 
 > If you are about to write a comment describing what a value is, write a type instead.
 
-### Rigor that scales itself
+### No stage
 
-Stage is computed from the repository, never configured, and the ratchet only tightens.
-
-| Signal detected | What switches on |
-|---|---|
-| CI plus a deploy target | Egress rules, production-signal airlock |
-| A migration creating a users table, or an auth SDK | Migration gating, production-promotion denial, per-worktree database and port |
+No gate waits for the repository to look mature. Each reads its own fact: destructive DDL in a
+file under a migrations directory needs `+migration`, a command that promotes to production
+needs `+release`, and a safety-net card is filed where what it guards is in the repository
+(decision 0143). A clean checkout of the commit is what your CI runs on the pull request.
 
 
 ### Checks run locally, not on someone's meter
@@ -667,7 +661,7 @@ retired, it is removed from the marketplace, and the next session start uninstal
 (see [Upgrading](#upgrading)), so nothing here needs a command.
 
 A pack holds skills only, never hooks or servers. Each skill in one records when it was last
-checked and passes the same check `claude-bp skills` runs on yours. A skill copied from another
+checked. A skill copied from another
 repository names its upstream, the commit it was copied at and a licence that allows the copy.
 Where a step of the upstream's would be wrong under this plugin, the copy's first section says
 so. A weekly job files an issue when that upstream moves. `landing-not-slop` was part of the plugin
@@ -679,12 +673,12 @@ depends on no pack, so a pack that fails to load never disables a gate.
 | | |
 |---|---|
 | `claude-bp status` | Sessions, plan, knowledge, memory health, every skill a session can load and how often each was read, conflicts, next action |
-| `claude-bp skills` | Every skill a session here can load, and each line of yours that cannot be followed as written, as `file:line` |
+| `claude-bp skills` | Every skill a session here can load, where it comes from and how often it was read |
 | `claude-bp rules` | What each instruction file costs per turn (yours, `~/.claude/rules`, MEMORY.md as loaded), what is wrong with how they are scoped; `--since <commit>` names every line gone or moved, `--probe` asks headless sessions whether each scoped rule loads |
 | `claude-bp init` | Derive the knowledge layer from your code |
 | `claude-bp adopt` | Take over events another tool is contesting |
 | `claude-bp sweep` | Remove the trees nobody is in whose work is already in the trunk |
-| `claude-bp safetynet` | Each piece of the safety net `make ci` should carry past prototype (semgrep, gitleaks, a 401 test, migration round trips, smoke, e2e, screenshots): whether it applies here, whether it is there, and the card filed for it |
+| `claude-bp safetynet` | Each piece of the safety net `make ci` should carry (semgrep, gitleaks, a 401 test, migration round trips, smoke, e2e, screenshots): whether it applies here, whether it is there, and the card filed for it |
 | `claude-bp spend` | Where this repository's sessions spent their tokens, read off their transcripts, how much of the context the cache served (and which conversations it stopped serving), and what a ceiling on the context would have left of it |
 | `claude-bp verify` | Make, where the plugin watches it, the run that clears a red suite record: your own test command where you declared one |
 | `claude-bp freeze` | Freeze a card's acceptance tests, test directories and runner config in this tree before the code; they must fail first, and until the card is done or withdrawn only your `+refreeze` lifts it |
@@ -696,7 +690,7 @@ depends on no pack, so a pack that fails to load never disables a gate.
 | `claude-bp-plan` | The work ledger: `add`, `list`, `claim`, `done` |
 | `claude-bp-decide` | Accept a decision drafted from your own corrections |
 | `claude-bp-ingest` | Sanitise production errors into files an agent reads as data (`.claude/signals/`) |
-| `claude-bp-knowledge` | Validate the decided layer, refresh its index |
+| `claude-bp-knowledge` | Validate the decided layer, refresh its index; `decision "<title>"` writes a new record under the next number the clone's counter gives |
 | `claude-bp-reindex` | Drop and rebuild everything derived |
 | `claude-bp-ci` | Where the checks run: local pre-push by default, hosted CI opt-in |
 | `claude-bp-attempt` | The dead-end ledger: what was tried, and why it failed |
@@ -710,19 +704,18 @@ In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:r
 
 | Gate | Event | Posture | Does |
 |---|---|---|---|
-| `setup` | Setup | fails open | Derives the knowledge layer, creates the plan, seeds the stage |
-| `session-start` | SessionStart | fails open | Reaps the dead, registers, injects board + plan + stage |
+| `setup` | Setup | fails open | Derives the knowledge layer, creates the plan |
+| `session-start` | SessionStart | fails open | Reaps the dead, registers, injects board + plan |
 | `prompt-capture` | UserPromptSubmit | fails open | Records the verbatim task. **Injects nothing** |
 | `pre-tool` | PreToolUse | **fails closed**, even when it cannot start (`onFailure`) | Call ceiling, loop break, secret pre-write scan, leases, migration and deploy gating, subagent tier and fan-out, no founder's word in a scheduled prompt or message |
 | `review-commit` | `if: Bash(git commit:*)` | async rewake | Reviews this turn's diff; wakes you only when there is something to say |
 | `worktree-create` | WorktreeCreate | **fails closed**: a path, or exit 2 and why | Names it, makes it one at a time in a clone, seeds trust, derives a private port and database |
 | `subagent-brief` | SubagentStart | fails open | Non-goals, entities and a query-biased map to agents that inherit no rules |
 | `checkpoint` | PreCompact | fails open | Extractive checkpoint, zero model calls, secrets scrubbed; tells the summary what to keep. **Never refuses a compaction** — a refusal there reaches the founder, never the model (decision 0021) |
-| `evidence-gate` | Stop | **fails closed** | Scope drift, test evidence, clean re-run, a turn ending on an unanswered block; harvests decision drafts; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
+| `evidence-gate` | Stop | **fails closed** | Scope drift, test evidence, a turn ending on an unanswered block; harvests decision drafts; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`, and `Bash` if it runs `gh pr` | fails open | Files the pull request just opened and learns its number, so the merge gate can tell its own from somebody else's; settles one closed through the tool; finishes a merge once it has run |
-| `permission-denied` | PermissionDenied | fails open | Records what auto mode refused, so a repeated prompt can be traced to its rule; never overturns one |
 
-Twelve entries — `pre-tool` and `review-commit` share the PreToolUse event, and `pr-opened`
+Eleven entries — `pre-tool` and `review-commit` share the PreToolUse event, and `pr-opened`
 is two — against a self-imposed budget of twelve. Always-on context **~247 tokens** against a cap of 400 —
 roughly 0.1 % of a 200k window.
 
@@ -836,7 +829,7 @@ quiet rather than loud, which is why they are written down:
 
 Two directories, and the difference matters:
 
-**`.claude/claude-bestpractice/` — commit this.** Decisions, dead ends, the stage marker, the
+**`.claude/claude-bestpractice/` — commit this.** Decisions, dead ends, the
 config the gates read. The task ledger lives here too and is deliberately NOT tracked — its
 cards are written by every session in the clone, and tracking them put a dozen branches'
 board files in one shared `git status` (decision 0018).
