@@ -34,7 +34,8 @@ import json  # noqa: E402
 import re  # noqa: E402
 import shlex  # noqa: E402
 
-from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, stage, store, subagents, testcount, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, stage, store, subagents, testcount, vouch, worktree  # noqa: E402
+from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -270,34 +271,60 @@ def _reads_what_it_names(argv: list[str]) -> bool:
     if program == "git":
         return gitpolicy.split_git(argv)[1] in _GIT_LEAVES_FILES
     if program in ("sed", "gsed"):
-        return not _sed_in_place(argv)
+        scripts = _sed_scripts(argv)
+        return not _sed_in_place(argv) and scripts is not None and \
+            not any(shellcmd.sed_script_acts(script) for script in scripts)
     if program == "find":
         return not _FIND_ACTS.intersection(words)
     if program in ("sort", "uniq"):
         return not any(word == "-o" or word.startswith("--output") for word in words) and \
             (program == "sort" or len([word for word in words if not word.startswith("-")]) < 2)
     if program in ("awk", "gawk", "mawk"):
-        # Its program can write a file or run a command, and says so with these.
-        return not any(word == "-i" or mark in str(word) for word in words
-                       for mark in (">", "system(", "|"))
+        programs = _awk_programs(words)
+        return programs is not None and not any(map(shellcmd.awk_program_acts, programs))
     return vouch.own_command(shlex.join(argv))
 
 
-# A test by its place or by the shapes test runners name their files: `testcount`'s reading,
-# made to count tests, took `special_settings.py` and `latest.py` for tests by a word in them,
-# and a settings file's placeholder may be what production runs on (found reviewing 2.25.0).
-# Not `fixtures/`: Django's and Rails' are loaded into real databases. A `FooTest` name only where
-# the language names its tests so (`SpeedTest.py` is a module).
-_A_TEST_PATH = re.compile(
-    r"(?i:(?:^|/)(?:tests?|specs?|__tests__|testdata|e2e|cypress)/)"
-    r"|(?:^|/)(?:test_[^/]+|[^/]+_(?:tests?|spec)\.[a-z]+|[^/]+\.(?:test|spec|cy)\.[a-z]+"
-    r"|tests?\.py|conftest\.py"
-    r"|[^/]+(?:Tests?|Spec)\.(?:java|kt|kts|cs|scala|groovy|php|swift|m|mm))$")
+def _sed_scripts(argv: list[str]) -> list[str] | None:
+    """The scripts a `sed` runs: each `-e`/`--expression`, else its first operand; None for a
+    script in a file (`-f`), which the line does not show."""
+    scripts, operands, at = [], [], 1
+    while at < len(argv):
+        word, at = argv[at], at + 1
+        if word in ("-f", "--file") or word.startswith("--file=") or \
+                (word.startswith("-f") and not word.startswith("--")):
+            return None
+        if word in ("-e", "--expression"):
+            scripts += argv[at:at + 1]
+            at += 1
+        elif word.startswith("--expression="):
+            scripts.append(word.split("=", 1)[1])
+        elif word.startswith("-e") and len(word) > 2:
+            scripts.append(word[2:])
+        elif word == "--" or not word.startswith("-") or word == "-":
+            operands += argv[at - 1:] if word != "--" else argv[at:]
+            break
+    return scripts or operands[:1]
 
 
-def _written_as_a_test(relpath: str) -> bool:
-    """Whether a file written is a test's, where its literals are fixtures (`redact.find`)."""
-    return bool(_A_TEST_PATH.search(str(relpath).replace("\\", "/")))
+def _awk_programs(words: list[str]) -> list[str] | None:
+    """The program text an `awk` runs: its `-e`/`--source` texts, else its first operand; None
+    where it loads code the line does not show (`-f`, `-i`, `-l`, `--include`, `--load`)."""
+    programs, at = [], 0
+    while at < len(words):
+        word, at = words[at], at + 1
+        if word.split("=", 1)[0] in ("-f", "--file", "-i", "--include", "-l", "--load", "-E",
+                                     "--exec") or word.startswith(("-f", "-i", "-l")) and \
+                not word.startswith("--"):
+            return None
+        if word in ("-e", "--source"):
+            programs += words[at:at + 1]
+            at += 1
+        elif word in ("-v", "-F", "--assign", "--field-separator"):
+            at += 1
+        elif word == "--" or not word.startswith("-"):
+            return programs or (words[at:at + 1] if word == "--" else [word])
+    return programs or None
 
 
 def _may_be_written(run: list[str]) -> list[int]:
@@ -1271,6 +1298,27 @@ def _asks_the_founder(ctx, event: hookio.HookEvent, target: Path) -> bool:
         return worktree.home_of(ctx).resolve() not in target.resolve().parents
     except OSError:
         return False
+
+
+def _added_to_migrations(ctx, event: hookio.HookEvent, rels: list[str]) -> list[sqlscan.Finding]:
+    """What this call adds to the migrations `rels` (this tree's paths), as `sqlscan` reads it.
+    A Write or an Edit is the file as it will be against the file as it is: a fragment cannot be
+    read, since nothing says whether its first line is inside a string. A shell line, whose
+    effect on a file only running it shows, by every document and word it writes, each whole."""
+    if not rels:
+        return []
+    if event.tool_name != "Bash":
+        found = []
+        for rel in rels:
+            path = ctx.worktree_root / rel
+            after = freeze.after_the_call(path, event.tool_name, event.tool_input)
+            before = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+            found += sqlscan.added(before, after, rel) if after is not None else []
+        return found
+    line = str(event.tool_input.get("command") or "")
+    written = shellcmd.documents(line) + [word for argv in shellcmd.segments(line) for word in argv]
+    return [found for rel in rels for text in written or [line]
+            for found in sqlscan.findings(text, rel)]
 
 
 def proposed_content(event: hookio.HookEvent) -> str:
@@ -2436,7 +2484,7 @@ def main() -> None:
         # to fix, by moving it onto the trunk first, and asked before the founder's word is.
         stranded = pullrequest.strands_a_stack(
             ctx, event.tool_name, command, pullrequest.merge_target(event.tool_name, command, ti),
-            ctx.branch, gitpolicy.default_branch(ctx) or "main")
+            ctx.branch, gitctx.trunk(ctx).name or "main")
         if stranded:
             deny(ctx, rec, stranded)
         # Looked at by number, it is in front of the founder, and their next `+merge` is an
@@ -2543,7 +2591,7 @@ def main() -> None:
                 # Still taken off what the word covers, once it has merged.
                 merge["cover"] = pullrequest.bind(ctx, named, cover)
             else:
-                base = str(gated.get("base") or "") or gitpolicy.default_branch(here) or "main"
+                base = str(gated.get("base") or "") or gitctx.trunk(here).name or "main"
                 # The pull request's own head, not the tree this session is standing in, as this
                 # clone names it: GitHub may have it under the name it was pushed as (#325).
                 pr_branch = pullrequest.local_branch(gated)
@@ -2613,7 +2661,7 @@ def main() -> None:
             # No number: a PreToolUse hook sees the request, never the response, and the
             # number only exists in the response. The branch identifies the obligation,
             # which is the identity every check here is keyed by anyway.
-            base = gitpolicy.default_branch(ctx) or "main"
+            base = gitctx.trunk(ctx).name or "main"
             # The branch the pull request is opened FROM, which is not the session's own
             # when the session coordinates from the main checkout (#79), filed under the head
             # GitHub opens it on, which is the name the branch was pushed as (#325).
@@ -2801,33 +2849,34 @@ def main() -> None:
             # Every file this call writes, not the first: a command writing a README and then
             # a migration was read by its README.
             migrations_now = [rel for rel in writing_now if stage.is_migration_path(rel)]
-            if migrations_now:
-                body = stage.forward_half(proposed_content(event), migrations_now)
-                if stage.DESTRUCTIVE_DDL.search(body):
-                    # The literal used to live IN THE MIGRATION, which the session writes,
-                    # so the gate on irreversible data loss was openable by the party it
-                    # gates — the same hole decision 0006 closed for config switches and
-                    # v1.28.0 closed for merges and promotions. This was the last one.
-                    if not founder.awaited(ctx, config.APPROVE_MIGRATION, event.session_id,
-                                           event.transcript_path):
-                        deny_for_founder(
-                            ctx, rec,
-                            "claude-bestpractice: destructive DDL in a migration. This is irreversible "
-                            "and data-shaped — the tests pass either way and corruption surfaces "
-                            "only under production concurrency.\n"
-                            "  If their last message already says `+migration`, do not ask them "
-                            "for it again: it can reach you before it is recorded, so write it "
-                            "once more first.\n"
-                            "  Otherwise use an expand-contract migration, or show the founder "
-                            "the statement and what it drops. When they accept the loss they "
-                            "say `+migration` — copied exactly — and that allows exactly one.\n"
-                            "  Their word is read from their own message; a token you write "
-                            "into the migration is not their word."
-                        )
-                    # Spent here rather than after the call: a PreToolUse hook never sees
-                    # the result, and a write that failed is re-authorised by the founder
-                    # rather than by its own retry.
-                    config.clear_switch(ctx, config.APPROVE_MIGRATION)
+            lost = [found for found in _added_to_migrations(ctx, event, migrations_now)
+                    if found.kind == sqlscan.SCHEMA]
+            if lost:
+                # The literal used to live IN THE MIGRATION, which the session writes,
+                # so the gate on irreversible data loss was openable by the party it
+                # gates — the same hole decision 0006 closed for config switches and
+                # v1.28.0 closed for merges and promotions. This was the last one.
+                if not founder.awaited(ctx, config.APPROVE_MIGRATION, event.session_id,
+                                       event.transcript_path):
+                    deny_for_founder(
+                        ctx, rec,
+                        "claude-bestpractice: destructive DDL in a migration. This is irreversible "
+                        "and data-shaped — the tests pass either way and corruption surfaces "
+                        "only under production concurrency.\n"
+                        "  If their last message already says `+migration`, do not ask them "
+                        "for it again: it can reach you before it is recorded, so write it "
+                        "once more first.\n"
+                        "  Otherwise use an expand-contract migration, or show the founder "
+                        "the statement and what it drops. When they accept the loss they "
+                        "say `+migration` — copied exactly — and that allows exactly one.\n"
+                        f"  The statement: {lost[0].what}: {lost[0].statement[:200]}\n"
+                        "  Their word is read from their own message; a token you write "
+                        "into the migration is not their word."
+                    )
+                # Spent here rather than after the call: a PreToolUse hook never sees
+                # the result, and a write that failed is re-authorised by the founder
+                # rather than by its own retry.
+                config.clear_switch(ctx, config.APPROVE_MIGRATION)
 
     # Before any write is examined: may this session write HERE at all? Writes only, so
     # reads, searches and `git worktree add` itself stay free — a rule that blocks the
@@ -3208,7 +3257,7 @@ def main() -> None:
         scanned = shell_writes if event.tool_name == "Bash" else content
         # A test's own literals, `"test-session-secret"`, are fixtures where every file written is
         # a test's (`redact.find`): `tests/test_web.py` was refused for one.
-        in_tests = bool(writing_now) and all(_written_as_a_test(rel) for rel in writing_now)
+        in_tests = bool(writing_now) and all(testcount.a_test_path(rel) for rel in writing_now)
         # A file in a repository the session does not work in is that repository's own (0124).
         elsewhere = bool(absolute) and not any(hookio.judged_at(str(path)) for path in absolute)
         hits = [] if elsewhere or _a_credential_belongs_here(ctx, absolute) else \
@@ -3282,7 +3331,7 @@ def main() -> None:
         # anything: a session rewriting history with no card is the board being wrong
         # whether or not the founder's first message happened to parse as an instruction.
         if cfg.require_task and event.tool_name == "Bash":
-            doing = gitpolicy.changes_the_repository(str(ti.get("command", "")))
+            doing = gitpolicy.changes_the_repository(ctx, str(ti.get("command", "")))
             if doing and not _holds_a_card(ctx, event.session_id):
                 deny(
                     ctx, rec,

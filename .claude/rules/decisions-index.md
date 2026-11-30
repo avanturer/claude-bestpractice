@@ -1,14 +1,14 @@
 # Decisions
 
-- [0122] What `make ci` lacks of the safety net past prototype comes as cards, once each — `decisions/0122-what-make-ci-lacks-past-prototype-comes-as-cards.md`
-- [0123] A card is costed against the first twenty, and a dearer repository steps down a fuse that bugs step back — `decisions/0123-a-card-is-costed-and-a-dearer-repository-steps-down-a-fuse.md`
-- [0124] A gate judges where the session works, and a release is asked about every call this machine's sessions made — `decisions/0124-a-gate-judges-where-the-session-works-and-a-release-replays-the-machine.md`
-- [0125] A reviewer's blocking verdict holds the pull request until a clean one, new code, or the founder's word — `decisions/0125-a-reviewers-blocking-verdict-holds-the-pull-request.md`
-- [0126] A freeze holds its own card's tests, and they may be amended until the code begins — `decisions/0126-a-freeze-holds-its-own-cards-tests-and-they-may-be-amended-until-the-code-begins.md`
-- [0127] The founder's word replaces frozen tests, and what is shown as ready is what merges — `decisions/0127-the-founders-word-replaces-frozen-tests-and-what-is-shown-ready-is-what-merges.md`
 - [0128] A hand-off a claude -p waits for is said as feedback, and the founder's +nopr stands — `decisions/0128-a-hand-off-a-claude-p-waits-for-is-said-as-feedback.md`
 - [0129] A chat is not told about its own agents, and its board names them as its own — `decisions/0129-a-chat-is-not-told-about-its-own-agents.md`
 - [0130] A release is run end to end in live sessions on throwaway repositories, and judged on their logs — `decisions/0130-a-release-is-run-end-to-end-in-live-sessions.md`
 - [0131] A gate switch is read by the reader a grant is read by, and only as a clause of its own — `decisions/0131-a-gate-switch-is-read-as-a-grant-is.md`
 - [0132] What regrows is read off the mark its producing tool leaves, and a folder's name is data — `decisions/0132-what-regrows-is-read-off-the-mark-its-tool-leaves.md`
-- ... 117 older, see `decisions/`
+- [0133] A migration is read by the grammar of its text, and a merge's route by what its files are — `decisions/0133-a-migration-is-read-by-its-grammar-and-a-route-by-what-its-files-are.md`
+- [0134] A session's CLI is the one Claude Code names, and its registry says which conversation it holds — `decisions/0134-a-sessions-cli-is-the-one-claude-code-names.md`
+- [0135] A run's outcome is its runner's own summary, and a runner's config is read by its file's grammar — `decisions/0135-a-runs-outcome-is-its-runners-own-summary.md`
+- [0136] A dependency, a parked note, a database, a branch's type and a plugin's agent are read off their source — `decisions/0136-a-dependency-a-note-a-database-a-branch-and-an-agent-are-read-off-their-source.md`
+- [0137] The trunk is the branch git names, asked in one place — `decisions/0137-the-trunk-is-the-branch-git-names.md`
+- [0138] A shell line is read once, as bash reads it, and every gate asks that reading — `decisions/0138-a-shell-line-is-read-once-as-bash-reads-it.md`
+- ... 123 older, see `decisions/`

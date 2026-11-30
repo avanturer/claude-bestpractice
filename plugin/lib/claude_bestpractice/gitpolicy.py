@@ -32,40 +32,12 @@ import subprocess
 from pathlib import Path
 
 from . import config, shellcmd
-from .gitctx import GitContext
-
-# Names git itself treats as the trunk. Checked against the actual default when the
-# repository has a remote, and against this list when it does not.
-TRUNK_NAMES = ("main", "master", "trunk", "develop", "development")
-
-
-def default_branch(ctx: GitContext) -> str:
-    """What this repository considers its trunk, asked rather than assumed.
-
-    A repository whose default branch is not called `main` is common enough — and this
-    plugin's own repository is one — that guessing would refuse work on a perfectly
-    ordinary branch.
-    """
-    probe = subprocess.run(
-        ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-        cwd=str(ctx.worktree_root), capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30,
-    )
-    if probe.returncode == 0 and probe.stdout.strip():
-        return probe.stdout.strip().split("/", 1)[-1]
-
-    listed = subprocess.run(
-        ["git", "branch", "--format=%(refname:short)"],
-        cwd=str(ctx.worktree_root), capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30,
-    ).stdout.split()
-    for name in TRUNK_NAMES:
-        if name in listed:
-            return name
-    return ""
-
+from .gitctx import TRUNK_REMOTE, GitContext, _status, trunk
 
 def on_trunk(ctx: GitContext) -> bool:
-    trunk = default_branch(ctx)
-    return bool(trunk) and ctx.branch == trunk
+    """Is this tree on the branch git names the trunk (`gitctx.trunk`, decision 0137)?"""
+    name = trunk(ctx).name
+    return bool(name) and ctx.branch == name
 
 
 def has_history(ctx: GitContext) -> bool:
@@ -894,7 +866,7 @@ _NOT_STARTING_WORK = {"--abort", "--quit", "--skip", "--continue", "--check",
                       "--stat", "--numstat", "--summary"}
 
 
-def changes_the_repository(command: str) -> str:
+def changes_the_repository(ctx: GitContext, command: str) -> str:
     """The git subcommand in this line that rewrites the tree or history, or "".
 
     Decided on the PROGRAM being run rather than on the text, for the reason #76 records:
@@ -908,32 +880,74 @@ def changes_the_repository(command: str) -> str:
         if argv[0].rsplit("/", 1)[-1] != "git":
             continue
         verb, rest = _subcommand_of(argv)
+        if verb == "pull":
+            if _pulls_another_branch(ctx, rest):
+                return verb
+            continue
         if verb not in CHANGES_THE_REPOSITORY or _NOT_STARTING_WORK.intersection(rest):
             continue
-        if verb in ("merge", "rebase") and any(_names_the_trunk(arg) for arg in rest):
+        if verb in ("merge", "rebase") and _takes_the_trunk_in(ctx, rest):
             continue
         return verb
     return ""
 
 
-def _names_the_trunk(token: str) -> bool:
-    """Is this argument the base branch, with or without a remote in front of it?
+def _takes_the_trunk_in(ctx: GitContext, args: list[str]) -> bool:
+    """Does one of these arguments name the trunk, as git resolves it (decision 0137)?
 
-    Taking the base branch in is not the start of work — it is the maintenance step this
-    plugin's own pull-request flow ORDERS, and a gate that refuses the command satisfying
-    it is the trap every rule in this file is written to avoid. So `git merge origin/main`
-    and `git rebase main` stay free while `git merge feat/theirs` does not: the second is
-    somebody's work arriving, which is the thing a board is for.
+    Taking the trunk in is not the start of work — it is the maintenance step this plugin's
+    own pull-request flow ORDERS, and a gate that refuses the command satisfying it is the trap
+    every rule in this file is written to avoid. So `git merge origin/main` and `git rebase
+    main` stay free while `git merge feat/theirs` does not: the second is somebody's work
+    arriving, which is the thing a board is for.
 
-    A branch genuinely named `feat/main` is read as the trunk here. That errs towards
-    allowing a call with no card, which is where this rule stood yesterday, and the
-    alternative needs the repository's own default branch in a function that is otherwise
-    pure text.
+    The trunk is the local branch or the remote's copy, under any spelling git resolves to one
+    of them (`origin`, `origin/HEAD`, `heads/main`). Read off the last word, `alice/main` and
+    `upstream/main` passed as the trunk, and `feat/main` would have.
     """
-    if token.startswith("-"):
+    found = trunk(ctx)
+    if not found.name:
         return False
-    head, _, tail = token.rpartition("/")
-    return token in TRUNK_NAMES or (bool(tail in TRUNK_NAMES) and "/" not in head)
+    the_trunk = (f"refs/heads/{found.name}", f"refs/remotes/{TRUNK_REMOTE}/{found.name}")
+    for arg in args:
+        if arg.startswith("-"):
+            continue
+        code, full = _status(["rev-parse", "--verify", "--quiet", "--symbolic-full-name", arg],
+                             ctx.worktree_root)
+        if code == 0 and full in the_trunk:
+            return True
+    return False
+
+
+# The options of `git pull` that take the next word as their value, as `git pull -h` lists them
+# (checked against it by `tests/test_one_trunk.py`): the repository and the branches are the
+# words left once these values are set aside.
+PULL_TAKES_A_VALUE = ("--cleanup", "-s", "--strategy", "-X", "--strategy-option", "--upload-pack",
+                      "--depth", "--shallow-since", "--shallow-exclude", "--deepen", "--refmap",
+                      "-o", "--server-option", "--negotiation-tip")
+
+
+def _pulls_another_branch(ctx: GitContext, args: list[str]) -> bool:
+    """Does this `git pull` name a branch other than the trunk? Then it is a merge of that branch.
+
+    A pull with no branch named takes in what the checked-out branch tracks, its own. One that
+    names the trunk on its remote, or on this clone (`.`), is the trunk coming in. Any other
+    branch, or any branch of another remote, is somebody's work arriving.
+    """
+    words: list[str] = []
+    takes_value = False
+    for word in args:
+        if takes_value:
+            takes_value = False
+        elif word in PULL_TAKES_A_VALUE:
+            takes_value = True
+        elif not word.startswith("-"):
+            words.append(word)
+    if len(words) < 2:
+        return False
+    name = trunk(ctx).name
+    sources = {spec.lstrip("+").partition(":")[0].removeprefix("refs/heads/") for spec in words[1:]}
+    return not (name and words[0] in (TRUNK_REMOTE, ".") and sources == {name})
 
 
 # Global options come BEFORE the subcommand, and two of them take a value. `shellcmd.runs`
@@ -948,11 +962,11 @@ _GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace",
 def pushes_the_trunk(ctx: GitContext, tree: Path, args: list[str]) -> str:
     """The trunk a `git push` run in `tree` with these arguments writes, or "" for none.
 
-    The trunk is the default branch and every name a project calls one. The branch the tree
+    The trunk is the branch git names (`gitctx.trunk`, decision 0137). The branch the tree
     stands on is asked of git only when the arguments leave it to decide.
     """
-    default = default_branch(ctx)
-    trunks = frozenset({*TRUNK_NAMES, default} - {""})
+    default = trunk(ctx).name
+    trunks = frozenset({default} - {""})
     named = trunk_pushed(args, "", trunks, default)
     if named:
         return named
@@ -1110,6 +1124,7 @@ def staged_by(command: str, tree: Path) -> list[str] | None:
                                    "--dry-run", *asked], capture_output=True, encoding="utf-8",
                                   errors="surrogateescape", timeout=30, check=False)
         except (OSError, subprocess.SubprocessError):
+            # Fails closed: the gate reads None as staging every path of somebody else's.
             return None
         if done.returncode:
             return None

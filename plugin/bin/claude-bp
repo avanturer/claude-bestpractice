@@ -50,7 +50,7 @@ def cmd_status(ctx) -> int:
     # works in, and none whose process has moved to another conversation (#253).
     running = sessions.running()
     sessions.learn_names(ctx, running)
-    everyone = sessions.live_sessions(ctx, live=running)
+    everyone = sessions.live_sessions(ctx)
     # Run inside a chat, its own agents' trees are said as theirs, never as rows of sessions
     # of their own under the chat's name (decision 0129).
     me = sessions.get(ctx, hookio.current_session_id(str(ctx.worktree_root)))
@@ -831,8 +831,8 @@ def cmd_database(ctx) -> int:
 
     url = worktree.database_of(ctx.worktree_root)
     if not url:
-        print(f"no DATABASE_URL in {ctx.worktree_root / worktree.ENV_FILE}, so there is "
-              "nothing to create.", file=sys.stderr)
+        print(f"no Postgres URL in {', '.join(worktree.DOTENV)} of {ctx.worktree_root}, so there "
+              "is nothing to create.", file=sys.stderr)
         return 1
 
     done, said = worktree.create_database(url)

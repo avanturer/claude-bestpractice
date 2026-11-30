@@ -32,8 +32,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import store
-from .gitctx import TRUNK_REFS, GitContext, quiet_env
+from . import claude_process, store
+from .gitctx import GitContext, GitError, Trunk, quiet_env, resolve
+from .gitctx import trunk as the_trunk
 
 PORT_BASE = 41000
 PORT_RANGE = 900
@@ -65,35 +66,74 @@ def derive_db_name(repo_name: str, branch: str) -> str:
 
 ENV_FILE = ".env"
 ENV_EXAMPLE = (".env.example", ".env.sample", ".env.template")
-_DSN_KEY = re.compile(r"^\s*(?:export\s+)?DATABASE_URL\s*=", re.M)
+# The dotenv files a framework loads in development, the nearest first: a key one of them sets is
+# not read from the ones after it (Next.js, Vite, dotenv-flow, Rails' dotenv). A database named
+# in `.env.local` was a tree with no database at all here, and a shared one in fact.
+DOTENV = (".env.development.local", ".env.local", ".env.development", ENV_FILE)
+_ASSIGNMENT = re.compile(r"\s*(?:export\s+)?(?P<key>[A-Za-z_][A-Za-z0-9_.]*)\s*=\s*")
 
 
-def database_url_in(text: str) -> str:
-    """The DATABASE_URL a dotenv file declares, or "" when it declares none."""
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("#") or not _DSN_KEY.match(line):
-            continue
-        return stripped.split("=", 1)[1].strip().strip("'\"")
-    return ""
+def _entry(line: str) -> tuple[str, str, int, int] | None:
+    """(key, value, where the value starts, where it ends) of a dotenv assignment, else None.
+    A quoted value runs to its closing quote; a bare one to a `#` after whitespace."""
+    found = _ASSIGNMENT.match(line)
+    if not found or line.lstrip().startswith("#"):
+        return None
+    start = found.end()
+    if line[start:start + 1] in ("'", '"'):
+        end = line.find(line[start], start + 1)
+        end = len(line) if end < 0 else end
+        return found["key"], line[start + 1:end], start + 1, end
+    comment = re.search(r"\s#", line[start:])
+    value = (line[start:start + comment.start()] if comment else line[start:]).rstrip()
+    return found["key"], value, start, start + len(value)
 
 
-def _with_database(text: str, url: str) -> str:
-    """Set DATABASE_URL, replacing the line if there is one. Everything else untouched.
+def databases_in(text: str) -> list[tuple[str, str]]:
+    """(key, url) of every Postgres URL a dotenv file assigns, whatever the key: a database is
+    known by its value, and `POSTGRES_URL`, `DIRECT_URL` or `DB_URL` was no database here."""
+    entries = (_entry(line) for line in text.splitlines())
+    return [(entry[0], entry[1]) for entry in entries if entry and is_postgres(entry[1])]
+
+
+def _databases_with_keys(tree: Path) -> list[tuple[str, str]]:
+    """(key, url) of every Postgres URL this tree loads, nearest file first; a key a nearer file
+    already set is not read again."""
+    seen: set[str] = set()
+    found = []
+    for name in DOTENV:
+        text = _read(tree / name)
+        for key, url in databases_in(text):
+            if key not in seen:
+                found.append((key, url))
+        seen.update(entry[0] for entry in map(_entry, text.splitlines()) if entry)
+    return found
+
+
+def databases_of(tree: Path) -> list[str]:
+    """Every database this tree is configured to use, the nearest first, each once."""
+    return list(dict.fromkeys(url for _key, url in _databases_with_keys(tree)))
+
+
+def _with_database(text: str, url: str, key: str, shared: str) -> str:
+    """Rename the database `shared` to the one `url` names in every URL of this dotenv text that
+    names it, each keeping its own host, port and query; where none does, set `key` to `url`.
+    Everything else untouched.
 
     Merged rather than overwritten because the file is usually the founder's: it carries
     keys, hosts and secrets that a worktree needs as much as the main checkout does, and
     rewriting it would be this plugin destroying configuration to fix a database name.
     """
-    out, replaced = [], False
+    name, out, renamed = split_dsn(url)[1], [], False
     for line in text.splitlines():
-        if _DSN_KEY.match(line) and not line.strip().startswith("#"):
-            out.append(f"DATABASE_URL={url}")
-            replaced = True
-        else:
-            out.append(line)
-    if not replaced:
-        out.append(f"DATABASE_URL={url}")
+        entry = _entry(line)
+        if entry and is_postgres(entry[1]) and split_dsn(entry[1])[1] == shared:
+            head, _was, query = split_dsn(entry[1])
+            line = f"{line[:entry[2]]}{head}/{name}{query}{line[entry[3]:]}"
+            renamed = True
+        out.append(line)
+    if not renamed:
+        out.append(f"{key}={url}")
     return "\n".join(out).strip() + "\n"
 
 
@@ -133,7 +173,8 @@ def isolate_database(tree: Path, url: str, seed_from: Path | None = None) -> boo
     try:
         body = _seed_for(tree, seed_from, examples=bool(url))
         if url:
-            body = _with_database(body, url)
+            key, shared = _shared_database(seed_from or tree)
+            body = _with_database(body, url, key, split_dsn(shared)[1])
         if not body.strip():
             return False
         (tree / ENV_FILE).write_text(body, encoding="utf-8")
@@ -167,15 +208,19 @@ def dsn_for(ctx: GitContext, database: str) -> str:
     into an untracked `.env` in every tree, which then stood in `git status` and in the
     paths the Stop gate asked a session to claim.
     """
-    root = main_checkout(ctx)
-    existing = database_of(root) or next(
-        (found for found in (database_url_in(_read(root / name)) for name in ENV_EXAMPLE) if found),
-        "",
-    )
+    _key, existing = _shared_database(main_checkout(ctx))
     if "/" not in existing:
         return ""
     head, _name, query = split_dsn(existing)
     return f"{head}/{database}{query}"
+
+
+def _shared_database(root: Path) -> tuple[str, str]:
+    """(key, url) of the database a tree is derived from: the first the checkout loads, else the
+    template's. ("", "") for none."""
+    found = _databases_with_keys(root) or [
+        entry for name in ENV_EXAMPLE for entry in databases_in(_read(root / name))]
+    return found[0] if found else ("", "")
 
 
 def _read(path: Path) -> str:
@@ -309,14 +354,8 @@ def run_setup(tree: Path, command: list[str]) -> bool:
 
 
 def database_of(tree: Path) -> str:
-    """What this tree is configured to use, or "" when it cannot be told."""
-    try:
-        target = tree / ENV_FILE
-        if not target.is_file():
-            return ""
-        return database_url_in(target.read_text(encoding="utf-8", errors="surrogateescape"))
-    except OSError:
-        return ""
+    """The database this tree is configured to use first (`databases_of`), or "" for none."""
+    return next(iter(databases_of(tree)), "")
 
 
 def session_on_this_database(ctx: GitContext, session_id: str = "") -> tuple[str, str] | None:
@@ -346,7 +385,7 @@ def session_on_this_database(ctx: GitContext, session_id: str = "") -> tuple[str
     """
     from . import sessions
 
-    here = database_of(ctx.worktree_root)
+    here = databases_of(ctx.worktree_root)
     if not here:
         return None
     mine = ctx.worktree_root.resolve()
@@ -358,9 +397,16 @@ def session_on_this_database(ctx: GitContext, session_id: str = "") -> tuple[str
             continue
         if tree == mine or other.session_id in me:
             continue
-        if database_of(tree) == here:
-            return other.session_id, split_dsn(here)[1] or here
+        both = _in_both(here, tree)
+        if both:
+            return other.session_id, split_dsn(both)[1] or both
     return None
+
+
+def _in_both(here: list[str], tree: Path) -> str:
+    """The first of `here` that `tree` is configured to use too, or ""."""
+    theirs = databases_of(tree)
+    return next((url for url in here if url in theirs), "")
 
 
 def shared_database(ctx: GitContext) -> tuple[Path, str] | None:
@@ -380,7 +426,7 @@ def shared_database(ctx: GitContext) -> tuple[Path, str] | None:
     from . import gitpolicy
     from .gitctx import GitError
 
-    here = database_of(ctx.worktree_root)
+    here = databases_of(ctx.worktree_root)
     if not here:
         return None
     mine = ctx.worktree_root.resolve()
@@ -389,8 +435,9 @@ def shared_database(ctx: GitContext) -> tuple[Path, str] | None:
     except GitError:
         return None
     for tree in trees:
-        if tree != mine and database_of(tree) == here:
-            return tree, split_dsn(here)[1] or here
+        both = _in_both(here, tree) if tree != mine else ""
+        if both:
+            return tree, split_dsn(both)[1] or both
     return None
 
 
@@ -549,67 +596,35 @@ def unisolated_database_line(ctx: GitContext) -> str:
     if not ctx.is_worktree:
         return ""
     shared = shared_database(ctx)
-    if shared is None:
+    if shared is not None:
+        tree, name = shared
+        return (f"DATABASE: this tree points at `{name}`, which is also {tree.name}'s. "
+                "Worktrees isolate files and nothing else, so a suite run here can fail for "
+                "the neighbours rather than for the code. `claude-bp database` after giving "
+                f"its URL in {ENV_FILE} a name nobody else holds.")
+    foreign = _not_derived(ctx)
+    if not foreign:
         return ""
-    tree, name = shared
-    return (f"DATABASE: this tree points at `{name}`, which is also {tree.name}'s. "
-            "Worktrees isolate files and nothing else, so a suite run here can fail for "
-            "the neighbours rather than for the code. `claude-bp database` after giving "
-            f"DATABASE_URL in {ENV_FILE} a name nobody else holds.")
+    return (f"DATABASE: this tree is not isolated: it also reads `{split_dsn(foreign)[1] or foreign}`, "
+            "which is not the database this plugin derived for it, so nothing here can say who "
+            f"else uses it. Point it at this tree's own in {' or '.join(DOTENV)}, or say so with "
+            "`isolate_databases off`.")
 
 
-# Conventional Commits types, keyed by what the founder actually types. Russian included
-# because that is what they write, and a plugin that only understands English instructions
-# would silently label every one of their branches `feat/`.
-#
-# Order matters: the first type whose word appears wins, so the more specific verbs are
-# checked before the general ones. Anything unrecognised is `feat`, which is the honest
-# default — not knowing is not a reason to guess `chore`.
-#
-# Matched as words (`_naming`), never as letters anywhere: by substring "Show the latest
-# orders" went to `test/`, "Add a prefix option" and "Add a debug flag" to `fix/` (an
-# end-to-end checkup of 2.25.0). An English term is a word, or the word with an ordinary ending;
-# one ending in `*` is a stem any word may start with. A Russian term is a stem found inside a
-# word, because the verb puts its prefix in front of it: задокументируй, отрефактори.
-_BRANCH_TYPES = (
-    ("fix", ("fix", "hotfix", "bugfix", "fixup", "repair", "bug", "buggy", "broken",
-             "почини", "исправ", "поправ", "фикс", "чини")),
-    ("docs", ("docs", "doc", "document*", "readme", "changelog", "документ", "доки", "докум")),
-    ("refactor", ("refactor", "rewrit*", "clean up", "cleanup",
-                  "рефактор", "перепиш", "почист")),
-    ("test", ("test", "coverage", "тест", "покрой", "покрыт")),
-    ("perf", ("perf", "optimi*", "faster", "speed up", "ускор", "оптимиз", "производительн")),
-    ("chore", ("bump", "upgrade dep*", "dependenc*", "зависимост")),
-)
-
-DEFAULT_BRANCH_TYPE = "feat"
+def _not_derived(ctx: GitContext) -> str:
+    """A database this plugin's tree is configured to use besides the one it derived, or ""."""
+    _record, body = record_for(ctx, ctx.worktree_root)
+    derived = str(body.get("database") or "") if isinstance(body, dict) else ""
+    return next((url for url in databases_of(ctx.worktree_root)
+                 if derived and split_dsn(url)[1] != derived), "")
 
 
-def _naming(term: str) -> re.Pattern:
-    """The words `term` stands for in `_BRANCH_TYPES`, as a pattern over lowered text."""
-    if not term.isascii():
-        return re.compile(re.escape(term))
-    if term.endswith("*"):
-        return re.compile(rf"\b{re.escape(term[:-1])}")
-    return re.compile(rf"\b{re.escape(term)}(?:s|es|ed|d|ing)?\b")
-
-
-_BRANCH_TYPE_WORDS = tuple((name, tuple(_naming(term) for term in terms))
-                           for name, terms in _BRANCH_TYPES)
-
-
-def branch_type(task: str) -> str:
-    """The `<type>` half of `<type>/<topic>`, read off the instruction.
-
-    Every branch was `feat/` regardless of what the session was asked to do, which is a
-    convention this plugin was imposing rather than following. Reported by a founder whose
-    project uses the ordinary `<type>/<topic>` shape.
-    """
-    lowered = task.lower()
-    for name, patterns in _BRANCH_TYPE_WORDS:
-        if any(pattern.search(lowered) for pattern in patterns):
-            return name
-    return DEFAULT_BRANCH_TYPE
+# The first half of a branch this plugin makes, `work/<topic>`. Not a Conventional Commits type:
+# when the tree is made nothing has been done yet, and the type is what the commits on the
+# branch turn out to be, which the commit gate holds to `type(scope): summary` and the pull
+# request's title carries. Guessed from words in the task, "Add tests for the bug report form"
+# went to `fix/` (decision 0136).
+BRANCH_PREFIX = "work"
 
 
 def session_slug(task: str, session_id: str) -> str:
@@ -654,11 +669,10 @@ def level_with_the_trunk(ctx: GitContext, others: list) -> str:
     `--ff-only`, which makes no commit and which git refuses over anything uncommitted it
     would touch. Nothing is fetched: the trunk is as the clone last saw it.
     """
-    from . import gitpolicy
-
     main = main_checkout(ctx).resolve()
-    trunk = f"origin/{ctx.branch}"
-    if ctx.worktree_root.resolve() != main or ctx.branch not in gitpolicy.TRUNK_NAMES \
+    found = the_trunk(ctx)
+    trunk = found.remote
+    if ctx.worktree_root.resolve() != main or not trunk or ctx.branch != found.name \
             or any(Path(record.worktree).resolve() == main for record in others):
         return ""
     ahead, behind = _lag(main, trunk)
@@ -927,10 +941,8 @@ def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
     the tree of every agent it is running, and a lock set by hand says to leave it.
     """
     from . import sessions
-    from .gitctx import trunk_ref
-
     try:
-        trunk = trunk_ref(ctx)
+        trunk = the_trunk(ctx).remote
         trees = _trees_as_git_lists_them(ctx) if trunk else []
         skip = {Path(rec.worktree).resolve() for rec in sessions.live_sessions(ctx)}
         skip.add(main_checkout(ctx).resolve())
@@ -1273,7 +1285,7 @@ def _points_at(ctx: GitContext, url: str, exclude: Path) -> bool:
     for tree in trees:
         if tree == skip:
             continue
-        if database_of(tree) == url:
+        if url in databases_of(tree):
             return True
     return False
 
@@ -1321,19 +1333,18 @@ def _merged_into(where: Path, branch: str, trunk: str) -> bool:
     return done.returncode == 0
 
 
-def _trunk_of(where: Path) -> str:
-    """The ref a branch's work has to be in before this plugin deletes it. "" for none.
+def _trunk_of(where: Path) -> Trunk:
+    """The trunk a branch's work has to be in before this plugin deletes it, as git names it to
+    the clone `where` belongs to (`gitctx.trunk`); empty where it names none.
 
-    The remote trunk first: that is where a pull request lands, and a clone's own `main`
-    lags it for as long as nobody pulls. The local trunk only in a clone with no remote,
-    where it is the only trunk there is.
+    Its `ref` is the remote's copy first: that is where a pull request lands, and a clone's
+    own `main` lags it for as long as nobody pulls. The local trunk only where the clone has
+    no remote copy, where it is the only trunk there is.
     """
-    from . import gitpolicy
-
-    for ref in (*TRUNK_REFS, *gitpolicy.TRUNK_NAMES):
-        if _git_lines(where, ["rev-parse", "--verify", "--quiet", ref]):
-            return ref
-    return ""
+    try:
+        return the_trunk(resolve(where))
+    except (GitError, OSError):
+        return Trunk()
 
 
 def _trees_under(where: Path) -> list[Path]:
@@ -1366,13 +1377,10 @@ def _git_lines(where: Path, args: list[str]) -> list[str]:
 def _sweepable(branch: str, held: set, trunk: str) -> bool:
     """Is this a branch the sweep may even ask git about?
 
-    Not the trunk under any of its names, and not one a working tree is standing on — git
+    Not the trunk (`trunk` is its name), and not one a working tree is standing on — git
     would refuse that anyway, and a refusal is not how a rule should be expressed.
     """
-    from . import gitpolicy
-
-    return bool(branch) and branch not in held and branch != trunk \
-        and branch not in gitpolicy.TRUNK_NAMES
+    return bool(branch) and branch not in held and branch != trunk
 
 
 def reap_merged_branches(ctx: GitContext, where: Path | None = None) -> list[str]:
@@ -1398,14 +1406,14 @@ def reap_merged_branches(ctx: GitContext, where: Path | None = None) -> list[str
     # then reports nothing at all (the shape evidence-gate already carries a comment about).
     where = where or main_checkout(ctx)
     trunk = _trunk_of(where)
-    if not trunk:
+    if not trunk.ref:
         return []
     held = {_branch_in(tree) for tree in _trees_under(where)}
     candidates = [
         branch for branch in _git_lines(where, ["branch", "--format=%(refname:short)"])
-        if _sweepable(branch, held, trunk)
+        if _sweepable(branch, held, trunk.name)
     ]
-    return [branch for branch in candidates if _delete_branch(where, branch, trunk)]
+    return [branch for branch in candidates if _delete_branch(where, branch, trunk.ref)]
 
 
 def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] | None = None,
@@ -1447,10 +1455,10 @@ def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] |
     if gone.returncode != 0:
         return False
 
-    # Never the trunk under any of its names, as for the sweep: a tree a session had
-    # switched to `main` is no licence to delete the clone's own `main`.
+    # Never the trunk, as for the sweep: a tree a session had switched to `main` is no
+    # licence to delete the clone's own `main`.
     trunk = _trunk_of(where)
-    if _sweepable(branch, set(), trunk) and not _delete_branch(where, branch, trunk) \
+    if _sweepable(branch, set(), trunk.name) and not _delete_branch(where, branch, trunk.ref) \
             and kept is not None:
         kept.append(branch)
     if record_path.name:
@@ -1471,7 +1479,7 @@ def stop_what_ran_in(tree: Path) -> list[str]:
     A dev server started in a tree outlives `git worktree remove`: Metro, expo and uvicorn
     went on holding the tree's port and its database, serving code no longer on disk, until
     somebody went looking. This user's only, only those whose directory was in the tree, and
-    never this process, its parents, a Claude Code session or anything a session started: a
+    never this process, its parents, a Claude Code CLI or anything a session started: a
     command one ran keeps the tree instead (`sessions_work_in`), and its MCP server is as much
     the session as the CLI is. Where processes cannot be read that way, macOS and Windows
     among them, nothing is stopped.
@@ -1499,11 +1507,12 @@ def _running_in(tree: Path) -> dict[int, str]:
             if entry.stat().st_uid != os.getuid():
                 continue
             where = os.readlink(entry / "cwd").removesuffix(" (deleted)")
-            argv = (entry / "cmdline").read_bytes().split(b"\0")
             name = (entry / "comm").read_text(encoding="utf-8", errors="replace").strip()
         except OSError:
             continue
-        if Path(where).is_relative_to(tree) and not _a_claude_session(argv):
+        # A CLI is the one Claude Code lists, never one by its name: a server started as
+        # `exec -a claude` kept the tree, and a CLI started by its real path was stopped.
+        if Path(where).is_relative_to(tree) and claude_process.registered(int(entry.name)) is None:
             found[int(entry.name)] = name
     return found
 
@@ -1562,22 +1571,7 @@ def sessions_work_in(tree: Path) -> dict[int, tuple[str, str]]:
 
 def _this_and_its_parents() -> set[int]:
     """This process and every process above it, read off `/proc/<pid>/stat`."""
-    chain: set[int] = set()
-    pid = os.getpid()
-    while pid > 1 and pid not in chain:
-        chain.add(pid)
-        try:
-            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-            pid = int(stat.rsplit(")", 1)[1].split()[1])
-        except (OSError, IndexError, ValueError):
-            break
-    return chain
-
-
-def _a_claude_session(argv: list[bytes]) -> bool:
-    """Whether a command line is Claude Code's own, run as `claude` or through node."""
-    return any(Path(os.fsdecode(word)).name in ("claude", "claude.exe") or b"claude-code" in word
-               for word in argv[:2])
+    return {os.getpid()} | (claude_process.ancestors(os.getpid()) or set())
 
 
 def _signal(pids, sent: int) -> None:
@@ -1629,10 +1623,10 @@ def _database_of_ours(ctx: GitContext, tree: Path) -> tuple[str, str] | None:
     Asked BEFORE the removal, always: the tree's `.env` is the only place its DATABASE_URL
     is written down, and `git worktree remove` deletes it with everything else.
     """
-    url = database_of(tree)
     _record, body = record_for(ctx, tree)
     owned = str(body.get("database") or "") if isinstance(body, dict) else ""
-    if not url or not owned or _points_at(ctx, url, tree):
+    url = next((url for url in databases_of(tree) if owned and split_dsn(url)[1] == owned), "")
+    if not url or _points_at(ctx, url, tree):
         return None
     return url, owned
 
@@ -1852,9 +1846,10 @@ def _seeded_envs(ctx: GitContext, main: Path, tree: Path) -> set[str]:
     _record, body = record_for(ctx, tree)
     database = str(body.get("database") or "") if isinstance(body, dict) else ""
     url = dsn_for(ctx, database) if database else ""
+    key, shared = _shared_database(main)
     seeds = [_read(main / ENV_FILE), *(_read(tree / name) for name in ENV_EXAMPLE)]
     return {text for seed in seeds if seed.strip()
-            for text in (seed, _with_database(seed, url) if url else seed)}
+            for text in (seed, _with_database(seed, url, key, split_dsn(shared)[1]) if url else seed)}
 
 
 def _seeded_here(tree: Path, rel: str, seeded: set[str]) -> bool:
@@ -1977,19 +1972,19 @@ def _in_the_trunk(tree: Path) -> tuple[str, str] | None:
     It decides whether the TREE may go. Whether the branch goes with it is proven again by
     `_delete_branch`, for that branch, when the tree is gone.
     """
-    from . import gitpolicy, pullrequest
-    from .gitctx import GitError, is_ancestor, resolve
+    from . import pullrequest
+    from .gitctx import is_ancestor
 
     try:
         here = resolve(tree)
     except (GitError, OSError):
         return None
     branch = here.branch
-    if not branch or branch in gitpolicy.TRUNK_NAMES:
+    found = the_trunk(here)
+    if not branch or branch == found.name:
         return None
-    base = gitpolicy.default_branch(here) or "main"
-    if any(is_ancestor(here, branch, trunk) for trunk in (f"origin/{base}", "origin/HEAD")) \
-            or pullrequest.landed(here, {"branch": branch, "base": base}):
+    if (found.remote and is_ancestor(here, branch, found.remote)) \
+            or pullrequest.landed(here, {"branch": branch, "base": found.name}):
         return str(tree), branch
     return None
 
@@ -2116,12 +2111,10 @@ def release_now(ctx: GitContext, tree: Path, force: bool = False,
     is not in the trunk leaves the branch, named in `kept`, which is the only way the caller
     can say so.
     """
-    from . import gitpolicy
-
     # A tree switched onto the trunk has no branch of its own to take with it, and the
     # clone's `main` is not one to report as taken or as kept.
     branch = _branch_in(tree)
-    branch = "" if branch in gitpolicy.TRUNK_NAMES else branch
+    branch = "" if branch == the_trunk(ctx).name else branch
     record_path, _body = record_for(ctx, tree)
     notes: list[str] = []
     if _release(ctx, (str(tree), branch), record_path, notes=notes, force=force, kept=kept):
@@ -2556,7 +2549,7 @@ def provision(ctx: GitContext, task: str = "", session_id: str = "") -> Path | N
         return already
 
     slug = session_slug(task, session_id)
-    branch = f"{branch_type(task)}/{slug}"
+    branch = f"{BRANCH_PREFIX}/{slug}"
     target, refused = make_tree(ctx, slug, branch, wait=GATE_WAIT_SECONDS)
     if refused or target is None:
         return None
@@ -2813,11 +2806,11 @@ def _base_of(ctx: GitContext) -> str:
     vanishes from a new tree, the cost DESIGN §4.3 names. A subagent isolated from a
     branch in progress keeps that branch.
     """
-    from .gitctx import is_ancestor, trunk_ref
+    from .gitctx import is_ancestor
 
     if _base_ref_setting(ctx) == "head" or not ctx.head:
         return ""
-    trunk = trunk_ref(ctx)
+    trunk = the_trunk(ctx).remote
     return trunk if trunk and is_ancestor(ctx, ctx.head, trunk) else ""
 
 

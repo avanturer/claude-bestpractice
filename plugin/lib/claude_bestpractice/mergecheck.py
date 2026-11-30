@@ -39,7 +39,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import config, stage, store
+from . import config, sqlscan, stage, store, testcount
 from .gitctx import GitContext
 
 # Past this many changed lines of logic a pull request has outgrown the short path and needs
@@ -68,8 +68,12 @@ REVIEWER = "independent-reviewer"
 # What each review began on, by the agent's id, and what each came back with.
 STARTED = "started"
 VERDICTS = "verdicts"
-# The line plugin/agents/independent-reviewer.md ends its reply with, bold or not; its last one.
-_VERDICT = re.compile(r"(?i)\bVERDICT\b\W{0,6}(\d+)\s+blocking")
+# The line plugin/agents/independent-reviewer.md ends its reply with, bold or not, on a line of its
+# own. Not its reply's last line: two of the four real replies on this machine put the files they
+# read after it, as the harness asks every agent to. A draft quoted (`>`) or fenced, or a verdict
+# named mid-sentence, is no verdict.
+_VERDICT = re.compile(r"(?i)[\s*_`]*VERDICT\b\W{0,6}(\d+)\s+blocking")
+_FENCE = re.compile(r"\s*(?:```|~~~)")
 
 # How each item begins on a merge's list, which is how the refusal knows whose it is.
 NOT_GREEN_AT_HEAD = "the suite has not passed on"
@@ -90,64 +94,60 @@ DATA_NOTED = "data migration, noted"
 CHECKS_NOT_REQUIRED = "GitHub's checks are not required: on"
 NOT_FETCHED = "not fetched"
 
-# Lines that are no logic: lock files, generated code, migration snapshots, assets and prose.
-_NOT_LOGIC = re.compile(
-    r"(?i)(?:^|/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml"
-    r"|poetry\.lock|uv\.lock|Pipfile\.lock|Cargo\.lock|Gemfile\.lock|composer\.lock|go\.sum"
-    r"|bun\.lockb?|[^/]+\.lock)$"
-    r"|(?:^|/)(?:generated|__generated__|gen|dist|build|vendor|node_modules)/"
-    r"|_pb2(?:_grpc)?\.pyi?$|\.pb\.go$|\.g\.dart$|\.freezed\.dart$|\.min\.(?:js|css)$|\.map$"
-    r"|(?:^|/)meta/[^/]*_?snapshot\.json$|\.snap$|_snapshot\.json$"
-    r"|\.(?:png|jpe?g|gif|webp|svg|ico|icns|bmp|tiff?|ttf|otf|woff2?|eot|mp3|mp4|mov|wav|ogg"
-    r"|pdf|zip|gz)$"
-    r"|\.(?:md|mdx|rst|txt|adoc)$|(?:^|/)(?:docs?|CHANGELOG|LICENSE)(?:/|$)")
+# What a tool writes whole, under a name of its own, and marks no other way (JSON and YAML open
+# with no comment to say so): package managers' lock files, source maps, and Jest's and
+# drizzle-kit's snapshots. What else a tool writes says so itself, in its header or in
+# `.gitattributes` (`_generated`).
+_TOOL_WRITTEN_NAMES = frozenset({"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "go.sum"})
+_TOOL_WRITTEN_SUFFIXES = (".lock", ".lockb", ".map", ".snap", "_snapshot.json")
+# What no line of runs, by its extension and wherever it lies: prose, data tables, SVG images.
+# A binary file changes no line git counts. `docs/` holds code too: fuddy's article tools.
+_NOT_CODE_SUFFIXES = sqlscan.PROSE_SUFFIXES | {".csv", ".tsv", ".svg"}
 
-# A test is the evidence, not the logic it checks, and a test about login is no change to login.
-_A_TEST = re.compile(r"(?i)(?:^|/)(?:tests?|__tests__|spec|e2e)/|(?:^|/)test_[^/]+$"
-                     r"|_test\.[a-z]+$|\.(?:test|spec)\.[a-z]+$")
+# A file that says it is generated, in the comments that open it: Go's `// Code generated … DO
+# NOT EDIT.`, `@generated` (Cargo, Poetry, Relay, Buck), and the `DO NOT EDIT` or `DO NOT
+# MODIFY` of protoc, Dart's build_runner and most others. Upper case, as they write it: "do not
+# edit this without …" in a hand-written file's comment is a note to a person.
+_GENERATED_MARK = re.compile(r"@generated\b|\bDO NOT (?:EDIT|MODIFY)\b")
+_COMMENT_LINE = re.compile(r"\s*(?:$|//|#|/\*|\*|--|<!--|;|\"\"\"|''')")
+_HEADER_LINES = 40
+# Or the repository says so in `.gitattributes`: GitHub's `linguist-generated` and
+# `linguist-vendored`. One marked `-diff` needs no asking: git counts none of its lines.
+_ATTRIBUTES = ("linguist-generated", "linguist-vendored")
 
-# The places a short change still takes the full path. Migrations are `stage.is_migration_path`.
-_RISKY = (
-    ("auth", re.compile(r"(?i)(?:^|[/_.-])(?:auth\w*|login|logout|oauth\w*|jwt|signup|signin"
-                        r"|passwords?|permissions?)(?:[/_.-]|$)")),
-    ("routes", re.compile(r"(?i)(?:^|[/_.-])(?:routes?|router|routers|urls|endpoints?)"
-                          r"(?:[/_.-]|$)")),
-    ("payments", re.compile(r"(?i)(?:^|[/_.-])(?:payments?|billing|stripe|checkout|invoices?"
-                            r"|subscriptions?|purchases?|refunds?)(?:[/_.-]|$)")),
+# The places a short change still takes the full path, by the words a path is made of: each
+# component split at `_ . -` and where camelCase turns, a word or its plural. A heuristic, and
+# said to be one (decision 0133): a path's words name what its code is about more often than not.
+# Measured on fuddy's 1,230 merged changes: it fires on 365 (30%), the list before it, which
+# matched inside words (`authors`), on 338 (27%); `session` adds most of that, scrapers' among it.
+# Not a test's file, and not prose.
+# Migrations are `stage.is_migration_path`; SQL and env files are known by their names.
+_RISKY_WORDS = (
+    ("auth", frozenset({"auth", "authn", "authz", "authentication", "authenticate",
+                        "authenticator", "authorization", "authorize", "authorizer", "oauth",
+                        "login", "logout", "signin", "signup", "password", "permission", "jwt",
+                        "session", "security"})),
+    ("routes", frozenset({"route", "router", "url", "endpoint", "middleware"})),
+    ("payments", frozenset({"payment", "billing", "stripe", "checkout", "invoice",
+                            "subscription", "purchase", "refund", "wallet"})),
+)
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+_RISKY_NAMES = (
     ("SQL", re.compile(r"(?i)\.sql$")),
     ("env", re.compile(r"(?i)(?:^|/)\.env(?:\.[^/]+)?$|\.env$")),
 )
 
 # The files that decide what a green run is. Narrow on purpose, because each one is put to the
 # founder: CI workflows and their actions, Makefiles, the hooks that run checks, and the
-# runners' own configuration — where a test can be skipped, ignored or deselected for the whole
-# suite. A `conftest.py` only at the root: one deeper is fixtures for its own tests, edited with
-# them all day. `pyproject.toml` is not here: it carries the dependencies, and asking about
-# every dependency bump would make the word noise.
+# runners' own configuration — where a test can be skipped, ignored or deselected. Every
+# `conftest.py`: one deeper than the root skips, deselects and ignores the tests below it as the
+# root's does the whole suite's (decision 0133). `pyproject.toml` is not here: it carries the
+# dependencies, and asking about every dependency bump would make the word noise.
 _DECIDES_GREEN = re.compile(
     r"(?:^|/)(?:\.github/(?:workflows|actions)/.+|(?:GNU)?[Mm]akefile|[^/]+\.mk"
     r"|\.gitlab-ci\.ya?ml|\.circleci/.+|Jenkinsfile|azure-pipelines\.ya?ml"
     r"|\.pre-commit-config\.ya?ml|lefthook\.ya?ml|\.husky/.+|tox\.ini|noxfile\.py|pytest\.ini"
-    r"|(?:jest|vitest|playwright)\.config\.[cm]?[jt]s)$|^conftest\.py$")
-
-# Statements that change rows, which a data migration is; and those of them with no WHERE.
-_DATA = re.compile(r"(?i)\b(?:INSERT\s+INTO|UPDATE\s+[\w.\"`]+\s+SET|DELETE\s+FROM|COPY\s+\w+"
-                   r"|op\.(?:execute|bulk_insert)\s*\(|migrations\.Run(?:Python|SQL)\s*\()")
-_ROW_WRITE = re.compile(r"(?i)\b(?:DELETE\s+FROM|UPDATE\s+[\w.\"`]+\s+SET)\b")
-_WHERE = re.compile(r"(?i)\bWHERE\b")
-# Where SQL ends. In a `.sql` file only at `;`: SQL quotes its values, so a quote and a comma
-# (`SET unit = 'g', source = 'usda' WHERE …`) is inside a statement, and ending there flagged 20
-# of fuddy's 248 migrations for a WHERE they have. In code the SQL is a string literal, and it
-# ends at `;` or where the literal holding it ends: the literals are matched whole, so a quote
-# of the other kind inside one is the SQL's own.
-_STATEMENT_END = re.compile(r";")
-# An SQL value, blanked before a statement's end is looked for: a `;` inside one ends nothing
-# (`summary = 'цепочка аминокислот; активный компонент'` held 12 of fuddy's 244 migrations for a
-# WHERE they have). Single quotes with `''` inside them, and dollar quoting (`$$…$$`, `$tag$…$tag$`).
-_SQL_VALUE = re.compile(r"'(?:[^']|'')*'|\$(\w*)\$[\s\S]*?\$\1\$")
-_LITERAL = re.compile(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"'
-                      r"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`")
-
+    r"|conftest\.py|(?:jest|vitest|playwright)\.config\.[cm]?[jt]s)$")
 
 @dataclass
 class Judged:
@@ -233,11 +233,10 @@ def _diff_of(ctx: GitContext, record: dict[str, Any], base: str, branch: str) ->
 def _trunk(ctx: GitContext, record: dict[str, Any], base: str) -> str:
     """The ref the pull request is measured from: the branch it was opened into (a stack's,
     below it), else its base; the remote's copy before the local one. "" where neither is."""
-    for name in (str(record.get("into") or ""), base):
-        for ref in (f"origin/{name}", name):
-            if name and _git(ctx, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]):
-                return ref
-    return ""
+    from .gitctx import copy_of
+
+    return next((ref for ref in (copy_of(ctx, name) for name in (str(record.get("into") or ""), base))
+                 if ref), "")
 
 
 def head_of(ctx: GitContext, record: dict[str, Any], branch: str) -> str:
@@ -391,29 +390,100 @@ def _current(ctx: GitContext, record: dict[str, Any]) -> dict[str, Any]:
 # The route: how big, and where.
 
 
-def logic_lines(changed: dict[str, int]) -> int:
-    """The changed lines that are logic: not tests, lock files, generated code, snapshots,
-    assets or docs."""
-    return sum(lines for path, lines in changed.items()
-               if not _NOT_LOGIC.search(path) and not _A_TEST.search(path))
+def logic_lines(ctx: GitContext, diff: _Diff) -> int:
+    """The changed lines that are logic: not a test's, not prose, and not what a tool wrote."""
+    counted = {path: lines for path, lines in diff.changed.items()
+               if lines and not testcount.a_test_path(path) and not _not_logic_by_name(path)}
+    generated = _generated(ctx, diff, sorted(counted))
+    return sum(lines for path, lines in counted.items() if path not in generated)
+
+
+def _not_logic_by_name(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return name in _TOOL_WRITTEN_NAMES or name.endswith(_TOOL_WRITTEN_SUFFIXES) or _not_code(name)
+
+
+def _not_code(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in _NOT_CODE_SUFFIXES
+
+
+def _generated(ctx: GitContext, diff: _Diff, paths: list[str]) -> set[str]:
+    """Those of `paths` the repository's attributes or their own header call generated: at the
+    head, or where the trunk has them for a file the pull request removes."""
+    if not paths:
+        return set()
+    marked = _by_attributes(ctx, diff.head, paths)
+    unmarked = [path for path in paths if path not in marked]
+    heads = _headers(ctx, diff.head, unmarked)
+    gone = [path for path in unmarked if path not in heads]
+    heads.update(_headers(ctx, diff.trunk, gone) if gone and diff.trunk else {})
+    return marked | {path for path, head in heads.items() if _GENERATED_MARK.search(head)}
+
+
+def _by_attributes(ctx: GitContext, rev: str, paths: list[str]) -> set[str]:
+    """Those of `paths` `.gitattributes` at `rev` marks generated or vendored. A git before 2.40
+    has no `--source`, and answers with the attributes of the tree checked out."""
+    given = "".join(f"{path}\0" for path in paths)
+    asked = ["check-attr", "-z", *_ATTRIBUTES, "--stdin"]
+    out = _git(ctx, [*asked[:2], f"--source={rev}", *asked[2:]], given=given)
+    fields = (out if out is not None else _git(ctx, asked, given=given) or "").split("\0")
+    return {path for path, value in zip(fields[0::3], fields[2::3]) if value in ("set", "true")}
+
+
+def _headers(ctx: GitContext, rev: str, paths: list[str]) -> dict[str, str]:
+    """The comments that open each of `paths` at `rev`, read in one `git cat-file --batch`;
+    a path `rev` lacks is not in it."""
+    out = _git(ctx, ["cat-file", "--batch"], given="".join(f"{rev}:{path}\n" for path in paths))
+    raw = (out or "").encode("utf-8", "surrogateescape")
+    found: dict[str, str] = {}
+    at = 0
+    for path in paths:
+        end = raw.find(b"\n", at)
+        if end < 0:
+            break
+        fields = raw[at:end].split()
+        at = end + 1
+        if len(fields) == 3 and fields[2].isdigit():
+            body = raw[at:at + int(fields[2])]
+            at += int(fields[2]) + 1
+            found[path] = _opening_comments(body.decode("utf-8", "replace"))
+    return found
+
+
+def _opening_comments(text: str) -> str:
+    """The lines of `text` before its first line of code, at most `_HEADER_LINES`."""
+    kept = []
+    for line in text.splitlines()[:_HEADER_LINES]:
+        if not _COMMENT_LINE.match(line):
+            break
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def risky_places(changed: dict[str, int]) -> dict[str, list[str]]:
     """The risky kinds of place the diff touches, each with the files it touches there."""
     found: dict[str, list[str]] = {}
     for path in sorted(changed):
-        if _A_TEST.search(path):
+        if testcount.a_test_path(path) or _not_code(path):
             continue
-        kinds = [kind for kind, pattern in _RISKY if pattern.search(path)]
+        kinds = _risky_kinds(path)
         kinds += ["migrations"] if stage.is_migration_path(path) else []
         for kind in kinds:
             found.setdefault(kind, []).append(path)
     return found
 
 
+def _risky_kinds(path: str) -> list[str]:
+    """The kinds of `_RISKY_WORDS` a word of `path` names, and of `_RISKY_NAMES` its name."""
+    words = {word.lower() for part in path.replace("\\", "/").split("/") for word in _WORD.findall(part)}
+    words |= {word[:-1] for word in words if word.endswith("s")}
+    return [kind for kind, named in _RISKY_WORDS if words & named] + \
+        [kind for kind, pattern in _RISKY_NAMES if pattern.search(path)]
+
+
 def _route(ctx: GitContext, diff: _Diff, branch: str, patch: str, judged: Judged) -> None:
     """A diff past the short path needs a review started on it as it stands."""
-    lines = logic_lines(diff.changed)
+    lines = logic_lines(ctx, diff)
     places = risky_places(diff.changed)
     if (lines <= FULL_PATH_LOGIC_LINES and not places) or (patch and patch in _reviewed(ctx, branch)):
         return
@@ -454,11 +524,12 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> None:
 def _record_here(ctx: GitContext) -> dict[str, Any]:
     """The open pull request of the branch this tree has checked out, or one into the trunk as
     a pull request of it would be: what its diff is measured against."""
-    from . import gitpolicy, pullrequest
+    from . import pullrequest
+    from .gitctx import trunk
 
     return next((row for row in pullrequest.outstanding(ctx)
                  if pullrequest.local_branch(row) == ctx.branch),
-                {"branch": ctx.branch, "base": gitpolicy.default_branch(ctx) or "main"})
+                {"branch": ctx.branch, "base": trunk(ctx).name or "main"})
 
 
 def _reviewed(ctx: GitContext, branch: str) -> list[str]:
@@ -490,10 +561,17 @@ def _last(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 
 def verdict_in(text: str) -> int | None:
-    """How many blocking findings a reviewer's reply says it has: its last `VERDICT:` line.
-    None where it says none in that form ("Verdict: approve." is not a count)."""
-    found = _VERDICT.findall(text or "")
-    return int(found[-1]) if found else None
+    """How many blocking findings a reviewer's reply says it has: its last verdict on a line of
+    its own, outside a quote or a fenced block. None where it says none in that form ("Verdict:
+    approve." is not a count)."""
+    found, fenced = None, False
+    for line in (text or "").splitlines():
+        if _FENCE.match(line):
+            fenced = not fenced
+            continue
+        verdict = None if fenced else _VERDICT.match(line)
+        found = int(verdict.group(1)) if verdict else found
+    return found
 
 
 def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) -> bool:
@@ -658,41 +736,25 @@ def _losing_data(ctx: GitContext, losing: list[str], judged: Judged) -> None:
 
 
 def _migrations(ctx: GitContext, diff: _Diff) -> tuple[list[str], list[str]]:
-    """The migrations of the diff that lose data, and the other data migrations among them."""
+    """The migrations of the diff that lose data, and the other data migrations among them: what
+    each file finds at the head that it did not where the branch left its base."""
+    left = (_git(ctx, ["merge-base", diff.trunk, diff.head]) or "").strip() or diff.trunk
     losing, data = [], []
     for path in sorted(diff.changed):
         if not stage.is_migration_path(path):
             continue
-        body = stage.forward_half(_written(ctx, diff, path), [path])
-        if stage.DESTRUCTIVE_DDL.search(body) or _unguarded(body, path):
+        kinds = {found.kind for found in
+                 sqlscan.added(_text_at(ctx, left, path), _text_at(ctx, diff.head, path), path)}
+        if kinds & {sqlscan.SCHEMA, sqlscan.ROWS}:
             losing.append(path)
-        elif _DATA.search(body):
+        elif sqlscan.DATA in kinds:
             data.append(path)
     return losing, data
 
 
-def _written(ctx: GitContext, diff: _Diff, path: str) -> str:
-    """What the pull request writes into `path`: the whole file where it adds it, the lines it
-    adds where the trunk has it already. "" for a file it removes."""
-    if _code(ctx, ["cat-file", "-e", f"{diff.trunk}:{path}"]) != 0:
-        return _git(ctx, ["show", f"{diff.head}:{path}"]) or ""
-    hunks = _git(ctx, ["diff", "-U0", "--no-color", f"{diff.trunk}...{diff.head}", "--", path])
-    return "\n".join(line[1:] for line in (hunks or "").splitlines()
-                     if line.startswith("+") and not line.startswith("+++"))
-
-
-def _unguarded(body: str, path: str) -> bool:
-    """Does `body`, the migration `path` writes, DELETE or UPDATE rows with no WHERE in the
-    same statement? The SQL of a `.sql` file is the file; any other's is its string literals,
-    each read as SQL of its own."""
-    texts = [body] if path.lower().endswith(".sql") else \
-        [found[0].strip("\"'`") for found in _LITERAL.finditer(body)]
-    for text in (_SQL_VALUE.sub("''", text) for text in texts):
-        for found in _ROW_WRITE.finditer(text):
-            end = _STATEMENT_END.search(text, found.end())
-            if not _WHERE.search(text[found.start():end.start() if end else len(text)]):
-                return True
-    return False
+def _text_at(ctx: GitContext, rev: str, path: str) -> str:
+    """`path` as `rev` has it; "" where it has none."""
+    return _git(ctx, ["show", f"{rev}:{path}"]) or ""
 
 
 # ---------------------------------------------------------------------------------------------

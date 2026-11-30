@@ -456,6 +456,53 @@ class TestTheStateGateRefusesWhatBashWouldWrite(unittest.TestCase):
         self.assertEqual([], refused[:3], f"{len(refused)} false refusals of {len(templates)}")
 
 
+
+SED_ATOMS = ("p", "1,60p", "$!N", "s/x/y/", "s/x/y/g", "s/x/y/w /dev/null", "s|a|b|e", "1w /dev/null",
+             "/re/d", "\\,x,p", "y/ab/cd/", "P", "e true", "W /dev/null", "/x/{s/a/b/;p}", "=",
+             "s/a\\/w/b/", "1~2p", "h;G", "s/w/e/w /dev/null", "/w/p", "n")
+AWK_ATOMS = ("print", "print $1", 'print > "/dev/null"', 'print $1 >> "/dev/null"', "print (1 > 2)",
+             'x = 1 > 2', 'system("true")', 'print | "cat"', '"true" | getline v', 'printf "%s>x", $1',
+             "n = n || 1", "print 1/2", 'if ($1 ~ /a>b/) n++')
+
+
+class TestSedAndAwkAreReadAsTheyReadThemselves(unittest.TestCase):
+    """`shellcmd.sed_script_acts` and `awk_program_acts` against GNU sed's and gawk's own
+    `--sandbox`, which refuses exactly what writes a file or runs a command (sed: `w`, `W`, `e`,
+    `s///w`, `s///e`; gawk: `system`, redirections and pipes), on seeded random scripts."""
+
+    def test_sed(self):
+        if not shutil.which("sed"):
+            self.skipTest("no sed")
+        pick, wrong, seen = random.Random(SEED), [], set()
+        for _ in range(CASES // 4):
+            script = ";".join(pick.choice(SED_ATOMS) for _ in range(pick.randint(1, 4)))
+            done = subprocess.run(["sed", "--sandbox", "-n", script], input="x\n", text=True,
+                                  capture_output=True, timeout=10, check=False)
+            if done.returncode and "sandbox" not in done.stderr:
+                continue
+            seen.add("sandbox" in done.stderr)
+            if shellcmd.sed_script_acts(script) != ("sandbox" in done.stderr):
+                wrong.append(script)
+        self.assertEqual([], wrong[:3], f"{len(wrong)} scripts")
+        self.assertEqual({True, False}, seen)
+
+    def test_awk(self):
+        if not shutil.which("gawk"):
+            self.skipTest("no gawk")
+        pick, wrong, seen = random.Random(SEED), [], set()
+        for _ in range(CASES // 4):
+            program = "{ " + "; ".join(pick.choice(AWK_ATOMS) for _ in range(pick.randint(1, 4))) + " }"
+            done = subprocess.run(["gawk", "--sandbox", program], input="x\n", text=True,
+                                  capture_output=True, timeout=10, check=False)
+            if done.returncode and "sandbox" not in done.stderr:
+                continue
+            seen.add("sandbox" in done.stderr)
+            if shellcmd.awk_program_acts(program) != ("sandbox" in done.stderr):
+                wrong.append(program)
+        self.assertEqual([], wrong[:3], f"{len(wrong)} programs")
+        self.assertEqual({True, False}, seen)
+
+
 def _lines(seed: int, count: int, **grammar) -> list[str]:
     made = Lines(seed, **grammar)
     return [made.line() for _ in range(count)]
@@ -474,7 +521,7 @@ def main(argv: list[str]) -> int:
     suite = unittest.TestSuite()
     for case in (TestWordsAreTheWordsBashPasses, TestBracesAreSpelledAsBashSpellsThem,
                  TestASubstitutionIsReadWhereverBashRunsOne, TestAPathResolvesAsTheKernelResolvesIt,
-                 TestTheStateGateRefusesWhatBashWouldWrite):
+                 TestTheStateGateRefusesWhatBashWouldWrite, TestSedAndAwkAreReadAsTheyReadThemselves):
         suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(case))
     return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
 

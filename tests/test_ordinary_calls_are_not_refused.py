@@ -14,7 +14,7 @@ import time
 
 from helpers import LIB, RepoCase, add_origin, gate_module, git, make_repo
 
-from claude_bestpractice import defects, hookio, redact, sessions
+from claude_bestpractice import defects, hookio, redact, sessions, testcount
 
 STATE = ".claude/claude-bestpractice"
 SCRATCH = "/tmp/claude-1000/-home-u-dev-claude-bestpractice/8c1fb747-62ba-4ecd-8295-9caf36bf56c3/scratchpad"
@@ -65,10 +65,20 @@ ORDINARY_LINES = (
     "hookErrors\": \\[\\{|preventedContinuation\": true|blocking error|PreToolUse:[A-Za-z]+ hook' "
     "'/home/u/.claude/projects/-home-u-dev-shop/01e108e1.jsonl' > "
     f"'{SCRATCH}'/hits.txt; wc -l '{SCRATCH}'/hits.txt",
+    # Refused on 2.24.1 as "not a plain read": sed and awk read, as their own scripts say.
+    "sed -n 1,60p .claude/claude-bestpractice/reviews/x.md",
+    "sed -n '/^## /p;s/a/b/g' .claude/claude-bestpractice/config.json",
+    "awk '$1 > 5 {print $2}' .claude/claude-bestpractice/config.json",
 )
 
 # What the brace was there to catch, which must still be caught from a linked tree.
 STILL_TAKEN = (
+    # sed and awk whose own script writes a file or runs a command.
+    f"sed -i s/true/false/ {STATE}/config.json",
+    f"sed 's/x/y/w {STATE}/config.json' /tmp/in",
+    f"sed -n 1w{STATE}/config.json /tmp/in",
+    f"awk '{{print > \"{STATE}/config.json\"}}' /tmp/in",
+    f"awk '{{print}}' /tmp/in | awk '{{system(\"rm {STATE}/config.json\")}}'",
     f"rm -f {STATE}/{{failing-suite,last-green}}.json",
     f"rm -rf {STATE}/{{stage,config.json}}",
     f"rm -rf .claude/{{claude-bestpractice,other}}",
@@ -195,15 +205,14 @@ class TestWhatTheFourthReviewFound(RepoCase):
                 self.assertEqual(["assigned-secret"], redact.find(text), text)
 
     def test_a_product_file_is_not_a_test_by_a_word_in_its_name(self):
-        gate = gate_module("pre-tool")
         for rel in ("app/special_settings.py", "config/latest.py", "settings/respect.py",
                     "app/contest.py", "app/fixtures/admin.json", "app/ABTest.py", "SpeedTest.py"):
-            self.assertFalse(gate._written_as_a_test(rel), rel)
+            self.assertFalse(testcount.a_test_path(rel), rel)
         for rel in ("tests/test_web.py", "app/test_web.py", "app/web_test.go", "src/web.test.ts",
                     "src/web.spec.js", "src/FooTest.java", "spec/models/user_spec.rb",
                     "app/tests.py", "conftest.py", "test.py", "app/foo_tests.py",
                     "cypress/e2e/a.cy.ts", "e2e/login.ts", "Test/x.cs", "app/Tests/x.cs"):
-            self.assertTrue(gate._written_as_a_test(rel), rel)
+            self.assertTrue(testcount.a_test_path(rel), rel)
 
 
 class TestABraceIsNotAPathToTheState(RepoCase):

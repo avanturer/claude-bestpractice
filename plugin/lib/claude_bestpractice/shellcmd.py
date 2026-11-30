@@ -109,6 +109,11 @@ def _linked(line: str) -> tuple[tuple[tuple[str, ...], str], ...]:
                  if command.tokens)
 
 
+def documents(line: str) -> list[str]:
+    """The document of every heredoc `line` opens, as written, a substitution's among them."""
+    return [found.body for found in parse(line).documents]
+
+
 def heredocs(line: str) -> list[tuple[int, int, int, int]]:
     """Each heredoc of `line` where bash reads one: where its operator starts and its delimiter
     ends, and where its document starts and the line goes on after its delimiter."""
@@ -774,11 +779,9 @@ def unwrapped(argv: list[str], through_cover: bool = True) -> list[str]:
     for _ in range(8):
         if not argv:
             return []
-        # `command -v gh` LOOKS UP gh rather than running it, so the strip must not turn a
-        # query into the thing being queried.
-        if argv[0] == "command" and len(argv) > 1 and argv[1] in _LOOKUP_FLAGS:
-            return argv
         name = argv[0].rsplit("/", 1)[-1]
+        if _a_lookup(argv):
+            return argv
         if _is_assignment(argv[0]):
             argv = argv[1:]
         elif name in _WRAPPERS and len(argv) > 1 and (through_cover or name not in _COVERS):
@@ -789,6 +792,12 @@ def unwrapped(argv: list[str], through_cover: bool = True) -> list[str]:
 
 
 _unwrap = unwrapped
+
+
+def _a_lookup(argv: list[str]) -> bool:
+    """`command -v gh` LOOKS UP gh rather than running it, so the strip must not turn a query into
+    the thing being queried."""
+    return argv[0] == "command" and len(argv) > 1 and argv[1] in _LOOKUP_FLAGS
 
 
 def _is_assignment(token: str) -> bool:
@@ -1600,3 +1609,93 @@ def _spelled(low: str, high: str, step: str | None) -> list[str]:
 _PADDED = re.compile(r"-?0\d")
 
 
+# sed's and awk's own grammar of the script they are handed (card 0045): what makes one write a
+# file or run a command is read off the script, not off a name list or a character anywhere in
+# it. `sed -n 1,60p …` reads; `sed 's/x/y/w out'`, `sed e` and `sed '1w out'` do not, and `awk
+# '$1 > 5'` compares where `awk '{print > "f"}'` writes.
+
+def sed_script_acts(script: str) -> bool:
+    """Does this sed script (GNU sed's grammar) write a file or run a command: a `w`, `W` or `e`
+    command, or an `s` with the `w` or `e` flag? A command this does not know answers yes."""
+    at = 0
+    while at < len(script):
+        following = _sed_step(script, at)
+        if following is None:
+            return True
+        at = following
+    return False
+
+
+# What stands alone in a sed script: separators, a block, negation, a line address, and the
+# commands that take no argument.
+_SED_ALONE = frozenset(" \t\n;{}!,$+~0123456789=dDgGhHnNpPxzLlqQ")
+
+
+def _sed_step(script: str, at: int) -> int | None:
+    """Where the piece of a sed script after the one at `at` starts; None for a piece that writes
+    or runs (`w`, `W`, `e`, `s///w`, `s///e`) or one sed's grammar does not have."""
+    char = script[at]
+    if char in _SED_ALONE:
+        return at + 1
+    if char == "#":
+        return _sed_line_end(script, at)
+    if char in "/\\":
+        return _sed_past_regex(script, at)
+    if char in "aic:rRbtTvF":
+        return _sed_line_end(script, at + 1)
+    if char == "y":
+        return _sed_past_parts(script, at + 1, 2)
+    if char != "s":
+        return None
+    at = _sed_past_parts(script, at + 1, 2)
+    while at < len(script) and script[at] in "gpiImM0123456789":
+        at += 1
+    return None if script[at:at + 1] in ("w", "e") else at
+
+
+def _sed_line_end(script: str, at: int) -> int:
+    """Where an argument running to the end of its line ends (`a`, `r`, a label, a comment)."""
+    newline = script.find("\n", at)
+    return len(script) if newline < 0 else newline
+
+
+def _sed_past_regex(script: str, at: int) -> int:
+    """Past an address regex: `/re/` or `\\cREc`, and its `I`/`M` flags."""
+    if script[at] == "\\":
+        at += 1
+    at = _sed_past_parts(script, at, 1)
+    while at < len(script) and script[at] in "IM":
+        at += 1
+    return at
+
+
+def _sed_past_parts(script: str, at: int, count: int) -> int:
+    """`at` stands on a delimiter: just past the `count`th one after it not escaped."""
+    if at >= len(script):
+        return at
+    delimiter, at = script[at], at + 1
+    for _ in range(count):
+        while at < len(script) and script[at] != delimiter:
+            at += 2 if script[at] == "\\" else 1
+        at += 1
+    return at
+
+
+_AWK_STRING = re.compile(r'"(?:\\.|[^"\\])*"')
+_AWK_REGEX = re.compile(r"(?:(?<=[(,~!&|{};\n])|^)\s*/(?:\\.|[^/\\\n])*/")
+
+
+def awk_program_acts(program: str) -> bool:
+    """Does this awk program write a file or run a command: `system(…)`, a pipe (`print | "cmd"`,
+    `"cmd" | getline`), or a `>` / `>>` that redirects a `print` or `printf` (outside parentheses,
+    where it compares)? Strings and regex literals are text."""
+    code = _AWK_REGEX.sub(" //", _AWK_STRING.sub('""', program))
+    if re.search(r"\bsystem\s*\(", code) or re.search(r"(?<!\|)\|(?!\|)", code):
+        return True
+    for statement in re.finditer(r"\bprintf?\b([^;\n}]*)", code):
+        depth = 0
+        for char in statement.group(1):
+            depth += {"(": 1, ")": -1}.get(char, 0)
+            if char == ">" and depth <= 0:
+                return True
+    return False

@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import gitpolicy, pullrequest, shellcmd, skills, store
-from .gitctx import GitContext
+from .gitctx import GitContext, trunk
 
 # Claude Code's plugin reference: these "aren't present in the environment of commands Claude
 # runs through the Bash tool"; written `${…}` in a skill's content, it "substitutes the path
@@ -70,7 +70,7 @@ class Finding:
 def check(ctx: GitContext, listed: list[skills.Listed]) -> list[Finding]:
     """Every finding in the repository's and the founder's own skills, in file order."""
     root = ctx.worktree_root
-    project = _Project(root, gitpolicy.default_branch(ctx))
+    project = _Project(root, trunk(ctx).name)
     found: list[Finding] = []
     for item in listed:
         if item.kind in (skills.PROJECT, skills.USER) and not someone_elses(item):
@@ -94,7 +94,7 @@ def shipped(ctx: GitContext, paths: list[Path]) -> list[Finding]:
     a variable the Bash tool lacks, and a link to a file of the skill's own that is not in its
     folder. A path, a script or a target a shipped skill names in a project is the project's to
     have, and is not looked for in this repository (#364, decision 0101)."""
-    project = _Project(ctx.worktree_root, gitpolicy.default_branch(ctx))
+    project = _Project(ctx.worktree_root, trunk(ctx).name)
     found: list[Finding] = []
     for path in paths:
         item = skills.Listed(path.parent.name, skills.PROJECT, "shipped", path)
@@ -107,7 +107,7 @@ class _Project:
 
     def __init__(self, root: Path, default: str) -> None:
         self.root = root
-        self.trunks = frozenset({*gitpolicy.TRUNK_NAMES, default} - {""})
+        self.trunks = frozenset({default} - {""})
         self.default = default
         self.targets = _make_targets(root / "Makefile")
         self.scripts = _npm_scripts(root / "package.json")

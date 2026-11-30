@@ -160,6 +160,61 @@ def check_environment() -> Result:
     return Result("environment", not problems, "; ".join(problems) or detail)
 
 
+CLI_NAMED = "Claude Code names the CLI a hook runs under"
+
+
+def check_claude_code_names_its_cli() -> Result:
+    """Claude Code's registry of its running CLIs, read as `sessions` reads it (decision 0134).
+
+    Undocumented: `sessionId` and `procStart` in `<config dir>/sessions/<pid>.json`, and
+    `CLAUDE_PID` on what a CLI starts. A release that renames one would leave every session
+    unnamed, read as where no /proc names a CLI, and nothing would say so; this goes red instead.
+    Run before the doctor moves HOME into its sandbox, since the registry is the founder's own.
+    Run inside a session, the CLI it names has to be the one listed, under this conversation.
+    """
+    from claude_bestpractice import claude_process, sessions
+
+    registry = claude_process.registry_dir()
+    if not claude_process.keeps_a_registry():
+        return Result(CLI_NAMED, True, f"no registry at {registry}: a CLI is named as where no "
+                                       "/proc can name one")
+    problems = [f"{path.name} has no {field}" for path, field in _registry_gaps(registry)]
+    listed = sum(claude_process.registered(int(path.stem)) is not None
+                 for path in registry.glob("*.json") if path.stem.isdigit())
+    asked = os.environ.get(claude_process.PID_ENV, "")
+    cli = claude_process.cli_of_this_process()
+    entry = claude_process.registered(cli) if cli else None
+    conversation = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if asked and not cli:
+        problems.append(f"CLAUDE_PID={asked} names no process above this one")
+    elif cli and entry is None:
+        problems.append(f"CLI {cli} is not listed with its start time {sessions.pid_fingerprint(cli)}")
+    elif entry is not None and conversation and entry.get("sessionId") != conversation:
+        problems.append(f"CLI {cli} is listed under {entry.get('sessionId')}, not {conversation}")
+    here = f"; this one is {cli}, conversation {conversation[:8]}" if entry else ""
+    return Result(CLI_NAMED, not problems,
+                  "; ".join(problems) or f"{listed} running CLI(s) listed at {registry}{here}")
+
+
+def _registry_gaps(registry: Path) -> list[tuple[Path, str]]:
+    """Each field `sessions` reads that a running CLI's registry file lacks, by file. A file
+    caught half-written is skipped; a file a gone process left names nobody running."""
+    from claude_bestpractice import sessions
+
+    gaps = []
+    for path in sorted(registry.glob("*.json")):
+        if not path.stem.isdigit() or not sessions.pid_alive(int(path.stem)):
+            continue
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            entry = None
+        if isinstance(entry, dict):
+            gaps += [(path, field) for field in ("sessionId", "procStart")
+                     if not isinstance(entry.get(field), str)]
+    return gaps
+
+
 def check_session_start(repo: Path) -> Result:
     proc = start_session(repo, "doctor-session")
     if proc.returncode != 0:
@@ -1680,9 +1735,11 @@ def main() -> int:
     # One directory for everything this run makes, the sandbox HOME included, removed as a
     # whole: the HOME used to be a second directory of its own, and a run left it behind.
     tmp = Path(tempfile.mkdtemp(prefix="claude-bp-doctor-"))
+    # The registry is the founder's own, read before HOME is the sandbox's.
+    named = check_claude_code_names_its_cli()
     try:
         isolate(tmp / "home")
-        results = [check_environment(), check_hooks_wiring(), check_fail_closed_on_garbage()]
+        results = [check_environment(), named, check_hooks_wiring(), check_fail_closed_on_garbage()]
         for factory in (
             check_session_start,
             check_secret_write_denied,

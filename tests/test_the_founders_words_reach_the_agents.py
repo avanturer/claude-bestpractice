@@ -141,14 +141,14 @@ class TestWhatTheSessionCausedIsNotTheFounders(WordsCase):
     shares the chat's harness id, and a sibling's message (decision 0119)."""
 
     def a_cli(self, *, started_by_a_tool: bool) -> Path:
-        """A stand-in `claude` that runs the hook as Claude Code runs one: with the child flag
-        set on the hook, whoever started the CLI. Its own environment carries the flag only
+        """A stand-in CLI that runs the hook as Claude Code runs one: naming itself in
+        `CLAUDE_PID`, with the child flag set on the hook, whoever started the CLI. Its own environment carries the flag only
         when a session's tool started it."""
         cli = self.tmp / "cli" / "claude"
         cli.parent.mkdir(exist_ok=True)
         cli.write_text(
             "import os, subprocess, sys\n"
-            "hook = {**os.environ, 'CLAUDE_CODE_CHILD_SESSION': '1'}\n"
+            "hook = {**os.environ, 'CLAUDE_CODE_CHILD_SESSION': '1', 'CLAUDE_PID': str(os.getpid())}\n"
             "sys.exit(subprocess.run(['sh', '-c', sys.executable + ' ' + sys.argv[1]], env=hook)"
             ".returncode)\n", encoding="utf-8")
         self.env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_CHILD_SESSION"}

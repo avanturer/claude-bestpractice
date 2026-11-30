@@ -294,7 +294,7 @@ class TestTheCleanRerunHasOnlyTheStopsTime(RepoCase):
 READS_THE_SUBMODULE = [
     "python3", "-c",
     "import json, sys; ok = json.load(open('shared/rates.json'))['vat'] == 20; "
-    "print('1 passed' if ok else '1 failed'); sys.exit(0 if ok else 1)",
+    "print('1 passed in 0.01s' if ok else '1 failed in 0.01s'); sys.exit(0 if ok else 1)",
 ]
 
 

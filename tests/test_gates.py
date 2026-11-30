@@ -1564,9 +1564,9 @@ class TestEvidenceGate(GateCase):
         self.commit("committed, and nothing to compare it against")
         git(["branch", "-m", "wip/no-trunk-here"], self.repo)
 
-        from claude_bestpractice import gitpolicy
+        from claude_bestpractice import gitctx
 
-        self.assertEqual("", gitpolicy.default_branch(self.ctx()),
+        self.assertEqual("", gitctx.trunk(self.ctx()).name,
                          "precondition: the trunk has to be genuinely undiscoverable")
         self.assertIn("Nothing on the board", self.stop().stderr)
 
@@ -3095,7 +3095,7 @@ class TestAPauseIsNotAFinish(GateCase):
         self.configure(stage_override="traction", test_command=[
             sys.executable, "-c",
             "import os, sys; ok = os.path.exists('local.txt'); "
-            "print('1 passed' if ok else '1 failed'); sys.exit(0 if ok else 1)",
+            "print('1 passed in 0.01s' if ok else '1 failed in 0.01s'); sys.exit(0 if ok else 1)",
         ])
         self.write("local.txt", "only in this working tree\n")
         proc = self.stop()

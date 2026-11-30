@@ -92,6 +92,27 @@ def in_test_directory(relpath: str) -> bool:
     return bool(_TEST_DIR.search(relpath))
 
 
+# A test by its place or by the shapes test runners name their files: `_TEST_FILE`'s reading,
+# made to count tests, took `special_settings.py` and `latest.py` for tests by a word in them,
+# and a settings file's placeholder may be what production runs on (found reviewing 2.25.0).
+# Not `fixtures/`: Django's and Rails' are loaded into real databases. A `FooTest` name only where
+# the language names its tests so (`SpeedTest.py` is a module).
+# TODO(0047): one classifier of test paths. `_TEST_FILE` counts tests and `freeze.TEST_DIRS`
+# freezes them by other readings; card 0047 makes the three one.
+_A_TEST_PATH = re.compile(
+    r"(?i:(?:^|/)(?:tests?|specs?|__tests__|testdata|e2e|cypress)/)"
+    r"|(?:^|/)(?:test_[^/]+|[^/]+_(?:tests?|spec)\.[a-z]+|[^/]+\.(?:test|spec|cy)\.[a-z]+"
+    r"|tests?\.py|conftest\.py"
+    r"|[^/]+(?:Tests?|Spec)\.(?:java|kt|kts|cs|scala|groovy|php|swift|m|mm))$")
+
+
+def a_test_path(relpath: str) -> bool:
+    """Is `relpath` a test's file, by its place or its name? Read by the write gate, where a
+    test's literals are fixtures (`redact.find`), and by the merge's route, where a test is the
+    evidence and not the logic it checks (`mergecheck.logic_lines`)."""
+    return bool(_A_TEST_PATH.search(str(relpath).replace("\\", "/")))
+
+
 def count_in_text(text: str, suffix: str) -> int:
     for suffixes, pattern in _PATTERNS:
         if suffix in suffixes:

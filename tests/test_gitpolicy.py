@@ -802,6 +802,7 @@ class TestGitItselfReachesIntoOtherTrees(PolicyCase):
         0018). A fast-forward makes no commit, and git refuses it rather than overwrite
         anything uncommitted. The subshell is the form the stranding refusal recommends,
         and was refused by this rule as soon as it was taken (decision 0017)."""
+        add_origin(self.repo, self.tmp)  # `origin/main` is the trunk only where there is one
         mine = self.worktree("feat/mine")
         for command in (
             f"git -C {self.repo} pull --ff-only",
@@ -1058,57 +1059,13 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         self.assertEqual(worktree.slugify(".git/config"), "git-config")
         self.assertEqual(worktree.slugify("--force"), "force")
 
-    def test_the_branch_type_follows_the_instruction(self):
-        """Every branch was `feat/` whatever the session was asked to do — a convention
-        this plugin imposed rather than followed. Russian included, because that is what
-        this founder types, and understanding only English would label all of it `feat`."""
-        from claude_bestpractice import worktree
-
-        for task, expected in (
-            ("почини парсер штрихкодов", "fix"),
-            ("fix the barcode parser", "fix"),
-            ("добавь csv экспорт", "feat"),
-            ("add csv export", "feat"),
-            ("отрефактори модуль оплаты", "refactor"),
-            ("обнови readme", "docs"),
-            ("напиши тесты", "test"),
-            ("ускорь запрос", "perf"),
-            ("", "feat"),
-        ):
-            self.assertEqual(worktree.branch_type(task), expected, task)
-
-    def test_both_languages_agree_on_the_type(self):
-        """Every type held in both languages except `docs`, which fired only in Russian.
-
-        `документ` is a prefix and catches документацию/задокументируй; the English side
-        wanted `doc ` with a trailing space, which cannot match `document`,
-        `documentation` or `documented` — the actual words an English prompt uses, so an
-        English documentation task landed on `feat/`. Reported as issue #35 with these
-        pairs measured.
-        """
-        from claude_bestpractice import worktree
-
-        for russian, english in (
-            ("напиши документацию к API", "document the public API"),
-            ("задокументируй модуль", "write documentation for the module"),
-            ("обнови README", "update the README"),
-            ("почини падающий тест", "fix the failing test"),
-            ("добавь тесты на парсер", "add tests for the parser"),
-            ("обнови зависимости", "bump the dependencies"),
-            ("ускорь запрос к базе", "speed up the database query"),
-            ("удали мёртвый код", "remove the dead code"),
-        ):
-            self.assertEqual(
-                worktree.branch_type(russian), worktree.branch_type(english),
-                f"{russian!r} and {english!r} disagree",
-            )
-
-    def test_the_provisioned_branch_carries_that_type(self):
+    def test_the_provisioned_branch_is_named_for_the_work(self):
+        """Its type is the commits', not a word of the instruction (decision 0136)."""
         from claude_bestpractice import worktree
 
         worktree.provision(self.ctx(), "почини парсер", "s1")
         branches = git(["branch", "--format=%(refname:short)"], self.repo)
-        self.assertIn("fix/pochini-parser-", branches)
+        self.assertIn(f"{worktree.BRANCH_PREFIX}/pochini-parser-", branches)
 
     def test_two_sessions_never_share_a_tree(self):
         """The last remaining path to the failure this whole subsystem exists to prevent.
@@ -1401,11 +1358,11 @@ class TestAdoptability(PolicyCase):
 class TestTrunkDetection(PolicyCase):
     def test_it_asks_the_repository_rather_than_guessing(self):
         """A default branch not called `main` is ordinary; guessing refuses real work."""
-        from claude_bestpractice import gitpolicy
+        from claude_bestpractice import gitctx
 
         git(["switch", "-qc", "delivery"], self.repo)
         git(["branch", "-M", "main", "old-main"], self.repo)
-        self.assertNotEqual(gitpolicy.default_branch(self.ctx()), "delivery")
+        self.assertNotEqual(gitctx.trunk(self.ctx()).name, "delivery")
 
     def test_an_unborn_branch_reports_no_history(self):
         """ctx.head used to echo the literal 'HEAD', so every history test read true."""
@@ -1748,6 +1705,7 @@ class TestATreeNobodyIsInIsNotSomebodyElses(PolicyCase):
         return _verdict(proc)
 
     def test_a_git_command_in_an_empty_worktree_is_allowed(self):
+        add_origin(self.repo, self.tmp)  # `origin/main` is the trunk only where there is one
         empty = self.worktree("feat/nobody-home", occupant="")
         decision, reason = self.bash(self.repo, f"git -C {empty} merge origin/main")
         self.assertEqual("allow", decision, reason)
@@ -1950,6 +1908,7 @@ class TestASessionDoesNotBlockItself(PolicyCase):
         """One chat, one process, two trees — so two records, both live."""
         import os
 
+        add_origin(self.repo, self.tmp)  # `origin/main` is the trunk only where there is one
         tree = self.worktree("feat/where-it-was-before", occupant="")
         self.standing(tree, "one-chat", os.getpid())
         self.standing(self.repo, "one-chat", os.getpid())
@@ -2654,7 +2613,7 @@ class TestOneDatabasePerSession(RepoCase):
         self.assertEqual(1, body.count("DATABASE_URL="))
 
 
-class TestWorkDoneThroughGitAlone(unittest.TestCase):
+class TestWorkDoneThroughGitAlone(PolicyCase):
     """Every rule asking "is this session doing something the board should say" reads the
     paths a call WRITES, and `git merge`, `git rebase`, `git cherry-pick`, `git revert`
     and `git am` name none — so a session could take another branch in, revert a release
@@ -2672,14 +2631,14 @@ class TestWorkDoneThroughGitAlone(unittest.TestCase):
             ("git am /tmp/series.mbox", "am"),
             ("git apply /tmp/fix.patch", "apply"),
         ):
-            self.assertEqual(verb, gitpolicy.changes_the_repository(command), command)
+            self.assertEqual(verb, gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_reconnaissance_is_not_work(self):
         from claude_bestpractice import gitpolicy
 
         for command in ("git status", "git log --merges", "git diff main",
                         "git show HEAD", "git commit -m 'x'", "git apply --check p.patch"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_reading_about_a_merge_is_not_merging(self):
         """#76, one gate over: `echo` of the invocation and a grep for it in documentation
@@ -2688,7 +2647,7 @@ class TestWorkDoneThroughGitAlone(unittest.TestCase):
 
         for command in ('echo "git merge main"', "grep -rn 'git rebase' docs/",
                         "cat notes/git-revert.md"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_finishing_one_already_in_flight_is_not_starting_work(self):
         """Refusing these would strand a session in a conflicted tree it is then not
@@ -2697,32 +2656,38 @@ class TestWorkDoneThroughGitAlone(unittest.TestCase):
 
         for command in ("git merge --abort", "git rebase --continue", "git am --skip",
                         "git cherry-pick --quit"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_a_global_option_does_not_hide_the_subcommand(self):
         """`shellcmd.runs` compares the words straight after the program, so
         `git -C ../other merge main` read as a call to a subcommand named `-C`."""
         from claude_bestpractice import gitpolicy
 
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git -C ../other merge feat/theirs"))
-        self.assertEqual("revert", gitpolicy.changes_the_repository("git -c user.name=x revert HEAD"))
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git --no-pager merge feat/theirs"))
+        for command, verb in (("git -C ../other merge feat/theirs", "merge"),
+                              ("git -c user.name=x revert HEAD", "revert"),
+                              ("git --no-pager merge feat/theirs", "merge")):
+            self.assertEqual(verb, gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_it_is_found_after_another_command_on_the_same_line(self):
         from claude_bestpractice import gitpolicy
 
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git fetch && git merge feat/theirs"))
+        self.assertEqual("merge", gitpolicy.changes_the_repository(
+            self.ctx(), "git fetch && git merge feat/theirs"))
 
     def test_taking_the_base_branch_in_is_maintenance_rather_than_work(self):
         """The step this plugin's own pull-request flow ORDERS. A gate that refuses the
         command satisfying it is the trap every rule in this file is written against."""
         from claude_bestpractice import gitpolicy
 
+        add_origin(self.repo, self.tmp)
+        git(["switch", "-qc", "feat/x"], self.repo)
         for command in ("git merge origin/main", "git merge main", "git rebase main",
-                        "git rebase origin/master", "git merge --no-ff develop"):
-            self.assertEqual("", gitpolicy.changes_the_repository(command), command)
+                        "git rebase origin/HEAD", "git merge --no-ff origin"):
+            self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_somebody_elses_branch_arriving_is_still_work(self):
         from claude_bestpractice import gitpolicy
 
-        self.assertEqual("merge", gitpolicy.changes_the_repository("git merge --no-ff feat/x"))
+        self.assertEqual("merge", gitpolicy.changes_the_repository(
+            self.ctx(), "git merge --no-ff feat/x"))
+

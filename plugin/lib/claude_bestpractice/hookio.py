@@ -23,6 +23,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Iterable, NoReturn
 
+from . import claude_process
+
 # The documented ceiling for injected context. The knowledge layer is sized to sit
 # exactly under it so the same payload works as a committed file or as an injection.
 MAX_ADDITIONAL_CONTEXT_CHARS = 10_000
@@ -323,42 +325,33 @@ def instruct_the_compaction(instructions: str) -> NoReturn:
 _AFTER_THE_TURN = False
 
 
-# How far above a hook the Claude Code that runs it is: its shell, then the CLI.
-_LAUNCH_HOPS = 2
-
-
 def waits_for_the_hook(argv: list[str]) -> bool:
-    """Whether a Claude Code started with `argv` holds the turn for an `asyncRewake` hook.
+    """Whether the Claude Code CLI started with `argv` holds the turn for an `asyncRewake` hook.
 
     It runs one in the background except in a `claude -p` that takes no streamed input, where
     the turn waits for it and an exit of 2 is a blocking error: every hand-off of the end-to-end
-    checkup of 2.25.0 reached the founder as "stop hook problem" (Claude Code 2.1.332).
+    checkup of 2.25.0 reached the founder as "stop hook problem" (Claude Code 2.1.332). `argv`
+    is the CLI's, known as Claude Code names it; its flags follow its program, and a script an
+    interpreter runs it from is no flag.
     """
-    at = next((index for index, arg in enumerate(argv[:2])
-               if Path(arg).name == "claude" or "claude-code" in arg), None)
-    if at is None:
-        return False
-    flags = argv[at + 1:]
+    flags = argv[1:]
     streamed = "--input-format=stream-json" in flags or any(
         flag == "--input-format" and value == "stream-json" for flag, value in zip(flags, flags[1:]))
     return ("-p" in flags or "--print" in flags) and not streamed
 
 
 def _the_cli_waits() -> bool:
-    """`waits_for_the_hook` of the Claude Code that ran this process. False where `/proc` has
-    no answer, which keeps the exit of 2 that wakes a session the turn does not wait for."""
-    pid = os.getppid()
-    for _ in range(_LAUNCH_HOPS):
-        try:
-            argv = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace").split("\0")
-            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return False
-        if waits_for_the_hook(argv):
-            return True
-        fields = stat.rsplit(")", 1)[-1].split()
-        pid = int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else 0
-    return False
+    """`waits_for_the_hook` of the CLI Claude Code names to this process (decision 0134), never
+    one found by its name: a `claude -p` started by its real path was a chat to it. False where
+    none is named, which keeps the exit of 2 that wakes a session the turn does not wait for."""
+    cli = claude_process.cli_of_this_process()
+    if not cli:
+        return False
+    try:
+        argv = Path(f"/proc/{cli}/cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+    except OSError:
+        return False
+    return waits_for_the_hook(argv)
 
 
 def after_the_turn() -> None:

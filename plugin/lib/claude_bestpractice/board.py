@@ -285,7 +285,7 @@ def roster(ctx: GitContext, harness_id: str) -> str:
 
     running = sessions.running()
     sessions.learn_names(ctx, running)
-    others = [rec for rec in sessions.one_per_session(sessions.live_sessions(ctx, live=running))
+    others = [rec for rec in sessions.one_per_session(sessions.live_sessions(ctx))
               if not harness_id or hookio.harness_of(rec.session_id, rec.worktree) != harness_id]
     if not others:
         return ""

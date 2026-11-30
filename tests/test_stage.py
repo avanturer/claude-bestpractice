@@ -71,7 +71,7 @@ class TestClassification(RepoCase):
     def test_payment_providers_beyond_stripe_reach_revenue(self):
         for dep in ("yookassa", "react-native-purchases", "cloudpayments"):
             with self.subTest(dep=dep):
-                self.write("backend/pyproject.toml", f'dependencies = ["{dep}>=1"]\n')
+                self.write("backend/pyproject.toml", f'[project]\ndependencies = ["{dep}>=1"]\n')
                 sig = stage.probe(self.ctx())
                 self.assertEqual(stage.REVENUE, stage.classify(sig))
 

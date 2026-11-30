@@ -25,10 +25,13 @@ def under_a_cli(flags: list[str], program: list[str], stdin: str = "",
                 env: dict | None = None, cwd=None) -> subprocess.CompletedProcess:
     """`program` run by a stand-in for Claude Code started with `flags`, as it runs a hook."""
     where = Path(tempfile.mkdtemp(prefix="claude-bestpractice-cli-"))
-    cli = where / "claude"
+    cli = where / "2.1.332"
     # The flags first, as Claude Code's own argv has them, then what the stand-in runs; not the
-    # last command of the script, so the shell stays its parent rather than exec-ing it.
-    cli.write_text(f'#!/bin/sh\nshift {len(flags)}\n"$@"\nstatus=$?\nexit $status\n', encoding="utf-8")
+    # last command of the script, so the shell stays its parent rather than exec-ing it. It names
+    # itself in `CLAUDE_PID`, as Claude Code does on every hook, and is called as a CLI started
+    # by its real path is (decision 0134).
+    cli.write_text(f'#!/bin/sh\nshift {len(flags)}\nCLAUDE_PID=$$ "$@"\nstatus=$?\nexit $status\n',
+                   encoding="utf-8")
     cli.chmod(0o755)
     return subprocess.run([str(cli), *flags, *program], input=stdin, capture_output=True,
                           text=True, timeout=180, env=env, cwd=cwd)
@@ -52,7 +55,7 @@ class TestWhetherClaudeCodeWaits(unittest.TestCase):
     def test_a_chat_or_streamed_input_does_not(self):
         for argv in (["claude"], ["claude", "--resume", "abc"],
                      ["claude", "-p", "--input-format", "stream-json"],
-                     ["claude", "-p", "--input-format=stream-json"], ["python3", "-p"], []):
+                     ["claude", "-p", "--input-format=stream-json"], []):
             with self.subTest(argv=argv):
                 self.assertFalse(hookio.waits_for_the_hook(argv))
 

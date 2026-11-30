@@ -73,8 +73,23 @@ _FRONTMATTER_EFFORT = re.compile(r"^effort\s*:\s*(?P<effort>[^\s#]+)", re.M)
 
 # The tools an agent writes files with. One with none of them only reads, whatever its Bash does.
 WRITING_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
-# The built-in agents that cannot write a file. Every other built-in has every tool.
-READ_ONLY_BUILTINS = frozenset({"explore", "plan", "claude-code-guide"})
+# The built-in agents that cannot write a file, by what each is sent for. Every other built-in has
+# every tool. A searcher is sent to find something, not to make or judge the change, so it is not
+# told the founder's words (`subagent-brief`); the planner judges, and is.
+SEARCHES, PLANS = "searches", "plans"
+READ_ONLY_BUILTINS = {"explore": SEARCHES, "claude-code-guide": SEARCHES, "plan": PLANS}
+
+
+def _builtin(subagent_type: str) -> str:
+    """The built-in agent `subagent_type` may name, lowered, or "": a built-in has no plugin, so
+    `someplugin:explore` is that plugin's agent and no built-in at all."""
+    kind = (subagent_type or "").strip().lower()
+    return "" if ":" in kind else kind
+
+
+def searches(subagent_type: str) -> bool:
+    """Is this a built-in agent sent only to find something?"""
+    return READ_ONLY_BUILTINS.get(_builtin(subagent_type)) == SEARCHES
 # The tiers too small to write unreviewed code: on impossible tasks Sonnet 5.5 special-cases the
 # tests 21.7% of the time and Opus 5.5 2.8% (Truthgate, 2026).
 BELOW_A_WRITER = frozenset({"haiku", "sonnet"})
@@ -98,9 +113,8 @@ def names_a_tier(value: str) -> bool:
 def pinned_tier(ctx: GitContext, subagent_type: str, home: Path | None = None) -> str:
     """The model an agent's own definition pins, or "" when it pins none.
 
-    Three places, which is where a definition can be: this repository, the founder's home
-    directory, and the plugin the call came from. A plugin-scoped `plugin:agent` name is
-    looked up by its last segment, because that is the filename.
+    Where a definition can be (`_definitions`): this repository and the founder's home
+    directory for a bare name, the named plugin's own agents for a `plugin:agent` one.
 
     The built-in agents — Explore, Plan, general-purpose — have no file anywhere, so they
     pin nothing and every call that uses one has to say what it runs as. That is not an
@@ -127,7 +141,7 @@ def writes(ctx: GitContext, subagent_type: str, home: Path | None = None) -> boo
     """Whether an agent of `subagent_type` can write a file: a definition listing a writing tool
     or listing none, or a built-in other than the read-only ones."""
     if not _definitions(ctx, subagent_type, home):
-        return (subagent_type or "").strip().split(":")[-1].lower() not in READ_ONLY_BUILTINS
+        return _builtin(subagent_type) not in READ_ONLY_BUILTINS
     tools = tools_of(ctx, subagent_type, home)
     return tools is None or any(tool in WRITING_TOOLS for tool in tools)
 
@@ -210,11 +224,11 @@ def _small_for_a_writer(ctx: GitContext, kind: str, named: str, home: Path | Non
 
 def _definitions(ctx: GitContext, subagent_type: str, home: Path | None = None) -> list[str]:
     """The text of each file that can define `subagent_type`, nearest first."""
-    name = (subagent_type or "").strip().split(":")[-1]
+    plugin, _, name = (subagent_type or "").strip().rpartition(":")
     if not name or "/" in name or "\\" in name or name.startswith("."):
         return []
     found = []
-    for directory in _agent_dirs(ctx, home):
+    for directory in _agent_dirs(ctx, plugin, home):
         try:
             found.append((directory / f"{name}.md").read_text(encoding="utf-8", errors="replace"))
         except OSError:
@@ -253,13 +267,62 @@ def reads_no_tree(ctx: GitContext, subagent_type: str, home: Path | None = None)
     return bool(tools) and all(tool in WEB_ONLY or search.judged(tool) for tool in tools)
 
 
-def _agent_dirs(ctx: GitContext, home: Path | None = None) -> list[Path]:
-    """Where an agent definition can live, nearest first."""
-    dirs = [ctx.worktree_root / ".claude" / "agents", (home or Path.home()) / ".claude" / "agents"]
-    plugin_root = os.environ.get("CLAUDE_PLUGIN_ROOT")
-    if plugin_root:
-        dirs.append(Path(plugin_root) / "agents")
-    return dirs
+def _agent_dirs(ctx: GitContext, plugin: str, home: Path | None = None) -> list[Path]:
+    """Where an agent definition can live, nearest first: this repository's and the founder's own
+    for a bare name; for `plugin:agent`, that plugin's `agents/` and the ones its manifest names.
+
+    The plugin is found where Claude Code keeps it: the one these hooks run from by its own
+    manifest's name, any other through `installed_plugins.json`. Read by its last segment in
+    the project's own agents, `someplugin:reviewer` was the project's `reviewer`, whose model and
+    tools were then held against a call to somebody else's agent.
+    """
+    if not plugin:
+        return [ctx.worktree_root / ".claude" / "agents", (home or Path.home()) / ".claude" / "agents"]
+    running = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    roots = [Path(running)] if running and _manifest(Path(running)).get("name") == plugin else []
+    roots += _installed(ctx, plugin, home)
+    return [directory for root in roots for directory in _agents_of(root)]
+
+
+_SCOPES = ("local", "project", "user")
+
+
+def _installed(ctx: GitContext, plugin: str, home: Path | None) -> list[Path]:
+    """Where `plugin` is installed for this repository, the nearest scope first: one installed for
+    a project counts only in that project."""
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or (home or Path.home()) / ".claude")
+    listing = store.read_json(config / "plugins" / "installed_plugins.json", default={})
+    plugins = listing.get("plugins") if isinstance(listing, dict) else None
+    entries = [entry for key, found in (plugins.items() if isinstance(plugins, dict) else ())
+               if key.split("@")[0] == plugin and isinstance(found, list) for entry in found]
+    here = {str(ctx.worktree_root), str(ctx.worktree_root.resolve())}
+    return [Path(str(entry["installPath"]))
+            for entry in sorted((entry for entry in entries if _installed_here(entry, here)),
+                                key=_nearest_scope_first)]
+
+
+def _installed_here(entry, here: set[str]) -> bool:
+    return isinstance(entry, dict) and bool(entry.get("installPath")) and (
+        entry.get("scope") == "user" or entry.get("projectPath") in here)
+
+
+def _nearest_scope_first(entry: dict) -> int:
+    scope = entry.get("scope")
+    return _SCOPES.index(scope) if scope in _SCOPES else len(_SCOPES)
+
+
+def _manifest(root: Path) -> dict:
+    found = store.read_json(root / ".claude-plugin" / "plugin.json", default={})
+    return found if isinstance(found, dict) else {}
+
+
+def _agents_of(root: Path) -> list[Path]:
+    """A plugin's `agents/`, then each directory its manifest's `agents` names, which add to it."""
+    named = _manifest(root).get("agents")
+    paths = [named] if isinstance(named, str) else named if isinstance(named, list) else []
+    extra = [(root / path).parent if path.endswith(".md") else root / path
+             for path in paths if isinstance(path, str)]
+    return list(dict.fromkeys([root / "agents", *extra]))
 
 
 def tier_refusal(subagent_type: str, pinned: str) -> str:

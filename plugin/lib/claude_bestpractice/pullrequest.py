@@ -534,7 +534,7 @@ def landed(ctx: GitContext, record: dict[str, Any], by_content: bool = True) -> 
     `by_content` False asks the ancestor test alone.
     """
     from . import evidence
-    from .gitctx import _status, is_ancestor
+    from .gitctx import _status, is_ancestor, trunk
 
     branch = local_branch(record)
     if not branch:
@@ -545,8 +545,8 @@ def landed(ctx: GitContext, record: dict[str, Any], by_content: bool = True) -> 
     work = branch
     if _status(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], ctx.worktree_root)[0]:
         work = f"origin/{record.get('branch')}"
-    for trunk in (f"origin/{base}", "origin/HEAD"):
-        if is_ancestor(ctx, work, trunk):
+    for into in dict.fromkeys(ref for ref in (f"origin/{base}", trunk(ctx).remote) if ref):
+        if is_ancestor(ctx, work, into):
             return True
     if not by_content or branch != ctx.branch:
         return False
@@ -811,11 +811,10 @@ def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float
     if hours <= 0:
         return []
     from . import sessions
-    from .gitctx import trunk_ref
-    from .gitpolicy import TRUNK_NAMES
+    from .gitctx import trunk
 
-    trunk = trunk_ref(ctx)
-    if not trunk:
+    found = trunk(ctx)
+    if not found.remote:
         return []
     known = _filed_names(ctx)
     try:
@@ -825,8 +824,8 @@ def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float
     now = time.time()
     out = [
         (branch, (now - committed) / 3600.0)
-        for branch, committed in _unmerged_branches(ctx, trunk)
-        if branch not in known and branch not in TRUNK_NAMES
+        for branch, committed in _unmerged_branches(ctx, found.remote)
+        if branch not in known and branch != found.name
         and (now - committed) / 3600.0 >= hours
     ]
     return sorted(out, key=lambda row: row[1], reverse=True)
@@ -1702,9 +1701,10 @@ def missing(ctx: GitContext, session_id: str = "") -> tuple[str, bool] | None:
     branch = ctx.branch
     if known(ctx, branch) or demanded(ctx, branch):
         return None
-    from . import delivery, gitpolicy
+    from . import delivery
+    from .gitctx import trunk
 
-    base = gitpolicy.default_branch(ctx) or "main"
+    base = trunk(ctx).name or "main"
     if delivery.ready(ctx, base) or not delivery.carries_its_own(ctx, base):
         return None
     listed = on_github(ctx, branch)
@@ -1964,23 +1964,28 @@ def _aliased_merges(command: str) -> list[list[str]]:
 
     found: list[list[str]] = []
     made: dict[str, str] = {}
-    table: dict[str, str] | None = None
+    table: list[dict[str, str]] = []
     for each in shellcmd.parse(command or "").commands:
         argv = shellcmd.unwrapped(each.argv())
-        if len(argv) < 2 or argv[0].rsplit("/", 1)[-1] != "gh":
-            continue
-        if argv[1:3] == ["alias", "set"] and len(argv) > 4:
-            made[argv[3]] = argv[4]
-            found += [["gh", "pr", "merge"]] if _expansion_merges(argv[4], []) else []
-            continue
-        if argv[1] in _GH_COMMANDS:
-            continue
-        if argv[1] not in made and table is None:
-            table = _gh_aliases()
-        expansion = made.get(argv[1]) or (table or {}).get(argv[1], "")
-        if expansion and _expansion_merges(expansion, argv[2:]):
-            found.append(_as_a_merge(expansion, argv[2:]))
+        if len(argv) > 1 and argv[0].rsplit("/", 1)[-1] == "gh":
+            found += _merges_through_alias(argv, made, table)
     return found
+
+
+def _merges_through_alias(argv: list[str], made: dict[str, str], table: list) -> list[list[str]]:
+    """`_aliased_merges` for one `gh` call: `made` holds the aliases set earlier on the line, and
+    `table` gh's own, read once, the first time a call needs it."""
+    if argv[1:3] == ["alias", "set"] and len(argv) > 4:
+        made[argv[3]] = argv[4]
+        return [["gh", "pr", "merge"]] if _expansion_merges(argv[4], []) else []
+    if argv[1] in _GH_COMMANDS:
+        return []
+    if argv[1] not in made and not table:
+        table.append(_gh_aliases())
+    expansion = made.get(argv[1]) or (table[0] if table else {}).get(argv[1], "")
+    if expansion and _expansion_merges(expansion, argv[2:]):
+        return [_as_a_merge(expansion, argv[2:])]
+    return []
 
 
 def _expansion_merges(expansion: str, args: list[str]) -> bool:
@@ -2031,6 +2036,7 @@ def _gh_alias_list() -> dict[str, str] | None:
         done = subprocess.run(["gh", "alias", "list"], capture_output=True, encoding="utf-8",
                               errors="replace", timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
+        # No gh to ask: the caller reads gh's config.yml instead, the table gh itself reads.
         return None
     return _alias_lines(done.stdout.splitlines()) if done.returncode == 0 else None
 
@@ -2522,8 +2528,7 @@ def _pushed_as(ctx: GitContext, branch: str, base: str = "") -> str:
     `origin/main` tracks `main` until it gains a commit, and the trunk or the base is never the
     head of a pull request into it.
     """
-    from .gitctx import _status
-    from .gitpolicy import TRUNK_NAMES
+    from .gitctx import _status, trunk
 
     fields = ("%(refname)", "%(push)", "%(push:remotename)", "%(push:track)",
               "%(upstream)", "%(upstream:remotename)", "%(upstream:track)")
@@ -2538,7 +2543,7 @@ def _pushed_as(ctx: GitContext, branch: str, base: str = "") -> str:
     for ref, remote, track in (row[1:4], row[4:7]):
         prefix = f"refs/remotes/{remote}/"
         name = ref[len(prefix):] if ref.startswith(prefix) else ""
-        if name and not track and name not in (*TRUNK_NAMES, base):
+        if name and not track and name not in (trunk(ctx).name, base):
             return name
     return ""
 

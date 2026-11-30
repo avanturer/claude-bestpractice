@@ -15,7 +15,7 @@ from unittest import mock
 
 from helpers import BIN, LIB, RepoCase, add_origin, git, hooks_at_once, session_record_for, sid
 
-from claude_bestpractice import sessions, store, worktree
+from claude_bestpractice import claude_process, sessions, store, worktree
 
 
 record = session_record_for
@@ -358,7 +358,7 @@ class TestCrossWorktree(RepoCase):
         self.assertEqual([], sessions.elsewhere_on(first, "src/shared.py", one, "a1"))
         self.assertEqual([], sessions.elsewhere_on(main_ctx, "src/shared.py", chat))
 
-    @unittest.skipIf(sessions._ancestors(os.getpid()) is None, "no /proc to tell processes apart")
+    @unittest.skipIf(claude_process.ancestors(os.getpid()) is None, "no /proc to tell processes apart")
     def test_two_claude_p_of_one_chat_hear_of_each_other_and_not_of_it(self):
         """`claude -p` workers share the chat's harness id from its environment, each a CLI of
         its own under the chat's: side by side, they are siblings."""
@@ -519,10 +519,10 @@ class TestTheWatchedProcessIsTheRightOne(RepoCase):
     """
 
     def _shim(self, body: str) -> str:
-        """Run `body` under a process actually named `claude`, one shell down.
+        """Run `body` under a stand-in CLI, one shell down.
 
-        The ancestor has to genuinely be called `claude`, because that is what the walk
-        reads: `/proc/<pid>/cmdline`, first two arguments, basename.
+        The stand-in names itself in `CLAUDE_PID` to what it runs, as Claude Code does for
+        every hook, and that is what the hook reads (decision 0134). Its name says nothing.
 
         It is a script rather than a relocated interpreter, and that is the whole point of
         this helper. Copying `sys.executable` to a new name is how the first version did
@@ -530,11 +530,8 @@ class TestTheWatchedProcessIsTheRightOne(RepoCase):
         under a virtualenv, a copied interpreter has no `pyvenv.cfg` beside it and no way
         back to its own stdlib, so it cannot start at all. Reported as issue #50, and the
         second failure of this shape in this suite. A shebang script needs nothing
-        relocated: the kernel runs it as `sh <path-to-claude> …`, which puts the name in
-        argv exactly where the walk looks for it.
-
-        `exec` is deliberately absent. Exec'ing would replace the `claude`-named process
-        with the interpreter and erase the very name being tested.
+        relocated: the kernel runs it as `sh <path-to-claude> …`, and the shell's own pid is
+        the CLI's.
         """
         import os
         import subprocess
@@ -544,7 +541,7 @@ class TestTheWatchedProcessIsTheRightOne(RepoCase):
         shim = self.repo / "bin"
         shim.mkdir(exist_ok=True)
         claude = shim / "claude"
-        claude.write_text(f'#!/bin/sh\n"{sys.executable}" "$@"\n', encoding="utf-8")
+        claude.write_text(f'#!/bin/sh\nCLAUDE_PID=$$ "{sys.executable}" "$@"\n', encoding="utf-8")
         claude.chmod(0o755)
 
         script = self.repo / "probe.py"
@@ -1035,12 +1032,13 @@ class TestAWeekendAwayIsNotADeath(RepoCase):
     """
 
     def a_cli_left_running(self, harness_id: str) -> subprocess.Popen:
-        """A process named `claude` that registers through the real SessionStart, one shell
-        down as the harness runs hooks, and then simply stays up."""
+        """A stand-in CLI, naming itself in `CLAUDE_PID` as Claude Code does, that registers
+        through the real SessionStart, one shell down as the harness runs hooks, and then simply
+        stays up."""
         home = self.tmp / "cli"
         home.mkdir(exist_ok=True)
         cli = home / "claude"
-        cli.write_text(f'#!/bin/sh\n"{sys.executable}" "$@"\n', encoding="utf-8")
+        cli.write_text(f'#!/bin/sh\nCLAUDE_PID=$$ "{sys.executable}" "$@"\n', encoding="utf-8")
         cli.chmod(0o755)
         event = {"session_id": harness_id, "cwd": str(self.repo),
                  "hook_event_name": "SessionStart", "source": "startup"}

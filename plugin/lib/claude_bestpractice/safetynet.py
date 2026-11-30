@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import plan, stage, store
+from . import manifests, plan, stage, store
 from .gitctx import GitContext
 
 # What the cards are filed under, and what `plan.withdraw_filed` takes them back by.
@@ -54,9 +54,11 @@ _NODE_BACKEND = frozenset({"express", "fastify", "@nestjs/core", "hono", "koa", 
 _NODE_WEB = frozenset({"next", "react-dom", "vue", "svelte", "@sveltejs/kit", "nuxt",
                        "@angular/core", "astro", "solid-js"})
 _NODE_MOBILE = frozenset({"expo", "react-native"})
-_OTHER_MANIFESTS = ("pyproject.toml", "requirements.txt", "Gemfile", "go.mod")
-_OTHER_BACKEND = re.compile(r"\b(?:fastapi|django|flask|starlette|litestar|aiohttp|sanic|rails|"
-                            r"sinatra|gin-gonic/gin|labstack/echo|go-chi/chi|gofiber/fiber)\b")
+# A server framework of another language, by the name its manifest lists it under (`manifests`):
+# read as a word anywhere in the text, `flask` in a comment or a description was a backend.
+_OTHER_BACKEND = frozenset({"fastapi", "django", "flask", "starlette", "litestar", "aiohttp", "sanic",
+                            "rails", "sinatra", "github.com/gin-gonic/gin", "github.com/labstack/echo",
+                            "github.com/go-chi/chi", "github.com/gofiber/fiber"})
 
 _TEST_NAME = re.compile(r"(?:^test_.*\.py|_test\.py|\.(?:test|spec)\.[cm]?[jt]sx?|_test\.go|"
                         r"_spec\.rb)$")
@@ -195,23 +197,15 @@ def _package(where: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _dependencies(package: dict) -> set[str]:
-    names: set[str] = set()
-    for key in ("dependencies", "devDependencies"):
-        found = package.get(key)
-        names |= set(found) if isinstance(found, dict) else set()
-    return names
-
-
 def shape(root: Path) -> Shape:
     """Read per manifest, so an Expo app's `react-dom` is not taken for a website while a
     monorepo's web app beside it still is. The directories and the migration walk are the
     stage probe's own, so this and the stage cannot disagree about what the project is."""
     backend = frontend = mobile = False
     for where in stage._project_dirs(root):  # noqa: SLF001 - the probe's one definition
-        deps = _dependencies(_package(where))
-        backend = backend or bool(deps & _NODE_BACKEND) or any(
-            _OTHER_BACKEND.search(_read(where / name).lower()) for name in _OTHER_MANIFESTS)
+        listed = manifests.dependencies(where)
+        deps = {name for name, manifest in listed.items() if manifest == "package.json"}
+        backend = backend or bool(deps & _NODE_BACKEND) or bool(set(listed) & _OTHER_BACKEND)
         mobile = mobile or bool(deps & _NODE_MOBILE)
         frontend = frontend or bool(deps & _NODE_WEB and not deps & _NODE_MOBILE)
     migrations = bool(stage._migration_dirs(root))  # noqa: SLF001 - the same walk the gate uses
