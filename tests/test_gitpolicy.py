@@ -1059,7 +1059,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         self.assertEqual(worktree.slugify("--force"), "force")
 
     def test_the_provisioned_branch_is_named_for_the_work(self):
-        """Its type is the commits', not a word of the instruction (decision 0134)."""
+        """Its type is the commits', not a word of the instruction (decision 0136)."""
         from claude_bestpractice import worktree
 
         worktree.provision(self.ctx(), "почини парсер", "s1")

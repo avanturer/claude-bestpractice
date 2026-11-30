@@ -18,7 +18,7 @@ went on to the next `claude` above it, which for a `claude -p` a chat ran is the
 
 Where neither speaks (no `/proc` on macOS or Windows, a Claude Code that sets no `CLAUDE_PID`
 or keeps no registry) nothing is named, and the callers do as they do on a machine with no
-`/proc` (decision 0131).
+`/proc` (decision 0134).
 """
 
 from __future__ import annotations

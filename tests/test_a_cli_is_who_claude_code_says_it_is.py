@@ -1,4 +1,4 @@
-"""A session is who Claude Code says it is (card 0046, decision 0131).
+"""A session is who Claude Code says it is (card 0046, decision 0134).
 
 The CLI a hook runs under was found by name: the nearest process whose argv said `claude`. A
 wrapper started as `exec -a claude` was taken for the CLI and trusted as the session's owner; a

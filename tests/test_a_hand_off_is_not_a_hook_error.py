@@ -29,7 +29,7 @@ def under_a_cli(flags: list[str], program: list[str], stdin: str = "",
     # The flags first, as Claude Code's own argv has them, then what the stand-in runs; not the
     # last command of the script, so the shell stays its parent rather than exec-ing it. It names
     # itself in `CLAUDE_PID`, as Claude Code does on every hook, and is called as a CLI started
-    # by its real path is (decision 0131).
+    # by its real path is (decision 0134).
     cli.write_text(f'#!/bin/sh\nshift {len(flags)}\nCLAUDE_PID=$$ "$@"\nstatus=$?\nexit $status\n',
                    encoding="utf-8")
     cli.chmod(0o755)

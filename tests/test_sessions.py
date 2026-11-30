@@ -522,7 +522,7 @@ class TestTheWatchedProcessIsTheRightOne(RepoCase):
         """Run `body` under a stand-in CLI, one shell down.
 
         The stand-in names itself in `CLAUDE_PID` to what it runs, as Claude Code does for
-        every hook, and that is what the hook reads (decision 0131). Its name says nothing.
+        every hook, and that is what the hook reads (decision 0134). Its name says nothing.
 
         It is a script rather than a relocated interpreter, and that is the whole point of
         this helper. Copying `sys.executable` to a new name is how the first version did
