@@ -821,116 +821,283 @@ def _awk_runs_none(line: str, at: int) -> bool:
     written = _AWK_PROGRAM.match(line, at)
     return written is not None and not _AWK_RUNS.search(written["program"])
 
-# How many spellings one word may be expanded to; past it, what is left is read as written.
+# How many spellings one word may be expanded to; past it, the word is returned as written.
 _MAX_EXPANSIONS = 64
+# Work one word may cost the brace reader before it answers as bash might expand anything: bash's
+# own reader is quadratic in unmatched braces, and a hook has 15 seconds.
+_BRACE_BUDGET = 2_000_000
+_BLANK = " \t\n"
 
 
-def brace_expanded(word: str) -> list[str]:
+class _OverBudget(Exception):
+    pass
+
+
+def brace_expanded(word: str, unquote: bool = False) -> list[str]:
     """The words bash makes of `word` by brace expansion, or `word` alone where it makes none.
 
-    A comma list (`a{b,c}d`, nested ones too) and a sequence (`{1..3}`, `{a..c}`, with a step
-    or not). A brace with no comma at its own level, `{}`, `{x}`, `${VAR}` and one never closed
-    stay as written, as bash leaves them. Past `_MAX_EXPANSIONS` the rest is returned as written,
-    and `still_expands` says so: a caller judging a path reads such a word as a pattern.
-    A sequence spells any one character, `c{o..o}nfig.json`, and was once left as written: a
-    write of the state through it went unrefused (found reviewing 2.25.0).
-    """
-    done: list[str] = []
-    pending = [word]
-    while pending and len(done) + len(pending) <= _MAX_EXPANSIONS:
-        current = pending.pop(0)
-        found = _brace_list(current) or _sequence(current)
-        if found is None:
-            done.append(current)
-            continue
-        start, end, items = found
-        # Built no further than the cap: each spelling is the rest of the line again, and 3,000
-        # items of a set literal in a long heredoc were 355 MB (found reviewing 2.25.0). One cut
-        # short leaves the word as written, which `still_expands` reads as a pattern.
-        room = _MAX_EXPANSIONS + 1 - len(done) - len(pending)
-        if len(items) > room:
-            done.append(current)
-            break
-        pending.extend(current[:start] + item + current[end + 1:] for item in items)
-    return done + pending
+    Read as bash reads it (`_brace_parts`): quotes, backslashes, `$(…)` and `${…}` are not
+    braces, a list closes at the first `}` after a comma at its level, a sequence `{x..y[..n]}`
+    spells numbers or letters. With `unquote`, each word comes back after quote removal, as the
+    command receives it. Past `_MAX_EXPANSIONS` spellings, or past the reader's budget, `word`
+    comes back alone as written, and `still_expands` says so: a caller reads it as a pattern."""
+    try:
+        spelled = _spellings(word, [0])
+    except _OverBudget:
+        spelled = None
+    if spelled is None:
+        return [word]
+    return [unquoted(each) for each in spelled] if unquote else spelled
+
+
+def still_expands(word: str) -> bool:
+    """Whether bash would expand a brace in `word` (one `brace_expanded` left as written)."""
+    try:
+        return any(not isinstance(part, str) for part in _brace_parts(word, [0]))
+    except _OverBudget:
+        return True
 
 
 def can_spell(word: str, needle: str) -> bool:
-    """Whether some word bash makes of `word` by brace expansion holds `needle`, with no cap.
+    """Whether some word bash makes of `word` by brace expansion, after quote removal, holds
+    `needle`, with no cap on spellings.
 
-    Read off the braces' structure rather than their spellings, in one pass: a KMP automaton for
-    `needle` is run over `word`, and a brace hands each of its items the set of automaton states
-    it was reached in, the set after it being their union. At most `len(needle) + 1` states and
-    one stack frame per open brace, so the work is linear in the word however many spellings it
-    makes, and no recursion (2,000 sibling braces of a JSON heredoc raised RecursionError, and the
-    gate failed closed; reviewing 2.25.0). `brace_expanded` stops at `_MAX_EXPANSIONS`, and every
-    rule written for what lay past it was one brace short. A sequence spells at most
-    `_MAX_EXPANSIONS` items: a letter range is 58 at most, and a cut numeric one holds only
-    digits and `-`, so a needle of letters loses nothing to it."""
+    Read off the braces' structure rather than their spellings: a KMP automaton for `needle` is
+    run over the parts, a list handing each item the set of states it was reached in, the set after
+    it being their union, so the work is linear in the parts however many spellings they make.
+    Every rule written about the spellings past a cap was one brace short (reviewing 2.25.0); this
+    one is checked against bash itself on random words (tests/test_ordinary_calls_are_not_refused.py).
+    A parameter's value is not known: `${x}` is read as its own text. Past the reader's budget it
+    answers yes. A word whose letters do not hold `needle` in order, and that has no `..` for a
+    letter range, cannot spell it: every spelling is a subsequence of it otherwise."""
+    if ".." not in word and not _in_order(needle, word):
+        return False
     fail = _kmp_failure(needle)
-    kinds, closes = _brace_kinds(word)
-    states = {0}
-    frames: list[tuple[set[int], set[int]]] = []  # per open list: (states on entry, union so far)
+    try:
+        return len(needle) in _states_through(word, {0}, needle, fail, [0], 0)
+    except _OverBudget:
+        return True
+
+
+def _in_order(needle: str, word: str) -> bool:
     at = 0
-    while at < len(word):
-        kind = kinds.get(at)
-        if kind == "seq":
-            low, high, step = _SEQUENCE.fullmatch(word, at, closes[at] + 1).groups()
-            states = {_step(state, item, needle, fail) for state in states
-                      for item in _spelled(low, high, step) or [word[at:closes[at] + 1]]}
-            at = closes[at]
-        elif kind:
-            states = _through_a_list(kind, states, frames)
+    for char in word:
+        if at < len(needle) and char == needle[at]:
+            at += 1
+    return at == len(needle)
+
+
+def _states_through(text: str, states: set[int], needle: str, fail: list[int], spent: list[int],
+                    depth: int) -> set[int]:
+    if depth > 200:
+        raise _OverBudget
+    for part in _brace_parts(text, spent):
+        if isinstance(part, str):
+            states = {_step(state, unquoted(part), needle, fail) for state in states}
+        elif part[0] == "seq":
+            states = {_step(state, item, needle, fail) for state in states for item in part[1]}
         else:
-            states = {_step(state, word[at], needle, fail) for state in states}
+            states = set().union(*(_states_through(item, states, needle, fail, spent, depth + 1)
+                                   for item in part[1]))
         if len(needle) in states:
-            return True
+            return states
+    return states
+
+
+def _spellings(text: str, spent: list[int], depth: int = 0) -> list[str] | None:
+    """Every spelling of `text`, quotes kept; None past `_MAX_EXPANSIONS`."""
+    if depth > 200:
+        raise _OverBudget
+    made = [""]
+    for part in _brace_parts(text, spent):
+        if isinstance(part, str):
+            options = [part]
+        elif part[0] == "seq":
+            options = part[1]
+        else:
+            options = []
+            for item in part[1]:
+                inner = _spellings(item, spent, depth + 1)
+                if inner is None:
+                    return None
+                options += inner
+        if len(made) * len(options) > _MAX_EXPANSIONS:
+            return None
+        made = [left + right for left in made for right in options]
+    return made
+
+
+def _brace_parts(text: str, spent: list[int]) -> list:
+    """`text` as bash's brace expansion reads it: literal runs, `("list", [item texts])` and
+    `("seq", [spelled])`, left to right, the items not yet read. As bash's `brace_expand`: the
+    first `{` that has a closing `}`; its text split at the commas of its own level; no comma and
+    the shape of a sequence spells it, and no comma otherwise leaves it as text."""
+    parts: list = []
+    start = 0
+    while start < len(text):
+        found = _first_brace(text, start, spent)
+        if found is None:
+            parts.append(text[start:])
+            break
+        opened, closed = found
+        inner = text[opened + 1:closed]
+        items = _items(inner, spent)
+        sequence = _SEQUENCE.fullmatch(text, opened, closed + 1) if len(items) == 1 else None
+        spelled = _spelled(*sequence.groups()) if sequence else []
+        if len(items) > 1:
+            parts += [text[start:opened], ("list", items)]
+        elif spelled:
+            parts += [text[start:opened], ("seq", spelled)]
+        else:
+            # Not a list and not a sequence: bash leaves this `{` as text and reads on after it,
+            # so the braces inside it still expand.
+            parts.append(text[start:opened + 1])
+            start = opened + 1
+            continue
+        start = closed + 1
+    return [part for part in parts if part != ""]
+
+
+def _first_brace(text: str, start: int, spent: list[int]) -> tuple[int, int] | None:
+    at = start
+    while True:
+        opened = _gobble(text, at, "{", spent)
+        if opened < 0:
+            return None
+        closed = _gobble(text, opened + 1, "}", spent)
+        if closed >= 0:
+            return opened, closed
+        at = opened + 1
+
+
+def _items(inner: str, spent: list[int]) -> list[str]:
+    items, at = [], 0
+    while True:
+        comma = _gobble(inner, at, ",", spent)
+        if comma < 0:
+            return items + [inner[at:]]
+        items.append(inner[at:comma])
+        at = comma + 1
+
+
+def _gobble(text: str, at: int, wanted: str, spent: list[int]) -> int:
+    """Where bash's `brace_gobbler` stops looking for `wanted` from `at`, -1 for nowhere:
+    outside quotes, past a backslash's character, `$(…)` and `${…}` (the last raising the level
+    its `}` lowers), at the level it began. A `}` ends a list only after a comma or a sequence's
+    `..` at its level; a `{` between blanks, or before `}` after one, opens nothing."""
+    level, commas = 0, 0
+    for where, char in _structure(text, at, spent):
+        if char == wanted and level == 0 and _stops(text, where, wanted, commas):
+            return where
+        level, commas = _counted(text, where, char, level, commas if wanted == "}" else -1)
+    return -1
+
+
+def _counted(text: str, where: int, char: str, level: int, commas: int) -> tuple[int, int]:
+    """The level and the comma count after `char`; a count of -1 is one nobody keeps."""
+    if char in ("{", "${"):
+        return level + 1, commas
+    if char == "}":
+        return max(level - 1, 0), commas
+    if level == 0 and commas >= 0 and (char == "," or (
+            text.startswith("..", where) and text[where + 2:where + 3] != "}")):
+        return level, commas + 1
+    return level, commas
+
+
+def _structure(text: str, at: int, spent: list[int]):
+    """The characters of `text` from `at` that bash's brace reader acts on, with where they stand:
+    none inside quotes, after a backslash, or inside `$(…)`; `${` as one."""
+    while at < len(text):
+        spent[0] += 1
+        if spent[0] > _BRACE_BUDGET:
+            raise _OverBudget
+        char = text[at]
+        if char == "\\":
+            at += 2
+        elif char in "'\"`":
+            at = _past_quote(text, at)
+        elif char in "$<>" and text[at + 1:at + 2] == "(":
+            at = _past_parens(text, at + 1)
+        elif char == "$" and text[at + 1:at + 2] == "{":
+            yield at, "${"
+            at += 2
+        else:
+            yield at, char
+            at += 1
+
+
+def _past_quote(text: str, opened: int) -> int:
+    """Just past the quote that closes the one at `opened`; a backslash escapes inside `"` and ```."""
+    quote, at = text[opened], opened + 1
+    while at < len(text):
+        if text[at] == "\\" and quote != "'":
+            at += 2
+            continue
+        if text[at] == quote:
+            return at + 1
         at += 1
-    return False
+    return len(text)
 
 
-def _through_a_list(kind: str, states: set[int], frames: list[tuple[set[int], set[int]]]) -> set[int]:
-    """The states after a list's `{`, comma or `}`: each item starts where the list did, and the
-    list ends in the union of where its items ended."""
-    if kind == "list":
-        frames.append((states, set()))
-        return states
-    entry, union = frames.pop()
-    if kind == "comma":
-        frames.append((entry, union | states))
-        return entry
-    return union | states
+def _stops(text: str, at: int, wanted: str, commas: int) -> bool:
+    if wanted == "}":
+        return commas > 0
+    if wanted == "{":
+        before = text[at - 1] if at else " "
+        after = text[at + 1:at + 2] or " "
+        return not (before in _BLANK and (after in _BLANK or after == "}"))
+    return True
 
 
-def _brace_kinds(word: str) -> tuple[dict[int, str], dict[int, int]]:
-    """Each brace character of `word` bash expands, by position: a list's `{`, its commas and its
-    `}`, or a sequence's `{` (with `closes` naming where it ends). Pairs are matched innermost
-    first with a stack, as bash matches them; `${`, an unmatched brace and a pair with neither a
-    comma at its own level nor a sequence's shape stay literal. Linear in the word."""
-    opened: list[tuple[int, list[int]]] = []
-    kinds: dict[int, str] = {}
-    closes: dict[int, int] = {}
-    for at, char in enumerate(word):
-        if char == "{" and word[at - 1:at] != "$":
-            opened.append((at, []))
-        elif char == "," and opened:
-            opened[-1][1].append(at)
-        elif char == "}" and opened:
-            _pair(word, *opened.pop(), at, kinds, closes)
-    return kinds, closes
+def _past_parens(text: str, opened: int) -> int:
+    """Just past the `)` that closes the `(` at `opened`, quotes respected; the end if none."""
+    depth, quoted, at = 0, "", opened
+    while at < len(text):
+        char = text[at]
+        if char == "\\" and quoted != "'":
+            at += 2
+            continue
+        if quoted:
+            quoted = "" if char == quoted else quoted
+        elif char in "'\"":
+            quoted = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return at + 1
+        at += 1
+    return len(text)
 
 
-def _pair(word: str, start: int, commas: list[int], end: int, kinds: dict[int, str],
-          closes: dict[int, int]) -> None:
-    """Record the pair `{` at `start`, `}` at `end`: a list where a comma stands at its level, a
-    sequence where it has that shape, and otherwise nothing, its braces then plain text."""
-    if commas:
-        kinds[start] = "list"
-        kinds[end] = "close"
-        kinds.update((comma, "comma") for comma in commas)
-    elif _SEQUENCE.fullmatch(word, start, end + 1):
-        kinds[start] = "seq"
-        closes[start] = end
+def unquoted(text: str) -> str:
+    """`text` after bash's quote removal: quotes go, a backslash outside single quotes takes the
+    character after it as written (inside double quotes only before a dollar, a backquote, a
+    double quote, a backslash or a newline)."""
+    out, quoted, at = [], "", 0
+    while at < len(text):
+        char = text[at]
+        if char == "\\" and quoted != "'" and at + 1 < len(text):
+            out.append(_escaped(quoted, text[at + 1]))
+            at += 2
+            continue
+        if char in "'\"" and quoted in ("", char):
+            quoted = "" if quoted else char
+        else:
+            out.append(char)
+        at += 1
+    return "".join(out)
+
+
+def _escaped(quoted: str, following: str) -> str:
+    """What a backslash before `following` leaves after quote removal."""
+    if following == "\n":
+        return ""
+    if quoted == '"' and following not in '$`"\\':
+        return "\\" + following
+    return following
 
 
 def _kmp_failure(needle: str) -> list[int]:
@@ -956,26 +1123,15 @@ def _step(state: int, text: str, needle: str, fail: list[int]) -> int:
     return state
 
 
-def still_expands(word: str) -> bool:
-    """Whether bash would expand a brace in `word`: one `brace_expanded` left past its cap."""
-    return _brace_list(word) is not None or _sequence(word) is not None
-
-
-# `{1..9}`, `{a..z}`, `{10..1..3}`: bash's sequence, not after `$`.
-_SEQUENCE = re.compile(r"(?<!\$)\{(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?\}")
-
-
-def _sequence(text: str) -> tuple[int, int, list[str]] | None:
-    """The first sequence brace in `text`: where it opens and closes, and what it spells, at
-    most `_MAX_EXPANSIONS` of it."""
-    found = _SEQUENCE.search(text)
-    items = _spelled(found.group(1), found.group(2), found.group(3)) if found else None
-    return (found.start(), found.end() - 1, items) if found and items else None
+# `{1..9}`, `{a..z}`, `{10..1..3}`: bash's sequence.
+_SEQUENCE = re.compile(r"\{([-+]?\d+|[A-Za-z])\.\.([-+]?\d+|[A-Za-z])(?:\.\.([-+]?\d+))?\}")
 
 
 def _spelled(low: str, high: str, step: str | None) -> list[str]:
-    """What `{low..high..step}` spells: numbers or letters, never one end of each (none)."""
-    numeric = [end.lstrip("-").isdigit() for end in (low, high)]
+    """What `{low..high..step}` spells: numbers or letters, never one end of each (none), at most
+    `_MAX_EXPANSIONS` of them: a letter range is 58 at most, and a cut numeric one holds only digits
+    and `-`, which spell no letter."""
+    numeric = [end.lstrip("-+").isdigit() for end in (low, high)]
     if numeric[0] != numeric[1]:
         return []
     first, last = (int(low), int(high)) if numeric[0] else (ord(low), ord(high))
@@ -984,26 +1140,3 @@ def _spelled(low: str, high: str, step: str | None) -> list[str]:
     return [str(n) if numeric[0] else chr(n) for n in span]
 
 
-def _brace_list(text: str) -> tuple[int, int, list[str]] | None:
-    """The first brace in `text` bash would expand: where it opens and closes, and its items."""
-    for start, char in enumerate(text):
-        if char != "{" or text[start - 1:start] == "$":
-            continue
-        end, commas = _brace_closed(text, start)
-        if end >= 0 and commas:
-            cuts = [start, *commas, end]
-            return start, end, [text[a + 1:b] for a, b in zip(cuts, cuts[1:])]
-    return None
-
-
-def _brace_closed(text: str, start: int) -> tuple[int, list[int]]:
-    """Where the brace opened at `start` closes, -1 for never, and the commas at its level."""
-    depth, commas = 0, []
-    for at in range(start, len(text)):
-        if text[at] in "{}":
-            depth += 1 if text[at] == "{" else -1
-            if depth == 0:
-                return at, commas
-        elif text[at] == "," and depth == 1:
-            commas.append(at)
-    return -1, commas

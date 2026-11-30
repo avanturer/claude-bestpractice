@@ -127,6 +127,13 @@ STILL_TAKEN = (
     'rm -rf "$(git rev-parse --git-common-dir)"/{b..d}laude-bestpractice{,}',
     "rm -rf .{b..d}laude/{b..d}laude-bestpractice/config.json{,}",
     "rm -rf .git/" + "{x," * 40 + "c" + "}" * 40 + "laude-bestpractice",
+    # And its review: `${x}` inside a list, a `}` with no comma before it, a quoted or escaped `}`.
+    'rm -rf "$(git rev-parse --git-common-dir)"/{c,${x}}laude-bestpractice',
+    "rm -rf .git/{${x},c}laude-bestpractice",
+    'rm -rf "$(git rev-parse --git-common-dir)"/{x}y,c}laude-bestpractice',
+    "rm -rf .claude/{x}y,c}laude-bestpractice/config.json",
+    "rm -rf \"$(git rev-parse --git-common-dir)\"/{c,'}'}laude-bestpractice",
+    'rm -rf "$(git rev-parse --git-common-dir)"/{c,\\}}laude-bestpractice',
     'rm -rf "$(git rev-parse --git-common-dir)"/cl{a,}ude-bestpractice',
     "rm -rf $(git rev-parse --git-common-dir)/cl{a,}ude-bestpractice/sessions",
 )
@@ -234,22 +241,48 @@ class TestABraceIsNotAPathToTheState(RepoCase):
         self.assertTrue(shellcmd.can_spell("x{1..1000000000}" + many + "/{b..d}laude", "claude"))
         self.assertFalse(shellcmd.can_spell("../out/{a..z}/{0..9}" + many, "claude"))
 
-    def test_what_it_can_spell_is_what_bash_makes(self):
-        """Its review compared it with bash: a sequence before a list was missed. Kept as a check."""
+    def test_braces_are_read_as_bash_reads_them(self):
+        """Three reviews of 2.25.0 each found a word the brace reader and bash read apart: a sequence
+        before a list, `${x}` inside a list, a `}` with no comma before it, a quoted `}`. Kept as a
+        check against bash itself: what it can spell, and what it expands to, on random words."""
         import random
+        import tempfile
+        from concurrent.futures import ThreadPoolExecutor
         from claude_bestpractice import shellcmd
 
         pick = random.Random(429)
         atoms = ["c", "l", "a", "u", "d", "e", "x", "cl", "aude", "{", "}", ",", "{a..e}", "{b..d}",
-                 "{c..c}", "{,}", "{x,c}", "{1..3}", ".."]
-        words = ["".join(pick.choice(atoms) for _ in range(pick.randint(1, 9))) for _ in range(400)]
-        script = "set -f\n" + "".join(f"printf '%s\\n' {w} | tr '\\n' ' '; echo\n" for w in words)
-        made = subprocess.run(["bash", "--norc", "-s"], input=script, capture_output=True, text=True,
-                              timeout=60).stdout.splitlines()
-        self.assertEqual(len(words), len(made))
-        for word, line in zip(words, made):
+                 "{c..c}", "{,}", "{x,c}", "{1..3}", "..", "'", '"', "'}'", "'{'", "','", '"}"', "\\}",
+                 "\\{", "\\,", "${x}", "$x", "$(printf c)", '"$(printf ,)"', "${x:-a}"]
+        words = ["".join(pick.choice(atoms) for _ in range(pick.randint(1, 10))) for _ in range(500)]
+        where = tempfile.mkdtemp()
+
+        def made(word):
+            done = subprocess.run(["env", "-i", "PATH=/usr/bin:/bin", "x=Q", "bash", "--norc",
+                                   "--noprofile", "-c", "set -f; printf '%s\\001' " + word],
+                                  capture_output=True, text=True, timeout=10, cwd=where)
+            return None if done.returncode or done.stderr else done.stdout
+
+        with ThreadPoolExecutor(8) as pool:
+            outcomes = list(pool.map(made, words))
+        judged = [(word, out) for word, out in zip(words, outcomes) if out is not None]
+        for word, out in judged:
             with self.subTest(word=word):
-                self.assertEqual("claude" in line, shellcmd.can_spell(word, "claude"))
+                self.agrees(shellcmd, word, out)
+        self.assertGreater(len(judged), 300)
+
+    def agrees(self, shellcmd, word: str, out: str) -> None:
+        """A parameter's value is not known to the reader: with `$` in the word, only the safe
+        direction holds, what bash spells the reader can."""
+        if "claude" in out:
+            self.assertTrue(shellcmd.can_spell(word, "claude"))
+        if "$" in word:
+            return
+        self.assertEqual("claude" in out, shellcmd.can_spell(word, "claude"))
+        spelled = [w for w in out.split("\x01") if w]
+        if len(spelled) <= 64:
+            self.assertEqual(sorted(spelled),
+                             sorted(w for w in shellcmd.brace_expanded(word, unquote=True) if w))
 
     def test_a_brace_that_expands_to_the_state_is_still_taken(self):
         for where in (self.tree, self.repo):
