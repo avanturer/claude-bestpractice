@@ -688,6 +688,13 @@ def _refusal(args: argparse.Namespace, data) -> str:
     return ""
 
 
+def _stopped_as_by_ctrl_c() -> None:
+    """A closed terminal or a killed make is a Ctrl-C too: each session has its own process
+    group, so nothing else would stop them, and their stub bin/ would be deleted under them."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.default_int_handler)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     data = load_data()
@@ -701,10 +708,7 @@ def main(argv: list[str] | None = None) -> int:
     chosen = [each for each in data.SCENARIOS if not args.only or each["name"] in args.only]
     run = _started(args)
     print(f"checkup: {len(chosen)} scenario(s), logs in {run.logs}", flush=True)
-    # A closed terminal or a killed make is a Ctrl-C too: each session has its own process
-    # group, so nothing else would stop them, and their stub bin/ would be deleted under them.
-    for sig in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, signal.default_int_handler)
+    _stopped_as_by_ctrl_c()
     try:
         verdicts = _verdicts(run, chosen, data)
     except (KeyboardInterrupt, Stopped):
