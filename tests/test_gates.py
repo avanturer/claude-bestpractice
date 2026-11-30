@@ -3095,7 +3095,7 @@ class TestAPauseIsNotAFinish(GateCase):
         self.configure(stage_override="traction", test_command=[
             sys.executable, "-c",
             "import os, sys; ok = os.path.exists('local.txt'); "
-            "print('1 passed' if ok else '1 failed'); sys.exit(0 if ok else 1)",
+            "print('1 passed in 0.01s' if ok else '1 failed in 0.01s'); sys.exit(0 if ok else 1)",
         ])
         self.write("local.txt", "only in this working tree\n")
         proc = self.stop()

@@ -19,14 +19,16 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # dependency", not "is this a complete stdlib inventory".
 _STDLIB_39 = {
     "abc", "argparse", "ast", "base64", "calendar", "codecs", "collections", "concurrent",
-    "contextlib", "copy", "csv", "ctypes", "dataclasses", "datetime", "difflib", "enum", "errno",
+    "configparser", "contextlib", "copy", "csv", "ctypes", "dataclasses", "datetime", "difflib", "enum", "errno",
     "fcntl", "filecmp", "fnmatch", "functools", "glob", "hashlib", "heapq", "hmac", "html", "http",
     "importlib", "inspect", "io", "itertools", "json", "locale", "logging", "math", "os",
-    "pathlib", "pickle", "platform", "pprint", "queue", "random", "re", "runpy", "secrets",
+    "pathlib", "pickle", "platform", "posixpath", "pprint", "queue", "random", "re", "runpy", "secrets",
     "select", "shlex", "shutil", "signal", "socket", "sqlite3", "stat", "statistics",
     "string", "subprocess", "sys", "tempfile", "textwrap", "threading", "time", "token",
     "tokenize", "traceback", "types", "typing", "unicodedata", "unittest", "urllib",
     "uuid", "warnings", "xml", "zipfile", "zlib", "__future__",
+    # 3.11's, imported only where it is there (`freeze.section_hash` hashes whole without it).
+    "tomllib",
 }
 
 LOCAL = {"claude_bestpractice", "helpers"}

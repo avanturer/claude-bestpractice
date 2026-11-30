@@ -1649,83 +1649,187 @@ def _judge_green_run(
     return _judge_by_counts(ctx, command, tail, suite=suite)
 
 
-# "1 passed", "3 failed, 2 passed in 0.1s", "1 skipped in 0.01s", "no tests ran".
-_OUTCOMES = re.compile(
-    r"(?<![\w.])(\d+)\s+(passed|failed|errors?|xpassed|xfailed|skipped|deselected|ignored)\b"
-)
-_DID_NOT_RUN = {"skipped", "deselected", "ignored"}
-_BROKE = {"failed", "error", "errors"}
-# unittest says "FAILED (failures=1, errors=2)" rather than counting in the outcome line.
-_UNITTEST_BROKE = re.compile(r"(?:failures|errors)=(\d+)")
+# What a run says it did is read from its runner's own summary, in that runner's own grammar, and
+# from nothing else: a line counts only when it is, whole, the line the runner ends a run with.
+# Any "N errors" anywhere used to be read, so an exit-0 run that logged "INFO upstream: gave up
+# after 3 errors" before "50 passed" was counted as 3 failures in 53 tests (card 0044). Where no
+# runner's summary is found the outcome is unknown: `_judge_by_counts` allows that unverified,
+# and never files it green. Each format is checked against the real runner where one is installed
+# (tests/test_a_runs_outcome_is_its_runners_summary.py). Every summary found is one run's, and
+# their counts add up: a recipe may run two runners, and a failure in either is a failure.
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+# pytest's last line, `-q` or framed in `=`: "1 failed, 2 passed, 1 error in 0.03s", "no tests
+# ran in 0.01s", "61.20s (0:01:01)" past a minute. `-qq` prints none.
+_PYTEST_SUMMARY = re.compile(r"^(?:=+ )?(?P<parts>no tests ran|\d+ [a-z][a-z ]*?(?:, \d+ [a-z][a-z ]*?)*)"
+                             r" in \d+(?:\.\d+)?s(?: \([^()]*\))?(?: =+)?$")
+_COUNTED = re.compile(r"(\d+) ([a-z][a-z ]*)")
+_PYTEST_RAN = {"passed", "failed", "error", "errors", "xfailed", "xpassed"}
+_PYTEST_BROKE = {"failed", "error", "errors"}
+# unittest's "Ran 6 tests in 0.001s", then "OK (skipped=1)", "FAILED (failures=1, errors=1, …)"
+# or "NO TESTS RAN".
+_UNITTEST_RAN = re.compile(r"^Ran (\d+) tests? in \d+\.\d+s$")
+_UNITTEST_SAID = re.compile(r"^(?:OK|FAILED|NO TESTS RAN)(?: \((?P<parts>[a-z ]+=\d+(?:, [a-z ]+=\d+)*)\))?$")
+_UNITTEST_COUNTED = re.compile(r"([a-z ]+)=(\d+)")
+_UNITTEST_BROKE = {"failures", "errors", "unexpected successes"}
+# node:test's closing block, `# tests 3` … `# duration_ms 94.2` in TAP and `ℹ tests 3` … from
+# the spec reporter. A todo and a skip are in `tests` and in neither `pass` nor `fail`; a
+# cancelled test is broken, as node's exit status says.
+_NODE_SUMMARY = re.compile(r"^[#ℹ] (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) "
+                           r"(\d+(?:\.\d+)?)$")
+# mocha's "  2 passing (3ms)", then "  1 pending" and "  1 failing" where there are any.
+_MOCHA_PASSING = re.compile(r"^\s*(\d+) passing \(\d+(?:\.\d+)?[a-z]+\)$")
+_MOCHA_MORE = re.compile(r"^\s*(\d+) (pending|failing)$")
+# jest's "Test Suites: 1 failed, 2 passed, 3 total" over "Tests:       1 failed, 4 passed, 5 total".
+_JEST_TESTS = re.compile(r"^Tests:\s+(?P<parts>(?:\d+ [a-z]+, )*)(?:\d+ of )?(?P<total>\d+) total$")
+_JEST_SUITES = re.compile(r"^Test Suites:\s+(?P<parts>(?:\d+ [a-z]+, )*)(?:\d+ of )?\d+ total$")
+# vitest's " Test Files  1 failed | 1 passed (2)" over "      Tests  1 failed | 3 passed (4)".
+_VITEST_TESTS = re.compile(r"^\s*Tests\s+(?P<parts>\d+ [a-z ]+?(?: \| \d+ [a-z ]+?)*) \((?P<total>\d+)\)$")
+_VITEST_FILES = re.compile(r"^\s*Test Files\s+(?P<parts>\d+ [a-z ]+?(?: \| \d+ [a-z ]+?)*) \(\d+\)$")
+_NOT_RUN = {"skipped", "todo", "pending"}
+# cargo's line per test binary.
+_CARGO_SUMMARY = re.compile(r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; \d+ ignored; "
+                            r"\d+ measured; \d+ filtered out(?:; finished in \d+(?:\.\d+)?s)?$")
+# go test's line per package, and `--- PASS: TestX (0.00s)` per top-level test, which only `-v`
+# prints for a test that passed.
+_GO_PACKAGE = re.compile(r"^(ok  |FAIL|\?   )\t\S+(?:\t| )(.*)$")
+_GO_TEST = re.compile(r"^--- (PASS|FAIL|SKIP): \S+ \(\d+(?:\.\d+)?s\)$")
 
 
 def _failures_from_output(text: str) -> int:
-    """How many tests the runner itself says broke. Zero when it says nothing."""
-    counted = sum(int(n) for n, word in _OUTCOMES.findall(text) if word in _BROKE)
-    summary = _summary_counts(text)
-    return counted + sum(int(n) for n in _UNITTEST_BROKE.findall(text)) + summary[1]
-
-
-# Summaries that put the word BEFORE the number, or say it another way, so `_OUTCOMES` never
-# read them. node:test's `# pass 2` (its TAP reporter, which it uses whenever its output is
-# not a terminal, and tape's) and `ℹ pass 2` (the spec reporter newer releases default to);
-# mocha's `2 passing (3ms)`, `1 failing`, `1 pending`. A Node project using either was run
-# by the gate, passed, and finished UNVERIFIED as "reported no test counts" — correct work
-# filed as a failed attempt, and the pull request held on it.
-_NODE_SUMMARY = re.compile(r"(?m)^[#ℹ]\s*(tests|pass|fail|cancelled|skipped|todo)\s+(\d+)\s*$")
-_MOCHA_SUMMARY = re.compile(r"(?m)^\s*(\d+)\s+(passing|failing|pending)\b")
-
-
-def _summary_counts(text: str) -> tuple[int, int]:
-    """(executed, broke) from a node:test or mocha summary, or (-1, 0) when there is none.
-
-    node:test counts a todo and a skipped test in `tests` but in neither `pass` nor `fail`, so
-    what ran is `pass` + `fail`; a cancelled test counts as broken, as node's exit status does.
-    """
-    found = _NODE_SUMMARY.findall(text) or [(w, n) for n, w in _MOCHA_SUMMARY.findall(text)]
-    said: dict[str, int] = {}
-    for word, n in found:
-        said[word] = said.get(word, 0) + int(n)
-    if not said:
-        return -1, 0
-    broke = said.get("fail", 0) + said.get("cancelled", 0) + said.get("failing", 0)
-    return said.get("pass", 0) + said.get("passing", 0) + broke, broke
-
-
-_ZERO_RAN = re.compile(r"(?i)\b(no tests ran|collected 0 items|0 tests? (?:ran|executed))\b")
-
-# stdlib unittest reports differently from pytest — "Ran 3 tests" and "OK (skipped=3)".
-# Without these, `python -m unittest` fell through to "cannot tell" and an entirely
-# skipped stdlib suite was accepted, which is the same hole in a different runner. This
-# project's own suite is unittest, so the default path has to understand it.
-_UNITTEST_RAN = re.compile(r"^Ran (\d+) tests?\b", re.M)
-_UNITTEST_SKIPPED = re.compile(r"\bskipped=(\d+)")
+    """How many tests the runners' own summaries say broke. Zero when there is none."""
+    said = _runner_outcome(text)
+    return said[1] if said else 0
 
 
 def _executed_from_output(text: str) -> int:
-    """How many tests actually ran, read from the runner's own summary line.
+    """How many tests ran, by the runners' own summaries.
 
-    Returns -1 for "cannot tell", which the caller treats as ran. Refusing every runner
-    whose output we do not recognise would block most projects on their first turn, and
-    a wrong refusal is how a gate gets uninstalled. The artifact path stays strict.
+    -1 for "cannot tell", which the caller allows unverified: refusing every runner whose
+    output we do not recognise would block most projects on their first turn, and a wrong
+    refusal is how a gate gets uninstalled. The artifact path stays strict.
     """
-    if _ZERO_RAN.search(text):
-        return 0
+    said = _runner_outcome(text)
+    return said[0] if said else -1
 
-    ran = _UNITTEST_RAN.search(text)
-    if ran:
-        skipped = sum(int(n) for n in _UNITTEST_SKIPPED.findall(text))
-        return max(int(ran.group(1)) - skipped, 0)
 
-    summarised, _ = _summary_counts(text)
-    if summarised >= 0:
-        return summarised
+def _runner_outcome(text: str) -> tuple[int, int] | None:
+    """(ran, broke) over every runner's summary in `text`; None where there is none. Ran is -1
+    where one summary gives no count of what ran (`go test` without `-v`)."""
+    lines = [line.rstrip() for line in _ANSI.sub("", text).splitlines()]
+    said = [one for read in _SUMMARIES for one in read(lines)]
+    if not said:
+        return None
+    ran = -1 if any(one[0] < 0 for one in said) else sum(one[0] for one in said)
+    return ran, sum(one[1] for one in said)
 
-    outcomes = _OUTCOMES.findall(text)
-    if not outcomes:
-        return -1
-    # `1 skipped` alone means the runner was happy and nothing was asserted.
-    return sum(int(n) for n, word in outcomes if word not in _DID_NOT_RUN)
+
+def _counted(parts: str, pattern: re.Pattern = _COUNTED) -> dict[str, int]:
+    """`{"failed": 1, "passed": 2}` from "1 failed, 2 passed" (or "failures=1" by `pattern`)."""
+    found: dict[str, int] = {}
+    for first, second in pattern.findall(parts or ""):
+        word, n = (second, first) if first.isdigit() else (first, second)
+        found[word.strip()] = found.get(word.strip(), 0) + int(n)
+    return found
+
+
+def _pytest_said(lines: list[str]) -> list[tuple[int, int]]:
+    said = [_counted(found["parts"]) for found in map(_PYTEST_SUMMARY.match, lines) if found]
+    return [(sum(n for word, n in one.items() if word in _PYTEST_RAN),
+             sum(n for word, n in one.items() if word in _PYTEST_BROKE)) for one in said]
+
+
+def _unittest_said(lines: list[str]) -> list[tuple[int, int]]:
+    out = []
+    for at, line in enumerate(lines):
+        ran = _UNITTEST_RAN.match(line)
+        verdict = ran and _UNITTEST_SAID.match(next((after for after in lines[at + 1:] if after), ""))
+        if verdict:
+            said = _counted(verdict["parts"], _UNITTEST_COUNTED)
+            out.append((max(int(ran.group(1)) - said.get("skipped", 0), 0),
+                        sum(n for word, n in said.items() if word in _UNITTEST_BROKE)))
+    return out
+
+
+def _node_said(lines: list[str]) -> list[tuple[int, int]]:
+    out = []
+    for at, line in enumerate(lines):
+        if not line[2:].startswith("tests ") or not _NODE_SUMMARY.match(line):
+            continue
+        said: dict[str, float] = {}
+        for found in map(_NODE_SUMMARY.match, lines[at:]):
+            if not found or found.group(1) in said:
+                break
+            said[found.group(1)] = float(found.group(2))
+        if {"pass", "fail"} <= said.keys():
+            broke = int(said["fail"] + said.get("cancelled", 0))
+            out.append((int(said["pass"]) + broke, broke))
+    return out
+
+
+def _mocha_said(lines: list[str]) -> list[tuple[int, int]]:
+    out = []
+    for at, line in enumerate(lines):
+        passing = _MOCHA_PASSING.match(line)
+        if not passing:
+            continue
+        more: dict[str, int] = {}
+        for found in map(_MOCHA_MORE.match, lines[at + 1:at + 3]):
+            if not found:
+                break
+            more[found.group(2)] = int(found.group(1))
+        out.append((int(passing.group(1)) + more.get("failing", 0), more.get("failing", 0)))
+    return out
+
+
+def _jest_said(lines: list[str]) -> list[tuple[int, int]]:
+    out = []
+    for at, line in enumerate(lines):
+        tests = _JEST_TESTS.match(line)
+        if tests:
+            suites = _JEST_SUITES.match(lines[at - 1]) if at else None
+            out.append(_tallied(tests, suites))
+    return out
+
+
+def _vitest_said(lines: list[str]) -> list[tuple[int, int]]:
+    out = []
+    for at, line in enumerate(lines):
+        tests = _VITEST_TESTS.match(line)
+        if tests:
+            files = _VITEST_FILES.match(lines[at - 1]) if at else None
+            out.append(_tallied(tests, files, "|"))
+    return out
+
+
+def _tallied(tests: re.Match, files: re.Match | None, between: str = ",") -> tuple[int, int]:
+    """(ran, broke) of a jest or vitest summary: its total less what did not run, and its failed
+    tests, or its failed files where more failed than tests did (one that could not load)."""
+    said = _counted(tests["parts"].replace(between, ","))
+    whole = _counted(files["parts"].replace(between, ",")) if files else {}
+    ran = int(tests["total"]) - sum(n for word, n in said.items() if word in _NOT_RUN)
+    return max(ran, 0), max(said.get("failed", 0), whole.get("failed", 0))
+
+
+def _cargo_said(lines: list[str]) -> list[tuple[int, int]]:
+    said = [found for found in map(_CARGO_SUMMARY.match, lines) if found]
+    return [(int(one.group(1)) + int(one.group(2)), int(one.group(2))) for one in said]
+
+
+def _go_said(lines: list[str]) -> list[tuple[int, int]]:
+    packages = [found for found in map(_GO_PACKAGE.match, lines) if found]
+    if not packages:
+        return []
+    tests = [found.group(1) for found in map(_GO_TEST.match, lines) if found]
+    failed = max(tests.count("FAIL"), sum(1 for found in packages if found.group(1) == "FAIL"))
+    tested = [found for found in packages
+              if found.group(1) == "ok  " and "[no tests to run]" not in found.group(2)]
+    ran = -1 if tested and "PASS" not in tests else tests.count("PASS") + tests.count("FAIL")
+    return [(ran, failed)]
+
+
+_SUMMARIES = (_pytest_said, _unittest_said, _node_said, _mocha_said, _jest_said, _vitest_said,
+              _cargo_said, _go_said)
 
 
 # Installed dependencies are gitignored by every ecosystem, so a clean checkout has none

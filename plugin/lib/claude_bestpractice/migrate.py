@@ -28,6 +28,8 @@ command.
 from __future__ import annotations
 
 import calendar
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -2248,6 +2250,88 @@ def _stamp_the_diff_each_merge_word_named(ctx: GitContext) -> str:
         if stamped else ""
 
 
+def _restamp_freezes_by_their_grammar(ctx: GitContext) -> str:
+    """Freezes recorded before a runner's config was read by its file's grammar (card 0044).
+
+    Their section stamps hash the lines a prefix reader kept, which `freeze.section_hash` no longer
+    makes, so a standing freeze over a `pyproject.toml`, `setup.cfg` or `tox.ini` read as moved
+    and the Stop gate refused its tree's every run. A stamp the old reader still agrees with is
+    stamped again by the new one; one it does not agree with was moved before the upgrade, and
+    stays moved. A `vite.config.*`, a runner's file from now on, is frozen as it stands: whether
+    it changed since the freeze cannot be known.
+    """
+    from . import freeze
+    from .gitctx import GitError, resolve
+
+    folder = store.tier_b(ctx, freeze.DIRNAME)
+    restamped = 0
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        record = store.read_json(path, default=None)
+        if not isinstance(record, dict) or record.get("lifted") or not record.get("worktree"):
+            continue
+        try:
+            tree = resolve(str(record["worktree"]))
+        except GitError:
+            continue
+        fresh = _stamped_by_grammar(tree, record)
+        if fresh != record:
+            store.write_json(path, fresh)
+            restamped += 1
+    return f"re-stamped {restamped} test freeze(s) by their config files' grammar" if restamped else ""
+
+
+_VITE_CONFIG = re.compile(r"^vite\.config\.[cm]?[jt]s$")
+
+
+def _stamped_by_grammar(tree: GitContext, record: dict) -> dict:
+    """`record` with each section stamp the old reader still agrees with made by the new one, and
+    each `vite.config.*` of `tree` frozen by its bytes now."""
+    from . import freeze
+
+    sections = dict(record.get("sections") or {})
+    for rel, stamp in sections.items():
+        try:
+            text = (tree.worktree_root / rel).read_text(encoding="utf-8", errors="surrogateescape")
+        except OSError:
+            continue
+        if _stamp_before_0044(rel, text) == stamp:
+            sections[rel] = freeze.section_hash(rel, text)
+    paths = dict(record.get("paths") or {})
+    vite = [rel for rel in freeze._listed(tree)
+            if _VITE_CONFIG.match(PurePosixPath(rel).name) and rel not in paths]
+    paths.update(freeze.blob_hashes(tree, vite, write=True))
+    return {**record, "sections": sections, "paths": paths}
+
+
+# The section headers the reader before card 0044 kept lines under, by line prefix.
+_PREFIXES_BEFORE_0044 = {"pyproject.toml": "[tool.pytest", "setup.cfg": "[tool:pytest]",
+                         "tox.ini": "[pytest]"}
+_HEADER_BEFORE_0044 = re.compile(r"^\s*\[\[?[^\[\]=\"']+\]\]?\s*(?:#.*)?$")
+
+
+def _stamp_before_0044(rel: str, text: str) -> str:
+    """A section's stamp as `freeze.section_hash` made it before card 0044. Only here, to tell
+    whether a stamp it made still holds: `package.json` was read as JSON then as now, and a file
+    that was not JSON stamped "unreadable"."""
+    prefix = _PREFIXES_BEFORE_0044.get(PurePosixPath(rel).name)
+    if prefix is None:
+        from . import freeze
+
+        try:
+            json.loads(text)
+        except ValueError:
+            return "unreadable"
+        return freeze.section_hash(rel, text)
+    kept: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        if _HEADER_BEFORE_0044.match(line):
+            inside = line.strip().startswith(prefix)
+        if inside and line.strip():
+            kept.append(line.rstrip())
+    return hashlib.sha1("\n".join(kept).encode("utf-8", "surrogateescape")).hexdigest()
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2315,6 +2399,7 @@ _REPAIRS = {
     "0057-stamp-the-diff-each-merge-word-named": (2, _stamp_the_diff_each_merge_word_named),
     "0058-close-settled-hand-offs": (1, _close_hand_offs_a_settled_pull_request_left),
     "0059-forget-switches-a-second-reader-recorded": (1, _forget_switches_a_second_reader_recorded),
+    "0060-restamp-freezes-by-their-grammar": (1, _restamp_freezes_by_their_grammar),
 }
 
 
