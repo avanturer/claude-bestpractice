@@ -45,6 +45,24 @@ def _durability_warning(ctx, what: str = "task") -> str:
     )
 
 
+# A card's body can be a planner's whole spec, up to `plan.MAX_BODY_CHARS` (decision 0119). As a
+# shell argument it had to be quoted by hand, and one of 14k was re-sent three times (#447).
+STDIN = "-"
+
+
+def _text(value: str, flag: str) -> str:
+    """`value`, or stdin read whole where it is `-`. Exits 2 on an empty stdin, before a write:
+    `plan.amend` reads an empty note as "keep the body", so a pipe that broke would say updated."""
+    if value != STDIN:
+        return value
+    read = sys.stdin.read()
+    if not read.strip():
+        print(f"{flag} - read nothing on stdin; pipe the text in, e.g. a quoted heredoc <<'SPEC'",
+              file=sys.stderr)
+        raise SystemExit(2)
+    return read
+
+
 def cmd_add(ctx, title: str, body: str, paths: str = "", done_when: str = "",
             after: str = "", together: str = "") -> int:
     task = plan.add(ctx, title, body, branch=ctx.branch,
@@ -303,7 +321,7 @@ def main() -> int:
 
     add = sub.add_parser("add", help="add a task to next")
     add.add_argument("title")
-    add.add_argument("--body", default="")
+    add.add_argument("--body", default="", help="what the work is; - reads it from stdin")
     add.add_argument("--paths", **PATHS, help="the files this touches, comma separated")
     add.add_argument("--done-when", dest="done_when", default="",
                      help="what has to be true for this to be finishable")
@@ -325,7 +343,9 @@ def main() -> int:
     reopened.add_argument("task_id")
     amended = sub.add_parser("update", help="amend what a task knows, keeping its identity")
     amended.add_argument("id")
-    amended.add_argument("--note", default="", help="replace the handoff")
+    amended.add_argument("--note", default="",
+                         help="replace the card's body: the handoff, or the planner's spec; "
+                              "- reads it from stdin (`claude-bp-plan show` prints it)")
     amended.add_argument("--paths", **PATHS, help="replace the files, comma separated")
     amended.add_argument("--done-when", dest="done_when", default="",
                          help="what has to be true for this to be finishable")
@@ -343,7 +363,9 @@ def main() -> int:
     park = sub.add_parser("park", help="hand a task to a session that has not happened yet")
     park.add_argument("title")
     park.add_argument("--paths", **PATHS, help="comma-separated files the next session opens")
-    park.add_argument("--note", default="", help="what is known, what was ruled out, where it stands")
+    park.add_argument("--note", default="",
+                      help="what is known, what was ruled out, where it stands; - reads it "
+                           "from stdin")
     park.add_argument("--source", default="", help="the document this was migrated out of")
     park.add_argument("--done-when", dest="done_when", default="",
                       help="what has to be true for this to be finishable")
@@ -352,7 +374,8 @@ def main() -> int:
     park.add_argument("--with", dest="together", default="",
                       help="task ids this must ship together with")
 
-    show = sub.add_parser("show", help="everything a parked task carries")
+    show = sub.add_parser("show", help="everything a card carries: its files, what finishes it, "
+                                       "and its body, the handoff or the planner's spec")
     show.add_argument("task_id")
 
     adopt = sub.add_parser("adopt", help="bring work tracked outside the ledger into it")
@@ -364,6 +387,10 @@ def main() -> int:
     args = parser.parse_args()
     if hasattr(args, "paths"):
         args.paths = _paths(args.paths)
+    if hasattr(args, "note"):
+        args.note = _text(args.note, "--note")
+    if hasattr(args, "body"):
+        args.body = _text(args.body, "--body")
     ctx = resolve_for_cli()
 
     if args.command == "add":

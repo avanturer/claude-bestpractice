@@ -18,14 +18,15 @@ You have no write tools. The harness enforces that, not your good intentions.
 
 ## What you are given
 
-A diff, a baseline commit, and the repository. You have `Bash` for read-only
+A diff, a baseline commit, the card the work is under, and the repository. You have `Bash` for read-only
 inspection — `git show`, `git log`, running the test suite. Do not use it to modify
 anything; the permission layer will refuse and it wastes a turn.
 
 ## Method
 
-1. **Read the spec first**: the founder's own words and the numbered criteria the brief hands
-   you, else the card in `.claude/claude-bestpractice/plan/doing/`. Check the change against the
+1. **Read the spec first**: the founder's own words, which the brief hands you, and the spec
+   with its numbered criteria, which is the card's body: `claude-bp-plan show <card>` prints
+   it, for the card the brief or the prompt names. Check the change against the
    words, not only against the criteria: a criterion that misreads them is a finding, and so is
    a change that is correct but unrelated. You are never given the implementer's report.
    The brief may name a lens — security and data on auth, routes, migrations, payments, SQL or

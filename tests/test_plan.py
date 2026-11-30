@@ -347,6 +347,46 @@ class TestCli(PlanCase):
             timeout=120,
         )
 
+    # A spec past 12k with everything a shell would eat: quotes, backticks, `$(…)`, a line that
+    # looks like a flag. Planners re-sent one inline three times when it had to be an argument.
+    SPEC = "\n".join(
+        f"{n}. It's \"quoted\", `ticked`, $(not run) and $HOME — критерий {n}; \\ --note x"
+        for n in range(160))
+
+    def test_a_spec_is_read_whole_from_stdin_and_shown_whole(self):
+        """#447: the spec is the card's body, written on stdin and read back by `show`."""
+        self.assertGreater(len(self.SPEC), 12_000)
+        task = plan.add(self.ctx(), "Write the exporter")
+        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "update", task.id,
+                               "--note", "-"], input=self.SPEC, capture_output=True, text=True,
+                              cwd=str(self.repo), timeout=120)
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertEqual(self.SPEC, plan.find(self.ctx(), task.id).body.strip())
+        shown = self.run_cli("show", task.id).stdout
+        for line in self.SPEC.splitlines():
+            self.assertIn(line, shown)
+
+    def test_a_dash_with_nothing_on_stdin_changes_nothing_and_says_so(self):
+        task = plan.add(self.ctx(), "Write the exporter", body="what was known")
+        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "update", task.id,
+                               "--note", "-"], input="", capture_output=True, text=True,
+                              cwd=str(self.repo), timeout=120)
+        self.assertNotEqual(0, proc.returncode)
+        self.assertIn("stdin", proc.stderr)
+        self.assertEqual("what was known", plan.find(self.ctx(), task.id).body.strip())
+
+    def test_a_parked_handoff_is_read_from_stdin_too(self):
+        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "park", "Exporter",
+                               "--paths", "src/app.py", "--note", "-"], input=self.SPEC,
+                              capture_output=True, text=True, cwd=str(self.repo), timeout=120)
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        parked = [t for t in plan.load_all(self.ctx()) if t.title == "Exporter"]
+        self.assertEqual(self.SPEC, parked[0].body.strip())
+
+    def test_the_note_says_it_is_the_cards_body(self):
+        helped = self.run_cli("update", "--help").stdout
+        self.assertIn("the card's body", " ".join(helped.split()))
+
     def test_add_then_list(self):
         self.assertEqual(self.run_cli("add", "Write the exporter").returncode, 0)
         out = self.run_cli("list").stdout
@@ -543,6 +583,26 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
             task.id, [t.id for t in plan.load_all(self.ctx())],
             "the task died with the worktree that wrote it",
         )
+
+    def test_a_role_in_a_linked_tree_reads_and_writes_the_cards_spec(self):
+        """The roles are told `claude-bp-plan show <card>` and `update <card> --note -`, not a
+        ledger folder: from a linked tree the folder is not there (#447)."""
+        import subprocess
+        import sys
+
+        from claude_bestpractice import plan
+        from helpers import BIN
+
+        task = plan.add(self.ctx(), "science first pass", done_when="stated")
+        tree = self.add_worktree("science-first")
+        wrote = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "update", task.id,
+                                "--note", "-"], input="1. the spec, written from the tree",
+                               capture_output=True, text=True, cwd=str(tree), timeout=180)
+        self.assertEqual(0, wrote.returncode, wrote.stdout + wrote.stderr)
+        shown = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "show", task.id],
+                               capture_output=True, text=True, cwd=str(tree), timeout=180)
+        self.assertEqual(0, shown.returncode, shown.stdout + shown.stderr)
+        self.assertIn("1. the spec, written from the tree", shown.stdout)
 
     def test_the_command_that_writes_it_can_still_say_where(self):
         """Issue #202, one release later: `add` printed the id, wrote the file, and THEN
