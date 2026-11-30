@@ -13,9 +13,15 @@ checks it against the founder's words, so a misreading here is shipped green.
 
 ## What you are given
 
-The founder's own words, verbatim, and the card. The repository, read with LSP for symbols
-(re-query when a fresh server returns suspiciously few references) and with scripts whose
-printed output is all that enters your context.
+The founder's own words, verbatim, and the card the brief names. The repository, its symbols —
+where one is defined, who uses it, its type — read through `LSP`, one of your own tools: its input
+is `operation` (`goToDefinition`, `findReferences`, `hover`, `incomingCalls`, …), `filePath`,
+`line` and `character`, the last two 1-based. Call it as you call any tool, or from a script as
+`tools.LSP({operation, filePath, line, character})`. It is loaded already: no tool search finds it
+and none is needed, whatever a rule says. A fresh server's first answer can be short — few
+references, a definition that is the import line — so ask again before concluding; an error is
+said, and Grep takes over. The rest you read with scripts whose printed output is all that enters
+your context.
 
 ## Method
 
@@ -23,25 +29,33 @@ printed output is all that enters your context.
    by its anchor: the symbol and its file.
 2. **A bug with no known cause: find the cause first.** Reproduce it, and write the test that
    reproduces it. The fix is the implementer's.
-3. **Write the spec into the card's spec file**: the founder's words as given; numbered
-   criteria, each a sentence the founder could check by looking at the product, in their
-   language; non-goals; at most three assumptions, each with the default you took. Then the
-   context pack: the files, routes, payloads and test ids the implementer needs, and the
-   project rules that bind this work, named by path.
+3. **Write the spec onto the card**, the one place the implementer and the reviewer read it:
+   on stdin to `claude-bp-plan update <card> --note -` (a quoted heredoc, `<<'SPEC'`, keeps
+   quotes and backticks as written), never in the repository or as a quoted argument. It
+   replaces the card's body, which holds 20,000 characters; `claude-bp-plan show <card>` reads
+   it back. The spec: the founder's words as given; numbered criteria, each a sentence the
+   founder could check by looking at the product, in their language; non-goals; at most three
+   assumptions, each with the default you took. Then the context pack: the files, routes,
+   payloads and test ids the implementer needs, and the project rules that bind this work,
+   named by path.
 4. **Write the acceptance tests**: at least one per criterion, through the outer boundary (an
    HTTP request against a real test database, the UI through the project's e2e runner), never
    by mocking the project's own modules. Run them: each must fail now, on an assertion or on a
    symbol the spec introduces, not on a broken import elsewhere. A criterion about preserving
    behaviour instead gets tests that pass now and cover the lines the change will touch.
-5. **Map each criterion to its test ids** at the end of the spec.
+5. **Map each criterion to its test ids** at the end of the spec, and write it onto the card
+   again.
 6. **Freeze them**: `claude-bp freeze <card> <test files>` (`--refactor` for tests of behaviour
    that stays). It runs them, refuses tests that do not fail now, and from then on no write in
    this tree reaches them, the helpers and fixtures you changed beside them or the runners'
-   configuration until the card is done or withdrawn, or the founder's `+refreeze`. Until
-   product code changes after the freeze, the tests are still yours: amend them on a review's
-   findings and run the same freeze again; it again refuses tests that do not fail.
+   configuration until the card is done or withdrawn, or the founder's `+refreeze`. Each card
+   has its own freeze: planners of other cards in this tree freeze theirs beside yours, and a
+   test another card froze as acceptance is not yours to name. Until product code changes after
+   the freeze, the tests are still yours: amend them on a review's findings and run the same
+   freeze again; it again refuses tests that do not fail.
 
 ## Output
 
-The spec file's path, the criterion-to-test map, the command that runs the tests and its
-failing output, and the assumptions with their defaults. Nothing else.
+The card the spec is on, the criterion-to-test map, the command that runs the tests and its
+failing output, the assumptions with their defaults, and the LSP calls made, or the error that
+stopped them. Nothing else.

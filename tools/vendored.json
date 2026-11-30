@@ -39,7 +39,8 @@
     "license": "MIT",
     "recheck_days": 60,
     "description": "Upgrade an Expo SDK version and fix the dependency issues it brings. Use when moving a project to a newer Expo SDK or when expo doctor reports mismatched packages.",
-    "guard": "An SDK upgrade changes native code, so it ships in a store build and never as an over-the-air update. Re-check the project's patches and its local native modules against the new SDK, and follow the project's own release rules over anything below."
+    "guard": "An SDK upgrade changes native code, so it ships in a store build and never as an over-the-air update. Re-check the project's patches and its local native modules against the new SDK, and follow the project's own release rules over anything below.\n\nExpo's commands here run the project's own Expo CLI, `npx expo …`, at the version its lockfile pins, where the upstream runs each step through Expo's agent CLI at its newest release (`@expo/agent-cli`, tag `latest`, npx's download prompt answered in advance): that downloads and runs whatever was last published, on every step, without asking. `npx expo-doctor` and `npx expo-codemod` download Expo's own tools: ask the user before the first run.",
+    "patch": "tools/vendor_patches/expo-upgrade.patch"
   },
   "influencer-marketing": {
     "repo": "coreyhaines31/marketingskills",

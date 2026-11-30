@@ -109,7 +109,7 @@ _RUNNERS = frozenset({
 
 
 def _base(word: str) -> str:
-    return word.rsplit("/", 1)[-1]
+    return shellcmd.program_name(word)
 
 
 def _program(argv: list[str]) -> list[str]:

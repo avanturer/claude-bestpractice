@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Iterable, NoReturn
 
-from . import claude_process
+from . import claude_process, hostos
 
 # The documented ceiling for injected context. The knowledge layer is sized to sit
 # exactly under it so the same payload works as a committed file or as an injection.
@@ -247,6 +247,10 @@ def read_event(stream: Any = None) -> HookEvent:
         raw = json.loads(text)
     except json.JSONDecodeError as exc:
         raise HookInputError(f"malformed event payload: {exc}") from exc
+    except RecursionError as exc:
+        # `json` reads nesting by recursion and has no depth of its own to set: a payload nested
+        # past the stack is one no gate can read, refused as malformed (#437, decision 0069).
+        raise HookInputError("event payload nested past what can be read") from exc
     if not isinstance(raw, dict):
         raise HookInputError("event payload was not an object")
     return HookEvent(raw)
@@ -348,7 +352,7 @@ def _the_cli_waits() -> bool:
     if not cli:
         return False
     try:
-        argv = Path(f"/proc/{cli}/cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+        argv = hostos.proc(cli, "cmdline").read_bytes().decode("utf-8", "replace").split("\0")
     except OSError:
         return False
     return waits_for_the_hook(argv)

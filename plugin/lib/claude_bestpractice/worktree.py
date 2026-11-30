@@ -26,13 +26,12 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from . import claude_process, store
+from . import claude_process, hostos, store
 from .gitctx import GitContext, GitError, Trunk, quiet_env, resolve
 from .gitctx import trunk as the_trunk
 
@@ -1440,17 +1439,19 @@ def stop_what_ran_in(tree: Path) -> list[str]:
     among them, nothing is stopped.
     """
     found = {pid: name for pid, name in _running_in(tree).items() if not _part_of_a_session(pid)}
-    _signal(found, signal.SIGTERM)
+    for pid in found:
+        hostos.stop(pid)
     deadline = time.monotonic() + STOP_GRACE_SECONDS
     while time.monotonic() < deadline and any(_alive(pid) for pid in found):
         time.sleep(0.1)
-    _signal([pid for pid in found if _alive(pid)], signal.SIGKILL)
+    for pid in [pid for pid in found if _alive(pid)]:
+        hostos.stop(pid, force=True)
     return sorted(set(found.values()))
 
 
 def _running_in(tree: Path) -> dict[int, str]:
     """This user's processes whose directory is `tree` or under it, by pid, with their names."""
-    procs = Path("/proc")
+    procs = hostos.proc()
     if not procs.is_dir():
         return {}
     spared = _this_and_its_parents()
@@ -1483,7 +1484,7 @@ _CHILD_FLAG = b"CLAUDE_CODE_CHILD_SESSION=1"
 def _environment(pid: int) -> list[bytes]:
     """A process's environment as it was started; empty where it cannot be read."""
     try:
-        return Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        return hostos.proc(pid, "environ").read_bytes().split(b"\0")
     except OSError:
         return []
 
@@ -1529,26 +1530,15 @@ def _this_and_its_parents() -> set[int]:
     return {os.getpid()} | (claude_process.ancestors(os.getpid()) or set())
 
 
-def _signal(pids, sent: int) -> None:
-    for pid in pids:
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.kill(pid, sent)
-
-
 def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return not _a_zombie(pid)
+    """Running, and not a zombie: `hostos.pid_alive` counts a child nobody reaped yet."""
+    return hostos.pid_alive(pid) and not _a_zombie(pid)
 
 
 def _a_zombie(pid: int) -> bool:
     """A child that exited and was not yet reaped answers `kill 0`, and is stopped already."""
     try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        stat = hostos.proc(pid, "stat").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
     return stat.rsplit(")", 1)[-1].split()[:1] == ["Z"]
@@ -2381,7 +2371,7 @@ def _why_it_cannot_go_home(ctx: GitContext, tree: Path, target: Path, session_id
     running = sorted(set(_running_in(tree).values()))
     if running:
         return f"{', '.join(running[:3])} runs in it, and a move breaks what runs there"
-    if not Path("/proc").is_dir() and tree not in {Path(str(b.get("path") or "")).resolve()
+    if not hostos.has_proc() and tree not in {Path(str(b.get("path") or "")).resolve()
                                                    for b in _provisioned(ctx)}:
         return "what runs in it cannot be read on this machine"
     return f"{target} is taken" if target.exists() else ""

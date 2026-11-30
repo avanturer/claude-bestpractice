@@ -671,3 +671,39 @@ class TestGhOptionsBeforeItsSubcommand(unittest.TestCase):
         self.assertTrue(shellcmd.hidden("printf 'gh pr merge 5' | sudo sh", "gh", "pr", "merge"))
         self.assertFalse(shellcmd.hidden("echo 'gh pr merge 5' | tee notes", "gh", "pr", "merge"))
         self.assertFalse(shellcmd.hidden("echo 'gh pr merge 5'", "gh", "pr", "merge"))
+
+
+class TestAQuoteInABracedExpansionIsWhatBashMakesOfIt(unittest.TestCase):
+    """Inside double quotes, and in a document bash expands, a single quote in the word of
+    `${x:-…}` (`-`, `=`, `+`, with or without `:`) is a character, and bash runs the `$(…)`
+    between two of them; in a subscript or an offset it always is. `read_braced` skipped every
+    single-quoted span, so `echo "${x:-'$(gh pr merge 5)'}"` merged with nothing seeing it."""
+
+    RUN = (
+        'echo "${x:-\'$(gh pr merge 5)\'}"', 'echo "${x-\'$(gh pr merge 5)\'}"', 'echo "${x:=\'$(gh pr merge 5)\'}"',
+        'echo "${x+\'$(gh pr merge 5)\'}"', 'echo "${x:+\'`gh pr merge 5`\'}"',
+        'echo "${x:-\'}$(gh pr merge 5)\'}"', 'echo "${x:-${y:-\'$(gh pr merge 5)\'}}"',
+        'cat <<EOF\n${x:-\'$(gh pr merge 5)\'}\nEOF', "echo ${x:0:'$(gh pr merge 5)'}",
+        "echo ${x['$(gh pr merge 5)']}", 'echo "${x[\'$(gh pr merge 5)\']}"',
+    )
+    # Where the quote is a quote, as bash reads it: nothing between the two runs.
+    QUOTED = (
+        "echo ${x:-'$(gh pr merge 5)'}", 'echo "${x#\'$(gh pr merge 5)\'}"', 'echo "${x%%\'$(gh pr merge 5)\'}"',
+        'echo "${x:?\'$(gh pr merge 5)\'}"', 'echo "${x/a/\'$(gh pr merge 5)\'}"', "cat <<'EOF'\n${x:-'$(gh pr merge 5)'}\nEOF",
+    )
+
+    def test_a_merge_bash_runs_there_is_seen(self):
+        for line in self.RUN:
+            with self.subTest(line=line):
+                self.assertTrue(shellcmd.hidden(line, "gh", "pr", "merge"))
+                self.assertTrue(pullrequest.merge_line("Bash", line))
+
+    def test_a_quote_bash_keeps_still_hides_nothing(self):
+        for line in self.QUOTED:
+            with self.subTest(line=line):
+                self.assertFalse(shellcmd.hidden(line, "gh", "pr", "merge"))
+
+    def test_the_span_still_holds_its_brace(self):
+        """`'}'` in the word is no end of the expansion, quote or character."""
+        line = 'echo "${x:-\'}\'}" next'
+        self.assertEqual(["echo", "${x:-'}'}", "next"], [str(w) for w in shellcmd.segments(line)[0]])

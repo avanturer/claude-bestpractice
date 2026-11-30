@@ -1,6 +1,24 @@
 {
-  "claude_code": "2.1.314",
+  "claude_code": "2.1.332",
   "events": {
+    "PostToolBatch": {
+      "keys": [
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "permission_mode",
+        "prompt_id",
+        "session_id",
+        "tool_calls",
+        "transcript_path"
+      ],
+      "tool_calls": [
+        "tool_input",
+        "tool_name",
+        "tool_response",
+        "tool_use_id"
+      ]
+    },
     "PostToolUse": {
       "keys": [
         "cwd",
@@ -9,7 +27,6 @@
         "hook_event_name",
         "permission_mode",
         "prompt_id",
-        "scratchpad_dir",
         "session_id",
         "tool_input",
         "tool_name",
@@ -63,7 +80,6 @@
           "tool_response": [
             "content",
             "filePath",
-            "gitDiff",
             "originalFile",
             "structuredPatch",
             "type",
@@ -78,7 +94,6 @@
         "cwd",
         "hook_event_name",
         "prompt_id",
-        "scratchpad_dir",
         "session_id",
         "transcript_path",
         "trigger"
@@ -91,7 +106,6 @@
         "hook_event_name",
         "permission_mode",
         "prompt_id",
-        "scratchpad_dir",
         "session_id",
         "tool_input",
         "tool_name",
@@ -130,7 +144,6 @@
         "model",
         "prompt_cache_likely_expired",
         "prompt_id",
-        "scratchpad_dir",
         "seconds_since_last_response",
         "session_id",
         "source",
@@ -146,7 +159,6 @@
         "last_assistant_message",
         "permission_mode",
         "prompt_id",
-        "scratchpad_dir",
         "session_crons",
         "session_id",
         "stop_hook_active",
@@ -160,7 +172,6 @@
         "cwd",
         "hook_event_name",
         "prompt_id",
-        "scratchpad_dir",
         "session_id",
         "transcript_path"
       ]
@@ -172,7 +183,6 @@
         "permission_mode",
         "prompt",
         "prompt_id",
-        "scratchpad_dir",
         "session_id",
         "transcript_path"
       ]

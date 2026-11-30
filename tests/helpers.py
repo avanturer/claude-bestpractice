@@ -12,13 +12,34 @@ whichever runner is driving.
 from __future__ import annotations
 
 import os as _os
+import sys as _sys
 import tempfile as _tempfile
 
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
+                                  "plugin", "lib"))
+from claude_bestpractice import hostos as _hostos  # noqa: E402
+
 if not _os.environ.get("CLAUDE_BP_TEST_HOME"):
-    _SANDBOX = _tempfile.mkdtemp(prefix="claude-bestpractice-home-")
-    _os.environ["CLAUDE_BP_TEST_HOME"] = _SANDBOX
-    _os.environ["HOME"] = _SANDBOX
-    _os.environ["USERPROFILE"] = _SANDBOX
+    _os.environ["CLAUDE_BP_TEST_HOME"] = _tempfile.mkdtemp(prefix="claude-bestpractice-home-")
+
+# Every home a program reads, on every system (`hostos.sandbox_env`, the doctor's sandbox too):
+# HOME, and Windows' USERPROFILE, APPDATA and LOCALAPPDATA, where gh keeps its config.
+#
+# And nothing of the Claude Code session the suite may run under: every variable it exports,
+# as CI has none of them. Named one by one, the list was always one short. Every process a test
+# starts carried the session's id and child flag, so a fixture's server kept its tree (#310);
+# then its messaging socket and token, so a fixture's "feat/other was merged" was delivered
+# into the live session running the suite; and `CLAUDE_CONFIG_DIR` points past the sandbox
+# HOME at the founder's own. The tests about these set them on what they start. The plugin's
+# own switches (`CLAUDE_BP_*`, `CLAUDE_BESTPRACTICE_*`) are the suite's, and stay, as do its
+# runner's (`tools/run_tests.py` puts `tests/` and the library on PYTHONPATH; pytest and coverage
+# talk to their workers through PYTEST_* and COV_CORE_*). Nothing else of the shell the suite was
+# started from comes in: the GIT_DIR and GIT_INDEX_FILE a git hook exports would point every
+# fixture's git at the founder's repository. git keeps its config: the tests about a global
+# `core.hooksPath` write one into the sandbox home.
+_hostos.enter_sandbox(_os.environ["CLAUDE_BP_TEST_HOME"],
+                      keep=("CLAUDE_BP_", "CLAUDE_BESTPRACTICE_", "PYTHONPATH", "PYTEST_",
+                            "COV_CORE_", "COVERAGE_"), git=False)
 
 
 import json
@@ -61,11 +82,9 @@ _os.environ[_safetynet.OFF_ENV] = "1"
 
 # And no word with GitHub. The Stop gate asks `gh` whether a branch already has a pull
 # request before it demands one (#239), and a `gh` logged in where the suite runs would
-# answer about whatever repository a fixture's remote names. With no token and an empty
-# config it is logged out, and refuses before it reaches the network. The tests about the
-# asking put a `gh` of their own first on PATH.
-for _token in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
-    _os.environ.pop(_token, None)
+# answer about whatever repository a fixture's remote names. With no token (the sandbox drops
+# them) and an empty config it is logged out, and refuses before it reaches the network. The
+# tests about the asking put a `gh` of their own first on PATH.
 _os.environ["GH_CONFIG_DIR"] = _os.path.join(_os.environ["CLAUDE_BP_TEST_HOME"], "gh")
 # And no github.com for a real `gh` that a test's stub failed to shadow. A stub is a shell
 # script, which Windows never finds on PATH, so the real `gh.exe` ran there; a test writing a
@@ -74,19 +93,6 @@ _os.environ["GH_CONFIG_DIR"] = _os.path.join(_os.environ["CLAUDE_BP_TEST_HOME"],
 # owner/name` resolves against this host, which answers nobody. `stub_program` is how a test's
 # own program runs on Windows too.
 _os.environ["GH_HOST"] = "github.invalid"
-
-# And nothing of the Claude Code session the suite may run under: every variable it exports,
-# as CI has none of them. Named one by one, the list was always one short. Every process a test
-# starts carried the session's id and child flag, so a fixture's server kept its tree (#310);
-# then its messaging socket and token, so a fixture's "feat/other was merged" was delivered
-# into the live session running the suite; and `CLAUDE_CONFIG_DIR` points past the sandbox
-# HOME at the founder's own. The tests about these set them on what they start. The plugin's
-# own switches (`CLAUDE_BP_*`, `CLAUDE_BESTPRACTICE_*`) are the suite's, and stay.
-for _inherited in [name for name in _os.environ
-                   if name.startswith("CLAUDE")
-                   and not name.startswith(("CLAUDE_BP_", "CLAUDE_BESTPRACTICE_"))]:
-    _os.environ.pop(_inherited, None)
-
 
 def stub_program(directory: Path, name: str, script: str) -> Path:
     """Write the shell script `name` into `directory`, found on PATH on every platform.
@@ -106,6 +112,20 @@ def stub_program(directory: Path, name: str, script: str) -> Path:
             raise unittest.SkipTest(f"no sh on PATH to run the {name} stub with")
         (directory / f"{name}.cmd").write_text(f'@"{shell}" "%~dp0{name}" %*\r\n', newline="")
     return path
+
+
+def an_installed_copy(parent: Path) -> Path:
+    """This checkout's plugin laid out as Claude Code unpacks a release, under `parent`: the
+    version directory of `<cache>/<marketplace>/<plugin>/<version>/`, with its manifest, gates
+    and library. Code that behaves differently in a release (`upgrade.installed_copy`) is run
+    from here; the checkout itself is a git working tree, never a release."""
+    from claude_bestpractice import MARKETPLACE, PLUGIN, __version__
+
+    root = parent / "cache" / MARKETPLACE / PLUGIN / __version__
+    for part in (".claude-plugin", "bin", "lib"):
+        shutil.copytree(REPO_ROOT / "plugin" / part, root / part,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    return root
 
 
 def harness_matches(matcher: str, value: str) -> bool:
@@ -226,6 +246,8 @@ class RepoCase(unittest.TestCase):
     # silently overwrite each other. Every test that is not ABOUT that rule opts out
     # here; `test_gitpolicy.py` opts back in and is where the default is proven.
     relax_git_policy = True
+    # The copy whose gates `run_hook` runs: this checkout's, or an installed one (`an_installed_copy`).
+    plugin_bin = BIN
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
@@ -326,7 +348,7 @@ class RepoCase(unittest.TestCase):
 
         where = cwd or self.repo
         return subprocess.run(
-            [sys.executable, str(BIN / name)],
+            [sys.executable, str(self.plugin_bin / name)],
             input=json.dumps({"cwd": str(where), **event}),
             capture_output=True,
             text=True,

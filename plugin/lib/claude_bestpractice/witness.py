@@ -44,7 +44,6 @@ import contextlib
 import json
 import os
 import shutil
-import signal
 import subprocess
 import tempfile
 import time
@@ -52,7 +51,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import hookio, testcount
+from . import hookio, hostos, testcount
 from .gitctx import GitContext
 
 # Floor and margin, not a ceiling. The ceiling is DERIVED from what the harness gives the
@@ -589,10 +588,7 @@ def _wait(proc: subprocess.Popen, limit: float, deadline: float | None = None) -
 
 def _end(proc: subprocess.Popen) -> None:
     """Kill the process group a run leads, and reap its leader."""
-    if os.name == "posix":
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(proc.pid, signal.SIGKILL)
-    elif proc.poll() is None:
+    if not hostos.kill_group(proc.pid) and proc.poll() is None:
         proc.kill()
     proc.wait()
 

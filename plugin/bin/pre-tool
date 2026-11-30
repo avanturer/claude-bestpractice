@@ -34,7 +34,7 @@ _upgrade.handover(Path(__file__))
 import json  # noqa: E402
 import re  # noqa: E402
 
-from claude_bestpractice import ci, config, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
 from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError  # noqa: E402
 
@@ -143,7 +143,23 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path,
     for root in roots:
         real = os.path.realpath(root).casefold()
         guarded += [(f"{real}/{rel.rstrip('/')}", real) for rel in GUARDED_TIER_A]
+    if not shellcmd.parse(command).complete:
+        # Past shellcmd.MAX_DEPTH no command can be told from the next: a guarded file spelled
+        # anywhere on the line is taken as written (decision 0141 guards an honest mistake).
+        spelled = _guarded_spelled_in(command)
+        if spelled:
+            return spelled
     return _named_in(command, os.path.realpath(cwd), guarded, 0)
+
+
+def _guarded_spelled_in(command: str) -> str:
+    """The first guarded file whose name, under this plugin's state folder, the raw line holds."""
+    folded = command.casefold()
+    for name in [*GUARDED_TIER_A, *(f"claude-bestpractice/{name}" for name in GUARDED_TIER_B)]:
+        tail = name.rstrip("/").split("claude-bestpractice/", 1)[-1]
+        if f"claude-bestpractice/{tail}".casefold() in folded:
+            return name
+    return ""
 
 
 def _trees_of(common: Path) -> list[Path]:
@@ -198,7 +214,7 @@ def _git_moves(here: str | None, run: list) -> tuple[list, str | None]:
     """git's `-C` words, each with the directory it is resolved from, and where the command runs:
     after every `-C` from `here`, else `here`."""
     moves: list = []
-    if here is None or not run or run[0].value.rsplit("/", 1)[-1] != "git":
+    if here is None or not run or shellcmd.program_name(run[0].value) != "git":
         return moves, here
     at = 1
     while at + 1 < len(run) and run[at].value == "-C":
@@ -209,7 +225,7 @@ def _git_moves(here: str | None, run: list) -> tuple[list, str | None]:
 
 
 def _only_looks(argv: list[str]) -> bool:
-    program = argv[0].rsplit("/", 1)[-1]
+    program = shellcmd.program_name(argv[0])
     if program == "git":
         return gitpolicy.split_git(argv)[1] in _GIT_LOOKS and \
             not shellcmd.opens_a_door("git", shellcmd.without_redirections(argv[1:]))
@@ -238,7 +254,7 @@ def as_the_kernel_resolves(path: str) -> str:
 def _reads_what_it_names(argv: list[str]) -> bool:
     """Is this command, from its program on, one that reads what it names and writes nothing
     to it? Its redirections are asked about apart."""
-    program = argv[0].rsplit("/", 1)[-1]
+    program = shellcmd.program_name(argv[0])
     words = shellcmd.without_redirections(argv[1:])
     if shellcmd.opens_a_door(program, words):
         return False
@@ -507,7 +523,7 @@ _PROMOTES = {
 def _what_runs(argv: list[str]) -> tuple[str, list[str]]:
     """The program a command really runs, and its arguments: past `npx`, `npm run`, `make`
     and an interpreter handed a script."""
-    name, rest = argv[0].rsplit("/", 1)[-1], argv[1:]
+    name, rest = shellcmd.program_name(argv[0]), argv[1:]
     if name in _PACKAGE_MANAGERS and rest[:1] and rest[0] in _SCRIPT_VERBS:
         rest = rest[1:]
     elif name not in _RUNS_A_SCRIPT and not _INTERPRETER.match(name):
@@ -519,7 +535,7 @@ def _what_runs(argv: list[str]) -> tuple[str, list[str]]:
         return rest[target], rest[:target] + rest[target + 1:]
     for index, word in enumerate(rest):
         if not word.startswith("-"):
-            return word.rsplit("/", 1)[-1], rest[index + 1:]
+            return shellcmd.program_name(word), rest[index + 1:]
     return name, rest
 
 
@@ -562,12 +578,14 @@ def promotes(argv: list[str], declared: frozenset = frozenset()) -> bool:
 _WORD = re.compile(r"[^\s'\"`$();|&<>]+")
 
 
-def promotes_to_production(command: str, cwd: Path, declared: frozenset = frozenset()) -> bool:
+def promotes_to_production(command: str, cwd: Path, declared: frozenset = frozenset(),
+                           depth: int = 0) -> bool:
     """Does anything this line runs promote to production — its text about one never counts.
 
     Read per segment, so `(cd web && vercel --prod)` is read at all. A segment the tokeniser
     declines is not a way past: its words are still searched for a deploying program, which
-    is the only thing that could make it one. A shell's `-c` is read as the line it is.
+    is the only thing that could make it one. A shell's `-c` is read as the line it is, to
+    `_DEEPEST` shells deep, and past that read as one that promotes (`depth`: how deep this is).
     """
     for _segment, literal, _here, _start in _segments_with_cwd(_blanked(command), cwd, command):
         commands = _commands_in(literal)
@@ -575,17 +593,18 @@ def promotes_to_production(command: str, cwd: Path, declared: frozenset = frozen
             words = _WORD.findall(literal)
             known = {*_PROMOTES, *declared}
             commands = [words[at:] for at, word in enumerate(words)
-                        if word.rsplit("/", 1)[-1] in known]
+                        if shellcmd.program_name(word) in known]
         for argv in commands:
             code = _shell_code(argv)
-            if promotes(argv, declared) or (code and promotes_to_production(code, cwd, declared)):
+            if promotes(argv, declared) or (code and (
+                    depth >= _DEEPEST or promotes_to_production(code, cwd, declared, depth + 1))):
                 return True
     return False
 
 
 def _shell_code(argv: list[str]) -> str:
     """The line a `sh -c` hands its shell to run, or "" for any other command."""
-    if argv[0].rsplit("/", 1)[-1] in ("sh", "bash", "zsh") and "-c" in argv[1:-1]:
+    if shellcmd.program_name(argv[0]) in ("sh", "bash", "zsh") and "-c" in argv[1:-1]:
         return argv[argv.index("-c") + 1]
     return ""
 
@@ -670,7 +689,7 @@ def _polls(argv: list[str]) -> bool:
     run = argv[_past_what_stands_in_front(argv, at):]
     if not run:
         return bool(argv)
-    program = run[0].rsplit("/", 1)[-1]
+    program = shellcmd.program_name(run[0])
     words = [str(word) for word in shellcmd.without_redirections(run[1:])]
     if program == "git":
         return gitpolicy.split_git(run)[1] in _GIT_POLLS
@@ -875,14 +894,16 @@ def _owed_a_card(ctx, session_id: str, absolute: list[Path]) -> list[str]:
 #
 # Both branches are real and the session is the one that can tell them apart. It has the
 # refusal, the call it was making and the repository in front of it; the founder has a
-# sentence in a chat window. So it decides, and it keeps working either way.
+# sentence in a chat window. So it decides, and it keeps working either way. The report's form
+# is `defects.HOW_TO_REPORT`, the one instruction every surface quotes (#436).
 REFUSAL_IS_YOURS = (
     "\n--\n"
     "  A GATE refused this, not the founder. Work out which it is before anything else: "
-    "if the gate is right, do what it names and carry on; if it is wrong, "
-    '`claude-bp-report defect "<what it refused and why that is wrong>"` files it '
-    "without costing this turn, and the work still goes on by another route.\n"
-    "  Do not stop to ask the founder what to do about a block."
+    "if the gate is right, do what it names and carry on; if it is wrong, file it without "
+    "costing this turn, the words on stdin where the shell expands nothing, and the work still "
+    "goes on by another route:\n"
+    + "".join(f"    {line}\n" for line in defects.HOW_TO_REPORT.splitlines())
+    + "  Do not stop to ask the founder what to do about a block."
 )
 
 
@@ -1549,7 +1570,7 @@ def _launched(argv: list[str], *programs: str) -> list[str]:
     """`argv` from the first of `programs` on, run directly or behind one of `_LAUNCHERS`;
     nothing when it runs none of them."""
     argv = shellcmd.unwrapped(argv)
-    names = [word.rsplit("/", 1)[-1] for word in argv]
+    names = [shellcmd.program_name(word) for word in argv]
     if not names:
         return []
     if names[0] in programs:
@@ -1573,7 +1594,7 @@ def _runs_inline_code(literal: str) -> bool:
 def _inline(argv: list[str]) -> bool:
     """Is this one command an interpreter running code it was given here, not a script?"""
     argv = shellcmd.unwrapped(argv)
-    names = [word.rsplit("/", 1)[-1] for word in argv]
+    names = [shellcmd.program_name(word) for word in argv]
     if not names:
         return False
     at = next((index for index, name in enumerate(names) if _INTERPRETER.match(name)), None)
@@ -1737,7 +1758,7 @@ def _copied_onto(argv: list[str]) -> list[str]:
             operands.append(word)
     if not into and operands:
         into = operands.pop()
-    taken = operands if argv[0].rsplit("/", 1)[-1] == "mv" else []
+    taken = operands if shellcmd.program_name(argv[0]) == "mv" else []
     return [into, *taken] if into else taken
 
 
@@ -1955,7 +1976,7 @@ def main() -> None:
         target = ""
         if absolute:
             try:
-                target = str(absolute[0].relative_to(ctx.worktree_root.resolve()))
+                target = absolute[0].relative_to(ctx.worktree_root.resolve()).as_posix()
             except ValueError:
                 target = ""
     elif event.tool_name == "Bash":
@@ -1964,7 +1985,7 @@ def main() -> None:
         # speak, so the ones inside our tree are converted and the rest stay out of it.
         for path in absolute:
             try:
-                shell_targets.append(str(path.relative_to(ctx.worktree_root.resolve())))
+                shell_targets.append(path.relative_to(ctx.worktree_root.resolve()).as_posix())
             except ValueError:
                 continue
         target = shell_targets[0] if shell_targets else ""
@@ -2748,12 +2769,15 @@ def main() -> None:
                     "own and run the rest without naming it."
                 )
 
-        # A card's acceptance tests, frozen in this tree before the code: the code makes them
-        # pass, an edit to them does not. One Tier B read; only a section file being written is
-        # hashed (decision 0121).
-        held = freeze.refusal(ctx, writing_now, event.tool_name, ti)
+        # The cards' acceptance tests, each card's frozen in this tree before its code: the code
+        # makes them pass, an edit to them does not. A small Tier B read per card frozen here;
+        # only a section file being written is hashed (decision 0121). What the founder's word
+        # lifted is told to the session.
+        held, lifted = freeze.refusal(ctx, writing_now, event.tool_name, ti)
         if held:
             deny(ctx, rec, held)
+        if lifted:
+            noted.append(lifted)
         # And a risky path written with nothing frozen: said once per tree, refused never (#428).
         risk_noted = freeze.unplanned_risk(ctx, writing_now)
 

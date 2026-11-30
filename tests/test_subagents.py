@@ -241,6 +241,14 @@ class TheAgentIsToldItsCard(SpawnCase):
         self.assertIn(f"works under card {card.id}", body)
         self.assertIn("src/invoice.py", body)
 
+    def test_it_is_told_where_the_cards_spec_is_read(self):
+        """Every role is pointed at one place for the spec, the card (#447), however many files
+        the card names: the line comes after the cut a long card takes."""
+        self.start()
+        card = self.claim_a_task("s1", ",".join(f"src/module_{n}/a_long_file_name.py"
+                                                for n in range(20)))
+        self.assertIn(f"claude-bp-plan show {card.id}", self.brief())
+
     def test_a_session_that_holds_no_card_hands_none(self):
         self.start()
         self.assertNotIn("works under card", self.brief())

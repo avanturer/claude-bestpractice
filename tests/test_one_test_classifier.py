@@ -274,7 +274,7 @@ class TestAFreezeRecordedBeforeKeepsItsWindow(FrozenCase):
         self.frozen("tests/test_new.py")
         record = self.record()
         record["product"] = {**record["product"], "app/tests.py": "0" * 40}
-        freeze.store.write_json(freeze.record_path(self.ctx()), record)
+        freeze.store.write_json(freeze.record_path(self.ctx(), self.card), record)
 
     def test_the_window_opens_again_after_the_repair(self):
         self.assertFalse(freeze.amendable(self.ctx(), self.record()))

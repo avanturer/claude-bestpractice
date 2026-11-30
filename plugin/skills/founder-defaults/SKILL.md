@@ -144,10 +144,16 @@ A refusal from this plugin is yours to resolve, and the founder is not the next 
    still owed — or it is wrong about this case. You have the refusal, the call and the
    repository; nobody else is better placed to tell.
 2. **If it is right, do what it names.** The refusal says what would satisfy it.
-3. **If it is wrong, file it and carry on:**
-   `claude-bp-report defect "<what it refused and why that is wrong>"`. It costs the turn
-   nothing and sends nothing without `claude-bp-report send`. Then take the shortest
-   correct route to the same work.
+3. **If it is wrong, file it and carry on**, the words on stdin where the shell expands nothing:
+
+   ```bash
+   claude-bp-report defect <<'EOF'
+   <what it refused or did, and why that is wrong>
+   EOF
+   ```
+
+   It costs the turn nothing and sends nothing without `claude-bp-report send`. Then take the
+   shortest correct route to the same work.
 
 Reporting a gate to the founder is not a finish. The exceptions are the refusals that genuinely
 wait on a person — an unapproved merge, a production deploy, a switch that is theirs to

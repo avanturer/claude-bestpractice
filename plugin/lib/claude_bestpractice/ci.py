@@ -27,6 +27,7 @@ import stat
 import subprocess
 from pathlib import Path
 
+from . import hostos
 from .gitctx import GitContext
 
 HOOK_NAME = "pre-push"
@@ -98,7 +99,7 @@ def verbs_run(command: str) -> list[str]:
     verbs = []
     for argv in shellcmd.acting(command):
         named = [i for i, token in enumerate(argv)
-                 if token.replace("\\", "/").rsplit("/", 1)[-1] in _PROGRAM_NAMES]
+                 if shellcmd.program_name(token) in _PROGRAM_NAMES]
         if named:
             rest = [token for token in argv[named[0] + 1:] if not token.startswith("-")]
             # argparse's own default, so a bare `claude-bp-ci` reads as the look it is.
@@ -631,7 +632,7 @@ def _carry_the_displaced_hook(ctx: GitContext) -> None:
     new = hooks_dir(ctx) / DISPLACED_NAME
     with contextlib.suppress(OSError):
         if old.exists() and not new.exists():
-            old.rename(new)
+            hostos.replace(old, new)
 
 
 # The scopes whose core.hooksPath names a directory that belongs to this repository. Git
@@ -921,7 +922,7 @@ def _displace(path: Path) -> str:
         # sibling out of the gap between the two.
         if target.is_symlink() or target.exists():
             return ""
-        os.replace(path, target)
+        hostos.replace(path, target)
         return target.name
     path.unlink()
     return target.name
@@ -1014,7 +1015,7 @@ def take_out(ctx: GitContext) -> str:
         # Put back, it would be this hook again — calling itself.
         displaced.unlink()
     if displaced.is_symlink() or displaced.exists():
-        displaced.replace(path)
+        hostos.replace(displaced, path)
         return f"removed, and put your original {HOOK_NAME} back"
 
     # The old shape, still honoured so an install from before the chaining change can be

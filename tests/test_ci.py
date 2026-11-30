@@ -440,14 +440,14 @@ class TestTheShippedWorkflowIsOptIn(unittest.TestCase):
         execute pytest over it. A bare runner has none, the gate correctly declines, and
         those three fail — which is what happened the first time anything ran `make check`
         on a clean machine. So exactly one install is permitted, it is named here, and the
-        plugin may not import it.
+        plugin may not import it. Each job makes it once: the Windows job too.
         """
         import re
 
         text = (REPO_ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
-        installs = re.findall(r"pip install.*", text)
-        self.assertEqual(len(installs), 1, f"unexpected install step(s): {installs}")
-        self.assertIn("pytest", installs[0])
+        installs = {line.strip() for line in re.findall(r"pip install.*", text)}
+        self.assertEqual({"pip install --quiet --disable-pip-version-check pytest"}, installs,
+                         f"unexpected install step(s): {installs}")
 
         offenders = [
             path.name

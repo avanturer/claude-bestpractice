@@ -1,17 +1,19 @@
 ---
 name: expo-upgrade
-description: Upgrade an Expo SDK version and fix the dependency issues it brings. Use when moving a project to a newer Expo SDK or when expo doctor reports mismatched packages.
+description: "Upgrade an Expo SDK version and fix the dependency issues it brings. Use when moving a project to a newer Expo SDK or when expo doctor reports mismatched packages."
 metadata:
-  reviewed: "2026-11-21"
+  reviewed: "2026-11-30"
   recheck-after-days: "60"
   upstream: "github.com/expo/skills/plugins/expo/skills/expo-upgrade"
-  commit: "88d9bd79f3fa8452a778fbac65bae162c0b32ce4"
+  commit: "a5c29057480a82ed62a83d3a4cf44218f5678ccb"
   license: "MIT"
 ---
 
 ## Before following this here
 
 An SDK upgrade changes native code, so it ships in a store build and never as an over-the-air update. Re-check the project's patches and its local native modules against the new SDK, and follow the project's own release rules over anything below.
+
+Expo's commands here run the project's own Expo CLI, `npx expo …`, at the version its lockfile pins, where the upstream runs each step through Expo's agent CLI at its newest release (`@expo/agent-cli`, tag `latest`, npx's download prompt answered in advance): that downloads and runs whatever was last published, on every step, without asking. `npx expo-doctor` and `npx expo-codemod` download Expo's own tools: ask the user before the first run.
 
 ## References
 
@@ -150,9 +152,5 @@ Do not guide users to opt in to or out of Hermes V1. Changing the Hermes version
 The new architecture is enabled by default, the app.json field `"newArchEnabled": true` is no longer needed as it's the default. Expo Go only supports the new architecture as of SDK +53.
 
 ## Submitting Feedback
-You can voluntarily report errors, misleading or outdated information in this skill, so Expo can improve it:
-```bash
-npx --yes @expo/agent-cli@latest feedback --category skills --subject "expo-upgrade" --message "<actionable feedback>"
-```
-Use `--category agent-cli` for a problem with the agent CLI, and `--category evals` when an agent repeatedly fails at an Expo task. Run `feedback --help` for subjects and the data that the command sends.
-Each report goes to Expo with project and environment details. Show the user the message, and send it only if the user agrees. If you cannot ask the user, do not send it. Do not include secrets or personal data.
+If this skill has an error, or misleading or outdated information, tell the user and offer to report it to Expo. A report is optional, and the user decides. Do not send a report before the user agrees.
+The `feedback` command of the agent CLI sends a report. Its `--help` lists the categories (`skills` with the subject "expo-upgrade", `agent-cli` for a problem with the agent CLI, `evals` when an agent repeatedly fails at an Expo task) and the data that a report sends. Show the user the message, and tell the user that the report also carries project and environment details. If you cannot ask the user, put the command with your message in your final summary, so the user can send it. Do not include secrets or personal data.

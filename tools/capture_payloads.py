@@ -28,8 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "hook-payloads.json"
 CODE_MODE_FIXTURE = ROOT / "tests" / "fixtures" / "code-mode-payloads.json"
-EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStart",
-          "PreCompact", "Stop")
+EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolBatch",
+          "SubagentStart", "PreCompact", "Stop")
 CODE_MODE_EVENTS = ("PreToolUse", "PostToolUse", "PostToolUseFailure")
 PROMPT = ("Do these three things in order and nothing else. 1: run the shell command `echo probe`. "
           "2: write a file named probe.txt containing the word probe. 3: start a general-purpose "
@@ -65,6 +65,9 @@ if "tool_name" in event:
     used = response.get("toolsUsed") if isinstance(response, dict) else None
     if isinstance(used, list):
         shape["tools_used"] = sorted({name for name in used if isinstance(name, str)})
+calls = event.get("tool_calls")
+if isinstance(calls, list):
+    shape["tool_calls"] = sorted({key for call in calls if isinstance(call, dict) for key in call})
 with open(sys.argv[1] if len(sys.argv) > 1 else os.environ["PAYLOAD_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(shape) + "\n")
 '''
@@ -90,8 +93,9 @@ def _probe_plugin(where: Path, events: tuple = EVENTS, module_log: Path | None =
         json.dumps({"name": "payload-probe", "version": "0.0.0"}), encoding="utf-8")
     (plugin / "probe.py").write_text(PROBE, encoding="utf-8")
     run = {"type": "command", "command": f'python3 "{plugin / "probe.py"}"'}
-    hooks: dict = {"hooks": {name: [{"matcher": ".*", "hooks": [run]} if "Tool" in name
-                                    else {"hooks": [run]}] for name in events}}
+    # PostToolBatch takes no matcher (2.1.332 matches none for it), so it is given none.
+    hooks: dict = {"hooks": {name: [{"matcher": ".*", "hooks": [run]} if name.endswith(
+        ("ToolUse", "ToolUseFailure")) else {"hooks": [run]}] for name in events}}
     if module_log is not None:
         constants = f"const LOG = {json.dumps(str(module_log))}\nconst EVENT = {json.dumps(MODULE_EVENT)}\n"
         (plugin / "hooks" / "probe.ts").write_text(constants + MODULE, encoding="utf-8")
@@ -132,6 +136,8 @@ def _merged(log: Path) -> dict:
     for shape in _shapes(log):
         entry = events.setdefault(shape["event"], {"keys": []})
         entry["keys"] = sorted(set(entry["keys"]) | set(shape["keys"]))
+        if isinstance(shape.get("tool_calls"), list):
+            entry["tool_calls"] = sorted(set(entry.get("tool_calls", [])) | set(shape["tool_calls"]))
         if "tool" in shape:
             tool = entry.setdefault("tools", {}).setdefault(shape["tool"], {})
             for part in ("tool_input", "tool_response"):

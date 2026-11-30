@@ -249,5 +249,26 @@ class TestAVouchAsksGitWhatItIgnores(RepoCase):
                 self.assertNotEqual("", self.vouches(line))
 
 
+class TestASecretsNameIsNoKey(unittest.TestCase):
+    """Decision 0142, swept: each vendored rule's keyword written as the NAME a value is set under,
+    in the shapes code, prose and config use, with a random value that has no vendor's format.
+    None is a key: a rule finds its vendor's token, never a name (#436)."""
+
+    def test_a_keyword_as_a_name_finds_nothing(self):
+        pick = random.Random(436)
+        alnum = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        found = {}
+        for rule in secretformats.RULES:
+            for keyword in rule[1]:
+                name = re.sub(r"[^0-9A-Za-z]+", "_", keyword).strip("_") or "key"
+                value = "".join(pick.choice(alnum) for _ in range(pick.randint(8, 24)))
+                for text in (f'{name}_token = "{value}"\n', f"{name.upper()}_SECRET: `{value}`\n",
+                             f"{name}: {value}\n"):
+                    hits = redact.find(text)
+                    if hits:
+                        found[text] = hits
+        self.assertEqual({}, found)
+
+
 if __name__ == "__main__":
     unittest.main()

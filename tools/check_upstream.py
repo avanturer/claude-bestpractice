@@ -8,10 +8,11 @@ agent's permissions (decision 0101). The cost of a copy is that it ages. Each on
 it came from and at which commit (`metadata.upstream`, `metadata.commit`), and this asks
 GitHub whether the upstream's folder has moved past that commit.
 
-Run weekly by `.github/workflows/upstream.yml`, which files one issue for what it finds, each
-line with the command that rebuilds the copy from its entry in `tools/vendored.json`. A change
-upstream is read and taken in by a pull request like any other change: never merged on its own,
-because a skill's text is instructions to an agent.
+Run weekly by `.github/workflows/upstream.yml`: what moved is rebuilt by
+`tools/refresh_upstream.py` (`drift` here is what it reads) into one pull request, and what it
+could not rebuild goes in one issue, each line with the command that rebuilds the copy from its
+entry in `tools/vendored.json`. Either way the change is read before it is merged, because a
+skill's text is instructions to an agent.
 
 Exit 0: nothing moved. 1: something moved, listed. 2: GitHub could not be asked.
 """
@@ -27,6 +28,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "plugin" / "lib"))
@@ -36,6 +38,18 @@ from claude_bestpractice import skills  # noqa: E402
 API = "https://api.github.com"
 
 Fetch = Callable[[str], object]
+
+
+class Moved(NamedTuple):
+    """A copy whose upstream folder changed after the commit it was taken at."""
+
+    path: Path      # the copy: a pack skill's SKILL.md, or `secretformats.py`
+    owner: str
+    repo: str
+    folder: str     # the copied folder or file in the upstream
+    commit: str     # the commit the copy was taken at
+    refresh: str    # the command that rebuilds the copy by hand
+    said: str       # how it moved, with the compare link
 
 
 def fetch(url: str) -> object:
@@ -102,24 +116,32 @@ def _assigned(path: Path, name: str) -> dict:
     raise ValueError(f"{path.name} assigns no {name}")
 
 
-def main(get: Fetch = fetch) -> int:
+def drift(get: Fetch = fetch) -> tuple[list[Moved], list[str], int]:
+    """The copies whose upstream moved, a line for each upstream that could not be asked, and
+    how many copies there are. `tools/refresh_upstream.py` rebuilds what this finds."""
     found = copies()
-    if not found:
-        print("upstream: no pack skill is a copy of another repository's")
-        return 0
     changed, failed = [], []
     for path, (owner, repo, folder, commit), refresh in found:
-        rel = path.relative_to(ROOT)
         try:
             said = moved(owner, repo, folder, commit, get)
         except (urllib.error.URLError, OSError, ValueError) as exc:
-            failed.append(f"- {rel}: {owner}/{repo} could not be asked ({exc})")
+            failed.append(f"- {path.relative_to(ROOT)}: {owner}/{repo} could not be asked ({exc})")
             continue
         if said:
-            changed.append(f"- {rel}: {said}. Refresh: `{refresh}`")
-    for line in changed + failed:
+            changed.append(Moved(path, owner, repo, folder, commit, refresh, said))
+    return changed, failed, len(found)
+
+
+def main(get: Fetch = fetch) -> int:
+    changed, failed, count = drift(get)
+    if not count:
+        print("upstream: no pack skill is a copy of another repository's")
+        return 0
+    for copy in changed:
+        print(f"- {copy.path.relative_to(ROOT)}: {copy.said}. Refresh: `{copy.refresh}`")
+    for line in failed:
         print(line)
-    print(f"upstream: {len(found)} cop(ies), {len(changed)} changed upstream, "
+    print(f"upstream: {count} cop(ies), {len(changed)} changed upstream, "
           f"{len(failed)} not asked")
     return 1 if changed else 2 if failed else 0
 

@@ -54,15 +54,46 @@ _QUEUED = b'"queued_command"'
 # ---------------------------------------------------------------------------------------------
 # What the founder typed themselves, out of what reached the session as their message.
 
-# Blocks the harness wraps around things the founder did not type. Named, because a founder
-# pasting XML is asking for it to be read; `outside_markup` below is the part that does not
-# depend on having guessed every name the harness will ever use.
+# The harness's elements other modules read for what they MEAN, not to strip them: a slash
+# command's name and what was typed after it, a background task's report and its ids, and the
+# marker that what follows was written by others. Import these; spelling one again elsewhere
+# is the second list #441 came from, and a test sweeps the code for it.
+COMMAND_NAME = "command-name"
+COMMAND_ARGS = "command-args"
+TASK_NOTIFICATION = "task-notification"
+TASK_ID = "task-id"
+TOOL_USE_ID = "tool-use-id"
+AUTHORED_BY_OTHERS = "artifact-content-authored-by-others"
+
+# The one element of the harness's that wraps what the founder pasted, and so holds their own
+# words: never stripped, and read as quoted where a grant is looked for (`outside_markup`).
+PASTED = "pasted_content"
+
+# Blocks the harness is known to write: taken off wherever they stand, and an opener of one that
+# nothing closes takes the rest of its line (`strip_envelopes`). What is harness text at all is
+# decided by the name's shape (`harness_element`), which no new block of the harness's has to be
+# added to: `browser_instruction` was on no list, and became the task, a card and a decision
+# draft (#441). A shaped name not listed here goes only from the opening or closing run of a
+# message, since the founder's own prompt XML is shaped the same (`<final_answer>`).
 ENVELOPES = (
     "ide_opened_file", "ide_selection", "ide_diagnostics", "system-reminder",
-    "background-task", "command-name", "command-message", "local-command-stdout",
-    "task-notification", "github-webhook-activity", "untrusted_external_data",
-    "command-args", "local-command-caveat",
+    "background-task", COMMAND_NAME, "command-message", "local-command-stdout",
+    TASK_NOTIFICATION, "github-webhook-activity", "untrusted_external_data",
+    COMMAND_ARGS, "local-command-caveat", "browser_instruction",
 )
+
+# A name the way the harness names its elements: lowercase words joined by `-` or `_`
+# (`task-notification`, `ide_opened_file`), as every one met in 1,025 real transcripts was.
+# The founder's own tags were one word (`<config>`, `<response>`) or a placeholder nobody
+# closes (`<your-topic>`), and neither is taken for the harness's.
+_HARNESS_NAME = re.compile(r"[a-z][a-z0-9]*(?:[-_][a-z0-9]+)+")
+
+
+def harness_element(name: str) -> bool:
+    """Is an element of this name one the harness wrote around the founder's message?"""
+    if name.lower() == PASTED:
+        return False
+    return name.lower() in _KNOWN or bool(_HARNESS_NAME.fullmatch(name))
 
 # Elements by any name, the way the harness writes them — including the pasted-content
 # marker, whose closing tag carries the same `id="…"` its opening one does.
@@ -72,7 +103,8 @@ _CLOSING_TAG = re.compile(r"</([A-Za-z][\w:.-]*)\b[^>]*>")
 # Claude Code wraps a collapsed paste in these when it marks pasted text for the model, and
 # a paste is not something the founder typed. With the harness's own blocks, the names whose
 # opener takes the rest of the message along when nothing closes it.
-_UNCLOSED_TAKES_THE_REST = {name.lower() for name in (*ENVELOPES, "pasted_content")}
+_UNCLOSED_TAKES_THE_REST = {name.lower() for name in (*ENVELOPES, PASTED)}
+_KNOWN = {name.lower() for name in ENVELOPES}
 
 # The name every message of this plugin opens with, colon or not.
 _OUR_NAME = "claude-bestpractice"
@@ -199,36 +231,130 @@ def founders_word(prompt: str) -> str:
 
 # The harness wraps things into the prompt that the founder did not type. `ide_opened_file`
 # says so itself — "This may or may not be related to the current task" — and it carries a
-# path, which is the one thing this file mines a prompt for.
-#
-# Reported from a real session: the block named `/tmp/readonly/Bash tool output (aeqikl)`,
-# that became the entire task scope, and every genuine project file was therefore drift.
-# Eight consecutive blocks on correct work. Two separate leaks were reproduced here: the
-# absolute path when its parent happened to exist, and — with no help from the filesystem
-# at all — the closing tag itself, `/ide_opened_file`, whose parent is `/`.
-#
-# Named rather than pattern-matched on angle brackets: a founder pasting XML is asking for
-# it to be read, not stripped. `<task-notification>` was added after it was taken as the
-# task and quoted back at a session whose 136 changed files were then all drift (#118): the
-# list is the cheap half of that fix, and `is_harness_block` is the half that does not
-# depend on having guessed every name the harness will ever use. The list lives with the
-# reader of the founder's word, which needs it too.
-_ENVELOPE_BLOCK = re.compile(
-    r"<(" + "|".join(ENVELOPES) + r")\b[^>]*>.*?</\1\s*>", re.S | re.I
-)
-_ENVELOPE_OPEN = re.compile(
-    r"<(?:" + "|".join(ENVELOPES) + r")\b[^>]*>.*?(?:\n|$)", re.S | re.I
-)
+# path, which is the one thing `prompt-capture` mines a prompt for: a block naming
+# `/tmp/readonly/Bash tool output (aeqikl)` became the whole task scope, and every genuine
+# project file was drift. `<task-notification>` became the task and was quoted back at a
+# session whose 136 changed files were then all drift (#118), and `<browser_instruction>`
+# became the task, a card's title and a decision draft (#441), each because a list of names
+# did not hold it yet. So the name's shape decides (`harness_element`), and a founder's own
+# XML is left to be read: one-word tags, a pasted block whole, and a shaped name in the middle
+# of their words (`<final_answer>` in a prompt template).
+_A_TAG = re.compile(r"<(/?)([A-Za-z][\w:.-]*)\b[^>]*>")
 
 
-def strip_envelopes(text: str) -> str:
-    """Remove what the harness injected, leaving what the founder actually typed.
+def strip_envelopes(text: str, *, stored: bool = False) -> str:
+    """The message without what the harness wrapped around it: what the founder typed.
 
-    An unclosed opener takes the rest of its block with it rather than being left behind
-    as a bare tag — the tag alone is enough, because `</ide_opened_file>` is path-shaped.
+    The one reader every record of the founder's words goes through — the task statement, a
+    card opened from a message, the words kept for agents, the checkpoint, a decision draft.
+    Never touched: anything between `<pasted_content …>` and its closing tag (an unclosed one:
+    to the end), which is the founder's paste, whatever names are in it. Outside a paste:
+
+    - a block the harness is known to write (`ENVELOPES`) goes wherever it stands. One nothing
+      closes takes the rest of its line; with `stored`, opening the message, it takes the rest:
+      a record stored before 2.26 was cut inside the block (the task statement kept 600
+      characters, a draft 1,000), so nothing in it is theirs. Live text is whole, and
+      `<system-reminder> keeps showing` typed first is a line of theirs to lose, not a message;
+    - any other harness-shaped name (`harness_element`) goes only from the run of elements and
+      whitespace that opens or closes the message, which is where the harness puts its blocks
+      (#441): in the middle of the founder's words, `<final_answer>` is their prompt's. An
+      opener of one nothing closes is left: `<my-widget> renders blank` is theirs.
+
+    `stored`: `text` is a stored record that may have been cut (a repair, or a reader of a
+    record an older version kept). Not for grants: `founders_word` reads the widest reading of
+    every element instead, because a block's early closing tag must never let a line after it
+    count as consent.
     """
-    text = _ENVELOPE_BLOCK.sub(" ", text)
-    return _ENVELOPE_OPEN.sub(" ", text).strip()
+    blocks = _harness_blocks(text, stored)
+    trailing = _trailing_run(text, blocks)
+    kept: list[str] = []
+    cursor = 0
+    for index, (start, end, known, leading) in enumerate(blocks):
+        if known or leading or index >= trailing:
+            kept.append(text[cursor:start] + " ")
+            cursor = end
+    kept.append(text[cursor:])
+    return "".join(kept).strip()
+
+
+def _harness_blocks(text: str, stored: bool) -> list[tuple[int, int, bool, bool]]:
+    """(start, end, known, leading) of each harness-shaped element outside a paste, outermost
+    only, in order. `leading`: only whitespace and such elements stand before it."""
+    tags = list(_A_TAG.finditer(text))
+    closes = _closing_of_each(tags)
+    blocks: list[tuple[int, int, bool, bool]] = []
+    cursor = 0
+    lead: int | None = 0
+    for index, tag in enumerate(tags):
+        name = tag.group(2).lower()
+        if tag.start() < cursor:
+            continue
+        if name == PASTED and not tag.group(1):
+            cursor = _end_of_paste(text, closes.get(index))
+            continue
+        if not harness_element(name):
+            continue
+        leading = _nothing_between(text, lead, tag.start())
+        end = _end_of(text, tag, closes.get(index), cut=stored and leading)
+        if end is None:
+            continue
+        blocks.append((tag.start(), end, name in _KNOWN, leading))
+        lead = end if leading else None
+        cursor = end
+    return blocks
+
+
+def _end_of_paste(text: str, closing: re.Match[str] | None) -> int:
+    """Where a paste ends: its closing tag, or the end of the text where nothing closes it."""
+    return closing.end() if closing is not None else len(text)
+
+
+def _nothing_between(text: str, start: int | None, end: int) -> bool:
+    """Whether only whitespace stands from `start` to `end`; False where `start` is None, a run
+    the founder's words already broke."""
+    return start is not None and not text[start:end].strip()
+
+
+def _trailing_run(text: str, blocks: list[tuple[int, int, bool, bool]]) -> int:
+    """The index of the first of `blocks` in the run of elements and whitespace that closes
+    `text`; len(blocks) where nothing but text closes it."""
+    first, tail = len(blocks), len(text)
+    for index in range(len(blocks) - 1, -1, -1):
+        start, end = blocks[index][:2]
+        if text[end:tail].strip():
+            break
+        first, tail = index, start
+    return first
+
+
+def _end_of(text: str, tag: re.Match[str], closing: re.Match[str] | None, cut: bool) -> int | None:
+    """Where a harness element that `tag` opens or closes ends, by the rules `strip_envelopes`
+    states; None for an opener to leave alone. `cut`: a stored record, nothing of the founder's
+    before it."""
+    if tag.group(1) or tag.group(0).endswith("/>"):
+        return tag.end()
+    if closing is not None:
+        return closing.end()
+    if tag.group(2).lower() not in _KNOWN:
+        return None
+    if cut:
+        return len(text)
+    line_end = text.find("\n", tag.end())
+    return len(text) if line_end < 0 else line_end + 1
+
+
+def _closing_of_each(tags: list[re.Match[str]]) -> dict[int, re.Match[str]]:
+    """For each opening tag that is closed, by its index, the tag closing it, nested by name."""
+    open_by_name: dict[str, list[int]] = {}
+    closes: dict[int, re.Match[str]] = {}
+    for index, tag in enumerate(tags):
+        name = tag.group(2).lower()
+        if not tag.group(1):
+            if not tag.group(0).endswith("/>"):
+                open_by_name.setdefault(name, []).append(index)
+        elif open_by_name.get(name):
+            closes[open_by_name[name].pop()] = tag
+    return closes
 
 
 def approvals_said(prompt: str) -> dict[str, str]:

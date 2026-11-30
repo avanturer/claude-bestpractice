@@ -23,7 +23,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import store
+from . import founder, store
 from .gitctx import GitContext
 
 INBOX_FILE = "decision-inbox.jsonl"
@@ -151,6 +151,11 @@ _NOISE = re.compile(
 # compaction summary that held others' content, and a notice about another session going idle.
 # The reader leaves them out by the harness's own marks; their text keeps them out of the drafts
 # 2.11 made from them, which repair 0045 drops, and out of a record from before those marks.
+#
+# No element of the harness's is named here: `classify` reads the turn through
+# `founder.strip_envelopes`, which takes every one off whatever its name. A list of tags here
+# was a second list, and it let `<browser_instruction>` through as a 'rejection' (#441). The
+# one tag left is a marker of what FOLLOWS it, the content others wrote, imported by name.
 _SYNTHETIC = re.compile(
     r"(?i)^(?:"
     r"stop hook feedback\b|"
@@ -160,10 +165,8 @@ _SYNTHETIC = re.compile(
     r"caveat: the messages below\b|"
     r"another claude session sent a message\b|"
     r"base directory for this skill\b|"
-    r"<artifact-content-authored-by-others\b|"
-    r"\[cross-session idle notice\]|"
-    r"<(?:command-name|command-message|local-command-stdout|system-reminder|"
-    r"user-prompt-submit-hook|bash-input|bash-stdout|bash-stderr)\b"
+    r"<" + re.escape(founder.AUTHORED_BY_OTHERS) + r"\b|"
+    r"\[cross-session idle notice\]"
     r")"
 )
 
@@ -219,15 +222,19 @@ def user_turns(transcript_path: str) -> list[str]:
     catch. Never raises: drafting is a convenience, and breaking a session over it would be
     absurd.
     """
-    from . import founder
-
-    turns = (turn.strip() for turn in founder.messages(transcript_path, TAIL_BYTES))
-    return [turn for turn in turns if turn and not is_synthetic(turn)]
+    turns = founder.messages(transcript_path, TAIL_BYTES)
+    typed = (founder.strip_envelopes(turn) for turn in turns if not is_synthetic(turn))
+    return [turn for turn in typed if turn]
 
 
 def classify(turn: str) -> str | None:
-    """The strongest marker this turn matches, or None."""
-    if len(turn) < 25 or _NOISE.match(turn.strip()) or is_synthetic(turn):
+    """The strongest marker the founder's own part of this turn matches, or None. The harness's
+    blocks are taken off first (`founder.strip_envelopes`): a block saying "you must always…"
+    beside the founder's «ок» is no standing rule of theirs (#441)."""
+    if is_synthetic(turn):
+        return None
+    turn = founder.strip_envelopes(turn)
+    if len(turn) < 25 or _NOISE.match(turn) or is_synthetic(turn):
         return None
     for name, pattern in _MARKERS:
         if pattern.search(turn):
@@ -314,16 +321,18 @@ def a_delivery(text: str) -> bool:
 
 def nobodys_words(quote: str) -> bool:
     """Whether a draft's quote is text no person typed: harness envelopes with nothing of a
-    person's beside them, a hook's or the harness's own line, or a command's expanded text.
+    person's beside them, a hook's or the harness's own line, or a command's expanded text, or
+    a quote whose marker was in a block of the harness's, its founder's part drafting nothing.
 
-    What 2.11 drafted from, reading every user record of the transcript. The reader takes only
-    the founder's own messages since (`founder.messages`); this tells the rows it left behind.
+    What 2.11 drafted from, reading every user record of the transcript, and what drafts made
+    before 2.26 classified in a block like `<browser_instruction>` (#441). The reader takes
+    only the founder's own words since; this tells the rows it left behind, read as the stored
+    records they are, cut at `MAX_DRAFT_CHARS`.
     """
-    from . import founder
-
     text = " ".join(str(quote).split())
-    return (not founder.strip_envelopes(text) or is_synthetic(text)
-            or bool(_EXPANDED_COMMAND.match(text)))
+    typed = founder.strip_envelopes(text, stored=True)
+    return (not typed or is_synthetic(text) or bool(_EXPANDED_COMMAND.match(typed))
+            or (typed != text and classify(typed) is None))
 
 
 def drop_what_nobody_typed(ctx: GitContext) -> int:

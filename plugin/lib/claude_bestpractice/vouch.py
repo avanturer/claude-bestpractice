@@ -181,7 +181,7 @@ def _accountable(argv: list[str]) -> bool:
 
 
 def _program(argv: list[str]) -> str:
-    return argv[0].rsplit("/", 1)[-1]
+    return shellcmd.program_name(argv[0])
 
 
 def _resolve(here: Path, token: str) -> Path | None:
@@ -222,13 +222,20 @@ def _option_values(argv: list[str]) -> list[str]:
     return [t.split("=", 1)[1] for t in argv[1:] if t.startswith("-") and "=" in t]
 
 
+# Past this many distinct arguments a command is not vouched for: each is resolved on disk and
+# handed to git, and 20,000 words on one line took seconds of a hook's time (#437).
+_MOST_PATHS = 256
+
+
 def _paths_are_ours(root: Path, here: Path, argv: list[str]) -> bool:
     """Every path-shaped argument lands inside this tree, and none reaches what git ignores.
 
     An argument that is a pattern rather than a path — `grep TODO src/` — resolves under
     the segment's own directory and passes, which is correct: it names nothing outside.
     """
-    tokens = _arguments(argv) + _option_values(argv)
+    tokens = list(dict.fromkeys(_arguments(argv) + _option_values(argv)))
+    if len(tokens) > _MOST_PATHS:
+        return False
     for token in tokens:
         resolved = _resolve(here, token)
         if resolved is None or not _inside(root, resolved):
@@ -352,10 +359,19 @@ def _syntax_check(argv: list[str]) -> bool:
 
 
 def _checks(root: Path, here: Path, argv: list[str], test_command: list[str]) -> bool:
-    if argv == list(test_command):
-        return True
-    if _program(argv) in _DELEGATING:
-        return _delegated(root, here, argv, test_command)
+    # `bundle exec rspec` is judged by what it runs, not by the runner's name: a loop, as
+    # `shellcmd.unwrapped` is, and as bounded. Followed one frame a word, `uv run` 600 times
+    # over raised RecursionError in the gate (#437); past the bound nothing is vouched.
+    for _ in range(shellcmd.MOST_WRAPPERS):
+        if argv == list(test_command):
+            return True
+        if _program(argv) not in _DELEGATING:
+            break
+        argv = _delegated(argv)
+        if not argv:
+            return False
+    else:
+        return False
     # `make` included: `make --file=/elsewhere/Makefile test` and `--eval` are its doors.
     if not (_names_a_check(argv) or _make_check(argv, test_command)):
         return False
@@ -400,15 +416,16 @@ def _rewrites(argv: list[str]) -> bool:
     return modes is not None and not modes.intersection(args)
 
 
-def _delegated(root: Path, here: Path, argv: list[str], test_command: list[str]) -> bool:
-    """`bundle exec rspec` — judged by what it runs, not by the runner's name."""
+def _delegated(argv: list[str]) -> list[str]:
+    """What `bundle exec rspec` runs: `rspec`; empty where the runner is not handed its verb or
+    a program."""
     keyword = _DELEGATING[_program(argv)]
     rest = argv[1:]
     if keyword:
         if rest[:1] != [keyword]:
-            return False
+            return []
         rest = rest[1:]
-    return bool(rest) and _checks(root, here, rest, test_command)
+    return rest
 
 
 def _commits_here(root: Path, here: Path, argv: list[str]) -> bool:

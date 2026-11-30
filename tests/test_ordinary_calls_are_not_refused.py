@@ -600,6 +600,42 @@ class TestAReportKeepsItsProse(RepoCase):
             "assigned-secret refused a credential that was an empty value", said))
 
 
+# #436, its body as the session wrote it, before the report's double quotes ran its code spans.
+ISSUE_436 = (
+    "Tokens: `.claude/worktrees/<name>` is the linked tree's path, read by `worktree_path` after "
+    "`Path.resolve()`, and `hookio.judged_at` names the tree a call is judged in.\n"
+)
+# Words a secret's name is made of, with no secret after them.
+NAMED_NOT_SECRETS = (
+    "API_KEY: see docs\n",
+    "password: the user's own\n",
+    "secret = os.environ['X']\n",
+    "token = get_token()\n",
+)
+
+
+class TestWordsAboutASecretAreNotOne(RepoCase):
+    """#436: what the report was about, and what its words were refused as. Prose and code that
+    name a key, a password or a token hold none, in a program, a document or a config."""
+
+    def test_the_issue_and_its_neighbours_are_written_unrefused(self):
+        self.claim_a_task("s1")
+        for text in (ISSUE_436, *NAMED_NOT_SECRETS):
+            self.assertEqual(text, redact.scrub(text))
+            self.assertEqual([], redact.find(text))
+            for name in ("notes.py", "notes.md", "notes.yaml"):
+                with self.subTest(text=text, file=name):
+                    proc = self.run_hook("pre-tool", {
+                        "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
+                        "tool_input": {"file_path": str(self.repo / name), "content": text}})
+                    self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        key = "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U"
+        proc = self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": str(self.repo / "notes.py"), "content": f"token = '{key}'\n"}})
+        self.assertEqual("deny", self.hook_decision(proc), "the same write with a key in it is refused")
+
+
 if __name__ == "__main__":
     import unittest
 

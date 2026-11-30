@@ -31,9 +31,10 @@ one stands in its pull request's way until a clean one or new code (#426). One s
 background answers `async_launched` here, with no reply: the merge gate and the Stop gate read
 its reply back from the transcript (`mergecheck.hear_the_reviews`).
 
-And the only one that sees an edit's result: the lines an `Edit`, `Write` or `MultiEdit` wrote
-are put to the project's own linter, and what it finds there reaches the session with the
-result (decision 0112). The edit has happened; this only says what the linter said.
+And the only one that sees an edit's patch: the lines an `Edit`, `Write` or `MultiEdit` wrote
+are kept, and once the batch the call came in has resolved, `PostToolBatch` brings this hook
+back to put them to the project's own linter, once per file, on the file the whole batch wrote
+(decision 0112, #448). The edits have happened; this only says what the linter said.
 
 Fails open. A number that did not get learned costs a numbered merge its judgement and, once
 a `+merge` names the chat's pull requests, the word as well: the merge gate then says which
@@ -98,19 +99,42 @@ def _an_agent_came_back(event: hookio.HookEvent) -> None:
 
 
 def _an_edit_was_made(event: hookio.HookEvent) -> None:
-    """Tell the session what the project's linter finds on the lines this edit wrote, or
-    nothing. Judged in the file's own repository, which is the one whose linter governs it,
-    and stood down with the plugin or with `lint_on_edit off`."""
+    """Keep the lines this edit wrote for the batch's end, and say nothing: a later call of the
+    same batch may still rewrite the file, so no linter is run here (#448). Kept in the file's
+    own repository, which is the one whose linter governs it, and stood down with the plugin
+    or with `lint_on_edit off`."""
     response = event.raw.get("tool_response")
     path = editcheck.edited(event.tool_input, response)
-    if path is None:
+    if path is None or not editcheck.lintable(path):
         hookio.emit_silent()
     ctx = hookio.repo(str(path.parent))
     if not config.enforcing(ctx)[0] or not config.load(ctx).lint_on_edit:
         hookio.emit_silent()
-    found = editcheck.said(ctx, path, editcheck.touched(response))
+    editcheck.remember(ctx, editcheck.chat_of(event.raw), path, response)
+    hookio.emit_silent()
+
+
+def _a_batch_resolved(event: hookio.HookEvent) -> None:
+    """Tell the session, once, what the project's linter finds in each file the batch's edits
+    wrote, on the lines they wrote, or nothing. Every call has resolved, so the file on disk is
+    the one the batch left. Judged per file in its own repository, and stood down there with
+    the plugin or with `lint_on_edit off`; a batch without an edit leaves before any git."""
+    paths = editcheck.edited_in(event.raw.get("tool_calls"))
+    chat = editcheck.chat_of(event.raw)
+    found = []
+    for path in paths:
+        try:
+            ctx = hookio.repo(str(path.parent))
+        except hookio.NotApplicable:
+            continue
+        if not config.enforcing(ctx)[0] or not config.load(ctx).lint_on_edit:
+            continue
+        kept, lines = editcheck.take(ctx, chat, path)
+        said = editcheck.said(ctx, path, lines) if kept else ""
+        if said:
+            found.append(said)
     if found:
-        hookio.emit_context("PostToolUse", found)
+        hookio.emit_context("PostToolBatch", "\n\n".join(found))
     hookio.emit_silent()
 
 
@@ -147,6 +171,8 @@ def _the_founder_answered(event: hookio.HookEvent) -> None:
 
 def main() -> None:
     event = hookio.read_event()
+    if event.event_name == "PostToolBatch":
+        _a_batch_resolved(event)
     if event.tool_name in editcheck.EDIT_TOOLS:
         _an_edit_was_made(event)
     if event.tool_name == subagents.STOP_TOOL:

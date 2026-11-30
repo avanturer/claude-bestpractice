@@ -173,8 +173,9 @@ NEVER_STARTED = "never started"
 BACK = "back"
 
 _A_SPAWN = re.compile(rb'"name":"(?:Agent|Task)"')
-_REPORTED = re.compile(r"<tool-use-id>([^<\s]+)</tool-use-id>")
-_NOTIFICATION = "<task-notification>"
+_REPORTED = re.compile(rf"<{founder.TOOL_USE_ID}>([^<\s]+)</{founder.TOOL_USE_ID}>")
+_NOTIFICATION = f"<{founder.TASK_NOTIFICATION}>"
+_A_REPORT = f"<{founder.TOOL_USE_ID}>".encode()
 
 
 def standing(transcript_path: str, since: float = 0.0) -> dict[str, tuple[str, str, str]]:
@@ -189,7 +190,7 @@ def standing(transcript_path: str, since: float = 0.0) -> dict[str, tuple[str, s
             _note_spawns(_decoded(raw), since, calls)
         elif calls and b'"tool_result"' in raw:
             _note_results(_decoded(raw), calls)
-        elif b'"queue-operation"' in raw and b"<tool-use-id>" in raw:
+        elif b'"queue-operation"' in raw and _A_REPORT in raw:
             reported.update(_reports(_decoded(raw)))
     return {call: (_how(row, call in reported), row["said"], row["agent"])
             for call, row in calls.items()}
@@ -261,7 +262,7 @@ def at_work(transcript_path: str, since: float = 0.0, but: str = "") -> list[str
 # ---------------------------------------------------------------------------------------------
 # What a spawn said when it came back.
 
-_NOTIFIED_AGENT = re.compile(r"<task-id>([^<\s]+)</task-id>")
+_NOTIFIED_AGENT = re.compile(rf"<{founder.TASK_ID}>([^<\s]+)</{founder.TASK_ID}>")
 _NOTIFIED_RESULT = re.compile(r"<result>(.*)</result>", re.S)
 
 

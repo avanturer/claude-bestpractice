@@ -728,7 +728,7 @@ def split_git(argv: list[str]) -> tuple[list[str], str, list[str]]:
     path: read off the text with quoted spans blanked, it came back as whatever word
     followed, and the command was judged in the session's own tree instead.
     """
-    if not argv or argv[0].rsplit("/", 1)[-1] != "git":
+    if not argv or shellcmd.program_name(argv[0]) != "git":
         return [], "", []
     pointed: list[str] = []
     index = 1
@@ -746,7 +746,7 @@ def split_git(argv: list[str]) -> tuple[list[str], str, list[str]]:
 def directory_moves(argv: list[str]) -> list[str]:
     """Where git's own `-C` options move it before the subcommand runs, in order: git takes
     each relative one from the last. Empty for anything that is not git."""
-    if not argv or argv[0].rsplit("/", 1)[-1] != "git":
+    if not argv or shellcmd.program_name(argv[0]) != "git":
         return []
     moves: list[str] = []
     index = 1
@@ -825,7 +825,7 @@ def changes_the_repository(ctx: GitContext, command: str) -> str:
     something irreversible.
     """
     for argv in shellcmd.commands(command or ""):
-        if argv[0].rsplit("/", 1)[-1] != "git":
+        if shellcmd.program_name(argv[0]) != "git":
             continue
         verb, rest = _subcommand_of(argv)
         if verb == "pull":

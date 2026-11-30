@@ -39,8 +39,10 @@ from dataclasses import dataclass, asdict, field, replace
 from pathlib import Path
 from typing import Any
 
-from . import claude_process, hookio, store
+from . import claude_process, hookio, hostos, store
 from .claude_process import start_time as pid_fingerprint
+# The one probe (`hostos.pid_alive`), by the name this module's callers and tests know it.
+from .hostos import pid_alive  # noqa: F401
 from .gitctx import GitContext, GitError, worktree_paths
 
 # Older than this and the board stops calling the session active. It is a DISPLAY
@@ -56,7 +58,7 @@ HEARTBEAT_DEAD_SECONDS = 36 * 3600.0
 
 # Where a boot names itself, on Linux. Elsewhere there is no fingerprint either, and the
 # ceiling decides exactly as it always did.
-BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+BOOT_ID = hostos.proc("sys", "kernel", "random", "boot_id")
 
 SESSIONS_DIR = "sessions"
 
@@ -151,29 +153,6 @@ def safe_id(session_id: str) -> str:
 
 def _record_path(ctx: GitContext, session_id: str) -> Path:
     return _sessions_dir(ctx) / f"{safe_id(session_id)}.json"
-
-
-def pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    # NEVER os.kill on Windows. There, signal 0 is CTRL_C_EVENT and every other signal
-    # goes through TerminateProcess — so the "is this process alive?" probe INTERRUPTS OR
-    # KILLS the process it is asking about. On a founder's machine that is a liveness
-    # check that reaches across and takes down a sibling Claude Code session.
-    #
-    # "Cannot tell" resolves to ALIVE, which is this module's rule everywhere else: the
-    # cost of a wrong reap is a disarmed session, and the heartbeat ceiling is the backstop
-    # for a record that outlived its process.
-    if os.name != "posix":
-        return True
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        # Owned by another user: it exists, which is all we asked.
-        return True
-    return True
 
 
 def current_boot() -> str:
@@ -894,7 +873,7 @@ def settled_at(ctx: GitContext, session_id: str) -> float:
 
 
 def unregister(ctx: GitContext, session_id: str) -> None:
-    _record_path(ctx, session_id).unlink(missing_ok=True)
+    hostos.unlink(_record_path(ctx, session_id))
     release_all(ctx, session_id)
 
 
@@ -937,7 +916,7 @@ def reap(ctx: GitContext, exclude: str | None = None) -> list[SessionRecord]:
                     "task_paths": rec.task_paths,
                 },
             )
-            _record_path(ctx, rec.session_id).unlink(missing_ok=True)
+            hostos.unlink(_record_path(ctx, rec.session_id))
     if dead:
         _trim_reaped_log(ctx)
         _release_many(ctx, {r.session_id for r in dead})

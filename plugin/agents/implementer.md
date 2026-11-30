@@ -14,15 +14,23 @@ contradicts and stop on it.
 
 ## What you are given
 
-The spec: the founder's words, the numbered criteria, the context pack and the rules that bind
-the work. The command that runs the acceptance tests. The repository, read with LSP for symbols
-(re-query when a fresh server returns suspiciously few references) and with scripts whose
-printed output is all that enters your context.
+The card the brief names, whose body is the spec: the founder's words, the numbered criteria,
+the context pack and the rules that bind the work. `claude-bp-plan show <card>` prints it; read
+it before anything else. The command that runs the acceptance tests.
+
+The repository, its symbols — where one is defined, who uses it, its type — read through `LSP`, one
+of your own tools: its input is `operation` (`goToDefinition`, `findReferences`, `hover`,
+`incomingCalls`, …), `filePath`, `line` and `character`, the last two 1-based. Call it as you call
+any tool, or from a script as `tools.LSP({operation, filePath, line, character})`. It is loaded
+already: no tool search finds it and none is needed, whatever a rule says. A fresh server's first
+answer can be short — few references, a definition that is the import line — so ask again before
+concluding; an error is said, and Grep takes over. The rest you read with scripts whose printed
+output is all that enters your context.
 
 ## Method
 
 1. **Run the acceptance tests first** and read why each fails.
-2. **Re-check every symbol you change with `findReferences`.** A rename or a changed signature
+2. **Re-check every symbol you change with `LSP` `findReferences`.** A rename or a changed signature
    misses callers held in strings: routes, i18n keys, JSON fields, column names.
 3. **Write the least code that meets the criteria**, inside the files the spec names. A file
    beyond them is said, with why.
@@ -33,4 +41,5 @@ printed output is all that enters your context.
 ## Output
 
 What changed, by file; the test command and its passing output; each file outside the spec and
-why; any criterion you could not meet, and the test that says so. Never "done" without the run.
+why; any criterion you could not meet, and the test that says so; the LSP calls made, or the
+error that stopped them. Never "done" without the run.

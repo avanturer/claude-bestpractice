@@ -26,6 +26,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+from . import hostos
 from .gitctx import GitContext
 
 TIER_A_DIRNAME = ".claude/claude-bestpractice"
@@ -290,7 +291,7 @@ def atomic_write(path: Path, data: str | bytes, mode: int = 0o600,
 
     Resolving also keeps the rename atomic when following, because the temp file then
     lands beside the real target rather than beside the link, possibly on another
-    filesystem.
+    filesystem. On Windows the rename waits out a sibling reading `path` (`hostos.replace`).
     """
     if follow_symlink and path.is_symlink():
         path = Path(os.path.realpath(path))
@@ -303,7 +304,7 @@ def atomic_write(path: Path, data: str | bytes, mode: int = 0o600,
             os.fsync(fd)
         finally:
             os.close(fd)
-        os.replace(str(tmp), str(path))
+        hostos.replace(str(tmp), str(path))
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -482,11 +483,7 @@ def lock_identity() -> str:
     process — in the other. Comparing the pair is what makes it safe to ask the kernel
     whether a lock holder is still alive.
     """
-    try:
-        namespace = os.readlink("/proc/self/ns/pid")
-    except OSError:
-        namespace = ""
-    return f"{platform.node()}/{namespace}"
+    return f"{platform.node()}/{hostos.pid_namespace()}"
 
 
 def _lock_is_stale(lock_path: Path, stale_after: float) -> bool:
@@ -514,7 +511,7 @@ def _lock_is_stale(lock_path: Path, stale_after: float) -> bool:
     holder = _read_lock_payload(lock_path)
     if holder.get("identity") == lock_identity():
         pid = holder.get("pid")
-        if isinstance(pid, int) and pid > 0 and not _pid_alive(pid):
+        if isinstance(pid, int) and pid > 0 and not hostos.pid_alive(pid):
             return True
 
     return (time.time() - stat.st_mtime) > stale_after
@@ -536,71 +533,6 @@ def _read_lock_payload(lock_path: Path) -> dict:
     except (ValueError, UnicodeDecodeError):
         return {}
     return parsed if isinstance(parsed, dict) else {}
-
-
-def _pid_alive(pid: int) -> bool:
-    """Signal 0 probes existence without delivering anything.
-
-    `PermissionError` means the process exists and belongs to someone else, which is
-    all that was asked. Treating it as dead would let one user steal another's lock.
-    """
-    # NEVER os.kill on Windows. There, signal 0 is CTRL_C_EVENT and every other signal
-    # goes through TerminateProcess — so the "is this process alive?" probe INTERRUPTS OR
-    # KILLS the process it is asking about. On a founder's machine that is a liveness
-    # check that reaches across and takes down a sibling Claude Code session.
-    #
-    # "Cannot tell" resolves to ALIVE, which is this module's rule everywhere else: the
-    # cost of a wrong reap is a disarmed session, and the heartbeat ceiling is the backstop
-    # for a record that outlived its process.
-    if os.name == "nt":
-        return _windows_pid_alive(pid)
-    if os.name != "posix":
-        return True
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except (PermissionError, OSError):
-        return True
-    return True
-
-
-# What OpenProcess leaves in GetLastError for a pid no process holds, the exit code
-# GetExitCodeProcess reports for one still running, and the one right a query needs.
-_ERROR_INVALID_PARAMETER = 87
-_STILL_ACTIVE = 259
-_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-
-
-def _windows_pid_alive(pid: int) -> bool:
-    """Windows' own answer, read through a handle that can only query the process.
-
-    Answered "alive" for every pid until 2.23.4, as no probe that leaves the process alone
-    was written: a lock a killed hook left stood for the whole mtime backstop, and every
-    hook of that session waited its ten seconds, raised LockTimeout and, in `pre-tool`,
-    refused the call it was judging (#406, #407). A reused pid reads alive and waits out
-    the backstop as before; anything Windows will not say reads alive too.
-    """
-    try:
-        import ctypes
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    except (ImportError, OSError, AttributeError):
-        return True
-    kernel32.OpenProcess.restype = ctypes.c_void_p
-    kernel32.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
-    kernel32.GetExitCodeProcess.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32))
-    kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
-    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
-    if not handle:
-        return ctypes.get_last_error() != _ERROR_INVALID_PARAMETER
-    try:
-        code = ctypes.c_uint32()
-        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-            return True
-        return code.value == _STILL_ACTIVE
-    finally:
-        kernel32.CloseHandle(handle)
 
 
 # How long a reclaim may hold its own guard before a sibling takes the guard for abandoned.
@@ -634,14 +566,14 @@ def _reclaim(lock_path: Path, stale_after: float = LOCK_STALE_SECONDS) -> None:
         fd = os.open(str(guard), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except OSError:
         if _older_than(guard, RECLAIM_GUARD_SECONDS):
-            guard.unlink(missing_ok=True)
+            hostos.unlink(guard)
         return
     try:
         os.close(fd)
         if _lock_is_stale(lock_path, stale_after):
-            lock_path.unlink(missing_ok=True)
+            hostos.unlink(lock_path)
     finally:
-        guard.unlink(missing_ok=True)
+        hostos.unlink(guard)
 
 
 @contextmanager
@@ -671,13 +603,13 @@ def file_lock(
                 # Ours, and naming nobody: a holder that cannot be identified is only
                 # reclaimed by age, so every sibling would wait out the mtime backstop
                 # for a lock this process never went on to use.
-                lock_path.unlink(missing_ok=True)
+                hostos.unlink(lock_path)
                 raise
             finally:
                 os.close(fd)
             break
         except OSError as exc:
-            if exc.errno != errno.EEXIST:
+            if not hostos.exists_error(exc):
                 raise
             if _lock_is_stale(lock_path, stale_after):
                 _reclaim(lock_path, stale_after)
@@ -697,11 +629,12 @@ def _release(lock_path: Path, payload: bytes) -> None:
 
     A holder that outlived `stale_after` has had its lock reclaimed, and the file standing
     there now is somebody else's: removed on the way out, it let a third writer in beside
-    the second.
+    the second. On Windows a sibling reading the payload holds the file, and the removal waits
+    for it (`hostos.unlink`): given up, the lock stood until its mtime backstop (#439).
     """
     try:
         if lock_path.read_bytes() == payload:
-            lock_path.unlink(missing_ok=True)
+            hostos.unlink(lock_path)
     except OSError:
         return
 

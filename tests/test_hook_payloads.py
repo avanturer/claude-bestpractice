@@ -24,6 +24,7 @@ READS = {
                    "transcript_path"},
     "PostToolUse": {"session_id", "cwd", "tool_name", "tool_input", "tool_response",
                     "tool_use_id"},
+    "PostToolBatch": {"session_id", "cwd", "tool_calls"},
     "SubagentStart": {"cwd", "session_id", "agent_type"},
     "PreCompact": {"session_id", "cwd", "transcript_path", "trigger"},
     "Stop": {"session_id", "cwd", "transcript_path", "stop_hook_active", "last_assistant_message"},
@@ -61,6 +62,11 @@ class TestTheHarnessSendsWhatTheGatesRead(unittest.TestCase):
         listened = set(HOOKS["hooks"])
         self.assertEqual(set(), listened - set(CAPTURED["events"]) - set(NOT_CAPTURED))
         self.assertEqual(set(), set(READS) - listened, "a read for an event nothing listens to")
+
+    def test_each_call_of_a_batch_carries_what_the_lint_reads(self):
+        """`pr-opened` finds the files a batch edited by each call's name and input (#448)."""
+        sent = set(CAPTURED["events"]["PostToolBatch"]["tool_calls"])
+        self.assertEqual(set(), {"tool_name", "tool_input"} - sent)
 
     def test_it_says_which_claude_code_sent_them(self):
         self.assertRegex(CAPTURED["claude_code"], r"^\d+\.\d+\.\d+$")

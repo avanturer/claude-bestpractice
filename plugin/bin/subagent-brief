@@ -57,7 +57,8 @@ def hears_the_founder(ctx, kind: str) -> bool:
 
 def the_card_it_works_under(ctx, session_id: str) -> str:
     """The card the session that started this agent holds, as facts: what the work is, when it
-    is done, the files it names (decision 0078). "" where the session holds none.
+    is done, the files it names (decision 0078), and the command that prints its body, where a
+    planner's spec is (#447). "" where the session holds none.
 
     An agent is handed a task and nothing of the work it is part of: the files that work names
     are what the session's finish measures drift against, and an agent that cannot see them
@@ -79,7 +80,10 @@ def the_card_it_works_under(ctx, session_id: str) -> str:
             said += f", done when {card.done_when}"
         if card.paths:
             said += f". Its files: {', '.join(card.paths[:12])}; files beyond them count as drift"
-        lines.append(redact.scrub(redact.strip_control(said))[:CARD_CHARS] + ".")
+        # After the cut, so a card of many files still says where its spec is: every role reads it
+        # from this one place, and a definition that guessed one wrote docs/specs/*.md (#447).
+        lines.append(redact.scrub(redact.strip_control(said))[:CARD_CHARS]
+                     + f". Its spec and handoff: claude-bp-plan show {card.id}")
     return "\n".join(lines)
 
 
