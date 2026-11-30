@@ -93,11 +93,12 @@ def main() -> None:
     ctx = hookio.repo(event.cwd or os.getcwd())
     # The one event that names the agent's kind: a reviewer starting here is the review a merge
     # past the short path waits for, on the diff the branch has now (decision 0120).
-    # Under its id, which its verdict comes back under (#426).
-    mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""),
-                             str(event.raw.get("agent_id") or ""))
+    # Under its id, which its verdict comes back under (#426). After a review of the branch came
+    # back, it is told what that one read and found, first, where the fence cuts last (card 0036).
+    scope = mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""),
+                                     str(event.raw.get("agent_id") or ""))
 
-    parts = [knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET)]
+    parts = [scope, knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET)]
     try:
         parts.append(the_card_it_works_under(ctx, event.session_id))
     except Exception:  # noqa: BLE001 - the card is a hint; never fail a spawn over one
