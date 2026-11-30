@@ -96,8 +96,9 @@ TRANSCRIPT_TAIL_BYTES = 8 * 1024 * 1024
 
 # A slash command as the harness files it in the transcript: three elements, the name, the
 # command's own label and what was typed after it.
-_COMMAND_NAME = re.compile(r"<command-name>\s*/?([^<\s]+)\s*</command-name>")
-_COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
+_COMMAND_NAME = re.compile(
+    rf"<{founder.COMMAND_NAME}>\s*/?([^<\s]+)\s*</{founder.COMMAND_NAME}>")
+_COMMAND_ARGS = re.compile(rf"<{founder.COMMAND_ARGS}>(.*?)</{founder.COMMAND_ARGS}>", re.S)
 
 
 def as_typed(text: str) -> str:

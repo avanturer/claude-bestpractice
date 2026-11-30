@@ -553,7 +553,7 @@ _TOKEN = re.compile(
 # This plugin's own messages put every literal in backticks, so one pasted back is code here.
 _QUOTED = re.compile(
     r"```.*?```|`[^`\n]*`|«[^»\n]*»|“[^”\n]*”|„[^“”\n]*[“”]|\"[^\"\n]*\"|^[ \t]*>[^\n]*"
-    r"|<pasted_content\b.*?</pasted_content>",
+    r"|<pasted_content\b.*?</pasted_content\b[^>]*>",
     re.S | re.M,
 )
 

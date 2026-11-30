@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 
 from . import config, inbox
-from .founder import outside_markup
+from .founder import outside_markup, strip_envelopes
 
 # Most turns in a real session are not statements of work — they are the founder saying
 # "keep going". Taking the last turn unconditionally meant the field that names what a
@@ -77,13 +77,14 @@ def is_harness_block(text: str) -> bool:
     Markup and nothing else, in as many elements as it comes: a founder does not type that —
     when they paste XML they paste it INTO a sentence. One element was the whole test, so
     two of them side by side, which is what `!` shell mode records for a command's output,
-    read as a founder's message.
+    read as a founder's message. And nothing left once the harness's own elements are taken
+    off (`strip_envelopes`), which is also a record cut inside a block of the harness's.
     """
     stripped = text.strip()
     if not stripped:
         return False
     return (stripped.startswith(_OUR_VOICES) or not outside_markup(stripped).strip()
-            or is_a_notice(stripped))
+            or not strip_envelopes(stripped) or is_a_notice(stripped))
 
 
 def is_statement_of_work(prompt: str, paths: list[str]) -> bool:
