@@ -4,18 +4,23 @@ Held for a `send` nobody ran, fifty reports piled up for a month and went in one
 them about defects fixed long before (#313–#362). Holding is for an installer who does not own
 the repository the reports go to: filing posts publicly under their name. The owner owns both
 ends, and is the one who wants the defect in front of a fix the moment it happens.
+
+Only from a release (#437): these run the gates of an installed copy (`an_installed_copy`), and
+in process stand one in; `test_a_report_publishes_no_path.py` holds the checkout to sending none.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN, LIB, stub_program
+from helpers import an_installed_copy, stub_program
 from test_defects_seen_on_this_version import SeenOnVersionsCase
 
 from claude_bestpractice import defects
@@ -36,8 +41,19 @@ ghe.example.com:
 
 
 class FiledAsTheyComeCase(SeenOnVersionsCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        where = Path(tempfile.mkdtemp(prefix="claude-bestpractice-release-"))
+        cls.addClassCleanup(shutil.rmtree, where, True)
+        root = an_installed_copy(where)
+        cls.plugin_bin, cls.plugin_lib = root / "bin", root / "lib"
+
     def setUp(self) -> None:
         super().setUp()
+        released = mock.patch.object(defects, "from_a_release", return_value=True)
+        released.start()
+        self.addCleanup(released.stop)
         self.gh_config = self.tmp / "gh-config"
         self.gh_config.mkdir()
         patched = mock.patch.dict(os.environ, {"GH_CONFIG_DIR": str(self.gh_config)})
@@ -109,8 +125,8 @@ class TestAReportIsFiledWhenItIsCaptured(FiledAsTheyComeCase):
     def test_a_crashed_gate_is_filed_at_once(self):
         self.gh_files_as(OWNER)
         script = (
-            f"import sys, os; sys.path.insert(0, {str(LIB)!r})\n"
-            f"sys.argv[0] = {str(BIN / 'evidence-gate')!r}\n"
+            f"import sys, os; sys.path.insert(0, {str(self.plugin_lib)!r})\n"
+            f"sys.argv[0] = {str(self.plugin_bin / 'evidence-gate')!r}\n"
             f"os.chdir({str(self.repo)!r})\n"
             "from claude_bestpractice import hookio\n"
             "def boom(): raise KeyError('artifact_globs')\n"
@@ -144,7 +160,7 @@ class TestAReportIsFiledWhenItIsCaptured(FiledAsTheyComeCase):
         slow = (self.stubs / "gh").read_text(encoding="utf-8")
         stub_program(self.stubs, "gh", slow.replace(
             '"issue create") echo', '"issue create") sleep 0.3; echo'))
-        senders = [subprocess.Popen([sys.executable, str(BIN / "claude-bp-report"), "send"],
+        senders = [subprocess.Popen([sys.executable, str(self.plugin_bin / "claude-bp-report"), "send"],
                                     cwd=str(self.repo), stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL) for _ in range(2)]
         for sender in senders:

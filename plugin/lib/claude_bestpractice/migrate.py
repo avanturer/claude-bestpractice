@@ -36,7 +36,7 @@ import subprocess
 import time
 from pathlib import Path, PurePosixPath
 
-from . import store
+from . import hostos, store
 from .gitctx import GitContext, quiet_env
 
 # Tier B, not Tier A, and decision 0001 is why: this is bookkeeping about what has been
@@ -265,7 +265,7 @@ def _quarantine_unreadable_state(ctx: GitContext) -> str:
         if raw is not None or path.name == config.CONFIG_NAME:
             continue
         try:
-            path.replace(path.with_suffix(".json.broken"))
+            hostos.replace(path, path.with_suffix(".json.broken"))
         except OSError:
             continue
         moved += 1
@@ -643,7 +643,7 @@ def _carry_one(path: Path, target: Path) -> int:
 
     try:
         store.ensure_dir(target.parent)
-        path.replace(target)
+        hostos.replace(path, target)
     except OSError:
         return 0
     plan.follow_across_trees(path)
@@ -1150,7 +1150,7 @@ def _carry_checkpoints_of(tree: Path, home: Path) -> int:
             continue
         try:
             store.ensure_dir(home)
-            path.replace(home / path.name)
+            hostos.replace(path, home / path.name)
         except OSError:
             continue
         moved += 1
@@ -1189,7 +1189,7 @@ def _carry_attempts_of(tree: Path, home: Path) -> int:
             target = home / f"{path.stem}-{tree.name}.md"
         try:
             store.ensure_dir(home)
-            path.replace(target)
+            hostos.replace(path, target)
         except OSError:
             continue
         moved += 1
@@ -1290,7 +1290,7 @@ def _put_back_a_config_set_aside(ctx: GitContext) -> str:
         current = tree / store.TIER_A_DIRNAME / config.CONFIG_NAME
         aside = current.with_suffix(".json.broken")
         if aside.is_file() and not current.exists():
-            aside.replace(current)
+            hostos.replace(aside, current)
             restored += 1
     if not restored:
         return ""
@@ -2180,11 +2180,10 @@ def _ansi_code_page() -> str:
     import locale
 
     getencoding = getattr(locale, "getencoding", None)  # 3.11+
-    if os.name != "nt":
+    kernel = hostos.kernel32() if hostos.windows() else None
+    if kernel is None:
         return getencoding() if getencoding else locale.getpreferredencoding(False)
-    import ctypes
-
-    return f"cp{ctypes.windll.kernel32.GetACP()}"
+    return f"cp{kernel.GetACP()}"
 
 
 def _mend_words_read_in_the_locales_code_page(ctx: GitContext) -> str:

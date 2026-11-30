@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import store
+from . import hostos, store
 from .gitctx import GitContext
 
 PLAN_DIR = "plan"
@@ -442,7 +442,7 @@ def carry_home(ctx: GitContext, tree: Path,
             for path, target in carry:
                 try:
                     store.ensure_dir(target.parent)
-                    path.replace(target)
+                    hostos.replace(path, target)
                     moved += 1
                 except OSError:
                     left.append(path)
