@@ -10,14 +10,15 @@ founder's status line alike (`pullrequest.blockers`), read off git alone:
 * a change to what decides green — CI workflows, Makefiles, test-runner configuration —
   merges on the founder's word, as a review finding does;
 * a diff past `FULL_PATH_LOGIC_LINES` lines of logic, or one touching a risky path, merges
-  once an `independent-reviewer` has started on the diff as it stands. After a review of the
-  branch came back, the next one reads only what changed since (`_since_the_last_review`,
-  card 0036): its SubagentStart brief hands it the delta and the earlier findings, unless the
-  delta is past the line itself or reaches a risky place the earlier review did not read;
-* the reviewer's last `VERDICT: <n> blocking` on the diff as it stands, while n is above
-  zero, stands in the way (`blocking_review`, listed by `pullrequest.blockers`): a later
-  verdict of none, or new code, clears it, and the founder's `+merge` after seeing it merges
-  past it, as it does a review finding (#426);
+  once an `independent-reviewer`'s verdict names the diff as it stands (`VERDICT: <n> blocking
+  on <id>`, the id its brief hands it; card 0102). After a review of the branch came back, the
+  same reviewer, continued, reads only what changed since (`_since_the_last_review`, card
+  0036): its SubagentStart brief hands it the delta and the earlier findings, unless the delta is
+  past the line itself or reaches a risky place the earlier review did not read;
+* the reviewer's last verdict about the diff as it stands, while blocking, stands in the way
+  (`blocking_review`, listed by `pullrequest.blockers`), and so does one on a commit the merge
+  takes: a later verdict of none naming the diff clears it, new code does not, and the founder's
+  `+merge` after seeing it merges past it, as it does a review finding (#426);
 * a migration that loses data — DROP, TRUNCATE, DELETE or UPDATE with no WHERE, in its forward
   half — merges on `+migration`.
 
@@ -59,18 +60,23 @@ LANE_FILE = "merge-lane.json"
 # How long a git call sent SIGTERM has to clean up before SIGKILL.
 _STOP_SECONDS = 1.0
 
-# Where the reviews started on a branch are kept: the diffs (`patch_of`) each one began on.
+# Where the reviews of a branch are kept: the diffs (`patch_of`) a reviewer's brief named, and
+# what each verdict said.
 REVIEWS_DIR = "reviews"
 REVIEWS_KEPT = 8
 REVIEWER = "independent-reviewer"
-# What each review began on, by the agent's id, and what each came back with.
+# Each diff a reviewer was started or continued on, by its `patch_of`: the branch, the head and
+# the reviewers' ids (card 0102). The verdicts, by agent and diff; a row with `NAMED` is one whose
+# verdict named the diff, the only kind a merge counts clean.
 STARTED = "started"
 VERDICTS = "verdicts"
+NAMED = "named"
 # The line plugin/agents/independent-reviewer.md ends its reply with, bold or not, on a line of its
 # own. Not its reply's last line: two of the four real replies on this machine put the files they
 # read after it, as the harness asks every agent to. A draft quoted (`>`) or fenced, or a verdict
 # named mid-sentence, is no verdict.
-_VERDICT = re.compile(r"(?i)[\s*_`]*VERDICT\b\W{0,6}(\d+)\s+blocking")
+# The diff it read is named on the same line, `on <id>`: the first characters of `patch_of`.
+_VERDICT = re.compile(r"(?i)[\s*_`]*VERDICT\b\W{0,6}(\d+)\s+blocking(?:[^\n]*?\bon\W{0,3}([0-9a-f]{8,40})\b)?")
 # How much of a reviewer's reply is kept with its verdict, for the review after it: its findings
 # open it, ranked by damage, so the head is what is kept, and a whole reply (~600 words, the
 # replies measured ran 3.5-4k characters) fits. Its verdict lines are not: the next reviewer is
@@ -86,6 +92,8 @@ FINDINGS_CUT = "findings_cut"
 # rest for the findings, and findings past that are handed as a file the section names.
 REVIEW_BRIEF_CHARS = 3_000
 _HEADER_CHARS = 1_000
+# Of it, what the line naming the diff and the verdict that counts takes (`_named_line`).
+_NAMED_CHARS = 300
 # Of `_Since.whole_because`, what the section says: each reason names up to three paths.
 _BECAUSE_CHARS = 600
 # How a reviewer's brief opens when a review of its branch came back before it: the definition
@@ -430,11 +438,11 @@ def _risky_kinds(path: str) -> list[str]:
 
 def _route(ctx: GitContext, record: dict[str, Any], diff: _Diff, branch: str, patch: str,
            judged: Judged) -> None:
-    """A diff past the short path needs a review started on it as it stands: after a review of
-    the branch came back, one of what changed since (`_since_the_last_review`)."""
+    """A diff past the short path needs a reviewer's verdict naming it as it stands: after a
+    review of the branch came back, one of what changed since (`_since_the_last_review`)."""
     lines = logic_lines(ctx, diff)
     places = risky_places(diff.changed, ctx)
-    if (lines <= FULL_PATH_LOGIC_LINES and not places) or (patch and patch in _reviewed(ctx, branch)):
+    if (lines <= FULL_PATH_LOGIC_LINES and not places) or (patch and patch in _named(ctx, branch)):
         return
     why = [f"it changes {lines} lines of logic (the short path ends at "
            f"{FULL_PATH_LOGIC_LINES})"] if lines > FULL_PATH_LOGIC_LINES else []
@@ -453,25 +461,28 @@ def _how_to_review(since: _Since | None, head: str, blocking: dict[str, Any] | N
         lost = _findings_lost(blocking)
         kept = f"it reads the whole diff again: {lost}" if lost else \
             "its brief hands it these findings and what changed since"
-        return ("Fix them and spawn the `independent-reviewer` again on the result: "
-                f"{kept}. Its `VERDICT: 0 blocking` clears this, and so does new code. Or show "
-                "the founder what it found: their `+merge` after seeing this merges past it")
+        return ("Fix them and continue the same `independent-reviewer` with SendMessage on the "
+                f"result (a new one where it is gone): {kept}. Its `VERDICT: 0 blocking on <id>` "
+                "naming the diff as it stands clears this; new code does not. Or show the founder "
+                "what it found: their `+merge` after seeing this merges past it")
     if since is None:
         return ("spawn the `independent-reviewer` agent in this pull request's tree on its diff, "
-                "act on what it finds, and merge. Its start on the diff as it stands is what "
-                "counts; a commit that changes the code after it asks for another")
+                "act on what it finds, and merge. What counts is its `VERDICT: <n> blocking on "
+                "<id>` naming the diff as it stands, the id its brief hands it; a commit that "
+                "changes the code after it asks for another round of the same reviewer")
     read = f"an `independent-reviewer` read {since.head[:8]} (`VERDICT: {since.blocking} blocking`)"
     if since.whole_because:
         return (f"{read}, but what changed since takes the whole diff again: "
-                f"{since.whole_because}. Spawn the `independent-reviewer` agent in this pull "
-                "request's tree on its diff; its brief hands it the earlier findings. Its start on "
-                "the diff as it stands is what counts")
-    return (f"{read}; only what changed since needs reading. Spawn a new "
-            f"`independent-reviewer` agent in this pull request's tree, prompted \"Review what "
-            f"changed since {since.head[:8]}\": its brief hands it the command that shows what "
-            f"changed from {since.head[:8]} to {head[:8]} in the pull request's own files, and the "
-            "earlier findings, and its start on the diff as it stands is what counts. A new one, not the earlier one resumed with SendMessage: "
-            "that one carries its whole first read, and its reply is not the Agent call's")
+                f"{since.whole_because}. Continue the same `independent-reviewer` with SendMessage "
+                "(a new one in this pull request's tree where it is gone) to read the whole diff "
+                "again; its brief hands it the earlier findings, and its verdict naming the diff as "
+                "it stands is what counts")
+    return (f"{read}; only what changed since needs reading. Continue the same "
+            "`independent-reviewer` with SendMessage (a new one in this pull request's tree where "
+            f"it is gone), prompted \"Review what changed since {since.head[:8]}\": its brief hands "
+            f"it the command that shows what changed from {since.head[:8]} to {head[:8]} in the pull "
+            "request's own files, and the earlier findings, and its verdict naming the diff as it "
+            "stands is what counts")
 
 
 @dataclass
@@ -571,7 +582,7 @@ def _review_brief(since: _Since | None, findings_file: str = "") -> str:
     if since is None:
         return ""
     label = "\nThe earlier review's findings"
-    room = REVIEW_BRIEF_CHARS - _HEADER_CHARS - len(label) - 2
+    room = REVIEW_BRIEF_CHARS - _HEADER_CHARS - _NAMED_CHARS - len(label) - 2
     because = since.whole_because or ("" if len(since.findings) <= room or findings_file
                                       else "its findings do not fit this brief")
     said = f"an `independent-reviewer` read this pull request's diff at {since.head} and came " \
@@ -622,12 +633,13 @@ def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> s
 
 def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     """Record that an `independent-reviewer` started in this tree on the diff its branch's pull
-    request has now, and under its id what it began on, which its verdict is about. Called at
-    SubagentStart, the one event that names the agent's kind; a reviewer resumed with
+    request has now: under that diff's id, the branch, the head and the agent. Called at
+    SubagentStart, the one event that names the agent's kind; a reviewer continued with
     SendMessage starts again there under the same id (measured on 2.1.333).
 
-    Returns what its brief opens with: after a review of the branch came back, what that one
-    read and found, and whether this one reads only what changed since (`_review_brief`)."""
+    Returns what its brief opens with: the id of the diff, which its verdict names when it read
+    that diff (`_named_line`), and after a review of the branch came back, what that one read and
+    found, and whether this one reads only what changed since (`_review_brief`)."""
     if agent_type.rsplit(":", 1)[-1] != REVIEWER or not ctx.branch:
         return ""
     # At the tree's own HEAD, which is what the agent reads; the pushed copy may be behind it.
@@ -636,22 +648,31 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     if not patch:
         return ""
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
-    brief = _review_brief(since, _hand_over_findings(ctx, ctx.branch, since))
+    brief = "\n\n".join(filter(None, (_named_line(patch), _review_brief(
+        since, _hand_over_findings(ctx, ctx.branch, since)))))
     decided = _decisions_on(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
     brief = "\n\n".join(filter(None, (brief, decided)))
-    began = {agent_id: {"patch": patch, "head": ctx.head}} if agent_id else {}
     try:
         with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
             held = box[0] if isinstance(box[0], dict) else {}
-            kept = [p for p in held.get("patches") or [] if p != patch]
+            started = _kept(held, STARTED)
+            agents = [a for a in (started.pop(patch, {}).get("agents") or []) if a != agent_id]
+            began = {"branch": ctx.branch, "head": ctx.head,
+                     "agents": (agents + [agent_id] if agent_id else agents)[-REVIEWS_KEPT:]}
             box[0] = {**held, "branch": ctx.branch, "at": time.time(),
-                      "patches": (kept + [patch])[-REVIEWS_KEPT:],
-                      STARTED: _last({**_kept(held, STARTED), **began})}
+                      STARTED: _last({**started, patch: began})}
     except (store.LockTimeout, OSError):
-        # The agent starts all the same (`subagent-brief` fails open); the merge then asks for
-        # a review this record would have shown, which is one more spawn and nothing worse.
+        # The agent starts all the same (`subagent-brief` fails open); its verdict then names a
+        # diff no brief recorded and counts for nothing, which is one more round and nothing worse.
         return brief
     return brief
+
+
+def _named_line(patch: str) -> str:
+    """What a reviewer's brief says of the diff it is started on, within `_NAMED_CHARS`."""
+    return (f"The current diff of this tree: `{patch[:8]}`. End with `VERDICT: <n> blocking on "
+            f"{patch[:8]}` only where you read that diff; a review of a plan or a design names no "
+            "id, and counts for no merge.")
 
 
 def _decisions_on(ctx: GitContext, record: dict[str, Any], room: int) -> str:
@@ -688,11 +709,12 @@ def _record_here(ctx: GitContext) -> dict[str, Any]:
                 {"branch": ctx.branch, "base": trunk(ctx).name or "main"})
 
 
-def _reviewed(ctx: GitContext, branch: str) -> list[str]:
-    """The diffs an `independent-reviewer` started on, on `branch`."""
-    found = store.read_json(_reviews_file(ctx, branch), default={})
-    return [str(p) for p in found.get("patches") or []] if isinstance(found, dict) else []
-
+def _named(ctx: GitContext, branch: str) -> set[str]:
+    """The diffs of `branch` a reviewer's verdict named (card 0102). A start is no review: a plan
+    reviewer started in the tree read no diff, and one whose reply never came read nothing known."""
+    held = store.read_json(_reviews_file(ctx, branch), default={})
+    rows = _kept(held, VERDICTS).values() if isinstance(held, dict) else []
+    return {str(row.get("patch")) for row in rows if row.get(NAMED)}
 
 def _reviews_file(ctx: GitContext, branch: str):
     """Where the reviews of `branch` are kept: what each began on and came back with."""
@@ -720,41 +742,61 @@ def verdict_in(text: str) -> int | None:
     """How many blocking findings a reviewer's reply says it has: its last verdict on a line of
     its own, outside a quote or a fenced block. None where it says none in that form ("Verdict:
     approve." is not a count)."""
-    found, fenced = None, False
+    return _verdict_line(text)[0]
+
+
+def _verdict_line(text: str) -> tuple[int | None, str]:
+    """The count of a reply's last verdict line and the diff id it names, lowercase; "" for none."""
+    found, named, fenced = None, "", False
     for line in (text or "").splitlines():
         if _FENCE.match(line):
             fenced = not fenced
             continue
         verdict = None if fenced else _VERDICT.match(line)
-        found = int(verdict.group(1)) if verdict else found
-    return found
+        if verdict:
+            found, named = int(verdict.group(1)), (verdict.group(2) or "").lower()
+    return found, named
 
 
 def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) -> bool:
     """Record the verdict of the `independent-reviewer` `agent_id`, which came back at `at`
-    (now, where 0) with `reply`, against the diff it began on. Whether that is new.
+    (now, where 0) with `reply`, against the diff it names. Whether that is new.
 
-    Heard twice, from its result and again from the transcript, it is recorded once. One whose
-    start was not recorded (before 2.24.3, or a lock that timed out) is about the tree's HEAD,
-    where it came back after HEAD was committed; else nobody can say what it read."""
-    blocking = verdict_in(reply)
-    if blocking is None or not agent_id:
+    Only a verdict naming a diff a reviewer's brief handed out counts (card 0102): the branch is
+    the one that diff was started on, wherever the reply is heard or the reviewer was started. A
+    plan or design review names none, and is nothing here. Heard twice, from its result and again
+    from the transcript, it is recorded once; a continued reviewer's verdict on each new diff is
+    its own row, by agent and diff."""
+    blocking, named = _verdict_line(reply)
+    if blocking is None or not named or not agent_id:
         return False
-    branch, row = _a_verdict(ctx, agent_id, blocking, at or time.time())
-    if row is None:
+    branch, patch, began = _diff_named(ctx, named)
+    if not patch:
         return False
+    row: dict[str, Any] = {"agent": agent_id, "patch": patch, "head": str(began.get("head") or ""),
+                           "blocking": blocking, "at": at or time.time(), NAMED: named}
     findings = _findings_in(reply)
     row["findings"] = findings[:FINDINGS_CHARS]
     if len(findings) > FINDINGS_CHARS:
         row[FINDINGS_CUT] = True
+    return _kept_as_new(ctx, branch, f"{agent_id} {patch}", row)
+
+
+def _kept_as_new(ctx: GitContext, branch: str, key: str, row: dict[str, Any]) -> bool:
+    """Keep the verdict `row` under `key` in `branch`'s reviews, unless the row there says the
+    same count or is newer. Whether it was kept."""
     try:
         with store.guarded_json(_reviews_file(ctx, branch), default={}) as box:
             held = box[0] if isinstance(box[0], dict) else {}
-            box[0] = {**held, "branch": branch,
-                      VERDICTS: _last({**_kept(held, VERDICTS), agent_id: row})}
+            rows = _kept(held, VERDICTS)
+            was = rows.get(key) or {}
+            new = was.get("blocking") != row["blocking"] and float(was.get("at") or 0) <= row["at"]
+            if new:
+                rows.pop(key, None)
+                box[0] = {**held, "branch": branch, VERDICTS: _last({**rows, key: row})}
     except (store.LockTimeout, OSError):
         return False
-    return True
+    return new
 
 
 def _findings_in(reply: str) -> str:
@@ -764,55 +806,33 @@ def _findings_in(reply: str) -> str:
     return redact.scrub("\n".join(kept).strip())
 
 
-def _a_verdict(ctx: GitContext, agent_id: str, blocking: int,
-               at: float) -> tuple[str, dict[str, Any] | None]:
-    """The branch `agent_id`'s verdict of `blocking`, come back at `at`, is about, and the row
-    it is kept as there: the diff and commit it began on and the count. The branch its start was
-    recorded on, wherever the reply is heard; this tree's, at its HEAD, only for a review whose
-    start no branch recorded. No row where it is on record already or nobody can say what it read.
-
-    A clean reply of a review started on another branch, filed against this one's HEAD, let a
-    blocking verdict here merge (found reviewing 2.25.0)."""
-    branch, began = _started_on(ctx, agent_id)
-    if not branch:
-        # Only where a review of this tree's branch started: heard from any tree, an unrecorded
-        # reply was filed under whichever branch heard it.
-        here = bool(ctx.branch) and hostos.is_file(_reviews_file(ctx, ctx.branch))
-        branch, began = ctx.branch, (_began_at_head(ctx, at) if here else {})
-    held = store.read_json(_reviews_file(ctx, branch), default={}) if branch else {}
-    held = held if isinstance(held, dict) else {}
-    if not began.get("patch") or (_kept(held, VERDICTS).get(agent_id) or {}).get("blocking") == blocking:
-        return branch, None
-    return branch, {"patch": str(began["patch"]), "head": str(began.get("head") or ""),
-                    "blocking": blocking, "at": at}
-
-
-def _started_on(ctx: GitContext, agent_id: str) -> tuple[str, dict[str, Any]]:
-    """The branch whose reviews record `agent_id`'s start, and what it began on; ("", {})."""
+def _diff_named(ctx: GitContext, named: str) -> tuple[str, str, dict[str, Any]]:
+    """The branch and whole id of the diff whose first characters a verdict named, and what its
+    start recorded (the head); ("", "", {}) where no reviewer's brief handed it out."""
     folder = store.tier_b(ctx, REVIEWS_DIR)
     for path in sorted(folder.glob("*.json")) if hostos.is_dir(folder) else []:
         held = store.read_json(path, default={})
-        began = _kept(held, STARTED).get(agent_id) if isinstance(held, dict) else None
-        if began and held.get("branch"):
-            return str(held["branch"]), began
-    return "", {}
+        for patch, began in _kept(held, STARTED).items() if isinstance(held, dict) else []:
+            if patch.startswith(named) and began.get("branch"):
+                return str(began["branch"]), patch, began
+    return "", "", {}
 
 
-def _began_at_head(ctx: GitContext, at: float) -> dict[str, str]:
-    """The diff at the tree's HEAD, as a review that came back at `at` read it: {} where HEAD
-    was committed after that."""
-    committed = (_git(ctx, ["log", "-1", "--format=%ct", "HEAD"]) or "").strip()
-    if not committed.isdigit() or int(committed) > at:
-        return {}
-    return {"patch": patch_of(ctx, _record_here(ctx), "HEAD"), "head": ctx.head}
+def _reviewers(ctx: GitContext) -> frozenset[str]:
+    """The ids of every `independent-reviewer` a brief here was handed to."""
+    folder = store.tier_b(ctx, REVIEWS_DIR)
+    found: set[str] = set()
+    for path in sorted(folder.glob("*.json")) if hostos.is_dir(folder) else []:
+        held = store.read_json(path, default={})
+        for began in _kept(held, STARTED).values() if isinstance(held, dict) else []:
+            found.update(str(agent) for agent in began.get("agents") or [])
+    return frozenset(found)
 
 
 def hear_the_reviews(ctx: GitContext, transcript_path: str) -> int:
     """Record every `independent-reviewer` verdict the chat's transcript holds that no hook
-    recorded, each under the branch it reviewed: a reviewer sent to the background replies in a
-    task notification, which no hook is handed. Read only where a review has started here; heard
-    from a tree on another branch, a verdict was filed under that one, and the branch it
-    reviewed merged past it (found reviewing 2.25.0)."""
+    recorded, each under the branch whose diff it names: a reviewer sent to the background, or
+    continued with SendMessage, replies in a task notification, which no hook is handed."""
     from . import subagents
 
     # Wherever the merge or the Stop runs: each reply is filed under the branch it reviewed.
@@ -820,16 +840,16 @@ def hear_the_reviews(ctx: GitContext, transcript_path: str) -> int:
     if not transcript_path or not hostos.is_dir(folder) or not any(folder.glob("*.json")):
         return 0
     return sum(heard_a_review(ctx, agent, reply, at)
-               for agent, reply, at in subagents.came_back(transcript_path, REVIEWER))
+               for agent, reply, at in subagents.came_back(transcript_path, REVIEWER, _reviewers(ctx)))
 
 
 def blocking_review(ctx: GitContext, record: dict[str, Any], branch: str) -> list[str]:
     """The reviewer's verdict on `branch`'s pull request (its record `record`) while it blocks,
     as one item of its blockers; none where it does not.
 
-    The newest verdict about the diff the merge takes: one on the same diff (`patch_of`, so a
-    rebase keeps it), or a blocking one on a commit the merge takes a part of, as when the
-    review read a commit not pushed yet. A clean one counts only on the same diff."""
+    The newest verdict about the diff the merge takes (`_about`): a blocking one holds until a
+    verdict of none naming the diff, or the founder's word; a fix committed after it is new code
+    no reviewer has read."""
     from . import pullrequest
 
     held = store.read_json(_reviews_file(ctx, branch), default={}) if branch else {}
@@ -846,13 +866,20 @@ def blocking_review(ctx: GitContext, record: dict[str, Any], branch: str) -> lis
 
 
 def _about(ctx: GitContext, row: dict[str, Any], head: str, patch: str) -> bool:
-    """Is the verdict `row` about the diff at `head` (`patch`)?"""
+    """Is the verdict `row` about the diff at `head` (`patch`)? On the same diff (a rebase keeps
+    it), or on a commit the merge takes or that takes it. A clean one only where it named its
+    diff: one kept before card 0102 named none, and counts only while blocking."""
+    if not row.get(NAMED) and int(row.get("blocking") or 0) <= 0:
+        return False
     if patch and row.get("patch") == patch:
         return True
-    then = str(row.get("head") or "")
-    return bool(head and then and int(row.get("blocking") or 0) > 0) and \
-        (then == head or _code(ctx, ["merge-base", "--is-ancestor", head, then]) == 0)
+    return _in_line(ctx, str(row.get("head") or ""), head)
 
+
+def _in_line(ctx: GitContext, then: str, head: str) -> bool:
+    """Is one of the commits `then` and `head` the other or taken by it?"""
+    return bool(head and then) and (then == head or any(
+        _code(ctx, ["merge-base", "--is-ancestor", *pair]) == 0 for pair in ((head, then), (then, head))))
 
 # ---------------------------------------------------------------------------------------------
 # What only the founder decides: what green means, and data a migration loses.
