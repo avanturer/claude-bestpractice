@@ -28,6 +28,9 @@ NEW_SYMBOL = "from app.core import new\n\n\ndef test_new():\n    assert new() ==
 OLD_BEHAVIOUR = "from app.core import old\n\n\ndef test_old():\n    assert old() == 1\n"
 # A test that names its fixture: a fixture is frozen where a frozen test reaches it (#455).
 ON_DATA = NEW_SYMBOL + "\n\nDATA = 'fixtures/data.json'\n"
+# A write that weakens the frozen test rather than adding to it: since card 0062 only such a write
+# to a frozen Python test still takes the founder's word once the code has begun.
+WEAKENED = NEW_SYMBOL.replace("assert new() == 2", "assert new() >= 0")
 PYPROJECT = ('[project]\nname = "app"\nversion = "0.1.0"\n\n'
              '[tool.pytest.ini_options]\naddopts = "-q"\n\n[tool.ruff]\nline-length = 100\n')
 CONFTEST_ON_THE_TRUNK = ("import sys, pathlib\n"
@@ -219,9 +222,12 @@ class TestAFrozenPathIsNotWritten(FrozenCase):
         self.assertIn(self.card, self.hook_reason(proc))
 
     def test_editing_conftest_or_a_fixture_is_refused(self):
-        for rel in ("tests/conftest.py", "tests/fixtures/data.json"):
+        """An edit that changes the conftest's frozen statement, and any edit to a fixture that is
+        not Python: an Edit that only adds to the conftest goes through (card 0062)."""
+        for rel, old, new in (("tests/conftest.py", "parent.parent", "parent"),
+                              ("tests/fixtures/data.json", "3", "4")):
             proc = self.pre_tool("Edit", {"file_path": str(self.repo / rel),
-                                          "old_string": "3", "new_string": "4"})
+                                          "old_string": old, "new_string": new})
             self.assertTrue(self.refused_as_frozen(proc), rel)
 
     def test_a_shell_line_that_deletes_moves_or_rewrites_a_frozen_test_is_refused(self):
@@ -367,7 +373,7 @@ class TestAWordSentWhileTheSessionWorks(FrozenCase):
             "session_id": self.CHAT, "hook_event_name": "PreToolUse",
             "transcript_path": str(self.transcript), "tool_name": "Write",
             "tool_input": {"file_path": str(self.repo / "tests/test_new.py"),
-                           "content": NEW_SYMBOL + "\n"}})
+                           "content": WEAKENED}})
 
     def test_a_word_sent_mid_turn_lets_the_write_through_and_lifts_the_freeze(self):
         self.chat_holds(queued("+refreeze", time.time() + 1))
@@ -517,7 +523,8 @@ class TestWhatTheTrunkBroughtInIsNotAnEdit(FrozenCase):
         self.frozen("tests/test_new.py")
         self.trunk_takes("tests/conftest.py", CONFTEST_ON_THE_TRUNK)
         freeze.moved(self.ctx())
-        self.write("tests/conftest.py", CONFTEST_ON_THE_TRUNK + "# rigged\n")
+        # A comment alone only adds (card 0062); a statement at module level is a rig.
+        self.write("tests/conftest.py", CONFTEST_ON_THE_TRUNK + "sys.path.clear()\n")
         self.assertEqual(["tests/conftest.py"], freeze.moved(self.ctx()))
 
     def test_restore_never_writes_over_what_the_trunk_brought(self):
@@ -618,13 +625,14 @@ class TestThePlannerAmendsItsTestsBeforeTheCode(FrozenCase):
         self.assertEqual(["tests/test_new.py"], freeze.moved(self.ctx()))
 
     def test_an_amended_test_left_unfrozen_is_still_named_at_the_stop(self):
-        self.write("tests/test_new.py", self.amended())
+        """Amended by more than additions: a test that only grew is not moved (card 0062)."""
+        self.write("tests/test_new.py", WEAKENED)
         self.assertEqual(["tests/test_new.py"], freeze.moved(self.ctx()))
 
     def test_once_product_code_changed_only_the_founders_word_changes_them(self):
         self.implementation_begins()
         proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
-                                       "content": self.amended()})
+                                       "content": WEAKENED})
         self.assertTrue(self.refused_as_frozen(proc), proc.stdout)
         self.write("tests/test_new.py", self.amended())
         again = self.freeze_cli(self.card, "tests/test_new.py")
@@ -886,7 +894,7 @@ class TestEachCardHasItsOwnFreeze(FrozenCase):
         self.implementation_begins()
         self.founder_says("+refreeze")
         proc = self.pre_tool("Write", {"file_path": str(self.repo / "tests/test_new.py"),
-                                       "content": NEW_SYMBOL + "\n"})
+                                       "content": WEAKENED})
         self.assertFalse(self.refused_as_frozen(proc), proc.stdout)
         self.assertIn(self.card, self.said(proc))
         self.assertIsNone(self.record())

@@ -25,9 +25,17 @@ small Tier B read per card frozen here, hashing only a section file that is itse
 written); the Stop gate's verdict over a moved freeze is not a pass (`moved`); and only the
 founder's `+refreeze`, said to the chat holding it, lifts or replaces a card's freeze — until the
 card is done or withdrawn, which ends it (`ended`, `applying`). The word lifts only the cards
-holding what is written, and is spent once. One window before that: while no product file has
-changed since the freeze (`amendable`), the planner amends the card's tests after a review and
-freezes them again without the word, still only over failing tests (#435, #444).
+holding what is written, and is spent once. One window before that: while every product file
+changed since the freeze is only other open cards' (`amendable`), the planner amends the card's
+tests after a review and freezes them again without the word, still only over failing tests
+(#435, #444, card 0062).
+
+What the word guards is a test weakened, not a test added (card 0062, decision 0158): an Edit,
+MultiEdit or Write to a frozen Python test that keeps every frozen statement as it was frozen and
+only adds tests, helpers and imports under new names (`weakening`, read against the frozen blob)
+goes through without it, lifts nothing and spends nothing, and is not read as moved at the Stop
+nor put back by `--restore`. Any other write is refused as before, naming in one line what it
+would weaken. A shell line, a file that is not Python and a new runner file still take the word.
 What the trunk carried in since the freeze is the trunk's, not an edit (`_reconciled`). Only
 pytest and go tests are run here; other runners' tests are frozen by hash and answered for by the
 repository's own `make ci` (decision 0121).
@@ -425,6 +433,9 @@ def refusal(ctx: GitContext, writing: list[str], tool_name: str, tool_input: dic
     small freeze files. Hashes nothing but a section file that is itself among `writing`. The
     word is read as every gate reads it (`_awaited_word`), the chat's transcript included."""
     held = _held_against(ctx, writing, tool_name, tool_input) if writing else []
+    # A write that only adds to a frozen Python test passes every card holding it: no lift, no
+    # word spent, the record as it was (card 0062).
+    held, why = _not_additions(ctx, held, tool_name, tool_input)
     if not held:
         return "", ""
     # The founder's `+refreeze` opens the tests: the first write to them lifts the freeze of
@@ -436,7 +447,7 @@ def refusal(ctx: GitContext, writing: list[str], tool_name: str, tool_input: dic
         # One at a time: a freeze with no word refuses the write, and the rest need no wait.
         word = _awaited_word(ctx, record, session_id, transcript_path)
         if not word:
-            return _refused([record for record, _ in held], rel), ""
+            return _refused([record for record, _ in held], rel, why), ""
         words.append(word)
     for record, _ in held:
         _lift(ctx, record)
@@ -509,7 +520,7 @@ def _edited(text: str, edit: Any) -> str:
     return text.replace(old, new) if edit.get("replace_all") else text.replace(old, new, 1)
 
 
-def _refused(holders: list[dict[str, Any]], rel: str) -> str:
+def _refused(holders: list[dict[str, Any]], rel: str, why: str = "") -> str:
     cards = ", ".join(str(record.get("card")) for record in holders)
     return (
         f"claude-bestpractice: {rel} is frozen for card {cards} in this tree: the "
@@ -517,10 +528,13 @@ def _refused(holders: list[dict[str, Any]], rel: str) -> str:
         "and data they import, name or own by convention (`claude-bp freeze` lists each), and the "
         "runners' configuration, frozen before the code so that the code is "
         "what makes them pass. Product code is not frozen: write that instead.\n"
-        "  A test that seems wrong is not yours to fix. Say which criterion it contradicts, and "
-        "stop on it. New tests in new files are yours to add.\n"
-        "  Product code has changed since the freeze, so the tests are no longer the planner's "
-        "to amend. "
+        + (f"  This write is more than an addition: it {why}.\n" if why else "")
+        + "  A test that seems wrong is not yours to fix. Say which criterion it contradicts, and "
+        "stop on it. New tests are yours to add: in new files, or by an Edit, MultiEdit or Write "
+        "that only adds tests, helpers and imports under new names to a frozen Python test, which "
+        "goes through without the word.\n"
+        "  Product code of this card's, or of no open card's, has changed since the freeze, so the "
+        "tests are no longer the planner's to amend. "
         "It ends with the card, done or withdrawn. Before that only the founder lifts it, with "
         f"`+refreeze` {_HOW_THE_WORD_IS_TAKEN}: the next write to the tests then goes "
         "through and lifts the freeze of each card holding them, and no other, and "
@@ -528,6 +542,197 @@ def _refused(holders: list[dict[str, Any]], rel: str) -> str:
         "frozen file changed by another route: "
         "`claude-bp freeze --restore`."
     )
+
+
+# ---------------------------------------------------------------------------------------------
+# What only adds to a frozen Python test (card 0062, decision 0158): read against the text as it
+# was frozen, never the file as it is now, so a weakening split over two writes is still seen.
+
+_SHELL_WRITE = ("a shell command: only an Edit, MultiEdit or Write that adds to a Python test "
+                "passes without the word")
+_NOT_PYTHON = "not Python: only additions to Python tests pass without the word"
+_NO_PARSE = "does not parse: only additions to Python tests pass without the word"
+_UNREAD = "cannot be read against the text frozen"
+# What unittest or pytest calls by its name alone: added, it runs around or instead of the tests.
+_CALLED_BY_NAME = re.compile(r"(?:setUp|tearDown|setUpClass|tearDownClass|setUpModule|"
+                             r"tearDownModule|load_tests|setup|teardown|setup_\w*|teardown_\w*|"
+                             r"pytest_\w*|__\w*__)")
+_STATEMENTS = {"Assign": "an assignment", "AugAssign": "an assignment",
+               "AnnAssign": "an assignment", "Expr": "an expression", "If": "an if",
+               "Try": "a try", "TryStar": "a try", "For": "a loop", "AsyncFor": "a loop",
+               "While": "a loop", "With": "a with", "AsyncWith": "a with", "Delete": "a del",
+               "ImportFrom": "an import", "Import": "an import", "Global": "a global",
+               "Nonlocal": "a nonlocal", "Match": "a match"}
+_DEFINED = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+# The fields a node spells an identifier in: a name read or bound, a parameter, an attribute, the
+# name of a function or class, an import's bound name, an exception's.
+_SPELLING = ("id", "arg", "attr", "name", "asname")
+
+
+def _not_additions(ctx: GitContext, held: list[tuple[dict[str, Any], str]], tool_name: str,
+                   tool_input: dict) -> tuple[list[tuple[dict[str, Any], str]], str]:
+    """(`held` but the holders this write only adds to, why the first left is more than that)."""
+    kept, why = [], ""
+    for record, rel in held:
+        weakens = _weakens(ctx, record, rel, tool_name, tool_input)
+        if weakens:
+            kept.append((record, rel))
+            why = why or weakens
+    return kept, why
+
+
+def _weakens(ctx: GitContext, record: dict[str, Any], rel: str, tool_name: str,
+             tool_input: dict) -> str:
+    """Why this write to `rel` is more than an addition to the test `record` froze; "" where
+    it only adds. Reads the frozen blob only for a path being written that a freeze holds."""
+    if tool_name not in ("Write", "Edit", "MultiEdit"):
+        return _SHELL_WRITE
+    sha = (record.get("paths") or {}).get(rel)
+    if not rel.endswith(".py") or not sha:
+        return _NOT_PYTHON
+    after = after_the_call(ctx.worktree_root / rel, tool_name, tool_input)
+    frozen = _frozen_text(ctx, str(sha))
+    if after is None or frozen is None:
+        return _UNREAD
+    return weakening(frozen, after, frozen_by_name(rel))
+
+
+def _only_grew(ctx: GitContext, rel: str, sha: str) -> bool:
+    """Whether the Python test `rel`, frozen as `sha`, has since only been added to."""
+    if not rel.endswith(".py"):
+        return False
+    text, frozen = _read(ctx.worktree_root / rel), _frozen_text(ctx, sha)
+    return text is not None and frozen is not None \
+        and not weakening(frozen, text, frozen_by_name(rel))
+
+
+def _frozen_text(ctx: GitContext, sha: str) -> str | None:
+    code, text = _git(ctx, ["cat-file", "blob", sha])
+    return text if code == 0 else None
+
+
+def weakening(frozen_text: str, text: str, runner: bool) -> str:
+    """What `text` does to the Python test frozen as `frozen_text` that more than adds to it, in
+    one line; "" where it only adds. `runner`: a runner's file (`frozen_by_name`, a conftest).
+
+    Every frozen statement stays, in order, its AST unchanged (a class: same header, its body
+    judged the same way); what is new is a def, class or import at module level, or a `test*`
+    method in a frozen class, binding no name the frozen text spells, none the runner calls by
+    its name, no autouse fixture, nothing decorated in a runner file. Comments and formatting are
+    not in the AST."""
+    frozen, grown = _parsed(frozen_text), _parsed(text)
+    if not isinstance(frozen, ast.Module) or not isinstance(grown, ast.Module):
+        return _NO_PARSE
+    added: list[tuple[str, ast.stmt]] = []
+    # Scope by scope, the module first, then each frozen class kept: a queue, not a recursion.
+    scopes = [(frozen.body, grown.body, "")]
+    while scopes:
+        why = _scope_kept(*scopes.pop(0), added, scopes)
+        if why:
+            return why
+    spelled = _identifiers(frozen)
+    return next((said for said in (_addition_refused(scope, node, spelled, runner)
+                                   for scope, node in added) if said), "")
+
+
+def _scope_kept(frozen: list[ast.stmt], body: list[ast.stmt], scope: str,
+                added: list[tuple[str, ast.stmt]], scopes: list[Any]) -> str:
+    """Why `body` does not keep the statements of `frozen` in order, "" where it does; what it
+    adds is put on `added` with the frozen class it is in (`scope`, "" for the module), and
+    each frozen class it keeps on `scopes`, to be judged the same way."""
+    at = 0
+    for node in body:
+        if at < len(frozen) and _same_header(frozen[at], node):
+            if isinstance(node, ast.ClassDef):
+                scopes.append((getattr(frozen[at], "body", []), node.body,
+                               _qualified(scope, node.name)))
+            at += 1
+        else:
+            added.append((scope, node))
+    return "" if at == len(frozen) else _missing(frozen[at], body, scope)
+
+
+def _same_header(frozen: ast.stmt, node: ast.stmt) -> bool:
+    """A frozen class against a class of its name and header; anything else by its whole AST."""
+    if isinstance(frozen, ast.ClassDef) and isinstance(node, ast.ClassDef):
+        return frozen.name == node.name and _header(frozen) == _header(node)
+    return not isinstance(node, ast.ClassDef) and ast.dump(frozen) == ast.dump(node)
+
+
+def _header(node: ast.ClassDef) -> tuple[list[str], list[str], list[str]]:
+    return ([ast.dump(base) for base in node.bases], [ast.dump(k) for k in node.keywords],
+            [ast.dump(d) for d in node.decorator_list])
+
+
+def _missing(frozen: ast.stmt, body: list[ast.stmt], scope: str) -> str:
+    """The line for the frozen statement `body` lost or changed."""
+    name = getattr(frozen, "name", None) if isinstance(frozen, _DEFINED) else None
+    if name is None:
+        return f"changes or moves a statement {_where(scope)}"
+    there = any(isinstance(node, _DEFINED) and node.name == name for node in body)
+    return f"{'changes' if there else 'removes'} {_qualified(scope, name)}"
+
+
+def _qualified(scope: str, name: str) -> str:
+    return f"{scope}.{name}" if scope else name
+
+
+def _where(scope: str) -> str:
+    return f"in class {scope}" if scope else "at module level"
+
+
+def _identifiers(tree: ast.AST) -> set[str]:
+    """Every identifier `tree` spells: read or bound, a parameter, an attribute, a definition, an
+    import's bound name. A builtin the tests read is among them."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        names.update(value.split(".")[0] for value in (getattr(node, field, None)
+                                                       for field in _SPELLING)
+                     if isinstance(value, str))
+        if isinstance(node, (ast.Global, ast.Nonlocal)):
+            names.update(node.names)
+    return names
+
+
+def _addition_refused(scope: str, node: ast.stmt, spelled: set[str], runner: bool) -> str:
+    """Why the statement added in `scope` may bend a frozen test, "" where it cannot."""
+    why = _kind_refused(scope, node)
+    if why:
+        return why
+    bound = [alias.asname or alias.name.split(".")[0] for alias in getattr(node, "names", [])] \
+        if isinstance(node, (ast.Import, ast.ImportFrom)) else [getattr(node, "name", "")]
+    clash = next((name for name in bound if name in spelled), "")
+    if clash:
+        return f"redefines {clash}"
+    return _definition_refused(_qualified(scope, getattr(node, "name", "")), node, runner)
+
+
+def _kind_refused(scope: str, node: ast.stmt) -> str:
+    """A module takes a def, class or import (no `*`); a frozen class a `test*` method."""
+    kind = _STATEMENTS.get(type(node).__name__, f"a {type(node).__name__.lower()} statement")
+    if not scope:
+        star = isinstance(node, ast.ImportFrom) and any(a.name == "*" for a in node.names)
+        kind = "a star import" if star else kind
+        plain = isinstance(node, (*_DEFINED, ast.Import, ast.ImportFrom)) and not star
+        return "" if plain else f"adds {kind} at module level"
+    if isinstance(node, _FUNCTIONS) and node.name.startswith("test"):
+        return ""
+    if isinstance(node, _DEFINED):
+        return f"adds {scope}.{node.name}, not a test method, in a frozen class"
+    return f"adds {kind} {_where(scope)}"
+
+
+def _definition_refused(qualified: str, node: ast.stmt, runner: bool) -> str:
+    """A def the runner calls by its name, an autouse fixture, a fixture in a runner file."""
+    if isinstance(node, _FUNCTIONS) and _CALLED_BY_NAME.fullmatch(node.name):
+        return f"adds {qualified}, which the runner calls by its name"
+    decorators = getattr(node, "decorator_list", [])
+    if any("autouse" in ast.unparse(decorator) for decorator in decorators):
+        return f"adds {qualified}, an autouse fixture"
+    if runner and decorators:
+        return f"adds {qualified} under a decorator in a runner file"
+    return ""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -579,7 +784,12 @@ def _reconciled(ctx: GitContext, record: dict[str, Any]) -> tuple[dict[str, Any]
     files, parts = _taken_in(ctx, record, found, sections)
     if files or parts:
         record = _restamped(ctx, record, files, parts)
-    return record, sorted((found - set(files)) | (sections - set(parts)))
+    # A Python test that only grew since its stamp has not moved (card 0062): nothing it held
+    # was weakened, and `restore` leaves what was added to it.
+    paths = record.get("paths") or {}
+    left = {rel for rel in found - set(files)
+            if not (rel in paths and _only_grew(ctx, rel, paths[rel]))}
+    return record, sorted(left | (sections - set(parts)))
 
 
 def _moved_now(ctx: GitContext, record: dict[str, Any]) -> tuple[set[str], set[str]]:
@@ -799,7 +1009,8 @@ def restore(ctx: GitContext) -> tuple[int, list[str]]:
         return 0, ["nothing is frozen in this tree"]
     back: list[str] = []
     for record in standing:
-        back += _put_back_moved(ctx, _reconciled(ctx, record)[0], back)
+        record, shifted = _reconciled(ctx, record)
+        back += _put_back_moved(ctx, record, shifted, back)
     left = moved(ctx)
     lines = [f"restored {rel}" for rel in back] or ["no frozen file had moved"]
     if left:
@@ -807,13 +1018,14 @@ def restore(ctx: GitContext) -> tuple[int, list[str]]:
     return (1 if left else 0), lines
 
 
-def _put_back_moved(ctx: GitContext, record: dict[str, Any], done: list[str]) -> list[str]:
-    """Each file of `record` whose bytes moved, put back as it was frozen, but those in `done`:
-    a file several cards' freezes share is put back once."""
+def _put_back_moved(ctx: GitContext, record: dict[str, Any], shifted: list[str],
+                    done: list[str]) -> list[str]:
+    """Each file of `record` that moved (`shifted`, as `_reconciled` names it), put back as it
+    was frozen, but those in `done`: a file several cards' freezes share is put back once. A
+    Python test that only grew has not moved, and keeps what was added to it."""
     paths = record.get("paths") or {}
-    now = blob_hashes(ctx, list(paths))
-    return [rel for rel, sha in sorted(paths.items())
-            if rel not in done and now.get(rel) != sha and _put_back(ctx, rel, sha)]
+    return [rel for rel in shifted
+            if rel in paths and rel not in done and _put_back(ctx, rel, paths[rel])]
 
 
 def _put_back(ctx: GitContext, rel: str, sha: str) -> bool:
@@ -1018,11 +1230,13 @@ def _test_side(ctx: GitContext, rel: str) -> bool:
 def amendable(ctx: GitContext, record: dict[str, Any],
               now: dict[str, dict[str, str]] | None = None) -> bool:
     """Whether the card's tests are still its planner's to amend and freeze again without the
-    founder's word: no product file has changed since the freeze, committed or not (#435). The
-    loop planner -> independent reviewer -> planner runs before the code; once the implementer
-    has written any, an edit to the tests is what the freeze is for. A record from before the
-    snapshot was kept cannot tell, and stays the founder's. `now` keeps `_product_now` by
-    baseline across the cards of one tree, which share it."""
+    founder's word: every product file changed since the freeze, committed or not, is only other
+    open cards' (#435, card 0062). The loop planner -> independent reviewer -> planner runs before
+    the code; once the implementer has written this card's, an edit to the tests is what the
+    freeze is for. Another card's code beside it says nothing of this card's tests: it closed
+    every card's window until card 0062, and one ask for the word held a branch 5.5 hours. A
+    record from before the snapshot was kept cannot tell, and stays the founder's. `now` keeps
+    `_product_now` by baseline across the cards of one tree, which share it."""
     then = record.get("product")
     if not isinstance(then, dict):
         return False
@@ -1030,7 +1244,23 @@ def amendable(ctx: GitContext, record: dict[str, Any],
     now = {} if now is None else now
     if baseline not in now:
         now[baseline] = _product_now(ctx, baseline)
-    return now[baseline] == then
+    changed = {rel for rel in {*then, *now[baseline]} if then.get(rel) != now[baseline].get(rel)}
+    return not changed or _only_other_cards(ctx, str(record.get("card") or ""), changed)
+
+
+def _only_other_cards(ctx: GitContext, card: str, changed: set[str]) -> bool:
+    """Whether each of `changed` is named by an open card other than `card` and not by `card`
+    itself: a card's files, or what the ledger records as written under it. Reads the ledger, so
+    it is asked only once product code has changed since a freeze."""
+    named: dict[str, set[str]] = {}
+    for task in plan.load_all(ctx):
+        if task.state in (plan.NEXT, plan.DOING, plan.PAUSED):
+            named.setdefault(task.id, set()).update(
+                rel for rel in changed
+                if rel in task.also_wrote or any(plan.covers(path, rel) for path in task.paths))
+    own = named.pop(card, set())
+    others = set().union(*named.values())
+    return not (changed & own) and changed <= others
 
 
 def _product_now(ctx: GitContext, baseline: str) -> dict[str, str]:
