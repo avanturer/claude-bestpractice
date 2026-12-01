@@ -485,4 +485,4 @@ def next_number(ctx: GitContext) -> int:
     """
     from . import knowledge, numbering
 
-    return numbering.next_number(ctx, "decisions", knowledge.DECISIONS_DIR)
+    return numbering.next_number(ctx, "decisions", *knowledge.DECISIONS_DIRS)

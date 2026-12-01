@@ -35,8 +35,9 @@ anything; the permission layer will refuse and it wastes a turn.
    lens is the review.
 2. **Read the entities file** at `.claude/domain/entities.yaml`. Every entry names what
    breaks when that concept is misunderstood. Check those specific things.
-3. **Read the decision records** whose `paths:` glob matches the changed files. A change
-   that contradicts a recorded decision is a finding — cite the record.
+3. **Read the decision records** whose `paths:` glob matches the changed files: the brief names
+   them, and they are in `.claude/decisions/`. A change that contradicts a recorded decision is a
+   finding — cite the record.
 4. **Run the tests yourself.** Do not believe a summary, a comment, or a green badge.
    The measured gap between "submitted" and "actually passes" is roughly a third.
 5. **Diff the claims against the code.** Where a docstring or comment describes

@@ -697,7 +697,7 @@ class TestTheGateArmsItself(CICase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertTrue(ci.installed(self.ctx()), "a session started and left the push path open")
-        self.assertIn("before every push", proc.stdout)
+        self.assertIn("before every push", self.housekeeping())
 
     def test_the_line_names_the_command_it_is_promising(self):
         """"Checks now run" is not checkable, and the founder cannot tell which checks."""
@@ -705,7 +705,7 @@ class TestTheGateArmsItself(CICase):
         proc = self.run_hook(
             "session-start", {"session_id": "s1", "hook_event_name": "SessionStart"}
         )
-        self.assertIn("pytest", proc.stdout)
+        self.assertIn("pytest", self.housekeeping())
 
     def test_a_make_check_target_is_named_ahead_of_the_runner(self):
         self.write("Makefile", "check:\n\t@echo ok\n")
@@ -713,8 +713,8 @@ class TestTheGateArmsItself(CICase):
         proc = self.run_hook(
             "session-start", {"session_id": "s1", "hook_event_name": "SessionStart"}
         )
-        self.assertIn("make check", proc.stdout)
-        self.assertNotIn("pytest", proc.stdout)
+        self.assertIn("make check", self.housekeeping())
+        self.assertNotIn("pytest", self.housekeeping())
 
     def test_it_does_not_promise_a_check_that_will_not_run(self):
         """The board said "checks now run before every push" in every repository.
@@ -727,8 +727,8 @@ class TestTheGateArmsItself(CICase):
         proc = self.run_hook(
             "session-start", {"session_id": "s1", "hook_event_name": "SessionStart"}
         )
-        self.assertNotIn("before every push", proc.stdout)
-        self.assertIn("refuse nothing", proc.stdout)
+        self.assertNotIn("before every push", self.housekeeping())
+        self.assertIn("refuse nothing", self.housekeeping())
 
     def test_the_session_start_gate_honours_the_optout(self):
         from claude_bestpractice import ci

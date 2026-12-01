@@ -37,8 +37,6 @@ from .sessions import SessionRecord
 SESSION_START_BYTES = 3_550
 # The board's own share, the rest going to `session-start`'s lines.
 BOARD_BYTES = 2_600
-# Kept free for the line that says what was left off, and where it is.
-LEFT_OFF_LINE = 220
 # The least the board is given when `session-start`'s own lines leave less: its alerts and its
 # sessions block are what it is for.
 BOARD_FLOOR = 1_200
@@ -576,69 +574,26 @@ def cut(text: str, limit: int) -> str:
     return shortened.rsplit("\n", 1)[0] if "\n" in shortened else shortened
 
 
-def _notice_key(note: str) -> str:
-    """A notice by what it is about, not what it counts: its words before the first colon,
-    numbers taken out, so `AUTO MODE REFUSED 20 call(s)` is one notice at 20 and at 21."""
-    words = note.strip().split(":", 1)[0][:60]
-    return re.sub(r"\d+", "#", words)
+def keep_for_status(ctx: GitContext, notices: list[str], now: float | None = None) -> None:
+    """The start's housekeeping, kept for `claude-bp status` and never injected (card 0101).
 
-
-def fit_notices(ctx: GitContext, notices: list[str], room: int, now: float | None = None) -> str:
-    """As many of `notices` as fit in `room` bytes, the ones shown longest ago first, a notice
-    never shown before them all; the rest are kept for `claude-bp status` and named by count.
-
-    These are `session-start`'s lines about the repository's housekeeping (trees nobody is in,
-    branches nobody comes back to, what auto mode refused, the instruction layer's cost): true
-    at every start, and each acted on at one. All of them at every start were most of the 8.2 KB
-    (#393); in turn, each still reaches a session within a few starts. Decision 0115.
+    Trees nobody is in, branches nobody comes back to, what an upgrade repaired, the instruction
+    layer's cost: true at every start, and none of it changes what the session does now. Injected,
+    in turns or whole, it was 2-2.5k tokens at each start and compaction, and it pulled the model
+    toward tidying instead of the work it was started for. The founder reads them where he looks.
     """
-    now = time.time() if now is None else now
-    said = [note for note in notices if note.strip()]
+    said = [note.strip() for note in notices if note.strip()]
     with store.guarded_json(store.tier_b(ctx, NOTICES_FILE), default={}) as box:
         state = box[0] if isinstance(box[0], dict) else {}
-        held = state.get("shown")
-        shown: dict = held if isinstance(held, dict) else {}
-        kept = _chosen(said, shown, room)
-        shown = _remembered(said, shown, kept, now)
-        left = [said[index].strip() for index in range(len(said)) if index not in kept]
-        state.update(shown=shown, left=left, at=now)
+        state.pop("shown", None)
+        state.update(left=said, at=time.time() if now is None else now)
         box[0] = state
-    out = "".join(said[index] for index in sorted(kept))
-    if left:
-        out += (f"\n{len(left)} more notice(s), ~{rulescope.tokens(sum(map(size, left))):,} tokens, "
-                "left off this start for room: `claude-bp status` prints them, and the next start "
-                "shows the ones held back longest.")
-    return out
 
 
-def _chosen(said: list[str], shown: dict, room: int) -> list[int]:
-    """The indexes of `said` that fit in `room`, shown longest ago first; room for the line
-    naming the rest is kept while anything would be left."""
-    order = sorted(range(len(said)), key=lambda index: float(shown.get(_notice_key(said[index]), 0)))
-    total = sum(map(size, said))
-    kept: list[int] = []
-    used = 0
-    for index in order:
-        reserve = 0 if total - used - size(said[index]) <= 0 else LEFT_OFF_LINE
-        if used + size(said[index]) + reserve <= room:
-            kept.append(index)
-            used += size(said[index])
-    return kept
-
-
-def _remembered(said: list[str], shown: dict, kept: list[int], now: float) -> dict:
-    """When each notice said now was last shown, the ones in `kept` at `now`. Only these are
-    remembered: one that stopped holding drops out, so the file stays as long as the list of
-    things a start can say, and a notice that comes back is new again."""
-    keys = {_notice_key(note) for note in said}
-    out = {key: stamp for key, stamp in shown.items() if key in keys}
-    out.update({_notice_key(said[index]): now for index in kept})
-    return out
-
-
-# What only the founder can settle here, said once (#427). A repository with no knowledge layer,
-# or one whose Tier A git cannot see, heard both at every start, in turn with the housekeeping:
-# to sessions that can answer neither what the product is nor an exclude rule they did not write.
+# What only the founder can settle here, listed by `claude-bp status` and said at no start (#427,
+# card 0101). A repository with no knowledge layer, or one whose Tier A git cannot see, heard both
+# at every start: sessions can answer neither what the product is nor an exclude rule they did not
+# write.
 FOUNDERS_TODO = "FOR THE FOUNDER — only they can settle these; tell them once, then go on"
 
 
@@ -683,38 +638,8 @@ def _hidden(ctx: GitContext) -> str:
     )
 
 
-def founders_todo_line(ctx: GitContext) -> str:
-    """The founder's to-do, once per clone for each item, at the first start that has it; ""
-    otherwise. `claude-bp status` lists it until it is done."""
-    todo = founders_todo(ctx)
-    fresh = said_once(ctx, todo)
-    if not fresh:
-        return ""
-    return (f"\n{FOUNDERS_TODO} (said once; `claude-bp status` lists it until done):"
-            + "".join(f"\n- {todo[key]}" for key in fresh))
-
-
-def said_once(ctx: GitContext, notes: dict[str, str]) -> list[str]:
-    """The keys of `notes` not said before on this clone, remembered as said now.
-
-    By key alone, in Tier B, so once per clone: the words of an item change with the tree that
-    reads them (one tree's records not in git are not another's), and a fingerprint of them
-    said GIT CANNOT SEE again at nearly every start. A key no longer holding is forgotten, so an
-    item that comes back after it was settled is said again.
-    """
-    held_now = [key for key, note in notes.items() if note.strip()]
-    with store.guarded_json(store.tier_b(ctx, NOTICES_FILE), default={}) as box:
-        state = box[0] if isinstance(box[0], dict) else {}
-        held = state.get("once")
-        once = held if isinstance(held, dict) else {}
-        fresh = [key for key in held_now if key not in once]
-        state["once"] = {key: once.get(key, True) for key in held_now}
-        box[0] = state
-    return fresh
-
-
-def notices_left_off(ctx: GitContext) -> list[str]:
-    """The notices the last session start here left off the board, for `claude-bp status`."""
+def housekeeping(ctx: GitContext) -> list[str]:
+    """The notices the last session start here kept for `claude-bp status` (`keep_for_status`)."""
     state = store.read_json(store.tier_b(ctx, NOTICES_FILE), default={})
     left = state.get("left") if isinstance(state, dict) else None
     return [str(note) for note in left] if isinstance(left, list) else []

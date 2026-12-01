@@ -201,56 +201,6 @@ class TestTheBoardFitsItsBudget(StartupCase):
         self.assertLessEqual(board.size(body), board.SESSION_START_BYTES)
 
 
-class TestWhatIsSaidOnceIsNeverHeldBack(StartupCase):
-    def test_a_refresh_is_said_at_the_start_it_happened(self):
-        """True at one start only. In the rotation it came last among the notices never shown,
-        was left off for room, and no later start had it to show."""
-        from claude_bestpractice import board
-
-        self._crowd()
-        ctx = self.ctx()
-        proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
-                                               "source": "startup"})
-        body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("auto-mode policy: refreshed", body)
-        self.assertLessEqual(board.size(body), board.SESSION_START_BYTES)
-        self.assertNotIn("auto-mode policy", " ".join(board.notices_left_off(ctx)))
-
-
-class TestNoticesTakeTurns(StartupCase):
-    def test_a_notice_left_off_is_shown_next_and_listed_meanwhile(self):
-        from claude_bestpractice import board
-
-        ctx = self.ctx()
-        first, second = "\nТРЕТЬЕ: " + "а" * 200, "\nAUTO MODE REFUSED 20 call(s): " + "b" * 200
-        room = board.size(first) + 230
-        shown = board.fit_notices(ctx, [first, second], room, now=100.0)
-        self.assertIn(first, shown)
-        self.assertNotIn(second, shown)
-        self.assertIn("1 more notice(s)", shown)
-        self.assertEqual(board.notices_left_off(ctx), [second.strip()])
-        # The count in it moved; it is the same notice, and its turn has come.
-        again = board.fit_notices(ctx, [first, second.replace("20", "21")], room, now=200.0)
-        self.assertIn(second.replace("20", "21"), again)
-        self.assertNotIn(first, again)
-
-    def test_a_notice_that_stopped_holding_is_forgotten(self):
-        from claude_bestpractice import board, store
-
-        ctx = self.ctx()
-        board.fit_notices(ctx, ["\nTREE fuddy-a: gone"], 1_000, now=1.0)
-        board.fit_notices(ctx, ["\nTREE fuddy-b: gone"], 1_000, now=2.0)
-        state = store.read_json(store.tier_b(ctx, board.NOTICES_FILE), default={})
-        self.assertEqual(list(state["shown"]), ["TREE fuddy-b"])
-
-    def test_everything_that_fits_is_shown_with_no_line_about_room(self):
-        from claude_bestpractice import board
-
-        shown = board.fit_notices(self.ctx(), ["\none: a", "", "\ntwo: b"], 1_000)
-        self.assertEqual(shown, "\none: a\ntwo: b")
-        self.assertEqual(board.notices_left_off(self.ctx()), [])
-
-
 def _session_start():
     loader = importlib.machinery.SourceFileLoader("session_start", str(BIN / "session-start"))
     spec = importlib.util.spec_from_loader("session_start", loader)

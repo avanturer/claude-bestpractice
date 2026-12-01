@@ -99,7 +99,7 @@ class TestInbox(RepoCase):
     def test_next_number_increments(self):
         ctx = self.ctx()
         self.assertEqual(drafts.next_number(ctx), 1)
-        self.write(".claude/rules/decisions/0007-x.md", "---\ntitle: X\npaths: '**'\n---\n")
+        self.write(".claude/decisions/0007-x.md", "---\ntitle: X\npaths: '**'\n---\n")
         self.assertEqual(drafts.next_number(ctx), 8)
 
 

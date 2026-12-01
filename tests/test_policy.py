@@ -317,12 +317,14 @@ class TestAStandingRuleWhoseSubjectIsGone(RepoCase):
         self.rule("Always open issues at github.com/o/r/issues before starting.\n")
         self.assertEqual([], knowledge.stale_rules(self.ctx()))
 
-    def test_the_board_says_it_and_says_not_to_edit_the_file(self):
+    def test_the_status_says_it_and_says_not_to_edit_the_file(self):
+        from claude_bestpractice import board
+
         self.rule("Always read the production key from ops/prod_key.pem before deploying.\n")
-        proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("STANDING RULES OUT OF DATE", context)
-        self.assertIn("do not edit their file", context)
+        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
+        kept = " ".join(board.housekeeping(self.ctx()))
+        self.assertIn("STANDING RULES OUT OF DATE", kept)
+        self.assertIn("do not edit their file", kept)
 
     def test_the_board_is_silent_when_the_rules_match_the_tree(self):
         self.rule("Always prefer the smaller change.\n")

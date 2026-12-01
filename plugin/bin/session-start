@@ -382,10 +382,8 @@ def _unfinished_line(ctx: GitContext, cfg) -> str:
 def _knowledge_line(ctx: GitContext) -> str:
     """Where a new rule belongs, in a repository whose instruction layer is the founder's own.
 
-    A repository with NO layer is the founder's to settle, and `board.founders_todo_line` says
-    so once (#427): `Setup` fires on `--init`, and `claude-bp status` is a command the founder
-    runs, so on the ordinary install path nothing ever told a session the layer was missing,
-    and then the line said it at every start of a new repository.
+    A repository with NO layer is the founder's to settle, and `claude-bp status` lists it
+    (#427). Kept for `claude-bp status` with the rest of the start's housekeeping (card 0101).
     """
     if onboard.shape(ctx) != onboard.ANOTHER:
         return ""
@@ -535,74 +533,57 @@ def main() -> None:
 
     send_captured_defects(ctx)
 
-    # What this start did, or what holds for this session alone: said every time it holds.
+    # What changes what this session does now, and nothing else (card 0101): the mode it works
+    # in, a config or settings file that does not parse, its own card back after a restart, the
+    # tree it must work in, and a reload when it runs a superseded copy. The board goes first.
     body = "\n" + _autonomy_line(cfg.autonomy)
     body += _config_line(ctx, complaints)
-    body += _armed_line(ctx)
-    body += _swept_line(swept)
-    body += f"\n{leveled}" if leveled else ""
     body += _reclaimed_line(returned)
-    # What only the founder can settle — no knowledge layer, a Tier A git cannot see — said at
-    # the first start that has it, once per clone (#427, decision 0143).
-    with contextlib.suppress(Exception):
-        body += board.founders_todo_line(ctx)
-    # What `make ci` lacks, filed as cards once a day at most (decisions 0122, 0143).
-    with contextlib.suppress(Exception):
-        body += safetynet.line(ctx)
-    # The founder's global defaults, held by the plugin (decision 0117): written where due, and
-    # said only when something moved.
-    with contextlib.suppress(Exception):
-        body += globalsettings.line(globalsettings.apply(project=ctx.worktree_root))
-    # Once a week, every project's spend replayed at lower ceilings: local, no model call.
-    with contextlib.suppress(Exception):
-        body += spend.weekly_line(ctx)
     # Brought up to date here rather than named as a command, because the command was
     # refused by the classifier it exists to inform (#116). Writes nothing when nothing
     # moved, which is every session after the first.
     changed, standing = policy.refresh(ctx, cfg.test_command)
-    body += changed
+    body += standing
     line = _worktree_line(ctx, cfg, event.session_id)
     body += line
     # Only alongside the rule itself, and only for a tree outside `.claude/worktrees/`: empty
     # for a session already in a worktree, which is not about to be asked anything.
     body += worktree.permission_advice(ctx, event.session_id) if line else ""
-    # What this upgrade actually changed here, and only when it changed something.
-    body += migrate.repaired_line(repaired)
-    loose = migrate.line(ctx)
-    body += f"\n{loose}" if loose else ""
     # Empty on every session that is running what is installed, which is all of them
     # except the ones started before an update that no new chat or `/reload-plugins` followed.
     body += upgrade.stale_line()
-    # The plugin brings its own update to disk, in a process nobody waits on, at most every
-    # six hours, and says once what the last run brought (decision 0102). From every place
-    # a plugin installed for this project may have been installed from.
+
+    # The repository's housekeeping: what this start did and what holds until somebody acts on
+    # it. Kept for `claude-bp status` and never injected: none of it changes this session's work,
+    # and at 2-2.5k tokens a start it pulled the model toward tidying (card 0101).
+    housekeeping = [_armed_line(ctx), _swept_line(swept), f"\n{leveled}" if leveled else "", changed,
+                    migrate.repaired_line(repaired), migrate.line(ctx)]
+    # What `make ci` lacks, filed as cards once a day at most (decisions 0122, 0143); the
+    # founder's global defaults, held by the plugin (decision 0117); once a week, every project's
+    # spend replayed at lower ceilings.
     with contextlib.suppress(Exception):
-        body += selfupdate.line()
+        housekeeping.append(safetynet.line(ctx))
+    with contextlib.suppress(Exception):
+        housekeeping.append(globalsettings.line(globalsettings.apply(project=ctx.worktree_root)))
+    with contextlib.suppress(Exception):
+        housekeeping.append(spend.weekly_line(ctx))
+    # The plugin brings its own update to disk, in a process nobody waits on, at most every
+    # six hours (decision 0102). From every place a plugin installed for this project may have
+    # been installed from.
+    with contextlib.suppress(Exception):
+        housekeeping.append(selfupdate.line())
         selfupdate.start([ctx.worktree_root, worktree.main_checkout(ctx),
                           *[Path(p) for p in [os.environ.get("CLAUDE_PROJECT_DIR", "")] if p]])
+    housekeeping += [_stranded_line(ctx), _removable_line(ctx), _unfinished_line(ctx, cfg),
+                     limits.line(ctx), _knowledge_line(ctx), _stale_rules_line(ctx),
+                     knowledge.rules_growth(ctx)]
+    board.keep_for_status(ctx, housekeeping)
 
-    # The board goes first and fits what these lines leave of the budget, the fence it is
-    # carried in counted; under `BOARD_FLOOR` it is cut rather than lose its sessions block.
+    # The board fits what these lines leave of the budget, the fence it is carried in counted;
+    # under `BOARD_FLOOR` it is cut rather than lose its sessions block.
     budget = board.SESSION_START_BYTES - board.size(hookio.fence("", hookio.MAX_ADDITIONAL_CONTEXT_CHARS))
-    room = max(board.BOARD_FLOOR, min(board.BOARD_BYTES, budget - board.size(body) - board.LEFT_OFF_LINE))
+    room = max(board.BOARD_FLOOR, min(board.BOARD_BYTES, budget - board.size(body)))
     body = board.render(ctx, me, others, len(reaped), leases, budget=room) + body
-    # The repository's housekeeping: true at every start until somebody acts on it, so they
-    # take turns in what is left of the budget, longest unshown first (decision 0115).
-    notices = [_stranded_line(ctx),
-               # Both empty in the steady state, and the steady state is what the removal
-               # above produces: a tree whose work is in and whose cards are closed is gone
-               # before this line could name it.
-               _removable_line(ctx),
-               _unfinished_line(ctx, cfg),
-               # Silent until a status line has run once, and again when the numbers go stale.
-               limits.line(ctx),
-               _knowledge_line(ctx),
-               _stale_rules_line(ctx),
-               # Silent until the layer actually grew, and silent again once it is trimmed back.
-               knowledge.rules_growth(ctx),
-               # A settings file that does not parse, or the founder's rules that do nothing.
-               standing]
-    body += board.fit_notices(ctx, notices, budget - board.size(body))
     # After compaction only, with a ceiling of its own: it is the work in flight, not a notice.
     body += _restored_line(ctx, event)
 

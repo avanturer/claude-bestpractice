@@ -3,7 +3,7 @@
 
 Drafts are collected automatically from the moments a human overruled the agent — the
 only content in a session that is provably non-derivable. This command lists them and
-promotes one into `.claude/rules/decisions/`.
+promotes one into `.claude/decisions/`.
 
 Accepting is deliberately the one place a human is required. The layer is worth its
 tokens only if it is true; auto-accepting would pollute it, and manual authoring is
@@ -97,7 +97,7 @@ def _report_collisions(ctx, draft: dict, just_written: str) -> None:
         print(f"  [{number}] {title}")
     numbers = ",".join(number for number, _, _ in clashing)
     print(f"If this replaces them: claude-bp-decide accept <id> --supersedes {numbers}")
-    print("They stay live, and stay in every session's context, until something retires them.")
+    print("They stay live, and are named to every reviewer of their files, until something retires them.")
 
 
 def cmd_accept(ctx, wanted: str, supersedes: str = "") -> int:

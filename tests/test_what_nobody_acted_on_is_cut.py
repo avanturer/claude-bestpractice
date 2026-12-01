@@ -54,18 +54,6 @@ class TestTheBoardSaysNoneOfIt(RepoCase):
         self.assertNotIn("PermissionDenied", hooks)
         self.assertFalse((BIN / "permission-denied").exists())
 
-    def test_git_cannot_see_is_said_once_per_clone_whatever_the_tree_counts(self):
-        exclude = self.ctx().common_dir / "info" / "exclude"
-        exclude.parent.mkdir(parents=True, exist_ok=True)
-        with exclude.open("a", encoding="utf-8") as handle:
-            handle.write(f"\n{store.TIER_A_DIRNAME}/\n")
-        self.assertIn("GIT CANNOT SEE", self.start())
-        # One record git cannot see now, where the first start counted none.
-        self.write(f"{store.TIER_A_DIRNAME}/attempts/0001-a-dead-end.md", "---\ntitle: x\n---\n")
-        self.assertNotIn("GIT CANNOT SEE", self.start("b2"))
-        tree = self.add_worktree("feat-other")
-        self.assertNotIn("GIT CANNOT SEE", self.start("b3", cwd=tree))
-
 
 class TestTheMigrationGateNeedsNoStage(RepoCase):
     def test_destructive_ddl_is_refused_in_a_repository_with_nothing_else(self):

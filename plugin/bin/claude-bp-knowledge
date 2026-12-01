@@ -163,6 +163,7 @@ def cmd_decision(ctx, title: str, paths: str) -> int:
                     .replace("src/**", paths.strip() or "src/**")
                     .replace("<YYYY-MM-DD>", time.strftime("%Y-%m-%d")), encoding="utf-8")
     index = ctx.worktree_root / knowledge.RULES_DIR / knowledge.INDEX
+    index.parent.mkdir(parents=True, exist_ok=True)
     index.write_text(knowledge.build_index(ctx), encoding="utf-8")
     print(path.relative_to(ctx.worktree_root).as_posix())
     return 0

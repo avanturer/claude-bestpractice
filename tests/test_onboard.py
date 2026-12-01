@@ -222,15 +222,14 @@ class TestALayerInAnotherShapeIsNotAnAbsentOne(RepoCase):
 
     def test_the_board_stops_saying_there_is_none(self):
         self.theirs()
-        proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
+        context = self.housekeeping() + self.cli("status").stdout
         self.assertNotIn("no knowledge layer here yet", context)
         self.assertIn("knowledge layer: 9 instruction file(s) here", context)
 
     def test_the_board_still_says_so_when_there_genuinely_is_none(self):
-        proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("no knowledge layer here yet", context)
+        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
+        self.assertIn("no knowledge layer here yet", self.cli("status").stdout)
 
     def test_what_the_founders_layer_costs_every_turn_is_counted(self):
         """This plugin itemises its own always-on context to the byte and holds itself

@@ -128,12 +128,12 @@ def cmd_status(ctx) -> int:
         for item in mine:
             print(f"  [{str(item.get('id', ''))[:8]}] {str(item.get('text', ''))[:200]}")
 
-    # What the last session start here held back for room, said in full where the founder
-    # and a session asking look (decision 0115).
-    held_back = board.notices_left_off(ctx)
-    if held_back:
-        heading("LEFT OFF THE LAST SESSION START FOR ROOM")
-        for note in held_back:
+    # The repository's housekeeping as the last session start here found it: kept here, never
+    # injected into a session (card 0101).
+    kept = board.housekeeping(ctx)
+    if kept:
+        heading("HOUSEKEEPING, AS THE LAST SESSION START HERE FOUND IT")
+        for note in kept:
             print(f"  {note}")
 
     # What only the founder can settle. A session start says it once (#427); this says it
@@ -293,14 +293,9 @@ def cmd_rules(ctx, since: str, accept_dropped: bool, probe: bool, only: str) -> 
               "need beside them, every line kept, and a reference read only while doing one "
               "kind of work into a skill.")
     scoped = [rule for rule in rulescope.rules(ctx) if rule.paths]
-    records = [rule for rule in scoped if "/decisions/" in rule.shown]
     heading(f"SCOPED: {len(scoped)} rule(s)")
     for rule in scoped:
-        if rule in records:
-            continue
         print(f"  {rule.shown}  ({', '.join(rule.paths)})")
-    if records:
-        print(f"  and {len(records)} decision record(s), each beside the files it names")
     failed = False
     doubled = rulescope.duplicate_servers(ctx)
     heading("MCP SERVERS CONNECTED MORE THAN ONCE")

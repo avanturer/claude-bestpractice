@@ -1857,7 +1857,10 @@ class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
             self.assertNotIn(secret, signal.read_text(encoding="utf-8"))
         self.assertNotIn("MIIEowIBAAKCAQEAu1SU1Lf", checkpoint.read_text(encoding="utf-8"))
         self.assertIn("redis-master", signal.read_text(encoding="utf-8"), "only the secret goes")
-        self.assertIn("signal or checkpoint", proc.stdout, "a repair that rewrites files says so")
+        from claude_bestpractice import board
+
+        self.assertIn("signal or checkpoint", " ".join(board.housekeeping(self.ctx())),
+                      "a repair that rewrites files says so, in `claude-bp status`")
 
     def test_a_clean_file_is_not_touched(self):
         clean = self.write(".claude/signals/clean.md", "```text\nmessage: KeyError 'rate'\n```\n")

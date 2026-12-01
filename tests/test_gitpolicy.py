@@ -1018,8 +1018,8 @@ class TestTreesTheSweepCannotClearAreNamed(PolicyCase):
     def test_the_board_says_it_and_never_discards_anything(self):
         tree = self.provisioned("dead", "a task nobody finished")
         (tree / "wip.py").write_text("x = 1\n", encoding="utf-8")
-        proc = self.run_hook("session-start", {"session_id": "fresh", "hook_event_name": "SessionStart"})
-        context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.run_hook("session-start", {"session_id": "fresh", "hook_event_name": "SessionStart"})
+        context = self.housekeeping()
         self.assertIn("ABANDONED WORKTREES", context)
         self.assertIn("Ask the founder before discarding", context)
         self.assertTrue((tree / "wip.py").exists(), "the report must never delete the work")
@@ -1161,12 +1161,12 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         from claude_bestpractice import worktree
 
         worktree.provision(self.ctx(), "abandoned", "dead-session")
-        proc = self.run_hook(
+        self.run_hook(
             "session-start",
             {"session_id": "fresh", "hook_event_name": "SessionStart", "cwd": str(self.repo)},
             cwd=self.repo,
         )
-        body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        body = self.housekeeping()
         self.assertIn("removed 1 unused worktree", body)
         self.assertIn("nothing committed is gone", body)
         # Said as it is true: the branch of this very tree was merged and went with it.

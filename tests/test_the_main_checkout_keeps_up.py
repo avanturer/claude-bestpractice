@@ -26,9 +26,11 @@ class TestTheMainCheckoutIsBroughtUp(RepoCase):
         self.trunk = git(["rev-parse", "origin/main"], self.repo).strip()
 
     def start(self, session_id: str = "s1", cwd=None) -> str:
+        """What the start said, and what it kept for `claude-bp status` (card 0101)."""
         proc = self.run_hook("session-start", {"session_id": session_id,
                                                "hook_event_name": "SessionStart"}, cwd=cwd)
-        return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        return said + "\n" + self.housekeeping(cwd)
 
     def head(self) -> str:
         return git(["rev-parse", "HEAD"], self.repo).strip()

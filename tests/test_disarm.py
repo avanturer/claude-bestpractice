@@ -630,7 +630,7 @@ class TestTheDecisionIndexKeepsTheNewest(RepoCase):
 
         for i in range(1, 26):
             self.write(
-                f".claude/rules/decisions/{i:04d}-decision-{i}.md",
+                f".claude/decisions/{i:04d}-decision-{i}.md",
                 f"---\ntitle: Decision {i}\n---\n\n## Decision\nx\n",
             )
         index = knowledge.build_index(self.ctx())
@@ -638,7 +638,7 @@ class TestTheDecisionIndexKeepsTheNewest(RepoCase):
         self.assertNotIn("[0001]", index, "the oldest was kept over the newest")
 
         claimed = int(index.split("... ")[1].split(" older")[0])
-        listed = index.count("— `decisions/")
+        listed = index.count("— `.claude/decisions/")
         self.assertEqual(claimed + listed, 25, "the dropped count does not add up")
 
 
