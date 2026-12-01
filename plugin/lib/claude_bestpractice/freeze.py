@@ -48,7 +48,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Iterator
 
 try:
     import tomllib
@@ -1175,40 +1175,66 @@ class _Walk:
         return {rel for folder in self.loaders for rel in self.under(folder)
                 if _spelled(rel[len(folder) + 1:] if folder else rel, self.literals)}
 
-    def path_names(self, rel: str, tree: ast.AST | None = None, depth: int = 0) -> dict[str, str]:
+    def path_names(self, rel: str, tree: ast.AST | None = None) -> dict[str, str]:
         """The static paths (`_static_path`) the Python file `rel` binds, those it imports from
         another Python file of the tree included, by `from x import NAME` or `import x` (as
-        `x.NAME`), re-exports followed `_IMPORT_DEPTH` files deep. Each file is read once; a file
-        that imports itself back sees only `__file__` of the other."""
-        if tree is None and rel in self._envs:
-            return self._envs[rel]
-        self._envs[rel] = {"__file__": rel}
+        `x.NAME`), re-exports followed `_IMPORT_DEPTH` files deep (`_names`)."""
+        return self._names(rel, tree, ())[0]
+
+    def _names(self, rel: str, tree: ast.AST | None,
+               stack: tuple[str, ...]) -> tuple[dict[str, str], bool]:
+        """(`path_names` of `rel` read with the files of `stack` being imported, whether that is
+        whole). A file met again on the stack, or past `_IMPORT_DEPTH`, gives only `__file__` and
+        is not whole; only a whole answer is kept, so no answer depends on the order files are
+        read."""
+        if rel in self._envs:
+            return self._envs[rel], True
+        if rel in stack or len(stack) > _IMPORT_DEPTH:
+            return {"__file__": rel}, False
         tree = tree if tree is not None else _parsed(_scanned(self.root / rel) or "")
-        if tree is None or depth > _IMPORT_DEPTH:
-            return self._envs[rel]
-        imported: dict[str, str] = {}
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.Import, ast.ImportFrom)):
-                imported.update(self._paths_imported(node, _dir_of(rel), depth))
-        self._envs[rel] = _path_names(tree, rel, imported)
-        return self._envs[rel]
+        if tree is None:
+            return {"__file__": rel}, True
+        env, whole = self._module_level(tree, rel, (*stack, rel))
+        env = _path_names(tree, env)
+        if whole:
+            self._envs[rel] = env
+        return env, whole
+
+    def _module_level(self, tree: ast.AST, rel: str,
+                      stack: tuple[str, ...]) -> tuple[dict[str, str], bool]:
+        """The names `rel` binds at module level, statement by statement as Python runs them: an
+        assignment after an import rebinds the name, to a static path or to none."""
+        env = {"__file__": rel}
+        whole = True
+        for statement in _in_order(getattr(tree, "body", [])):
+            if isinstance(statement, (ast.Import, ast.ImportFrom)):
+                imported, complete = self._paths_imported(statement, _dir_of(rel), stack)
+                env.update(imported)
+                whole = whole and complete
+            elif _binds_one_name(statement):
+                _rebind(env, statement)
+        return env, whole
 
     def _paths_imported(self, node: ast.Import | ast.ImportFrom, here: str,
-                        depth: int) -> dict[str, str]:
-        """The static paths an import statement in `here` brings in, by the name each is bound
-        to: `from x import NAME as N` by `N`, `import x` by `x.NAME`."""
+                        stack: tuple[str, ...]) -> tuple[dict[str, str], bool]:
+        """(the static paths an import statement in `here` brings in, by the name each is bound
+        to: `from x import NAME as N` by `N`, `import x` by `x.NAME`; whether that is whole)."""
         if isinstance(node, ast.ImportFrom):
-            return _taken(self._module_paths(here, node.module or "", node.level, depth), node)
+            env, whole = self._module_paths(here, node.module or "", node.level, stack)
+            return _taken(env, node), whole
         found: dict[str, str] = {}
+        whole = True
         for alias in node.names:
-            env = self._module_paths(here, alias.name, 0, depth)
+            env, complete = self._module_paths(here, alias.name, 0, stack)
+            whole = whole and complete
             found.update({f"{alias.asname or alias.name}.{name}": path
                           for name, path in env.items() if name != "__file__"})
-        return found
+        return found, whole
 
-    def _module_paths(self, here: str, module: str, level: int, depth: int) -> dict[str, str]:
+    def _module_paths(self, here: str, module: str, level: int,
+                      stack: tuple[str, ...]) -> tuple[dict[str, str], bool]:
         source = _module_source(here, module, level, self.bases(here), self.files)
-        return {} if source is None else self.path_names(source, depth=depth + 1)
+        return ({}, True) if source is None else self._names(source, None, stack)
 
     def matching(self, patterns: list[str] | list[str | None]) -> set[str]:
         """The files a glob of `patterns` (paths from the root, None for none) matches, as
@@ -1453,10 +1479,11 @@ def _python_paths(tree: ast.AST, rel: str, walk: _Walk) -> tuple[set[str], set[s
     return opened | walk.matching(globs), loaders  # type: ignore[return-value]
 
 
-def _path_names(tree: ast.AST, rel: str, imported: dict[str, str]) -> dict[str, str]:
-    """`__file__`, the static paths `imported` from other files, and every name the file binds to a
-    static path (`_static_path`), the first binding that is one standing."""
-    env = {**imported, "__file__": rel}
+def _path_names(tree: ast.AST, env: dict[str, str]) -> dict[str, str]:
+    """`env`, what the file binds at module level, and every name it binds elsewhere (in a function)
+    to a static path (`_static_path`) and not at module level, the first binding that is one
+    standing."""
+    env = dict(env)
     bindings = [(node.targets[0] if isinstance(node, ast.Assign) else node.target, node.value)
                 for node in ast.walk(tree) if _binds_one_name(node)]
     grown = True
@@ -1467,6 +1494,29 @@ def _path_names(tree: ast.AST, rel: str, imported: dict[str, str]) -> dict[str, 
         env.update(bound)
         grown = bool(bound)
     return env
+
+
+def _in_order(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """The module-level statements of `body` in the order they run, those inside an `if`, `try`,
+    `with` or loop included; a function's or a class's own are not module-level."""
+    for statement in body:
+        yield statement
+        if not isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            blocks = [getattr(statement, field, None) for field in ("body", "orelse", "finalbody")]
+            blocks += [handler.body for handler in getattr(statement, "handlers", [])]
+            for block in blocks:
+                yield from _in_order(block) if isinstance(block, list) else ()
+
+
+def _rebind(env: dict[str, str], node: ast.Assign | ast.AnnAssign) -> None:
+    """Bind the name `node` assigns in `env`: to the static path its value is, or to none."""
+    target = node.targets[0] if isinstance(node, ast.Assign) else node.target
+    path = _static_path(node.value, env) if node.value is not None else None
+    name = target.id  # type: ignore[union-attr]
+    if path is None:
+        env.pop(name, None)
+    else:
+        env[name] = path
 
 
 def _binds_one_name(node: ast.AST) -> bool:

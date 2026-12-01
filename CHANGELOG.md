@@ -15,7 +15,8 @@
   Also reached: TypeScript and JavaScript imports through `tsconfig`/`jsconfig` `paths`/`baseUrl`
   and jest's `moduleNameMapper` in `package.json`, else as a path; bare names in `pytest_plugins` and
   `import_module('x')`; Python paths built from `__file__` or from a root another test file binds
-  (`from helpers import REPO_ROOT`), evaluated statically; a test file a
+  (`from helpers import REPO_ROOT`), evaluated statically, bindings in the order Python runs them
+  and the same whatever order the tests are read in; a test file a
   frozen test imports (`from test_base import Base`) where it lies in a test directory or beside a
   frozen test, never product code shaped like one (`testcount.py`). Held by convention: a test's
   jest or syrupy snapshots, Go's `testdata/`, `.golden` files named for it; what a test lists of a

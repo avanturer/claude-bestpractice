@@ -330,6 +330,40 @@ class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
         self.assertHolds(held, "tests/fixtures/cases/a.json", "tests/fixtures/other/c.json")
         self.assertLeaves(held, "tests/fixtures/cases/b.json", "tests/fixtures/other/d.json")
 
+    def test_a_name_the_file_binds_after_importing_it_is_its_own(self):
+        self.write("tests/helpers.py", "from pathlib import Path\nHERE = Path(__file__).parent\n")
+        self.write("tests/data/x.json", "{}\n")
+        self.write("tests/unit/data/x.json", "{}\n")
+        self.write("tests/unit/test_a.py", "from pathlib import Path\nfrom helpers import *\n"
+                   "HERE = Path(__file__).parent\nDATA = HERE / 'data' / 'x.json'\n")
+        held = self.held("tests/unit/test_a.py")
+        self.assertHolds(held, "tests/unit/data/x.json")
+        self.assertLeaves(held, "tests/data/x.json")
+
+    def test_an_import_cycle_holds_the_same_in_any_order(self):
+        self.write("tests/helpers.py", "from pathlib import Path\nimport kit\n"
+                   "REPO_ROOT = Path(__file__).resolve().parent.parent\n")
+        self.write("tests/kit.py", "from helpers import REPO_ROOT as ROOT\n")
+        self.write("tests/data/b.json", "{}\n")
+        self.write("tests/test_a.py", "import helpers\n")
+        self.write("tests/test_b.py", "from kit import ROOT\n"
+                   "B = ROOT / 'tests' / 'data' / 'b.json'\n")
+        for tests in (["tests/test_b.py"], ["tests/test_a.py", "tests/test_b.py"],
+                      ["tests/test_b.py", "tests/test_a.py"]):
+            self.assertHolds(self.held(*tests), "tests/data/b.json")
+
+    def test_a_chain_cut_by_depth_does_not_cut_a_shorter_one(self):
+        self.write("tests/h4.py", "from pathlib import Path\n"
+                   "ROOT = Path(__file__).resolve().parent.parent\n")
+        for upper, lower in (("h3", "h4"), ("h2", "h3"), ("h1", "h2")):
+            self.write(f"tests/{upper}.py", f"from {lower} import ROOT\n")
+        self.write("tests/data/c.json", "{}\n")
+        self.write("tests/test_a.py", "from h1 import ROOT\n")
+        self.write("tests/test_c.py", "from h4 import ROOT\n"
+                   "C = ROOT / 'tests' / 'data' / 'c.json'\n")
+        for tests in (["tests/test_c.py"], ["tests/test_a.py", "tests/test_c.py"]):
+            self.assertHolds(self.held(*tests), "tests/data/c.json")
+
     def test_a_root_level_test(self):
         self.write("fixtures/a.json", "{}\n")
         self.write("fixtures/b.json", "{}\n")
