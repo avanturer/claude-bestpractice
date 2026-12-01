@@ -182,23 +182,34 @@ def _new_strings(tool: str, tool_input: dict) -> list[str] | None:
 
 
 def lines_written(path: Path, strings: list[str] | None) -> set[int] | None:
-    """The lines of `path` as it stands that hold one of `strings`, or None for every line. A
-    string no longer in the file was written away by a later call of the batch, whose own
-    string marks what took its place; an empty one deleted, and wrote no line."""
+    """The lines of `path` as it stands that `strings` wrote, or None for every line.
+
+    A string is found as a run of whole lines, every place it stands. One that stands only
+    inside a line is an edit within it: the whole file. One a later call of the batch changed
+    marks those of its lines that still stand whole; the lines that call wrote, its own string
+    marks. None too when `strings` is None: a Write, or a call without its string. An empty
+    string deleted, and wrote no line."""
     if strings is None:
         return None
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return None
+    held = text.splitlines()
     lines: set[int] = set()
-    for string in strings:
-        at = text.find(string) if string else -1
-        while at >= 0:
-            first = text.count("\n", 0, at) + 1
-            lines.update(range(first, first + string.rstrip("\n").count("\n") + 1))
-            at = text.find(string, at + len(string))
+    for string in filter(None, (string.strip("\r\n") for string in strings)):
+        wrote = string.splitlines()
+        runs = _runs(held, wrote)
+        if not runs and string in text:
+            return None
+        lines.update(runs or {at + 1 for at, line in enumerate(held) if line.strip() and line in wrote})
     return lines
+
+
+def _runs(held: list[str], wrote: list[str]) -> set[int]:
+    """The lines, 1-based, of each run of `held` equal to `wrote`."""
+    return {at + 1 + k for at in range(len(held) - len(wrote) + 1)
+            if held[at:at + len(wrote)] == wrote for k in range(len(wrote))}
 
 
 def lintable(path: Path) -> bool:

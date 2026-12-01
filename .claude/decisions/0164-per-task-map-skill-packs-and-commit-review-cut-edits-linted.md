@@ -14,9 +14,9 @@ uninstalls `curated` where it installed it; `landing-not-slop` stays as its own 
 `extras/`; the weekly job watches only gitleaks, 0142); **`review-commit`** (supersedes 0074;
 repair 0072); **`pr-opened` at PostToolUse for edits**: PostToolBatch's `tool_calls` carry each
 edit's `new_string` and no patch (measured on 2.1.333), so an edit's lines are where its string
-stands in the file the batch left; a `Write` or a call without its string is the whole file.
-Revises 0112's mechanism, not its rule; repair 0074 removes `edits-to-lint.json` and
-`skill-uses.json`. Peer notices about one pair of sessions gather (`inbox.gather`): a waiting
+stands as whole lines in the file the batch left; a `Write`, a call without its string, or a
+string not found whole is the whole file. Revises 0112's mechanism, not its rule. A repair
+deletes in a working tree only what git does not track there (`migrate.drop_untracked`). Peer notices about one pair of sessions gather (`inbox.gather`): a waiting
 notice takes in each next file and goes once none joined for 30 s (cards 0075, 0080).
 
 ## Why
@@ -35,5 +35,5 @@ Three hook processes per edit cost about 230 ms each, for what the batch already
 - Gathering notices at PostToolBatch: it needs the repository every batch, the cost cut here.
 
 ## Cost accepted
-A short `new_string` that also stands elsewhere marks those lines too. A notice arrives at least
+A line identical to an edit's is marked too; an edit within a line lints the whole file. A notice arrives at least
 30 s after its last file, at the recipient's next call.

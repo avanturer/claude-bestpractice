@@ -58,21 +58,6 @@ class TestTheCommitReviewLeavesNothing(RepoCase):
         self.assertIn("0072-let-go-of-the-commit-review", migrate._REPAIRS)
 
 
-class TestTheSkillPacksLeaveNothing(RepoCase):
-    def test_the_count_of_skills_read_and_the_edits_kept_for_a_lint_go(self):
-        ctx = self.ctx()
-        for name in ("skill-uses.json", "edits-to-lint.json"):
-            path = store.tier_b(ctx, name)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("{}")
-        said = migrate._let_go_of_what_nothing_reads(ctx)
-        self.assertIn("skill-uses.json", said)
-        self.assertIn("edits-to-lint.json", said)
-        self.assertFalse(store.tier_b(ctx, "edits-to-lint.json").exists())
-        self.assertEqual("", migrate._let_go_of_what_nothing_reads(ctx))
-        self.assertIn("0074-let-go-of-what-nothing-reads", migrate._REPAIRS)
-
-
 class TestTheLandingSkillIsInstalledOnRequest(unittest.TestCase):
     def test_the_marketplace_lists_it_as_a_plugin_of_its_own_and_no_pack(self):
         market = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))

@@ -34,12 +34,12 @@ its items below; the founder merges the chain whole.
 - **Cut** (card 0105, decision 0164): the map handed to each subagent's task and its cache
   (repair 0073); the skill packs, `curated`, `claude-bp skills` and the skill counting, about
   1,110 always-on tokens in every session (the plugin uninstalls `curated` where it installed it,
-  Claude Code removes the packs at the next start); `review-commit` (repair 0072 removes its
-  reports and the board items it opened). `landing-not-slop` stays, installed on request:
+  Claude Code removes the packs at the next start); `review-commit` (repair 0072 removes the
+  reports git does not track and the board items it opened; a repair deletes nothing committed). `landing-not-slop` stays, installed on request:
   `claude plugin install landing-not-slop@claude-bestpractice`.
 - **One hook process per batch of edits, not three per edit**: the project's linter reads the
-  lines found by each edit's `new_string` in the file the batch left (decision 0112 revised).
-  Repair 0074 removes the Tier B files nothing reads any more.
+  lines each edit's `new_string` stands on as whole lines in the file the batch left, and the
+  whole file where it stands on none (decision 0112 revised).
 - **Peer notices about one pair of sessions come as one message naming every file** (cards 0075,
   0080), once no file has joined for 30 s.
 - **The independent reviewer may name a simpler change**, worth fixing and never blocking, only

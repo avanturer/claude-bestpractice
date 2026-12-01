@@ -285,8 +285,8 @@ class WrittenLinesCase(unittest.TestCase):
             "edits": [{"old_string": "x", "new_string": "a = 1"},
                       {"old_string": "y", "new_string": "d = 4"}]}}))
 
-    def test_a_string_written_away_and_a_deletion_mark_nothing(self) -> None:
-        self.assertEqual(set(), self.lines(self.an_edit("gone = 0"), self.an_edit("")))
+    def test_a_deletion_marks_nothing(self) -> None:
+        self.assertEqual(set(), self.lines(self.an_edit("")))
 
     def test_a_write_or_an_edit_without_its_string_is_every_line(self) -> None:
         self.assertIsNone(self.lines({"tool_name": "Write", "tool_input": {

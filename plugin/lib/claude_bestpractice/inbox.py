@@ -159,7 +159,7 @@ def _gathered(ctx: GitContext, recipient: str, topic: str, item: str, say: str,
         same = [note for note in notes if note.get("topic") == topic and not note.get("stale")]
         if any(_told(note, item, now) for note in same):
             return False
-        waiting = next((note for note in same if note.get("delivered_at") is None), None)
+        waiting = _joinable(same, now)
         if waiting is None:
             waiting = {"key": topic, "topic": topic, "items": [], "from": sender,
                        "created_at": now, "delivered_at": None, "asks": False, "answered_at": None}
@@ -169,6 +169,13 @@ def _gathered(ctx: GitContext, recipient: str, topic: str, item: str, say: str,
         waiting["text"] = " ".join(say.replace("{items}", ", ".join(waiting["items"])).split())[:MAX_CHARS]
         box[0] = _pruned(notes, now)
     return True
+
+
+def _joinable(notes: list[dict], now: float) -> dict | None:
+    """The notice of `notes` still waiting that a next item may join: not one that would go stale
+    before a quiet `GATHER_SECONDS` could send it."""
+    return next((note for note in notes if note.get("delivered_at") is None
+                 and now - float(note.get("created_at") or now) < STALE_SECONDS - GATHER_SECONDS), None)
 
 
 def _told(note: dict, item: str, now: float) -> bool:

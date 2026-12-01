@@ -31,6 +31,7 @@ import calendar
 import contextlib
 import hashlib
 import json
+import os
 import re
 import subprocess
 import time
@@ -1241,6 +1242,41 @@ def _git_out(tree: Path, args: list[str]) -> str:
     return done.stdout if done.returncode == 0 else ""
 
 
+def drop_untracked(tree: Path, paths: list[Path]) -> int:
+    """Remove from `tree` each file of `paths`, or under a directory of them, that git does not
+    track there, and the directories that leaves empty. How many files went.
+
+    The one way a repair deletes in a working tree. A tracked file is the founder's commit:
+    deleted, it sits in every tree as ` D` that no card claims, and the Stop gate refuses the
+    turn (repairs 0070, 0072). Nothing goes when git cannot list what it tracks."""
+    tracked = _tracked(tree, paths)
+    if tracked is None:
+        return 0
+    gone = [path for given in paths
+            for path in ([given] if hostos.is_file(given) else store.files_under(given))
+            if hostos.resolve(path) not in tracked]
+    for path in gone:
+        path.unlink(missing_ok=True)
+    for given in paths:
+        # Bottom up, and past a directory gone mid-walk, which `rglob` raises on (#340).
+        for here, _dirs, _files in os.walk(given, topdown=False):
+            with contextlib.suppress(OSError):
+                os.rmdir(here)
+    return len(gone)
+
+
+def _tracked(tree: Path, paths: list[Path]) -> set[Path] | None:
+    """The files of `paths` git tracks in `tree`, resolved; None when git cannot say."""
+    try:
+        listed = subprocess.run(["git", "ls-files", "-z", "--", *(str(p) for p in paths)],
+                                cwd=str(tree), capture_output=True, timeout=60)
+    except OSError:
+        return None
+    if listed.returncode != 0:
+        return None
+    return {hostos.resolve(tree / os.fsdecode(name)) for name in listed.stdout.split(b"\0") if name}
+
+
 def _drop_the_compaction_demand_marker(ctx: GitContext) -> str:
     """The roll of sessions a `PreCompact` block had already interrupted.
 
@@ -2380,10 +2416,12 @@ def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
         if config.asked_for(ctx, key) is not None:
             config.clear_switch(ctx, key)
             done.append(f"forgot the word for {key}")
-    for gone in (store.tier_b(ctx, _SETTLED_DRIFT), store.tier_a(ctx, _DISMISSED)):
-        if hostos.is_file(gone):
-            gone.unlink()
-            done.append(f"removed {gone.name}")
+    drift = store.tier_b(ctx, _SETTLED_DRIFT)
+    if hostos.is_file(drift):
+        drift.unlink()
+        done.append(f"removed {drift.name}")
+    if drop_untracked(ctx.worktree_root, [store.tier_a(ctx, _DISMISSED)]):
+        done.append(f"removed {_DISMISSED}")
     return "; ".join(done)
 
 
@@ -2452,8 +2490,8 @@ _CUT_CARDS_FROM = "skillcheck"
 def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
     """The state of the stage, the skill check, the fuse and the auto-mode notice, taken out.
 
-    Tier B by name; the stage markers from every tree, where they were committed state and their
-    deletion is the founder's to commit; the two config keys from the copy every tree reads; the
+    Tier B by name; the stage markers git does not track from every tree (`drop_untracked`); the
+    two config keys from the copy every tree reads; the
     skill check's unclaimed cards to `withdrawn/`.
     """
     from . import plan
@@ -2461,23 +2499,15 @@ def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
     files = [path for path in (store.tier_b(ctx, name) for name in _CUT_TIER_B) if hostos.is_file(path)]
     for path in files:
         path.unlink()
-    markers = _cut_stage_markers(ctx)
-    for marker in markers:
-        marker.unlink()
+    markers = sum(drop_untracked(root, [root / store.TIER_A_DIRNAME / _CUT_STAGE_DIR])
+                  for root in _trees_of(ctx))
     keys = _drop_config_keys(ctx, _CUT_CONFIG_KEYS)
     taken = plan.withdraw_filed(ctx, _CUT_CARDS_FROM, lambda _card: True)
     said = [f"{len(files)} file(s) of features cut by decision 0143 removed" if files else "",
-            f"{len(markers)} stage marker(s) removed; commit their deletion" if markers else "",
+            f"{markers} stage marker(s) removed" if markers else "",
             f"{', '.join(keys)} dropped from the config: nothing reads them" if keys else "",
             f"{len(taken)} card(s) the skill check filed withdrawn" if taken else ""]
     return "; ".join(part for part in said if part)
-
-
-def _cut_stage_markers(ctx: GitContext) -> list[Path]:
-    from . import gitpolicy
-
-    return [marker for root in gitpolicy.working_trees(ctx)
-            for marker in (root / store.TIER_A_DIRNAME / _CUT_STAGE_DIR).glob("reached-*.json")]
 
 
 def _drop_config_keys(ctx: GitContext, retired: tuple[str, ...]) -> list[str]:
@@ -2754,16 +2784,10 @@ _COMMIT_REVIEW_RAISED = "review-raised.json"
 
 
 def _let_go_of_the_commit_review(ctx: GitContext) -> str:
-    """Card 0105 (E2): `review-commit` is gone. Its reports, the findings it had raised, and its
-    open items on the board go with it."""
-    import shutil
-
-    removed = 0
-    for tree in _trees_of(ctx):
-        reports = tree / store.TIER_A_DIRNAME / _COMMIT_REVIEW_REPORTS
-        if hostos.is_dir(reports):
-            shutil.rmtree(reports, ignore_errors=True)
-            removed += 1
+    """Card 0105 (E2): `review-commit` is gone. Its reports git does not track (`drop_untracked`),
+    the findings it had raised, and its open items on the board go with it."""
+    removed = sum(1 for tree in _trees_of(ctx)
+                  if drop_untracked(tree, [tree / store.TIER_A_DIRNAME / _COMMIT_REVIEW_REPORTS]))
     raised = store.tier_b(ctx, _COMMIT_REVIEW_RAISED)
     if hostos.is_file(raised):
         raised.unlink()
@@ -2796,21 +2820,6 @@ def _let_go_of_the_task_map(ctx: GitContext) -> str:
     for name in gone:
         store.tier_b(ctx, name).unlink()
     return f"removed the task map's cache ({', '.join(gone)})" if gone else ""
-
-
-# Tier B files nothing reads since card 0105: the count of each skill read (E1), and the lines
-# each edit wrote, kept for its batch's lint, which the batch's own calls now say (E4).
-_UNREAD_SINCE_0105 = ("skill-uses.json", "edits-to-lint.json")
-
-
-def _let_go_of_what_nothing_reads(ctx: GitContext) -> str:
-    """Card 0105 (E1, E4): the files of the skill counts and of the edits kept for a batch's
-    lint go. `curated` is uninstalled where this plugin installed it by `selfupdate`, which runs
-    per machine, not per clone."""
-    gone = [name for name in _UNREAD_SINCE_0105 if hostos.is_file(store.tier_b(ctx, name))]
-    for name in gone:
-        store.tier_b(ctx, name).unlink()
-    return f"removed what nothing reads any more ({', '.join(gone)})" if gone else ""
 
 
 _REPAIRS = {
@@ -2896,7 +2905,6 @@ _REPAIRS = {
     "0071-reviews-name-their-diff": (1, _reviews_name_their_diff),
     "0072-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
     "0073-let-go-of-the-task-map": (1, _let_go_of_the_task_map),
-    "0074-let-go-of-what-nothing-reads": (1, _let_go_of_what_nothing_reads),
 }
 
 
