@@ -3,10 +3,11 @@
 The failure this closes: an implementer "makes the tests pass" by editing the tests, a conftest,
 a fixture or the runner's configuration. So, before any product code, `claude-bp freeze` records
 in Tier B, for this worktree and one card, every file that decides what the tests check — the
-acceptance tests, the helpers and fixtures in a test directory (`TEST_DIRS`) changed since the
-baseline, every runner file (`frozen_by_name`) — by git blob hash, and the runner sections of shared config files
-(`_SECTIONS`) by the hash of what the section says, read by its file's own grammar (`section_hash`).
-Product code is never frozen.
+acceptance tests, the helpers and fixtures in a test directory (`TEST_DIRS`) they reach by import
+or by name (`reached`), every runner file (`frozen_by_name`) — by git blob hash, and the runner
+sections of shared config files (`_SECTIONS`) by the hash of what the section says, read by its
+file's own grammar (`section_hash`). Product code is never frozen, and neither is a helper no
+frozen test reaches: another planner's, beside them in the same directory (#455).
 
 A freeze is only recorded over tests that fail now (`_not_failing`): a test that passes before the
 code tests nothing the card adds. Failing on an import of a symbol the project does not have yet
@@ -34,10 +35,12 @@ repository's own `make ci` (decision 0121).
 
 from __future__ import annotations
 
+import ast
 import configparser
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 import tempfile
@@ -56,8 +59,8 @@ from .gitctx import GitContext, changed_files, quiet_env, trunk
 
 DIRNAME = "freezes"
 
-# Directories whose files are the tests' own: helpers, fixtures, snapshots, data. Frozen where
-# changed since the baseline; another open card's tests in the same tree are not this one's (#435).
+# Directories whose files are the tests' own: helpers, fixtures, snapshots, data. Never product code
+# (`_test_side`); frozen where a frozen test reaches them (`reached`), never by being here (#455).
 TEST_DIRS = frozenset({"tests", "test", "__tests__", "__snapshots__", "testdata", "fixtures",
                        "e2e"})
 
@@ -285,7 +288,15 @@ def frozen_by_name(rel: str) -> bool:
 
 
 def _in_test_dir(rel: str) -> bool:
+    """Whether `rel` lies in a test directory. Asked by `_test_side` and `_support` only: a frozen
+    set built from it directly is the directory sweep of #455 (a test pins the callers)."""
     return any(part in TEST_DIRS for part in PurePosixPath(rel).parts[:-1])
+
+
+def _support(ctx: GitContext, rel: str) -> bool:
+    """Whether `rel` is what a test leans on without being one: a helper, fixture or snapshot in a
+    test directory. What `reached` may freeze and follow."""
+    return _in_test_dir(rel) and not _a_test_file(ctx, rel) and not _byproduct(rel)
 
 
 def _a_test_file(ctx: GitContext, rel: str) -> bool:
@@ -1026,21 +1037,209 @@ def _product_now(ctx: GitContext, baseline: str) -> dict[str, str]:
     return {rel: hashes.get(rel, "") for rel in rels}
 
 
-def _frozen_set(ctx: GitContext, baseline: str, acceptance: list[str],
-                listing: list[str]) -> list[str]:
-    """What a freeze holds by hash: the acceptance tests, the helpers and fixtures in the test
-    directories changed since the baseline — what this card's planner wrote, not another open
-    card's tests in the same tree (#435) — and every runner file, wherever it is."""
-    written = {rel for rel in changed_files(ctx, baseline or None)
-               if _in_test_dir(rel) and not _a_test_file(ctx, rel) and not _byproduct(rel)
-               and hostos.is_file(ctx.worktree_root / rel)}
-    return sorted(set(acceptance) | written | {rel for rel in listing if frozen_by_name(rel)})
+def _frozen_set(ctx: GitContext, acceptance: list[str], listing: list[str]) -> list[str]:
+    """What a freeze holds by hash: the acceptance tests, the helpers and fixtures they reach
+    (`reached`), and every runner file, wherever it is: a conftest runs before every test.
+
+    Not every helper in a test directory changed since the baseline: that froze another
+    planner's helper being written beside them for card B, and a closed card's, and refused
+    writes to both as "frozen for card A" (#455). Not only the files changed since the baseline
+    either: an unchanged helper a test imports bends it as well as a new one."""
+    return sorted(set(acceptance) | reached(ctx, acceptance, listing)
+                  | {rel for rel in listing if frozen_by_name(rel)})
+
+
+# What a relative import of a JavaScript or TypeScript module may leave off: `./a` is `./a.ts` or
+# `./a/index.js`.
+_MODULE_SUFFIXES = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".json")
+# A quoted string in a file no Python parser reads: where a test names a fixture or a module.
+_QUOTED = re.compile(r"""(["'`])((?:\\.|(?!\1)[^\\\n])*)\1""")
+_DOTTED = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$")
+# Past this a file is data nobody imports from; one with a NUL in its head is not text.
+_SCANNED_BYTES = 512 * 1024
+
+
+def reached(ctx: GitContext, acceptance: list[str], listing: list[str]) -> set[str]:
+    """The support files (`_support`) of `listing` the `acceptance` tests reach, and what those reach
+    in turn: what the tests need, and so what an edit could bend them by.
+
+    Static, from the text alone. Python by its own grammar (`ast`): every module imported,
+    resolved as an import would find it from the file's directory, any directory above it or a
+    project directory (`projectfiles.project_dirs`), the packages' `__init__.py` on the way; and
+    every string naming a file (`'fixtures' / 'rows.json'`) or a dotted module (`pytest_plugins`).
+    Any other language by its quoted strings: `require('./a')`, `from '../lib/a'`,
+    `"testdata/in.txt"`. The conftests pytest loads for the tests are read too: a helper they
+    import runs before every test. A helper nothing reached names is not frozen, wherever it is
+    and whoever writes it (#455)."""
+    root = ctx.worktree_root
+    files = set(listing)
+    by_name: dict[str, list[str]] = {}
+    for rel in files:
+        by_name.setdefault(PurePosixPath(rel).name, []).append(rel)
+    projects = sorted({_rel_dir(root, base) for base in projectfiles.project_dirs(root)} - {None})
+    roots = [rel for rel in acceptance if rel in files or hostos.is_file(root / rel)]
+    roots += [rel for rel in _conftests_over(acceptance, files) if rel not in roots]
+    seen, found, todo = set(roots), set(), list(roots)
+    while todo:
+        for target in _references(root, todo.pop(), files, by_name, projects):
+            if target not in seen and _support(ctx, target):
+                seen.add(target)
+                found.add(target)
+                todo.append(target)
+    return found
+
+
+def _rel_dir(root: Path, base: Path) -> str | None:
+    try:
+        rel = base.relative_to(root).as_posix()
+    except ValueError:
+        return None
+    return "" if rel == "." else rel
+
+
+def _conftests_over(acceptance: list[str], files: set[str]) -> list[str]:
+    """The `conftest.py` files pytest loads for the Python tests of `acceptance`: in each test's
+    directory and every directory above it."""
+    found = []
+    for rel in acceptance:
+        if not rel.endswith(".py"):
+            continue
+        parents = PurePosixPath(rel).parents
+        for folder in reversed(list(parents)):
+            conftest = "conftest.py" if str(folder) == "." else f"{folder.as_posix()}/conftest.py"
+            if conftest in files and conftest not in found:
+                found.append(conftest)
+    return found
+
+
+def _references(root: Path, rel: str, files: set[str], by_name: dict[str, list[str]],
+                projects: list[str]) -> set[str]:
+    """The files of `files` that `rel` imports or names."""
+    text = _scanned(root / rel)
+    if text is None:
+        return set()
+    here = PurePosixPath(rel).parent.as_posix()
+    here = "" if here == "." else here
+    tree = _parsed(text) if rel.endswith(".py") else None
+    if tree is None:
+        modules, strings, found = [], [m.group(2) for m in _QUOTED.finditer(text)], set()
+    else:
+        modules, strings, found = _python_names(tree, here, files)
+    for string in map(str.strip, strings):
+        found |= _named_by(here, string, files, by_name)
+        modules += [string] if _DOTTED.match(string) else []
+    bases = [*_above(here), *projects]
+    for module in modules:
+        found |= _module_files(module, bases, files)
+    return found
+
+
+def _parsed(text: str) -> ast.AST | None:
+    try:
+        return ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+
+
+def _python_names(tree: ast.AST, here: str,
+                  files: set[str]) -> tuple[list[str], list[str], set[str]]:
+    """(the modules a Python file imports by absolute name, its strings, the files its relative
+    imports name), the file lying in the directory `here`."""
+    modules: list[str] = []
+    strings: list[str] = []
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            found |= _relative_import(here, node, files) if node.level else set()
+            modules += [] if node.level else _imported_from(node)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            strings.append(node.value)
+    return modules, strings, found
+
+
+def _imported_from(node: ast.ImportFrom) -> list[str]:
+    """`from a.b import c`: `a.b`, and `a.b.c` where `c` is a module."""
+    module = node.module or ""
+    return [module, *(f"{module}.{alias.name}" for alias in node.names)] if module else []
+
+
+def _scanned(path: Path) -> str | None:
+    """The text of a file small enough to be read for references, or None."""
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(_SCANNED_BYTES + 1)
+    except OSError:
+        return None
+    if len(head) > _SCANNED_BYTES or b"\0" in head[:8192]:
+        return None
+    return head.decode("utf-8", errors="surrogateescape")
+
+
+def _above(here: str) -> list[str]:
+    """`here` and every directory above it up to the tree's root, "", nearest first."""
+    parts = here.split("/") if here else []
+    return ["/".join(parts[:end]) for end in range(len(parts), -1, -1)]
+
+
+def _joined(base: str, rel: str) -> str:
+    return f"{base}/{rel}" if base else rel
+
+
+def _module_files(module: str, bases: list[str], files: set[str]) -> set[str]:
+    """The files of `files` an import of `module` would run, from any of `bases`: the module and
+    the `__init__.py` of every package on its way."""
+    parts = module.split(".")
+    found = set()
+    for base in bases:
+        for end in range(1, len(parts) + 1):
+            path = _joined(base, "/".join(parts[:end]))
+            found |= {name for name in (f"{path}.py", f"{path}/__init__.py") if name in files}
+    return found
+
+
+def _relative_import(here: str, node: ast.ImportFrom, files: set[str]) -> set[str]:
+    """What `from .x import y` (`node`, in a file of the directory `here`) names in `files`."""
+    parts = here.split("/") if here else []
+    if node.level - 1 > len(parts):
+        return set()
+    package = "/".join(parts[:len(parts) - (node.level - 1)])
+    module = node.module or ""
+    names = [module] if module else []
+    names += [f"{module}.{alias.name}" if module else alias.name for alias in node.names]
+    return set().union(*(_module_files(name, [package], files) for name in names))
+
+
+def _named_by(here: str, string: str, files: set[str], by_name: dict[str, list[str]]) -> set[str]:
+    """The files of `files` a string in a file of the directory `here` names: a path relative to it
+    (`./a`, `../fixtures/rows.json`, a module's suffix left off as an import leaves it), a path
+    from anywhere (`testdata/in.txt`), or a file's name (`rows.json`)."""
+    if not string or len(string) > 240 or "\n" in string or "\\" in string:
+        return set()
+    if string.startswith(("./", "../")):
+        return _relative_path(here, string, files)
+    if "/" in string:
+        tail = string.lstrip("/")
+        return {rel for rel in by_name.get(PurePosixPath(tail).name, [])
+                if rel == tail or rel.endswith("/" + tail)}
+    return set(by_name.get(string, [])) if "." in string.strip(".") else set()
+
+
+def _relative_path(here: str, string: str, files: set[str]) -> set[str]:
+    """What `./a` or `../a`, written in a file of the directory `here`, names in `files`."""
+    path = posixpath.normpath(_joined(here, string))
+    if path.startswith(".."):
+        return set()
+    candidates = [path, *(path + suffix for suffix in _MODULE_SUFFIXES),
+                  *(f"{path}/index{suffix}" for suffix in _MODULE_SUFFIXES)]
+    return {name for name in candidates if name in files}
 
 
 def _record(ctx: GitContext, card: str, baseline: str, acceptance: list[str], mode: str,
             outcome: dict[str, Any]) -> dict[str, Any]:
     listing = _listed(ctx)
-    whole = _frozen_set(ctx, baseline, acceptance, listing)
+    whole = _frozen_set(ctx, acceptance, listing)
     sections = {rel: section_hash(rel, text) for rel in listing
                 if PurePosixPath(rel).name in _SECTIONS
                 for text in [_read(ctx.worktree_root / rel)] if text is not None}
@@ -1081,7 +1280,7 @@ def _held_lines(record: dict[str, Any]) -> list[str]:
     for rel in sorted(set(record.get("paths") or {}) - set(acceptance)):
         (runners if frozen_by_name(rel) else beside).append(rel)
     return [f"  acceptance: {_listed_or_none(acceptance)}",
-            f"  beside them in the test directories: {_listed_or_none(beside)}",
+            f"  helpers and fixtures they reach: {_listed_or_none(beside)}",
             f"  runner files: {_listed_or_none(runners)}",
             f"  runner sections of: {_listed_or_none(sorted(record.get('sections') or {}))}"]
 

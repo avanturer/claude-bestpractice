@@ -26,6 +26,8 @@ from claude_bestpractice import config, evidence, founder, freeze, migrate, plan
 
 NEW_SYMBOL = "from app.core import new\n\n\ndef test_new():\n    assert new() == 2\n"
 OLD_BEHAVIOUR = "from app.core import old\n\n\ndef test_old():\n    assert old() == 1\n"
+# A test that names its fixture: a fixture is frozen where a frozen test reaches it (#455).
+ON_DATA = NEW_SYMBOL + "\n\nDATA = 'fixtures/data.json'\n"
 PYPROJECT = ('[project]\nname = "app"\nversion = "0.1.0"\n\n'
              '[tool.pytest.ini_options]\naddopts = "-q"\n\n[tool.ruff]\nline-length = 100\n')
 CONFTEST_ON_THE_TRUNK = ("import sys, pathlib\n"
@@ -97,7 +99,7 @@ class FrozenCase(RepoCase):
 
 class TestTheFreezeRecordsWhatTheCodeMustNotTouch(FrozenCase):
     def test_the_named_tests_their_new_fixtures_and_the_runner_config_are_frozen_by_hash(self):
-        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.write("tests/test_new.py", ON_DATA)
         self.write("tests/fixtures/data.json", '{"rows": 4}\n')
         self.frozen("tests/test_new.py")
         record = self.record()
@@ -204,7 +206,7 @@ class TestARefactorsTestsPassOnTheBaseline(FrozenCase):
 class TestAFrozenPathIsNotWritten(FrozenCase):
     def setUp(self) -> None:
         super().setUp()
-        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.write("tests/test_new.py", ON_DATA)
         self.write("tests/fixtures/data.json", '{"rows": 3, "case": "the card adds"}\n')
         self.frozen("tests/test_new.py")
         self.implementation_begins()
@@ -539,6 +541,7 @@ class TestWhatTheTrunkBroughtInIsNotAnEdit(FrozenCase):
         self.assertEqual(["tests/test_new.py"], freeze.moved(self.ctx()))
 
     def test_a_test_put_back_to_the_trunks_copy_is_moved_when_the_trunk_did_not_change_it(self):
+        self.write("tests/test_new.py", ON_DATA)
         self.write("tests/fixtures/data.json", '{"rows": 3, "case": "the card adds"}\n')
         self.frozen("tests/test_new.py")
         git(["checkout", "--", "tests/fixtures/data.json"], self.repo)
@@ -547,9 +550,9 @@ class TestWhatTheTrunkBroughtInIsNotAnEdit(FrozenCase):
 
 class TestAFreezeHoldsOnlyItsOwnCardsTests(FrozenCase):
     """Issue #435. Card 0002's freeze held all 23 files under tests/, card 0001's open tests in the
-    same tree among them: what is frozen is what this card's planner wrote — the tests it names
-    (else those changed since the baseline) and the helpers and fixtures changed since then — and
-    the runners' files, wherever they are."""
+    same tree among them: what is frozen is the tests it names (else those changed since the
+    baseline), the helpers and fixtures those reach (#455), and the runners' files, wherever
+    they are."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -557,7 +560,7 @@ class TestAFreezeHoldsOnlyItsOwnCardsTests(FrozenCase):
         self.write("tests/helpers.py", "ROWS = 3\n")
         self.commit("another card's tests")
         self.write("tests/test_still_open.py", OLD_BEHAVIOUR.replace("test_old", "test_open"))
-        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.write("tests/test_new.py", NEW_SYMBOL + "\n\nROWS = 'new_rows.json'\n")
         self.write("tests/fixtures/new_rows.json", '{"rows": 2}\n')
 
     def test_another_cards_tests_and_untouched_helpers_are_not_frozen(self):
@@ -798,7 +801,7 @@ class TestAfterTheWordTheTestsAreAmendedAndFrozenAgain(FrozenCase):
 
 class TestAnUnreadableFileIsTheOnlyOneMoved(FrozenCase):
     def test_one_frozen_file_git_cannot_hash_does_not_move_the_rest(self):
-        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.write("tests/test_new.py", ON_DATA)
         self.write("tests/fixtures/data.json", '{"rows": 4}\n')
         self.frozen("tests/test_new.py")
         locked = self.repo / "tests/fixtures/data.json"
@@ -903,6 +906,7 @@ class TestEachCardHasItsOwnFreeze(FrozenCase):
         self.assertIn(self.card, self.hook_reason(proc))
 
     def test_the_freeze_names_every_file_it_holds(self):
+        self.write("tests/test_newer.py", ON_DATA.replace("test_new", "test_newer"))
         self.write("tests/fixtures/data.json", '{"rows": 4}\n')
         done = self.freeze_cli(self.other, "tests/test_newer.py")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)

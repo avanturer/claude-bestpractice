@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.27.2
+
+- **A freeze holds what its tests reach, not the test directory** (#455): `claude-bp freeze A
+  tests/test_a1.py …` froze every helper in a test directory changed since the baseline, card B's
+  untracked helper being written beside them and a closed card's among them, and refused writes to
+  both as "frozen for card A". Now the frozen set is the tests, the helpers and fixtures they import
+  or name, transitively (Python by `ast`, other languages by their quoted paths), the conftests pytest
+  loads for them, and the runner files: `freeze.reached`. An imported helper is held whether or not it
+  changed since the baseline. The command lists every file under "helpers and fixtures they reach".
+- Repair 0069 lets standing freezes go of the helpers their tests do not reach; a freeze with any
+  held file moved is left as it stands. A test pins the only callers of the test-directory check.
+
 ## v2.27.1
 
 - **A word of a shell line or a tool's path that can be no file's name never crashes a gate**
