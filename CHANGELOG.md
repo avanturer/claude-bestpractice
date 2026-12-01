@@ -9,8 +9,19 @@
   or name, transitively (Python by `ast`, other languages by their quoted paths), the conftests pytest
   loads for them, and the runner files: `freeze.reached`. An imported helper is held whether or not it
   changed since the baseline. The command lists every file under "helpers and fixtures they reach".
-- Repair 0069 lets standing freezes go of the helpers their tests do not reach; a freeze with any
-  held file moved is left as it stands. A test pins the only callers of the test-directory check.
+- **A reference is resolved where the code would open it**: a path from the test's directory and each
+  one above it up to the root, a bare file name beside the test or in its `fixtures`/`testdata`; a
+  path matched by its suffix anywhere held card B's `tests/b/fixtures/data.json` for card A again.
+  Also reached: TypeScript and JavaScript imports through `tsconfig`/`jsconfig` `paths`/`baseUrl`
+  and jest's `moduleNameMapper` in `package.json`, else as a path; bare names in `pytest_plugins` and
+  `import_module('x')`; a test file a frozen test imports (`from test_base import Base`), and what it
+  imports. Held by convention: a test's jest or syrupy snapshots, Go's `testdata/` beside a
+  `_test.go`, `.golden` files named for it; a directory or glob a test names in its own tree. A
+  module or path built at run time, or an alias nothing maps, holds the test's own directory tree,
+  minus what lies beside another test. The refusal says what is held.
+- Repair 0069 recomputes standing freezes with the same rule and lets go of what it does not hold; a
+  freeze with any held file moved is left as it stands. A test pins the only callers of the
+  test-directory check.
 
 ## v2.27.1
 

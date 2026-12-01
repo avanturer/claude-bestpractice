@@ -1,0 +1,236 @@
+"""The review of #455's fix. A freeze holds what its tests reach, and a reference is resolved the
+way the code that holds it would open it: a path from the test's directory or one above it, up to
+the project root; a bare file name in the test's own directory or the fixtures/testdata directory
+beside it. "Any file ending with this path" froze card B's `tests/b/fixtures/data.json` for card A,
+which is #455 again. Then what the narrower set dropped against the directory sweep: aliased
+TypeScript imports, snapshots and goldens by convention, a directory or glob a test names, bare
+module names in `pytest_plugins` and `import_module`, a test file imported as a base, and a path
+built at run time, which holds the test's own directory tree.
+"""
+
+from __future__ import annotations
+
+from helpers import RepoCase
+
+from claude_bestpractice import freeze, migrate
+
+from test_a_freeze_holds_what_its_tests_reach import TEST_A1, TwoPlannersCase
+
+
+class HeldCase(RepoCase):
+    def held(self, *acceptance: str) -> set[str]:
+        ctx = self.ctx()
+        return set(freeze._frozen_set(ctx, list(acceptance), freeze._listed(ctx)))
+
+    def assertHolds(self, held: set[str], *rels: str) -> None:
+        for rel in rels:
+            self.assertIn(rel, held)
+
+    def assertLeaves(self, held: set[str], *rels: str) -> None:
+        for rel in rels:
+            self.assertNotIn(rel, held)
+
+
+class TestAPathIsResolvedWhereTheCodeWouldOpenIt(HeldCase):
+    def setUp(self) -> None:
+        super().setUp()
+        for card in ("a", "b"):
+            self.write(f"tests/{card}/fixtures/data.json", "{}\n")
+            self.write(f"tests/{card}/expected.json", "{}\n")
+
+    def test_the_reviews_probe(self):
+        files = set(freeze._listed(self.ctx()))
+        self.assertEqual({"tests/a/fixtures/data.json"},
+                         freeze._named_by("tests/a", "fixtures/data.json", files))
+        self.assertEqual({"tests/a/expected.json"},
+                         freeze._named_by("tests/a", "expected.json", files))
+        self.assertEqual(set(), freeze._named_by("tests/c", "expected.json", files))
+
+    def test_another_cards_file_of_the_same_path_or_name_is_not_held(self):
+        self.write("tests/a/test_a.py", "DATA = 'fixtures/data.json'\nWANT = 'expected.json'\n"
+                   "def test_a():\n    pass\n")
+        held = self.held("tests/a/test_a.py")
+        self.assertHolds(held, "tests/a/fixtures/data.json", "tests/a/expected.json")
+        self.assertLeaves(held, "tests/b/fixtures/data.json", "tests/b/expected.json")
+
+    def test_a_path_from_a_directory_above_or_the_root_is_held(self):
+        self.write("tests/shared/rows.json", "{}\n")
+        self.write("tests/a/test_a.py",
+                   "ROWS = 'tests/shared/rows.json'\nUP = 'shared/rows.json'\n")
+        self.assertHolds(self.held("tests/a/test_a.py"), "tests/shared/rows.json")
+
+    def test_a_bare_name_is_looked_for_beside_the_test_and_in_its_fixtures(self):
+        self.write("tests/a/fixtures/rows.json", "{}\n")
+        self.write("tests/b/fixtures/rows.json", "{}\n")
+        self.write("tests/a/test_a.py", "ROWS = 'rows.json'\n")
+        held = self.held("tests/a/test_a.py")
+        self.assertHolds(held, "tests/a/fixtures/rows.json")
+        self.assertLeaves(held, "tests/b/fixtures/rows.json")
+
+
+class TestAnAliasedImportIsResolvedByTheProjectsOwnConfig(HeldCase):
+    def test_tsconfig_paths_and_base_url_with_comments_and_trailing_commas(self):
+        self.write("tsconfig.json", '{\n  // the aliases\n  "compilerOptions": {\n'
+                   '    "baseUrl": ".", /* from the root */\n'
+                   '    "paths": {"@/*": ["./*"], "#kit": ["tests/kit/index.ts"],},\n  },\n}\n')
+        self.write("tests/helpers.ts", "export const h = 1;\n")
+        self.write("tests/kit/index.ts", "export const k = 1;\n")
+        self.write("tests/base/rows.ts", "export const r = 1;\n")
+        self.write("tests/other.ts", "export const o = 1;\n")
+        self.write("tests/a.test.ts", "import { h } from '@/tests/helpers';\n"
+                   "import { k } from '#kit';\nimport { r } from 'tests/base/rows';\n")
+        held = self.held("tests/a.test.ts")
+        self.assertHolds(held, "tests/helpers.ts", "tests/kit/index.ts", "tests/base/rows.ts")
+        self.assertLeaves(held, "tests/other.ts")
+
+    def test_a_comment_or_a_comma_inside_a_tsconfig_string_is_kept(self):
+        self.write("tsconfig.json", '{"compilerOptions": {"baseUrl": "./", "about": "a,}", '
+                   '"paths": {"@/*": ["tests//kit,}/*"]}}, "x": "/* not a comment */"}\n')
+        self.write("tests/kit,}/kit.ts", "export const k = 1;\n")
+        self.write("tests/a.test.ts", "import { k } from '@/kit';\n")
+        self.assertHolds(self.held("tests/a.test.ts"), "tests/kit,}/kit.ts")
+
+    def test_jest_module_name_mapper_in_package_json(self):
+        self.write("package.json", '{"jest": {"moduleNameMapper": '
+                   '{"^~kit/(.*)$": "<rootDir>/tests/kit/$1"}}}\n')
+        self.write("tests/kit/rows.js", "module.exports = 1;\n")
+        self.write("tests/kit/other.js", "module.exports = 2;\n")
+        self.write("tests/a.test.js", "const rows = require('~kit/rows');\n")
+        held = self.held("tests/a.test.js")
+        self.assertHolds(held, "tests/kit/rows.js")
+        self.assertLeaves(held, "tests/kit/other.js")
+
+    def test_with_no_config_a_path_like_import_is_resolved_from_the_tests_and_above(self):
+        self.write("tests/kit.ts", "export const k = 1;\n")
+        self.write("tests/a.test.ts", "import { k } from 'tests/kit';\n"
+                   "import { h } from '@/tests/kit';\n")
+        self.assertHolds(self.held("tests/a.test.ts"), "tests/kit.ts")
+
+    def test_an_alias_nothing_resolves_holds_the_tests_own_tree_but_not_beside_another_test(self):
+        self.write("tests/a/a.test.ts", "import { x } from '~/gone/x';\n")
+        self.write("tests/a/lib/util.ts", "export const u = 1;\n")
+        self.write("tests/a/stand.ts", "export const s = 1;\n")
+        self.write("tests/a/other/b.test.ts", "test('b', () => {});\n")
+        self.write("tests/a/other/b_stand.ts", "export const b = 1;\n")
+        self.write("tests/b/b_helper.ts", "export const b = 1;\n")
+        held = self.held("tests/a/a.test.ts")
+        self.assertHolds(held, "tests/a/lib/util.ts", "tests/a/stand.ts")
+        self.assertLeaves(held, "tests/a/other/b_stand.ts", "tests/b/b_helper.ts",
+                          "tests/a/other/b.test.ts")
+
+
+class TestWhatATestOwnsByConventionIsHeld(HeldCase):
+    def test_jest_and_syrupy_snapshots_of_the_frozen_tests_only(self):
+        self.write("tests/a.test.js", "test('a', () => {});\n")
+        self.write("tests/b.test.js", "test('b', () => {});\n")
+        self.write("tests/__snapshots__/a.test.js.snap", "exports[`a 1`] = `1`;\n")
+        self.write("tests/__snapshots__/b.test.js.snap", "exports[`b 1`] = `1`;\n")
+        self.write("tests/test_a1.py", "def test_a1(snapshot):\n    assert 1 == snapshot\n")
+        self.write("tests/__snapshots__/test_a1.ambr", "# serializer version: 1\n")
+        self.write("tests/__snapshots__/test_a1/test_a1.raw", "1\n")
+        self.write("tests/__snapshots__/test_b1.ambr", "# serializer version: 1\n")
+        held = self.held("tests/a.test.js", "tests/test_a1.py")
+        self.assertHolds(held, "tests/__snapshots__/a.test.js.snap",
+                         "tests/__snapshots__/test_a1.ambr", "tests/__snapshots__/test_a1/test_a1.raw")
+        self.assertLeaves(held, "tests/__snapshots__/b.test.js.snap",
+                          "tests/__snapshots__/test_b1.ambr")
+
+    def test_go_testdata_beside_a_test_and_golden_files_by_the_tests_name(self):
+        self.write("pkg/parse/parse_test.go", "package parse\n")
+        self.write("pkg/parse/testdata/in.txt", "x\n")
+        self.write("pkg/other/testdata/in.txt", "y\n")
+        self.write("tests/test_render.py", "def test_render():\n    pass\n")
+        self.write("tests/render_ok.golden", "ok\n")
+        self.write("tests/parse_ok.golden", "ok\n")
+        held = self.held("pkg/parse/parse_test.go", "tests/test_render.py")
+        self.assertHolds(held, "pkg/parse/testdata/in.txt", "tests/render_ok.golden")
+        self.assertLeaves(held, "pkg/other/testdata/in.txt", "tests/parse_ok.golden")
+
+    def test_a_directory_a_test_names_is_held_whole_and_a_glob_by_what_it_matches(self):
+        self.write("tests/cases/one.json", "{}\n")
+        self.write("tests/cases/two.json", "{}\n")
+        self.write("tests/data/rows.json", "{}\n")
+        self.write("tests/data/notes.txt", "x\n")
+        self.write("tests/test_a1.py", "import pathlib\nHERE = pathlib.Path(__file__).parent\n"
+                   "CASES = sorted((HERE / 'cases').iterdir())\n"
+                   "ROWS = sorted((HERE / 'data').glob('*.json'))\n")
+        held = self.held("tests/test_a1.py")
+        self.assertHolds(held, "tests/cases/one.json", "tests/cases/two.json",
+                         "tests/data/rows.json")
+        self.assertLeaves(held, "tests/data/notes.txt")
+
+    def test_a_named_directory_beside_another_test_or_outside_the_tests_tree_is_not_held(self):
+        self.write("tests/a/cases/one.json", "{}\n")
+        self.write("tests/a/cases/test_b.py", "def test_b():\n    pass\n")
+        self.write("tests/shared/one.json", "{}\n")
+        self.write("tests/a/test_a.py", "import pathlib\nHERE = pathlib.Path(__file__).parent\n"
+                   "CASES = HERE / 'cases'\nSHARED = HERE.parent / 'shared'\n")
+        held = self.held("tests/a/test_a.py")
+        self.assertLeaves(held, "tests/a/cases/one.json", "tests/shared/one.json")
+
+
+class TestABareModuleNameIsResolvedAsPythonWould(HeldCase):
+    def test_pytest_plugins_and_import_module(self):
+        self.write("tests/fx_db.py", "import pytest\n")
+        self.write("tests/stand.py", "ROWS = 1\n")
+        self.write("tests/unused.py", "X = 1\n")
+        self.write("tests/test_a1.py", "import importlib\npytest_plugins = ['fx_db']\n"
+                   "STAND = importlib.import_module('stand')\n")
+        held = self.held("tests/test_a1.py")
+        self.assertHolds(held, "tests/fx_db.py", "tests/stand.py")
+        self.assertLeaves(held, "tests/unused.py")
+
+    def test_a_module_named_at_run_time_holds_the_tests_own_tree(self):
+        self.write("tests/a/stand.py", "ROWS = 1\n")
+        self.write("tests/b/b_stand.py", "ROWS = 1\n")
+        self.write("tests/a/test_a.py", "import importlib, os\n"
+                   "STAND = importlib.import_module(os.environ['STAND'])\n")
+        held = self.held("tests/a/test_a.py")
+        self.assertHolds(held, "tests/a/stand.py")
+        self.assertLeaves(held, "tests/b/b_stand.py")
+
+    def test_a_path_built_at_run_time_holds_the_tests_own_tree(self):
+        self.write("tests/a/cases/one.json", "{}\n")
+        self.write("tests/b/cases/one.json", "{}\n")
+        self.write("tests/a/test_a.py", "import pathlib\nHERE = pathlib.Path(__file__).parent\n"
+                   "def load(name):\n    return (HERE / 'cases' / f'{name}.json').read_text()\n")
+        held = self.held("tests/a/test_a.py")
+        self.assertHolds(held, "tests/a/cases/one.json")
+        self.assertLeaves(held, "tests/b/cases/one.json")
+
+
+class TestATestFileAFrozenTestImportsIsHeldAndFollowed(HeldCase):
+    def test_a_base_class_kept_in_a_test_file(self):
+        self.write("tests/test_base.py", "from base_rows import ROWS\n\n\nclass Base:\n"
+                   "    rows = ROWS\n")
+        self.write("tests/base_rows.py", "ROWS = 2\n")
+        self.write("tests/test_other.py", "def test_other():\n    pass\n")
+        self.write("tests/test_a1.py", "from test_base import Base\n\n\n"
+                   "class TestA(Base):\n    def test_a(self):\n        pass\n")
+        held = self.held("tests/test_a1.py")
+        self.assertHolds(held, "tests/test_base.py", "tests/base_rows.py")
+        self.assertLeaves(held, "tests/test_other.py")
+
+
+class TestRepair0069KeepsWhatTheRuleHolds(TwoPlannersCase):
+    """The repair recomputes with the same functions as a freeze, so it lets go of another card's
+    helper and keeps what a test owns by convention or imports as its base."""
+
+    def test_a_snapshot_and_an_imported_test_file_survive_the_repair(self):
+        self.write("tests/__snapshots__/test_a1.ambr", "# serializer version: 1\n")
+        self.write("tests/test_base.py", "class Base:\n    pass\n")
+        self.write("tests/test_a1.py", "from test_base import Base\n" + TEST_A1)
+        self.frozen("tests/test_a1.py")
+        record = self.record()
+        self.assertHolds(set(record["paths"]), "tests/__snapshots__/test_a1.ambr",
+                         "tests/test_base.py", "tests/a_stand.py")
+        stray = freeze.blob_hashes(self.ctx(), ["tests/b_stand.py"])
+        freeze.store.write_json(freeze.record_path(self.ctx(), self.card),
+                                {**record, "paths": {**record["paths"], **stray}})
+        repair = migrate._REPAIRS["0069-let-go-of-helpers-no-frozen-test-reaches"][1]
+        self.assertTrue(repair(self.ctx()))
+        self.assertEqual(record["paths"], self.record()["paths"])
+
+    def assertHolds(self, held: set[str], *rels: str) -> None:
+        for rel in rels:
+            self.assertIn(rel, held)
