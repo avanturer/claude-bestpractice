@@ -1,5 +1,28 @@
 # Changelog
 
+## v2.28.0
+
+- **A frozen test takes additions without the founder's word** (card 0062, decision 0158): once
+  product code has begun, a Write or Edit to a frozen Python test, helper or conftest that only adds
+  (new tests, helpers or imports under new names; every frozen def and class identical by `ast`,
+  frozen statements kept in order; no new autouse fixture, `setUp*`/`tearDown*`, `pytest_*` hook,
+  or override in a frozen class but a new `test*` method) goes through: the freeze stands, no word is
+  spent, and the Stop does not count the file as moved. Judged against the FROZEN text, so a
+  weakening split over two edits is refused on the second. Anything else still needs `+refreeze`,
+  and the refusal names in one line what would be weakened. Measured on the YooKassa chat: of five
+  `+refreeze` asks, two were decisions; one blocked a branch 5.5 h.
+- **Another card's code leaves a card's amend window open**: the window (0126) closes on a product
+  file this card names or no open card names, not on one another open card names (revises 0148).
+- **A URL password to a reserved documentation or test host is no credential** (#458, card 0063,
+  decision 0142): RFC 5737 IPs, `2001:db8::/32`, `example.com/.net/.org`, `*.example`, `*.test`,
+  `*.invalid`. Private ranges and `.internal` are still refused. A line carrying `gitleaks:allow`
+  is not refused by the write gate; `scrub` ignores the marker.
+- **`claude-bp verify` clears a failed recorded run** (#459, card 0064, decision 0063): after a red
+  pre-push, it reruns that command; green records green and `claude-bp-ship --pr` proceeds. The
+  FAILED refusal now names `claude-bp verify`, `git push` and the next Stop, and says a run in the
+  session's own shell or script is not observed.
+- No repair: freeze records, redaction state and run records keep their shape.
+
 ## v2.27.2
 
 - **A freeze holds what its tests reach, not the test directory** (#455): `claude-bp freeze A
