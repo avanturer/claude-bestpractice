@@ -7,13 +7,14 @@ date: 2026-12-02
 ## Decision
 **The state gate reads `find`, `sed`/`gsed` and `du` as looks** (`_only_looks`): `du` always,
 `find` with no `-delete`, `-fls`, `-exec*`, `-ok*` or `-fprint*`, `sed` with no `-i` in any
-spelling (`-ni`, `-Ei`, `-i.bak`, `--in-place`) and no script that writes or runs (`w`, `e`), read
-by the same `_reads_what_it_names` that the write targets use, and a `for`'s word list. A redirection into the state is
-refused as before. **The cycle detector goes**: `loop_detect`, `evidence.detect_loop`, the call
+spelling (`-ni`, `-Ei`, `-i.bak`, `--in-place` and its prefixes `--in`, `--i`) and no script that
+writes or runs (`w`, `e`) or sits in a file (`-f`, `-nf`), read by the same `_reads_what_it_names`
+that the write targets use. A redirection into the state, and a `for` over it, are refused as
+before. **The cycle detector goes**: `loop_detect`, `evidence.detect_loop`, the call
 signatures and history `pre-tool` kept, and the paced-poll exemption that only it read. An old
 config.json holding `loop_detect` loads with no complaint (`config.RETIRED_KEYS`); no repair
 rewrites it, as the file is the founder's and committed. A session record's `_history` and
-`_last_call_at` are dropped at its next call. **A crash already filed is a `+1`**: the issue body
+`_last_call_at` stay, read by nothing. **A crash already filed is a `+1`**: the issue body
 carries the report's signature, and `claude-bp-report send` comments `+1, version X` on an open
 issue that has it rather than filing another. A refusal a session reports is filed every time.
 Revises 0145 ("Kept: … the cycle detector").
@@ -29,4 +30,5 @@ audit) and caught no loop the replay held. One crash on several machines was sev
 
 ## Cost accepted
 A session that does repeat one call with no progress is stopped only by the Stop gate's ceiling and
-the founder. A crash whose issue was closed is filed again.
+the founder. A crash whose issue was closed is filed again. A read piped into a writer
+(`find … | xargs rm`) goes, as the writer names no guarded path.

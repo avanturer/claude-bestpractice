@@ -33,7 +33,7 @@ class TestAPlainReadGoes(StateGateCase):
                         f"gsed -n p {CONFIG}",
                         f"du -sh {STATE}",
                         f"cd {STATE} && find . -maxdepth 1",
-                        f"for f in {STATE}/freezes/*; do head -c 300 \"$f\"; done"):
+                        f"sed -n -e '1p' {CONFIG}", f"sed -ne 1p {CONFIG}", f"sed -l 80 -n p {CONFIG}"):
             with self.subTest(command=command):
                 self.assertEqual("", self.named(command))
 
@@ -48,18 +48,26 @@ class TestAReadThatActsIsStillRefused(StateGateCase):
 
     def test_a_sed_that_edits_in_place_is_refused_however_its_flag_is_spelled(self):
         for flags in ("-i", "-ni", "-Ei", "-i.bak", "-i ''", "-I", "--in-place",
-                      "--in-place=.bak", "-n -i"):
+                      "--in-place=.bak", "-n -i", "--in", "--i", "--in-pl=.bak"):
             with self.subTest(flags=flags):
                 self.assertNotEqual("", self.named(f"sed {flags} 's/a/b/' {CONFIG}"))
 
     def test_a_sed_whose_script_writes_or_runs_is_refused(self):
         for script in ("w /tmp/out", "s/a/b/w /tmp/out", "e rm -rf x", "1e touch y"):
-            with self.subTest(script=script):
-                self.assertNotEqual("", self.named(f"sed -n '{script}' {CONFIG}"))
+            for spelled in (f"sed -n '{script}'", f"sed -ne '{script}'", f"sed -n -e '{script}'"):
+                with self.subTest(command=spelled):
+                    self.assertNotEqual("", self.named(f"{spelled} {CONFIG}"))
 
-    def test_a_for_loop_that_writes_what_it_lists_is_refused(self):
-        self.assertNotEqual("", self.named(f"for f in {STATE}/sessions/*; do :; done; rm -rf {STATE}"))
-        self.assertNotEqual("", self.named(f"for f in a b; do echo x > {CONFIG}; done"))
+    def test_a_sed_whose_script_is_in_a_file_is_refused(self):
+        """The file may hold `w` or `e`, and the line does not show it."""
+        for flags in ("-f x.sed", "-nf x.sed", "-Ef x.sed", "--file=x.sed", "--file x.sed"):
+            with self.subTest(flags=flags):
+                self.assertNotEqual("", self.named(f"sed {flags} {CONFIG}"))
+
+    def test_a_for_loop_over_the_state_is_refused(self):
+        """Its body gets each path as `$f`, which no reading of the line resolves."""
+        self.assertNotEqual("", self.named(
+            f'for f in {STATE}/sessions/*; do rm -rf "$f"; done'))
 
     def test_a_read_that_redirects_into_the_state_is_refused(self):
         self.assertNotEqual("", self.named(f"du -sh . > {CONFIG}"))

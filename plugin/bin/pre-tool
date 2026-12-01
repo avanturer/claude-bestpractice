@@ -40,9 +40,6 @@ from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
-# What the cycle detector kept in a session's `tool_signatures`, dropped from the record at its
-# next call: nothing reads them since it went (card 0107).
-_LOOP_KEYS = frozenset({"_history", "_last_call_at"})
 
 # What a session may not write or delete: each a file whose write or deletion lets a session SKIP
 # a check, where deleting anything else of the plugin's state only makes a gate run it again, since
@@ -112,20 +109,18 @@ _DECLARES = frozenset({"export", "local", "declare", "readonly", "typeset"})
 # git's subcommands that leave every file in the working tree as it is: its reads, and the ones
 # that write only the index, the object store or a remote.
 _GIT_LEAVES_FILES = shellcmd.GIT_READS | {"add", "commit", "push", "fetch"}
-# A `find` that deletes, runs or writes a file: `-delete`, `-fls`, and every `-exec*`, `-ok*`,
-# `-fprint*` (`_find_acts`).
-_FIND_ACTS = frozenset({"-delete", "-fls"})
-_FIND_ACTS_BY_PREFIX = ("-exec", "-ok", "-fprint")
+_FIND_ACTS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0",
+                        "-fprintf", "-fls"})
 _SETS_A_NAME = re.compile(r"^[A-Za-z_]\w*=")
 # What only looks at what it names. git's `add` and `commit` leave the file as it is, and carry
 # the founder's change to config.json into a commit.
 _LOOKS = frozenset({"cat", "less", "head", "tail", "grep", "rg", "jq", "wc", "stat", "ls", "file",
-                    "diff", "du", "for"})
-# And what looks as it is spelled: `find` with no action, `sed` with no `-i` and no script that
-# writes or runs (`_reads_what_it_names`). `find` over the state folder and `sed -n` over a
-# record were refused as writes: 9 of the 12 refusals the replay held (card 0107). And a `for`'s
-# list of words, which it only hands its body one at a time.
-_LOOKS_AS_SPELLED = frozenset({"find", "sed", "gsed"})
+                    "diff"})
+# And what looks as it is spelled (`_reads_what_it_names`): `find` with no action, `sed` with no
+# `-i` and no script that writes or runs, and `du` (`shellcmd.READ_ONLY`). `find` over the state
+# folder and `sed -n` over a record were refused as writes: 9 of the 12 refusals the replay held
+# (card 0107).
+_LOOKS_AS_SPELLED = frozenset({"find", "sed", "gsed", "du"})
 # git's own reads, and `add`/`commit`, which leave the file as it is.
 _GIT_LOOKS = shellcmd.GIT_READS | {"add", "commit"}
 # Lines run inside lines past this depth are not read.
@@ -240,11 +235,6 @@ def _only_looks(argv: list[str]) -> bool:
     return program in _LOOKS
 
 
-def _find_acts(words: list[str]) -> bool:
-    """Whether a `find` with these words deletes, runs or writes a file."""
-    return any(word in _FIND_ACTS or word.startswith(_FIND_ACTS_BY_PREFIX) for word in words)
-
-
 def _is_guarded(word, here: str | None, guarded: list[tuple[str, str]]) -> bool:
     """Whether a word, as the kernel resolves it from `here`, is a guarded path, what one holds,
     or a directory inside its tree (or under the git directory) holding one."""
@@ -280,7 +270,7 @@ def _reads_what_it_names(argv: list[str]) -> bool:
         return not _sed_in_place(argv) and scripts is not None and \
             not any(shellcmd.sed_script_acts(script) for script in scripts)
     if program == "find":
-        return not _find_acts(words)
+        return not _FIND_ACTS.intersection(words)
     if program in ("sort", "uniq"):
         return not any(word == "-o" or word.startswith("--output") for word in words) and \
             (program == "sort" or len([word for word in words if not word.startswith("-")]) < 2)
@@ -292,24 +282,42 @@ def _reads_what_it_names(argv: list[str]) -> bool:
 
 def _sed_scripts(argv: list[str]) -> list[str] | None:
     """The scripts a `sed` runs: each `-e`/`--expression`, else its first operand; None for a
-    script in a file (`-f`), which the line does not show."""
+    script in a file (`-f`, also inside a cluster such as `-nf`), which the line does not show."""
     scripts, operands, at = [], [], 1
     while at < len(argv):
         word, at = argv[at], at + 1
-        if word in ("-f", "--file") or word.startswith("--file=") or \
-                (word.startswith("-f") and not word.startswith("--")):
+        if word == "--file" or word.startswith("--file="):
             return None
-        if word in ("-e", "--expression"):
+        if word == "--expression":
             scripts += argv[at:at + 1]
             at += 1
         elif word.startswith("--expression="):
             scripts.append(word.split("=", 1)[1])
-        elif word.startswith("-e") and len(word) > 2:
-            scripts.append(word[2:])
-        elif word == "--" or not word.startswith("-") or word == "-":
+        elif word.startswith("-") and not word.startswith("--") and len(word) > 1:
+            found, at = _sed_cluster(word[1:], argv, at)
+            if found is None:
+                return None
+            scripts += found
+        elif word in ("--", "-") or not word.startswith("-"):
             operands += argv[at - 1:] if word != "--" else argv[at:]
             break
     return scripts or operands[:1]
+
+
+def _sed_cluster(flags: str, argv: list[str], at: int) -> tuple[list[str] | None, int]:
+    """The script one cluster of short flags gives (`-ne p`, `-nep`), None for a script file
+    (`-nf x.sed`), and where the next word is. `e`, `f`, `l` and `i` take the rest of the word,
+    and the first three the next word when nothing is left."""
+    for position, flag in enumerate(flags):
+        rest = flags[position + 1:]
+        if flag == "f":
+            return None, at
+        if flag in "el":
+            taken = [rest] if rest else argv[at:at + 1]
+            return (taken if flag == "e" else []), at + (0 if rest else 1)
+        if flag in "iI":
+            break
+    return [], at
 
 
 def _awk_programs(words: list[str]) -> list[str] | None:
@@ -1547,7 +1555,8 @@ def _sed_in_place(argv: list[str]) -> list[str]:
         if word == "-" or not word.startswith("-"):
             operands.append(word)
         elif word.startswith("--"):
-            in_place = in_place or word.startswith("--in-place")
+            # GNU takes any prefix of a long option that is no other's: `--in`, `--i`.
+            in_place = in_place or shellcmd.is_door(word, ("--in-place",))
             scripted = scripted or word.split("=")[0] in ("--expression", "--file")
             at += 1 if word in ("--expression", "--file", "--line-length") else 0
         else:
@@ -1858,9 +1867,8 @@ def main() -> None:
     # The Stop gate's own `_` bookkeeping whatever its type. Keeping integers only threw away the
     # block memory — its reason, paths, tree and time — on the first tool call after every block,
     # which is every real session: the ceiling then filed "continuation ceiling reached" with no
-    # reason and no files (#31 again). What the cycle detector kept is dropped (`_LOOP_KEYS`).
-    kept = {k: v for k, v in rec.tool_signatures.items()
-            if k.startswith("_") and k not in _LOOP_KEYS}
+    # reason and no files (#31 again).
+    kept = {k: v for k, v in rec.tool_signatures.items() if k.startswith("_")}
 
     ti = event.tool_input
     target = ""
