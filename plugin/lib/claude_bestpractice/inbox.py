@@ -35,7 +35,7 @@ import os
 import socket
 import time
 
-from . import sessions, store
+from . import hostos, sessions, store
 from .gitctx import GitContext
 
 DIRNAME = "inbox"
@@ -353,7 +353,7 @@ def drain(ctx: GitContext, session_id: str, env: dict | None = None) -> int:
     if not deliverable(env):
         return 0
     path = _path(ctx, session_id)
-    if not path.exists():
+    if not hostos.exists(path):
         return 0
     address = str(env.get(SOCKET_ENV) or "")
     token = str(env.get(TOKEN_ENV) or "")

@@ -41,6 +41,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import hostos
+
 # One pattern per ecosystem, matched against declarations rather than call sites. Each is
 # anchored to the start of a line (allowing indentation) so that a string mentioning
 # "def test_" inside a docstring does not inflate the count.
@@ -105,7 +107,7 @@ def _pruned(parent: Path, name: str) -> bool:
     tests its runner executed: a narrowed run, by the arithmetic below. pytest leaves
     dot-directories alone by default for the same reason.
     """
-    return name in _SKIP_DIRS or name.startswith(".") or (parent / name / ".git").exists()
+    return name in _SKIP_DIRS or name.startswith(".") or hostos.exists(parent / name / ".git")
 
 
 def _test_files(root: Path, skipped: tuple[str, ...], suffixes: set[str] | None = None):
@@ -137,7 +139,7 @@ def _counts(path: Path, root: Path, wanted: set[str], skipped: tuple[str, ...],
     """A test file or its support (`a_test_path`, by the tree's `python_files` read once for the
     walk),
     of a language asked about, that the founder did not exclude."""
-    if path.suffix not in wanted or not path.is_file():
+    if path.suffix not in wanted or not hostos.is_file(path):
         return False
     rel = path.relative_to(root).as_posix()
     if not _a_test(rel, patterns, True) and path.suffix not in _INLINE_TEST_SUFFIXES:

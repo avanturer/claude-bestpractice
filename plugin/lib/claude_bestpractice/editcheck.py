@@ -41,7 +41,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import store
+from . import hostos, store
 from .gitctx import GitContext
 
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
@@ -84,7 +84,7 @@ class Linter:
 
 
 def _ruff_configures(directory: Path) -> bool:
-    if (directory / "ruff.toml").is_file() or (directory / ".ruff.toml").is_file():
+    if hostos.is_file(directory / "ruff.toml") or hostos.is_file(directory / ".ruff.toml"):
         return True
     try:
         return "[tool.ruff" in (directory / "pyproject.toml").read_text(encoding="utf-8",
@@ -100,7 +100,7 @@ def _ruff_program(configured: Path, root: Path) -> list[str]:
     for base in dict.fromkeys((configured, root)):
         for venv in (".venv", "venv"):
             candidate = base.joinpath(venv, *inside)
-            if candidate.is_file():
+            if hostos.is_file(candidate):
                 return [str(candidate)]
     found = shutil.which("ruff")
     return [found] if found else []
@@ -118,7 +118,7 @@ _ESLINT_CONFIGS = tuple(f"eslint.config.{ext}" for ext in ("js", "mjs", "cjs", "
 
 
 def _eslint_configures(directory: Path) -> bool:
-    return any((directory / name).is_file() for name in _ESLINT_CONFIGS)
+    return any(hostos.is_file(directory / name) for name in _ESLINT_CONFIGS)
 
 
 def _eslint_program(configured: Path, root: Path) -> list[str]:
@@ -127,7 +127,7 @@ def _eslint_program(configured: Path, root: Path) -> list[str]:
     name = "eslint.cmd" if _WINDOWS else "eslint"
     for directory in (configured, *configured.parents):
         candidate = directory / "node_modules" / ".bin" / name
-        if candidate.is_file():
+        if hostos.is_file(candidate):
             return [str(candidate)]
         if directory == root:
             break

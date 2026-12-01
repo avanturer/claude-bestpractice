@@ -292,7 +292,7 @@ def check_hooks_wiring() -> Result:
     import re
 
     hooks_file = BIN.parent / "hooks" / "hooks.json"
-    if not hooks_file.exists():
+    if not hostos.exists(hooks_file):
         return Result("hooks.json wiring", False, "hooks.json missing")
 
     raw = hooks_file.read_text(encoding="utf-8")
@@ -323,7 +323,7 @@ def check_hooks_wiring() -> Result:
                     continue
                 name = words[0].rsplit("/", 1)[-1]
                 target = BIN / name
-                if not target.exists():
+                if not hostos.exists(target):
                     problems.append(f"{event}: {name} does not exist")
                 elif not os.access(target, os.X_OK):
                     problems.append(f"{event}: {name} is not executable")
@@ -736,7 +736,7 @@ def _runnable_in(text: str) -> list[str]:
             program = shlex.split(line)[0]
         except ValueError:
             continue
-        if program in _HARNESS_TOOLS or (BIN / program).exists() or shutil.which(program):
+        if program in _HARNESS_TOOLS or hostos.exists(BIN / program) or shutil.which(program):
             out.append(line)
     return out
 
@@ -1137,7 +1137,7 @@ def check_worktree_is_required(repo: Path) -> Result:
     # Looked for where entering it needs no approval. The name carries a per-session
     # suffix so that two sessions can never be handed the same tree.
     home = strict / ".claude" / "worktrees"
-    made = [p for p in home.iterdir() if p.is_dir()] if home.is_dir() else []
+    made = [p for p in home.iterdir() if hostos.is_dir(p)] if hostos.is_dir(home) else []
     actionable = len(made) == 1 and str(made[0]) in reason
     return Result(
         "the main checkout is refused",
@@ -1401,7 +1401,7 @@ def check_onboarding(repo: Path) -> Result:
 
     entities = repo / ".claude" / "domain" / "entities.yaml"
     product = repo / ".claude" / "rules" / "product.md"
-    if not entities.exists() or not product.exists():
+    if not hostos.exists(entities) or not hostos.exists(product):
         return Result("onboards an unseen repository", False, "files not written")
 
     derived = "Order" in entities.read_text()
@@ -1495,7 +1495,7 @@ def check_worktree_provisioning(repo: Path) -> Result:
 
     config = home / ".claude.json"
     trusted = False
-    if config.exists():
+    if hostos.exists(config):
         try:
             data = json.loads(config.read_text())
             trusted = any(
@@ -1508,7 +1508,7 @@ def check_worktree_provisioning(repo: Path) -> Result:
     # `EnterWorktree` prompts unconditionally for any path outside `.claude/worktrees/`,
     # before permissions are consulted at all — so a tree anywhere else is one the founder
     # is asked to authorise every time this gate orders the move (#111).
-    placed = Path(path).resolve().is_relative_to((repo / ".claude" / "worktrees").resolve())
+    placed = hostos.resolve(Path(path)).is_relative_to(hostos.resolve(repo / ".claude" / "worktrees"))
     # And the reason those trees used to sit outside the repository, paid rather than
     # dropped: provisioning must not leave the founder's status reporting untracked work.
     listed = subprocess.run(
@@ -1520,7 +1520,7 @@ def check_worktree_provisioning(repo: Path) -> Result:
     # directory before echoing its path" — and this hook used to make only the parent, so
     # `isolation: "worktree"` could not start an agent at all. Checking the path was
     # PRINTED never caught it; checking that it EXISTS does (#148).
-    made = Path(path).is_dir()
+    made = hostos.is_dir(Path(path))
     # Worktrees isolate files and NOTHING ELSE. The database name was derived here since
     # v1.14.0 and read by nothing, so every tree pointed at one daemon and one session's
     # open transaction stopped every sibling's tests (#164). That a name is COMPUTED

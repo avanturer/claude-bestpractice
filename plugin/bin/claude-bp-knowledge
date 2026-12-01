@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
 from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
@@ -95,7 +96,7 @@ def cmd_init(ctx, force: bool) -> int:
     }
     written = []
     for path, template in targets.items():
-        if path.exists() and not force:
+        if hostos.exists(path) and not force:
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(template, encoding="utf-8")
@@ -104,7 +105,7 @@ def cmd_init(ctx, force: bool) -> int:
     decisions = root / knowledge.DECISIONS_DIR
     decisions.mkdir(parents=True, exist_ok=True)
     example = decisions / "0001-example.md.template"
-    if not example.exists():
+    if not hostos.exists(example):
         example.write_text(DECISION_TEMPLATE, encoding="utf-8")
         written.append(example.relative_to(root).as_posix())
 

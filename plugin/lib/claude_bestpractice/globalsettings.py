@@ -95,10 +95,10 @@ def mirrors_for(home: Path) -> list[Path]:
     One profile with Claude Code settings is this account's; of several, the one named as the
     login is."""
     own = _accounts_home()
-    if own is None or own.resolve() != home.resolve():
+    if own is None or hostos.resolve(own) != hostos.resolve(home):
         return []
     found = sorted(path for path in Path("/mnt/c/Users").glob("*/.claude/settings.json")
-                   if path.parent.parent.name.lower() not in _NOT_A_PERSON and path.is_file())
+                   if path.parent.parent.name.lower() not in _NOT_A_PERSON and hostos.is_file(path))
     if len(found) <= 1:
         return found
     login = (os.environ.get("USER") or os.environ.get("LOGNAME") or "").lower()
@@ -152,7 +152,7 @@ def _apply_to(path: Path, applied: Applied, is_main: bool) -> None:
         _say(record, applied.unreadable, "unreadable", str(path))
         store.write_json(held, record)
         return
-    if not text and path.exists():
+    if not text and hostos.exists(path):
         return  # empty mid-write, as a harness truncating first leaves it: the next start
     first = record.get("pending", True)
     record.setdefault("before", {})
@@ -345,10 +345,10 @@ def _replace_if_unmoved(path: Path, text: str, settings: dict) -> bool:
     """Replace `path` with `settings` unless it changed since it read as `text`: the new text is
     written and synced beside it first, so the window between the last read and the rename is
     the rename. A file its owner made read-only stays as it is (`PermissionError`)."""
-    if path.exists() and not os.access(path, os.W_OK):
+    if hostos.exists(path) and not os.access(path, os.W_OK):
         raise PermissionError(f"{path} is read-only")
     store.ensure_dir(path.parent)
-    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    mode = path.stat().st_mode & 0o777 if hostos.exists(path) else 0o644
     temp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
         with open(temp, "w", encoding="utf-8") as handle:
@@ -358,10 +358,10 @@ def _replace_if_unmoved(path: Path, text: str, settings: dict) -> bool:
         os.chmod(temp, mode)
         if _read(path)[0] != text:
             return False
-        hostos.replace(temp, path.resolve() if path.is_symlink() else path)
+        hostos.replace(temp, hostos.resolve(path) if hostos.is_symlink(path) else path)
         return True
     finally:
-        if temp.exists():
+        if hostos.exists(temp):
             temp.unlink()
 
 

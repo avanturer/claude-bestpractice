@@ -75,6 +75,65 @@ def exists_error(exc: OSError) -> bool:
     return exc.errno == errno.EEXIST or (windows() and exc.errno == errno.EACCES)
 
 
+# --------------------------------------------------------------------------- paths
+
+# A path built from a word of a shell line or from a tool's input may be no file's name at all:
+# a component past the 255 bytes one may hold, a whole past PATH_MAX, a NUL byte. Before Python
+# 3.14 `Path.is_file`, `is_dir`, `exists` and `is_symlink` raise OSError (ENAMETOOLONG) for
+# such a name, and `Path.resolve` raises ValueError on a NUL everywhere (RuntimeError on a
+# symlink loop before 3.13). A gate that raises fails closed: `grep -rn x <5,000 characters>`
+# was refused as a crash and filed as a defect (#452). `os.path` answers False for every such
+# name, on every version and on Windows. So every one of these questions is asked here, and
+# `tests/test_hostos.py` fails on the `Path` method anywhere else under `plugin/`.
+
+
+def is_file(path: str | os.PathLike) -> bool:
+    """`Path.is_file()`, False for a name no file can have."""
+    return os.path.isfile(path)
+
+
+def is_dir(path: str | os.PathLike) -> bool:
+    """`Path.is_dir()`, False for a name no directory can have."""
+    return os.path.isdir(path)
+
+
+def exists(path: str | os.PathLike) -> bool:
+    """`Path.exists()`, False for a name nothing can have."""
+    return os.path.exists(path)
+
+
+def is_symlink(path: str | os.PathLike) -> bool:
+    """`Path.is_symlink()`, False for a name no link can have."""
+    return os.path.islink(path)
+
+
+def resolve(path: str | os.PathLike) -> Path:
+    """`Path.resolve()`; for a name that cannot be resolved, the absolute path as written, which
+    names the same place to anything that compares it and no file to anything that opens it."""
+    try:
+        return Path(path).resolve()
+    except (OSError, ValueError, RuntimeError):
+        return Path(os.path.abspath(path))
+
+
+def nameable(path: str | os.PathLike) -> bool:
+    """Could a file have this name at all: no NUL, and the filesystem's encoding takes it (a lone
+    surrogate such as U+D800 it does not). A word that fails this names no file, and handed to a
+    process as an argument it raises (ValueError, UnicodeEncodeError) before the process starts."""
+    try:
+        return b"\0" not in os.fsencode(path)
+    except (UnicodeEncodeError, TypeError):
+        return False
+
+
+def realpath(path: str | os.PathLike) -> str:
+    """`os.path.realpath`, which raises ValueError on a NUL; the absolute path then, as `resolve`."""
+    try:
+        return os.path.realpath(path)
+    except (OSError, ValueError):
+        return os.path.abspath(path)
+
+
 # --------------------------------------------------------------------------- processes
 
 # What OpenProcess leaves in GetLastError for a pid no process holds, the exit code

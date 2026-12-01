@@ -244,7 +244,7 @@ def detect(root: Path) -> str:
     """
     if _has_python_tests(root) and any(_has_pytest(python) for python in _interpreters(root)):
         return "pytest"
-    if (root / "go.mod").exists() and shutil.which("go"):
+    if hostos.exists(root / "go.mod") and shutil.which("go"):
         return "go"
     return ""
 
@@ -269,7 +269,7 @@ def python_for(home: Path, top: Path) -> list[str]:
     be writing the diff it judges.
     """
     for here in _upward(home, top):
-        if (here / "uv.lock").is_file() and shutil.which("uv"):
+        if hostos.is_file(here / "uv.lock") and shutil.which("uv"):
             return ["uv", "run", "--frozen", "python"]
         found = _venv_python(here)
         if found is not None:
@@ -288,10 +288,10 @@ def _venv_python(directory: Path) -> Path | None:
     """The interpreter of the virtual environment kept in `directory`, if one is."""
     for name in _VENVS:
         venv = directory / name
-        if not (venv / "pyvenv.cfg").is_file():
+        if not hostos.is_file(venv / "pyvenv.cfg"):
             continue
         for python in (venv / "bin" / "python", venv / "Scripts" / "python.exe"):
-            if python.is_file():
+            if hostos.is_file(python):
                 return python
     return None
 
@@ -627,7 +627,7 @@ def _pytest_config(root: Path, scratch: Path, top: Path | None = None) -> Path:
     found = _governing(root, top)
     if found is not None:
         return found
-    present = [name for name in _PYTEST_SECTIONS if (root / name).is_file()]
+    present = [name for name in _PYTEST_SECTIONS if hostos.is_file(root / name)]
     if present:
         return root / present[0]
     empty = scratch / "pytest.ini"
@@ -880,7 +880,7 @@ def _pytest_argv(python: list[str], config: Path, report: Path, ignored: list[Pa
 
 def _reported(proc: subprocess.CompletedProcess | None, report: Path) -> Witnessed | None:
     """What one pytest run's own report says it did. None when there is no report to read."""
-    if proc is None or not report.is_file():
+    if proc is None or not hostos.is_file(report):
         return None
 
     from . import evidence

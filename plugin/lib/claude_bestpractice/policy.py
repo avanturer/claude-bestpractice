@@ -32,7 +32,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import store
+from . import hostos, store
 from .gitctx import GitContext
 
 SETTINGS = ".claude/settings.json"
@@ -175,10 +175,7 @@ def _remotes(ctx: GitContext) -> list[str]:
 def _under_temp(path: Path) -> bool:
     import tempfile
 
-    try:
-        return tempfile.gettempdir() in (str(parent) for parent in path.resolve().parents)
-    except OSError:
-        return False
+    return tempfile.gettempdir() in (str(parent) for parent in hostos.resolve(path).parents)
 
 
 def _would_be_an_accident(ctx: GitContext, home: Path | None) -> bool:
@@ -253,7 +250,7 @@ def _gone(settings: dict) -> set[str]:
     out = set()
     for entry in _entries(settings, ENVIRONMENT):
         named = _repository_of(entry)
-        if named and (not Path(named).exists() or _a_linked_tree(Path(named))):
+        if named and (not hostos.exists(Path(named)) or _a_linked_tree(Path(named))):
             out.add(named)
     return out
 

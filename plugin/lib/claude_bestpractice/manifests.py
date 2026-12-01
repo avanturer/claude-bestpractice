@@ -15,6 +15,8 @@ import json
 import re
 from pathlib import Path
 
+from . import hostos
+
 try:
     import tomllib
 except ModuleNotFoundError:  # Python 3.9 and 3.10, the floor this plugin runs on
@@ -38,7 +40,7 @@ def dependencies(where: Path) -> dict[str, str]:
     found: dict[str, str] = {}
     for path in sorted(where.glob("requirements*.txt")) + [
             where / name for name in sorted(_READERS) if name != "requirements.txt"]:
-        if not path.is_file():
+        if not hostos.is_file(path):
             continue
         read = _READERS.get(path.name, _READERS["requirements.txt"])
         for name in read(_text(path)):

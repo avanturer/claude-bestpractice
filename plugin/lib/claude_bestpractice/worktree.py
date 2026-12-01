@@ -149,10 +149,10 @@ def _seed_for(tree: Path, seed_from: Path | None, examples: bool = True) -> str:
     from, not a file a tree needs for its own sake.
     """
     for candidate in (tree / ENV_FILE, (seed_from / ENV_FILE) if seed_from else None):
-        if candidate is not None and candidate.is_file():
+        if candidate is not None and hostos.is_file(candidate):
             return candidate.read_text(encoding="utf-8", errors="surrogateescape")
     for name in ENV_EXAMPLE if examples else ():
-        if (tree / name).is_file():
+        if hostos.is_file(tree / name):
             return (tree / name).read_text(encoding="utf-8", errors="surrogateescape")
     return ""
 
@@ -383,7 +383,7 @@ def shared_database(ctx: GitContext) -> tuple[Path, str] | None:
     here = databases_of(ctx.worktree_root)
     if not here:
         return None
-    mine = ctx.worktree_root.resolve()
+    mine = hostos.resolve(ctx.worktree_root)
     try:
         trees = gitpolicy.working_trees(ctx)
     except GitError:
@@ -430,7 +430,7 @@ def trust(path: str) -> bool:
 def _trusted_in(config: Path, path: str) -> bool:
     """Set this one path's trust in the file at `config`. False when it cannot be done."""
     try:
-        data = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
+        data = json.loads(config.read_text(encoding="utf-8")) if hostos.exists(config) else {}
     except (OSError, json.JSONDecodeError):
         return False
     if not isinstance(data, dict):
@@ -606,10 +606,7 @@ HOME = Path(".claude") / "worktrees"
 
 
 def _within(path: Path, directory: Path) -> bool:
-    try:
-        return directory.resolve() in path.resolve().parents
-    except OSError:
-        return False
+    return hostos.resolve(directory) in hostos.resolve(path).parents
 
 
 def level_with_the_trunk(ctx: GitContext, others: list) -> str:
@@ -623,11 +620,11 @@ def level_with_the_trunk(ctx: GitContext, others: list) -> str:
     `--ff-only`, which makes no commit and which git refuses over anything uncommitted it
     would touch. Nothing is fetched: the trunk is as the clone last saw it.
     """
-    main = main_checkout(ctx).resolve()
+    main = hostos.resolve(main_checkout(ctx))
     found = the_trunk(ctx)
     trunk = found.remote
-    if ctx.worktree_root.resolve() != main or not trunk or ctx.branch != found.name \
-            or any(Path(record.worktree).resolve() == main for record in others):
+    if hostos.resolve(ctx.worktree_root) != main or not trunk or ctx.branch != found.name \
+            or any(hostos.resolve(Path(record.worktree)) == main for record in others):
         return ""
     ahead, behind = _lag(main, trunk)
     if not behind:
@@ -675,7 +672,7 @@ def main_checkout(ctx: GitContext) -> Path:
     tree, and its `.env` seeded from it (decision 0105). A bare clone or a separate git dir
     answers with the git dir, as git's listing does, and `home_of` steps out of it.
     """
-    common = ctx.common_dir.resolve()
+    common = hostos.resolve(ctx.common_dir)
     return common.parent if common.name == ".git" else common
 
 
@@ -688,10 +685,7 @@ def home_of(ctx: GitContext) -> Path:
     layout keeps every other working tree it has.
     """
     root = main_checkout(ctx)
-    try:
-        bare = root.resolve() == ctx.common_dir.resolve()
-    except OSError:
-        bare = False
+    bare = hostos.resolve(root) == hostos.resolve(ctx.common_dir)
     return (root.parent if bare else root) / HOME
 
 
@@ -761,7 +755,7 @@ def hide(ctx: GitContext) -> bool:
     """
     exclude = ctx.common_dir / "info" / "exclude"
     try:
-        current = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
+        current = exclude.read_text(encoding="utf-8") if hostos.exists(exclude) else ""
     except OSError:
         return False
     present = {line.strip() for line in current.splitlines()}
@@ -850,7 +844,7 @@ def stranded(ctx: GitContext) -> list[str]:
         if not found:
             continue
         path = Path(found[0])
-        if path.is_dir() and (_holds_work(path) or lost_with(ctx, path) != []):
+        if hostos.is_dir(path) and (_holds_work(path) or lost_with(ctx, path) != []):
             out.append(found[0])
     return out
 
@@ -898,8 +892,8 @@ def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
     try:
         trunk = the_trunk(ctx).remote
         trees = _trees_as_git_lists_them(ctx) if trunk else []
-        skip = {Path(rec.worktree).resolve() for rec in sessions.live_sessions(ctx)}
-        skip.add(main_checkout(ctx).resolve())
+        skip = {hostos.resolve(Path(rec.worktree)) for rec in sessions.live_sessions(ctx)}
+        skip.add(hostos.resolve(main_checkout(ctx)))
     except Exception:  # noqa: BLE001 - a naming line must never be what fails a session start
         return []
     out: list[tuple[str, str, str]] = []
@@ -916,7 +910,7 @@ def _what_git_says(ctx: GitContext, listed: tuple, trunk: str, skip: set) -> str
 
     tree, branch, state = listed
     try:
-        if state == _LOCKED or tree.resolve() in skip:
+        if state == _LOCKED or hostos.resolve(tree) in skip:
             return None
     except OSError:
         return None
@@ -979,7 +973,7 @@ def _stays_put(ctx: GitContext, main: Path, tree: Path, notes: list[str] | None)
     """Is `tree` one `_release` leaves where it is before asking git: the main checkout, a
     tree a session's process still runs in, or one still holding a card only it has once every
     such card that can be has been carried to the main checkout?"""
-    return tree == main.resolve() or _a_session_still_works_in(tree, notes) \
+    return tree == hostos.resolve(main) or _a_session_still_works_in(tree, notes) \
         or not _its_cards_carried(ctx, tree, notes)
 
 
@@ -1081,7 +1075,7 @@ def _gitdir_of(tree: Path) -> Path | None:
     if not pointer.startswith("gitdir:"):
         return None
     found = Path(pointer.split(":", 1)[1].strip())
-    return found if found.is_absolute() else (tree / found).resolve()
+    return found if found.is_absolute() else hostos.resolve(tree / found)
 
 
 def _nothing_but_ledger_copies(ctx: GitContext, tree: Path) -> bool:
@@ -1150,7 +1144,7 @@ def _branch_in(tree: Path) -> str:
 def _adrift(tree: Path) -> bool:
     """Whether this tree stands on a detached HEAD whose commit no branch holds, here or on a
     remote. False for a tree that is gone, which has nothing left to lose."""
-    if not tree.is_dir() or _branch_in(tree):
+    if not hostos.is_dir(tree) or _branch_in(tree):
         return False
     try:
         held = subprocess.run(
@@ -1183,14 +1177,14 @@ def _abandoned(ctx: GitContext, body: dict, live: set) -> tuple | None:
     if not owner or owner in live:
         return None
     tree = str(body.get("path") or "")
-    if not tree or Path(tree).resolve() == ctx.worktree_root.resolve():
+    if not tree or hostos.resolve(Path(tree)) == hostos.resolve(ctx.worktree_root):
         return None
     # The record names the session that made the tree, and `/clear` gives the conversation
     # standing in it a new id: asked only about its maker, the first sibling to start
     # removed the tree a conversation was working in.
     from . import gitpolicy
 
-    if gitpolicy.stood_in(ctx, Path(tree).resolve()):
+    if gitpolicy.stood_in(ctx, hostos.resolve(Path(tree))):
         return None
     return tree, str(body.get("branch") or "")
 
@@ -1232,7 +1226,7 @@ def _points_at(ctx: GitContext, url: str, exclude: Path) -> bool:
     from .gitctx import GitError
 
     try:
-        skip = exclude.resolve()
+        skip = hostos.resolve(exclude)
         trees = gitpolicy.working_trees(ctx)
     except (OSError, GitError):
         return True
@@ -1308,7 +1302,7 @@ def _trees_under(where: Path) -> list[Path]:
         if not line.startswith("worktree "):
             continue
         with contextlib.suppress(OSError):
-            out.append(Path(line.split(" ", 1)[1]).resolve())
+            out.append(hostos.resolve(Path(line.split(" ", 1)[1])))
     return out
 
 
@@ -1390,7 +1384,7 @@ def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] |
     """
     path, branch = tree
     where = main_checkout(ctx)
-    standing = Path(path).resolve()
+    standing = hostos.resolve(Path(path))
     if _stays_put(ctx, where, standing, notes):
         return False
     ours = _database_of_ours(ctx, Path(path))
@@ -1452,7 +1446,7 @@ def stop_what_ran_in(tree: Path) -> list[str]:
 def _running_in(tree: Path) -> dict[int, str]:
     """This user's processes whose directory is `tree` or under it, by pid, with their names."""
     procs = hostos.proc()
-    if not procs.is_dir():
+    if not hostos.is_dir(procs):
         return {}
     spared = _this_and_its_parents()
     found: dict[int, str] = {}
@@ -1518,7 +1512,7 @@ def sessions_work_in(tree: Path) -> dict[int, tuple[str, str]]:
     stops none of them, and a tree they run in stays until they end.
     """
     found: dict[int, tuple[str, str]] = {}
-    for pid, name in _running_in(tree.resolve()).items():
+    for pid, name in _running_in(hostos.resolve(tree)).items():
         session = _session_of(pid)
         if session:
             found[pid] = (name, session)
@@ -1699,7 +1693,7 @@ def _marked_unseen(tree: Path) -> list[str] | None:
     # `ls-files -v`: `S` is skip-worktree, a lowercase tag is assume-unchanged.
     return [entry[2:] for entry in listing.split("\0")
             if len(entry) > 2 and (entry[0] == "S" or entry[0].islower())
-            and not entry[2:].startswith(ledger) and (tree / entry[2:]).is_file()]
+            and not entry[2:].startswith(ledger) and hostos.is_file(tree / entry[2:])]
 
 
 def _git_said(tree: Path, args: list[str], stdin: str | None = None) -> str | None:
@@ -1742,15 +1736,15 @@ def _made_again(directory: Path) -> bool:
     bytecode alone in the `__pycache__` Python writes it to (PEP 3147), setuptools' `PKG-INFO`
     in an `.egg-info`. A directory with none of them is data, and keeps its tree.
     """
-    if not directory.is_dir() or directory.is_symlink():
+    if not hostos.is_dir(directory) or hostos.is_symlink(directory):
         return False
     if directory.name == "node_modules":
-        return (directory.parent / "package.json").is_file()
+        return hostos.is_file(directory.parent / "package.json")
     if directory.name == "__pycache__":
         return _holds_only_bytecode(directory)
     if directory.name.endswith(".egg-info"):
-        return (directory / "PKG-INFO").is_file()
-    return (directory / "pyvenv.cfg").is_file() or _tagged_a_cache(directory)
+        return hostos.is_file(directory / "PKG-INFO")
+    return hostos.is_file(directory / "pyvenv.cfg") or _tagged_a_cache(directory)
 
 
 def _tagged_a_cache(directory: Path) -> bool:
@@ -1775,12 +1769,12 @@ def _held_in(main: Path, tree: Path, rel: str) -> bool:
     import itertools
 
     name = rel.rstrip("/")
-    files = ([name] if (tree / name).is_file()
+    files = ([name] if hostos.is_file(tree / name)
              else list(itertools.islice(_walk_files(tree, name), _COMPARED_AT_MOST + 1)))
-    if not files or len(files) > _COMPARED_AT_MOST or main.resolve() == tree.resolve():
+    if not files or len(files) > _COMPARED_AT_MOST or hostos.resolve(main) == hostos.resolve(tree):
         return False
     try:
-        return all((main / name).is_file() and filecmp.cmp(tree / name, main / name, shallow=False)
+        return all(hostos.is_file(main / name) and filecmp.cmp(tree / name, main / name, shallow=False)
                    for name in files)
     except OSError:
         return False
@@ -1850,7 +1844,7 @@ def _copies_of_the_ledger(ctx: GitContext, entries: list[tuple[str, str]]) -> li
         if not path.startswith(prefix) or not set(status) <= {" ", "M", "D"}:
             continue
         name = path.rsplit("/", 1)[-1]
-        if any((home / state / name).is_file() for state in plan.STATES):
+        if any(hostos.is_file(home / state / name) for state in plan.STATES):
             copies.append(path)
     return copies
 
@@ -1957,7 +1951,7 @@ def finished(ctx: GitContext, session_id: str) -> tuple[str, str] | None:
     if tree is None:
         return None
     try:
-        if tree.resolve() == main_checkout(ctx).resolve():
+        if hostos.resolve(tree) == hostos.resolve(main_checkout(ctx)):
             return None
     except OSError:
         return None
@@ -2005,10 +1999,10 @@ def release_agents_trees(ctx: GitContext, harness_id: str, session_id: str = "",
     standing in it: read as a sibling, it kept every tree an agent had worked in. The tree the
     session's own shell (`shell`) stands in is never removed from under it.
     """
-    here = shell.resolve() if shell is not None else None
+    here = hostos.resolve(shell) if shell is not None else None
     gone: list[str] = []
     for tree in _agents_trees(ctx, harness_id):
-        if _someone_in(ctx, tree.resolve(), session_id, here):
+        if _someone_in(ctx, hostos.resolve(tree), session_id, here):
             continue
         found = _in_the_trunk(tree)
         if found and _nothing_left_in(ctx, tree) and _release(ctx, found, record_for(ctx, tree)[0]):
@@ -2033,10 +2027,10 @@ def _agents_trees(ctx: GitContext, harness_id: str) -> list[Path]:
     """
     if not harness_id:
         return []
-    main = main_checkout(ctx).resolve()
+    main = hostos.resolve(main_checkout(ctx))
     trees = [Path(str(body["path"])) for body in _provisioned(ctx)
              if body.get("path") and not body.get("session_id") and body.get("harness_id") == harness_id]
-    return [tree for tree in trees if tree.is_dir() and tree.resolve() != main]
+    return [tree for tree in trees if hostos.is_dir(tree) and hostos.resolve(tree) != main]
 
 
 def release_now(ctx: GitContext, tree: Path, force: bool = False,
@@ -2078,12 +2072,12 @@ def removable_by(ctx: GitContext, session_id: str, tree: Path) -> bool:
     """
     from . import gitpolicy
 
-    target = tree.resolve()
+    target = hostos.resolve(tree)
     made = mine(ctx, session_id)
-    if made is not None and made.resolve() == target:
+    if made is not None and hostos.resolve(made) == target:
         return True
-    here = ctx.worktree_root.resolve()
-    if target != here or not ctx.is_worktree or here == main_checkout(ctx).resolve():
+    here = hostos.resolve(ctx.worktree_root)
+    if target != here or not ctx.is_worktree or here == hostos.resolve(main_checkout(ctx)):
         return False
     return gitpolicy.nobody_else_in(ctx, here, session_id)
 
@@ -2156,7 +2150,7 @@ def _a_tree_that_is_gone(body) -> Path | None:
     if not isinstance(body, dict) or not body.get("provisioned_by_plugin"):
         return None
     where = str(body.get("path") or "")
-    return None if not where or Path(where).is_dir() else Path(where)
+    return None if not where or hostos.is_dir(Path(where)) else Path(where)
 
 
 def _give_back_recorded_database(ctx: GitContext, database: str, tree: Path) -> str:
@@ -2194,7 +2188,7 @@ def mine(ctx: GitContext, session_id: str) -> Path | None:
     owners = sessions.identities(ctx, session_id) if ours else set()
     for body in sorted(ours, key=lambda body: body.get("session_id") != session_id):
         candidate = Path(str(body.get("path") or ""))
-        if body.get("session_id") in owners and candidate.is_dir():
+        if body.get("session_id") in owners and hostos.is_dir(candidate):
             return candidate
     return None
 
@@ -2218,10 +2212,10 @@ def own_tree(ctx: GitContext, session_id: str) -> Path | None:
     from . import plan
 
     trees = trees_by_branch(ctx)
-    main = main_checkout(ctx).resolve()
+    main = hostos.resolve(main_checkout(ctx))
     held = [trees.get(card.branch) for card in plan.held_by(ctx, session_id) if card.branch]
     for tree in [*held, _where_the_chat_worked(ctx, session_id)]:
-        if tree is not None and tree != main and tree.is_dir() \
+        if tree is not None and tree != main and hostos.is_dir(tree) \
                 and not _another_chat_in(ctx, tree, session_id):
             return tree
     return None
@@ -2241,7 +2235,7 @@ def _where_the_chat_worked(ctx: GitContext, session_id: str) -> Path | None:
     if not harness:
         return None
     seen = _last_seen(ctx)
-    main = main_checkout(ctx).resolve()
+    main = hostos.resolve(main_checkout(ctx))
     worked = []
     for tree in worktree_paths(ctx):
         ident = hookio.compose_session_id(harness, str(tree))
@@ -2277,7 +2271,7 @@ def trees_by_branch(ctx: GitContext) -> dict[str, Path]:
         if line.startswith("worktree "):
             path = line[len("worktree "):]
         elif line.startswith("branch refs/heads/") and path:
-            found[line[len("branch refs/heads/"):]] = Path(path).resolve()
+            found[line[len("branch refs/heads/"):]] = hostos.resolve(Path(path))
     return found
 
 
@@ -2287,7 +2281,7 @@ def _another_chat_in(ctx: GitContext, tree: Path, session_id: str) -> str:
 
     mine_ = hookio.harness_of(session_id, str(ctx.worktree_root))
     for record in sessions.live_sessions(ctx):
-        if Path(record.worktree).resolve() != tree.resolve():
+        if hostos.resolve(Path(record.worktree)) != hostos.resolve(tree):
             continue
         theirs = hookio.harness_of(record.session_id, record.worktree)
         if not mine_ or theirs != mine_:
@@ -2311,7 +2305,7 @@ def bring_home(ctx: GitContext, tree: Path, session_id: str) -> tuple[Path | Non
     server), which a move breaks; where processes cannot be read, only a tree this plugin made.
     """
     home = home_of(ctx)
-    tree = tree.resolve()
+    tree = hostos.resolve(tree)
     if _within(tree, home):
         return tree, ""
     target = home / tree.name
@@ -2329,7 +2323,7 @@ def bring_home(ctx: GitContext, tree: Path, session_id: str) -> tuple[Path | Non
         return None, f"git refused the move: {said[0] if said else moved.returncode}"
     for body_path in sorted(store.tier_b(ctx, "worktrees").glob("*.json")):
         body = store.read_json(body_path, default={}) or {}
-        if Path(str(body.get("path") or "")).resolve() == tree:
+        if hostos.resolve(Path(str(body.get("path") or ""))) == tree:
             store.write_json(body_path, {**body, "path": str(target)})
     _follow_the_move(ctx, tree, target)
     return target, ""
@@ -2345,7 +2339,7 @@ def _follow_the_move(ctx: GitContext, was: Path, now: Path) -> None:
     from . import hookio, plan, sessions
 
     for record in sessions.load_all(ctx):
-        if Path(record.worktree).resolve() != was:
+        if hostos.resolve(Path(record.worktree)) != was:
             continue
         harness = hookio.harness_of(record.session_id, record.worktree)
         if not harness:
@@ -2371,10 +2365,10 @@ def _why_it_cannot_go_home(ctx: GitContext, tree: Path, target: Path, session_id
     running = sorted(set(_running_in(tree).values()))
     if running:
         return f"{', '.join(running[:3])} runs in it, and a move breaks what runs there"
-    if not hostos.has_proc() and tree not in {Path(str(b.get("path") or "")).resolve()
+    if not hostos.has_proc() and tree not in {hostos.resolve(Path(str(b.get("path") or "")))
                                                    for b in _provisioned(ctx)}:
         return "what runs in it cannot be read on this machine"
-    return f"{target} is taken" if target.exists() else ""
+    return f"{target} is taken" if hostos.exists(target) else ""
 
 
 def _not_a_linked_tree(ctx: GitContext, tree: Path) -> str:
@@ -2386,7 +2380,7 @@ def _not_a_linked_tree(ctx: GitContext, tree: Path) -> str:
         listed = tree in worktree_paths(ctx)
     except GitError:
         return "git could not list this clone's trees to say it is one of them"
-    if not listed or tree == main_checkout(ctx).resolve():
+    if not listed or tree == hostos.resolve(main_checkout(ctx)):
         return f"{tree} is no working tree of this repository's to move"
     return ""
 
@@ -2412,14 +2406,14 @@ def made_for(ctx: GitContext, harness: str) -> set[Path]:
 
     if not harness:
         return set()
-    main = ctx.common_dir.parent.resolve().as_posix()
+    main = hostos.resolve(ctx.common_dir.parent).as_posix()
     out: set[Path] = set()
     for body in _provisioned(ctx):
         made = body.get("harness_id") or hookio.harness_of(str(body.get("session_id") or ""), main)
         if made != harness or not body.get("path"):
             continue
         try:
-            out.add(Path(str(body["path"])).resolve())
+            out.add(hostos.resolve(Path(str(body["path"]))))
         except (OSError, RuntimeError):
             continue
     return out
@@ -2456,16 +2450,16 @@ def working_context(ctx: GitContext, session_id: str) -> GitContext:
     if tree is None:
         return ctx
     try:
-        if tree.resolve() == ctx.worktree_root.resolve():
+        if hostos.resolve(tree) == hostos.resolve(ctx.worktree_root):
             return ctx
         there = resolve(tree)
         try:
-            registered = tree.resolve() in {p.resolve() for p in worktree_paths(ctx)}
+            registered = hostos.resolve(tree) in {hostos.resolve(p) for p in worktree_paths(ctx)}
         except GitError:
             # Registered is what git does in the tree itself when the listing is caught
             # halfway: judged in the main checkout, a finish over work in this tree was
             # judged where nothing had changed (decision 0105).
-            registered = there.common_dir.resolve() == ctx.common_dir.resolve()
+            registered = hostos.resolve(there.common_dir) == hostos.resolve(ctx.common_dir)
         return there if registered else ctx
     except (GitError, OSError):
         return ctx
@@ -2704,7 +2698,7 @@ def _walk_files(root: Path, directory: str):
 
 def _copy_new(source: Path, target: Path) -> bool:
     """Copy one file where nothing is yet. False when something was, or the copy failed."""
-    if target.exists() or target.is_symlink():
+    if hostos.exists(target) or hostos.is_symlink(target):
         return False
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -2809,7 +2803,7 @@ def make_tree(ctx: GitContext, slug: str, branch: str, requested: str = "",
             # Before the tree exists, so it is never visible as untracked work even for the
             # moment between `git worktree add` and the next status.
             hide(ctx)
-            if target.is_dir():
+            if hostos.is_dir(target):
                 return target, ""
             return target, add_tree(ctx, str(target), branch)
     except store.LockTimeout:

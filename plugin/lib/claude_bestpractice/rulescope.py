@@ -23,7 +23,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import store
+from . import hostos, store
 from .gitctx import GitContext
 
 RULES_DIR = ".claude/rules"
@@ -223,7 +223,7 @@ def rules(ctx: GitContext, user_dir: Path | None = None) -> list[Rule]:
     user = user_dir if user_dir is not None else _user_rules_dir()
     places.append((user, user, "~/.claude/rules/"))
     for directory, base, prefix in places:
-        if not directory.is_dir():
+        if not hostos.is_dir(directory):
             continue
         for path in sorted(store.files_under(directory)):
             if not path.name.endswith(".md"):
@@ -324,7 +324,7 @@ def memory_index(ctx: GitContext) -> Path | None:
     projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
     for key in (re.sub(r"[^A-Za-z0-9]", "-", main), main.replace("/", "-")):
         index = projects / key / "memory" / "MEMORY.md"
-        if index.is_file():
+        if hostos.is_file(index):
             return index
     return None
 
@@ -335,7 +335,7 @@ def memory_overflow(ctx: GitContext) -> str:
     index = memory_index(ctx) if auto_memory_on(ctx) else None
     if index is None:
         return ""
-    raw = index.read_bytes() if index.is_file() else b""
+    raw = index.read_bytes() if hostos.is_file(index) else b""
     lines = raw.count(b"\n")
     if len(raw) <= MEMORY_LIMIT_BYTES and lines <= MEMORY_LIMIT_LINES:
         return ""
@@ -379,7 +379,7 @@ def _instruction_files(root: Path) -> list[Path]:
     except (OSError, subprocess.SubprocessError):
         return []
     names = sorted({n for n in out.decode("utf-8", "replace").split("\0") if n})
-    return [root / name for name in names if _an_instruction_file(name) and (root / name).is_file()]
+    return [root / name for name in names if _an_instruction_file(name) and hostos.is_file(root / name)]
 
 
 def problems(ctx: GitContext) -> list[str]:
@@ -412,7 +412,7 @@ def _reference_problems(root: Path, path: Path) -> list[str]:
     shown = path.relative_to(root).as_posix()
     for match in _REFERENCE.finditer(_read(path)):
         target = root / match.group(1)
-        if not target.is_file():
+        if not hostos.is_file(target):
             out.append(f"{shown}: names `{match.group(1)}`, which is not there.")
         elif match.group(2) and not _has_heading(target, match.group(2)):
             out.append(f"{shown}: points to «{match.group(2)}» in `{match.group(1)}`, which "
@@ -590,8 +590,8 @@ def cost(ctx: GitContext) -> tuple[int, list[tuple[str, int]]]:
     seen: set[str] = set()
     files: list[tuple[str, int]] = []
     for path in candidates:
-        key = os.path.realpath(path)
-        if key in seen or not path.is_file():
+        key = hostos.realpath(path)
+        if key in seen or not hostos.is_file(path):
             continue
         seen.add(key)
         files.append((_shown(ctx, path), path.stat().st_size))
@@ -612,7 +612,7 @@ def _transcript(cwd: Path, session: str) -> Path | None:
     projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
     for key in (re.sub(r"[^A-Za-z0-9]", "-", str(cwd)), str(cwd).replace("/", "-")):
         found = projects / key / f"{session}.jsonl"
-        if found.is_file():
+        if hostos.is_file(found):
             return found
     hits = list(projects.glob(f"*/{session}.jsonl"))
     return hits[0] if hits else None

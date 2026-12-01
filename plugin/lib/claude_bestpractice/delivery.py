@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
-from . import store
+from . import hostos, store
 from .gitctx import GitContext, copy_of, quiet_env
 
 
@@ -85,7 +85,7 @@ def merge_state(ctx: GitContext) -> MergeState:
     and reformatted between versions.
     """
     git_dir = _git_dir(ctx)
-    kind = next((name for marker, name in _IN_PROGRESS if (git_dir / marker).exists()), "")
+    kind = next((name for marker, name in _IN_PROGRESS if hostos.exists(git_dir / marker)), "")
     if not kind:
         return MergeState()
 

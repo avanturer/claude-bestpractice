@@ -31,7 +31,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from . import config, shellcmd
+from . import config, hostos, shellcmd
 from .gitctx import TRUNK_REMOTE, GitContext, _status, trunk
 
 def on_trunk(ctx: GitContext) -> bool:
@@ -197,10 +197,10 @@ def strands_the_shell(command: str, cwd: Path, ctx: GitContext) -> Path | None:
     if landing is None:
         return None
     try:
-        here = landing.resolve()
-        if here == ctx.worktree_root.resolve() or ctx.worktree_root.resolve() in here.parents:
+        here = hostos.resolve(landing)
+        if here == hostos.resolve(ctx.worktree_root) or hostos.resolve(ctx.worktree_root) in here.parents:
             return None
-        guarded = worktree.main_checkout(ctx).resolve()
+        guarded = hostos.resolve(worktree.main_checkout(ctx))
     except OSError:
         return None
     if not (here == guarded or guarded in here.parents):
@@ -220,7 +220,7 @@ def _in_a_nested_tree(ctx: GitContext, here: Path, guarded: Path) -> bool:
         return False
     for tree in trees:
         try:
-            root = tree.resolve()
+            root = hostos.resolve(tree)
         except OSError:
             continue
         if root != guarded and (here == root or root in here.parents):
@@ -283,7 +283,7 @@ def foreign_tree(ctx: GitContext, target: Path, session_id: str = "") -> Path | 
     if _ours(ctx, target):
         return None
     for tree in sorted(working_trees(ctx), key=lambda tree: len(tree.parts), reverse=True):
-        if tree == ctx.worktree_root.resolve() or not _within(target, tree):
+        if tree == hostos.resolve(ctx.worktree_root) or not _within(target, tree):
             continue
         if not _occupied(ctx, tree, session_id):
             return None
@@ -307,7 +307,7 @@ def _occupied(ctx: GitContext, tree: Path, session_id: str = "") -> bool:
     cross-tree overwrite is the thing this gate exists to prevent.
     """
     try:
-        if tree == ctx.common_dir.parent.resolve():
+        if tree == hostos.resolve(ctx.common_dir.parent):
             return True
     except OSError:
         return True
@@ -344,7 +344,7 @@ def _occupants(ctx: GitContext, tree: Path, session_id: str = "") -> list | None
         if not sessions.works_now(record):
             continue
         try:
-            if Path(record.worktree).resolve() == tree:
+            if hostos.resolve(Path(record.worktree)) == tree:
                 found.append(record)
         except OSError:
             return None
@@ -405,22 +405,15 @@ def ignored_by_git(tree: Path, target: Path) -> bool:
     and ignore rules decide.
     """
     try:
-        relative = target.resolve().relative_to(tree)
+        relative = hostos.resolve(target).relative_to(tree)
     except (ValueError, OSError):
         return False
     from .gitctx import _run
 
     if git_ignores(tree, relative.as_posix()):
         return True
-    # A name the filesystem refuses to look up — longer than it allows, or under a
-    # directory it may not read — raises from `exists()` rather than answering, and this
-    # runs inside a gate that fails closed: `echo x > <300 characters>.txt` was a crash.
-    # Such a file is not present, which is all this line is asking.
-    try:
-        present = target.exists()
-    except OSError:
-        present = False
-    if not present:
+    # A name the filesystem refuses to look up is not present (`hostos`, #452).
+    if not hostos.exists(target):
         return False
     return not _run(
         ["ls-files", "--error-unmatch", "--", relative.as_posix()], tree, check=False
@@ -439,11 +432,7 @@ def git_ignores(tree: Path, relative: str) -> bool:
     from .gitctx import _run
 
     asked = [relative]
-    try:
-        absent = not (tree / relative).exists()
-    except OSError:
-        absent = True
-    if absent:
+    if not hostos.exists(tree / relative):
         asked.append(relative.rstrip("/") + "/")
     return bool(_run(["check-ignore", "--", *asked], tree, check=False).strip())
 
@@ -475,7 +464,7 @@ def _ours(ctx: GitContext, target: Path) -> bool:
 
 def _within(target: Path, root: Path) -> bool:
     try:
-        target.resolve().relative_to(root.resolve())
+        hostos.resolve(target).relative_to(hostos.resolve(root))
     except (ValueError, OSError):
         return False
     return True
@@ -506,7 +495,7 @@ def unlisted_refusal(target: Path, error: Exception) -> str:
 
 
 def foreign_refusal(target: Path, owner: Path, ctx: GitContext, session_id: str = "") -> str:
-    main = owner == ctx.common_dir.parent.resolve()
+    main = owner == hostos.resolve(ctx.common_dir.parent)
     ours = not main and only_this_chat_in(ctx, owner, session_id)
     return (
         f"claude-bestpractice: {target} belongs to {_kind(main, ours)} ({owner}), not to this "
@@ -549,7 +538,7 @@ def _provisioned_trees(ctx: GitContext, session_id: str) -> list[Path]:
         if not body.get("provisioned_by_plugin") or body.get("session_id") not in mine:
             continue
         try:
-            out.append(Path(str(body.get("path") or "")).resolve())
+            out.append(hostos.resolve(Path(str(body.get("path") or ""))))
         except OSError:
             continue
     return out
@@ -568,7 +557,7 @@ def provisioned_for(ctx: GitContext, session_id: str, target: Path) -> bool:
     sibling session's tree stays refused whoever provisioned it.
     """
     try:
-        resolved = target.resolve()
+        resolved = hostos.resolve(target)
     except OSError:
         return False
     return resolved in _provisioned_trees(ctx, session_id)
@@ -583,7 +572,7 @@ def provisioned_tree_of(ctx: GitContext, session_id: str, target: Path) -> Path 
     the other twice now (#89, #100), and this is the third place that asks.
     """
     try:
-        resolved = target.resolve()
+        resolved = hostos.resolve(target)
     except OSError:
         return None
     for tree in _provisioned_trees(ctx, session_id):
@@ -608,7 +597,7 @@ def foreign_git_refusal(owner: Path, ctx: GitContext, session_id: str = "") -> s
     told the removal that is allowed there, which is what a session wants of the tree it
     finished in (#263).
     """
-    main = owner == ctx.common_dir.parent.resolve()
+    main = owner == hostos.resolve(ctx.common_dir.parent)
     ours = not main and only_this_chat_in(ctx, owner, session_id)
     return (
         f"claude-bestpractice: this git command operates on {_kind(main, ours)} ({owner}), not "
@@ -631,7 +620,7 @@ def _git_way_out(ctx: GitContext, owner: Path, main: bool, ours: bool) -> str:
     if ours:
         return ("  Run it from inside that tree. Removing the tree is allowed from here, "
                 "without `--force`, which git refuses while anything in it is uncommitted:\n"
-                f"  git -C {shlex.quote(str(ctx.common_dir.parent.resolve()))} worktree remove "
+                f"  git -C {shlex.quote(str(hostos.resolve(ctx.common_dir.parent)))} worktree remove "
                 f"{where}")
     return "  Run it in your own tree, or let the session that owns that one run it."
 
@@ -1139,11 +1128,11 @@ def _claimed_here(ctx: GitContext, session_id: str) -> set[str]:
     """
     from . import sessions
 
-    here = ctx.worktree_root.resolve()
+    here = hostos.resolve(ctx.worktree_root)
     mine = sessions.identities(ctx, session_id, its_past=True)
     claimed: set[str] = set()
     for record in sessions.live_sessions(ctx):
-        if record.session_id in mine or Path(record.worktree).resolve() != here:
+        if record.session_id in mine or hostos.resolve(Path(record.worktree)) != here:
             continue
         claimed.update(sessions.leases_held_by(ctx, record.session_id, here))
         claimed.update(path for path in record.task_paths if path)

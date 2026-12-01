@@ -27,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import MARKETPLACE, PLUGIN, __version__
+from . import MARKETPLACE, PLUGIN, __version__, hostos
 
 # `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`, written by the CLI. Matched
 # rather than assumed: a checkout has a parent directory too, and it is not a version.
@@ -87,7 +87,7 @@ def install_root(start: Path | None = None) -> Path | None:
     module to have been imported from inside one.
     """
     for parent in (start or Path(__file__).resolve()).parents:
-        if (parent / ".claude-plugin" / "plugin.json").is_file():
+        if hostos.is_file(parent / ".claude-plugin" / "plugin.json"):
             return parent
     return None
 
@@ -113,7 +113,7 @@ def superseded_by(root: Path | None = None) -> str | None:
         siblings = [
             entry.name
             for entry in root.parent.iterdir()
-            if entry.is_dir() and _VERSION_DIR.match(entry.name)
+            if hostos.is_dir(entry) and _VERSION_DIR.match(entry.name)
         ]
     except OSError:
         return None
@@ -135,10 +135,10 @@ def newest_install(root: Path | None = None) -> Path | None:
         return None
     try:
         newer = [entry for entry in root.parent.iterdir()
-                 if entry.is_dir() and _VERSION_DIR.match(entry.name)
+                 if hostos.is_dir(entry) and _VERSION_DIR.match(entry.name)
                  and version_key(entry.name) > version_key(root.name)
-                 and not (entry / ORPHAN_MARKER).exists()
-                 and (entry / ".claude-plugin" / "plugin.json").is_file()]
+                 and not hostos.exists(entry / ORPHAN_MARKER)
+                 and hostos.is_file(entry / ".claude-plugin" / "plugin.json")]
     except OSError:
         return None
     return max(newer, key=lambda entry: version_key(entry.name), default=None)
@@ -178,10 +178,10 @@ def _handover_target(script: Path) -> tuple[Path, Path, Path] | None:
     newest copy, or a newer copy without that command."""
     if os.environ.get(LOADED_FROM) or os.environ.get(NO_HANDOVER) == "1":
         return None
-    loaded = install_root(script.resolve())
+    loaded = install_root(hostos.resolve(script))
     newer = newest_install(loaded) if loaded else None
     target = newer / "bin" / script.name if newer else None
-    return (loaded, newer, target) if loaded and newer and target and target.is_file() else None
+    return (loaded, newer, target) if loaded and newer and target and hostos.is_file(target) else None
 
 
 def loaded_version() -> str:
@@ -194,7 +194,7 @@ def loaded_version() -> str:
 def orphaned(root: Path | None = None) -> bool:
     """This copy has been superseded and left behind, stated by the CLI itself."""
     root = root or install_root()
-    return bool(root and (root / ORPHAN_MARKER).exists())
+    return bool(root and hostos.exists(root / ORPHAN_MARKER))
 
 
 # Where the CLI unpacks every marketplace install, whatever marketplace it came from.
@@ -223,7 +223,7 @@ def newer_in_the_cache(home: Path | None = None) -> str | None:
             entry.name
             for plugin_dir in root.glob(f"*/{PLUGIN}")
             for entry in plugin_dir.iterdir()
-            if entry.is_dir() and _VERSION_DIR.match(entry.name)
+            if hostos.is_dir(entry) and _VERSION_DIR.match(entry.name)
         ]
     except OSError:
         return None

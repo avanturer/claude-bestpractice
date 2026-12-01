@@ -374,6 +374,34 @@ def _path_move(node: ast.AST) -> str:
     return ""
 
 
+# The questions about a path that raise for a name no file can have (#452): `hostos` asks each.
+_PATH_QUESTIONS = {"is_file", "is_dir", "exists", "is_symlink", "resolve"}
+
+
+def _path_question(node: ast.AST) -> str:
+    """`<path>.is_file()` and its siblings, or `os.path.realpath(…)`: a word of a shell line or a
+    tool's path past 255 bytes, or holding a NUL, raised in them and crashed the gate."""
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        return ""
+    func = node.func
+    if func.attr in _PATH_QUESTIONS and not node.args and not node.keywords:
+        return "" if _the_programs_own(func.value) else f"Path.{func.attr}"
+    return "os.path.realpath" if func.attr == "realpath" and _os_path(func.value) else ""
+
+
+def _os_path(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == "path"
+            and isinstance(node.value, ast.Name) and node.value.id == "os")
+
+
+def _the_programs_own(node: ast.AST) -> bool:
+    """`Path(__file__)`: where this program is, which no input names. A gate finds its library by
+    it before `hostos` can be imported."""
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Path"
+            and len(node.args) == 1 and isinstance(node.args[0], ast.Name)
+            and node.args[0].id == "__file__")
+
+
 def _proc(node: ast.AST) -> str:
     """A path literal under /proc, an f-string's literal part included."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str) and _PROC_LITERAL.match(node.value):
@@ -383,12 +411,14 @@ def _proc(node: ast.AST) -> str:
 
 def _platform_calls(tree: ast.AST) -> list[tuple[int, str]]:
     return [(getattr(node, "lineno", 0), said) for node in ast.walk(tree)
-            for said in (sense(node) for sense in (_os_call, _ctypes, _path_move, _proc)) if said]
+            for said in (sense(node) for sense in (_os_call, _ctypes, _path_move, _proc,
+                                                    _path_question)) if said]
 
 
 class TestEveryPlatformCallIsInOneModule(unittest.TestCase):
-    """The recurrence guard: a replace, a rename, a signal, ctypes or a read of /proc written
-    anywhere but `hostos` is the class of #439 and #442 coming back."""
+    """The recurrence guard: a replace, a rename, a signal, ctypes, a read of /proc or a question
+    about a path (`is_file`, `is_dir`, `exists`, `is_symlink`, `resolve`, `os.path.realpath`)
+    written anywhere but `hostos` is the class of #439, #442 and #452 coming back."""
 
     def test_no_platform_call_outside_hostos(self):
         found = {}
@@ -404,8 +434,9 @@ class TestEveryPlatformCallIsInOneModule(unittest.TestCase):
     def test_the_sweep_sees_each_form(self):
         source = ("import os, ctypes\nfrom pathlib import Path\nos.replace(a, b)\nos.kill(1, 0)\n"
                   "Path('a').rename(b)\np.replace(q)\nopen(f'/proc/{pid}/stat')\nPath('/proc')\n"
-                  "'text'.replace('a', 'b')\n")
-        self.assertEqual(7, len(_platform_calls(ast.parse(source))), _platform_calls(ast.parse(source)))
+                  "'text'.replace('a', 'b')\np.is_file()\nPath(a).resolve()\nos.path.realpath(a)\n"
+                  "hostos.is_file(p)\nentry.is_file(follow_symlinks=False)\nPath(__file__).resolve()\n")
+        self.assertEqual(10, len(_platform_calls(ast.parse(source))), _platform_calls(ast.parse(source)))
 
     def test_no_path_is_compared_as_a_string_prefix(self):
         """`str(path) + "/"` as a prefix is POSIX-only: Windows paths use backslashes (#443)."""

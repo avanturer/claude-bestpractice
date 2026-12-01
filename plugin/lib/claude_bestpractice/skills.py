@@ -20,7 +20,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import store
+from . import hostos, store
 from .gitctx import quiet_env
 
 SHIPPED = Path(__file__).resolve().parent.parent.parent / "skills"
@@ -222,7 +222,7 @@ def _provenance(path: Path, fields: dict[str, str]) -> list[str]:
     if fields.get(LICENSE) not in REDISTRIBUTABLE:
         found.append(f"{path}: `{LICENSE}` {fields.get(LICENSE) or 'is missing'}: a copy ships "
                      f"only under one of {', '.join(sorted(REDISTRIBUTABLE))}")
-    if not (path.parent / "LICENSE").is_file():
+    if not hostos.is_file(path.parent / "LICENSE"):
         found.append(f"{path}: the upstream's licence text is not beside it as LICENSE")
     return found
 
@@ -337,7 +337,7 @@ def accounts(home: Path | None = None) -> list[Account]:
     found: list[Account] = []
     try:
         folders = [path for path in ((home or Path.home()) / ".claude" / "skills"
-                                     / "synced").iterdir() if path.is_dir()]
+                                     / "synced").iterdir() if hostos.is_dir(path)]
     except OSError:
         return []
     for folder in folders:
@@ -406,7 +406,7 @@ def _unpacked(plugin_dir: Path) -> Path | None:
     superseded. Newest by time, since a version may be a commit's twelve characters."""
     try:
         copies = [path for path in plugin_dir.iterdir()
-                  if path.is_dir() and not (path / ".orphaned_at").exists()]
+                  if hostos.is_dir(path) and not hostos.exists(path / ".orphaned_at")]
     except OSError:
         return None
     return max(copies, key=lambda path: path.stat().st_mtime, default=None)

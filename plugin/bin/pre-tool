@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
 from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
@@ -138,10 +139,10 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path,
     guarded, every tree of the repository when not given."""
     common = Path(tier_b).parent
     roots = _trees_of(common) if trees is None else trees
-    guarded = [(as_the_kernel_resolves(os.path.join(os.path.realpath(tier_b), name)).casefold(),
-                os.path.realpath(common).casefold()) for name in GUARDED_TIER_B]
+    guarded = [(as_the_kernel_resolves(os.path.join(hostos.realpath(tier_b), name)).casefold(),
+                hostos.realpath(common).casefold()) for name in GUARDED_TIER_B]
     for root in roots:
-        real = os.path.realpath(root).casefold()
+        real = hostos.realpath(root).casefold()
         guarded += [(f"{real}/{rel.rstrip('/')}", real) for rel in GUARDED_TIER_A]
     if not shellcmd.parse(command).complete:
         # Past shellcmd.MAX_DEPTH no command can be told from the next: a guarded file spelled
@@ -149,7 +150,7 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path,
         spelled = _guarded_spelled_in(command)
         if spelled:
             return spelled
-    return _named_in(command, os.path.realpath(cwd), guarded, 0)
+    return _named_in(command, hostos.realpath(cwd), guarded, 0)
 
 
 def _guarded_spelled_in(command: str) -> str:
@@ -207,7 +208,7 @@ def _moved(here: str | None, words: list) -> str | None:
     targets = [word for word in words if not word.value.startswith("-")]
     if here is None or len(targets) != 1 or targets[0].expands:
         return None
-    return os.path.realpath(os.path.join(here, targets[0].value))
+    return hostos.realpath(os.path.join(here, targets[0].value))
 
 
 def _git_moves(here: str | None, run: list) -> tuple[list, str | None]:
@@ -341,10 +342,10 @@ def _a_commit_could_carry(targets: list[Path]) -> bool:
     """
     for path in targets:
         try:
-            landed = path.resolve()
+            landed = hostos.resolve(path)
         except OSError:
             return True
-        tree = next((parent for parent in landed.parents if (parent / ".git").exists()), None)
+        tree = next((parent for parent in landed.parents if hostos.exists(parent / ".git")), None)
         if tree is not None and not gitpolicy.git_ignores(tree, landed.relative_to(tree).as_posix()):
             return True
     return False
@@ -383,7 +384,7 @@ def _relative_in(path: Path, *roots: Path) -> list:
     out = []
     for root in roots:
         try:
-            out.append(path.resolve().relative_to(root.resolve()).as_posix())
+            out.append(hostos.resolve(path).relative_to(hostos.resolve(root)).as_posix())
         except (OSError, ValueError):
             continue
     return out
@@ -397,7 +398,7 @@ def _founders_state(ctx, absolute: list) -> list:
     rewrite the one config every tree obeys, `enabled` and `test_command` included.
     """
     home = config.founders_tree(ctx)
-    if home.resolve() == ctx.worktree_root.resolve():
+    if hostos.resolve(home) == hostos.resolve(ctx.worktree_root):
         return []
     return [str(path) for path in absolute
             if any(_protected_state(rel) for rel in _relative_in(path, home))]
@@ -712,7 +713,7 @@ def _spawn_target(event: hookio.HookEvent) -> str:
 def _within_dir(target, root) -> bool:
     """Is `target` at or under `root`, whether or not either exists yet?"""
     try:
-        return target.resolve() == root.resolve() or root.resolve() in target.resolve().parents
+        return hostos.resolve(target) == hostos.resolve(root) or hostos.resolve(root) in hostos.resolve(target).parents
     except (OSError, ValueError):
         return False
 
@@ -739,7 +740,7 @@ def _listed_tree(ctx, target) -> bool:
     """Is `target` a working tree git lists for this clone? No where git cannot list them: the
     entry is then not approved here, and Claude Code asks as it would without this plugin."""
     try:
-        return target.resolve() in set(gitpolicy.working_trees(ctx))
+        return hostos.resolve(target) in set(gitpolicy.working_trees(ctx))
     except (GitError, OSError):
         return False
 
@@ -818,7 +819,7 @@ def _landed(ctx, absolute: list[Path]) -> list[tuple[Path, str]]:
     write into the tree needed no card at all, while the very same write with the hook
     standing in the tree was refused for want of one.
     """
-    root = ctx.worktree_root.resolve()
+    root = hostos.resolve(ctx.worktree_root)
     home = worktree.HOME.parts
     inside = len(home) + 1
     out: list[tuple[Path, str]] = []
@@ -838,7 +839,7 @@ def _landed(ctx, absolute: list[Path]) -> list[tuple[Path, str]]:
 
 def _lands_beside(ctx, absolute: list[Path]) -> bool:
     """Does any of these writes land in another working tree of this repository?"""
-    root = ctx.worktree_root.resolve()
+    root = hostos.resolve(ctx.worktree_root)
     return any(tree != root for tree, _rel in _landed(ctx, absolute))
 
 
@@ -966,7 +967,7 @@ def _asks_the_founder(ctx, event: hookio.HookEvent, target: Path) -> bool:
     if str(event.raw.get("permission_mode") or "") == "bypassPermissions":
         return False
     try:
-        return worktree.home_of(ctx).resolve() not in target.resolve().parents
+        return hostos.resolve(worktree.home_of(ctx)) not in hostos.resolve(target).parents
     except OSError:
         return False
 
@@ -983,7 +984,7 @@ def _added_to_migrations(ctx, event: hookio.HookEvent, rels: list[str]) -> list[
         for rel in rels:
             path = ctx.worktree_root / rel
             after = freeze.after_the_call(path, event.tool_name, event.tool_input)
-            before = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+            before = path.read_text(encoding="utf-8", errors="replace") if hostos.is_file(path) else ""
             found += sqlscan.added(before, after, rel) if after is not None else []
         return found
     line = str(event.tool_input.get("command") or "")
@@ -1354,7 +1355,7 @@ def _resolve(base: Path, raw: str) -> Path | None:
         candidate = Path(name).expanduser()
         if not candidate.is_absolute():
             candidate = base / candidate
-        return candidate.resolve()
+        return hostos.resolve(candidate)
     except (OSError, RuntimeError, ValueError):
         return None
 
@@ -1922,6 +1923,12 @@ def main() -> None:
         if carried:
             hookio.deny_tool(founder.written_for_a_turn_refusal("shell line's `claude`", carried)
                              + REFUSAL_IS_YOURS)
+    # A command that waits for the founder's word reads only the record, never a transcript: what
+    # would name one to it is its environment, the session's to set (decision 0155). So a word
+    # sent mid-turn is read back here, from the transcript the harness named, before it runs.
+    if event.tool_name == "Bash":
+        founder.before_a_command(ctx, event.session_id, event.transcript_path,
+                                 str(event.tool_input.get("command", "")))
 
     # No record means SessionStart never ran, or something deleted it: re-registered, and
     # enforcing goes on. Allowing here — the previous behaviour — made every gate in this
@@ -1976,7 +1983,7 @@ def main() -> None:
         target = ""
         if absolute:
             try:
-                target = absolute[0].relative_to(ctx.worktree_root.resolve()).as_posix()
+                target = absolute[0].relative_to(hostos.resolve(ctx.worktree_root)).as_posix()
             except ValueError:
                 target = ""
     elif event.tool_name == "Bash":
@@ -1985,7 +1992,7 @@ def main() -> None:
         # speak, so the ones inside our tree are converted and the rest stay out of it.
         for path in absolute:
             try:
-                shell_targets.append(path.relative_to(ctx.worktree_root.resolve()).as_posix())
+                shell_targets.append(path.relative_to(hostos.resolve(ctx.worktree_root)).as_posix())
             except ValueError:
                 continue
         target = shell_targets[0] if shell_targets else ""
@@ -2112,14 +2119,8 @@ def main() -> None:
             # Their word as the hook heard it, or else as the harness wrote it down: one sent
             # while the session was working reached it with no hook at all, and every merge
             # after it was refused as if they had said nothing (#251).
-            def covered() -> str:
-                found = pullrequest.acceptance(here, named, ours)
-                if not found:
-                    founder.catch_up(ctx, event.session_id, event.transcript_path)
-                    found = pullrequest.acceptance(here, named, ours)
-                return found
-
-            cover = config.within_grace(covered)
+            cover = founder.awaited_word(ctx, event.session_id, event.transcript_path,
+                                         lambda: pullrequest.acceptance(here, named, ours))
             if not cover:
                 # The word on record may cover it, under a number this clone never learned.
                 # That is not a word missing, and it is the session's to resolve (#241).
@@ -2295,7 +2296,7 @@ def main() -> None:
         # Outside `.claude/worktrees/` Claude Code asks the founder whatever this says, and a
         # session sent home after its machine restarted asked them whether it could go (the
         # founder's report on 2.14.3). Moved there first, it is entered asking nobody.
-        if target is not None and target.is_dir() and _asks_the_founder(ctx, event, target):
+        if target is not None and hostos.is_dir(target) and _asks_the_founder(ctx, event, target):
             home, _why = worktree.bring_home(ctx, target, event.session_id)
             if home is not None:
                 deny(ctx, rec,
@@ -2356,7 +2357,7 @@ def main() -> None:
     # A new file is written before Claude Code loads the scoped rule governing it, so the rule is
     # named beside the write, in one line, and nothing is refused (decision 0145). An existing
     # file was read before it could be edited, and its rule came with the read.
-    if event.tool_name in WRITE_TOOLS and target and absolute and not absolute[0].exists():
+    if event.tool_name in WRITE_TOOLS and target and absolute and not hostos.exists(absolute[0]):
         needed = rulescope.governing(ctx, target)
         if needed:
             noted.append(rulescope.named(needed, f"`{target}`"))
@@ -2480,7 +2481,7 @@ def main() -> None:
         for path in removals:
             working = worktree.sessions_work_in(path)
             if working:
-                deny(ctx, rec, worktree.still_working(path.resolve(), working,
+                deny(ctx, rec, worktree.still_working(hostos.resolve(path), working,
                                                       str(event.raw.get("session_id") or "")))
         # A card only that tree holds goes with its ignored ledger folder, whoever removes it:
         # carried to the main checkout first, and the removal refused over one that is not.
@@ -2493,12 +2494,12 @@ def main() -> None:
         # own, so a stack's landed tree goes the way the plugin's own trees go (#366). The
         # session's own tree is asked by `release_now` below.
         for path in removals:
-            if path.is_dir() and not worktree.removable_by(ctx, rec.session_id, path):
+            if hostos.is_dir(path) and not worktree.removable_by(ctx, rec.session_id, path):
                 # None is git refusing to list them, which every other reader takes as "keep".
                 lost = worktree.lost_with(ctx, path)
                 if lost != []:
                     deny(ctx, rec, _lost_with_it(path, lost))
-        own = next((path.resolve() for path in removals
+        own = next((hostos.resolve(path) for path in removals
                     if worktree.removable_by(ctx, rec.session_id, path)), None)
         # A line that does more than the removal runs as written, git removing the tree in its
         # turn: done here, the removal would go before the rest, and the rest would never run.
@@ -2524,7 +2525,7 @@ def main() -> None:
             # FileNotFoundError, and this gate fails closed. The Stop gate learned the same.
             main = worktree.main_checkout(ctx)
             where = shlex.quote(str(main))
-            stranded = own.resolve() == ctx.worktree_root.resolve()
+            stranded = hostos.resolve(own) == hostos.resolve(ctx.worktree_root)
             kept: list[str] = []
             try:
                 # `--force` only where the session typed it: it is the session's own act
@@ -2578,7 +2579,7 @@ def main() -> None:
     # which the two do not give opposite advice (decision 0017): the subshell was offered,
     # taken, and then refused here, for `git pull --ff-only` among others.
     if cfg.require_worktree and event.tool_name == "Bash":
-        main_checkout = ctx.common_dir.parent.resolve()
+        main_checkout = hostos.resolve(ctx.common_dir.parent)
         command = str(ti.get("command", ""))
         unforced = unforced_removals(command, session_cwd)
         for path, fast_forward in git_tree_targets(command, session_cwd):
@@ -2773,7 +2774,8 @@ def main() -> None:
         # makes them pass, an edit to them does not. A small Tier B read per card frozen here;
         # only a section file being written is hashed (decision 0121). What the founder's word
         # lifted is told to the session.
-        held, lifted = freeze.refusal(ctx, writing_now, event.tool_name, ti)
+        held, lifted = freeze.refusal(ctx, writing_now, event.tool_name, ti, event.session_id,
+                                      event.transcript_path)
         if held:
             deny(ctx, rec, held)
         if lifted:

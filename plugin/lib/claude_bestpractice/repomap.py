@@ -28,7 +28,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import store
+from . import hostos, store
 from .discipline import parse_quietly
 from .gitctx import GitContext
 
@@ -137,7 +137,7 @@ def extract_generic(text: str) -> tuple[set[str], set[str]]:
 def scan(ctx: GitContext, paths: list[str] | None = None) -> list[FileFacts]:
     root = ctx.worktree_root
     listed = list(_sources(ctx)) if paths is None else paths
-    candidates = [root / rel for rel in listed or [] if (root / rel).is_file()]
+    candidates = [root / rel for rel in listed or [] if hostos.is_file(root / rel)]
 
     facts: list[FileFacts] = []
     for path in candidates:

@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
 from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
@@ -41,7 +42,7 @@ def main() -> int:
     root = store.tier_b(ctx)
 
     before = sessions.load_all(ctx)
-    size = sum(f.stat().st_size for f in root.rglob("*") if f.is_file()) if root.exists() else 0
+    size = sum(f.stat().st_size for f in root.rglob("*") if hostos.is_file(f)) if hostos.exists(root) else 0
 
     print(f"repo:    {ctx.worktree_root}")
     print(f"tier b:  {root}")

@@ -15,7 +15,7 @@ import re
 import time
 from pathlib import Path
 
-from . import founder, redact, search, store
+from . import founder, hostos, redact, search, store
 from .gitctx import GitContext
 
 # Both spellings the harness has used for the spawn. The tool is `Agent` in current
@@ -128,7 +128,7 @@ def _installed(ctx: GitContext, plugin: str, home: Path | None) -> list[Path]:
     plugins = listing.get("plugins") if isinstance(listing, dict) else None
     entries = [entry for key, found in (plugins.items() if isinstance(plugins, dict) else ())
                if key.split("@")[0] == plugin and isinstance(found, list) for entry in found]
-    here = {str(ctx.worktree_root), str(ctx.worktree_root.resolve())}
+    here = {str(ctx.worktree_root), str(hostos.resolve(ctx.worktree_root))}
     return [Path(str(entry["installPath"]))
             for entry in sorted((entry for entry in entries if _installed_here(entry, here)),
                                 key=_nearest_scope_first)]

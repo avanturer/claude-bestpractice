@@ -24,6 +24,7 @@ import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import hostos
 from .gitctx import GitContext
 
 MAX_FILE_BYTES = 400_000
@@ -157,7 +158,7 @@ def scan(root: Path, relpaths: list[str]) -> list[Finding]:
     out: list[Finding] = []
     for rel in relpaths:
         path = root / rel
-        if path.suffix not in _SOURCE_SUFFIXES or not path.is_file():
+        if path.suffix not in _SOURCE_SUFFIXES or not hostos.is_file(path):
             continue
         source = _read(path)
         if not source:

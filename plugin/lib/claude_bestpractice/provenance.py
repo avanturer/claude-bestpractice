@@ -26,6 +26,7 @@ from __future__ import annotations
 import subprocess
 from dataclasses import dataclass
 
+from . import hostos
 from .gitctx import GitContext
 
 FRESH = "fresh"
@@ -54,7 +55,7 @@ def hash_paths(ctx: GitContext, relpaths: list[str]) -> dict[str, str]:
     Missing files are reported by absence rather than by an exception: a deleted
     subject is drift, not an error.
     """
-    existing = [rel for rel in relpaths if (ctx.worktree_root / rel).is_file()]
+    existing = [rel for rel in relpaths if hostos.is_file(ctx.worktree_root / rel)]
     if not existing:
         return {}
     proc = subprocess.run(

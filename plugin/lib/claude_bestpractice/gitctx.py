@@ -17,6 +17,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import hostos
+
 
 class GitError(RuntimeError):
     """Raised when a git invocation fails or the cwd is not a repository."""
@@ -34,6 +36,12 @@ def quiet_env() -> dict[str, str]:
 
 
 def _run(args: list[str], cwd: Path | str, check: bool = True) -> str:
+    if not all(hostos.nameable(arg) for arg in args):
+        # A tool's path or a shell word no file can have, a NUL or a lone surrogate in it:
+        # `subprocess` raises on it inside a gate that fails closed (#452). Git would find nothing.
+        if check:
+            raise GitError(f"git {args[0] if args else ''}: an argument no file can be named")
+        return ""
     proc = subprocess.run(
         ["git", *args],
         cwd=str(cwd),
@@ -97,7 +105,7 @@ class GitContext:
     @property
     def repo_key(self) -> str:
         """Stable identity for this clone, shared by all its worktrees."""
-        return self.common_dir.resolve().as_posix()
+        return hostos.resolve(self.common_dir).as_posix()
 
     @property
     def repo_name(self) -> str:
@@ -111,7 +119,7 @@ class GitContext:
 
         Derived from the common dir, which every worktree of a clone agrees on.
         """
-        common = self.common_dir.resolve()
+        common = hostos.resolve(self.common_dir)
         if common.name == ".git":
             return common.parent.name
         # A bare clone, or `--separate-git-dir`: the directory is `fuddy.git` itself.
@@ -120,7 +128,7 @@ class GitContext:
 
 def resolve(cwd: Path | str | None = None) -> GitContext:
     cwd = Path(cwd or os.getcwd())
-    if not cwd.exists():
+    if not hostos.exists(cwd):
         raise GitError(f"cwd does not exist: {cwd}")
     try:
         worktree_root = Path(_run(["rev-parse", "--show-toplevel"], cwd))
@@ -146,7 +154,7 @@ def resolve(cwd: Path | str | None = None) -> GitContext:
     # paths — so a main checkout starts reporting itself as a worktree.
     common = Path(_run(["rev-parse", "--git-common-dir"], cwd))
     if not common.is_absolute():
-        common = (cwd / common).resolve()
+        common = hostos.resolve(cwd / common)
 
     # The same anchor, though nothing can reach the difference today: `--git-dir` answers
     # relatively only when the current directory IS the top level, and there the two
@@ -156,7 +164,7 @@ def resolve(cwd: Path | str | None = None) -> GitContext:
     # person to rediscover which of the two was the safe one.
     git_dir = Path(_run(["rev-parse", "--git-dir"], cwd))
     if not git_dir.is_absolute():
-        git_dir = (cwd / git_dir).resolve()
+        git_dir = hostos.resolve(cwd / git_dir)
 
     # An unborn branch has no HEAD commit. That is normal for a fresh repo.
     # `--verify` is what makes an unborn branch return nothing instead of echoing back
@@ -166,11 +174,11 @@ def resolve(cwd: Path | str | None = None) -> GitContext:
     branch = _run(["rev-parse", "--abbrev-ref", "HEAD"], cwd, check=False) or "HEAD"
 
     return GitContext(
-        worktree_root=worktree_root.resolve(),
+        worktree_root=hostos.resolve(worktree_root),
         common_dir=common,
         head=head,
         branch=branch,
-        is_worktree=git_dir.resolve() != common.resolve(),
+        is_worktree=hostos.resolve(git_dir) != hostos.resolve(common),
     )
 
 
@@ -686,5 +694,5 @@ def worktree_paths(ctx: GitContext) -> list[Path]:
     for line in out.splitlines():
         if line.startswith("worktree "):
             with contextlib.suppress(OSError, RuntimeError):
-                trees.append(Path(line[len("worktree "):]).resolve())
+                trees.append(hostos.resolve(Path(line[len("worktree "):])))
     return trees

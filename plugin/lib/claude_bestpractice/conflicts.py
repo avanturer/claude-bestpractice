@@ -31,7 +31,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import store
+from . import hostos, store
 from .gitctx import GitContext
 
 # Written into the founder's own `.claude/settings.json`, so it has to name the thing
@@ -152,7 +152,7 @@ def competing_instructions(ctx: GitContext) -> list[Conflict]:
     # this it is doing its job; above it, it is spending the context budget of every turn
     # in every session, and trimming is the answer rather than excluding.
     project = ctx.worktree_root / "CLAUDE.md"
-    if project.is_file():
+    if hostos.is_file(project):
         try:
             size = project.stat().st_size
         except OSError:
@@ -169,7 +169,7 @@ def competing_instructions(ctx: GitContext) -> list[Conflict]:
             )
 
     for path in candidates:
-        if not path.is_file():
+        if not hostos.is_file(path):
             continue
         try:
             size = path.stat().st_size

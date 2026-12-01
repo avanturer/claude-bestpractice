@@ -192,7 +192,7 @@ export const register: Register = (on) => {
   on('agent.spawn', async ($, e, next) => {
     if (e.fork) return next(e)
     const floor = String((await ask($, 'settings', {})).subagent_min_model ?? '')
-    const searcher = e.subagentType === EXPLORE && e.provider.plugin === BUILT_IN
+    const searcher = e.subagentType === EXPLORE && e.provider?.plugin === BUILT_IN
     const asked = e.model || (searcher ? EXPLORE_MODEL : e.model)
     const named = asked ? tierOf(asked) : -1
     const model = named >= 0 && named < TIERS.indexOf(floor) ? floor : asked

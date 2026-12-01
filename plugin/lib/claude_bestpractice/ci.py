@@ -631,7 +631,7 @@ def _carry_the_displaced_hook(ctx: GitContext) -> None:
     old = hooks_dir(ctx) / FOUNDER_OS_DISPLACED_NAME
     new = hooks_dir(ctx) / DISPLACED_NAME
     with contextlib.suppress(OSError):
-        if old.exists() and not new.exists():
+        if hostos.exists(old) and not hostos.exists(new):
             hostos.replace(old, new)
 
 
@@ -779,10 +779,7 @@ def declined(ctx: GitContext) -> bool:
     is per-clone and never committed, and so is the decision to be rid of one. Recording
     it in Tier A would push one machine's opt-out onto every other checkout of the branch.
     """
-    try:
-        return _declined_path(ctx).exists()
-    except OSError:
-        return False
+    return hostos.exists(_declined_path(ctx))
 
 
 def ensure(ctx: GitContext) -> tuple[bool, str]:
@@ -860,7 +857,7 @@ def _arm(ctx: GitContext) -> tuple[bool, str]:
     displaced = ""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        if path.is_symlink() or path.exists():
+        if hostos.is_symlink(path) or hostos.exists(path):
             if our_hook(path):
                 # Written since this session looked, by one that does not take the lock — an
                 # older copy of this plugin still running in another session. Displacing it
@@ -920,7 +917,7 @@ def _displace(path: Path) -> str:
     except (NotImplementedError, OSError):
         # No hard links here. Looked at, then moved: the install lock is what keeps a
         # sibling out of the gap between the two.
-        if target.is_symlink() or target.exists():
+        if hostos.is_symlink(target) or hostos.exists(target):
             return ""
         hostos.replace(path, target)
         return target.name
@@ -931,8 +928,8 @@ def _displace(path: Path) -> str:
 def _same_hook(one: Path, other: Path) -> bool:
     """Whether two entries are the same hook: one link target, or one content."""
     try:
-        if one.is_symlink() or other.is_symlink():
-            return one.is_symlink() and other.is_symlink() and os.readlink(one) == os.readlink(other)
+        if hostos.is_symlink(one) or hostos.is_symlink(other):
+            return hostos.is_symlink(one) and hostos.is_symlink(other) and os.readlink(one) == os.readlink(other)
         return one.read_bytes() == other.read_bytes()
     except OSError:
         return False
@@ -1014,14 +1011,14 @@ def take_out(ctx: GitContext) -> str:
         # Ours chained as theirs, by two sessions arming at once before that was locked.
         # Put back, it would be this hook again — calling itself.
         displaced.unlink()
-    if displaced.is_symlink() or displaced.exists():
+    if hostos.is_symlink(displaced) or hostos.exists(displaced):
         hostos.replace(displaced, path)
         return f"removed, and put your original {HOOK_NAME} back"
 
     # The old shape, still honoured so an install from before the chaining change can be
     # undone by a plugin from after it.
     backup = path.with_suffix(path.suffix + BACKUP_SUFFIX)
-    if backup.exists():
+    if hostos.exists(backup):
         path.write_text(backup.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
         _make_executable(path)
         backup.unlink(missing_ok=True)
@@ -1032,7 +1029,7 @@ def take_out(ctx: GitContext) -> str:
 def workflow_state(ctx: GitContext) -> str:
     """`absent`, `gated` (opt-in, costs nothing) or `always` (runs on every push)."""
     path = ctx.worktree_root / WORKFLOW
-    if not path.is_file():
+    if not hostos.is_file(path):
         return "absent"
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -1048,7 +1045,7 @@ def _foreign_workflows(ctx: GitContext) -> int:
         return sum(
             1
             for entry in directory.iterdir()
-            if entry.is_file()
+            if hostos.is_file(entry)
             and entry.suffix in (".yml", ".yaml")
             and entry.name != Path(WORKFLOW).name
         )

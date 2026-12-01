@@ -302,8 +302,8 @@ def _our_trees(records: list) -> dict:
     for record in records:
         body = store.read_json(record, default={}) or {}
         current = Path(str(body.get("path") or ""))
-        if body.get("provisioned_by_plugin") and current.is_dir():
-            found[current.resolve()] = (record, body)
+        if body.get("provisioned_by_plugin") and hostos.is_dir(current):
+            found[hostos.resolve(current)] = (record, body)
     return found
 
 
@@ -313,7 +313,7 @@ def _repoint(ours: dict, was: Path, now: Path) -> None:
     Silent for a tree we never recorded — the founder's own, which is now moved too and
     has nothing here to update.
     """
-    record, body = ours.get(was.resolve(), (None, None))
+    record, body = ours.get(hostos.resolve(was), (None, None))
     if record is None:
         return
     body["path"] = str(now)
@@ -363,9 +363,9 @@ def _trees_to_leave_alone(ctx: GitContext) -> set[Path] | None:
     """
     from . import sessions, worktree
 
-    keep = {worktree.main_checkout(ctx).resolve(), ctx.worktree_root.resolve()}
+    keep = {hostos.resolve(worktree.main_checkout(ctx)), hostos.resolve(ctx.worktree_root)}
     try:
-        return keep | {Path(rec.worktree).resolve() for rec in sessions.live_sessions(ctx)}
+        return keep | {hostos.resolve(Path(rec.worktree)) for rec in sessions.live_sessions(ctx)}
     except Exception:  # noqa: BLE001 - a repair must never be what breaks a session start
         return None
 
@@ -373,7 +373,7 @@ def _trees_to_leave_alone(ctx: GitContext) -> set[Path] | None:
 def _still_prompts(path: Path, home: Path) -> bool:
     """A directory that exists and is not already in the no-prompt zone."""
     try:
-        return path.is_dir() and home.resolve() not in path.parents
+        return hostos.is_dir(path) and hostos.resolve(home) not in path.parents
     except OSError:
         return False
 
@@ -403,9 +403,9 @@ def _move_trees_into_the_no_prompt_zone(ctx: GitContext) -> str:
     except OSError:
         return ""
     by_path = _our_trees(records)
-    theirs = [p for p in _trees_that_still_prompt(ctx, home) if p.resolve() not in by_path]
+    theirs = [p for p in _trees_that_still_prompt(ctx, home) if hostos.resolve(p) not in by_path]
 
-    for current in [p for p in _trees_that_still_prompt(ctx, home) if p.resolve() in by_path]:
+    for current in [p for p in _trees_that_still_prompt(ctx, home) if hostos.resolve(p) in by_path]:
         # One guard, covering both cases: a tree already under the home resolves to itself,
         # and a sibling whose name is taken is left where it is rather than colliding.
         # Belt over braces, and said so rather than dressed up as a rule — `git worktree
@@ -413,7 +413,7 @@ def _move_trees_into_the_no_prompt_zone(ctx: GitContext) -> str:
         # absence. It saves a pointless subprocess, which is the honest claim for it. The
         # safety here is git's refusal, exactly as in the reaper.
         target = home / current.name
-        if target.exists():
+        if hostos.exists(target):
             continue
         worktree.hide(ctx)
         home.mkdir(parents=True, exist_ok=True)
@@ -599,13 +599,13 @@ def _carry_this_worktrees_tasks_home(ctx: GitContext) -> str:
     from . import plan, worktree
 
     try:
-        home = worktree.main_checkout(ctx).resolve()
+        home = hostos.resolve(worktree.main_checkout(ctx))
     except Exception:  # noqa: BLE001 - an unlistable clone has nowhere to carry them to
         return ""
     # Which is also how "run from the main checkout" ends: `main_checkout` returns the
     # tree we are standing in, and there is nothing to carry anywhere. An `is_worktree`
     # test above this said the same thing twice, and no mutation could tell them apart.
-    if home == ctx.worktree_root.resolve():
+    if home == hostos.resolve(ctx.worktree_root):
         return ""
 
     ours = ctx.worktree_root / store.TIER_A_DIRNAME / plan.PLAN_DIR
@@ -627,7 +627,7 @@ def _already_home(home: Path, name: str, states: tuple) -> bool:
     far the lifecycle carried them, so carrying a stale `next` over a `done` is the
     reversal #123 fixed, re-entered through the repair.
     """
-    return any((home / state / name).exists() for state in states)
+    return any(hostos.exists(home / state / name) for state in states)
 
 
 def _carry_one(path: Path, target: Path) -> int:
@@ -794,7 +794,7 @@ def _restage_ledger_moves_git_lost(ctx: GitContext) -> str:
     from . import plan
 
     root = _ledger_root(ctx)
-    if root.resolve() != ctx.worktree_root.resolve():
+    if hostos.resolve(root) != hostos.resolve(ctx.worktree_root):
         return ""
     base = root.joinpath(store.TIER_A_DIRNAME, plan.PLAN_DIR)
     gone_paths = plan.stranded_deletions(root, base)
@@ -906,13 +906,13 @@ def _unstage_what_another_tree_staged(ctx: GitContext) -> str:
     from . import worktree
 
     try:
-        skipped = {worktree.main_checkout(ctx).resolve(), ctx.worktree_root.resolve()}
+        skipped = {hostos.resolve(worktree.main_checkout(ctx)), hostos.resolve(ctx.worktree_root)}
     except Exception:  # noqa: BLE001 - an unlistable clone has no sibling to repair
         return ""
     unstaged = 0
     refused = False
     for tree in _trees_of(ctx):
-        if tree.resolve() in skipped:
+        if hostos.resolve(tree) in skipped:
             continue
         moved = _staged_by_a_move(tree)
         if not moved:
@@ -1057,9 +1057,9 @@ def _staged_by_a_move(tree: Path) -> list[str]:
     moved: list[str] = []
     for rel in (name for name in listed.split("\0") if name.strip()):
         gone = PurePosixPath(rel)
-        if (tree / rel).exists():
+        if hostos.exists(tree / rel):
             continue
-        if any((base / state / gone.name).is_file() for state in plan.STATES):
+        if any(hostos.is_file(base / state / gone.name) for state in plan.STATES):
             moved.append(rel)
     return moved
 
@@ -1130,7 +1130,7 @@ def _carry_checkpoints_out_of_trees(ctx: GitContext) -> str:
     from . import gitpolicy, worktree
 
     home = store.checkpoint_dir(ctx)
-    main = worktree.main_checkout(ctx).resolve()
+    main = hostos.resolve(worktree.main_checkout(ctx))
     moved = sum(_carry_checkpoints_of(tree, home) for tree in gitpolicy.working_trees(ctx)
                 if tree != main)
     return f"{moved} checkpoint(s) moved out of the worktrees they kept from being removed" \
@@ -1145,7 +1145,7 @@ def _carry_checkpoints_of(tree: Path, home: Path) -> int:
     ).stdout.splitlines())
     moved = 0
     for path in sorted((tree / _CHECKPOINTS).glob("*.md")):
-        if f"{_CHECKPOINTS}/{path.name}" in tracked or (home / path.name).exists():
+        if f"{_CHECKPOINTS}/{path.name}" in tracked or hostos.exists(home / path.name):
             continue
         try:
             store.ensure_dir(home)
@@ -1167,7 +1167,7 @@ def _carry_attempts_out_of_trees(ctx: GitContext) -> str:
     """
     from . import attempts, gitpolicy, worktree
 
-    main = worktree.main_checkout(ctx).resolve()
+    main = hostos.resolve(worktree.main_checkout(ctx))
     home = main / store.TIER_A_DIRNAME / attempts.ATTEMPTS_DIR
     moved = 0
     for tree in gitpolicy.working_trees(ctx):
@@ -1184,7 +1184,7 @@ def _carry_attempts_of(tree: Path, home: Path) -> int:
     moved = 0
     for path in sorted((tree / store.TIER_A_DIRNAME / attempts.ATTEMPTS_DIR).glob("*.md")):
         target = home / path.name
-        if target.exists():
+        if hostos.exists(target):
             target = home / f"{path.stem}-{tree.name}.md"
         try:
             store.ensure_dir(home)
@@ -1225,7 +1225,7 @@ def _trees_of(ctx: GitContext) -> list[Path]:
     (decision 0105). `_repair_pending` leaves a repair that raised for the next start."""
     from . import gitpolicy
 
-    return [t for t in gitpolicy.working_trees(ctx) if t.is_dir()] or [ctx.worktree_root]
+    return [t for t in gitpolicy.working_trees(ctx) if hostos.is_dir(t)] or [ctx.worktree_root]
 
 
 def _git_out(tree: Path, args: list[str]) -> str:
@@ -1252,7 +1252,7 @@ def _drop_the_compaction_demand_marker(ctx: GitContext) -> str:
     in every one of them.
     """
     path = store.tier_b(ctx, "compaction-notes-demanded.json")
-    if not path.exists():
+    if not hostos.exists(path):
         return ""
     path.unlink()
     return "dropped the compaction demand's marker; a manual /compact is no longer blocked"
@@ -1288,7 +1288,7 @@ def _put_back_a_config_set_aside(ctx: GitContext) -> str:
     for tree in _trees_of(ctx):
         current = tree / store.TIER_A_DIRNAME / config.CONFIG_NAME
         aside = current.with_suffix(".json.broken")
-        if aside.is_file() and not current.exists():
+        if hostos.is_file(aside) and not hostos.exists(current):
             hostos.replace(aside, current)
             restored += 1
     if not restored:
@@ -1667,7 +1667,7 @@ def _drop_the_shared_verification_token(ctx: GitContext) -> str:
     disk is the last clean re-run's, which never deleted it.
     """
     path = store.tier_b(ctx, "verifying.nonce")
-    if not path.exists():
+    if not hostos.exists(path):
         return ""
     path.unlink()
     return "dropped the verification token every worktree shared; each run now has its own"
@@ -1688,9 +1688,9 @@ def _scrub_what_was_captured_with_a_secret_in_it(ctx: GitContext) -> str:
     rewritten = 0
     for tree in _trees_of(ctx):
         for folder in (tree / ".claude" / "signals", tree / store.TIER_A_DIRNAME / "checkpoints"):
-            for path in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+            for path in sorted(folder.glob("*.md")) if hostos.is_dir(folder) else []:
                 # A link is not a file this plugin wrote, whatever it is named.
-                if path.is_symlink():
+                if hostos.is_symlink(path):
                     continue
                 try:
                     text = path.read_text(encoding="utf-8")
@@ -1712,7 +1712,7 @@ def _scrub_the_founders_kept_words(ctx: GitContext) -> str:
 
     folder = store.tier_b(ctx, verbatim.DIRNAME)
     fixed = sum(_scrub_field(path, "text") for path in sorted(folder.glob("*.jsonl"))) \
-        if folder.is_dir() else 0
+        if hostos.is_dir(folder) else 0
     return f"scrubbed again the founder's kept words of {fixed} chat(s)" if fixed else ""
 
 
@@ -1761,7 +1761,7 @@ def _restore_cards_a_pull_took(ctx: GitContext) -> str:
     for commit, rel in lost:
         body = _git_bytes(main, ["show", f"{commit}^:{rel}"])
         target = main / rel
-        if body is None or target.exists():
+        if body is None or hostos.exists(target):
             continue
         store.ensure_dir(target.parent)
         store.atomic_write(target, body, mode=0o644)
@@ -2046,10 +2046,10 @@ def _only_runtime_left(dot_git: Path) -> bool:
     info, exclude = dot_git / "info", dot_git / "info" / "exclude"
     if {p.name for p in dot_git.iterdir()} - {"info"}:
         return False
-    if info.exists() and {p.name for p in info.iterdir()} - {"exclude"}:
+    if hostos.exists(info) and {p.name for p in info.iterdir()} - {"exclude"}:
         return False
     lines = exclude.read_text(encoding="utf-8", errors="replace").splitlines() \
-        if exclude.exists() else []
+        if hostos.exists(exclude) else []
     return all(_RUNTIME_EXCLUDE.match(line.strip()) for line in lines)
 
 
@@ -2073,16 +2073,16 @@ def _drop_our_state_from_a_git_dir_that_is_no_repository(ctx: GitContext) -> str
     from .hookio import is_a_git_dir
 
     said = []
-    for above in ctx.worktree_root.resolve().parents:
+    for above in hostos.resolve(ctx.worktree_root).parents:
         dot_git = above / ".git"
         ours = dot_git / store.TIER_B_DIRNAME
-        if not dot_git.is_dir() or is_a_git_dir(dot_git) or not ours.is_dir():
+        if not hostos.is_dir(dot_git) or is_a_git_dir(dot_git) or not hostos.is_dir(ours):
             continue
         shutil.rmtree(ours, ignore_errors=True)
         if _only_runtime_left(dot_git):
             (dot_git / "info" / "exclude").unlink(missing_ok=True)
             for empty in (dot_git / "info", dot_git):
-                if empty.exists():
+                if hostos.exists(empty):
                     empty.rmdir()
             said.append(f"{dot_git}, which git does not read as a repository, removed")
         else:
@@ -2319,7 +2319,7 @@ def _a_freeze_per_card(ctx: GitContext) -> str:
         if not card:
             continue
         target = path.with_name(freeze.file_name(path.stem, card))
-        if target.exists():
+        if hostos.exists(target):
             hostos.unlink(path)
         else:
             hostos.replace(path, target)
@@ -2355,7 +2355,7 @@ def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
             config.clear_switch(ctx, key)
             done.append(f"forgot the word for {key}")
     for gone in (store.tier_b(ctx, _SETTLED_DRIFT), store.tier_a(ctx, _DISMISSED)):
-        if gone.is_file():
+        if hostos.is_file(gone):
             gone.unlink()
             done.append(f"removed {gone.name}")
     return "; ".join(done)
@@ -2432,7 +2432,7 @@ def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
     """
     from . import plan
 
-    files = [path for path in (store.tier_b(ctx, name) for name in _CUT_TIER_B) if path.is_file()]
+    files = [path for path in (store.tier_b(ctx, name) for name in _CUT_TIER_B) if hostos.is_file(path)]
     for path in files:
         path.unlink()
     markers = _cut_stage_markers(ctx)
@@ -2475,7 +2475,7 @@ def _let_go_of_the_cut_gates(ctx: GitContext) -> str:
 
     said = []
     loaded = store.tier_b(ctx, "rules-in-context")
-    if loaded.is_dir():
+    if hostos.is_dir(loaded):
         shutil.rmtree(loaded, ignore_errors=True)
         said.append("dropped the record of which scoped rules each loop had loaded")
     cut = _drop_config_keys(ctx, _CUT_KEYS)
@@ -2509,7 +2509,7 @@ def _take_harness_blocks_off_the_founders_words(ctx: GitContext) -> str:
                     "had titled")
     folder = store.tier_b(ctx, verbatim.DIRNAME)
     kept = sum(_strip_kept_words(path) for path in sorted(folder.glob("*.jsonl"))) \
-        if folder.is_dir() else 0
+        if hostos.is_dir(folder) else 0
     if kept:
         said.append(f"took the harness's blocks off the founder's kept words of {kept} chat(s)")
     dropped = drafts.drop_what_nobody_typed(ctx)
@@ -2826,10 +2826,10 @@ def second_ledger(ctx: GitContext, target: Path, text: str) -> str:
     """
     from . import plan
 
-    if target.exists() or not any(plan.summary(ctx).values()):
+    if hostos.exists(target) or not any(plan.summary(ctx).values()):
         return ""
     try:
-        relative = target.resolve().relative_to(ctx.worktree_root.resolve()).as_posix()
+        relative = hostos.resolve(target).relative_to(hostos.resolve(ctx.worktree_root)).as_posix()
     except (OSError, ValueError):
         return ""
     if _not_ours_to_judge(ctx, relative):
@@ -3039,8 +3039,8 @@ def _in_a_tree(ctx: GitContext, file_path: str) -> str:
     from .gitctx import GitError
 
     try:
-        path = Path(file_path).resolve()
-        home, main = worktree.home_of(ctx).resolve(), worktree.main_checkout(ctx)
+        path = hostos.resolve(Path(file_path))
+        home, main = hostos.resolve(worktree.home_of(ctx)), worktree.main_checkout(ctx)
         trees = gitpolicy.working_trees(ctx)
     except (OSError, GitError):
         return ""
@@ -3142,7 +3142,7 @@ def _paths_in(text: str, root: Path) -> list[str]:
     found: list[str] = []
     for token in re.findall(r"[\w./-]+\.[A-Za-z0-9]{1,6}", text):
         candidate = token.strip(".,;:()[]`'\"")
-        if candidate and (root / candidate).exists() and candidate not in found:
+        if candidate and hostos.exists(root / candidate) and candidate not in found:
             found.append(candidate)
     return found[:12]
 

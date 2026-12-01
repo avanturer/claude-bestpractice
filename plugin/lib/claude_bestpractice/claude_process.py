@@ -121,7 +121,7 @@ def registered(pid: int) -> dict[str, Any] | None:
 def keeps_a_registry() -> bool:
     """Does the Claude Code of this machine list its CLIs? An older one, or a config directory
     it never ran in, has no registry, and then no pid's absence from it says anything."""
-    return registry_dir().is_dir()
+    return hostos.is_dir(registry_dir())
 
 
 def cli_of_this_process() -> int:
