@@ -10,6 +10,8 @@ built at run time, which holds the test's own directory tree.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from helpers import RepoCase
 
 from claude_bestpractice import freeze, migrate
@@ -106,17 +108,11 @@ class TestAnAliasedImportIsResolvedByTheProjectsOwnConfig(HeldCase):
                    "import { h } from '@/tests/kit';\n")
         self.assertHolds(self.held("tests/a.test.ts"), "tests/kit.ts")
 
-    def test_an_alias_nothing_resolves_holds_the_tests_own_tree_but_not_beside_another_test(self):
+    def test_an_alias_nothing_maps_reaches_nothing_beyond_its_path_form(self):
         self.write("tests/a/a.test.ts", "import { x } from '~/gone/x';\n")
         self.write("tests/a/lib/util.ts", "export const u = 1;\n")
         self.write("tests/a/stand.ts", "export const s = 1;\n")
-        self.write("tests/a/other/b.test.ts", "test('b', () => {});\n")
-        self.write("tests/a/other/b_stand.ts", "export const b = 1;\n")
-        self.write("tests/b/b_helper.ts", "export const b = 1;\n")
-        held = self.held("tests/a/a.test.ts")
-        self.assertHolds(held, "tests/a/lib/util.ts", "tests/a/stand.ts")
-        self.assertLeaves(held, "tests/a/other/b_stand.ts", "tests/b/b_helper.ts",
-                          "tests/a/other/b.test.ts")
+        self.assertLeaves(self.held("tests/a/a.test.ts"), "tests/a/lib/util.ts", "tests/a/stand.ts")
 
 
 class TestWhatATestOwnsByConventionIsHeld(HeldCase):
@@ -131,7 +127,8 @@ class TestWhatATestOwnsByConventionIsHeld(HeldCase):
         self.write("tests/__snapshots__/test_b1.ambr", "# serializer version: 1\n")
         held = self.held("tests/a.test.js", "tests/test_a1.py")
         self.assertHolds(held, "tests/__snapshots__/a.test.js.snap",
-                         "tests/__snapshots__/test_a1.ambr", "tests/__snapshots__/test_a1/test_a1.raw")
+                         "tests/__snapshots__/test_a1.ambr",
+                         "tests/__snapshots__/test_a1/test_a1.raw")
         self.assertLeaves(held, "tests/__snapshots__/b.test.js.snap",
                           "tests/__snapshots__/test_b1.ambr")
 
@@ -180,26 +177,39 @@ class TestABareModuleNameIsResolvedAsPythonWould(HeldCase):
         self.assertHolds(held, "tests/fx_db.py", "tests/stand.py")
         self.assertLeaves(held, "tests/unused.py")
 
-    def test_a_module_named_at_run_time_holds_the_tests_own_tree(self):
+    def test_a_module_named_at_run_time_holds_no_tree(self):
         self.write("tests/a/stand.py", "ROWS = 1\n")
         self.write("tests/b/b_stand.py", "ROWS = 1\n")
         self.write("tests/a/test_a.py", "import importlib, os\n"
                    "STAND = importlib.import_module(os.environ['STAND'])\n")
-        held = self.held("tests/a/test_a.py")
-        self.assertHolds(held, "tests/a/stand.py")
-        self.assertLeaves(held, "tests/b/b_stand.py")
+        self.assertLeaves(self.held("tests/a/test_a.py"), "tests/a/stand.py", "tests/b/b_stand.py")
 
-    def test_a_path_built_at_run_time_holds_the_tests_own_tree(self):
+    def test_a_path_built_at_run_time_holds_what_the_tests_name_in_its_directory(self):
         self.write("tests/a/cases/one.json", "{}\n")
+        self.write("tests/a/cases/two.json", "{}\n")
         self.write("tests/b/cases/one.json", "{}\n")
         self.write("tests/a/test_a.py", "import pathlib\nHERE = pathlib.Path(__file__).parent\n"
-                   "def load(name):\n    return (HERE / 'cases' / f'{name}.json').read_text()\n")
+                   "def load(name):\n    return (HERE / 'cases' / f'{name}.json').read_text()\n"
+                   "def test_a():\n    assert load('one')\n")
         held = self.held("tests/a/test_a.py")
         self.assertHolds(held, "tests/a/cases/one.json")
-        self.assertLeaves(held, "tests/b/cases/one.json")
+        self.assertLeaves(held, "tests/a/cases/two.json", "tests/b/cases/one.json")
 
 
 class TestATestFileAFrozenTestImportsIsHeldAndFollowed(HeldCase):
+    def test_product_code_shaped_like_a_test_is_never_held(self):
+        self.write("src/__init__.py", "")
+        self.write("src/test.py", "X = 1\n")
+        self.write("src/tests_api.py", "X = 1\n")
+        self.write("testing_utils.py", "X = 1\n")
+        self.write("pkg/test_x.py", "from test_shared import S\n")
+        self.write("pkg/test_shared.py", "S = 1\n")
+        self.write("tests/test_a1.py", "from src import test\nimport src.tests_api\n"
+                   "import testing_utils\n")
+        held = self.held("tests/test_a1.py", "pkg/test_x.py")
+        self.assertLeaves(held, "src/test.py", "src/tests_api.py", "testing_utils.py")
+        self.assertHolds(held, "pkg/test_shared.py")
+
     def test_a_base_class_kept_in_a_test_file(self):
         self.write("tests/test_base.py", "from base_rows import ROWS\n\n\nclass Base:\n"
                    "    rows = ROWS\n")
@@ -234,3 +244,71 @@ class TestRepair0069KeepsWhatTheRuleHolds(TwoPlannersCase):
     def assertHolds(self, held: set[str], *rels: str) -> None:
         for rel in rels:
             self.assertIn(rel, held)
+
+
+class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
+    """A loader that joins a name onto a directory (`FIX / name`) holds the files of that directory
+    the reached files name, never the directory: card B's fixture beside card A's stays B's."""
+
+    def test_this_repositorys_own_tests_hold_no_product_code_and_no_fixture_unnamed(self):
+        from claude_bestpractice.gitctx import resolve
+
+        ctx = resolve(Path(__file__).resolve().parent.parent)
+        rel = "tests/test_a_freeze_resolves_what_its_tests_name.py"
+        held = freeze.reached(ctx, [rel], freeze._listed(ctx))
+        self.assertEqual([], sorted(path for path in held if not path.startswith("tests/")))
+        self.assertEqual([], sorted(path for path in held if path.startswith("tests/fixtures/")))
+
+    def test_a_helpers_module_loading_from_the_fixtures(self):
+        self.write("tests/helpers.py", "from pathlib import Path\n"
+                   "REPO_ROOT = Path(__file__).resolve().parent.parent\n"
+                   "FIX = REPO_ROOT / 'tests' / 'fixtures'\n"
+                   "def fixture(name):\n    return (FIX / name).read_text()\n")
+        self.write("tests/fixtures/a.json", "{}\n")
+        self.write("tests/fixtures/b.json", "{}\n")
+        self.write("tests/test_a.py", "from helpers import fixture\n"
+                   "def test_a():\n    assert fixture('a.json')\n")
+        self.write("tests/test_b.py", "from helpers import fixture\n"
+                   "def test_b():\n    assert fixture('b.json')\n")
+        held = self.held("tests/test_a.py")
+        self.assertHolds(held, "tests/helpers.py", "tests/fixtures/a.json")
+        self.assertLeaves(held, "tests/fixtures/b.json")
+
+    def test_a_conftest_loader_by_stem(self):
+        self.write("tests/conftest.py", "import json\nfrom pathlib import Path\n"
+                   "FIX = Path(__file__).parent / 'fixtures'\n"
+                   "def load(name):\n    return json.loads((FIX / f'{name}.json').read_text())\n")
+        self.write("tests/fixtures/a.json", "{}\n")
+        self.write("tests/fixtures/b.json", "{}\n")
+        self.write("tests/test_a.py", "from conftest import load\n"
+                   "def test_a():\n    assert load('a') == {}\n")
+        self.write("tests/test_b.py", "from conftest import load\n"
+                   "def test_b():\n    assert load('b') == {}\n")
+        held = self.held("tests/test_a.py")
+        self.assertHolds(held, "tests/fixtures/a.json")
+        self.assertLeaves(held, "tests/fixtures/b.json")
+
+    def test_a_root_and_plugin_constant(self):
+        self.write("tests/helpers.py", "from pathlib import Path\n"
+                   "ROOT = Path(__file__).resolve().parent.parent\nPLUGIN = ROOT / 'plugin'\n"
+                   "def tool(name):\n    return PLUGIN / 'bin' / name\n")
+        self.write("plugin/bin/run", "#!/bin/sh\n")
+        self.write("tests/fixtures/b.json", "{}\n")
+        self.write("tests/support/b_stand.py", "B = 1\n")
+        self.write("tests/test_a.py", "from helpers import tool\n"
+                   "def test_a():\n    assert tool('run')\n")
+        held = self.held("tests/test_a.py")
+        self.assertHolds(held, "tests/helpers.py")
+        self.assertLeaves(held, "plugin/bin/run", "tests/fixtures/b.json",
+                          "tests/support/b_stand.py")
+
+    def test_a_root_level_test(self):
+        self.write("fixtures/a.json", "{}\n")
+        self.write("fixtures/b.json", "{}\n")
+        self.write("e2e/b_stand.py", "B = 1\n")
+        self.write("test_root.py", "from pathlib import Path\nHERE = Path(__file__).parent\n"
+                   "def load(name):\n    return (HERE / name).read_text()\n"
+                   "def test_root():\n    assert load('fixtures/a.json')\n")
+        held = self.held("test_root.py")
+        self.assertHolds(held, "fixtures/a.json")
+        self.assertLeaves(held, "fixtures/b.json", "e2e/b_stand.py")

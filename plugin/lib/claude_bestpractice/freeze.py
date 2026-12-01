@@ -38,6 +38,7 @@ from __future__ import annotations
 import ast
 import configparser
 import hashlib
+import itertools
 import json
 import os
 import posixpath
@@ -61,8 +62,8 @@ DIRNAME = "freezes"
 
 # Directories whose files are the tests' own: helpers, fixtures, snapshots, data. Never product code
 # (`_test_side`). A file in one is frozen only where a frozen test reaches it (`reached`): imports
-# or names it, owns it by convention (a snapshot, a golden file, Go's testdata), names its
-# directory, or builds a path at run time in its own tree; never by being here (#455).
+# or names it, owns it by convention (a snapshot, a golden file, Go's testdata), lists its
+# directory, or loads it by a name it spells out (`FIX / name`); never by being here (#455).
 TEST_DIRS = frozenset({"tests", "test", "__tests__", "__snapshots__", "testdata", "fixtures",
                        "e2e"})
 
@@ -295,10 +296,11 @@ def _in_test_dir(rel: str) -> bool:
     return any(part in TEST_DIRS for part in PurePosixPath(rel).parts[:-1])
 
 
-def _support(ctx: GitContext, rel: str) -> bool:
+def _support(ctx: GitContext, rel: str, tests_too: bool = False) -> bool:
     """Whether `rel` is what a test leans on without being one: a helper, fixture or snapshot in a
-    test directory. What `reached` may freeze and follow."""
-    return _in_test_dir(rel) and not _a_test_file(ctx, rel) and not _byproduct(rel)
+    test directory. What `reached` may freeze and follow. `tests_too`: a test file there counts
+    too, as one a frozen test imports does."""
+    return _in_test_dir(rel) and (tests_too or not _a_test_file(ctx, rel)) and not _byproduct(rel)
 
 
 def _a_test_file(ctx: GitContext, rel: str) -> bool:
@@ -511,8 +513,8 @@ def _refused(holders: list[dict[str, Any]], rel: str) -> str:
     cards = ", ".join(str(record.get("card")) for record in holders)
     return (
         f"claude-bestpractice: {rel} is frozen for card {cards} in this tree: the "
-        "acceptance tests, the conftests pytest loads for them, the helpers, fixtures, snapshots and "
-        "data they import, name or own by convention (`claude-bp freeze` lists each), and the "
+        "acceptance tests, the conftests pytest loads for them, the helpers, fixtures, snapshots "
+        "and data they import, name or own by convention (`claude-bp freeze` lists each), and the "
         "runners' configuration, frozen before the code so that the code is "
         "what makes them pass. Product code is not frozen: write that instead.\n"
         "  A test that seems wrong is not yours to fix. Say which criterion it contradicts, and "
@@ -1069,11 +1071,14 @@ _IMPORTED = re.compile(r"""(?:\bfrom\s+|\bimport\s+|\bimport\s*\(\s*|\brequire\s
 # An import through a name the project maps: `@/a`, `~/a`, `#a`, `$lib/a`. A scoped package
 # (`@scope/a`) is not one.
 _ALIASED = re.compile(r"^(?:[@~]/|[#$~])")
-# A path a JavaScript file builds at run time: a template from its own directory, or `path.join`
-# of `__dirname` and a value.
-_JS_TEMPLATE_PATH = re.compile(r"^\.{1,2}/.*?(?<!\\)\$\{|^\$\{\s*__dirname\s*\}")
+# A path a JavaScript file builds from its own directory: `path.join(__dirname, …)`, a template.
 _JS_JOINED = re.compile(r"\bpath\.(?:join|resolve)\(([^()]*)\)")
 _JS_HERE = ("__dirname", "import.meta.dirname")
+_JS_HERE_TEMPLATES = ("${__dirname}/", "${import.meta.dirname}/")
+# The calls that hand back their path's own path, and what each listing call lists of a directory.
+_SAME_PATH = frozenset({"Path", "PurePath", "PosixPath", "PurePosixPath", "resolve", "absolute",
+                        "abspath", "realpath", "normpath", "expanduser", "fspath", "str"})
+_LISTERS = {"listdir": "*", "scandir": "*", "walk": "**/*"}
 # What a test may name as a path, a directory or a glob; a glob has one of `*?`.
 _PATH_LIKE = re.compile(r"^(?=.*\w)[\w.@+~\-/*?]{1,240}$")
 _GLOB = re.compile(r"[*?]")
@@ -1090,49 +1095,65 @@ def reached(ctx: GitContext, acceptance: list[str], listing: list[str]) -> set[s
     import, and what those reach in turn: what the tests need, and so what an edit could bend
     them by. Static, from the text alone, each reference resolved where the code holding it would
     open it (`_references`). The conftests pytest loads for the tests are read too: a helper they
-    import runs before every test. What a test owns by convention is held with it (`_owned`).
-    A helper nothing reached names is not frozen, wherever it is and whoever writes it (#455)."""
+    import runs before every test. What a test owns by convention is held with it (`_owned`), and
+    what a loader opens by a name the reached files spell out (`_Walk.loaded`). A helper nothing
+    reached names is not frozen, wherever it is and whoever writes it (#455)."""
     walk = _Walk(ctx, acceptance, listing)
-    roots = [rel for rel in acceptance if rel in walk.files or hostos.is_file(walk.root / rel)]
-    roots += [rel for rel in _conftests_over(acceptance, walk.files) if rel not in roots]
-    tests = set(acceptance)
-    seen, found, todo = set(roots), set(), list(roots)
+    todo = [rel for rel in acceptance if rel in walk.files or hostos.is_file(walk.root / rel)]
+    todo += [rel for rel in _conftests_over(acceptance, walk.files) if rel not in todo]
+    seen, found = set(todo), set()
     while todo:
-        rel = todo.pop()
-        named, imported = _references(walk, rel)
-        named |= _owned(walk, rel) if rel in tests else set()
-        for target in sorted((named | imported) - seen):
-            held_as = _held_as(ctx, target, imported)
-            if held_as:
-                seen.add(target)
-                found.add(target)
-                todo.append(target)
-                tests |= {target} if held_as == "test" else set()
+        named: set[str] = set()
+        imported: set[str] = set()
+        for rel in todo:
+            more_named, more_imported = _candidates(walk, rel)
+            named |= more_named
+            imported |= more_imported
+        named |= walk.loaded()
+        todo = sorted(target for target in (named | imported) - seen
+                      if _held_as(walk, target, target in imported))
+        seen.update(todo)
+        found.update(todo)
+        walk.tests.update(rel for rel in todo if rel in imported and _a_test_file(ctx, rel))
     return found
 
 
-def _held_as(ctx: GitContext, target: str, imported: set[str]) -> str:
-    """"test" for a test file a reached file imports: a base class kept in `test_base.py` bends
-    every test built on it, where a test merely named does not. "support" for a support file
-    (`_support`); "" for any other, product code among them."""
-    if target in imported and _a_test_file(ctx, target):
-        return "test"
-    return "support" if _support(ctx, target) else ""
+def _candidates(walk: _Walk, rel: str) -> tuple[set[str], set[str]]:
+    """(what `rel` names or owns, what it imports); what it loads by name, and the strings it
+    spells out, are kept on `walk` for `_Walk.loaded`."""
+    named, imported, loaders, strings = _references(walk, rel)
+    walk.loaders |= loaders
+    walk.literals.update(strings)
+    return named | (_owned(walk, rel) if rel in walk.tests else set()), imported
+
+
+def _held_as(walk: _Walk, target: str, imported: bool) -> bool:
+    """Whether a reached `target` is held. A support file (`_support`) is. A test file a reached
+    file imports is where it lies in a test directory or beside a frozen test: a base class kept in
+    `test_base.py` bends every test built on it. Product code never is, whatever its name:
+    `testcount.py` and `src/test.py` have a test's shape."""
+    if imported and _a_test_file(walk.ctx, target):
+        return _support(walk.ctx, target, tests_too=True) or _dir_of(target) in walk.test_dirs
+    return _support(walk.ctx, target)
 
 
 class _Walk:
-    """What one `reached` reads once: the listing and its directories, the project
-    directories, and the config files that map an import, parsed on first ask."""
+    """What one `reached` reads once and gathers as it goes: the listing and its directories, the
+    project directories, the config files that map an import (parsed on first ask), the test
+    files held, the directories a loader opens and every string the reached files spell out."""
 
     def __init__(self, ctx: GitContext, acceptance: list[str], listing: list[str]) -> None:
         self.ctx = ctx
         self.root = ctx.worktree_root
         self.files = set(listing)
-        self.acceptance = set(acceptance)
+        self.tests = set(acceptance)
+        self.test_dirs = {_dir_of(rel) for rel in acceptance}
         self.dirs = {parent.as_posix() for rel in self.files
                      for parent in PurePosixPath(rel).parents} - {"."}
         self.projects = sorted({_rel_dir(self.root, base)
                                 for base in projectfiles.project_dirs(self.root)} - {None})
+        self.loaders: set[str] = set()
+        self.literals: set[str] = set()
         self._parsed: dict[str, Any] = {}
 
     def bases(self, here: str) -> list[str]:
@@ -1144,13 +1165,12 @@ class _Walk:
         prefix = f"{folder}/" if folder else ""
         return sorted(rel for rel in self.files if rel.startswith(prefix))
 
-    def tree(self, folder: str) -> set[str]:
-        """The files under `folder` but those beside a test file this freeze does not hold:
-        another card's acceptance tests and what lies with them are never a fallback's."""
-        files = self.under(folder)
-        others = {posixpath.dirname(rel) for rel in files
-                  if rel not in self.acceptance and _a_test_file(self.ctx, rel)}
-        return {rel for rel in files if posixpath.dirname(rel) not in others}
+    def loaded(self) -> set[str]:
+        """The files of a directory a loader joins a run-time name onto (`FIX / name`) that a
+        reached file spells out: by their path below it, or, in it, by name or stem (`load('a')`
+        for `a.json`). Never the directory whole: card B's fixture beside card A's is B's."""
+        return {rel for folder in self.loaders for rel in self.under(folder)
+                if _spelled(rel[len(folder) + 1:] if folder else rel, self.literals)}
 
     def matching(self, patterns: list[str] | list[str | None]) -> set[str]:
         """The files a glob of `patterns` (paths from the root, None for none) matches, as
@@ -1191,6 +1211,12 @@ class _Walk:
         return [path for path in mapped if path is not None]
 
 
+def _spelled(below: str, literals: set[str]) -> bool:
+    """Whether `below`, a file's path under a loader's directory, is among `literals`: whole, or,
+    for a file directly in it, by name or stem."""
+    return below in literals or ("/" not in below and PurePosixPath(below).stem in literals)
+
+
 def _rel_dir(root: Path, base: Path) -> str | None:
     try:
         rel = base.relative_to(root).as_posix()
@@ -1214,51 +1240,50 @@ def _conftests_over(acceptance: list[str], files: set[str]) -> list[str]:
     return found
 
 
-def _references(walk: _Walk, rel: str) -> tuple[set[str], set[str]]:
-    """(the files of the listing `rel` names, those it imports).
+def _references(walk: _Walk, rel: str) -> tuple[set[str], set[str], set[str], list[str]]:
+    """(the files of the listing `rel` names, those it imports, the directories it joins a
+    run-time name onto, the strings it spells out).
 
     Python by its own grammar (`ast`): every module imported, resolved as an import would find it
     from the file's directory, any directory above it or a project directory, the packages'
-    `__init__.py` on the way, bare names in `pytest_plugins` and `import_module('x')` included.
-    JavaScript and TypeScript by their import specifiers: relative, through the project's aliases
-    (`_Walk.aliased`), else as a path from the file's directory or one above it. Every quoted string
-    as a path (`_named_by`), a directory or a glob (`_named_directories`). Where a reference cannot
-    be read statically (a module or a path built at run time, an alias nothing maps), the file's own
-    directory tree is held (`_Walk.tree`), never another card's tests or what lies beside them."""
+    `__init__.py` on the way, bare names in `pytest_plugins` and `import_module('x')` included; and
+    every path it builds from its own location (`_python_paths`). JavaScript and TypeScript by
+    their import specifiers: relative, through the project's aliases (`_Walk.aliased`), else as a
+    path from the file's directory or one above it. Every quoted string as a path (`_named_by`) or
+    a glob (`_named_globs`). What no reading resolves (a module named at run time, an alias
+    nothing maps, a name computed at run time) reaches nothing: no directory is ever held whole."""
     text = _scanned(walk.root / rel)
     if text is None:
-        return set(), set()
+        return set(), set(), set(), []
     here = _dir_of(rel)
     code = PurePosixPath(rel).suffix in _CODE_SUFFIXES
-    modules, strings, imported, dynamic = _what_it_names(walk, rel, text, code)
+    modules, strings, imported, named, loaders = _what_it_names(walk, rel, text, code)
     bases = walk.bases(here)
-    named: set[str] = set()
     for string in strings:
         named |= _named_by(here, string, walk.files, walk.projects)
         named |= _module_files(string, bases, walk.files) if _DOTTED.match(string) else set()
     for module in modules:
         imported |= _module_files(module, bases, walk.files)
     if code:
-        named |= _named_directories(walk, here, strings, named | imported)
-    if dynamic:
-        named |= walk.tree(here)
-    return named, imported
+        named |= _named_globs(walk, here, strings, loose=not rel.endswith(".py"))
+    return named, imported, loaders, strings
 
 
-def _what_it_names(walk: _Walk, rel: str, text: str,
-                   code: bool) -> tuple[list[str], list[str], set[str], bool]:
-    """(the modules `rel` imports by name, its strings, the files it imports by path, whether a
-    reference of it cannot be read statically). A file that is not code: its strings alone."""
+def _what_it_names(walk: _Walk, rel: str, text: str, code: bool
+                   ) -> tuple[list[str], list[str], set[str], set[str], set[str]]:
+    """(the modules `rel` imports by name, its strings, the files it imports by path, the files
+    it opens by a path it builds, the directories it joins a run-time name onto). A file that is
+    not code: its strings alone."""
     here = _dir_of(rel)
     tree = _parsed(text) if rel.endswith(".py") else None
     if tree is not None:
-        modules, strings, imported, dynamic = _python_names(tree, here, walk.files)
-        return modules, [string.strip() for string in strings], imported, dynamic
+        modules, strings, imported = _python_names(tree, here, walk.files)
+        opened, loaders = _python_paths(tree, rel, walk)
+        return modules, [string.strip() for string in strings], imported, opened, loaders
     strings = [match.group(2).strip() for match in _QUOTED.finditer(text)]
     if not code:
-        return [], strings, set(), False
-    imported, dynamic = _script_imports(walk, here, text)
-    return [], strings, imported, dynamic or _script_builds_a_path(text)
+        return [], strings, set(), set(), set()
+    return [], strings, _script_imports(walk, here, text), set(), _script_loaders(here, text)
 
 
 def _dir_of(rel: str) -> str:
@@ -1274,14 +1299,12 @@ def _parsed(text: str) -> ast.AST | None:
 
 
 def _python_names(tree: ast.AST, here: str,
-                  files: set[str]) -> tuple[list[str], list[str], set[str], bool]:
+                  files: set[str]) -> tuple[list[str], list[str], set[str]]:
     """(the modules a Python file imports by absolute name, its strings, the files its relative
-    imports name, whether it imports a module or opens a path it builds at run time), the file
-    lying in the directory `here`."""
+    imports name), the file lying in the directory `here`."""
     modules: list[str] = []
     strings: list[str] = []
     found: set[str] = set()
-    dynamic = False
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names, by_path = _imports_of(node, here, files)
@@ -1290,10 +1313,8 @@ def _python_names(tree: ast.AST, here: str,
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             strings.append(node.value)
         else:
-            names = _named_modules(node)
-            dynamic |= names is None
-            modules += names or []
-    return modules, strings, found, dynamic or _a_path_built_at_run_time(tree)
+            modules += _named_modules(node)
+    return modules, strings, found
 
 
 def _imports_of(node: ast.Import | ast.ImportFrom, here: str,
@@ -1306,15 +1327,15 @@ def _imports_of(node: ast.Import | ast.ImportFrom, here: str,
     return _imported_from(node), set()
 
 
-def _named_modules(node: ast.AST) -> list[str] | None:
+def _named_modules(node: ast.AST) -> list[str]:
     """The modules `node` imports by a string, as Python would (bare names too): `pytest_plugins =
-    ['fx_db']`, `importlib.import_module('stand')`, `__import__('x')`. None where it names one
-    by a value no reading can tell; [] for any other node."""
+    ['fx_db']`, `importlib.import_module('stand')`, `__import__('x')`. A module named by a value
+    computed at run time is none."""
     if isinstance(node, ast.Call) and _callee(node) in _IMPORTERS:
-        names = _literal(node.args[0]) if node.args else None
-        return None if names is None else [name for name in names if not name.startswith(".")]
+        names = (_literal(node.args[0]) if node.args else None) or []
+        return [name for name in names if not name.startswith(".")]
     if _assigns(node, "pytest_plugins"):
-        return _literal(getattr(node, "value", None))
+        return _literal(getattr(node, "value", None)) or []
     return []
 
 
@@ -1345,52 +1366,177 @@ def _assigns(node: ast.AST, name: str) -> bool:
     return any(isinstance(target, ast.Name) and target.id == name for target in targets)
 
 
-def _a_path_built_at_run_time(tree: ast.AST) -> bool:
-    """Whether the file joins a value that is not a string literal onto its own location: `HERE /
-    f"{case}.json"`, `os.path.join(os.path.dirname(__file__), name)`, `HERE.joinpath(name)`, where
-    `HERE` is any name bound to an expression of `__file__`."""
-    located = _located(tree)
-    return any(_joins_a_value(node, located) for node in ast.walk(tree))
+def _python_paths(tree: ast.AST, rel: str, walk: _Walk) -> tuple[set[str], set[str]]:
+    """(the files a Python file opens or lists by a path it builds from its own location, the
+    directories it joins a run-time name onto).
+
+    A path is static where it is `__file__`, a name bound to a static path, or one made of them by
+    `.parent`, `.parents[n]`, `Path()`, `.resolve()`, `os.path.dirname/abspath`, `/ 'const'`,
+    `os.path.join(x, 'const')` or `.joinpath('const')`: `ROOT / 'plugin'` is a named path. A
+    listing of a static directory holds what it lists (`.iterdir()`, `os.listdir`, `os.walk`,
+    `.glob('*.json')`, `glob.glob(str(D / '*.json'))`). A static directory with a run-time name
+    joined on (`FIX / name`, `HERE / 'cases' / f'{name}.json'`) is a loader's (`_Walk.loaded`)."""
+    env = _path_names(tree, rel)
+    opened: set[str] = set()
+    loaders: set[str] = set()
+    globs: list[str | None] = []
+    for node in ast.walk(tree):
+        path = _static_path(node, env)
+        opened |= {path} & walk.files if path is not None else set()
+        loaders |= {_loader_dir(node, env)} - {None}
+        globs.append(_listing(node, env))
+    return opened | walk.matching(globs), loaders  # type: ignore[return-value]
 
 
-def _located(tree: ast.AST) -> set[str]:
-    """`__file__` and every name bound, directly or through another, to an expression of it."""
-    located = {"__file__"}
-    bindings = [(node.targets if isinstance(node, ast.Assign) else [node.target], node.value)
-                for node in ast.walk(tree)
-                if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None]
+def _path_names(tree: ast.AST, rel: str) -> dict[str, str]:
+    """`__file__` and every name the file binds to a static path (`_static_path`), the first
+    binding that is one standing."""
+    env = {"__file__": rel}
+    bindings = [(node.targets[0] if isinstance(node, ast.Assign) else node.target, node.value)
+                for node in ast.walk(tree) if _binds_one_name(node)]
     grown = True
     while grown:
-        bound = {name for targets, value in bindings if _mentions(value, located)
-                 for name in _bound_names(targets)}
-        grown = not bound <= located
-        located |= bound
-    return located
+        bound = {target.id: path for target, value in bindings  # type: ignore[union-attr]
+                 if target.id not in env  # type: ignore[union-attr]
+                 for path in [_static_path(value, env)] if path is not None}
+        env.update(bound)
+        grown = bool(bound)
+    return env
 
 
-def _bound_names(targets: list[ast.expr]) -> set[str]:
-    return {sub.id for target in targets for sub in ast.walk(target) if isinstance(sub, ast.Name)}
+def _binds_one_name(node: ast.AST) -> bool:
+    if isinstance(node, ast.Assign):
+        return len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+    return isinstance(node, ast.AnnAssign) and node.value is not None \
+        and isinstance(node.target, ast.Name)
 
 
-def _joins_a_value(node: ast.AST, located: set[str]) -> bool:
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        return _mentions(node.left, located) and not _a_string(node.right)
-    return isinstance(node, ast.Call) and _callee(node) in ("join", "joinpath") \
-        and _joins_onto(node, located)
+def _static_path(node: ast.AST, env: dict[str, str]) -> str | None:
+    """The path from the root `node` is, where it is static (`_python_paths`), else None."""
+    if isinstance(node, ast.Name):
+        return env.get(node.id)
+    if isinstance(node, ast.Attribute):
+        return _parent(_static_path(node.value, env)) if node.attr == "parent" else None
+    if isinstance(node, ast.Subscript):
+        return _nth_parent(node, env)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and _a_string(node.right):
+        return _onto(_static_path(node.left, env), [node.right.value])  # type: ignore[attr-defined]
+    return _called_path(node, env) if isinstance(node, ast.Call) else None
 
 
-def _joins_onto(call: ast.Call, located: set[str]) -> bool:
-    """Whether a `join` or `joinpath` call has a located part (an argument, or the receiver of
-    `joinpath`) and a part that is a value, neither located nor a string literal."""
-    parts: list[ast.AST] = list(call.args)
-    if _callee(call) == "joinpath" and isinstance(call.func, ast.Attribute):
-        parts.append(call.func.value)
-    anchored = [part for part in parts if _mentions(part, located)]
-    return bool(anchored) and any(not _a_string(part) for part in parts if part not in anchored)
+def _nth_parent(node: ast.Subscript, env: dict[str, str]) -> str | None:
+    """`x.parents[n]`."""
+    owner, index = node.value, node.slice
+    if not (isinstance(owner, ast.Attribute) and owner.attr == "parents"
+            and isinstance(index, ast.Constant) and isinstance(index.value, int)):
+        return None
+    path = _static_path(owner.value, env)
+    for _ in range(index.value + 1):
+        path = _parent(path)
+    return path
 
 
-def _mentions(node: ast.AST, names: set[str]) -> bool:
-    return any(isinstance(sub, ast.Name) and sub.id in names for sub in ast.walk(node))
+def _called_path(call: ast.Call, env: dict[str, str]) -> str | None:
+    name = _callee(call)
+    if name in _SAME_PATH:
+        inner = _wrapped(call)
+        return None if inner is None else _static_path(inner, env)
+    if name == "dirname" and call.args:
+        return _parent(_static_path(call.args[0], env))
+    base, parts = _join_parts(call)
+    if base is None or not all(_a_string(part) for part in parts):
+        return None
+    return _onto(_static_path(base, env), _string_values(parts))
+
+
+def _wrapped(call: ast.Call) -> ast.AST | None:
+    """The path a call that hands back its own path is given: `Path(x)`, `x.resolve()`."""
+    if call.args:
+        return call.args[0]
+    return call.func.value if isinstance(call.func, ast.Attribute) else None
+
+
+def _join_parts(call: ast.Call) -> tuple[ast.AST | None, list[ast.expr]]:
+    """(what a `join` or `joinpath` call joins onto, what it joins), (None, []) for any other."""
+    name = _callee(call)
+    if name == "join" and call.args:
+        return call.args[0], list(call.args[1:])
+    if name == "joinpath" and isinstance(call.func, ast.Attribute):
+        return call.func.value, list(call.args)
+    return None, []
+
+
+def _loader_dir(node: ast.AST, env: dict[str, str]) -> str | None:
+    """The static directory `node` joins a run-time name onto, else None: `FIX / name`,
+    `HERE / f'cases/{name}.json'` (`tests/cases`), `os.path.join(HERE, 'cases', name)`."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and not _a_string(node.right):
+        return _onto(_static_path(node.left, env), _head_dir(node.right))
+    base, parts = _join_parts(node) if isinstance(node, ast.Call) else (None, [])
+    if base is None or all(_a_string(part) for part in parts):
+        return None
+    heads = list(itertools.takewhile(_a_string, parts))
+    return _onto(_static_path(base, env), _string_values(heads))
+
+
+def _head_dir(node: ast.AST) -> list[str]:
+    """The directory an f-string's literal head names: `f'cases/{name}.json'`, `cases`."""
+    head = node.values[0] if isinstance(node, ast.JoinedStr) and node.values else None
+    text = head.value if isinstance(head, ast.Constant) and isinstance(head.value, str) else ""
+    return [posixpath.dirname(text)] if "/" in text else []
+
+
+def _listing(node: ast.AST, env: dict[str, str]) -> str | None:
+    """The glob, from the root, of what a call lists of a static directory, else None."""
+    if not isinstance(node, ast.Call):
+        return None
+    receiver = node.func.value if isinstance(node.func, ast.Attribute) else None
+    if receiver is None or (isinstance(receiver, ast.Name) and receiver.id in ("os", "glob")):
+        return _listed_by_function(node, env)
+    return _listed_by_method(node, receiver, env)
+
+
+def _listed_by_function(call: ast.Call, env: dict[str, str]) -> str | None:
+    """`os.listdir(D)`, `os.scandir(D)`, `os.walk(D)`, `glob.glob(str(D / '*.json'))`."""
+    name = _callee(call)
+    target = _static_path(call.args[0], env) if call.args else None
+    if name in ("glob", "iglob"):
+        return target
+    return _onto(target, [_LISTERS[name]]) if name in _LISTERS else None
+
+
+def _listed_by_method(call: ast.Call, receiver: ast.AST, env: dict[str, str]) -> str | None:
+    """`D.iterdir()`, `D.glob('*.json')`, `D.rglob('*.json')`."""
+    name = _callee(call)
+    pattern = "".join(_string_values(call.args[:1]))
+    if name == "iterdir":
+        return _onto(_static_path(receiver, env), ["*"])
+    if name in ("glob", "rglob") and pattern:
+        return _onto(_static_path(receiver, env), [("**/" if name == "rglob" else "") + pattern])
+    return None
+
+
+def _string_values(nodes: list[ast.expr]) -> list[str]:
+    return [node.value for node in nodes
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+
+
+def _parent(path: str | None) -> str | None:
+    """The directory holding `path`; None above the root."""
+    return None if not path else posixpath.dirname(path)
+
+
+def _onto(path: str | None, parts: list[str]) -> str | None:
+    return None if path is None else _normal(posixpath.join(path, *parts))
+
+
+
+
+
+
+
+
+
+
 
 
 def _a_string(node: ast.AST) -> bool:
@@ -1403,13 +1549,12 @@ def _imported_from(node: ast.ImportFrom) -> list[str]:
     return [module, *(f"{module}.{alias.name}" for alias in node.names)] if module else []
 
 
-def _script_imports(walk: _Walk, here: str, text: str) -> tuple[set[str], bool]:
-    """(the files the import specifiers of a JavaScript or TypeScript file in `here` name, whether
-    one is an alias nothing maps). A specifier not relative is looked up through the project's
-    aliases, then as a path from `here` or a directory above it (`tests/kit`), then with its alias
-    segment taken off (`@/tests/kit`); a bare package name (`react`) names no file of the tree."""
+def _script_imports(walk: _Walk, here: str, text: str) -> set[str]:
+    """The files the import specifiers of a JavaScript or TypeScript file in `here` name. A
+    specifier not relative is looked up through the project's aliases, then as a path from `here`
+    or a directory above it (`tests/kit`), then with its alias segment taken off (`@/tests/kit`); a
+    bare package name (`react`), or an alias nothing maps, names no file of the tree."""
     found: set[str] = set()
-    dynamic = False
     for match in _IMPORTED.finditer(text):
         spec = match.group(2).strip()
         if spec.startswith("."):
@@ -1417,28 +1562,43 @@ def _script_imports(walk: _Walk, here: str, text: str) -> tuple[set[str], bool]:
             continue
         hits = _existing(walk.aliased(here, spec), walk.files)
         hits = hits or _existing([_joined(base, spec) for base in walk.bases(here)], walk.files)
-        aliased = bool(_ALIASED.match(spec))
-        if not hits and aliased and "/" in spec:
+        if not hits and _ALIASED.match(spec) and "/" in spec:
             rest = spec.split("/", 1)[1]
             hits = _existing([_joined(base, rest) for base in walk.bases(here)], walk.files)
-        dynamic |= aliased and not hits
         found |= hits
-    return found, dynamic
+    return found
 
 
-def _script_builds_a_path(text: str) -> bool:
-    """Whether a JavaScript or TypeScript file opens a path it builds at run time from its own
-    location: a template literal `./cases/${name}.json`, `path.join(__dirname, 'cases', name)`."""
-    return any(match.group(1) == "`" and _JS_TEMPLATE_PATH.search(match.group(2))
-               for match in _QUOTED.finditer(text)) \
-        or any(_joins_here(match.group(1)) for match in _JS_JOINED.finditer(text))
+def _script_loaders(here: str, text: str) -> set[str]:
+    """The directories a JavaScript or TypeScript file in `here` joins a run-time name onto: a
+    template literal `./cases/${name}.json` or `${__dirname}/cases/${name}` (`here/cases`), or
+    `path.join(__dirname, 'cases', name)`."""
+    found = {_template_dir(here, match.group(2)) for match in _QUOTED.finditer(text)
+             if match.group(1) == "`"}
+    found |= {_joined_dir(here, match.group(1)) for match in _JS_JOINED.finditer(text)}
+    return found - {None}  # type: ignore[return-value]
 
 
-def _joins_here(arguments: str) -> bool:
-    """Whether the arguments of a `path.join` are the file's directory and a value."""
+def _template_dir(here: str, body: str) -> str | None:
+    """The static directory a template literal from its file's directory joins a value onto."""
+    for start in _JS_HERE_TEMPLATES:
+        if body.startswith(start):
+            body = "./" + body[len(start):]
+    head, value, _ = body.partition("${")
+    if not value or not head.startswith(("./", "../")):
+        return None
+    return _normal(_joined(here, posixpath.dirname(head)))
+
+
+def _joined_dir(here: str, arguments: str) -> str | None:
+    """The directory a `path.join(__dirname, 'a', name)` joins a value onto: `here/a`."""
     args = [arg.strip() for arg in arguments.split(",")]
-    values = [arg for arg in args if arg and arg not in _JS_HERE and not _QUOTED.fullmatch(arg)]
-    return any(arg in _JS_HERE for arg in args) and bool(values)
+    if len(args) < 2 or args[0] not in _JS_HERE:
+        return None
+    heads = list(itertools.takewhile(lambda arg: bool(_QUOTED.fullmatch(arg)), args[1:]))
+    if len(heads) == len(args) - 1:
+        return None
+    return _normal(_joined(here, "/".join(head[1:-1] for head in heads)))
 
 
 def _ts_mapped(spec: str, folder: str, options: dict[str, Any]) -> list[str | None]:
@@ -1664,21 +1824,18 @@ def _existing(paths: list[str | None], files: set[str]) -> set[str]:
     return found
 
 
-def _named_directories(walk: _Walk, here: str, strings: list[str], named: set[str]) -> set[str]:
-    """What a code file in `here` reaches by naming a directory or a glob.
-
-    A directory it names inside its own tree (`HERE / 'cases'`) is held whole (`_Walk.tree`), unless
-    the file names a file in it, or a glob it names matches files in it: then those files alone
-    (`_held_in`). A glob with no directory of its own (`'*.json'`) is matched in each directory the
-    file names, or in `here` where it names none; one with a directory (`'fixtures/*.json'`) from
-    `here` and every directory above it, as a path is."""
+def _named_globs(walk: _Walk, here: str, strings: list[str], loose: bool) -> set[str]:
+    """What a code file in `here` reaches by the globs it spells out. One with a directory of its
+    own (`'fixtures/*.json'`) from `here` and every directory above it, as a path is. With `loose`
+    (a file no `ast` reads), one with none (`'*.json'`) in each directory inside `here` the file
+    names (`_folders_named`); a Python file's listings are read off its grammar instead."""
     shaped = [string for string in strings if _PATH_LIKE.match(string)]
-    loose, rooted = _globs(here, shaped, walk.bases(here))
+    bare, rooted = _globs(here, shaped, walk.bases(here))
     held = walk.matching(rooted)
+    if not (loose and bare):
+        return held
     folders = _folders_named(walk, here, [string for string in shaped if not _GLOB.search(string)])
-    for folder in folders:
-        held |= _held_in(walk, folder, loose, named)
-    return held if folders else held | walk.matching([_joined(here, glob) for glob in loose])
+    return held | walk.matching([_joined(folder, glob) for folder in folders for glob in bare])
 
 
 def _globs(here: str, shaped: list[str], bases: list[str]) -> tuple[list[str], list[str | None]]:
@@ -1696,13 +1853,6 @@ def _folders_named(walk: _Walk, here: str, strings: list[str]) -> list[str]:
                    if path and path in walk.dirs and _inside(path, here)})
 
 
-def _held_in(walk: _Walk, folder: str, loose: list[str], named: set[str]) -> set[str]:
-    """What a directory a test names holds: what its globs match in it, else all of it
-    (`_Walk.tree`), unless the test names a file in it."""
-    matched = walk.matching([_joined(folder, glob) for glob in loose])
-    if matched or any(_inside(rel, folder) for rel in named):
-        return matched
-    return walk.tree(folder)
 
 
 def _paths_from(here: str, string: str, bases: list[str]) -> list[str | None]:
