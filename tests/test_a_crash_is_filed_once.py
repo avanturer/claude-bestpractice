@@ -29,7 +29,7 @@ class SendCase(SeenOnVersionsCase):
             f"echo \"$*\" >> '{self.calls.as_posix()}'\n"
             'case "$1 $2" in\n'
             f'  "release view") echo "v{__version__}";;\n'
-            '  "issue list") [ -n "$FAKE_FOUND" ] && echo "[{\\"url\\": \\"$FAKE_FOUND\\"}]" || echo "[]";;\n'
+            '  "issue list") [ "$FAKE_FOUND" = fail ] && echo "HTTP 502" >&2 && exit 1; [ -n "$FAKE_FOUND" ] && echo "[{\\"url\\": \\"$FAKE_FOUND\\"}]" || echo "[]";;\n'
             f"  \"issue create\") cat > '{self.body_sent.as_posix()}'; echo https://github.invalid/issues/9;;\n"
             "esac\n"
         )
@@ -87,6 +87,19 @@ class TestACrashFiledBeforeIsAPlusOne(SendCase):
         self.assertEqual(1, len(self.gh_calls("issue create")))
         self.assertEqual([], self.gh_calls("issue comment"))
         self.assertIn(report["signature"], self.body_sent.read_text())
+
+
+class TestASearchThatFailsFilesANewIssue(SendCase):
+    def test_a_failed_search_is_no_issue_found(self):
+        """Better a second issue than a crash left unfiled because the search did not answer."""
+        self.crashed()
+        self.found("fail")
+        proc = self.send()
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assertEqual(1, len(self.gh_calls("issue list")))
+        self.assertEqual(1, len(self.gh_calls("issue create")))
+        self.assertEqual([], self.gh_calls("issue comment"))
+        self.assertEqual([], defects.unsent(self.ctx()))
 
 
 class TestARefusalIsFiledAsBefore(SendCase):
