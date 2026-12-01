@@ -12,8 +12,8 @@ order with its AST unchanged; new only a def, class or import at module level, o
 in a frozen class, binding no name the frozen text spells nor one the runner calls (`setUp`…,
 `setup_*`, `pytest_*`, dunders); `import X`/`from X import` only from the stdlib or this tree's
 product code, no star; decorators only `pytest.mark.*` or `patch(...)` on a `test*`, never a
-fixture (new fixtures go in a new file); nothing run at collection: a new class holds only defs and
-a docstring, defaults, annotations and bases only constants, names, attributes, subscripts/tuples
+fixture (new fixtures go in a new file); nothing run at collection: a new class holds only defs (no
+dunder) and a docstring, takes no keyword (card 0073), defaults, annotations and bases only constants, names, attributes, subscripts/tuples
 (`_runs_refused`, card 0070); both texts read as UTF-8 bytes, no BOM change (card 0068). **Anything
 else is refused as before, naming in one line what it weakens**; a shell line, non-Python and a new
 runner file still take the word. **A test that only grew is not moved at the Stop; `--restore`
@@ -24,8 +24,7 @@ paths attribute nothing. Revises 0121, 0126, 0127 (additions) and 0148's cost.
 ## Why
 > зачем нужен +refreeze если по кд клод это просит … я не оч хочу руками все время это писать
 
-The YooKassa/Fable chat asked for the word five times: 1.5 were decisions, none rigging, one held a
-branch 5.5 h.
+YooKassa/Fable chat: five asks for the word, 1.5 decisions, no rigging, one held a branch 5.5 h.
 
 ## Rejected
 - **Leaving it to the model.** The word exists so tests are not bent to the code; the AST tells.

@@ -909,10 +909,14 @@ def _signature_refused(qualified: str, node: ast.stmt) -> str:
 
 
 def _class_refused(qualified: str, node: ast.ClassDef) -> str:
-    """A new class's base or keyword that is not inert, or a statement in its body other than a
-    def or its docstring: the body runs at import, so at collection."""
-    odd = next((value for value in [*node.bases, *(keyword.value for keyword in node.keywords)]
-                if not _inert(value)), None)
+    """A new class's base that is not inert, any class keyword, a dunder method, or a statement in
+    its body other than a def or its docstring: the body runs at import, so at collection, and a
+    metaclass's `__new__`, a base's `__init_subclass__` or `__class_getitem__` runs the code the
+    addition wrote while every expression around it is inert (card 0073)."""
+    hook = _class_hook_refused(qualified, node)
+    if hook:
+        return hook
+    odd = next((value for value in node.bases if not _inert(value)), None)
     if odd is not None:
         return (f"adds {qualified} on {ast.unparse(odd)[:120]}, which runs at collection: a base "
                 "or keyword is only constants, names, attributes, and subscripts or tuples of those")
@@ -922,6 +926,20 @@ def _class_refused(qualified: str, node: ast.ClassDef) -> str:
         return ""
     kind = _STATEMENTS.get(type(stray).__name__, f"a {type(stray).__name__.lower()} statement")
     return f"adds {qualified} holding {kind}: a new class holds only defs and a docstring"
+
+
+def _class_hook_refused(qualified: str, node: ast.ClassDef) -> str:
+    """A class keyword (a metaclass) or a dunder method: what Python calls by itself as the class
+    is made or used, at collection."""
+    if node.keywords:
+        return (f"adds {qualified} with {node.keywords[0].arg or '**'}=: a new class takes no "
+                "keyword, since a metaclass runs at collection")
+    dunder = next((item.name for item in node.body if isinstance(item, _FUNCTIONS)
+                   and item.name.startswith("__") and item.name.endswith("__")), "")
+    if dunder:
+        return (f"adds {qualified}.{dunder}, which Python calls by itself at collection: a new "
+                "class defines no dunder method")
+    return ""
 
 
 def _a_docstring(node: ast.stmt) -> bool:
