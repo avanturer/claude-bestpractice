@@ -280,22 +280,38 @@ def said(response: object) -> str:
                      if isinstance(block, dict) and block.get("type") == "text")
 
 
-def came_back(transcript_path: str, kind: str) -> list[tuple[str, str, float]]:
+def came_back(transcript_path: str, kind: str,
+              agents: frozenset[str] = frozenset()) -> list[tuple[str, str, float]]:
     """Each reply a spawn of agent type `kind` (`bestpractice:` or not) came back with in the
     chat's transcript, oldest first: the agent's id (its call's where none is given), what it
     said, and when. A foreground spawn's is its call's `tool_result`; a background one's is
-    the `<task-notification>` the harness queued under the call's id when it ended, which no
-    hook is handed."""
+    the `<task-notification>` the harness queued when it ended, which no hook is handed.
+
+    A notification counts by its call's id or by its `<task-id>`, the agent's: one continued
+    with SendMessage is queued under the SendMessage call's id (25 of 29 measured, card 0102).
+    `agents` are ids known to be of `kind` beyond the spawns this transcript shows, as a
+    SubagentStart recorded them: a spawn made from a script is no `tool_use` here."""
     calls: set[str] = set()
+    known = set(agents)
     back: list[tuple[str, str, float]] = []
     for raw in founder.lines(transcript_path):
         if b'"tool_use"' in raw and _A_SPAWN.search(raw):
             calls |= _spawns_of(_decoded(raw), kind)
         elif calls and b'"tool_result"' in raw:
-            back += _replies(_decoded(raw), calls)
-        elif calls and b'"queue-operation"' in raw and _NOTIFICATION.encode() in raw:
-            back += _notified(_decoded(raw), calls)
+            entry = _decoded(raw)
+            back += _replies(entry, calls)
+            known |= _agent_given(entry, calls)
+        elif (calls or known) and b'"queue-operation"' in raw and _NOTIFICATION.encode() in raw:
+            back += _notified(_decoded(raw), calls, known)
     return back
+
+
+def _agent_given(entry: dict, calls: set[str]) -> set[str]:
+    """The agent's id this `tool_result` entry gives for a call of `calls`, launched or done."""
+    returned = entry.get("toolUseResult") if isinstance(entry.get("toolUseResult"), dict) else {}
+    agent = str(returned.get("agentId") or "")
+    return {agent} if agent and any(block.get("type") == "tool_result" and block.get("tool_use_id")
+                                    in calls for block in _blocks(entry)) else set()
 
 
 def _spawns_of(entry: dict, kind: str) -> set[str]:
@@ -320,14 +336,16 @@ def _replies(entry: dict, calls: set[str]) -> list[tuple[str, str, float]]:
             and block.get("is_error") is not True]
 
 
-def _notified(entry: dict, calls: set[str]) -> list[tuple[str, str, float]]:
-    """The reply a background agent of `calls` ended with, as its notification carries it."""
+def _notified(entry: dict, calls: set[str],
+              agents: set[str] | frozenset[str] = frozenset()) -> list[tuple[str, str, float]]:
+    """The reply a background agent of `calls`, or one of `agents` by its id, ended with, as its
+    notification carries it."""
     text = str(entry.get("content") or "")
     if entry.get("operation") != "enqueue" or not text.lstrip().startswith(_NOTIFICATION):
         return []
     called = [call for call in _REPORTED.findall(text) if call in calls]
     agent, reply = _NOTIFIED_AGENT.search(text), _NOTIFIED_RESULT.search(text)
-    if not called or reply is None:
+    if not (called or (agent and agent.group(1) in agents)) or reply is None:
         return []
     return [(agent.group(1) if agent else called[0], reply.group(1),
              founder.moment(entry.get("timestamp")))]
