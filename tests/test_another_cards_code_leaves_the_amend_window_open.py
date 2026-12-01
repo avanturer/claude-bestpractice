@@ -80,7 +80,17 @@ class TwoCardsCase(RepoCase):
         self.assertFalse(freeze.amendable(self.ctx(), self.record()))
 
     def other_card_writes_its_code(self) -> None:
-        self.write("app/other.py", "def other():\n    return 3\n")
+        """Card B's code, written the way the harness writes it: a Write by the session holding
+        B, which records it as B's (card 0068). A shell line would be nobody's and close it."""
+        ctx = self.ctx()
+        claimed, error = plan.claim(ctx, self.other, sid(self.repo, "s-other"), ctx.branch)
+        self.assertIsNotNone(claimed, error)
+        text = "def other():\n    return 3\n"
+        proc = self.run_hook("pre-tool", {
+            "session_id": "s-other", "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": str(self.repo / "app/other.py"), "content": text}})
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.write("app/other.py", text)
 
 
 class TestTheWindowClosesOnThisCardsCode(TwoCardsCase):
