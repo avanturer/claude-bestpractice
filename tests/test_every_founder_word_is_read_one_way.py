@@ -152,18 +152,23 @@ def _transcript_readers() -> dict[tuple[str, str], int]:
     readers = {}
     for path in sorted((REPO_ROOT / "plugin" / "lib").rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ClassDef):
-                init = next((item for item in node.body if isinstance(item, ast.FunctionDef)
-                             and item.name == "__init__"), None)
-                names = [arg.arg for arg in init.args.args[1:]] if init else []
-            elif isinstance(node, ast.FunctionDef):
-                names = [arg.arg for arg in node.args.args]
-                names = names[1:] if names[:1] == ["self"] else names
-            else:
-                continue
+            names = _parameters(node)
             if "transcript_path" in names:
                 readers[(path.stem, node.name)] = names.index("transcript_path")
     return readers
+
+
+def _parameters(node: ast.AST) -> list[str]:
+    """What a call of `node` is handed, by position: a function's parameters, a class's
+    constructor's; `self` not counted. Empty for anything else."""
+    if isinstance(node, ast.ClassDef):
+        init = [item for item in node.body
+                if isinstance(item, ast.FunctionDef) and item.name == "__init__"]
+        return _parameters(init[0]) if init else []
+    if not isinstance(node, ast.FunctionDef):
+        return []
+    names = [arg.arg for arg in node.args.args]
+    return names[1:] if names[:1] == ["self"] else names
 
 
 def _transcript_handed(node: ast.AST, module: str,
