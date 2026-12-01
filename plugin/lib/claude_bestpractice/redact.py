@@ -43,11 +43,13 @@ _PRIVATE_KEY = re.compile(
 # starts: anchored on `\b` alone, every dot in `a.a.a…` began a fresh scan of the rest of the
 # run, and the time went with the SQUARE of its length. The host is what follows the LAST `@` of
 # the authority, as URL parsers take it: `more` holds the rest of the password up to it, so
-# `u:pw@example.com@prod.corp.net` is a password to `prod.corp.net`, not to a reserved name.
+# `u:pw@example.com@prod.corp.net` is a password to `prod.corp.net`, not to a reserved name. The
+# host ends at the first of `/?#\` as well as `:`: read past them, `u:pw@api.prod.io?cb=x.example.com`
+# was a password to a reserved name, and `...?next=a.localhost` to the machine (#466 review).
 _USERINFO = r"[A-Za-z0-9\-._~%!$&'()*+,;=]"
 _URL_PASSWORD = re.compile(
     r"(?<![a-z0-9+.\-])\b(?P<scheme>[a-z][a-z0-9+.\-]*)://"
-    rf"(?P<user>{_USERINFO}*):(?P<secret>{_USERINFO}+)(?P<more>(?:@[^\s/?#@`'\"<>]*)*)@(?P<host>\[[0-9A-Fa-f:.]+\]|[^\s:/@`'\"<>]+)")
+    rf"(?P<user>{_USERINFO}*):(?P<secret>{_USERINFO}+)(?P<more>(?:@[^\s/?#\\@`'\"<>]*)*)@(?P<host>\[[0-9A-Fa-f:.]+\]|[^\s:/?#\\@`'\"<>]+)")
 # Not a credential, by structure: one that opens nothing off this machine, its host the machine
 # itself (`localhost` and a `.localhost` name, RFC 6761; loopback; Docker's name for the host);
 # a development default, the same word as user and password on a compose service

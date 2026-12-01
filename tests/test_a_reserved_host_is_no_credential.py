@@ -28,7 +28,11 @@ RESERVED = ("192.0.2.10", "198.51.100.7", "203.0.113.5", "203.0.113.5:8443", "[2
 STILL_HOSTS = ("10.0.0.5", "172.16.4.2", "192.168.1.10", "100.64.0.1", "192.0.3.10",
                "198.51.101.7", "203.0.114.5", "[2001:db9::1]", "[fd00::1]", "db.internal",
                "git.acme.io", "example.com.attacker.io", "notexample.com", "example.co", "test",
-               "example", "corp.testing")
+               "example", "corp.testing",
+               # The host ends at the first of /?#\ (#466 review): what follows names no host.
+               "api.prod.io?callback=www.example.com", "prod.corp.net?x=a.example.com",
+               "rabbit.prod.io?vhost=staging.test", "api.prod.io#frag.test",
+               "api.prod.io\\.example.com", "api.prod.io?next=app.localhost")
 
 
 def url(host: str) -> str:
