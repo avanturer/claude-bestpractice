@@ -2996,7 +2996,10 @@ def clear_red(
     green `pytest` in `backend/` erased the record of `web/`, which was still failing.
     """
     entry = red(ctx)
-    if not entry or not _answers_for(ctx, entry, command, suite):
+    # Only this branch's record: a pass here is of this branch's code, and another branch's
+    # failure was never run again by it (#290). `claude-bp verify` runs here over another
+    # branch's record to answer this branch's failed run (#459), and cleared it (#466 review).
+    if not entry or not _on_this_branch(ctx, entry) or not _answers_for(ctx, entry, command, suite):
         return False
 
     # Matching the command's NAME is not enough, and this is where the first fix fell
