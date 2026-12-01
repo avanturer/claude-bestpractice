@@ -1,6 +1,5 @@
 # Decisions
 
-- [0151] An edit is linted when its batch has resolved, never per call — `.claude/decisions/0151-an-edit-is-linted-when-its-batch-has-resolved-never-per-call.md`
 - [0152] A moved upstream comes in as one pull request the weekly job opens — `.claude/decisions/0152-a-moved-upstream-comes-in-as-one-pull-request-the-weekly-job.md`
 - [0153] Explore runs on Sonnet, each role compacts at its own ceiling, and the implementer runs its own suites — `.claude/decisions/0153-explore-runs-on-sonnet-each-role-compacts-at-its-own-ceiling.md`
 - [0154] After a review came back, the next one reads what changed — `.claude/decisions/0154-after-a-review-came-back-the-next-one-reads-what-changed.md`
@@ -11,4 +10,5 @@
 - [0160] Decisions are read where they are asked for, and a start says only what changes the work — `.claude/decisions/0160-decisions-are-read-where-they-are-asked-for-and-a-start-says.md`
 - [0161] A review counts by the diff its verdict names, and the same reviewer is continued — `.claude/decisions/0161-a-review-counts-by-the-diff-its-verdict-names-and-the-same-r.md`
 - [0166] The state gate lets plain reads through, the cycle detector goes, a crash is filed once — `.claude/decisions/0166-the-state-gate-lets-plain-reads-through-the-cycle-detector-goes.md`
-- ... 143 older, see `.claude/decisions/`
+- [0167] A step into the shared checkout is not refused, as Claude Code puts the shell back — `.claude/decisions/0167-a-step-into-the-shared-checkout-is-not-refused-claude-code-puts-the-shell-back.md`
+- ... 144 older, see `.claude/decisions/`

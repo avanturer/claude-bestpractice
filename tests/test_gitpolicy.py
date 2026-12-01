@@ -578,7 +578,7 @@ class TestTheScannerFollowsTheShellIntoEverySegment(PolicyCase):
     interpreter scan ran against the whole line and the session's own directory, so
     `cd /tmp/scratch && python3 -c "open('out.txt','w')…"` was refused as a write to
     `<repo>/out.txt`. And `_CD` did not recognise a `cd` inside a subshell — which is the
-    form this gate RECOMMENDS, in `strands_the_shell`: take the advice, and the relative
+    form this gate then recommended: take the advice, and the relative
     paths inside the subshell were resolved against the repository root and refused. Both
     reported as #203.
     """
@@ -789,8 +789,8 @@ class TestGitItselfReachesIntoOtherTrees(PolicyCase):
         mine = self.worktree("feat/mine")
         for command in (
             f"git -C {self.repo} worktree list --porcelain",
-            # A subshell reads there and leaves this shell where it is, which is the form
-            # the stranding refusal names — so the question stays askable from anywhere.
+            # A subshell reads there and leaves this shell where it is, so the question stays
+            # askable from anywhere.
             f"(cd {self.repo} && git worktree list)",
         ):
             decision, reason = self.bash(mine, command)
@@ -800,7 +800,7 @@ class TestGitItselfReachesIntoOtherTrees(PolicyCase):
         """Nobody stands in the main checkout, so nothing else will ever update it, and one
         left behind the trunk turned suites red on code nobody present wrote (decision
         0018). A fast-forward makes no commit, and git refuses it rather than overwrite
-        anything uncommitted. The subshell is the form the stranding refusal recommends,
+        anything uncommitted. The subshell was the form a refusal of this gate recommended,
         and was refused by this rule as soon as it was taken (decision 0017)."""
         add_origin(self.repo, self.tmp)  # `origin/main` is the trunk only where there is one
         mine = self.worktree("feat/mine")
@@ -857,43 +857,15 @@ class TestGitItselfReachesIntoOtherTrees(PolicyCase):
         self.assertEqual("deny", decision, reason)
         self.assertIn("main checkout", reason)
 
-    def test_a_cd_into_the_shared_checkout_is_refused_before_the_shell_is_stuck(self):
-        """The step the founder took, and the one that cannot be taken back."""
+    def test_a_read_in_the_shared_checkout_goes(self):
+        """`cd <main> && <read>` was refused as leaving the shell there (#174). Claude Code 2.1.333
+        puts the shell back after the call, "Shell cwd was reset to <tree>", and refuses `cd
+        <main> && git …` itself: the refusal guarded nothing (card 0108, decision 0167)."""
         mine = self.worktree("feat/mine")
-        decision, reason = self.bash(mine, f"cd {self.repo}")
-        self.assertEqual(decision, "deny", reason)
-        self.assertIn(str(self.repo), reason)
-
-    def test_a_tree_nested_in_the_checkout_is_not_the_checkout(self):
-        """Claude Code makes its worktrees in `.claude/worktrees/<name>`, inside the main
-        checkout's directory. The step into a sibling one was refused as the shared checkout,
-        and the harness runs the shell there (2.1.302); a directory of the checkout's own is
-        still the checkout."""
-        nested = self.repo / ".claude" / "worktrees"
-        nested.mkdir(parents=True, exist_ok=True)
-        mine, sibling = nested / "mine", nested / "sibling"
-        for tree, branch in ((mine, "feat/mine"), (sibling, "feat/sibling")):
-            git(["worktree", "add", "-q", "-b", branch, str(tree)], self.repo)
-        (self.repo / "src").mkdir(exist_ok=True)
-        for command, expected in ((f"cd {sibling}", "allow"), (f"cd {sibling}/src", "allow"),
-                                  (f"cd {self.repo}", "deny"), (f"cd {self.repo}/src", "deny")):
+        for command in (f"cd {self.repo}", f"cd {self.repo} && cat README.md"):
             with self.subTest(command=command):
                 decision, reason = self.bash(mine, command)
-                self.assertEqual(expected, decision, reason)
-
-    def test_a_cd_that_comes_back_is_not_stranding(self):
-        """What is judged is where the shell ENDS UP, not that a `cd` appeared."""
-        mine = self.worktree("feat/mine")
-        decision, reason = self.bash(mine, f"cd {self.repo} && cd {mine} && git status")
-        self.assertEqual(decision, "allow", reason)
-
-    def test_leaving_the_repository_altogether_is_not_this_gate_s_business(self):
-        """Claude Code's guard fires on the protected CHECKOUT, not on everywhere else —
-        read out of the binary: a directory inside no protected root is not escaped. A
-        refusal here would be this plugin inventing a rule the harness does not have."""
-        mine = self.worktree("feat/mine")
-        decision, reason = self.bash(mine, "cd /tmp && ls")
-        self.assertEqual(decision, "allow", reason)
+                self.assertEqual("allow", decision, reason)
 
     def test_a_cd_with_nowhere_named_is_not_a_move_this_gate_can_judge(self):
         """`cd` on its own goes to $HOME and `cd -` to wherever the shell was last. Both
@@ -911,15 +883,6 @@ class TestGitItselfReachesIntoOtherTrees(PolicyCase):
             # from this gate raising inside a fail-closed hook.
             self.assertEqual(0, proc.returncode, proc.stderr)
             self.assertEqual("allow", _verdict(proc)[0], command)
-
-    def test_a_read_that_would_strand_the_shell_is_refused_and_says_how(self):
-        """`cd {main} && git worktree list` reads nothing it should not — and leaves the
-        shell in the shared checkout, where Claude Code refuses every later Bash call
-        including the `cd` back (#174). The read is not the problem; the step is."""
-        mine = self.worktree("feat/mine")
-        decision, reason = self.bash(mine, f"cd {self.repo} && git worktree list")
-        self.assertEqual(decision, "deny", reason)
-        self.assertIn("(cd", reason, "the refusal did not name a form that works")
 
     def test_a_read_in_front_of_a_write_does_not_carry_it(self):
         """The exemption is for the segment it matched, never for the line."""
@@ -1237,17 +1200,6 @@ class TestTheCommandARefusalNamesRunsAsWritten(PolicyCase):
         proc = subprocess.run(["bash", "-c", command], cwd=str(spaced),
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(0, proc.returncode, proc.stderr)
-
-    def test_the_subshell_it_recommends_can_be_run(self):
-        spaced = make_repo(self.tmp / "final space ü", "app")
-        mine = self.tmp / "mine"
-        git(["worktree", "add", "-q", "-b", "feat/mine", str(mine)], spaced)
-        proc = self.run_hook("pre-tool", {
-            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-            "tool_input": {"command": f"cd '{spaced}'"}, "cwd": str(mine),
-        }, cwd=mine)
-        words = self.named(_verdict(proc)[1], r"`\((cd .+?) && \.\.\.\)`")
-        self.assertEqual(["cd", str(spaced)], words)
 
     def test_the_branch_it_names_is_one_argument(self):
         self.configure(require_worktree=False)

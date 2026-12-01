@@ -222,8 +222,6 @@ class TestWhatOnlyGoesUnsaid(RepoCase):
         pre_tool, session_start = gate_module("pre-tool"), gate_module("session-start")
         for name, said, quiet in (
             ("the board's shared database", lambda: worktree.shared_database(here), None),
-            ("the step into a sibling tree", lambda: gitpolicy._in_a_nested_tree(
-                here, tree.resolve(), self.repo.resolve()), False),
             ("a write beside the checkout", lambda: pre_tool._in_other_trees(
                 here, tree.resolve(), [self.tmp / "elsewhere" / "a.py"]), []),
             ("EnterWorktree's approval", lambda: pre_tool._listed_tree(here, tree), False),

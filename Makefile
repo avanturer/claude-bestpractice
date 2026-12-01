@@ -1,4 +1,4 @@
-.PHONY: check check-gates test-part check-fast replay replay-if-gates checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-gates test-part check-fast replay replay-if-gates refusals checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
@@ -8,6 +8,7 @@ help:
 	@echo "make test-fast - the same tests across shards, for the edit loop only"
 	@echo "make check-fast - every cheap check plus the sharded suite (~2 min, not the gate)"
 	@echo "make replay     - this tree's gates vs the trunk's over the machine's real calls"
+	@echo "make refusals   - each gate's refusals in two weeks of real sessions, and how many look wrong"
 	@echo "make checkup    - live sessions of this tree on throwaway repos, before a release (a login, a few dollars)"
 	@echo "make doctor  - prove each gate fires by attempting a known-bad action"
 	@echo "make lint    - syntax check and the stdlib-only constraint"
@@ -137,6 +138,12 @@ check-fast: lint docs slop polyglot knowledge skills shipped replay-if-gates tes
 # transcripts under ~/.claude/projects and sends nothing anywhere; with none, as in CI, passes.
 replay:
 	@$(PY) tools/replay.py
+
+# The founder's measure of a stable plugin: refusals per rule over two weeks of this machine's
+# sessions, and the share where the session retried the same call or the founder had to speak.
+# Decides nothing, so it is in no check.
+refusals:
+	@$(PY) tools/refusals.py
 
 # What the replay asks: `guarded_state_named` in pre-tool and `redact.find`. pre-tool loads 25
 # library modules, so the honest boundary is the whole library: a change only to tests, docs, CI

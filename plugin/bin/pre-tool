@@ -1043,9 +1043,7 @@ def _without_documents(command: str) -> str:
 # A leading `(` is part of the segment, because `_SEGMENTS` splits on operators and not on
 # brackets. Without it `(cd /tmp/scratch && rm -rf work)` had its `cd` unread and `work`
 # resolved against the repository root — refused as a write into the main checkout, for a
-# directory in /tmp. Which is the shape this gate RECOMMENDS: `strands_the_shell` answers
-# with "`(cd … && ...)` leaves this shell where it is", so taking the advice was what
-# triggered the refusal (#203). A subshell's `cd` moves the commands inside it; it is only
+# directory in /tmp. That shape was this gate's own advice at the time (#203). A subshell's `cd` moves the commands inside it; it is only
 # the PARENT shell's final directory that it leaves alone, and that is asked elsewhere.
 #
 # The directory is read from the words the shell will see, never from the copy with quoted
@@ -2463,10 +2461,8 @@ def main() -> None:
     # to route around. Pointed at somebody else's tree it is a different act entirely, and
     # that is the only thing checked here.
     #
-    # Asked BEFORE the stranding rule below, whose way out is a subshell — `(cd <main> &&
-    # ...)`. When this rule refuses what is inside it, saying so first is the only order in
-    # which the two do not give opposite advice (decision 0017): the subshell was offered,
-    # taken, and then refused here, for `git pull --ff-only` among others.
+    # A subshell `(cd <main> && ...)` is read here as what it runs in the main checkout
+    # (decision 0017): `git pull --ff-only` there goes, a write there does not.
     if cfg.require_worktree and event.tool_name == "Bash":
         main_checkout = hostos.resolve(ctx.common_dir.parent)
         command = str(ti.get("command", ""))
@@ -2507,27 +2503,6 @@ def main() -> None:
             taken = gitpolicy.foreign_stash(tree, args)
             if taken is not None:
                 deny(ctx, rec, gitpolicy.stash_refusal(args[0], *taken))
-
-    # Before the shell takes a step it cannot take back. Claude Code refuses every Bash
-    # call whose working directory is inside the protected checkout — judged before the
-    # command runs, so `cd` back into the worktree is refused too, and the persistent
-    # shell is unusable for the rest of the session (#174). Nothing in this plugin can
-    # undo that; what it can do is not let the session walk into it, and the step it
-    # refuses was already against this plugin's own rule.
-    if cfg.require_worktree and event.tool_name == "Bash":
-        stranded = gitpolicy.strands_the_shell(str(ti.get("command", "")), session_cwd, ctx)
-        if stranded is not None:
-            deny(
-                ctx, rec,
-                f"claude-bestpractice: this would leave the shell in {stranded}, which is the "
-                f"shared checkout, and this session is isolated in {ctx.worktree_root}.\n"
-                "  Claude Code then refuses EVERY later Bash call from there — including the "
-                "`cd` back — and the shell stays unusable until the session restarts. It is "
-                "refused here because that is recoverable and the deadlock is not.\n"
-                f"  Run it from this worktree, or in a subshell that returns: "
-                f"`(cd {shlex.quote(str(stranded))} && ...)` leaves this shell where it is.\n"
-                + config.switch_advice("require_worktree", False)
-            )
 
     # Outside every working tree of this repository there is no rule to apply: a scratch
     # file in /tmp is not somebody else's work, and refusing it only taught the agent that
