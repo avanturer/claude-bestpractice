@@ -182,3 +182,27 @@ class TestWhatARunLeavesBehind(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAPartNarrowsTheRun(unittest.TestCase):
+    """Without these, a part that ran the whole suite would be slower and still green."""
+
+    def test_only_part_keeps_that_part_alone(self):
+        import argparse
+        mod = runner()
+        counts = {"a.X": 4, "b.Y": 3, "c.Z": 2, "d.W": 1}
+        parser = argparse.ArgumentParser()
+        kept = [mod.only_part(parser, counts, f"{i}/2") for i in (1, 2)]
+        self.assertTrue(all(kept))
+        self.assertCountEqual(list(counts), [n for part in kept for n in part])
+        self.assertLess(len(kept[0]), len(counts))
+
+    def test_the_make_target_passes_the_part(self):
+        makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+        recipe = makefile.split("\ntest-part:")[1].split("\n\n")[0]
+        self.assertIn("tools/run_tests.py --part $(PART)", recipe)
+
+    def test_main_narrows_when_a_part_is_given(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        main = source[source.index("def main()"):]
+        self.assertIn("counts = only_part(parser, counts, args.part)", main)

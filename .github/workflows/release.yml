@@ -181,12 +181,14 @@ jobs:
       - name: A test runner for the gate to drive
         run: python -m pip install --quiet --disable-pip-version-check pytest
       - name: The whole suite in one process
+        id: serial
         run: make test
+      # Only when the suite itself failed: a checkout or pip failure is no claim about tests.
       - name: Say it went red where the next session looks
-        if: failure()
+        if: failure() && steps.serial.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh issue create \
-            --title "v${{ needs.version.outputs.version }}: the serial suite failed after the parts passed" \
-            --body "The release passed the suite in parts and was tagged; the same commit failed in one process: state leaking between tests, which the parts cannot see. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Reproduce with \`make test\`; fix in a patch release (decision 0157)."
+            --title "v${{ needs.version.outputs.version }}: the serial suite failed" \
+            --body "The whole suite in one process failed on the commit this release was cut from. Whether the tag was cut depends on the parts and gates jobs of the same run; if they passed, this is state leaking between tests, which the parts cannot see. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Reproduce with \`make test\`; fix in a patch release (decision 0157)."
