@@ -6,7 +6,10 @@ once, so an upgrade on top of the old version leaves no file nothing reads.
 
 from __future__ import annotations
 
-from helpers import RepoCase
+import json
+import unittest
+
+from helpers import REPO_ROOT, RepoCase
 
 from claude_bestpractice import board, migrate, store
 
@@ -53,3 +56,26 @@ class TestTheCommitReviewLeavesNothing(RepoCase):
 
     def test_it_is_a_repair(self):
         self.assertIn("0072-let-go-of-the-commit-review", migrate._REPAIRS)
+
+
+class TestTheSkillPacksLeaveNothing(RepoCase):
+    def test_the_count_of_skills_read_goes(self):
+        ctx = self.ctx()
+        counts = store.tier_b(ctx, "skill-uses.json")
+        counts.parent.mkdir(parents=True, exist_ok=True)
+        counts.write_text("{}")
+        self.assertIn("skill-uses.json", migrate._let_go_of_the_skill_counts(ctx))
+        self.assertFalse(counts.exists())
+        self.assertEqual("", migrate._let_go_of_the_skill_counts(ctx))
+        self.assertIn("0074-let-go-of-the-skill-counts", migrate._REPAIRS)
+
+
+class TestTheLandingSkillIsInstalledOnRequest(unittest.TestCase):
+    def test_the_marketplace_lists_it_as_a_plugin_of_its_own_and_no_pack(self):
+        market = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        sources = {entry["name"]: entry["source"] for entry in market["plugins"]}
+        self.assertEqual({"bestpractice", "landing-not-slop"}, set(sources))
+        self.assertEqual("./extras/landing-not-slop", sources["landing-not-slop"])
+        self.assertTrue((REPO_ROOT / "extras" / "landing-not-slop" / "skills" / "landing-not-slop"
+                         / "SKILL.md").is_file())
+        self.assertFalse((REPO_ROOT / "packs").exists())

@@ -2798,6 +2798,17 @@ def _let_go_of_the_task_map(ctx: GitContext) -> str:
     return f"removed the task map's cache ({', '.join(gone)})" if gone else ""
 
 
+def _let_go_of_the_skill_counts(ctx: GitContext) -> str:
+    """Card 0105 (E1): the skill packs and the count of each skill read are gone. The count's
+    file goes; `curated` is uninstalled where this plugin installed it by `selfupdate`, which
+    runs per machine, not per clone."""
+    counts = store.tier_b(ctx, "skill-uses.json")
+    if not hostos.is_file(counts):
+        return ""
+    counts.unlink()
+    return "removed the count of skills read (skill-uses.json)"
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2881,6 +2892,7 @@ _REPAIRS = {
     "0071-reviews-name-their-diff": (1, _reviews_name_their_diff),
     "0072-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
     "0073-let-go-of-the-task-map": (1, _let_go_of_the_task_map),
+    "0074-let-go-of-the-skill-counts": (1, _let_go_of_the_skill_counts),
 }
 
 

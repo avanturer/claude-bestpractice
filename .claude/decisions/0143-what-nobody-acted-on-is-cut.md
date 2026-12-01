@@ -1,6 +1,6 @@
 ---
 title: What nobody acted on is cut, each gate reads its own fact, and decision numbers come from one counter
-paths: plugin/lib/claude_bestpractice/safetynet.py, plugin/lib/claude_bestpractice/projectfiles.py, plugin/lib/claude_bestpractice/numbering.py, plugin/lib/claude_bestpractice/board.py, plugin/lib/claude_bestpractice/migrate.py, plugin/lib/claude_bestpractice/skilluse.py, plugin/bin/session-start, plugin/bin/claude-bp, plugin/bin/claude-bp-knowledge, plugin/bin/evidence-gate
+paths: plugin/lib/claude_bestpractice/safetynet.py, plugin/lib/claude_bestpractice/projectfiles.py, plugin/lib/claude_bestpractice/numbering.py, plugin/lib/claude_bestpractice/board.py, plugin/lib/claude_bestpractice/migrate.py, plugin/bin/session-start, plugin/bin/claude-bp, plugin/bin/claude-bp-knowledge, plugin/bin/evidence-gate
 date: 2026-11-30
 supersedes: 0081, 0123
 ---

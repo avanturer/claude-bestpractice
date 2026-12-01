@@ -167,18 +167,6 @@ class TestATranscriptIsReadOnce(StartupCase):
                         "what was read outside the lock is still written down")
 
 
-class TestAListedSkillIsNotGone(StartupCase):
-    def test_a_skill_the_newest_session_was_listed_is_loadable_though_no_disk_has_it(self):
-        from claude_bestpractice import skilluse
-
-        ctx = self.ctx()
-        skilluse.counting(ctx)
-        # From a file: one loaded from none is never gone (#433), listed or not.
-        skilluse.used(ctx, "update-config", path="/elsewhere/update-config/SKILL.md")
-        self.assertIn("update-config", [name for name, _where in skilluse.vanished(ctx, [])])
-        self.assertEqual(skilluse.vanished(ctx, [], frozenset({"update-config"})), [])
-
-
 class TestTheBoardFitsItsBudget(StartupCase):
     def test_whole_parts_go_least_needed_first_and_the_board_says_where_they_are(self):
         from claude_bestpractice import board

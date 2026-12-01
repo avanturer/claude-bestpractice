@@ -1,4 +1,4 @@
-.PHONY: check check-gates test-part check-fast replay replay-if-gates checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-gates test-part check-fast replay replay-if-gates checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
@@ -18,7 +18,6 @@ help:
 	@echo "make manifests - ask the claude CLI on this machine to validate both manifests"
 	@echo "make knowledge - validate the decided layer and refresh its index"
 	@echo "make budget  - assert the always-on context budget is not exceeded"
-	@echo "make skills  - every shipped skill says when it was last checked"
 	@echo "make payloads - recapture the hook payloads from this Claude Code (a login, a few cents)"
 	@echo "make payloads-code-mode - the same for a Code Mode script's calls, in this terminal"
 
@@ -30,7 +29,7 @@ check: check-gates test
 
 # Everything `check` holds but the suite. The release runs it as one job while the suite runs
 # as `test-part` across a matrix of runners (decision 0157).
-check-gates: lint docs slop polyglot knowledge skills shipped manifests doctor budget
+check-gates: lint docs slop polyglot knowledge shipped manifests doctor budget
 
 # One part of the suite, `PART=i/N`, sharded over this machine's CPUs: a release matrix job.
 test-part: needs-pytest
@@ -128,7 +127,7 @@ test-mod:
 
 # The edit loop's whole gate: every cheap check (2s together) plus the sharded suite, once.
 # `check` stays what decides — this is what you run twenty times before you get there.
-check-fast: lint docs slop polyglot knowledge skills shipped replay-if-gates test-mod test-release-python
+check-fast: lint docs slop polyglot knowledge shipped replay-if-gates test-mod test-release-python
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
 
@@ -172,8 +171,6 @@ budget:
 
 # A skill's dated verdicts age while its file stays the same (#365): each says when it was
 # last checked, and one past its recheck date is printed rather than failed.
-skills:
-	@$(PY) tools/check_skills.py
 
 # After a Claude Code upgrade. `tests/test_hook_payloads.py` then holds every field the gates
 # read against what this version sends. One headless session on a throwaway repository.

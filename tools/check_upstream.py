@@ -1,18 +1,13 @@
 #!/usr/bin/env python3
-"""Name each copy of another repository's files whose upstream has changed since: a pack's
-skills, and the credential formats vendored from gitleaks (`secretformats`, decision 0142).
+"""Name each copy of another repository's files whose upstream has changed since: the credential
+formats vendored from gitleaks (`secretformats`, decision 0142).
 
-A pack ships copies, never links: a copy is reviewed, held to this repository's checks and
-trimmed to its budget, and a link would load whatever the upstream pushed last, with the
-agent's permissions (decision 0101). The cost of a copy is that it ages. Each one says where
-it came from and at which commit (`metadata.upstream`, `metadata.commit`), and this asks
-GitHub whether the upstream's folder has moved past that commit.
+A copy is reviewed and held to this repository's checks; the cost is that it ages. It says where it
+came from and at which commit (`UPSTREAM`), and this asks GitHub whether the upstream's file has
+moved past that commit. Run weekly by `.github/workflows/upstream.yml`, which files what moved in
+one issue, each line with the command that rebuilds the copy.
 
-Run weekly by `.github/workflows/upstream.yml`: what moved is rebuilt by
-`tools/refresh_upstream.py` (`drift` here is what it reads) into one pull request, and what it
-could not rebuild goes in one issue, each line with the command that rebuilds the copy from its
-entry in `tools/vendored.json`. Either way the change is read before it is merged, because a
-skill's text is instructions to an agent.
+The skill packs this also watched left the plugin with card 0105 (decision 0162).
 
 Exit 0: nothing moved. 1: something moved, listed. 2: GitHub could not be asked.
 """
@@ -22,7 +17,6 @@ from __future__ import annotations
 import ast
 import json
 import os
-import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -31,9 +25,6 @@ from pathlib import Path
 from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "plugin" / "lib"))
-
-from claude_bestpractice import skills  # noqa: E402
 
 API = "https://api.github.com"
 
@@ -43,7 +34,7 @@ Fetch = Callable[[str], object]
 class Moved(NamedTuple):
     """A copy whose upstream folder changed after the commit it was taken at."""
 
-    path: Path      # the copy: a pack skill's SKILL.md, or `secretformats.py`
+    path: Path      # the copy: `secretformats.py`
     owner: str
     repo: str
     folder: str     # the copied folder or file in the upstream
@@ -93,11 +84,8 @@ def _field(answer: object, key: str) -> str:
 
 def copies() -> list[tuple[Path, tuple[str, str, str, str], str]]:
     """Each copy of another repository's files with (owner, repo, path, commit) it was taken
-    from and the command that rebuilds it: a pack's skills, and gitleaks' credential formats."""
-    found = [(path, source, f"python3 tools/vendor_skill.py {path.parent.name} --checkout "
-                            f"<a clone of {source[0]}/{source[1]}>")
-             for path in sorted(ROOT.glob("packs/*/skills/*/SKILL.md"))
-             if (source := skills.upstream(path)) is not None]
+    from and the command that rebuilds it: gitleaks' credential formats."""
+    found: list[tuple[Path, tuple[str, str, str, str], str]] = []
     formats = ROOT / "plugin" / "lib" / "claude_bestpractice" / "secretformats.py"
     if formats.is_file():
         upstream = _assigned(formats, "UPSTREAM")
@@ -118,7 +106,7 @@ def _assigned(path: Path, name: str) -> dict:
 
 def drift(get: Fetch = fetch) -> tuple[list[Moved], list[str], int]:
     """The copies whose upstream moved, a line for each upstream that could not be asked, and
-    how many copies there are. `tools/refresh_upstream.py` rebuilds what this finds."""
+    how many copies there are."""
     found = copies()
     changed, failed = [], []
     for path, (owner, repo, folder, commit), refresh in found:
@@ -135,7 +123,7 @@ def drift(get: Fetch = fetch) -> tuple[list[Moved], list[str], int]:
 def main(get: Fetch = fetch) -> int:
     changed, failed, count = drift(get)
     if not count:
-        print("upstream: no pack skill is a copy of another repository's")
+        print("upstream: nothing here is a copy of another repository's")
         return 0
     for copy in changed:
         print(f"- {copy.path.relative_to(ROOT)}: {copy.said}. Refresh: `{copy.refresh}`")

@@ -1,6 +1,6 @@
 ---
 title: A moved upstream comes in as one pull request the weekly job opens
-paths: tools/refresh_upstream.py,tools/vendor_skill.py,tools/check_upstream.py,.github/workflows/upstream.yml
+paths: tools/check_upstream.py, .github/workflows/upstream.yml
 date: 2026-11-30
 ---
 

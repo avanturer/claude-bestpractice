@@ -1,6 +1,6 @@
 ---
 title: Curated skills ship as packs, plugins of their own in this marketplace, copied and dated
-paths: packs/design/.claude-plugin/plugin.json, .claude-plugin/marketplace.json, tools/check_shipped.py, tools/check_budget.py, tools/check_skills.py, tools/check_upstream.py, .github/workflows/upstream.yml, plugin/lib/claude_bestpractice/skills.py
+paths: .claude-plugin/marketplace.json, tools/check_shipped.py, tools/check_budget.py, tools/check_upstream.py, .github/workflows/upstream.yml
 date: 2026-11-14
 ---
 
