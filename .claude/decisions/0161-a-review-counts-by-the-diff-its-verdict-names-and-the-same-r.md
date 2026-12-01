@@ -16,8 +16,8 @@ names, wherever heard, by agent and diff. **A notification counts by the reviewe
 the call's: continued with SendMessage it comes under that call's id. **The next round goes to the
 same reviewer, continued**; a new one only where it is gone. Revises 0120 ("Rejected: waiting at
 merge for a finished review"), 0125 (new code no longer clears a blocking verdict) and 0154
-("Rejected: resuming the earlier reviewer"). Repair 0071 drops the started-diff list and the starts
-kept by agent; rows kept before name no diff.
+("Rejected: resuming the earlier reviewer"). No repair: what the old shape kept is read as it
+stands and harms nothing; rows kept before name no diff.
 
 ## Why
 A plan review in #461's tree blocked #461, a clean one would have passed as a code review, and

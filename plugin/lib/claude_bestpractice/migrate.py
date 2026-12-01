@@ -2714,40 +2714,6 @@ def _git_here(root: Path, args: list[str]) -> subprocess.CompletedProcess:
                           encoding="utf-8", errors="surrogateescape", timeout=120)
 
 
-def _reviews_name_their_diff(ctx: GitContext) -> str:
-    """Card 0102: a review counts by the diff its verdict names. Each `reviews/<branch>.json` loses
-    its list of started diffs and the starts kept by agent id, which nothing reads now. Its verdict
-    rows stay: they name no diff, so a clean one counts for no merge and a blocking one still holds.
-    A branch whose merge needs a review is told so by the merge gate, and one more round of the
-    same reviewer, whose verdict names the diff, lets it through."""
-    from . import mergecheck
-
-    folder = store.tier_b(ctx, mergecheck.REVIEWS_DIR)
-    changed = sum(_old_starts_dropped(path)
-                  for path in (sorted(folder.glob("*.json")) if hostos.is_dir(folder) else []))
-    return (f"{changed} branch(es) reviewed before card 0102: a verdict now counts only where it "
-            "names the diff it read, so a merge that needs a review asks for one more round of "
-            "the same reviewer") if changed else ""
-
-
-def _old_starts_dropped(path: Path) -> bool:
-    """Drop from one reviews file the started-diff list and the starts kept by agent id. Whether
-    it changed."""
-    from . import mergecheck
-
-    try:
-        with store.guarded_json(path, default={}) as box:
-            held = box[0] if isinstance(box[0], dict) else {}
-            started = mergecheck._kept(held, mergecheck.STARTED)
-            kept = {patch: row for patch, row in started.items() if row.get("branch")}
-            if "patches" not in held and kept == started:
-                return False
-            box[0] = {**{k: v for k, v in held.items() if k != "patches"}, mergecheck.STARTED: kept}
-            return True
-    except (store.LockTimeout, OSError) as exc:
-        raise Unfinished("") from exc
-
-
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2828,7 +2794,6 @@ _REPAIRS = {
         (1, _take_harness_blocks_off_the_founders_words),
     "0069-let-go-of-helpers-no-frozen-test-reaches": (1, _let_go_of_helpers_no_frozen_test_reaches),
     "0070-move-decisions-out-of-the-rules": (1, _move_decisions_out_of_the_rules),
-    "0071-reviews-name-their-diff": (1, _reviews_name_their_diff),
 }
 
 

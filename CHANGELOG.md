@@ -28,7 +28,7 @@ its items below; the founder merges the chain whole.
   verdict names the fix, or the founder's `+merge`. A plan or design review names no diff and
   counts for nothing, and a start is no longer a review. A reviewer continued with SendMessage is
   heard by its own id, and each round is kept. Refusals ask for the same reviewer, continued.
-  Repair 0071 drops what the old shape kept; a branch reviewed before asks one more round.
+  A record kept before is read as it stands: a branch reviewed before asks one more round.
 - **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,
   «ок»). The record keeps them, and `+merge`, `+migration` and `+release` still count for the gates.
 

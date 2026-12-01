@@ -15,7 +15,7 @@ import time
 from helpers import REPO_ROOT, git
 from test_a_merge_is_judged_by_its_diff import REVIEWER, DiffCase, TestTheRouteIsReadOffTheDiff
 
-from claude_bestpractice import mergecheck, migrate, pullrequest, store, subagents
+from claude_bestpractice import mergecheck, pullrequest, store, subagents
 
 BIG = TestTheRouteIsReadOffTheDiff.BIG
 BLOCKING = "1. src/big.py:3 divides by zero on an empty cart.\nVERDICT: 2 blocking, 0 worth fixing"
@@ -246,7 +246,9 @@ class TestTheRefusalAsksForTheSameReviewer(ReviewCase):
         self.assertIn("continue the same `independent-reviewer` with SendMessage", self.refused())
 
 
-class TestTheRepair(ReviewCase):
+class TestARecordKeptBefore(ReviewCase):
+    """A record 2.28 kept is read as it stands: nothing rewrites it, and nothing needs to."""
+
     def old_record(self, verdict: dict) -> None:
         """A reviews file as 2.28 kept it: started diffs, starts by agent, a verdict naming none."""
         store.write_json(mergecheck._reviews_file(self.ctx(), "feat/x"), {
@@ -261,23 +263,9 @@ class TestTheRepair(ReviewCase):
     def test_an_old_clean_verdict_counts_for_nothing_and_the_merge_asks_one_round_more(self):
         self.ready({"src/big.py": BIG})
         self.old_record({**self.current(), "blocking": 0})
-        said = migrate._reviews_name_their_diff(self.ctx())
-        self.assertIn("one more round", said)
-        held = store.read_json(mergecheck._reviews_file(self.ctx(), "feat/x"), default={})
-        self.assertNotIn("patches", held)
-        self.assertEqual({}, held[mergecheck.STARTED])
-        self.assertEqual(1, len(held[mergecheck.VERDICTS]), "verdict rows are kept")
         self.assertIn(mergecheck.UNREVIEWED, self.refused())
 
     def test_an_old_blocking_verdict_still_holds(self):
         self.ready()
         self.old_record({**self.current(), "blocking": 1})
-        migrate._reviews_name_their_diff(self.ctx())
         self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
-
-    def test_it_runs_once_and_is_a_repair(self):
-        self.ready()
-        self.old_record({**self.current(), "blocking": 0})
-        self.assertTrue(migrate._reviews_name_their_diff(self.ctx()))
-        self.assertEqual("", migrate._reviews_name_their_diff(self.ctx()))
-        self.assertIn("0071-reviews-name-their-diff", migrate._REPAIRS)
