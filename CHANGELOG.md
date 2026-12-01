@@ -39,7 +39,9 @@ its items below; the founder merges the chain whole.
   `gitleaks:allow` is not refused by the write gate (`find`, `locate`), as gitleaks does not
   refuse it; `scrub` takes its key out all the same, and a web search or fetch is refused whatever
   marks it (`search.secrets_in` calls `find(..., honour_mark=False)`). Card 0103 takes this from
-  #462 without that pull request's freeze.
+  #462 without that pull request's freeze. Replayed over 14 days of this machine's calls: three
+  refused writes of `tests/test_gitpolicy.py` now pass; the five credential refusals left are right
+  ones, accepted in `tools/replay-accepted.json` with why.
 - **`claude-bp verify` answers a failed pre-push run** (#459, card 0064, decision 0063): with no red
   record, a run that failed on this branch with nothing passed since (`evidence.failed_run`) is
   made again, and its pass answers it. Verify exits 1 while that run still stands. The FAILED
