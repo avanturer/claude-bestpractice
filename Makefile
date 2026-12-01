@@ -80,10 +80,17 @@ test: needs-pytest
 # way a shell names a missing program, `pytest: not found`, which is how the Stop gate tells
 # a suite that never ran from one that failed: said any other way, a missing pytest was filed
 # as a red `make test` that no later run in this repository could clear.
+#
+# pytest-xdist too: `pytest.ini` runs the suite with `-n 4`, and a pytest without xdist refuses
+# that option, so `$(PY) -m pytest tests/test_x.py` by hand would fail on an unknown argument.
 needs-pytest:
 	@$(PY) -c "import pytest" 2>/dev/null || { \
 		echo "pytest: not found — the suite needs it, because the Stop gate it tests drives \`$(PY) -m pytest\`." >&2; \
-		echo "      $(PY) -m pip install pytest" >&2; \
+		echo "      $(PY) -m pip install pytest pytest-xdist" >&2; \
+		exit 1; }
+	@$(PY) -c "import xdist" 2>/dev/null || { \
+		echo "pytest-xdist: not found — pytest.ini runs the suite with \`-n 4\`, which pytest without it refuses." >&2; \
+		echo "      $(PY) -m pip install pytest-xdist" >&2; \
 		exit 1; }
 
 # For iterating, never for deciding. One process is what lets the suite catch state
@@ -103,7 +110,7 @@ RELEASE_PY := $(shell sed -n 's/.*python-version: *"\([0-9.]*\)".*/\1/p' .github
 test-release-python:
 	@if command -v uv >/dev/null 2>&1; then \
 		echo "test-release-python: the suite on Python $(RELEASE_PY), as the release runs it"; \
-		uv run -q --python $(RELEASE_PY) --with pytest python tools/run_tests.py; \
+		uv run -q --python $(RELEASE_PY) --with pytest --with pytest-xdist python tools/run_tests.py; \
 	else \
 		echo "test-release-python: no uv here, so the suite runs on $(PY), not Python $(RELEASE_PY) as the release runs it"; \
 		$(PY) tools/run_tests.py; \

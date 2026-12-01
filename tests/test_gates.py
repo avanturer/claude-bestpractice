@@ -1808,15 +1808,9 @@ class TestCheckpoint(GateCase):
 
 
 class TestDoctorAndReindex(GateCase):
-    def test_doctor_passes_against_a_clean_checkout(self):
-        proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-doctor")],
-            capture_output=True,
-            text=True,
-            timeout=600,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("All", proc.stdout)
+    # The doctor's whole run against a clean checkout is `make doctor`: in `check-gates`, so in
+    # `make check` and the release's gates job, and check.yml's Doctor step. It ran here too,
+    # forty seconds a suite, proving the same thing twice (card 0071).
 
     def test_help_says_what_it_is_and_runs_nothing(self):
         """`--help` ran the whole doctor, twenty seconds of it, and said nothing about itself."""
@@ -1865,7 +1859,30 @@ class TestTheDoctorLeavesTheFoundersGitAlone(RepoCase):
     founder's GLOBAL hooks, moved theirs aside and never put it back. With a global
     commit-msg hook that wants a ticket id, the first fixture commit died in a traceback
     and not one result was printed. And every run left two directories in the temp dir.
+
+    The doctor's own `main` runs here, with its sandbox, its temp directory and a fixture
+    repository made for every check, but only the two checks that install a pre-push hook run
+    for real (`check_pushes_are_checked`, `check_the_gate_arms_itself`); the rest answer PASS
+    unrun. A sandbox that let the founder's git config in fails every fixture commit on their
+    commit-msg hook, and a hook installed through their `core.hooksPath` changes their hooks,
+    so both still show; what each other check proves is `make doctor`'s, as before. The whole
+    run took forty seconds a suite (card 0071).
     """
+
+    DRIVER = (
+        "import importlib.machinery, importlib.util, sys\n"
+        "loader = importlib.machinery.SourceFileLoader('doctor', sys.argv[1])\n"
+        "doctor = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))\n"
+        "sys.modules[loader.name] = doctor\n"
+        "loader.exec_module(doctor)\n"
+        "REAL = {'check_pushes_are_checked', 'check_the_gate_arms_itself'}\n"
+        "def unrun(name):\n"
+        "    return lambda *args: doctor.Result(name, True, 'not run here')\n"
+        "for name in [n for n in vars(doctor) if n.startswith('check_') and n not in REAL]:\n"
+        "    setattr(doctor, name, unrun(name))\n"
+        "sys.argv = ['claude-bp-doctor']\n"
+        "sys.exit(doctor.main())\n"
+    )
 
     def test_a_machine_with_global_hooks_is_proven_and_left_as_it_was(self):
         home = self.tmp / "founder-home"
@@ -1883,10 +1900,13 @@ class TestTheDoctorLeavesTheFoundersGitAlone(RepoCase):
         scratch.mkdir()
 
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-doctor")], capture_output=True, text=True,
+            [sys.executable, "-c", self.DRIVER, str(BIN / "claude-bp-doctor")],
+            capture_output=True, text=True,
             timeout=600, env={**os.environ, "HOME": str(home), "TMPDIR": str(scratch)},
         )
         self.assertEqual(0, proc.returncode, proc.stdout[-1500:] + proc.stderr[-1500:])
+        self.assertRegex(proc.stdout, r"PASS\s+a red check blocks a push\s+refused the push",
+                         "the check that installs the hook did not run")
         self.assertEqual(mine, {p.name: p.read_text() for p in hooks.iterdir()},
                          "the doctor changed the founder's global hooks")
         self.assertEqual([], sorted(p.name for p in scratch.iterdir()),
@@ -2898,15 +2918,25 @@ class TestAPauseIsNotAFinish(GateCase):
 
     WORDS = "ставь всё на паузу, завтра продолжим"
 
+    # Made once and put back for every test: the session-start hook in it made the fixture 12
+    # of the class's 14 s (card 0071).
+    tree_kept = True
+
     def setUp(self) -> None:
         super().setUp()
-        self.a_red_suite()
-        self.commit("the suite this repository runs")
-        git(["switch", "-q", "-c", "feat/new-signatures"], self.repo)
-        self.start()
-        self.card = self.claim_a_task("s1", "feature.py")
-        self.write("feature.py", "def total(prices, tax):\n    return sum(prices) * tax\n")
-        self.commit("total takes the tax rate; its tests are next")
+        if self.restored("paused-work"):
+            self.runs = self.tmp / "runs.txt"  # as `a_red_suite` names it
+            self.card = plan.find(self.ctx(), self.card_id)
+        else:
+            self.a_red_suite()
+            self.commit("the suite this repository runs")
+            git(["switch", "-q", "-c", "feat/new-signatures"], self.repo)
+            self.start()
+            self.card = self.claim_a_task("s1", "feature.py")
+            self.write("feature.py", "def total(prices, tax):\n    return sum(prices) * tax\n")
+            self.commit("total takes the tax rate; its tests are next")
+            self.keep("paused-work")
+            type(self).card_id = self.card.id
         # Where the founder said it: a pause ends a turn on their words (decision 0075).
         from helpers import turn
 

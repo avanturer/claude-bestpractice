@@ -27,11 +27,17 @@ A_KEY = "sk_" + "live_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Y"
 
 
 class WordsCase(RepoCase):
+    # The session start below was 0.56 s of every test: made once a class and put back (card 0071).
+    tree_kept = True
+
     def setUp(self) -> None:
         super().setUp()
+        if self.restored("started"):
+            return
         self.write("src/app.py", "x = 1\n")
         self.commit("add the app module")
         self.hook("session-start", hook_event_name="SessionStart")
+        self.keep("started")
 
     def hook(self, gate: str, session: str = "S", env: dict | None = None, **event):
         return self.run_hook(gate, {"session_id": session, **event}, env=env)

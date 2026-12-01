@@ -440,19 +440,20 @@ class TestTheShippedWorkflowIsOptIn(unittest.TestCase):
         execute pytest over it. A bare runner has none, the gate correctly declines, and
         those three fail — which is what happened the first time anything ran `make check`
         on a clean machine. So exactly one install is permitted, it is named here, and the
-        plugin may not import it. Each job makes it once: the Windows job too.
+        plugin may not import it. Each job makes it once: the Windows job too. pytest-xdist
+        rides in the same install since `pytest.ini` runs `-n 4` (card 0071).
         """
         import re
 
         text = (REPO_ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
         installs = {line.strip() for line in re.findall(r"pip install.*", text)}
-        self.assertEqual({"pip install --quiet --disable-pip-version-check pytest"}, installs,
+        self.assertEqual({"pip install --quiet --disable-pip-version-check pytest pytest-xdist"}, installs,
                          f"unexpected install step(s): {installs}")
 
         offenders = [
             path.name
             for path in (REPO_ROOT / "plugin" / "lib" / "claude_bestpractice").glob("*.py")
-            if re.search(r"^\s*(import|from)\s+pytest\b", path.read_text(encoding="utf-8"), re.M)
+            if re.search(r"^\s*(import|from)\s+(pytest|xdist)\b", path.read_text(encoding="utf-8"), re.M)
         ]
         self.assertEqual(offenders, [], "the plugin imports what CI installs")
 
