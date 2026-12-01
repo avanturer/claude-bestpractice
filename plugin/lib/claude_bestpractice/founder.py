@@ -658,7 +658,7 @@ def _reading(transcript_path: str) -> tuple[list[Word], list[float]]:
     key = (str(path), stamp.st_size, stamp.st_mtime_ns)
     if key not in _READ:
         _READ.clear()
-        _READ[key] = _read(path)
+        _READ[key] = _read(transcript_path)
     return _READ[key]
 
 
@@ -667,10 +667,10 @@ def _reading(transcript_path: str) -> tuple[list[Word], list[float]]:
 _READ: dict[tuple[str, int, int], tuple[list[Word], list[float]]] = {}
 
 
-def _read(path: Path) -> tuple[list[Word], list[float]]:
+def _read(transcript_path: str) -> tuple[list[Word], list[float]]:
     words: list[Word] = []
     moments: list[float] = []
-    for raw in lines(str(path)):
+    for raw in lines(transcript_path):
         literal = _A_LITERAL.search(raw) is not None
         if literal or _QUEUED in raw:
             _note(raw, literal, words, moments)
@@ -1062,13 +1062,15 @@ def awaited_word(ctx: GitContext, session_id: str, transcript_path: str,
     The one way a gate waits for the word. `+refreeze` was waited for beside it, on the record
     alone, so one the founder sent mid-turn, which no hook hears, lifted nothing while `+merge`
     sent the same way merged (#453); `tests/test_every_founder_word_is_read_one_way.py` fails on
-    a wait anywhere else. With no `transcript_path`, as in a command the session runs, the chat's
-    transcript is found by its id (`transcript_of`).
-    """
-    if not transcript_path:
-        from . import hookio
+    a wait anywhere else.
 
-        transcript_path = transcript_of(hookio.harness_of(session_id, str(ctx.worktree_root)))
+    `transcript_path` is the hook event's, the one path the harness names and the session does
+    not; "" in a command the session runs, which then reads the record alone. Whatever else could
+    name a transcript to a command (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_SESSION_ID`) is the
+    session's to set, and a transcript it wrote was recorded as the founder's `+merge` (decision
+    0155, 0010). The word such a command waits for was caught up by `pre-tool` before it ran
+    (`before_a_command`).
+    """
 
     def check() -> _Found:
         found = read()
@@ -1085,18 +1087,20 @@ def awaited(ctx: GitContext, key: str, session_id: str, transcript_path: str) ->
     return bool(awaited_word(ctx, session_id, transcript_path, lambda: config.approved(ctx, key)))
 
 
-def transcript_of(chat: str) -> str:
-    """The transcript Claude Code keeps for the chat whose harness id is `chat`; "" for none.
-    Filed under the directory of the folder the chat started in, which this does not know, so
-    looked for under each (`spend.session_files`); its subagents' are not it."""
-    from . import spend
-
-    own = [path for path in spend.session_files(chat) if path.parent.name != "subagents"]
-    return str(max(own, key=_modified)) if own else ""
+# The commands a session runs that wait for the founder's word, as (program, subcommand): each
+# reads the record alone (`awaited_word` with no transcript), so the word is caught up for it by
+# `pre-tool` on the Bash call that runs it (`before_a_command`).
+WAITING_COMMANDS = (("claude-bp", "freeze"),)
 
 
-def _modified(path: Path) -> float:
-    try:
-        return path.stat().st_mtime
-    except OSError:
-        return 0.0
+def before_a_command(ctx: GitContext, session_id: str, transcript_path: str, command: str) -> None:
+    """Catch up the founder's words from the hook event's transcript when `command` runs one of
+    `WAITING_COMMANDS`: a `+refreeze` sent mid-turn then `claude-bp freeze --lift` lifts (#453).
+    Any other line costs a substring test."""
+    if not transcript_path or not any(program in command for program, _ in WAITING_COMMANDS):
+        return
+    from . import shellcmd
+
+    if any(shellcmd.runs(command, program, verb) or shellcmd.hidden(command, program, verb)
+           for program, verb in WAITING_COMMANDS):
+        catch_up(ctx, session_id, transcript_path)

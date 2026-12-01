@@ -10,7 +10,10 @@
 - **`+refreeze` sent while the session works lifts the freeze** (#453), on the write to the test and
   by `claude-bp freeze --lift`, read back from the chat's transcript as `+merge` is: every gate
   waits for the founder's word one way (`founder.awaited_word`), and the words are one list. The
-  freeze's refusal says a word sent mid-turn counts.
+  freeze's refusal says a word sent mid-turn counts. The command itself reads no transcript: its
+  environment (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_SESSION_ID`) is the session's, and a transcript a
+  session wrote there was recorded as the founder's `+merge` and `+release`. `pre-tool` reads the
+  word back, from the transcript its event names, on the Bash call that runs `claude-bp freeze`.
 - **Text beside a tool's result is never the founder's word**: a `+merge` there was read as one.
 - The hooks module's Explore rule survives a spawn event with no `provider` (an older Claude Code): it
   reads it optionally rather than throwing and losing the floor and the map with it.

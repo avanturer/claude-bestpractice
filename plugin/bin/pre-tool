@@ -1923,6 +1923,12 @@ def main() -> None:
         if carried:
             hookio.deny_tool(founder.written_for_a_turn_refusal("shell line's `claude`", carried)
                              + REFUSAL_IS_YOURS)
+    # A command that waits for the founder's word reads only the record, never a transcript: what
+    # would name one to it is its environment, the session's to set (decision 0155). So a word
+    # sent mid-turn is read back here, from the transcript the harness named, before it runs.
+    if event.tool_name == "Bash":
+        founder.before_a_command(ctx, event.session_id, event.transcript_path,
+                                 str(event.tool_input.get("command", "")))
 
     # No record means SessionStart never ran, or something deleted it: re-registered, and
     # enforcing goes on. Allowing here — the previous behaviour — made every gate in this

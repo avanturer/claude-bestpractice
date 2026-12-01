@@ -715,7 +715,8 @@ def _standing(record: dict[str, Any]) -> str:
 # it again rather than run the command once more.
 _HOW_THE_WORD_IS_TAKEN = (
     "in their own message to this chat, a turn of its own or one sent while you work: either is "
-    "read, the second from this chat's transcript. If their last message already says it, run "
+    "read, the second from this chat's transcript as Claude Code names it to this plugin's hook "
+    "on your next write or `claude-bp freeze` call. If their last message already says it, run "
     "this once more rather than asking again")
 
 
@@ -740,7 +741,9 @@ def _word_for(ctx: GitContext, record: dict[str, Any]) -> str:
 def _awaited_word(ctx: GitContext, record: dict[str, Any], session_id: str,
                   transcript_path: str = "") -> str:
     """`_word_for`, read as every gate reads the founder's word (`founder.awaited_word`): one
-    sent mid-turn reached no hook, and is read back from the chat's transcript (#453)."""
+    sent mid-turn reached no hook, and is read back from the chat's transcript (#453). The
+    transcript is the write gate's event's; `claude-bp freeze` has none and reads the record,
+    which `pre-tool` caught up before the command ran (`founder.before_a_command`)."""
     from . import founder
 
     return str(founder.awaited_word(ctx, session_id, transcript_path,

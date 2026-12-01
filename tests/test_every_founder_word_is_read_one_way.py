@@ -91,20 +91,110 @@ class TestAWordBesideAToolsResult(unittest.TestCase):
                          [word.approvals for word in founder.said(str(path))])
 
 
-class TestACommandFindsItsChatsTranscript(unittest.TestCase):
-    """`claude-bp freeze --lift` runs with no hook event to name the transcript: the chat's id does."""
+class TestNoCommandReadsTheTranscript(unittest.TestCase):
+    """The recurrence guard for a command that read the founder's word itself. `claude-bp freeze
+    --lift` found the chat's transcript by `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_SESSION_ID`, both
+    the session's to set, so a transcript the session wrote recorded `+merge` and `+release` as
+    the founder's (decision 0155, 0010). A transcript path comes from one place: the hook event the
+    harness wrote (`event.transcript_path`), handed down as a parameter named `transcript_path`."""
 
-    def test_the_transcript_is_found_by_the_chats_id(self):
-        chat = "c0ffee00-0000-4000-8000-0000000000ab"
-        where = Path.home() / ".claude" / "projects" / "-somewhere"
-        where.mkdir(parents=True, exist_ok=True)
-        own = a_transcript(where / f"{chat}.jsonl", turn("go", time.time()))
-        (where / chat / "subagents").mkdir(parents=True, exist_ok=True)
-        a_transcript(where / chat / "subagents" / "agent-1.jsonl", turn("go", time.time()))
-        self.addCleanup(shutil.rmtree, where, ignore_errors=True)
-        self.assertEqual(str(own), founder.transcript_of(chat))
-        self.assertEqual("", founder.transcript_of(""))
-        self.assertEqual("", founder.transcript_of("no-such-chat"))
+    def test_nothing_finds_a_transcript_by_the_chats_id(self):
+        self.assertFalse(hasattr(founder, "transcript_of"))
+        found = [f"{path.relative_to(REPO_ROOT)}:{n}" for path in _python_sources()
+                 for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+                 if "transcript_of" in line]
+        self.assertEqual([], found)
+
+    def test_no_transcript_path_is_made_up(self):
+        made = {}
+        for path in _python_sources():
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                targets = (node.targets if isinstance(node, ast.Assign) else
+                           [node.target] if isinstance(node, (ast.AugAssign, ast.AnnAssign,
+                                                              ast.NamedExpr)) else [])
+                if any(isinstance(target, ast.Name) and target.id == "transcript_path"
+                       for target in targets):
+                    made.setdefault(str(path.relative_to(REPO_ROOT)), []).append(node.lineno)
+        self.assertEqual({}, made, "a transcript path is the hook event's, never one found")
+
+    def test_every_reader_is_handed_the_events_transcript(self):
+        readers = _transcript_readers()
+        self.assertIn(("founder", "awaited_word"), readers)
+        wrong = {}
+        for path in _python_sources():
+            module = path.stem if path.suffix == ".py" else ""
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                handed = _transcript_handed(node, module, readers)
+                if handed is not None and not _the_events(handed):
+                    wrong.setdefault(str(path.relative_to(REPO_ROOT)), []).append(node.lineno)
+        self.assertEqual({}, wrong, "hand a reader event.transcript_path or transcript_path")
+
+    def test_only_a_hook_gate_names_the_events_transcript(self):
+        gates = _hook_gates()
+        self.assertIn("pre-tool", gates)
+        named = [path.name for path in _python_sources()
+                 if path.parent.name == "bin" and path.name not in gates
+                 and any(isinstance(node, ast.Attribute) and node.attr == "transcript_path"
+                         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))))]
+        self.assertEqual([], named)
+
+
+def _hook_gates() -> set[str]:
+    """The executables Claude Code runs as hooks, and the one a hook runs in its place."""
+    hooks = (REPO_ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8")
+    gates = set(re.findall(r"/bin/([\w-]+)", hooks))
+    return gates | ({"evidence-gate"} if "evidence-gate-after-the-turn" in gates else set())
+
+
+def _transcript_readers() -> dict[tuple[str, str], int]:
+    """(module, function) -> the position of its `transcript_path` parameter, for every function
+    of the library that takes one (a class: its constructor's, `self` not counted)."""
+    readers = {}
+    for path in sorted((REPO_ROOT / "plugin" / "lib").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ClassDef):
+                init = next((item for item in node.body if isinstance(item, ast.FunctionDef)
+                             and item.name == "__init__"), None)
+                names = [arg.arg for arg in init.args.args[1:]] if init else []
+            elif isinstance(node, ast.FunctionDef):
+                names = [arg.arg for arg in node.args.args]
+                names = names[1:] if names[:1] == ["self"] else names
+            else:
+                continue
+            if "transcript_path" in names:
+                readers[(path.stem, node.name)] = names.index("transcript_path")
+    return readers
+
+
+def _transcript_handed(node: ast.AST, module: str,
+                       readers: dict[tuple[str, str], int]) -> ast.expr | None:
+    """What `node`, a call of a reader, hands it as the transcript; None for no such call or
+    none handed."""
+    if not isinstance(node, ast.Call):
+        return None
+    func = node.func
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        key = (func.value.id, func.attr)
+    elif isinstance(func, ast.Name):
+        key = (module, func.id)
+    else:
+        return None
+    if key not in readers:
+        return None
+    for keyword in node.keywords:
+        if keyword.arg == "transcript_path":
+            return keyword.value
+    at = readers[key]
+    return node.args[at] if at < len(node.args) else None
+
+
+def _the_events(handed: ast.expr) -> bool:
+    if isinstance(handed, ast.Name):
+        return handed.id == "transcript_path"
+    if isinstance(handed, ast.Attribute):
+        return handed.attr == "transcript_path" and isinstance(handed.value, ast.Name) \
+            and handed.value.id == "event"
+    return isinstance(handed, ast.Constant) and handed.value == ""
 
 
 if __name__ == "__main__":
