@@ -384,15 +384,14 @@ def _path_question(node: ast.AST) -> str:
     if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
         return ""
     func = node.func
-    if _the_programs_own(func.value):
-        return ""
     if func.attr in _PATH_QUESTIONS and not node.args and not node.keywords:
-        return f"Path.{func.attr}"
-    if (func.attr == "realpath" and isinstance(func.value, ast.Attribute)
-            and func.value.attr == "path" and isinstance(func.value.value, ast.Name)
-            and func.value.value.id == "os"):
-        return "os.path.realpath"
-    return ""
+        return "" if _the_programs_own(func.value) else f"Path.{func.attr}"
+    return "os.path.realpath" if func.attr == "realpath" and _os_path(func.value) else ""
+
+
+def _os_path(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == "path"
+            and isinstance(node.value, ast.Name) and node.value.id == "os")
 
 
 def _the_programs_own(node: ast.AST) -> bool:

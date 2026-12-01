@@ -401,13 +401,14 @@ def _blank(rel: str) -> str:
 # The write path: `pre-tool`, on every call that writes.
 
 
-def refusal(ctx: GitContext, writing: list[str], tool_name: str,
-            tool_input: dict) -> tuple[str, str]:
+def refusal(ctx: GitContext, writing: list[str], tool_name: str, tool_input: dict,
+            session_id: str = "", transcript_path: str = "") -> tuple[str, str]:
     """(why this call may not write `writing` (paths relative to this tree), "" when it may;
     what to tell the session of the freezes it lifted on the founder's word, "" for none).
 
     A write is refused where any card's freeze holding a path of it refuses it. Reads this tree's
-    small freeze files. Hashes nothing but a section file that is itself among `writing`."""
+    small freeze files. Hashes nothing but a section file that is itself among `writing`. The
+    word is read as every gate reads it (`_awaited_word`), the chat's transcript included."""
     held = _held_against(ctx, writing, tool_name, tool_input) if writing else []
     if not held:
         return "", ""
@@ -415,9 +416,13 @@ def refusal(ctx: GitContext, writing: list[str], tool_name: str,
     # every card holding them, and no other, and spends the word. Refused, then denied
     # `claude-bp freeze --lift` by Claude Code's own classifier, a session had no way to put the
     # amended tests in (YooKassa audit #9).
-    words = [_word_for(ctx, record) for record, _ in held]
-    if not all(words):
-        return _refused([record for record, _ in held], held[words.index("")][1]), ""
+    words = []
+    for record, rel in held:
+        # One at a time: a freeze with no word refuses the write, and the rest need no wait.
+        word = _awaited_word(ctx, record, session_id, transcript_path)
+        if not word:
+            return _refused([record for record, _ in held], rel), ""
+        words.append(word)
     for record, _ in held:
         _lift(ctx, record)
     for word in dict.fromkeys(words):
@@ -501,7 +506,7 @@ def _refused(holders: list[dict[str, Any]], rel: str) -> str:
         "  Product code has changed since the freeze, so the tests are no longer the planner's "
         "to amend. "
         "It ends with the card, done or withdrawn. Before that only the founder lifts it, with "
-        "`+refreeze` in their own message to this chat: the next write to the tests then goes "
+        f"`+refreeze` {_HOW_THE_WORD_IS_TAKEN}: the next write to the tests then goes "
         "through and lifts the freeze of each card holding them, and no other, and "
         "`claude-bp freeze <card> <tests>` freezes the amended tests again, passing or not. A "
         "frozen file changed by another route: "
@@ -701,8 +706,17 @@ def show(ctx: GitContext) -> tuple[int, list[str]]:
 def _standing(record: dict[str, Any]) -> str:
     return (f"card {record.get('card')}'s tests are frozen in this tree, and product code has "
             "changed since, so only the founder lifts or replaces this card's freeze: "
-            "`+refreeze`, typed in their own message. Ask them, showing what would change in the "
+            f"`+refreeze` {_HOW_THE_WORD_IS_TAKEN}. Ask them, showing what would change in the "
             "tests and why; then run this again. Another card's freeze needs no word.")
+
+
+# How the word reaches a freeze, said wherever one refuses: the founder sent `+refreeze` while the
+# session worked and was refused as if they had said nothing (#453), so a session told them to send
+# it again rather than run the command once more.
+_HOW_THE_WORD_IS_TAKEN = (
+    "in their own message to this chat, a turn of its own or one sent while you work: either is "
+    "read, the second from this chat's transcript. If their last message already says it, run "
+    "this once more rather than asking again")
 
 
 def _chat() -> str:
@@ -723,12 +737,17 @@ def _word_for(ctx: GitContext, record: dict[str, Any]) -> str:
     return holder if holder in said else (config.ANY_CHAT if config.ANY_CHAT in said else "")
 
 
-def _awaited_word(ctx: GitContext, record: dict[str, Any]) -> str:
-    """`_word_for`, allowing the founder's word the grace a gate gives it to be recorded."""
-    return str(config.within_grace(lambda: _word_for(ctx, record)) or "")
+def _awaited_word(ctx: GitContext, record: dict[str, Any], session_id: str,
+                  transcript_path: str = "") -> str:
+    """`_word_for`, read as every gate reads the founder's word (`founder.awaited_word`): one
+    sent mid-turn reached no hook, and is read back from the chat's transcript (#453)."""
+    from . import founder
+
+    return str(founder.awaited_word(ctx, session_id, transcript_path,
+                                    lambda: _word_for(ctx, record)) or "")
 
 
-def lift(ctx: GitContext, card: str = "") -> tuple[int, list[str]]:
+def lift(ctx: GitContext, card: str = "", session_id: str = "") -> tuple[int, list[str]]:
     """Take the freeze of `card` in this tree away, on the founder's `+refreeze`, and spend the
     word. With no card named, the one card whose freeze stands; where several stand, none."""
     standing = applying(ctx)
@@ -743,7 +762,7 @@ def lift(ctx: GitContext, card: str = "") -> tuple[int, list[str]]:
     if record is None:
         return 1, [f"no freeze of card {card} stands in this tree; cards frozen here: "
                    f"{', '.join(cards)}"]
-    word = _awaited_word(ctx, record)
+    word = _awaited_word(ctx, record, session_id)
     if not word:
         return 1, [_standing(record)]
     _lift(ctx, record)
@@ -801,7 +820,7 @@ def freeze(ctx: GitContext, card: str, named: list[str], refactor: bool,
     if task is None:
         return 1, [f"no open card {card} is on the board. A freeze belongs to the card whose "
                    "tests it holds, and ends with it: `claude-bp-plan list` names them."]
-    word, refused = _refused_outright(ctx, standing)
+    word, refused = _refused_outright(ctx, standing, session_id)
     if refused:
         return 1, [refused, *_no_spec(task)]
     baseline = _baseline(ctx, session_id)
@@ -890,13 +909,14 @@ def _shared_paths(ctx: GitContext, own: set[str], held: dict[str, str],
     return {**kept, **shared}
 
 
-def _refused_outright(ctx: GitContext, standing: dict[str, Any] | None) -> tuple[str, str]:
+def _refused_outright(ctx: GitContext, standing: dict[str, Any] | None,
+                      session_id: str) -> tuple[str, str]:
     """(the `+refreeze` replacing `standing`, this card's own freeze, spends; why no freeze is
     made here at all before any test runs). Each "" where there is none. Another card's freeze
     is not this one's to replace, and asks nothing of it."""
     if standing is None or amendable(ctx, standing):
         return "", ""
-    word = _awaited_word(ctx, standing)
+    word = _awaited_word(ctx, standing, session_id)
     return word, ("" if word else _standing(standing))
 
 

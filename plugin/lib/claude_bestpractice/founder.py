@@ -26,10 +26,12 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator, TypeVar
 
 from . import config, hostos, inbox, redact, store
 from .gitctx import GitContext
+
+_Found = TypeVar("_Found")
 
 # Every word heard, from either door: its identity, when it was said, whose chat, what it
 # allowed. And one baseline row, the moment this log began.
@@ -47,7 +49,7 @@ _MOST_BYTES = 64 * 1024 * 1024
 
 # A line worth decoding at all. Nearly none are, and this keeps a large transcript cheap: one
 # holding a word, or a message sent into a running turn, whose moment no hook records.
-_A_LITERAL = re.compile(rb"(?i)\+(?:merge|release|deploy|migration|refreeze|nopr)")
+_A_LITERAL = re.compile(rb"(?i)\+(?:" + config.ANY_APPROVAL_WORD.encode() + rb")")
 _QUEUED = b'"queued_command"'
 
 
@@ -755,10 +757,18 @@ def _from_a_person(entry: dict[str, Any]) -> tuple[str, str, float] | None:
     return str(ident or f"at:{at:.3f}"), text, at
 
 
-def _as_a_turn(entry: dict[str, Any]) -> tuple[dict[str, Any], Any, Any]:
-    """A `user` entry as (what describes it, its content, its identity)."""
+def _as_a_turn(entry: dict[str, Any]) -> tuple[dict[str, Any], Any, Any] | None:
+    """A `user` entry as (what describes it, its content, its identity); None for a tool's result.
+
+    A tool's result is a `user` entry with no `origin`, and text the harness set beside it is
+    the harness's: read as a turn from before senders were marked, a `+merge` there was a
+    grant (#453). What the founder sends mid-turn is a `queued_command` (`_as_queued`).
+    """
     message = entry.get("message")
     content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, list) and any(
+            isinstance(part, dict) and part.get("type") == "tool_result" for part in content):
+        return None
     return entry, content, entry.get("promptId") or entry.get("uuid")
 
 
@@ -1044,12 +1054,49 @@ def writes_the_record(target: Path, transcript_path: str) -> bool:
     return home in target.parents and target.suffix == ".jsonl"
 
 
-def awaited(ctx: GitContext, key: str, session_id: str, transcript_path: str) -> bool:
-    """`config.awaited`, with the chat's transcript read before the answer is no."""
-    def check() -> bool:
-        if config.approved(ctx, key):
-            return True
-        catch_up(ctx, session_id, transcript_path)
-        return config.approved(ctx, key)
+def awaited_word(ctx: GitContext, session_id: str, transcript_path: str,
+                 read: Callable[[], _Found]) -> _Found:
+    """What `read` finds of the founder's word on record, the chat's transcript read back (`catch_up`)
+    before it is taken to find none, waited for `config.acceptance_grace()`.
 
-    return bool(config.within_grace(check))
+    The one way a gate waits for the word. `+refreeze` was waited for beside it, on the record
+    alone, so one the founder sent mid-turn, which no hook hears, lifted nothing while `+merge`
+    sent the same way merged (#453); `tests/test_every_founder_word_is_read_one_way.py` fails on
+    a wait anywhere else. With no `transcript_path`, as in a command the session runs, the chat's
+    transcript is found by its id (`transcript_of`).
+    """
+    if not transcript_path:
+        from . import hookio
+
+        transcript_path = transcript_of(hookio.harness_of(session_id, str(ctx.worktree_root)))
+
+    def check() -> _Found:
+        found = read()
+        if found:
+            return found
+        catch_up(ctx, session_id, transcript_path)
+        return read()
+
+    return config.within_grace(check)
+
+
+def awaited(ctx: GitContext, key: str, session_id: str, transcript_path: str) -> bool:
+    """Has the founder given `key` in this chat, by `awaited_word`?"""
+    return bool(awaited_word(ctx, session_id, transcript_path, lambda: config.approved(ctx, key)))
+
+
+def transcript_of(chat: str) -> str:
+    """The transcript Claude Code keeps for the chat whose harness id is `chat`; "" for none.
+    Filed under the directory of the folder the chat started in, which this does not know, so
+    looked for under each (`spend.session_files`); its subagents' are not it."""
+    from . import spend
+
+    own = [path for path in spend.session_files(chat) if path.parent.name != "subagents"]
+    return str(max(own, key=_modified)) if own else ""
+
+
+def _modified(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0

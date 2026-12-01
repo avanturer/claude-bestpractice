@@ -569,7 +569,7 @@ def cmd_freeze(ctx, args) -> int:
     from claude_bestpractice import freeze
 
     if args.lift:
-        code, lines = freeze.lift(ctx, args.card)
+        code, lines = freeze.lift(ctx, args.card, hookio.current_session_id(os.getcwd()))
     elif args.restore:
         code, lines = freeze.restore(ctx)
     elif args.card:

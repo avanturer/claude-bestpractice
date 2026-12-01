@@ -545,9 +545,24 @@ MERGE_POOL = "approve:merge:pool"
 # a name the session chose: «удали ветку feat/+merge» granted a merge, and so did `PATH=+merge`
 # and a file called `docs/+merge` in a line of this plugin's the founder pasted back. A colon
 # or a full stop in front ends a clause before this is asked, and «итог: +merge» is the word.
+#
+# The words, each after its `+`, and what each allows: the one list every reader of them is built
+# from (`_TOKEN`, `_ONLY_TOKENS`, the transcript's `founder._A_LITERAL`). Spelled again in each,
+# a word added to one reader would be heard as a turn and missed when sent mid-turn (#453).
+_APPROVAL_KEYS = {
+    "merge": APPROVE_MERGE,
+    "release": APPROVE_RELEASE,
+    "deploy": APPROVE_RELEASE,
+    "migration": APPROVE_MIGRATION,
+    "refreeze": APPROVE_REFREEZE,
+    "nopr": APPROVE_NOPR,
+}
+APPROVAL_WORDS = tuple(_APPROVAL_KEYS)
+# Any one of them, as the alternation a pattern of them is built with.
+ANY_APPROVAL_WORD = "|".join(APPROVAL_WORDS)
+
 _TOKEN = re.compile(
-    r"(?<![\w+/\\=@#~-])\+(?P<subject>merge|release|deploy|migration|refreeze|nopr)(?![\w-])",
-    re.I)
+    rf"(?<![\w+/\\=@#~-])\+(?P<subject>{ANY_APPROVAL_WORD})(?![\w-])", re.I)
 
 # What the founder quotes rather than says: code, a quotation, a quoted line, something pasted.
 # This plugin's own messages put every literal in backticks, so one pasted back is code here.
@@ -576,17 +591,7 @@ _WITHHELD = re.compile(
 )
 
 # The word alone on its lines, as the founder types it under something pasted.
-_ONLY_TOKENS = re.compile(
-    r"^\s*(?:\+(?:merge|release|deploy|migration|refreeze|nopr)[\s,;.!/]*)+$", re.I)
-
-_APPROVAL_KEYS = {
-    "merge": APPROVE_MERGE,
-    "release": APPROVE_RELEASE,
-    "deploy": APPROVE_RELEASE,
-    "migration": APPROVE_MIGRATION,
-    "refreeze": APPROVE_REFREEZE,
-    "nopr": APPROVE_NOPR,
-}
+_ONLY_TOKENS = re.compile(rf"^\s*(?:\+(?:{ANY_APPROVAL_WORD})[\s,;.!/]*)+$", re.I)
 
 
 def approvals_in(text: str) -> dict[str, str]:
@@ -663,11 +668,6 @@ def acceptance_grace() -> float:
     except ValueError:
         return ACCEPTANCE_GRACE
     return min(ACCEPTANCE_GRACE, max(0.0, asked))
-
-
-def awaited(ctx: GitContext, key: str) -> bool:
-    """`approved`, allowing the founder's word `acceptance_grace()` seconds to be recorded."""
-    return bool(within_grace(lambda: approved(ctx, key)))
 
 
 def within_grace(check: Callable[[], Any]) -> Any:

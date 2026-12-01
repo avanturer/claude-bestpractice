@@ -2113,14 +2113,8 @@ def main() -> None:
             # Their word as the hook heard it, or else as the harness wrote it down: one sent
             # while the session was working reached it with no hook at all, and every merge
             # after it was refused as if they had said nothing (#251).
-            def covered() -> str:
-                found = pullrequest.acceptance(here, named, ours)
-                if not found:
-                    founder.catch_up(ctx, event.session_id, event.transcript_path)
-                    found = pullrequest.acceptance(here, named, ours)
-                return found
-
-            cover = config.within_grace(covered)
+            cover = founder.awaited_word(ctx, event.session_id, event.transcript_path,
+                                         lambda: pullrequest.acceptance(here, named, ours))
             if not cover:
                 # The word on record may cover it, under a number this clone never learned.
                 # That is not a word missing, and it is the session's to resolve (#241).
@@ -2774,7 +2768,8 @@ def main() -> None:
         # makes them pass, an edit to them does not. A small Tier B read per card frozen here;
         # only a section file being written is hashed (decision 0121). What the founder's word
         # lifted is told to the session.
-        held, lifted = freeze.refusal(ctx, writing_now, event.tool_name, ti)
+        held, lifted = freeze.refusal(ctx, writing_now, event.tool_name, ti, event.session_id,
+                                      event.transcript_path)
         if held:
             deny(ctx, rec, held)
         if lifted:
