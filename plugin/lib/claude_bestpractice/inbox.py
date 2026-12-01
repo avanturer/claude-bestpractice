@@ -60,6 +60,9 @@ COOLDOWN_SECONDS = 6 * 3600
 # A burst must not turn into a wall of user turns. Anything held back is not lost; the
 # next tool call is moments away.
 MAX_PER_DRAIN = 2
+# A notice that gathers (`gather`) waits this long after its last item joined, so the files a
+# batch of edits touched arrive as one message rather than one a file (cards 0075, 0080).
+GATHER_SECONDS = 30
 
 RETENTION_SECONDS = 24 * 3600
 MAX_NOTES = 64
@@ -134,6 +137,45 @@ def post(ctx: GitContext, recipient: str, text: str, sender: str = "") -> bool:
         return _queue(ctx, recipient, text, sender)
     except Exception:  # noqa: BLE001 - a fact that failed to queue must not fail a gate
         return False
+
+
+def gather(ctx: GitContext, recipient: str, topic: str, item: str, say: str,
+           sender: str = "") -> bool:
+    """Queue `say` about `topic`, `{items}` in it standing for the items, or add `item` to the
+    notice on it that is still waiting: one message for a batch of files, not one a file (cards
+    0075, 0080). It goes once no item has joined it for `GATHER_SECONDS`. False when the
+    recipient was told this item on this topic within the cooldown. Never raises, as `post`."""
+    try:
+        return _gathered(ctx, recipient, topic, item, say, sender)
+    except Exception:  # noqa: BLE001 - a fact that failed to queue must not fail a gate
+        return False
+
+
+def _gathered(ctx: GitContext, recipient: str, topic: str, item: str, say: str,
+              sender: str) -> bool:
+    now = time.time()
+    with store.guarded_json(_path(ctx, recipient), default=[]) as box:
+        notes = _notes(box[0])
+        same = [note for note in notes if note.get("topic") == topic and not note.get("stale")]
+        if any(_told(note, item, now) for note in same):
+            return False
+        waiting = next((note for note in same if note.get("delivered_at") is None), None)
+        if waiting is None:
+            waiting = {"key": topic, "topic": topic, "items": [], "from": sender,
+                       "created_at": now, "delivered_at": None, "asks": False, "answered_at": None}
+            notes.append(waiting)
+        waiting["items"] = [*(waiting.get("items") or []), item]
+        waiting["joined_at"] = now
+        waiting["text"] = " ".join(say.replace("{items}", ", ".join(waiting["items"])).split())[:MAX_CHARS]
+        box[0] = _pruned(notes, now)
+    return True
+
+
+def _told(note: dict, item: str, now: float) -> bool:
+    """Whether `note` names `item` and is waiting, or went within the cooldown."""
+    delivered = note.get("delivered_at")
+    return item in (note.get("items") or []) and (
+        delivered is None or now - float(delivered) < COOLDOWN_SECONDS)
 
 
 def broadcast(ctx: GitContext, sender: str, text: str) -> int:
@@ -321,7 +363,7 @@ def _deliver(notes: list[dict], address: str, token: str, now: float) -> int:
     for note in notes:
         if sent >= MAX_PER_DRAIN:
             break
-        if note.get("delivered_at") is not None:
+        if note.get("delivered_at") is not None or now - float(note.get("joined_at") or 0) < GATHER_SECONDS:
             continue
         if now - float(note.get("created_at") or now) > STALE_SECONDS:
             # Retired, not delivered. Marking it keeps the queue from re-examining a note

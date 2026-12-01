@@ -8,14 +8,15 @@ the tests marked for it ask a real ruff where there is one.
 
 A batch is what Claude Code hands `PostToolBatch`: every call of one model reply, or every call
 one Code Mode script made. A script's `edit(path, [[old, new], ...])` is one `Edit` call per
-pair, each written and handed to `PostToolUse` before the next pair is applied (measured on
-2.1.332, #448): a linter run there reads a file the batch has not finished writing.
+pair, each written before the next pair is applied (measured on 2.1.332, #448): a linter run
+per call reads a file the batch has not finished writing. Each call in `tool_calls` carries its
+input, `old_string` and `new_string` included, and its result as text, no patch (measured on
+2.1.333, card 0105): the edits' lines are found by their strings in the file the batch left.
 """
 
 from __future__ import annotations
 
 import ast
-import difflib
 import json
 import os
 import re
@@ -47,27 +48,6 @@ READS_THE_FILE = (
 )
 
 
-def a_patch(start: int, *lines: str) -> dict:
-    """An edit's result as Claude Code hands PostToolUse: one hunk from `start`."""
-    return {"type": "update", "structuredPatch": [
-        {"oldStart": start, "newStart": start, "oldLines": 0, "newLines": 0, "lines": list(lines)}]}
-
-
-def the_patch(before: str, after: str) -> dict:
-    """The result Claude Code hands PostToolUse for an edit from `before` to `after`: its
-    `structuredPatch`, hunks with three lines of context, numbered in the file as each side of
-    this one edit has it."""
-    hunks: list[dict] = []
-    for row in difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=3):
-        found = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", row)
-        if found:
-            hunks.append({"oldStart": int(found[1]), "oldLines": int(found[2] or 1),
-                          "newStart": int(found[3]), "newLines": int(found[4] or 1), "lines": []})
-        elif hunks and not row.startswith(("---", "+++")):
-            hunks[-1]["lines"].append(row)
-    return {"type": "update", "structuredPatch": hunks}
-
-
 @unittest.skipIf(os.name == "nt", "the stand-in linters are POSIX scripts")
 class EditLintCase(RepoCase):
     def a_linter(self, where: str, says: list | None, argv_to: str = "") -> None:
@@ -81,32 +61,22 @@ class EditLintCase(RepoCase):
                                    "sys.exit(1)\n")
         script.chmod(script.stat().st_mode | stat.S_IXUSR)
 
-    def post(self, relpath: str, response: dict, tool: str = "Edit", chat: str = "s1",
-             agent: str = ""):
-        """The PostToolUse Claude Code sends once one edit's call has written the file."""
-        return self.run_hook("pr-opened", {
-            "session_id": chat, "hook_event_name": "PostToolUse", "tool_name": tool,
-            "tool_use_id": "repl_e1", **({"agent_id": agent} if agent else {}),
-            "tool_input": {"file_path": str(self.repo / relpath)}, "tool_response": response})
-
-    def batch(self, *calls: tuple[str, str], chat: str = "s1", agent: str = ""):
+    def batch(self, *calls: tuple[str, str, dict], chat: str = "s1"):
         """The PostToolBatch Claude Code sends once every call of a batch has resolved, in the
-        shape its 2.1.332 schema gives: each call's `tool_response` is the text of its result,
-        which for an edit a script made is "", never the patch."""
+        shape 2.1.333 gives it: each call's input, and its result as text, never the patch."""
         return self.run_hook("pr-opened", {
             "session_id": chat, "hook_event_name": "PostToolBatch",
-            **({"agent_id": agent} if agent else {}),
-            "tool_calls": [{"tool_name": tool, "tool_use_id": f"repl_{n}", "tool_response": "",
-                            "tool_input": {"file_path": str(self.repo / relpath)}}
-                           for n, (tool, relpath) in enumerate(calls)]})
+            "tool_calls": [{"tool_name": tool, "tool_use_id": f"toolu_{n}",
+                            "tool_response": "The file has been updated successfully.",
+                            "tool_input": {"file_path": str(self.repo / relpath), **given}}
+                           for n, (tool, relpath, given) in enumerate(calls)]})
 
-    def edited(self, relpath: str, response: dict | None = None, tool: str = "Edit"):
-        """One edit in a batch of its own, as a direct call makes it: what the batch said."""
-        self.assertEqual("", self.context(self.post(relpath, response if response is not None
-                                                    else a_patch(1, "+import os", " x = 1",
-                                                                 "-if x == None:",
-                                                                 "+if x == None: pass"), tool)))
-        return self.batch((tool, relpath))
+    def edited(self, relpath: str, *new: str, tool: str = "Edit"):
+        """One batch of edits that wrote each of `new` into the file, or with `Write` the
+        whole of it as it stands: what the batch said."""
+        if tool == "Write":
+            return self.batch(("Write", relpath, {"content": (self.repo / relpath).read_text()}))
+        return self.batch(*[(tool, relpath, {"old_string": "", "new_string": text}) for text in new])
 
     def context(self, proc) -> str:
         self.assertEqual(0, proc.returncode, proc.stderr)
@@ -117,7 +87,7 @@ class EditLintCase(RepoCase):
         self.write("pyproject.toml", "[tool.ruff]\nline-length = 100\n")
         self.write("app.py", "import os\nx = 1\nif x == None: pass\n")
         self.a_linter(".venv/bin/ruff", RUFF_SAYS)
-        proc = self.edited("app.py")
+        proc = self.edited("app.py", "import os", "if x == None: pass")
         said = self.context(proc)
         self.assertEqual("PostToolBatch", json.loads(proc.stdout)["hookSpecificOutput"][
             "hookEventName"])
@@ -129,8 +99,7 @@ class EditLintCase(RepoCase):
         self.write("ruff.toml", "")
         self.write("app.py", "import os\nx = 1\nif x == None: pass\n")
         self.a_linter(".venv/bin/ruff", RUFF_SAYS)
-        said = self.context(self.edited("app.py", a_patch(3, "-if x is None: pass",
-                                                          "+if x == None: pass")))
+        said = self.context(self.edited("app.py", "if x == None: pass"))
         self.assertIn("1 problem(s)", said)
         self.assertNotIn("F401", said)
 
@@ -139,7 +108,7 @@ class EditLintCase(RepoCase):
         self.write("app.py", "x = 1\n")
         argv = self.tmp / "argv.json"
         self.a_linter(".venv/bin/ruff", [], argv_to=str(argv))
-        self.context(self.edited("app.py"))
+        self.context(self.edited("app.py", "x = 1"))
         asked = json.loads(argv.read_text())
         self.assertEqual("check", asked[0])
         self.assertIn("--no-fix", asked)
@@ -149,8 +118,7 @@ class EditLintCase(RepoCase):
         self.write("web/eslint.config.mjs", "export default [];\n")
         self.write("web/src/a.ts", "const x = 1;\nconst a = 1;\n")
         self.a_linter("web/node_modules/.bin/eslint", ESLINT_SAYS)
-        said = self.context(self.edited("web/src/a.ts", tool="Write",
-                                        response={"type": "create", "structuredPatch": []}))
+        said = self.context(self.edited("web/src/a.ts", tool="Write"))
         self.assertIn("eslint finds 1 problem(s) on the lines these edits wrote in web/src/a.ts",
                       said)
         self.assertIn("2:7  no-unused-vars", said)
@@ -159,20 +127,20 @@ class EditLintCase(RepoCase):
         self.write("app.py", "import os\n")
         argv = self.tmp / "argv.json"
         self.a_linter(".venv/bin/ruff", RUFF_SAYS, argv_to=str(argv))
-        self.assertEqual("", self.context(self.edited("app.py")))
+        self.assertEqual("", self.context(self.edited("app.py", "import os")))
         self.assertFalse(argv.exists())
 
     def test_a_linter_the_project_did_not_install_is_not_fetched(self) -> None:
         self.write("eslint.config.js", "export default [];\n")
         self.write("a.js", "const a = 1;\n")
-        self.assertEqual("", self.context(self.edited("a.js")))
+        self.assertEqual("", self.context(self.edited("a.js", "const a = 1;")))
 
     def test_off_hands_the_edit_back_as_it_was(self) -> None:
         self.configure(lint_on_edit=False)
         self.write("ruff.toml", "")
         self.write("app.py", "import os\n")
         self.a_linter(".venv/bin/ruff", RUFF_SAYS)
-        self.assertEqual("", self.context(self.edited("app.py")))
+        self.assertEqual("", self.context(self.edited("app.py", "import os")))
         self.assertEqual({"lint_on_edit": "off"}, config.switches_in("lint_on_edit off"))
 
     def test_a_linter_that_prints_no_json_is_silence(self) -> None:
@@ -180,7 +148,7 @@ class EditLintCase(RepoCase):
         self.write("app.py", "import os\n")
         script = self.write(".venv/bin/ruff", "#!/bin/sh\necho 'error: bad config' >&2\nexit 2\n")
         script.chmod(0o755)
-        self.assertEqual("", self.context(self.edited("app.py")))
+        self.assertEqual("", self.context(self.edited("app.py", "import os")))
 
     def test_the_list_is_bounded(self) -> None:
         self.write("ruff.toml", "")
@@ -188,7 +156,7 @@ class EditLintCase(RepoCase):
         many = [{"code": "E1", "message": "m", "location": {"row": row, "column": 1}}
                 for row in range(1, 31)]
         self.a_linter(".venv/bin/ruff", many)
-        said = self.context(self.edited("app.py", {"type": "create"}))
+        said = self.context(self.edited("app.py", tool="Write"))
         self.assertIn("30 problem(s)", said)
         self.assertIn(f"and {30 - editcheck.MOST} more.", said)
 
@@ -196,7 +164,7 @@ class EditLintCase(RepoCase):
     def test_a_real_ruff_is_read(self) -> None:
         self.write("pyproject.toml", "[tool.ruff.lint]\nselect = [\"F\"]\n")
         self.write("app.py", "import os\nx = 1\n")
-        said = self.context(self.edited("app.py", a_patch(1, "+import os", " x = 1")))
+        said = self.context(self.edited("app.py", "import os"))
         self.assertIn("F401", said)
         self.assertEqual("import os\nx = 1\n", (self.repo / "app.py").read_text())
 
@@ -206,26 +174,34 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
     """#448, and the guard against its return: what is said about a batch is what the linter
     finds in the file the whole batch wrote, on lines it wrote, once."""
 
-    def pairs(self, relpath: str, *states: str, chat: str = "s1", agent: str = "") -> None:
-        """A script's batch edit as Claude Code runs it: the file starts as `states[0]`, and
-        each later state is one pair's `Edit`, written to disk and then handed to PostToolUse,
-        which must say nothing, before the next pair is applied."""
-        self.write(relpath, states[0])
+    def pairs(self, relpath: str, *states: str) -> list[tuple[str, str, dict]]:
+        """A script's batch edit as Claude Code runs it: the file starts as `states[0]` and ends
+        as the last, each later state one pair's `Edit`. Its calls as the batch lists them, each
+        with the lines it replaced and the lines it wrote."""
+        self.write(relpath, states[-1])
+        calls = []
         for before, after in zip(states, states[1:]):  # `pairwise` is 3.10's
-            self.write(relpath, after)
-            self.assertEqual("", self.context(self.post(relpath, the_patch(before, after),
-                                                        chat=chat, agent=agent)))
+            old, new = before.splitlines(keepends=True), after.splitlines(keepends=True)
+            head = 0
+            while head < min(len(old), len(new)) and old[head] == new[head]:
+                head += 1
+            tail = 0
+            while tail < min(len(old), len(new)) - head and old[-1 - tail] == new[-1 - tail]:
+                tail += 1
+            calls.append(("Edit", relpath, {"old_string": "".join(old[head:len(old) - tail]),
+                                            "new_string": "".join(new[head:len(new) - tail])}))
+        return calls
 
     def test_no_finding_the_finished_file_lacks_is_said(self) -> None:
         self.write("ruff.toml", "")
         self.a_linter(".venv/bin/ruff", None)
-        self.pairs("app.py",
+        calls = self.pairs("app.py",
                    "a = 1\nb = FLAGGED\n",
                    "c = FLAGGED\na = 1\nb = FLAGGED\n",            # pair 1 writes a FLAGGED...
                    "c = 3\na = 1\nb = FLAGGED\n",                # ...pair 2 writes it away
                    "c = 3\na = 1\nb = FLAGGED\nd = FLAGGED\n",     # pair 3 writes one that stays
                    "e = 0\nf = 0\nc = 3\na = 1\nb = FLAGGED\nd = FLAGGED\n")  # pair 4 moves it
-        said = self.context(self.batch(*[("Edit", "app.py")] * 4))
+        said = self.context(self.batch(*calls))
         self.assertIn("1 problem(s)", said)
         self.assertIn("  6:1  X1  flagged", said)   # pair 3's line, where pair 4 left it
         self.assertNotIn("  5:1", said)           # in the file before the batch: not its own
@@ -236,9 +212,9 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
         self.write("ruff.toml", "")
         argv = self.tmp / "argv.jsonl"
         self.a_linter(".venv/bin/ruff", None, argv_to=str(argv))
-        self.pairs("app.py", "a = 1\n", "a = FLAGGED\n", "a = FLAGGED\nb = FLAGGED\n",
-                   "a = FLAGGED\nb = FLAGGED\nc = 1\n")
-        said = self.context(self.batch(*[("Edit", "app.py")] * 3))
+        calls = self.pairs("app.py", "a = 1\n", "a = FLAGGED\n", "a = FLAGGED\nb = FLAGGED\n",
+                           "a = FLAGGED\nb = FLAGGED\nc = 1\n")
+        said = self.context(self.batch(*calls))
         self.assertEqual(1, said.count("problem(s)"))
         self.assertEqual(1, said.count("  1:1  X1"))
         self.assertEqual(1, said.count("  2:1  X1"))
@@ -247,25 +223,17 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
     def test_the_next_batch_says_only_its_own_lines(self) -> None:
         self.write("ruff.toml", "")
         self.a_linter(".venv/bin/ruff", None)
-        self.pairs("app.py", "a = 1\n", "a = FLAGGED\n")
-        self.assertIn("1:1", self.context(self.batch(("Edit", "app.py"))))
-        self.pairs("app.py", "a = FLAGGED\n", "a = FLAGGED\nb = FLAGGED\n")
-        said = self.context(self.batch(("Edit", "app.py")))
+        self.assertIn("1:1", self.context(self.batch(*self.pairs("app.py", "a = 1\n", "a = FLAGGED\n"))))
+        said = self.context(self.batch(*self.pairs("app.py", "a = FLAGGED\n",
+                                                   "a = FLAGGED\nb = FLAGGED\n")))
         self.assertIn("  2:1  X1", said)
         self.assertNotIn("  1:1", said)
-
-    def test_a_batch_says_nothing_of_another_chats_edits(self) -> None:
-        self.write("ruff.toml", "")
-        self.a_linter(".venv/bin/ruff", None)
-        self.pairs("app.py", "a = 1\n", "a = FLAGGED\n", agent="agent-a")
-        self.assertEqual("", self.context(self.batch(("Edit", "app.py"), agent="agent-b")))
-        self.assertIn("1:1", self.context(self.batch(("Edit", "app.py"), agent="agent-a")))
 
     def test_a_batch_without_an_edit_says_nothing(self) -> None:
         self.write("ruff.toml", "")
         self.a_linter(".venv/bin/ruff", None)
         self.pairs("app.py", "a = 1\n", "a = FLAGGED\n")
-        self.assertEqual("", self.context(self.batch(("Bash", "app.py"))))
+        self.assertEqual("", self.context(self.batch(("Bash", "app.py", {"command": "true"}))))
 
     @unittest.skipUnless(shutil.which("ruff"), "no ruff on this machine")
     def test_a_real_ruff_is_not_told_of_a_name_a_later_pair_uses(self) -> None:
@@ -274,7 +242,7 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
         self.write("pyproject.toml", "[tool.ruff]\nline-length = 40\n"
                                      "[tool.ruff.lint]\nselect = [\"F\", \"E501\"]\n")
         long = "total = [" + ", ".join(str(n) for n in range(12)) + "]\n"
-        self.pairs("app.py",
+        calls = self.pairs("app.py",
                    "x = 1\n",
                    "from os import path\n\nx = 1\n",
                    "from os import path\n\nx = 1\nprint(path.sep)\n",
@@ -285,75 +253,64 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
                    "x = 1\nprint(path.sep)\nprint(helper())\n" + long,
                    "from os import path\n\n\ndef helper():\n    return 1\n\n\n"
                    "x = 1\nprint(path.sep)\nprint(helper())\ntotal = [\n    1,\n    2,\n]\n")
-        self.assertEqual("", self.context(self.batch(*[("Edit", "app.py")] * 6)))
+        self.assertEqual("", self.context(self.batch(*calls)))
 
 
-class TouchedLinesCase(unittest.TestCase):
-    def test_added_lines_are_counted_from_the_hunks_start(self) -> None:
-        self.assertEqual({11, 12}, editcheck.touched(a_patch(10, " a", "+b", "+c", " d")))
+class WrittenLinesCase(unittest.TestCase):
+    """The lines a batch's edits wrote, found by their strings in the file the batch left."""
 
-    def test_a_removed_line_marks_the_line_now_in_its_place(self) -> None:
-        self.assertEqual({11}, editcheck.touched(a_patch(10, " a", "-b", " c")))
+    def setUp(self) -> None:
+        import tempfile
 
-    def test_an_empty_line_in_a_hunk_is_context(self) -> None:
-        self.assertEqual({12}, editcheck.touched(a_patch(10, " a", "", "+c")))
+        made = tempfile.TemporaryDirectory()
+        self.addCleanup(made.cleanup)
+        self.path = Path(made.name) / "app.py"
+        self.path.write_text("a = 1\nb = 2\nc = 3\nd = 4\n")
 
-    def test_the_no_newline_marker_is_no_line(self) -> None:
-        self.assertEqual({11}, editcheck.touched(a_patch(10, " a", "+b", "\\ No newline at end of file")))
+    def lines(self, *calls: dict) -> set[int] | None:
+        written = editcheck.written_in([{"tool_response": "", **call} for call in calls])
+        return editcheck.lines_written(self.path, written[self.path])
 
-    def test_a_created_file_and_a_missing_patch_are_every_line(self) -> None:
-        self.assertIsNone(editcheck.touched({"type": "create", "structuredPatch": []}))
-        self.assertIsNone(editcheck.touched({}))
+    def an_edit(self, new: str, tool: str = "Edit") -> dict:
+        return {"tool_name": tool, "tool_input": {"file_path": str(self.path), "old_string": "x",
+                                                  "new_string": new}}
 
-    def test_an_identical_write_touched_nothing(self) -> None:
-        self.assertEqual(set(), editcheck.touched({"type": "update", "structuredPatch": []}))
+    def test_a_string_marks_each_line_it_spans_and_not_the_one_after_its_newline(self) -> None:
+        self.assertEqual({2, 3}, self.lines(self.an_edit("b = 2\nc = 3\n")))
 
-    def test_a_hunk_without_its_lines_is_its_range(self) -> None:
-        self.assertEqual({4, 5, 6}, editcheck.touched(
-            {"structuredPatch": [{"newStart": 4, "newLines": 3}]}))
+    def test_each_edit_of_the_batch_adds_its_lines(self) -> None:
+        self.assertEqual({1, 4}, self.lines(self.an_edit("a = 1"), self.an_edit("d = 4")))
+        self.assertEqual({1, 4}, self.lines({"tool_name": "MultiEdit", "tool_input": {
+            "file_path": str(self.path),
+            "edits": [{"old_string": "x", "new_string": "a = 1"},
+                      {"old_string": "y", "new_string": "d = 4"}]}}))
 
+    def test_a_string_written_away_and_a_deletion_mark_nothing(self) -> None:
+        self.assertEqual(set(), self.lines(self.an_edit("gone = 0"), self.an_edit("")))
 
-class CarriedLinesCase(unittest.TestCase):
-    """The lines an earlier edit wrote, renumbered as a later edit of the same file leaves it."""
+    def test_a_write_or_an_edit_without_its_string_is_every_line(self) -> None:
+        self.assertIsNone(self.lines({"tool_name": "Write", "tool_input": {
+            "file_path": str(self.path), "content": "a = 1\n"}}, self.an_edit("a = 1")))
+        self.assertIsNone(self.lines({"tool_name": "Edit", "tool_input": {
+            "file_path": str(self.path)}}))
 
-    def test_a_line_above_the_edit_stays_and_one_below_moves_by_what_it_added(self) -> None:
-        before = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n"
-        after = "a\nb\nc\nd\ne\nNEW\nNEW\nf\ng\nh\ni\nj\n"
-        self.assertEqual({1, 12}, editcheck.carried({1, 10}, the_patch(before, after)))
-
-    def test_a_context_line_inside_a_hunk_is_followed(self) -> None:
-        before = "a\nb\nc\nd\n"
-        after = "a\nX\nb\nc\nd\n"
-        self.assertEqual({3, 4}, editcheck.carried({2, 3}, the_patch(before, after)))
-
-    def test_a_line_the_later_edit_removed_is_no_longer_its(self) -> None:
-        before = "a\nb\nc\n"
-        after = "a\nc\n"
-        self.assertEqual({2}, editcheck.carried({2, 3}, the_patch(before, after)))
-
-    def test_between_two_hunks_a_line_moves_by_the_first_ones_change(self) -> None:
-        before = "".join(f"{n}\n" for n in range(1, 21))
-        after = before.replace("2\n", "2\nX\nY\n", 1).replace("18\n", "18\nZ\n", 1)
-        self.assertEqual({12, 23}, editcheck.carried({10, 20}, the_patch(before, after)))
-
-    def test_every_line_stays_every_line(self) -> None:
-        self.assertIsNone(editcheck.carried(None, the_patch("a\n", "b\n")))
-
-    def test_a_patch_it_cannot_read_keeps_nothing_it_would_misplace(self) -> None:
-        self.assertIsNone(editcheck.carried({3}, {"type": "create"}))
+    def test_a_call_of_another_tool_is_no_edit(self) -> None:
+        self.assertEqual({}, editcheck.written_in([{"tool_name": "Bash", "tool_input": {
+            "file_path": str(self.path)}}]))
 
 
 class WiringCase(unittest.TestCase):
     HOOKS = json.loads((REPO_ROOT / "plugin" / "hooks" / "hooks.json").read_text())["hooks"]
 
-    def test_the_edit_tools_reach_the_entry_pr_opened_already_has(self) -> None:
+    def test_an_edit_starts_no_process_of_pr_opened_before_its_batch_ends(self) -> None:
+        """One process per batch, not one per edit (card 0105): the batch's calls say what
+        each edit wrote."""
         entries = [entry for entry in self.HOOKS["PostToolUse"]
-                   if any("pr-opened" in hook["command"] and "if" not in hook
-                          for hook in entry["hooks"])]
-        self.assertEqual(1, len(entries))
+                   if any("pr-opened" in hook["command"] for hook in entry["hooks"])]
+        self.assertTrue(entries)
         for tool in editcheck.EDIT_TOOLS:
-            self.assertTrue(harness_matches(entries[0]["matcher"], tool), tool)
-        self.assertFalse(harness_matches(entries[0]["matcher"], "NotEditing"))
+            self.assertFalse(any(harness_matches(entry.get("matcher", ""), tool)
+                                 for entry in entries), tool)
 
     def test_the_batch_reaches_pr_opened_and_claude_code_reads_no_matcher_there(self) -> None:
         entries = self.HOOKS.get("PostToolBatch", [])

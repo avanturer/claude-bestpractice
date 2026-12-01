@@ -65,7 +65,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "^(TaskStop|AskUserQuestion|Edit|Write|MultiEdit|Agent|Task)$|.*((create|update|merge)_pull_request|enable_pr_auto_merge)",
+        "matcher": "^(TaskStop|AskUserQuestion|Agent|Task)$|.*((create|update|merge)_pull_request|enable_pr_auto_merge)",
         "hooks": [
           {
             "type": "command",

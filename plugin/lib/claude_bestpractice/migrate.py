@@ -2798,15 +2798,19 @@ def _let_go_of_the_task_map(ctx: GitContext) -> str:
     return f"removed the task map's cache ({', '.join(gone)})" if gone else ""
 
 
-def _let_go_of_the_skill_counts(ctx: GitContext) -> str:
-    """Card 0105 (E1): the skill packs and the count of each skill read are gone. The count's
-    file goes; `curated` is uninstalled where this plugin installed it by `selfupdate`, which
-    runs per machine, not per clone."""
-    counts = store.tier_b(ctx, "skill-uses.json")
-    if not hostos.is_file(counts):
-        return ""
-    counts.unlink()
-    return "removed the count of skills read (skill-uses.json)"
+# Tier B files nothing reads since card 0105: the count of each skill read (E1), and the lines
+# each edit wrote, kept for its batch's lint, which the batch's own calls now say (E4).
+_UNREAD_SINCE_0105 = ("skill-uses.json", "edits-to-lint.json")
+
+
+def _let_go_of_what_nothing_reads(ctx: GitContext) -> str:
+    """Card 0105 (E1, E4): the files of the skill counts and of the edits kept for a batch's
+    lint go. `curated` is uninstalled where this plugin installed it by `selfupdate`, which runs
+    per machine, not per clone."""
+    gone = [name for name in _UNREAD_SINCE_0105 if hostos.is_file(store.tier_b(ctx, name))]
+    for name in gone:
+        store.tier_b(ctx, name).unlink()
+    return f"removed what nothing reads any more ({', '.join(gone)})" if gone else ""
 
 
 _REPAIRS = {
@@ -2892,7 +2896,7 @@ _REPAIRS = {
     "0071-reviews-name-their-diff": (1, _reviews_name_their_diff),
     "0072-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
     "0073-let-go-of-the-task-map": (1, _let_go_of_the_task_map),
-    "0074-let-go-of-the-skill-counts": (1, _let_go_of_the_skill_counts),
+    "0074-let-go-of-what-nothing-reads": (1, _let_go_of_what_nothing_reads),
 }
 
 

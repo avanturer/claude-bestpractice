@@ -59,15 +59,18 @@ class TestTheCommitReviewLeavesNothing(RepoCase):
 
 
 class TestTheSkillPacksLeaveNothing(RepoCase):
-    def test_the_count_of_skills_read_goes(self):
+    def test_the_count_of_skills_read_and_the_edits_kept_for_a_lint_go(self):
         ctx = self.ctx()
-        counts = store.tier_b(ctx, "skill-uses.json")
-        counts.parent.mkdir(parents=True, exist_ok=True)
-        counts.write_text("{}")
-        self.assertIn("skill-uses.json", migrate._let_go_of_the_skill_counts(ctx))
-        self.assertFalse(counts.exists())
-        self.assertEqual("", migrate._let_go_of_the_skill_counts(ctx))
-        self.assertIn("0074-let-go-of-the-skill-counts", migrate._REPAIRS)
+        for name in ("skill-uses.json", "edits-to-lint.json"):
+            path = store.tier_b(ctx, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}")
+        said = migrate._let_go_of_what_nothing_reads(ctx)
+        self.assertIn("skill-uses.json", said)
+        self.assertIn("edits-to-lint.json", said)
+        self.assertFalse(store.tier_b(ctx, "edits-to-lint.json").exists())
+        self.assertEqual("", migrate._let_go_of_what_nothing_reads(ctx))
+        self.assertIn("0074-let-go-of-what-nothing-reads", migrate._REPAIRS)
 
 
 class TestTheLandingSkillIsInstalledOnRequest(unittest.TestCase):

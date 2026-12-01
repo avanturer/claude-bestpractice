@@ -2879,16 +2879,16 @@ def main() -> None:
             for neighbour in sessions.elsewhere_on(ctx, touched[0], event.session_id, agent):
                 other = sessions.get(ctx, neighbour)
                 where = f" on {other.branch}" if other else " in another tree"
-                inbox.post(ctx, neighbour,
-                           f"session {sessions.label(rec)} is editing {touched[0]} too, on "
-                           f"{rec.branch}. "
-                           "Separate trees, so this is a merge rather than an overwrite — "
-                           "worth knowing before the merge.", sender=event.session_id)
-                inbox.post(ctx, event.session_id,
-                           f"session {sessions.called(ctx, neighbour)}{where} is editing "
-                           f"{touched[0]} too. "
-                           "Separate trees, so this is a merge rather than an overwrite — "
-                           "worth knowing before the merge.", sender=neighbour)
+                # One message a pair of sessions, naming every file a batch shared, not one a
+                # file (cards 0075, 0080).
+                inbox.gather(ctx, neighbour, f"editing-too:{event.session_id}:{rec.branch}",
+                             touched[0], f"session {sessions.label(rec)} is editing {{items}} too, "
+                             f"on {rec.branch}. Separate trees, so this is a merge rather than an "
+                             "overwrite — worth knowing before the merge.", sender=event.session_id)
+                inbox.gather(ctx, event.session_id, f"editing-too:{neighbour}", touched[0],
+                             f"session {sessions.called(ctx, neighbour)}{where} is editing "
+                             "{items} too. Separate trees, so this is a merge rather than an "
+                             "overwrite — worth knowing before the merge.", sender=neighbour)
             if owner:
                 other = sessions.get(ctx, owner)
                 where = f" on branch {other.branch}" if other else ""
