@@ -80,9 +80,6 @@ def _answer(asked: str, request: dict) -> dict:
     if asked == "skill-read" and ctx is not None:
         skilluse.read_directly(ctx, str(request.get("path") or ""))
         return {}
-    if asked == "map" and ctx is not None:
-        text = repomap.for_a_task(ctx, str(request.get("task") or ""))
-        return {"text": text} if text else {}
     return {}
 
 

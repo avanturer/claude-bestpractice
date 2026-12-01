@@ -145,20 +145,6 @@ test('a Plan or a general-purpose agent that names no model is left to Claude Co
   }
 })
 
-test('a subagent is handed the map of its own task', async ($, on) => {
-  inASession(on as On)
-  on('process.run', library({ settings: { enabled: true, subagent_min_model: 'sonnet' },
-    map: { text: '## Where things are for this task\nmobile/src/ota/check.ts: checkForUpdate' } }))
-  let prompt = ''
-  on('agent.spawn', async ($inner: unknown, e: { prompt: string }) => {
-    prompt = e.prompt
-    return { model: 'sonnet' }
-  })
-  await $.agent.spawn(spawned({ prompt: 'fix the OTA check', description: 'ota', subagentType: 'general-purpose', model: 'sonnet' }))
-  expect(prompt).toContain('fix the OTA check')
-  expect(prompt).toContain('mobile/src/ota/check.ts')
-})
-
 const SESSIONS_PANE = {
   plugin: 'bestpractice',
   component: 'Pane',

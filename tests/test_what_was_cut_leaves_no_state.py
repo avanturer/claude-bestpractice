@@ -11,6 +11,25 @@ from helpers import RepoCase
 from claude_bestpractice import board, migrate, store
 
 
+class TestTheTaskMapLeavesNothing(RepoCase):
+    def test_its_caches_go(self):
+        ctx = self.ctx()
+        for name in ("repomap-facts.json", "repomap-cache.json"):
+            path = store.tier_b(ctx, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}")
+        self.assertIn("repomap-facts.json", migrate._let_go_of_the_task_map(ctx))
+        self.assertFalse(store.tier_b(ctx, "repomap-facts.json").exists())
+        self.assertEqual("", migrate._let_go_of_the_task_map(ctx))
+        self.assertIn("0073-let-go-of-the-task-map", migrate._REPAIRS)
+
+    def test_a_spawn_is_handed_no_map(self):
+        from claude_bestpractice import repomap
+
+        for name in ("for_a_task", "generate", "render", "personalize"):
+            self.assertFalse(hasattr(repomap, name), name)
+
+
 class TestTheCommitReviewLeavesNothing(RepoCase):
     def test_its_reports_raised_findings_and_board_items_go(self):
         ctx = self.ctx()

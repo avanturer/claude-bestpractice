@@ -2785,6 +2785,19 @@ def _close_the_commit_reviews_findings(ctx: GitContext) -> int:
     return len(closed)
 
 
+# What the map handed to each subagent's task kept (card 0105, D6), in Tier B.
+_TASK_MAP_CACHES = ("repomap-facts.json", "repomap-cache.json")
+
+
+def _let_go_of_the_task_map(ctx: GitContext) -> str:
+    """Card 0105 (D6): the map of a subagent's task is gone, and its caches with it, ~1 MB of
+    Tier B on this repository."""
+    gone = [name for name in _TASK_MAP_CACHES if hostos.is_file(store.tier_b(ctx, name))]
+    for name in gone:
+        store.tier_b(ctx, name).unlink()
+    return f"removed the task map's cache ({', '.join(gone)})" if gone else ""
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2867,6 +2880,7 @@ _REPAIRS = {
     "0070-move-decisions-out-of-the-rules": (1, _move_decisions_out_of_the_rules),
     "0071-reviews-name-their-diff": (1, _reviews_name_their_diff),
     "0072-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
+    "0073-let-go-of-the-task-map": (1, _let_go_of_the_task_map),
 }
 
 

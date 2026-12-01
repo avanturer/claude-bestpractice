@@ -196,8 +196,6 @@ export const register: Register = (on) => {
     const asked = e.model || (searcher ? EXPLORE_MODEL : e.model)
     const named = asked ? tierOf(asked) : -1
     const model = named >= 0 && named < TIERS.indexOf(floor) ? floor : asked
-    const map = await ask($, 'map', { task: `${e.description}\n${e.prompt}` })
-    const prompt = typeof map.text === 'string' && map.text !== '' ? `${e.prompt}\n\n${map.text}` : e.prompt
-    return next({ ...e, model, prompt })
+    return next({ ...e, model })
   }).catch(async ($, e, next) => next(e))
 }
