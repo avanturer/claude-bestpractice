@@ -41,6 +41,7 @@ class FrozenCase(RepoCase):
         self.write("tests/conftest.py", "import sys, pathlib\n"
                    "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))\n")
         self.commit("product code")
+        git(["switch", "-q", "-c", "feat/x"], self.repo)
         self.card = plan.add(self.ctx(), "the new symbol", done_when="new() is 2").id
 
     def freeze_cli(self, *args: str) -> subprocess.CompletedProcess:
@@ -191,6 +192,22 @@ class TestARiskyPathWrittenUnplannedIsSaidOnce(FrozenCase):
                                        "content": "def old():\n    return 1\n"})
         self.assertEqual("", self.said(proc))
         self.assertIn("bestpractice:planner", self.said(self.write_payments()))
+
+
+class TestAFreezeIsMadeOnABranch(FrozenCase):
+    """The merge of a branch reads its freeze (`freeze.of_branch`): one made on the trunk or on a
+    detached HEAD would be read by no merge, so it is not made."""
+
+    def test_on_the_trunk_or_a_detached_head_nothing_is_frozen(self):
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        for where, said in ((["switch", "-q", "main"], "trunk"),
+                            (["switch", "-q", "--detach"], "detached")):
+            with self.subTest(said=said):
+                git(where, self.repo)
+                done = self.freeze_cli(self.card, "tests/test_new.py")
+                self.assertEqual(1, done.returncode, done.stdout)
+                self.assertIn(said, done.stdout + done.stderr)
+                self.assertIsNone(self.record())
 
 
 class TestNothingIsRefusedAtWrite(FrozenCase):

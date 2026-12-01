@@ -15,9 +15,10 @@ import unittest
 from helpers import git
 from test_a_merge_is_judged_by_its_diff import DiffCase
 
-from claude_bestpractice import freeze, mergecheck, migrate, plan, store
+from claude_bestpractice import freeze, mergecheck, plan, pullrequest, store
 
 OLD_TEST = "def test_old():\n    assert 1 + 1 == 2\n"
+NEW = "def test_new():\n    assert 2 == 2\n"
 PYPROJECT = ('[project]\nname = "app"\n\n[tool.pytest.ini_options]\naddopts = "-q"\n\n'
              '[tool.ruff]\nline-length = 100\n')
 
@@ -32,6 +33,14 @@ class TestsCase(DiffCase):
         self.write("pyproject.toml", PYPROJECT)
         self.commit("a test and the runner's section on the trunk")
         git(["checkout", "-q", "-B", "feat/x", "main"], self.repo)
+
+    def frozen(self, rel: str = "tests/test_new.py") -> None:
+        """`rel`, committed, frozen for a card on `feat/x` as `claude-bp freeze` records it."""
+        card = plan.add(self.ctx(), "the new test", done_when="it passes").id
+        blob = git(["hash-object", rel], self.repo)
+        store.write_json(freeze.record_path(self.ctx(), card), {
+            "card": card, "tree": freeze._tree_id(self.ctx()), "branch": "feat/x",
+            "acceptance": [rel], "paths": {rel: blob}})
 
     def needs_a_review(self) -> str:
         said = self.refused()
@@ -66,12 +75,8 @@ class TestATestChangeNeedsAReviewAtAnySize(TestsCase):
         self.assert_merges()
 
     def test_a_new_frozen_test_changed_since_its_freeze(self):
-        self.ready({"tests/test_new.py": "def test_new():\n    assert 2 == 2\n"})
-        card = plan.add(self.ctx(), "the new test", done_when="it passes").id
-        blob = git(["hash-object", "tests/test_new.py"], self.repo)
-        store.write_json(freeze.record_path(self.ctx(), card), {
-            "card": card, "tree": freeze._tree_id(self.ctx()), "branch": "feat/x",
-            "acceptance": ["tests/test_new.py"], "paths": {"tests/test_new.py": blob}})
+        self.ready({"tests/test_new.py": NEW})
+        self.frozen()
         self.assert_merges()
         self.change("tests/test_new.py", "def test_new():\n    pass\n")
         self.accept()
@@ -97,17 +102,50 @@ class TestTheReviewerIsHandedTheCommandAndTheQuestion(TestsCase):
         self.assertNotIn("src/app.py", shown.stdout)
 
 
-class TestRepair0073LetsGoOfLiftedAndTreeFreezes(TestsCase):
-    def test_lifted_and_one_per_tree_records_go_and_a_standing_one_stays(self):
-        ctx = self.ctx()
-        card = plan.add(ctx, "a card", done_when="done").id
-        standing = {"card": card, "tree": freeze._tree_id(ctx), "branch": "feat/x",
-                    "paths": {"tests/test_old.py": "0" * 40}}
-        store.write_json(freeze.record_path(ctx, card), standing)
-        directory = freeze.record_path(ctx, card).parent
-        store.write_json(directory / "0123456789ab.json", {"paths": {}})
-        store.write_json(directory / freeze.file_name(freeze._tag(ctx), "0999"),
-                         {**standing, "card": "0999", "lifted": {"at": 1}})
-        self.assertIn("removed 2", migrate._let_go_of_lifted_and_tree_freezes(ctx))
-        self.assertEqual([freeze.record_path(ctx, card)], freeze.kept_files(ctx))
-        self.assertEqual("", migrate._let_go_of_lifted_and_tree_freezes(ctx))
+class TestWhatTheReviewProbesFound(TestsCase):
+    """The review of #469, by its probes: each of these merged unreviewed."""
+
+    def test_a_new_frozen_test_deleted(self):
+        self.ready({"tests/test_new.py": NEW})
+        self.frozen()
+        git(["rm", "-q", "tests/test_new.py"], self.repo)
+        self.change("src/app.py", "x = 2\n")
+        self.accept()
+        self.assertIn("tests/test_new.py", self.needs_a_review())
+        said = self.brief("a2")
+        self.assertRegex(said, r"git show [0-9a-f]{12}")
+
+    def test_a_new_frozen_test_renamed_and_weakened(self):
+        self.ready({"tests/test_new.py": NEW})
+        self.frozen()
+        git(["mv", "tests/test_new.py", "tests/test_feature.py"], self.repo)
+        self.change("tests/test_feature.py", "def test_new():\n    pass\n")
+        self.accept()
+        self.assertIn("tests/test_new.py", self.needs_a_review())
+
+    def test_a_runners_file_by_its_name(self):
+        for rel, text in (
+                ("vite.config.ts", "export default { test: { exclude: ['x.test.ts'] } }\n"),
+                ("pytest.toml", "[pytest]\naddopts = ['--deselect', 'tests/test_old.py']\n"),
+                ("tests/sub/conftest.py", "import pytest\n")):
+            with self.subTest(rel=rel):
+                git(["checkout", "-q", "-B", "feat/x", "main"], self.repo)
+                self.ready({rel: text})
+                self.assertIn(rel, self.needs_a_review())
+
+    def test_a_new_setup_cfg_section(self):
+        self.ready({"setup.cfg": "[tool:pytest]\naddopts = -k nothing\n"})
+        self.assertIn("setup.cfg", self.needs_a_review())
+
+
+class TestAMergeElsewhereEndsTheFreeze(TestsCase):
+    def test_a_branch_the_trunk_took_in_without_this_gate_lets_its_freeze_go(self):
+        self.ready({"tests/test_new.py": NEW})
+        self.frozen()
+        self.assertEqual(1, len(freeze.of_branch(self.ctx(), "feat/x")))
+        git(["checkout", "-q", "main"], self.repo)
+        git(["merge", "-q", "--no-ff", "-m", "merged on GitHub's page", "feat/x"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
+        git(["checkout", "-q", "feat/x"], self.repo)
+        self.assertEqual(["feat/x"], pullrequest.reconcile(self.ctx(), "feat/x"))
+        self.assertEqual([], freeze.of_branch(self.ctx(), "feat/x"))

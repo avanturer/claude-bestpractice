@@ -707,7 +707,7 @@ def _tests_line(ctx: GitContext, record: dict[str, Any], room: int) -> str:
     for kept in range(len(items), 0, -1):
         rest = f"; {len(items) - kept} more are among `git diff {left[:12]} HEAD`" \
             if kept < len(items) else ""
-        text = f"{head}: `{freeze.changes_command(dict(items[:kept]), left)}`{rest}."
+        text = f"{head}: `{freeze.changes_command(ctx, dict(items[:kept]), left)}`{rest}."
         if len(text) <= room:
             return text
     text = f"{head} are among `git diff {left[:12]} HEAD`."

@@ -588,6 +588,7 @@ def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
     So is the number GitHub writes into the trunk's history when it merges one, which is the
     one answer a squash-merged branch that is still here gives (`_merged_by_number`).
     """
+    from . import freeze
     from .gitctx import known_branches
 
     settled: list[str] = []
@@ -596,12 +597,13 @@ def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
     merged = _merged_by_number(ctx, live)
     for record in live:
         name = str(record.get("branch") or "")
-        if _as_number(record.get("number")) in merged:
+        gone = present is not None and not {name, local_branch(record)} & present
+        if _as_number(record.get("number")) in merged or not gone and landed(
+                ctx, record, by_content=not branch or branch in (name, local_branch(record))):
             settle(ctx, name, MERGED)
-        elif present is not None and not {name, local_branch(record)} & present:
+            freeze.merged(ctx, local_branch(record))  # merged on GitHub's page or by `--auto`
+        elif gone:
             settle(ctx, name, CLOSED, by=GONE)
-        elif landed(ctx, record, by_content=not branch or branch in (name, local_branch(record))):
-            settle(ctx, name, MERGED)
         else:
             continue
         settled.append(name)

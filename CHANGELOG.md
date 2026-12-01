@@ -63,13 +63,14 @@ its items below; the founder merges the chain whole.
   blob. Gone: the write refusal, `+refreeze`, `--lift`, `--restore`, the amend window, the walk
   of helpers a test reaches, and the Stop's verdict over a moved freeze. At the merge, at any size,
   an `independent-reviewer` is needed when the diff changes or deletes a test the merge-base had,
-  changes a frozen test from its blob, or moves a runner's section (`pyproject.toml`,
-  `setup.cfg`, `package.json` jest). Its brief carries the command that shows those changes and
-  asks whether a test is weakened; a weakened test is a blocking finding. A freeze lives until its
-  branch merges; withdrawing its card ends it. Cost: before the merge, the Stop counts green on a
-  weakened test.
-- **Repair 0073** deletes freezes lifted by `+refreeze` and the one-per-tree records kept before
-  2.25.1 (Tier B). Repairs 0060, 0063, 0067 and 0069 are deleted.
+  holds a frozen test other than by its blob or not at all (deleted, renamed), touches a runner's
+  file by its name (`conftest.py`, `pytest.toml`, `vite.config.*`, `.mocharc*`, …), or moves a
+  runner's section (`pyproject.toml`, `setup.cfg`, `package.json` jest). Its brief carries the
+  command that shows those changes and asks whether a test is weakened; a weakened test is a
+  blocking finding. `claude-bp freeze` refuses on the trunk and on a detached HEAD. A freeze lives
+  until its branch merges, here or on GitHub's page (`pullrequest.reconcile`); withdrawing its
+  card ends it. Cost: before the merge, the Stop counts green on a weakened test. No repair: a
+  lifted freeze is skipped where it is read. Repairs 0060, 0063, 0067 and 0069 are deleted.
 
 ## v2.28.0
 

@@ -2535,23 +2535,6 @@ def _drop_unproven_items(ctx: GitContext) -> int:
     return len(rows) - len(kept)
 
 
-def _let_go_of_lifted_and_tree_freezes(ctx: GitContext) -> str:
-    """Card 0106: no write is refused over a frozen test and `+refreeze` is gone, so a freeze
-    lifted on that word is no freeze, and `freezes/<tree>.json`, one tree's freeze kept before
-    2.25.1, is read by nothing. Both go (Tier B). Every other freeze stays, its blobs with it,
-    until its branch merges: the merge reads them."""
-    from . import freeze
-
-    gone = 0
-    for path in freeze.kept_files(ctx):
-        record = store.read_json(path, default=None)
-        if re.fullmatch(r"[0-9a-f]{12}", path.stem) or not isinstance(record, dict) \
-                or record.get("lifted"):
-            hostos.unlink(path)
-            gone += 1
-    return f"removed {gone} lifted or one-per-tree test freeze(s)" if gone else ""
-
-
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2626,7 +2609,6 @@ _REPAIRS = {
     "0070-move-decisions-out-of-the-rules": (1, _move_decisions_out_of_the_rules),
     "0071-reviews-name-their-diff": (1, _reviews_name_their_diff),
     "0072-take-out-what-card-0104-cut": (1, _take_out_what_card_0104_cut),
-    "0073-let-go-of-lifted-and-tree-freezes": (1, _let_go_of_lifted_and_tree_freezes),
 }
 
 

@@ -353,38 +353,41 @@ def changed_tests(ctx: GitContext, branch: str, left: str, head: str,
                   changed: list[str]) -> dict[str, str]:
     """Each test change of a pull request's diff that an `independent-reviewer` must read whatever
     its size, by path, with what it is read against: a test file the merge-base `left` had,
-    changed or deleted, and a section file whose runner's section moved, against `left`; a test
-    frozen on `branch` that the diff changes and `head` no longer holds as frozen, against its
-    blob. `changed` is the diff's files; {} where none is such a change.
-
-    A frozen test the diff leaves alone is not read, whatever the trunk did to it since: a merge
-    of the trunk is the trunk's."""
+    changed or deleted, a runner's file (`frozen_by_name`) and a section file whose runner's
+    section moved, against `left`; a test frozen on `branch` that `head` holds other than its
+    blob, or not at all (deleted, renamed), against that blob. `changed` is the diff's files; {}
+    where none is such a change."""
     tests = [rel for rel in changed if testcount.a_test_path(rel, ctx)]
     found = dict.fromkeys(_blobs_at(ctx, left, tests) if tests else {}, left)
+    found.update({rel: left for rel in changed if frozen_by_name(rel)})
     found.update({rel: left for rel in changed if PurePosixPath(rel).name in _SECTIONS
                   and _section_at(ctx, left, rel) != _section_at(ctx, head, rel)})
-    found.update(_off_their_blobs(ctx, branch, head, [rel for rel in changed if rel not in found]))
+    found.update({rel: sha for rel, sha in _off_their_blobs(ctx, branch, head).items()
+                  if rel not in found})
     return dict(sorted(found.items()))
 
 
-def _off_their_blobs(ctx: GitContext, branch: str, head: str, changed: list[str]) -> dict[str, str]:
-    """Each of `changed` frozen on `branch` that `head` holds other than its frozen blob, with
-    that blob."""
+def _off_their_blobs(ctx: GitContext, branch: str, head: str) -> dict[str, str]:
+    """Each test frozen on `branch` that `head` holds other than its frozen blob or not at all,
+    with that blob."""
     held = {rel: sha for record in of_branch(ctx, branch)
-            for rel, sha in (record.get("paths") or {}).items() if rel in changed}
+            for rel, sha in (record.get("paths") or {}).items()}
     now = _blobs_at(ctx, head, list(held)) if held else {}
     return {rel: sha for rel, sha in held.items() if now.get(rel) != sha}
 
 
-def changes_command(changes: dict[str, str], left: str) -> str:
+def changes_command(ctx: GitContext, changes: dict[str, str], left: str) -> str:
     """The command that shows each change of `changes` (`changed_tests`) at the tree's HEAD: one
-    `git diff` from the merge-base `left` over the paths read against it, one from its blob for
-    each frozen test. "" for none."""
+    `git diff` from the merge-base `left` over the paths read against it; for each frozen test,
+    a `git diff` from its blob, or `git show` of the blob where HEAD no longer has the file.
+    "" for none."""
     since = [rel for rel, base in changes.items() if base == left]
+    frozen = {rel: base for rel, base in changes.items() if base != left}
+    present = _blobs_at(ctx, "HEAD", list(frozen)) if frozen else {}
     lines = [f"git diff {left[:12]} HEAD -- {' '.join(shlex.quote(rel) for rel in since)}"] \
         if since else []
-    lines += [f"git diff {base[:12]} {shlex.quote('HEAD:' + rel)}"
-              for rel, base in changes.items() if base != left]
+    lines += [f"git diff {base[:12]} {shlex.quote('HEAD:' + rel)}" if rel in present
+              else f"git show {base[:12]}" for rel, base in frozen.items()]
     return "; ".join(lines)
 
 
@@ -432,6 +435,9 @@ def freeze(ctx: GitContext, card: str, named: list[str], refactor: bool,
     if task is None:
         return 1, [f"no open card {card} is on the board. A freeze belongs to the card whose "
                    "tests it holds: `claude-bp-plan list` names them."]
+    if _no_branch(ctx):
+        return 1, [f"nothing frozen: {_no_branch(ctx)}. A freeze is read at the merge of the "
+                   "branch it was made on: switch to the card's branch and freeze there."]
     baseline = _baseline(ctx, session_id)
     acceptance, why = _acceptance(ctx, named, baseline, others)
     if not why and refactor:
@@ -444,6 +450,15 @@ def freeze(ctx: GitContext, card: str, named: list[str], refactor: bool,
     record = _record(ctx, task.id, baseline, acceptance, mode, outcome)
     store.write_json(record_path(ctx, task.id), record)
     return 0, _frozen_lines(record) + _no_spec(task)
+
+
+def _no_branch(ctx: GitContext) -> str:
+    """Why this tree has no branch a pull request could merge a freeze from; "" where it has."""
+    from . import gitpolicy
+
+    if ctx.branch in ("", "HEAD"):
+        return "this tree is on a detached HEAD"
+    return f"this tree is on the trunk, {ctx.branch}" if gitpolicy.on_trunk(ctx) else ""
 
 
 def _beside(ctx: GitContext, card: str) -> tuple[plan.Task | None, list[dict[str, Any]]]:

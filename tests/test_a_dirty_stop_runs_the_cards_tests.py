@@ -197,6 +197,7 @@ class TestWhichTestsADirtyStopRuns(RepoCase):
         self.write("tests/test_gone.py", "def test_gone():\n    assert True\n")
         self.write("tests/test_left_out.py", "def test_left_out():\n    assert True\n")
         self.commit("the card's acceptance test, and two more")
+        git(["switch", "-q", "-c", "feat/frozen"], self.repo)  # a freeze is made on a branch
         ctx = self.ctx()
         card = plan.add(ctx, "the card whose tests are frozen")
         code, said = freeze.freeze(ctx, card.id, [str(self.repo / "tests/test_frozen.py")],

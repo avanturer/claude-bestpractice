@@ -11,16 +11,20 @@ the baseline), and each one's blob is kept in Tier B, per tree and card. **Nothi
 write, and `+refreeze` is gone**, with `--lift`, `--restore`, the amend window, the walk of what a
 test reaches (`reached`/`_Walk`) and the Stop's verdict over a moved freeze. **The merge asks an
 `independent-reviewer` at any size** when the diff (`mergecheck._tests_changed`,
-`freeze.changed_tests`) changes or deletes a test the merge-base had, changes a test frozen on its
-branch from its blob, or moves a runner's section by `section_hash` (`pyproject.toml`,
-`setup.cfg`, `package.json` jest). conftest and runner files still need the founder's word
-through `decides_green`. The reviewer's brief carries the command that shows those changes, never
+`freeze.changed_tests`) changes or deletes a test the merge-base had, holds a test frozen on its
+branch other than by its blob or not at all (deleted, renamed), touches a runner's file by its
+name (`frozen_by_name`: `conftest.py`, `pytest.ini`, `pytest.toml`, `vite.config.*`,
+`vitest.workspace.*`, `cypress.config.*`, `.mocharc*`, `karma.conf.*`, …), or moves a runner's
+section by `section_hash` (`pyproject.toml`, `setup.cfg`, `package.json` jest). What
+`decides_green` names (conftest, CI, Makefile) needs the founder's word besides. The reviewer's brief carries the command that shows those changes, never
 their text, and asks whether a test is weakened (an assert loosened, parameters narrowed, a skip
 or xfail, the project's own package mocked, a branch on `TESTING`/`PYTEST_CURRENT_TEST`); a
-weakened test is a blocking finding, which holds the merge (0161). **A freeze lives until its
-branch merges** (`mergecheck.after_the_merge` → `freeze.merged`); withdrawing its card ends it.
-Repair 0073 deletes lifted freezes and the one-per-tree records; repairs 0060, 0063, 0067 and 0069
-are deleted.
+weakened test is a blocking finding, which holds the merge (0161). **A freeze is made on a
+branch**: on the trunk or a detached HEAD `claude-bp freeze` refuses, as no merge would read it.
+**It lives until its branch merges**, by this gate (`mergecheck.after_the_merge`) or elsewhere,
+GitHub's page or `--auto` (`pullrequest.reconcile`), both through `freeze.merged`; withdrawing
+its card ends it. No repair: a lifted record is skipped wherever records are read. Repairs 0060,
+0063, 0067 and 0069 are deleted.
 
 ## Why
 The refusal guarded the tests by the paths a write named, so it had to know every file a test
