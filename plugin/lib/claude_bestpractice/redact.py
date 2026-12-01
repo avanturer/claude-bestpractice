@@ -18,7 +18,6 @@ all the same; text that leaves the machine (a search query, a page fetch) is ref
 from __future__ import annotations
 
 import functools
-import ipaddress
 import math
 import re
 from collections import Counter
@@ -41,45 +40,25 @@ _PRIVATE_KEY = re.compile(
 # characters, percent-escapes and sub-delimiters, so a template (`<password>`, `${DB_PASSWORD}`,
 # `{{ password }}`) is no password. The scheme starts only where a run of scheme characters
 # starts: anchored on `\b` alone, every dot in `a.a.a…` began a fresh scan of the rest of the
-# run, and the time went with the SQUARE of its length. The host is what follows the LAST `@` of
-# the authority, as URL parsers take it: `more` holds the rest of the password up to it, so
-# `u:pw@example.com@prod.corp.net` is a password to `prod.corp.net`, not to a reserved name. The
-# host ends at the first of `/?#\` as well as `:`: read past them, `u:pw@api.prod.io?cb=x.example.com`
-# was a password to a reserved name, and `...?next=a.localhost` to the machine (#466 review).
+# run, and the time went with the SQUARE of its length. The host ends at the first of `/?#\` as
+# well as `:`: read past them, `u:pw@api.prod.io?next=a.localhost` was a password to the machine
+# (#466 review).
 _USERINFO = r"[A-Za-z0-9\-._~%!$&'()*+,;=]"
 _URL_PASSWORD = re.compile(
     r"(?<![a-z0-9+.\-])\b(?P<scheme>[a-z][a-z0-9+.\-]*)://"
-    rf"(?P<user>{_USERINFO}*):(?P<secret>{_USERINFO}+)(?P<more>(?:@[^\s/?#@`'\"<>]*)*)@(?P<host>\[[0-9A-Fa-f:.]+\]|[^\s:/?#\\@`'\"<>]+)")
+    rf"(?P<user>{_USERINFO}*):(?P<secret>{_USERINFO}+)@(?P<host>\[[0-9A-Fa-f:.]+\]|[^\s:/?#\\@`'\"<>]+)")
 # Not a credential, by structure: one that opens nothing off this machine, its host the machine
 # itself (`localhost` and a `.localhost` name, RFC 6761; loopback; Docker's name for the host);
 # a development default, the same word as user and password on a compose service
-# (`postgres://app:app@db/app`, #75); a shell's reference to the variable that holds it; and a
-# host no one can reach, set aside by its RFC for documentation and tests (#458): 192.0.2.0/24,
-# 198.51.100.0/24, 203.0.113.0/24 (RFC 5737), 2001:db8::/32 (RFC 3849), example.com, .net, .org
-# and their names, and the `.example`, `.test`, `.invalid` domains (RFC 2606). A private range
-# (10/8, 192.168/16, fd00::/8, `.internal`) is somebody's network, and its password is one.
+# (`postgres://app:app@db/app`, #75); and a shell's reference to the variable that holds it. A
+# value that is fake on purpose, in a test, is marked `gitleaks:allow` on its line (`_MARK`).
 _LOOPBACK = re.compile(r"(?i)^(?:localhost|.+\.localhost|127(?:\.\d{1,3}){3}|::1|\[::1\]|0\.0\.0\.0"
                        r"|host\.docker\.internal)$")
 _COMPOSE_DEFAULTS = {"db", "postgres"}
 _REFERENCE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
-_RESERVED_NETWORKS = tuple(ipaddress.ip_network(network) for network in (
-    "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32"))
-_RESERVED_NAMES = re.compile(r"(?i)^(?:(?:.+\.)?example\.(?:com|net|org)|.+\.(?:example|test|invalid))$")
-
-
-def _reserved(host: str) -> bool:
-    """True when `host` (a name, an IPv4 address, or an IPv6 one in brackets) is one the RFCs
-    keep for documentation and tests, and so opens nothing anywhere."""
-    try:
-        address = ipaddress.ip_address(host[1:-1] if host.startswith("[") else host)
-    except ValueError:
-        return bool(_RESERVED_NAMES.match(host))
-    return any(address in network for network in _RESERVED_NETWORKS)
-
-
 def _url_password_is_none(match: "re.Match") -> bool:
-    host, secret = match.group("host"), match.group("secret") + match.group("more")
-    return bool(_LOOPBACK.match(host)) or bool(_REFERENCE.match(secret)) or _reserved(host) or \
+    host, secret = match.group("host"), match.group("secret")
+    return bool(_LOOPBACK.match(host)) or bool(_REFERENCE.match(secret)) or \
         (host.lower() in _COMPOSE_DEFAULTS and match.group("user") == secret)
 
 
@@ -142,7 +121,7 @@ def _hits(text: str, path: str | None) -> Iterator[tuple[str, int, int]]:
         yield "private-key-block", match.start(), match.end()
     for match in _URL_PASSWORD.finditer(text):
         if not _url_password_is_none(match):
-            yield "url-credentials", match.start("user"), match.end("more")
+            yield "url-credentials", match.start("user"), match.end("secret")
 
 
 # gitleaks' own mark, on the line a hit is on: whoever wrote the line says it holds no key, as
@@ -177,7 +156,7 @@ def contains_secret(text: str) -> bool:
 def scrub(text: str) -> str:
     """Return `text` with every credential in it replaced by `REDACTED`: what `find` names in a
     text that is no file, lines marked `gitleaks:allow` included. A URL's password goes with its
-    user, up to the last `@` before the host."""
+    user."""
     if not text:
         return text
     spans = sorted((start, end) for _, start, end in _hits(text, None))

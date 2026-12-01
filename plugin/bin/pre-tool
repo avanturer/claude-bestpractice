@@ -2833,7 +2833,8 @@ def main() -> None:
                 f"({', '.join(hits)}).\n{where}\n"
                 "Put it in an environment variable and reference it. Post-hoc cleanup does "
                 "not work: the value is already on disk and in the transcript, which "
-                ".gitignore does not cover."
+                ".gitignore does not cover.\n"
+                "A value that is fake on purpose, in a test: mark its line `# gitleaks:allow`."
             )
 
         # A write no card covers is put on one, and goes (decision 0145). Refused, the session ran

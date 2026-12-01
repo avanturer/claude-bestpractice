@@ -32,16 +32,15 @@ its items below; the founder merges the chain whole.
 - **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,
   «ок»). The record keeps them, and `+merge`, `+migration` and `+release` still count for the gates.
 
-- **A URL password to a reserved documentation or test host is no credential** (#458, cards 0063
-  and 0069, decision 0142): RFC 5737 addresses, `2001:db8::/32`, `example.com/.net/.org` and their
-  names, `*.example`, `*.test`, `*.invalid`. Private ranges and `.internal` are still refused. A
-  URL's host is read after its last `@`, and a bracketed IPv6 host whole. A line carrying
-  `gitleaks:allow` is not refused by the write gate (`find`, `locate`), as gitleaks does not
-  refuse it; `scrub` takes its key out all the same, and a web search or fetch is refused whatever
-  marks it (`search.secrets_in` calls `find(..., honour_mark=False)`). Card 0103 takes this from
-  #462 without that pull request's freeze. Replayed over 14 days of this machine's calls: three
-  refused writes of `tests/test_gitpolicy.py` now pass; the five credential refusals left are right
-  ones, accepted in `tools/replay-accepted.json` with why.
+- **A fake value in a test is written by marking its line `# gitleaks:allow`** (#458, cards 0063
+  and 0069, decision 0142), and the credential refusal says so. The write gate (`find`,
+  `locate`) does not refuse a marked line, as gitleaks does not; `scrub` takes its key out all
+  the same, and a web search or fetch is refused whatever marks it (`search.secrets_in` calls
+  `find(..., honour_mark=False)`). A URL's host ends at `?`, `#` and `\` too, so a `.localhost`
+  name in a query no longer lets a password through; a bracketed IPv6 host is read whole. #462's
+  list of hosts reserved for documentation is not taken: the mark covers it. Card 0103 takes this
+  from #462 without that pull request's freeze. Five credential refusals the replay found, and three
+  writes of `tests/test_gitpolicy.py`, are right ones, accepted in `tools/replay-accepted.json`.
 - **`claude-bp verify` answers a failed pre-push run** (#459, card 0064, decision 0063): with no red
   record, a run that failed on this branch with nothing passed since (`evidence.failed_run`) is
   made again, and its pass answers it. Verify exits 1 while that run still stands. The FAILED
