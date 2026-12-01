@@ -179,6 +179,16 @@ class TestTheRepairMovesThemWithGitMv(DecisionCase):
         later = self.add_worktree("feat-b")
         self.assertIn("2 decision record(s)", self.moved(later))
 
+    def test_it_is_not_done_where_no_trunk_is_named(self):
+        """Git cannot say what the trunk holds, so the next tree still moves its own (#464 review)."""
+        from claude_bestpractice import gitctx
+
+        self.tracked_in_the_old_place()
+        tree = self.add_worktree("feat-a")
+        with mock.patch.object(gitctx, "trunk", return_value=mock.Mock(ref="")):
+            self.assertTrue(self.moved(tree).startswith("UNFINISHED"))
+            self.assertTrue(migrate._the_trunk_holds_them(_ctx(self.repo)))
+
     def test_it_is_done_once_the_trunk_holds_none(self):
         self.assertEqual("", self.moved(self.repo))
         tree = self.add_worktree("feat-a")

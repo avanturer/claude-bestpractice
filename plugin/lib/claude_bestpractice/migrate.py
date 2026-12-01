@@ -2638,13 +2638,14 @@ def _move_decisions_out_of_the_rules(ctx: GitContext) -> str:
 
 def _the_trunk_holds_them(ctx: GitContext) -> bool:
     """Whether the trunk still tracks records under the rules: a tree cut from it brings them
-    back, so the repair is not done for the clone. True where git cannot say."""
+    back, so the repair is not done for the clone. True where git cannot say, a trunk it cannot
+    name included: one tree marking it done would skip every tree after it."""
     from . import knowledge
     from .gitctx import trunk
 
     ref = trunk(ctx).ref
     if not ref:
-        return False
+        return True
     found = _git_here(ctx.worktree_root, ["ls-tree", "-d", "--name-only", ref, "--",
                                           knowledge.DECISIONS_UNDER_RULES])
     return found.returncode != 0 or bool(found.stdout.strip())
