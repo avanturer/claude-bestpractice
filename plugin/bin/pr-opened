@@ -204,14 +204,17 @@ def main() -> None:
         # call's success where that is the merge's, on GitHub's word where the line's status is
         # something else's (decision 0145).
         merge = pullrequest.ran(ctx, str(event.raw.get("tool_use_id") or event.session_id))
-        if merge is not None and pullrequest.merged_as_held(ctx, event.tool_name, command, merge):
+        merged = merge is not None and pullrequest.merged_as_held(ctx, event.tool_name, command,
+                                                                  merge)
+        if merged:
             pullrequest.complete(ctx, event.session_id, merge, event.transcript_path,
                                  str(event.raw.get("agent_id") or ""))
         if merge is not None:
             # The lane back, and the `+migration` it was allowed on spent, once the call has run,
             # whether or not GitHub could confirm a merge whose line's status was another
-            # command's: a word left standing would let the next destructive merge through.
-            mergecheck.after_the_merge(ctx, merge)
+            # command's: a word left standing would let the next destructive merge through. The
+            # branch's freezes go only with a merge confirmed.
+            mergecheck.after_the_merge(ctx, merge, merged)
         hookio.emit_silent()
     if not pullrequest.opens_a_pull_request(event.tool_name, command):
         closed = pullrequest.closes(ctx, event.tool_name, command, event.tool_input,

@@ -58,6 +58,18 @@ its items below; the founder merges the chain whole.
 - **Repair 0072** deletes the uncommitted «Finished without proof» attempts in every tree,
   `unverified.jsonl`, `decision-inbox.jsonl`, `unverified-*` items and `artifact_globs`. A
   committed one stays and is no longer read. Repairs 0008, 0010, 0039 and 0045 are deleted.
+- **A frozen test is judged by the review of its diff, not refused at write** (card 0106, decision
+  0164). `claude-bp freeze` still runs the tests, refuses ones that pass, and keeps each one's
+  blob. Gone: the write refusal, `+refreeze`, `--lift`, `--restore`, the amend window, the walk
+  of helpers a test reaches, and the Stop's verdict over a moved freeze. At the merge, at any size,
+  an `independent-reviewer` is needed when the diff changes or deletes a test the merge-base had,
+  changes a frozen test from its blob, or moves a runner's section (`pyproject.toml`,
+  `setup.cfg`, `package.json` jest). Its brief carries the command that shows those changes and
+  asks whether a test is weakened; a weakened test is a blocking finding. A freeze lives until its
+  branch merges; withdrawing its card ends it. Cost: before the merge, the Stop counts green on a
+  weakened test.
+- **Repair 0073** deletes freezes lifted by `+refreeze` and the one-per-tree records kept before
+  2.25.1 (Tier B). Repairs 0060, 0063, 0067 and 0069 are deleted.
 
 ## v2.28.0
 

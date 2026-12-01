@@ -668,7 +668,7 @@ depends on no pack, so a pack that fails to load never disables a gate.
 | `claude-bp safetynet` | Each piece of the safety net `make ci` should carry (semgrep, gitleaks, a 401 test, migration round trips, smoke, e2e, screenshots): whether it applies here, whether it is there, and the card filed for it |
 | `claude-bp spend` | Where this repository's sessions spent their tokens, read off their transcripts, how much of the context the cache served (and which conversations it stopped serving), and what a ceiling on the context would have left of it |
 | `claude-bp verify` | Make, where the plugin watches it, the run that clears a red suite record: your own test command where you declared one |
-| `claude-bp freeze` | Freeze a card's acceptance tests, test directories and runner config in this tree before the code; they must fail first, and until the card is done or withdrawn only your `+refreeze` lifts it |
+| `claude-bp freeze` | Freeze a card's acceptance tests by blob before the code; they must fail first. Nothing refuses a later write: at the merge a reviewer reads any change to a frozen test, a test the trunk had or a runner's section, and a weakened test blocks it |
 | `claude-bp database` | Create this worktree's own database, if the server has not got it (needs `psql`; otherwise `worktree_setup`) |
 | `claude-bp set` | Change a gate switch you asked for in your own words |
 | `claude-bp policy` | Tell auto mode what this repository is; name rules that no longer fire |

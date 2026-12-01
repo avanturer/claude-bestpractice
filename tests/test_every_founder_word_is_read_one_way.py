@@ -2,7 +2,8 @@
 
 A message the founder sends while the session works is folded into the running turn beside a tool
 result, and no hook hears it (#251). `+merge` was read back from the transcript before a refusal;
-`+refreeze` never was, so a mid-turn `+refreeze` lifted nothing while a mid-turn `+merge` merged.
+the freeze's word (gone since decision 0164) never was, so sent mid-turn it lifted nothing while
+a mid-turn `+merge` merged.
 The cause was a gate waiting for the word on its own (`config.within_grace` around a read of the
 store), beside the founder module's wait that reads the transcript first. Now
 `founder.awaited_word` is the one wait, and the words themselves are one list
@@ -86,14 +87,14 @@ class TestAWordBesideAToolsResult(unittest.TestCase):
 
     def test_a_word_sent_mid_turn_is_the_founders(self):
         path = a_transcript(self.tmp / "t.jsonl", turn("go", time.time() - 9),
-                            queued("+refreeze", time.time()))
-        self.assertEqual([{config.APPROVE_REFREEZE: "yes"}],
+                            queued("+migration", time.time()))
+        self.assertEqual([{config.APPROVE_MIGRATION: "yes"}],
                          [word.approvals for word in founder.said(str(path))])
 
 
 class TestNoCommandReadsTheTranscript(unittest.TestCase):
     """The recurrence guard for a command that read the founder's word itself. `claude-bp freeze
-    --lift` found the chat's transcript by `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_SESSION_ID`, both
+    --lift` (gone since decision 0164) found the chat's transcript by `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_SESSION_ID`, both
     the session's to set, so a transcript the session wrote recorded `+merge` and `+release` as
     the founder's (decision 0155, 0010). A transcript path comes from one place: the hook event the
     harness wrote (`event.transcript_path`), handed down as a parameter named `transcript_path`."""

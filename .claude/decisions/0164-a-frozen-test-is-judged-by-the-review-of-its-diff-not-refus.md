@@ -1,0 +1,40 @@
+---
+title: A frozen test is judged by the review of its diff, not refused at write
+paths: plugin/lib/claude_bestpractice/freeze.py,plugin/lib/claude_bestpractice/mergecheck.py,plugin/lib/claude_bestpractice/founder.py,plugin/lib/claude_bestpractice/config.py,plugin/lib/claude_bestpractice/migrate.py,plugin/bin/pre-tool,plugin/bin/pr-opened,plugin/bin/claude-bp,plugin/agents/planner.md,plugin/agents/implementer.md
+date: 2026-12-01
+supersedes: 0121, 0126, 0127, 0148, 0156
+---
+
+## Decision
+**`claude-bp freeze` stays**: the acceptance tests must fail before the code (a refactor's pass on
+the baseline), and each one's blob is kept in Tier B, per tree and card. **Nothing is refused at
+write, and `+refreeze` is gone**, with `--lift`, `--restore`, the amend window, the walk of what a
+test reaches (`reached`/`_Walk`) and the Stop's verdict over a moved freeze. **The merge asks an
+`independent-reviewer` at any size** when the diff (`mergecheck._tests_changed`,
+`freeze.changed_tests`) changes or deletes a test the merge-base had, changes a test frozen on its
+branch from its blob, or moves a runner's section by `section_hash` (`pyproject.toml`,
+`setup.cfg`, `package.json` jest). conftest and runner files still need the founder's word
+through `decides_green`. The reviewer's brief carries the command that shows those changes, never
+their text, and asks whether a test is weakened (an assert loosened, parameters narrowed, a skip
+or xfail, the project's own package mocked, a branch on `TESTING`/`PYTEST_CURRENT_TEST`); a
+weakened test is a blocking finding, which holds the merge (0161). **A freeze lives until its
+branch merges** (`mergecheck.after_the_merge` → `freeze.merged`); withdrawing its card ends it.
+Repair 0073 deletes lifted freezes and the one-per-tree records; repairs 0060, 0063, 0067 and 0069
+are deleted.
+
+## Why
+The refusal guarded the tests by the paths a write named, so it had to know every file a test
+could reach, every shell spelling of a write, and when the founder's word lifted it: 2374 lines of
+`freeze.py` and repairs for each shape it took, and a word the founder had to give mid-turn. The
+merge already needs a reviewer's verdict naming the diff it takes (0161); a changed test is one
+more fact on that route. 0158 rejected "Leaving it to the model"; here the model does not judge
+itself: an independent reviewer judges, and the merge gate blocks on its finding.
+
+## Rejected
+- Keeping the write refusal beside the review: two guards of one thing, the larger one the one
+  that misfires.
+- Handing the reviewer the diff text: a test change can run past the brief's budget; the command
+  is always short.
+
+## Cost accepted
+Before the merge, the Stop counts green on a weakened test. The merge is where it is caught.

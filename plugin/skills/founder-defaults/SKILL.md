@@ -54,7 +54,7 @@ measurement drove it. `Args:` / `Returns:` / `:param:` are banned; the types say
   breaks on a rename is a maintenance cost with no coverage.
 - **Every bug gets a failing test first.** **[advisory]** It is the only way to know the fix
   works and the only way it stays fixed. Nothing refuses a source write with no test yet; what
-  holds a test once written is `claude-bp freeze`.
+  holds a test once written is `claude-bp freeze` and the merge's review of any change to it.
 - **No test asserting a mock was called.** That asserts the code you just wrote calls the
   code you just wrote.
 - **Skipped tests are not passing tests.** **[enforced]** A suite that executes nothing
@@ -95,7 +95,8 @@ body when the subject cannot carry the reason.
 
 ## Delegating to a subagent **[partly enforced]**
 
-Enforced: at merge, a diff past ~100 lines of logic or on a risky path needs an
+Enforced: at merge, a diff past ~100 lines of logic, on a risky path, or changing a test the
+trunk had, a frozen test or a runner's section needs an
 `independent-reviewer` started on it as it stands, and its blocking verdict holds the merge
 until a clean one, new code, or the founder's `+merge`. Advisory, and refused nowhere: the planner before code. A first write to a risky
 path in a tree with no tests frozen is told so once.

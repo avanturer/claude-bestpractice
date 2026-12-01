@@ -495,11 +495,11 @@ def _a_switch(key: str) -> bool:
 # a literal this plugin printed for them to repeat, recorded from THEIR message where no
 # session can write it, and consumed on use.
 #
-# Five of them, because they authorise different things. `+merge` says a branch has been
+# Four of them, because they authorise different things. `+merge` says a branch has been
 # looked at and may land — the assistant then opens, checks and merges on its own, which
 # is the whole point. `+release` says one promotion to production may happen, `+migration`
-# one destructive statement, `+refreeze` one change to a tree's frozen tests (decision
-# 0121). Each is spent immediately, so none can become a standing grant. `+nopr` grants
+# one destructive statement. Each is spent immediately, so none can become a standing grant.
+# A change to a frozen test needs no word: a reviewer judges it (decision 0164). `+nopr` grants
 # nothing: it stands down the Stop gate's demand for a pull request on the branch the chat
 # was on when it was said, and is kept by that chat (decision 0128).
 #
@@ -510,8 +510,6 @@ def _a_switch(key: str) -> bool:
 APPROVE_MERGE = "approve:merge"
 APPROVE_RELEASE = "approve:release"
 APPROVE_MIGRATION = "approve:migration"
-# Lifts or replaces the freeze on a card's acceptance tests in a tree (decision 0121).
-APPROVE_REFREEZE = "approve:refreeze"
 # No pull request for this chat's branch: tokens `branch:chat` (`pullrequest.decline`).
 APPROVE_NOPR = "approve:nopr"
 # The pull requests one `+merge` accepted when the session it was said to had some open:
@@ -539,7 +537,6 @@ _APPROVAL_KEYS = {
     "release": APPROVE_RELEASE,
     "deploy": APPROVE_RELEASE,
     "migration": APPROVE_MIGRATION,
-    "refreeze": APPROVE_REFREEZE,
     "nopr": APPROVE_NOPR,
 }
 APPROVAL_WORDS = tuple(_APPROVAL_KEYS)
@@ -709,18 +706,6 @@ def pool_word(ctx: GitContext, key: str, chat: str) -> None:
     with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
         record = box[0] if isinstance(box[0], dict) else {}
         record[key] = " ".join(sorted(set(str(record.get(key) or "").split()) | {chat}))
-        box[0] = record
-
-
-def spend_word(ctx: GitContext, key: str, chat: str) -> None:
-    """Spend the word on `key` that `chat` was given (`pool_word`); the key goes with the last."""
-    with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
-        record = box[0] if isinstance(box[0], dict) else {}
-        left = [held for held in str(record.get(key) or "").split() if held != chat]
-        if left:
-            record[key] = " ".join(left)
-        else:
-            record.pop(key, None)
         box[0] = record
 
 
