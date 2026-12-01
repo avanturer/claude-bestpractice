@@ -1,4 +1,4 @@
-.PHONY: check check-gates test-part check-fast replay checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-gates test-part check-fast replay replay-if-gates checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
@@ -128,7 +128,7 @@ test-mod:
 
 # The edit loop's whole gate: every cheap check (2s together) plus the sharded suite, once.
 # `check` stays what decides — this is what you run twenty times before you get there.
-check-fast: lint docs slop polyglot knowledge skills shipped replay test-mod test-release-python
+check-fast: lint docs slop polyglot knowledge skills shipped replay-if-gates test-mod test-release-python
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
 
@@ -137,6 +137,22 @@ check-fast: lint docs slop polyglot knowledge skills shipped replay test-mod tes
 # transcripts under ~/.claude/projects and sends nothing anywhere; with none, as in CI, passes.
 replay:
 	@$(PY) tools/replay.py
+
+# What the replay asks: `guarded_state_named` in pre-tool and `redact.find`, and the modules they
+# read a call with. Since card 0071 `check-fast` replays only where one of these changed from
+# origin/main: the replay reads every transcript on the machine (about six minutes on 9.5 GB in
+# December 2026, growing with them), and a push that touches no parser learns nothing from it.
+# `make replay` and the release (RELEASING.md) run it whatever changed; no origin/main replays too.
+REPLAY_WHEN := plugin/bin/pre-tool plugin/lib/claude_bestpractice/shellcmd.py \
+	plugin/lib/claude_bestpractice/redact.py plugin/lib/claude_bestpractice/secretformats.py \
+	plugin/lib/claude_bestpractice/vouch.py plugin/lib/claude_bestpractice/gitpolicy.py \
+	plugin/lib/claude_bestpractice/worktree.py tools/replay.py tools/replay-accepted.json
+replay-if-gates:
+	@if git diff --quiet origin/main -- $(REPLAY_WHEN) 2>/dev/null; then \
+		echo "replay: no gate parser changed from origin/main, skipped ('make replay' runs it)"; \
+	else \
+		$(PY) tools/replay.py; \
+	fi
 
 # The release's end-to-end step (decision 0130): headless sessions of this tree's plugin on
 # throwaway repositories, two at a time, each judged on its stream-json log against the scenarios

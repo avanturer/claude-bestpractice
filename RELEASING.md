@@ -38,7 +38,9 @@ minutes for 3,086 tests on four cores (v2.14.0), and the cores are what bounds i
 is a process per hook call, about 115 ms each (12 the interpreter, about 55 its imports
 spread over 156 modules with none to single out, 15 compiling `pre-tool`, the rest the work).
 
-`make replay` is in it: this tree's gates and `origin/main`'s over every call this machine's
+`make replay` is in it where a gate parser changed from `origin/main` (`REPLAY_WHEN` in the
+Makefile; a push that touches none skips about six minutes), and the release runs it whole (step 3):
+this tree's gates and `origin/main`'s over every call this machine's
 sessions made in 14 days, in every project, each Bash line asked in the directory it ran in.
 A call refused here that the trunk let through fails the check (decision 0124). Read what it
 lists: a wrong refusal is fixed, and its input goes into
@@ -81,7 +83,7 @@ never reached, the other asserted tolerance that a lower layer was already provi
    change under `plugin/` without it).
 2. Write the CHANGELOG entry: what broke, how it was found, what changed. Not a list of
    commits — the reader is someone deciding whether this affects them.
-3. `make check-fast` green.
+3. `make check-fast` green, then `make replay`: the whole replay, whatever the release changed.
    Where the release repairs state or adds a refusal, drill it over the founder's clone first,
    on their machine: `python3 tools/drill.py <clone>` starts a session twice in a copy of the
    clone and its state, and asks the new refusals of every shell line its sessions ran. The

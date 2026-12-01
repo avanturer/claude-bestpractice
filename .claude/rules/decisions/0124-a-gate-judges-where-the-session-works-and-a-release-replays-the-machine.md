@@ -5,6 +5,9 @@ date: 2026-11-29
 ---
 
 ## Decision
+*Since card 0071 `check-fast` replays only where a parser it asks changed from `origin/main`
+(`REPLAY_WHEN` in the Makefile); `make replay` and the release run it whole.*
+
 **A call is judged in a repository only where the session works**: the project it was started
 in (`CLAUDE_PROJECT_DIR`), a tree under that or holding it, or one the plugin is in use in, with
 its Tier A folder or a session start's `migrations.json`. A write naming the plugin's own state
