@@ -435,6 +435,24 @@ class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
         self.held("tests/test_t.py")
         self.assertLess(time.monotonic() - started, 2.0)
 
+    def test_a_file_no_reader_can_follow_is_read_in_time(self):
+        """Each of these hung or crashed the freeze (#455 review): a chain `ast.parse` cannot nest
+        through, a glob of a dozen stars against a long name, a line of escaped quotes left open,
+        and JSON nested past the interpreter's depth."""
+        self.write("tests/deep.py", "from pathlib import Path\nR = Path(__file__).parent"
+                   + " / 'a'" * 60000 + "\n")
+        self.write("tests/" + "a" * 120 + ".json", "{}\n")
+        self.write("tests/stars.py", "from pathlib import Path\n"
+                   "FOUND = list(Path(__file__).parent.glob('*a*a*a*a*a*a*a*a*a*a*a*ab'))\n")
+        self.write("tests/quotes.js", '"' + '\\"' * 40000 + "\n")
+        self.write("tsconfig.json", "[" * 100000 + "]" * 100000 + "\n")
+        self.write("tests/test_t.py", "import deep\nimport stars\nDATA = 'quotes.js'\n")
+        self.write("tests/t.test.ts", "import {h} from '@/tests/kit'\n")
+        started = time.monotonic()
+        self.held("tests/test_t.py")
+        self.held("tests/t.test.ts")
+        self.assertLess(time.monotonic() - started, 5.0)
+
     def test_a_name_rebound_after_its_imports_settle_is_the_same_in_any_order(self):
         self.write("tests/a.py",
                    "from pathlib import Path\nROOT = Path(__file__).parent / 'adir'\n")

@@ -1268,8 +1268,8 @@ class _Walk:
     def matching(self, patterns: list[str] | list[str | None]) -> set[str]:
         """The files a glob of `patterns` (paths from the root, None for none) matches, as
         `pathlib` globs."""
-        compiled = [_glob_regex(pattern) for pattern in patterns if pattern is not None]
-        return {rel for rel in self.files if any(regex.fullmatch(rel) for regex in compiled)}
+        wanted = [pattern for pattern in patterns if pattern is not None]
+        return {rel for rel in self.files if any(_glob_matches(pattern, rel) for pattern in wanted)}
 
     def json_of(self, rel: str, commented: bool) -> Any:
         """The data of the JSON file `rel`, None where it is not JSON; `commented`: read as
@@ -1278,7 +1278,7 @@ class _Walk:
             text = _read(self.root / rel) or ""
             try:
                 self._parsed[rel] = json.loads(_jsonc(text) if commented else text)
-            except ValueError:
+            except (ValueError, RecursionError):
                 self._parsed[rel] = None
         return self._parsed[rel]
 
@@ -1398,7 +1398,7 @@ def _what_it_names(walk: _Walk, rel: str, text: str, code: bool
         modules, strings, imported = _python_names(tree, here, walk.files)
         opened, loaders = _python_paths(tree, rel, walk)
         return modules, [string.strip() for string in strings], imported, opened, loaders
-    strings = [match.group(2).strip() for match in _QUOTED.finditer(text)]
+    strings = [body.strip() for _, body in _quoted_strings(text)]
     if not code:
         return [], strings, set(), set(), set()
     return [], strings, _script_imports(walk, here, text), set(), _script_loaders(here, text)
@@ -1410,9 +1410,11 @@ def _dir_of(rel: str) -> str:
 
 
 def _parsed(text: str) -> ast.AST | None:
+    """The module `text` parses to; None for one that does not, or nests past what `ast.parse`
+    itself can recurse through (a `/ 'a'` chain fifty thousand long)."""
     try:
         return ast.parse(text)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
 
 
@@ -1747,8 +1749,7 @@ def _script_loaders(here: str, text: str) -> set[str]:
     """The directories a JavaScript or TypeScript file in `here` joins a run-time name onto: a
     template literal `./cases/${name}.json` or `${__dirname}/cases/${name}` (`here/cases`), or
     `path.join(__dirname, 'cases', name)`."""
-    found = {_template_dir(here, match.group(2)) for match in _QUOTED.finditer(text)
-             if match.group(1) == "`"}
+    found = {_template_dir(here, body) for quote, body in _quoted_strings(text) if quote == "`"}
     found |= {_joined_dir(here, match.group(1)) for match in _JS_JOINED.finditer(text)}
     return found - {None}  # type: ignore[return-value]
 
@@ -2040,21 +2041,66 @@ def _inside(path: str, folder: str) -> bool:
     return path != folder and (not folder or path.startswith(folder + "/"))
 
 
-def _glob_regex(pattern: str) -> re.Pattern[str]:
-    """`pattern`, a `pathlib` glob: `*` and `?` within one directory, `**` across any number."""
-    out = []
-    at = 0
-    while at < len(pattern):
-        if pattern.startswith("**/", at):
-            out.append("(?:.*/)?")
-            at += 3
-        elif pattern.startswith("**", at):
-            out.append(".*")
-            at += 2
+def _glob_matches(pattern: str, rel: str) -> bool:
+    """Whether the path `rel` matches `pattern`, a `pathlib` glob: `*` and `?` within one
+    directory, a `**` part across any number. Read part by part and each part by one pointer per
+    side, never by a regular expression: `*a*a*a…b` backtracked past a minute (#455 review)."""
+    parts, names = pattern.split("/"), rel.split("/")
+    reached = {0}
+    for part in parts:
+        if part == "**":
+            reached = set(range(min(reached), len(names) + 1)) if reached else set()
         else:
-            out.append({"*": "[^/]*", "?": "[^/]"}.get(pattern[at], re.escape(pattern[at])))
-            at += 1
-    return re.compile("".join(out))
+            reached = {at + 1 for at in reached
+                       if at < len(names) and _part_matches(part.replace("**", "*"), names[at])}
+        if not reached:
+            return False
+    return len(names) in reached
+
+
+def _part_matches(pattern: str, name: str) -> bool:
+    """Whether one directory's `name` matches `pattern` of `*` and `?`: the last `*` is
+    retried one character further each time, so the work is at most the two lengths multiplied."""
+    at = seen = 0
+    star = taken = -1
+    while seen < len(name):
+        if at < len(pattern) and pattern[at] in ("?", name[seen]):
+            at, seen = at + 1, seen + 1
+        elif at < len(pattern) and pattern[at] == "*":
+            star, taken, at = at, seen, at + 1
+        elif star >= 0:
+            taken += 1
+            at, seen = star + 1, taken
+        else:
+            return False
+    return all(char == "*" for char in pattern[at:])
+
+
+_A_QUOTE = re.compile("[\"'`]")
+
+
+def _quoted_strings(text: str) -> Iterator[tuple[str, str]]:
+    """(the quote, the body) of each string in `text` quoted by `"`, `'` or a backtick on one
+    line, a backslash escaping the next character. One pass: a quote left open ends its line's
+    reading, where a regular expression retried from every later quote, quadratic on a line of
+    `\\"` (#455 review)."""
+    at = 0
+    while True:
+        found = _A_QUOTE.search(text, at)
+        if found is None:
+            return
+        opened = found.start()
+        quote, scan = text[opened], opened + 1
+        while scan < len(text) and text[scan] not in (quote, "\n"):
+            scan += 2 if text[scan] == "\\" and text[scan + 1:scan + 2] != "\n" else 1
+        if scan < len(text) and text[scan] == quote:
+            yield quote, text[opened + 1:scan]
+            at = scan + 1
+        else:
+            newline = text.find("\n", scan)
+            if newline < 0:
+                return
+            at = newline + 1
 
 
 def _owned(walk: _Walk, rel: str) -> set[str]:
