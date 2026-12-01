@@ -524,7 +524,9 @@ def cmd_verify(ctx) -> int:
     """Make, now, the run that clears this tree's red record, where this plugin watches it; with
     no red record, rerun the branch's last run that failed with nothing passed since (the
     pre-push hook's, `evidence.failed_run`, #459). 0 when neither stands here afterwards, 1 while
-    a red record of this branch or that failed run does.
+    a red record of this branch or that failed run does. Where it cleared this branch's red record,
+    the status is the record's: an UNVERIFIED pass clears the record and writes no green, and the
+    failed run it leaves is the red run's own, not one to answer again.
 
     Only a run the plugin makes is evidence, and the only such runs were a Stop's and a push's:
     the merge was refused over the gate's own `pytest` in `backend/`, the session ran `pytest`,

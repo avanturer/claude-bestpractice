@@ -14,7 +14,7 @@ import sys
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import delivery, evidence
+from claude_bestpractice import delivery, evidence, witness
 
 SIX = "".join(f"def test_{n}():\n    assert True\n\n\n" for n in range(6))
 PASSES = "test:\n\tcd backend && python3 -m pytest -q -p no:cacheprovider\n"
@@ -139,6 +139,29 @@ class TestAnotherBranchsRedRecordHidesNoFailedRun(FailedPushCase):
         proc = self.verify()
         self.assertEqual(1, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("still on record", proc.stdout)
+
+    def test_a_rerun_that_fails_again_leaves_mains_record(self):
+        """Decision 0064: another branch's record is never dropped, and `record_red` keeps one
+        record per tree, so the rerun failing here would have written over `main`'s."""
+        self.a_failed_push_beside_mains_red_record(FAILS)
+        mains = evidence.red(self.ctx())
+        self.assertEqual(1, self.verify().returncode)
+        self.assertEqual(mains, evidence.red(self.ctx()))
+        self.assertIsNotNone(evidence.failed_run(self.ctx()))
+
+    def test_the_gates_own_pass_is_this_branchs_green(self):
+        """The second place a green is written (`_judge_witnessed`, the gate's own runner):
+        over `main`'s record of the same runner it records `feat/x`'s green and clears nothing."""
+        self.write("tests/test_api.py", SIX)
+        self.commit("six tests")
+        evidence.record_red(self.ctx(), ["pytest"], "1 failed, 5 passed in 0.1s", executed=6)
+        git(["checkout", "-q", "-b", "feat/x"], self.repo)
+        seen = witness.Witnessed(0, 6, 0, "6 passed in 0.1s", "pytest")
+        verdict = evidence._judge_witnessed(self.ctx(), seen, None, "")
+        self.assertTrue(verdict.ok and not verdict.unverified, verdict.reason)
+        self.assertEqual(["pytest"], (evidence.last_green(self.ctx()) or {}).get("command"))
+        self.assertEqual("main", (evidence.red(self.ctx()) or {}).get("branch"))
+        self.assertIsNone(evidence.last_green(self.ctx(), "main"))
 
 
 if __name__ == "__main__":

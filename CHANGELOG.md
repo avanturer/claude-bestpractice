@@ -47,8 +47,10 @@ its items below; the founder merges the chain whole.
   made again, and its pass answers it. Verify exits 1 while that run still stands. The FAILED
   sentence of `unproven` names `claude-bp verify`, then the next Stop and `git push`, and says a
   run in the session's own shell is not one. A red record another branch left in the tree hides
-  no failed run of this one: verify still answers it, and a pass here is this branch's green. No
-  repair: run records keep their shape.
+  no failed run of this one: verify still answers it, and a pass here is this branch's green.
+  A pass clears only this branch's red record (`clear_red`), and a rerun failing over another
+  branch's record leaves that record as it was (decision 0064). A record with no branch is read as
+  the asking branch's everywhere (`_of_branch`). No repair: run records keep their shape.
 
 ## v2.28.0
 

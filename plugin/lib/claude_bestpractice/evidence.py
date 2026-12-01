@@ -2960,7 +2960,14 @@ def _on_this_branch(ctx: GitContext, entry: dict) -> bool:
     """Whether `entry` is about the branch this tree has checked out, so a run here is of its
     code. A record of another branch stays in a tree that moved on: run on this branch's code,
     its pass would have cleared a failure nobody ran again."""
-    return str(entry.get("branch") or ctx.branch) == ctx.branch
+    return _of_branch(entry, ctx.branch)
+
+
+def _of_branch(entry: dict, branch: str) -> bool:
+    """Whether the red record `entry` is `branch`'s: the one reading every caller takes
+    (decision 0064). A record that names no branch is read as the branch asking, so a failure
+    it holds is named, never dropped as somebody else's."""
+    return str(entry.get("branch") or branch) == branch
 
 
 def _no_red_of_this_branch(ctx: GitContext) -> bool:
@@ -3120,7 +3127,7 @@ def red_problem(ctx: GitContext, branch: str = "") -> str:
     them (#287).
     """
     entry = red(ctx)
-    if not entry or (branch and entry.get("branch") != branch):
+    if not entry or (branch and not _of_branch(entry, branch)):
         return ""
     ran = " ".join(entry.get("command") or ["?"])
     gates = ", the Stop gate's own run" if _witnessed(list(entry.get("command") or [])) else ""
@@ -3228,7 +3235,12 @@ def _answer_the_failed_run(ctx: GitContext) -> tuple[str, Verdict | None, bool]:
     blocked = _why_nothing_clears_it(ctx, _as_record(failed))
     if blocked:
         return f"no run answers the failed run while {blocked}", None, False
+    theirs = red(ctx)
     named, verdict = _make_the_clearing_run(ctx, _as_record(failed))
+    if theirs is not None and red(ctx) != theirs:
+        # Another branch's record is that branch's failure, never dropped (decision 0064): a
+        # rerun failing here wrote over it, and this branch's failed run already stands for it.
+        store.write_json(store.tier_a(ctx, RED_SUITE_FILE), theirs)
     return named, verdict, verdict is not None and failed_run(ctx) is None and \
         not red_problem(ctx, ctx.branch)
 
