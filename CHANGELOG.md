@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.27.1
+
+- **A word of a shell line or a tool's path that can be no file's name never crashes a gate**
+  (#452): `grep -rn x <5,000 characters>` failed `pre-tool` closed on ENAMETOOLONG. Every
+  `is_file`/`is_dir`/`exists`/`is_symlink`/`resolve`/`realpath` under `plugin/` goes through
+  `hostos`, which answers "no such file", and a test fails on the raw call anywhere else; a NUL
+  in a tool's path is no path to git either.
+- **`+refreeze` sent while the session works lifts the freeze** (#453), on the write to the test and
+  by `claude-bp freeze --lift`, read back from the chat's transcript as `+merge` is: every gate
+  waits for the founder's word one way (`founder.awaited_word`), and the words are one list. The
+  freeze's refusal says a word sent mid-turn counts.
+- **Text beside a tool's result is never the founder's word**: a `+merge` there was read as one.
+
 ## v2.27.0
 
 Measured on this machine's chats: agents were most of the spend, and three causes the skill only
