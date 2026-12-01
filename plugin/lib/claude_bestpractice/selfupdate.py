@@ -1,4 +1,4 @@
-"""The plugin brings its own updates to disk (decision 0102), and takes `curated` back (0162).
+"""The plugin brings its own updates to disk (decision 0102), and takes `curated` back (0164).
 
 Claude Code updates a marketplace that is not Anthropic's only once its auto-update is turned
 on, and installs a plugin only when told to. The founder asked for neither step:

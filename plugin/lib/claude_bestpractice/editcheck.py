@@ -12,7 +12,7 @@ Linted at `PostToolBatch`, never at `PostToolUse` (#448). A Code Mode script's
 next pair is applied. Linted per call, pair 1's import was F401 because pair 2 had not yet
 written its use. PostToolBatch fires once every call has resolved, when the file on disk is the
 one the batch wrote, and it alone runs: one hook process per batch, not three per edit (card
-0105, decision 0162). Its `tool_calls` carry each call's input, `old_string`/`new_string`
+0105, decision 0164). Its `tool_calls` carry each call's input, `old_string`/`new_string`
 included, and no patch (measured on 2.1.333), so an edit's lines are where its `new_string`
 stands in the file the batch left (`written_in`, `lines_written`).
 

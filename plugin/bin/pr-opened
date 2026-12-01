@@ -34,7 +34,7 @@ its reply back from the transcript (`mergecheck.hear_the_reviews`).
 And, at `PostToolBatch`, the one that puts the lines a batch's `Edit`, `Write` and `MultiEdit`
 calls wrote to the project's own linter, once per file, on the file the whole batch wrote
 (decision 0112, #448). The edits reach no `PostToolUse` here: the batch's own calls say what
-they wrote, so one process per batch does what three per edit did (decision 0162). The edits
+they wrote, so one process per batch does what three per edit did (decision 0164). The edits
 have happened; this only says what the linter said.
 
 Fails open. A number that did not get learned costs a numbered merge its judgement and, once

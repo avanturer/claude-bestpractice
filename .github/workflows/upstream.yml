@@ -6,7 +6,7 @@ name: upstream
 # nothing has. Nothing is rebuilt here: the formats decide what the write gate refuses, so a
 # session reads the change before it lands.
 #
-# The skill packs this also refreshed left the plugin with card 0105 (decision 0162).
+# The skill packs this also refreshed left the plugin with card 0105 (decision 0164).
 
 on:
   schedule:

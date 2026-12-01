@@ -7,7 +7,7 @@ is what breaks when it is misunderstood.
 Extraction is exact for Python via `ast` and regex-based elsewhere. Regex parsing is wrong in
 the general case and right often enough for ranking, which only needs relative importance.
 
-The map handed to each subagent's task went with card 0105 (decision 0162): it ranked by the
+The map handed to each subagent's task went with card 0105 (decision 0164): it ranked by the
 identifiers in the task's text, and the founder writes prose, so it named unrelated files.
 """
 

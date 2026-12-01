@@ -623,7 +623,7 @@ claude plugin install landing-not-slop@claude-bestpractice
 ```
 
 The skill packs and `curated`, which brought them to every session, left with 2.29.0 (decision
-0162): about 780 tokens on every turn for advice no gate enforced. The plugin uninstalls
+0164): about 780 tokens on every turn for advice no gate enforced. The plugin uninstalls
 `curated` where it installed it, and Claude Code removes the packs at the next start
 (`forceRemoveDeletedPlugins`).
 

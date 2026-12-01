@@ -7,7 +7,7 @@ came from and at which commit (`UPSTREAM`), and this asks GitHub whether the ups
 moved past that commit. Run weekly by `.github/workflows/upstream.yml`, which files what moved in
 one issue, each line with the command that rebuilds the copy.
 
-The skill packs this also watched left the plugin with card 0105 (decision 0162).
+The skill packs this also watched left the plugin with card 0105 (decision 0164).
 
 Exit 0: nothing moved. 1: something moved, listed. 2: GitHub could not be asked.
 """

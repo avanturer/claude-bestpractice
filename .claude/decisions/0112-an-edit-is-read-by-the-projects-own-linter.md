@@ -12,6 +12,7 @@ ESLint where an `eslint.config.*` does, each only as installed in the project (a
 environment, `node_modules/.bin`) or, for ruff, on PATH. Run with `--no-fix`; never a formatter.
 Silent where nothing is configured, installed or found, and past ten seconds. Heard by
 `pr-opened`, on the PostToolUse entry it already has. `lint_on_edit off` stands it down.
+Since 0164 only PostToolBatch runs it, the lines read off the batch's own calls.
 
 ## Why
 > начни все реализовывать эффективно по времени понимая что это сделает только лучше

@@ -12,8 +12,8 @@ sessions in parallel, and reads almost none of the resulting code.
 ## Non-goals
 - **Not a memory engine.** The harness already stores and loads memory. This owns
   curation, not storage.
-- **Not a code reviewer.** Four first-party review paths already exist; this one reviews a
-  commit at the moment it is made and leaves the others alone. Since 2.1.215 the harness
+- **Not a code reviewer.** Four first-party review paths already exist; this one sends the
+  independent reviewer the diff a merge takes and leaves the others alone. Since 2.1.215 the harness
   no longer runs `/verify` or `/code-review` unasked, so nothing has to be disabled.
 - **Not a task manager, and never a second list.** The ledger is the only board, and it
   works because it is load-bearing: the Stop gate refuses a turn whose work no card

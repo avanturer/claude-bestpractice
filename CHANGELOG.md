@@ -31,6 +31,19 @@ its items below; the founder merges the chain whole.
   Repair 0071 drops what the old shape kept; a branch reviewed before asks one more round.
 - **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,
   «ок»). The record keeps them, and `+merge`, `+migration` and `+release` still count for the gates.
+- **Cut** (card 0105, decision 0164): the map handed to each subagent's task and its cache
+  (repair 0073); the skill packs, `curated`, `claude-bp skills` and the skill counting, about
+  1,110 always-on tokens in every session (the plugin uninstalls `curated` where it installed it,
+  Claude Code removes the packs at the next start); `review-commit` (repair 0072 removes its
+  reports and the board items it opened). `landing-not-slop` stays, installed on request:
+  `claude plugin install landing-not-slop@claude-bestpractice`.
+- **One hook process per batch of edits, not three per edit**: the project's linter reads the
+  lines found by each edit's `new_string` in the file the batch left (decision 0112 revised).
+  Repair 0074 removes the Tier B files nothing reads any more.
+- **Peer notices about one pair of sessions come as one message naming every file** (cards 0075,
+  0080), once no file has joined for 30 s.
+- **The independent reviewer may name a simpler change**, worth fixing and never blocking, only
+  with the lines it deletes.
 
 - **A URL password to a reserved documentation or test host is no credential** (#458, cards 0063
   and 0069, decision 0142): RFC 5737 addresses, `2001:db8::/32`, `example.com/.net/.org` and their
