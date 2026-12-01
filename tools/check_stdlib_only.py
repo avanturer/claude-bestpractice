@@ -24,7 +24,7 @@ _STDLIB_39 = {
     "importlib", "inspect", "io", "ipaddress", "itertools", "json", "locale", "logging", "math", "os",
     "pathlib", "pickle", "platform", "posixpath", "pprint", "queue", "random", "re", "runpy", "secrets",
     "select", "shlex", "shutil", "signal", "socket", "sqlite3", "stat", "statistics",
-    "string", "subprocess", "sys", "tempfile", "textwrap", "threading", "time", "token",
+    "string", "subprocess", "sys", "sysconfig", "tempfile", "textwrap", "threading", "time", "token",
     "tokenize", "traceback", "types", "typing", "unicodedata", "unittest", "urllib",
     "uuid", "warnings", "xml", "zipfile", "zlib", "__future__",
     # 3.11's, imported only where it is there (`freeze.section_hash` hashes whole without it).

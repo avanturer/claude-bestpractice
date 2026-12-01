@@ -37,8 +37,10 @@ goes through without it, lifts nothing and spends nothing, and is not read as mo
 nor put back by `--restore`. Any other write is refused as before, naming in one line what it
 would weaken. A shell line, a file that is not Python and a new runner file still take the word.
 After review (card 0068): an added `from X import` takes only the standard library or product
-code, a decorator only marks, a literal fixture or a patch, both texts are read as bytes in UTF-8,
-and only another card's own Write or Edit (`note_written`) leaves a window open.
+code, a decorator only marks or a patch, both texts are read as bytes in UTF-8, and only another
+card's own Write or Edit (`note_written`) leaves a window open. Card 0070: no fixture is added to
+a frozen file, and nothing added runs at collection (`_runs_refused`): a new class holds only defs
+and a docstring, a default or annotation is inert, a plain import is judged as a `from` one is.
 What the trunk carried in since the freeze is the trunk's, not an edit (`_reconciled`). Only
 pytest and go tests are run here; other runners' tests are frozen by hash and answered for by the
 repository's own `make ci` (decision 0121).
@@ -579,8 +581,6 @@ _SPELLING = ("id", "arg", "attr", "name", "asname")
 # What an added `from X import name` never takes names from, the standard library's `unittest`
 # included: what defines tests, fixtures and hooks (card 0068).
 _RUNNER_MODULES = frozenset({"pytest", "_pytest", "unittest", "pluggy"})
-# The only arguments an added `pytest.fixture` takes, each a literal: no `autouse`, no `name`.
-_FIXTURE_KEYWORDS = frozenset({"scope", "params", "ids"})
 _PATCHES = frozenset({"unittest.mock.patch", "mock.patch", "patch"})
 # The names a decorator is read by, and what an addition may bind each of them to.
 _DECORATOR_ROOTS = {"pytest": {"pytest"}, "unittest": {"unittest"},
@@ -643,8 +643,9 @@ def weakening(frozen_text: str | bytes, text: str | bytes, runner: bool,
     Every frozen statement stays, in order, its AST unchanged (a class: same header, its body
     judged the same way); what is new is a def, class or import at module level, or a `test*`
     method in a frozen class, binding no name the frozen text spells, none the runner calls by
-    its name, under no decorator but `pytest.mark.*`, a literal `pytest.fixture` and `patch` on a
-    test, none at all in a runner file. Comments and formatting are not in the AST."""
+    its name, under no decorator but `pytest.mark.*` and `patch` on a test, none at all in a
+    runner file, and running nothing at collection (`_runs_refused`). Comments and formatting are
+    not in the AST."""
     sources = [_bytes(frozen_text), _bytes(text)]
     if None in sources:
         return _UNREAD
@@ -759,7 +760,7 @@ def _addition_refused(scope: str, node: ast.stmt, spelled: set[str], runner: boo
     if why:
         return why
     return _name_refused(scope, _binds(node), spelled) or _import_refused(node, importable) \
-        or _definition_refused(_qualified(scope, getattr(node, "name", "")), node, runner)
+        or _runs_refused(_qualified(scope, getattr(node, "name", "")), node, runner)
 
 
 def _name_refused(scope: str, binds: list[tuple[str, str]], spelled: set[str]) -> str:
@@ -788,7 +789,15 @@ def _binds(node: ast.stmt) -> list[tuple[str, str]]:
 
 def _import_refused(node: ast.stmt, importable: Importable) -> str:
     """An added `from X import names` whose X is not the standard library or this tree's product
-    code: a test-side module's names may be fixtures, hooks or `setup_module` (card 0068)."""
+    code: a test-side module's names may be fixtures, hooks or `setup_module` (card 0068). A plain
+    `import X` the same way, its module run at collection (card 0070); the runner's own module
+    (`import pytest`) binds a module, never a name the runner collects."""
+    if isinstance(node, ast.Import):
+        odd = [alias.name for alias in node.names
+               if alias.name.split(".")[0] not in _RUNNER_MODULES
+               and not importable(ast.ImportFrom(module=alias.name, names=[], level=0))]
+        return (f"adds import {', '.join(odd)}: modules are imported only from the standard "
+                "library and this tree's product code") if odd else ""
     if not isinstance(node, ast.ImportFrom) or importable(node):
         return ""
     names = ", ".join(alias.name for alias in node.names)
@@ -867,34 +876,106 @@ def _kind_refused(scope: str, node: ast.stmt) -> str:
     return f"adds {kind} {_where(scope)}"
 
 
+def _runs_refused(qualified: str, node: ast.stmt, runner: bool) -> str:
+    """What the definition `node` added runs while pytest collects it, or a fixture it adds: its
+    decorators, defaults and annotations, a new class's bases and body, each of its methods judged
+    the same way (card 0070)."""
+    methods = node.body if isinstance(node, ast.ClassDef) else []
+    judged = [(qualified, node), *((f"{qualified}.{item.name}", item) for item in methods
+                                   if isinstance(item, _FUNCTIONS))]
+    for name, item in judged:
+        why = _definition_refused(name, item, runner) or _signature_refused(name, item) \
+            or (_class_refused(name, item) if isinstance(item, ast.ClassDef) else "")
+        if why:
+            return why
+    return ""
+
+
+def _signature_refused(qualified: str, node: ast.stmt) -> str:
+    """A default or annotation of the function `node` that is not inert (`_inert`): Python runs
+    it when the def runs, at import, so at collection."""
+    if not isinstance(node, _FUNCTIONS):
+        return ""
+    arguments = node.args
+    every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs,
+             *(argument for argument in (arguments.vararg, arguments.kwarg) if argument)]
+    values = [*arguments.defaults, *(value for value in arguments.kw_defaults if value),
+              *(argument.annotation for argument in every if argument.annotation),
+              *([node.returns] if node.returns else [])]
+    odd = next((value for value in values if not _inert(value)), None)
+    return "" if odd is None else (
+        f"adds {qualified} with {ast.unparse(odd)[:120]} for a default or annotation, which runs "
+        "at collection: only constants, names, attributes, and subscripts or tuples of those")
+
+
+def _class_refused(qualified: str, node: ast.ClassDef) -> str:
+    """A new class's base or keyword that is not inert, or a statement in its body other than a
+    def or its docstring: the body runs at import, so at collection."""
+    odd = next((value for value in [*node.bases, *(keyword.value for keyword in node.keywords)]
+                if not _inert(value)), None)
+    if odd is not None:
+        return (f"adds {qualified} on {ast.unparse(odd)[:120]}, which runs at collection: a base "
+                "or keyword is only constants, names, attributes, and subscripts or tuples of those")
+    body = node.body[1:] if _a_docstring(node.body[0]) else node.body
+    stray = next((item for item in body if not isinstance(item, _FUNCTIONS)), None)
+    if stray is None:
+        return ""
+    kind = _STATEMENTS.get(type(stray).__name__, f"a {type(stray).__name__.lower()} statement")
+    return f"adds {qualified} holding {kind}: a new class holds only defs and a docstring"
+
+
+def _a_docstring(node: ast.stmt) -> bool:
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) \
+        and isinstance(node.value.value, str)
+
+
+def _inert(node: ast.expr) -> bool:
+    """A literal, a name, an attribute of an inert value, or a subscript or tuple of inert ones:
+    what is read, never called. Its nesting is the parser's, which brackets bound."""
+    pending = [node]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, ast.Attribute):
+            pending.append(item.value)
+        elif isinstance(item, ast.Subscript):
+            pending += [item.value, item.slice]
+        elif isinstance(item, ast.Tuple):
+            pending += item.elts
+        elif not isinstance(item, (ast.Name, ast.Constant)) and not _a_literal(item):
+            return False
+    return True
+
+
 def _definition_refused(qualified: str, node: ast.stmt, runner: bool) -> str:
-    """A decorator other than `pytest.mark.*`, a `pytest.fixture` of literal `scope`, `params`
-    or `ids` alone, or `patch(...)` on a `test*` function; any decorator in a runner file."""
+    """A `pytest.fixture` in any form (card 0070: one named as a fixture the frozen tests reach by
+    a string or through another fixture takes its place); a decorator other than `pytest.mark.*`
+    or `patch(...)` on a `test*` function; any decorator in a runner file."""
     decorators = getattr(node, "decorator_list", [])
+    fixture = next((decorator for decorator in decorators if _decorator_name(decorator)
+                    == "pytest.fixture"), None)
+    if fixture is not None:
+        return (f"adds {qualified} under @{ast.unparse(fixture)[:120]}, which adds a fixture: "
+                "new fixtures go in a new file")
     odd = next((decorator for decorator in decorators if not _known_decorator(decorator, node)),
                None)
     if odd is not None:
         return (f"adds {qualified} under @{ast.unparse(odd)[:120]}: an addition takes only "
-                "pytest.mark, a pytest.fixture of literal scope, params or ids, and patch on a test")
+                "pytest.mark and patch on a test")
     if runner and decorators:
         return f"adds {qualified} under a decorator in a runner file"
     return ""
 
 
 def _known_decorator(decorator: ast.expr, node: ast.stmt) -> bool:
-    call = decorator if isinstance(decorator, ast.Call) else None
-    name = _dotted_name(call.func if call else decorator)
+    name = _decorator_name(decorator)
     if name.startswith("pytest.mark."):
         return True
-    if name == "pytest.fixture":
-        return call is None or _a_plain_fixture(call)
-    return name in _PATCHES and call is not None and _a_test_function(node)
+    return name in _PATCHES and isinstance(decorator, ast.Call) and _a_test_function(node)
 
 
-def _a_plain_fixture(call: ast.Call) -> bool:
-    """`pytest.fixture(...)` given only literal `scope`, `params` or `ids`."""
-    return not call.args and all(keyword.arg in _FIXTURE_KEYWORDS and _a_literal(keyword.value)
-                                 for keyword in call.keywords)
+def _decorator_name(decorator: ast.expr) -> str:
+    """`a.b` for `@a.b` and `@a.b(...)`."""
+    return _dotted_name(decorator.func if isinstance(decorator, ast.Call) else decorator)
 
 
 def _a_test_function(node: ast.stmt) -> bool:

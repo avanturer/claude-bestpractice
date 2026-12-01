@@ -93,10 +93,12 @@ class TestADecoratorIsOneTheGateKnows(FrozenTestCase):
                                        "    return None\n"), r"_quiet_db")
 
     def test_a_fixture_given_a_positional_argument_is_refused(self):
-        """Where one with literal `scope` and `params` goes through."""
-        self.goes_through(self.added('@pytest.fixture(scope="module", params=[2])\n'
-                                     "def two(request):\n    return request.param\n\n\n"
-                                     "def test_new_is_two(two):\n    assert new() == two\n"))
+        """And so is one with literal `scope` and `params`: no new fixture in a frozen file, since
+        one may replace a conftest fixture the frozen tests reach by name alone (card 0070)."""
+        self.refused_naming(self.added('@pytest.fixture(scope="module", params=[2])\n'
+                                       "def two(request):\n    return request.param\n\n\n"
+                                       "def test_new_is_two(two):\n    assert new() == two\n"),
+                            r"fixture")
         self.refused_naming(self.added("@pytest.fixture('module')\ndef two():\n    return 2\n"),
                             r"two")
 
