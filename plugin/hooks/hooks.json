@@ -59,15 +59,6 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/pre-tool\"",
             "timeout": 15,
             "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/review-commit\"",
-            "if": "Bash(git commit:*)",
-            "timeout": 300,
-            "asyncRewake": true,
-            "rewakeMessage": "claude-bestpractice finished reviewing your commit.",
-            "statusMessage": "claude-bestpractice: reviewing"
           }
         ]
       }

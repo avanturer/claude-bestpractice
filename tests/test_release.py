@@ -350,7 +350,7 @@ class TestTranslationsStayInStep(unittest.TestCase):
 
     def test_the_gate_table_covers_the_same_gates_everywhere(self) -> None:
         gates = {
-            "setup", "session-start", "prompt-capture", "pre-tool", "review-commit",
+            "setup", "session-start", "prompt-capture", "pre-tool",
             "worktree-create", "subagent-brief", "checkpoint", "evidence-gate",
         }
         for rel in READMES:

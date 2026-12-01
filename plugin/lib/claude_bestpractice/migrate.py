@@ -2747,6 +2747,44 @@ def _old_starts_dropped(path: Path) -> bool:
         raise Unfinished("") from exc
 
 
+# What the commit review kept (card 0105, E2): its reports in each tree's Tier A, and the findings
+# it had raised already, in Tier B. Its findings on the board are closed: nothing refreshes them.
+_COMMIT_REVIEW_REPORTS = "reviews"
+_COMMIT_REVIEW_RAISED = "review-raised.json"
+
+
+def _let_go_of_the_commit_review(ctx: GitContext) -> str:
+    """Card 0105 (E2): `review-commit` is gone. Its reports, the findings it had raised, and its
+    open items on the board go with it."""
+    import shutil
+
+    removed = 0
+    for tree in _trees_of(ctx):
+        reports = tree / store.TIER_A_DIRNAME / _COMMIT_REVIEW_REPORTS
+        if hostos.is_dir(reports):
+            shutil.rmtree(reports, ignore_errors=True)
+            removed += 1
+    raised = store.tier_b(ctx, _COMMIT_REVIEW_RAISED)
+    if hostos.is_file(raised):
+        raised.unlink()
+    closed = _close_the_commit_reviews_findings(ctx)
+    said = [f"{removed} tree(s)' commit review reports" if removed else "",
+            f"{closed} commit review finding(s) on the board" if closed else ""]
+    return ("the commit review is gone: removed " + " and ".join(s for s in said if s)) if any(said) else ""
+
+
+def _close_the_commit_reviews_findings(ctx: GitContext) -> int:
+    """Close the commit review's findings on the board. How many."""
+    from . import board
+
+    closed = [str(item["id"]) for item in board.open_items(ctx, with_provenance=False, limit=None)
+              if str(item.get("id") or "").startswith("review-")
+              and "review finding" in str(item.get("text") or "")]
+    for item_id in closed:
+        board.close_open_item(ctx, item_id)
+    return len(closed)
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2828,6 +2866,7 @@ _REPAIRS = {
     "0069-let-go-of-helpers-no-frozen-test-reaches": (1, _let_go_of_helpers_no_frozen_test_reaches),
     "0070-move-decisions-out-of-the-rules": (1, _move_decisions_out_of_the_rules),
     "0071-reviews-name-their-diff": (1, _reviews_name_their_diff),
+    "0072-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
 }
 
 
