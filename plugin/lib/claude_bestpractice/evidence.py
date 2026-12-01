@@ -38,8 +38,9 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from . import __version__, freeze, hookio, hostos, plan, redact, store, suites, testcount, witness
 from .gitctx import GitContext, quiet_env
@@ -84,6 +85,9 @@ class Artifact:
     # exception the code under test raised. The code answered there, so the gate never runs
     # those a second time (decision 0034), and one of them makes the run a verdict (#339).
     answered: int = 0
+    # The seconds the report's cases took, by the file it says each lives in (`file=`, which
+    # pytest writes under `junit_family=xunit1`): where a heavy suite spends.
+    seconds: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -96,6 +100,10 @@ class Verdict:
     # (the founder could never finish) nor pretend (that is what "no enforcement" looks
     # like): let the turn end and put it on the permanent record.
     unverified: bool = False
+    # The gate's own run this verdict judged (`witness.Witnessed`), where it drove one.
+    ran: Any = None
+    # Whether that run was the card's tests alone (`the_cards_tests`), which nothing records.
+    cards_tests: bool = False
 
 
 def find_artifacts(root: Path, globs: list[str]) -> list[Path]:
@@ -146,7 +154,22 @@ def _parse_junit(path: Path, mtime: float) -> Artifact | None:
     disconnected, answered = _junit_broken_by(root)
     return Artifact(path, mtime, passed, total, failed, detail, skipped,
                     failures=_junit_failures(root), errors=errors, first=_junit_first(root),
-                    disconnected=disconnected, answered=answered)
+                    disconnected=disconnected, answered=answered, seconds=_junit_seconds(root))
+
+
+def _junit_seconds(root: "ET.Element") -> dict[str, float]:
+    """The seconds the cases took, by the `file` each names; {} where the writer names none."""
+    found: dict[str, float] = {}
+    for case in root.iter("testcase"):
+        where = (case.get("file") or "").strip()
+        if not where:
+            continue
+        try:
+            spent = float(case.get("time") or 0)
+        except ValueError:
+            spent = 0.0
+        found[where] = found.get(where, 0.0) + spent
+    return found
 
 
 # What a database driver or a socket says when the connection a test was given is lost or never
@@ -214,7 +237,7 @@ def _junit_failures(root: "ET.Element") -> tuple[str, ...]:
         where = (case.get("file") or "").strip()
         if where and where not in out:
             out.append(where)
-    return tuple(out[:8])
+    return tuple(out)
 
 
 # How much of the first broken test's message a verdict carries: enough for the exception and
@@ -599,7 +622,8 @@ def run_suite(ctx: GitContext, command: list[str], where: Path | None = None,
 
 
 def verify(ctx: GitContext, globs: list[str], changed: list[str], command: list[str] | None = None,
-           plan: list | None = None, deadline: float | None = None) -> Verdict:
+           plan: list | None = None, deadline: float | None = None,
+           only: list[str] | None = None) -> Verdict:
     """Tier 1: the suite must have actually run, here, on this code, and passed.
 
     `changed` is passed in rather than recomputed so the caller decides what counts as
@@ -616,6 +640,11 @@ def verify(ctx: GitContext, globs: list[str], changed: list[str], command: list[
     here shares it — the plan, and the repository's command after it. It is the caller's,
     who names the Stop's one clock. Left out, the plan starts its own
     clock and a lone repository-wide run is given the whole budget, as before.
+
+    `only` is the card's tests (`the_cards_tests`): the gate's own pytest runs those files
+    alone, in the suites of `plan` that cover them, and nothing is recorded of it — no green,
+    no red, no run (decision 0159). Where they could not be run so, the whole suite is. The
+    Stop gate alone passes it; `claude-bp verify` (`verify_now`) never does.
     """
     if not changed:
         return Verdict(True, "no changes to verify")
@@ -627,7 +656,7 @@ def verify(ctx: GitContext, globs: list[str], changed: list[str], command: list[
 
     wide = list(command or ())
     if plan:
-        settled = _verify_the_plan(ctx, globs, changed, plan, deadline, bool(wide))
+        settled = _settled_by_the_plan(ctx, globs, changed, plan, deadline, bool(wide), only)
         if settled is not None:
             return settled
         if any(not suite.path for suite in plan):
@@ -643,8 +672,114 @@ def verify(ctx: GitContext, globs: list[str], changed: list[str], command: list[
     return _verify_by_reading(ctx, globs, changed)
 
 
+# What every test's run leans on whatever file is named: a lockfile is the environment itself.
+LOCKFILES = ("uv.lock", "poetry.lock")
+# Files whose pytest section bends every test (`[tool.pytest.ini_options]`, `[tool:pytest]`,
+# `[pytest]`): any change to one owes the whole suite, whatever part of it changed.
+SHARED_CONFIGS = ("pyproject.toml", "setup.cfg", "tox.ini")
+
+
+class CardsTestsStopped(witness.FounderSpoke):
+    """The founder wrote while the card's tests ran, and the run was stopped: no run of the
+    suite, so not one a merge should read as cut short. A whole run the card's tests fell back
+    to raises `witness.FounderSpoke` itself, and is recorded as cut short (decision 0044)."""
+
+
+def the_cards_tests(ctx: GitContext, changed: list[str], plan: list) -> list[str]:
+    """The files a Stop over uncommitted work runs in place of the whole suite, from the top of
+    the tree and sorted; [] where the whole suite is owed (decision 0159).
+
+    The card's tests: the acceptance tests frozen for any card of this tree (`freeze.applying`)
+    and the test files changed since the baseline, that are still on disk, that the gate's
+    pytest runs (`witness.SUFFIX`), that a suite of `plan` covers and does not leave out
+    (`witness.left_out`: a path named to pytest is run past every `--ignore`). Only over a dirty
+    tree, with no red record of this branch, every suite of `plan` driven by the gate's own
+    pytest, and nothing changed that bends every test: a conftest, a support file of the tests,
+    a runner's file, a lockfile. A change with no such test runs the whole suite, so product
+    code no test was touched for is never let through on nothing.
+    """
+    if _owes_the_whole_suite(ctx, changed, plan):
+        return []
+    candidates = _tests_of_the_card(ctx, changed)
+    if not candidates:
+        return []
+    left_out = [witness.left_out(ctx, suite.root(ctx)) for suite in plan]
+    picked = sorted(rel for rel in candidates
+                    if any(suite.covers(rel) and not _left_out_of(suite, rel, skipped)
+                           for suite, skipped in zip(plan, left_out)))
+    if _a_suite_left_unrun(plan, changed, picked):
+        return []
+    return picked
+
+
+def _a_suite_left_unrun(plan: list, changed: list[str], picked: list[str]) -> bool:
+    """Whether a file changed belongs to a suite none of the card's tests is in: `backend/`'s
+    test beside an edit to `worker/app.py` would leave the worker's code unrun. A file belongs
+    to the deepest suite of `plan` that covers it, and one under none leaves it unrun too."""
+    def owner(rel: str) -> str | None:
+        return max((suite.path for suite in plan if suite.covers(rel)), key=len, default=None)
+    tested = {owner(rel) for rel in picked}
+    return any(owner(rel) not in tested for rel in changed)
+
+
+def _owes_the_whole_suite(ctx: GitContext, changed: list[str], plan: list) -> bool:
+    """Whether nothing short of the whole suite answers this Stop: no plan, a clean tree, a red
+    record of this branch, a suite another runner answers for, a change that bends every test."""
+    if not plan or tree_hash(ctx):
+        return True
+    entry = red(ctx)
+    if entry and _on_this_branch(ctx, entry):
+        return True
+    if any(witness.detect(suite.root(ctx)) != "pytest" for suite in plan):
+        return True
+    return any(_bends_every_test(ctx, rel) for rel in changed)
+
+
+def _bends_every_test(ctx: GitContext, rel: str) -> bool:
+    """A conftest or other support file of the tests, a runner's file, a file that may hold the
+    runner's section (read by name, not by section: an edit beside it may be to that section),
+    a lockfile."""
+    support = testcount.a_test_path(rel, ctx) and not testcount.a_test_path(rel, ctx, support=False)
+    name = PurePosixPath(rel).name
+    return bool(support or freeze.frozen_by_name(rel) or name in LOCKFILES or name in SHARED_CONFIGS)
+
+
+def _tests_of_the_card(ctx: GitContext, changed: list[str]) -> set[str]:
+    """The acceptance tests frozen for any card of this tree and the test files changed, that
+    the gate's pytest runs and that are still on disk."""
+    frozen = [str(rel) for record in freeze.applying(ctx) for rel in record.get("acceptance") or []]
+    tests = [rel for rel in changed if testcount.a_test_path(rel, ctx, support=False)]
+    return {rel for rel in [*frozen, *tests] if rel.endswith(witness.SUFFIX["pytest"])
+            and hostos.is_file(ctx.worktree_root / rel)}
+
+
+
+def _left_out_of(suite, rel: str, skipped: list[str]) -> bool:
+    """Whether the gate's run of `suite` leaves `rel` out, by what `witness.left_out` named
+    (`skipped`, from the suite's directory): `witness_exclude`, or ignored by git."""
+    inside = rel[len(suite.path):] if suite.path else rel
+    return any(inside == name.strip("/") or inside.startswith(name.strip("/") + "/")
+               for name in skipped)
+
+
+def _settled_by_the_plan(ctx: GitContext, globs: list[str], changed: list[str], plan: list,
+                         deadline: float | None, stand_in: bool,
+                         only: list[str] | None) -> Verdict | None:
+    """The plan's answer: the card's tests alone where `only` names some and they could be run so,
+    and every suite of it otherwise."""
+    if only:
+        try:
+            narrowed = _verify_the_plan(ctx, globs, changed, plan, deadline, False, only)
+        except witness.FounderSpoke:
+            raise CardsTestsStopped() from None
+        if narrowed is not None:
+            return narrowed
+    return _verify_the_plan(ctx, globs, changed, plan, deadline, stand_in)
+
+
 def _verify_the_plan(ctx: GitContext, globs: list[str], changed: list[str], plan: list,
-                     deadline: float | None = None, stand_in: bool = False) -> Verdict | None:
+                     deadline: float | None = None, stand_in: bool = False,
+                     only: list[str] | None = None) -> Verdict | None:
     """Run the suites this change touched. None when the plan could not answer for them.
 
     A hard failure in any suite settles the turn immediately — there is nothing a later
@@ -660,22 +795,31 @@ def _verify_the_plan(ctx: GitContext, globs: list[str], changed: list[str], plan
 
     A suite that could not be witnessed at all is weighed by `_plan_answered`; `stand_in` is
     whether a repository-wide command exists to answer for one when nothing here already has.
+    With `only`, the suites covering none of those files are not run.
     """
     deadline = time.time() + witness.timeout_for() if deadline is None else deadline
     answers: list = []
     unreached: list = []
     unwitnessed: list = []
     for suite in plan:
+        mine = _covered_by(suite, only)
+        if mine is not None and not mine:
+            continue
         if time.time() >= deadline:
             unreached.append(suite)
             continue
-        verdict = _verify_one(ctx, globs, changed, suite, deadline)
+        verdict = _verify_one(ctx, globs, changed, suite, deadline, mine)
         if verdict is not None and not verdict.ok:
             return verdict
         (unwitnessed if verdict is None else answers).append((suite, verdict))
     if not _plan_answered(answers, unwitnessed, stand_in):
         return None
     return _plan_verdict(answers, unreached)
+
+def _covered_by(suite, only: list[str] | None) -> list[str] | None:
+    """Those of `only` the suite covers; None where the run is not narrowed."""
+    return None if only is None else [rel for rel in only if suite.covers(rel)]
+
 
 
 def _plan_answered(answers: list, unwitnessed: list, stand_in: bool) -> bool:
@@ -723,11 +867,25 @@ def _plan_verdict(answers: list, unreached: list) -> Verdict:
         return soft
     if len(answers) == 1:
         return answers[0][1]
-    return Verdict(True, "; ".join(f"{suite.label}: {v.reason[:300]}" for suite, v in answers))
+    return Verdict(True, "; ".join(f"{suite.label}: {v.reason[:300]}" for suite, v in answers),
+                   ran=_runs_together([v.ran for _, v in answers if v.ran is not None]),
+                   cards_tests=any(v.cards_tests for _, v in answers))
+
+
+def _runs_together(runs: list) -> Any:
+    """The gate's own runs of several suites as one: their tests and their files' seconds added
+    up. None where it drove none."""
+    if not runs:
+        return None
+    timed: dict[str, float] = {}
+    for one in runs:
+        for rel, seconds in one.timed.items():
+            timed[rel] = timed.get(rel, 0.0) + seconds
+    return replace(runs[0], executed=sum(one.executed for one in runs), timed=timed)
 
 
 def _verify_one(ctx: GitContext, globs: list[str], changed: list[str], suite,
-                deadline: float | None = None) -> Verdict | None:
+                deadline: float | None = None, only: list[str] | None = None) -> Verdict | None:
     """Witness ONE suite, in its own directory. None when nothing could be witnessed.
 
     The suite is run every time there is something material to verify. An earlier version
@@ -749,20 +907,23 @@ def _verify_one(ctx: GitContext, globs: list[str], changed: list[str], suite,
         return None
 
     tree = tree_hash(ctx)
-    standing = _standing_failure(ctx, suite, tree, globs)
+    standing = None if only is not None else _standing_failure(ctx, suite, tree, globs)
     if standing is not None:
         return standing
-    return _run_one(ctx, globs, changed, suite, tree, deadline)
+    return _run_one(ctx, globs, changed, suite, tree, deadline, only)
 
 
 def _run_one(ctx: GitContext, globs: list[str], changed: list[str], suite, tree: str,
-             deadline: float | None = None) -> Verdict | None:
+             deadline: float | None = None, only: list[str] | None = None) -> Verdict | None:
     """Run ONE suite now, the gate's way, and record what it found. None when nothing could
     be witnessed and the suite has no command of its own to run.
 
     Apart from `_verify_one` so that a run asked for by name (`verify_now`) is a run, and never
     the failure remembered for `tree` (decision 0013): asking for one is the point, as a report
     of the suite passing already buys one (decision 0034).
+
+    `only` is the card's tests in this suite: pytest is handed those files, and nothing else
+    runs in their place — not the suite's own command (None).
     """
     own = _own_code_first(suite.root(ctx), witness.python_for(suite.root(ctx), ctx.worktree_root))
     seconds = None if deadline is None else deadline - time.time()
@@ -778,8 +939,13 @@ def _run_one(ctx: GitContext, globs: list[str], changed: list[str], suite, tree:
     # ran out. Only the project's own command carried one.
     nonce = _issue_nonce(ctx)
     try:
-        seen = witness.run(ctx, {VERIFYING_ENV: nonce, **own}, suite.root(ctx), seconds)
+        seen = (witness.run(ctx, {VERIFYING_ENV: nonce, **own}, suite.root(ctx), seconds)
+                if only is None else
+                witness.run(ctx, {VERIFYING_ENV: nonce, **own}, suite.root(ctx), seconds, only))
     except witness.RanOutOfTime as killed:
+        if only is not None:
+            # Nothing is read in place of the card's tests: the whole suite is owed instead.
+            return None
         # FALLS THROUGH, and this is the whole correction. A suite longer than the hook
         # lives cannot be witnessed here by anyone — the harness kills the process, and no
         # setting can grant time it does not have. Refusing outright left the repository
@@ -789,8 +955,9 @@ def _run_one(ctx: GitContext, globs: list[str], changed: list[str], suite, tree:
     finally:
         _retire_nonce(ctx, nonce)
     if seen is not None:
-        return _judge_witnessed(ctx, seen, suite, tree, own)
-    if not suite.command:
+        return replace(_judge_witnessed(ctx, seen, suite, tree, own, only), ran=seen,
+                       cards_tests=only is not None)
+    if not suite.command or only is not None:
         # Nothing of its own to start. Only a run asked for by name meets one: a suite the gate
         # plans carries the command it was planned with.
         return None
@@ -827,7 +994,7 @@ def failing_files(ctx: GitContext, verdict: "Verdict") -> list[str]:
         rel = candidate.lstrip("./")
         if rel not in out and hostos.is_file(ctx.worktree_root / rel):
             out.append(rel)
-    return out[:8]
+    return out
 
 
 def not_this_trees_code(ctx: GitContext, failing: list[str], changed: list[str]) -> str:
@@ -1273,24 +1440,21 @@ def _verify_by_declared_command(
 
 
 def _judge_witnessed(ctx: GitContext, seen: witness.Witnessed, suite=None, tree: str = "",
-                     env: dict[str, str] | None = None) -> Verdict:
+                     env: dict[str, str] | None = None, only: list[str] | None = None) -> Verdict:
     """A run this gate drove itself. The only path here that reads no project-authored number.
 
     `env` is what the run was started with, so that where a package imports from is asked
-    of the same environment that imported it.
+    of the same environment that imported it. `only` is the card's tests, where the run was of
+    those files alone: judged the same way, held to what those files declare, and recorded
+    nowhere — a red, a green or a run of part of the suite would be read as the suite's.
     """
     command = [seen.runner]
     root = _root_of(ctx, suite)
     if seen.lost_connection:
         return _lost_its_connection(ctx, seen)
-    if not seen.ran_nothing and (seen.failed or seen.returncode != 0):
-        record_red(ctx, command, seen.tail, suite, tree, executed=seen.executed)
-        return Verdict(
-            False,
-            f"The suite FAILS on the code as it stands — {seen.failed} failing of "
-            f"{seen.executed} run by the gate itself with {seen.runner}."
-            f"{_what_broke(seen)}\n{seen.tail}" + behind_the_trunk(ctx) + f"\n{WATCHED}",
-        )
+    broke = _red_of(ctx, seen, suite, tree, only)
+    if broke is not None:
+        return broke
     if seen.executed == 0:
         return Verdict(
             False,
@@ -1310,6 +1474,8 @@ def _judge_witnessed(ctx: GitContext, seen: witness.Witnessed, suite=None, tree:
             "editable install: `pip install -e .` from this directory fixes it.",
             unverified=True,
         )
+    if only is not None:
+        return _the_cards_tests_judged(ctx, seen, only)
     short = _short_of_the_tree(ctx, seen, suite)
     if short is not None:
         return short
@@ -1318,6 +1484,46 @@ def _judge_witnessed(ctx: GitContext, seen: witness.Witnessed, suite=None, tree:
         record_green(ctx, command, suite, tree)
     return Verdict(True, f"{seen.executed} test(s) run by the gate itself via {seen.runner}"
                          + _recovered(seen))
+
+def _red_of(ctx: GitContext, seen: witness.Witnessed, suite, tree: str,
+             only: list[str] | None) -> Verdict | None:
+    """The refusal of a run that broke, recorded red unless it was of the card's tests alone;
+    None where it did not break."""
+    if seen.ran_nothing or not (seen.failed or seen.returncode != 0):
+        return None
+    if only is None:
+        record_red(ctx, [seen.runner], seen.tail, suite, tree, executed=seen.executed)
+    what = "The run of the card's tests FAILS" if only is not None else "The suite FAILS"
+    root = _root_of(ctx, suite)
+    return Verdict(
+        False,
+        f"{what} on the code as it stands — {seen.failed} failing of "
+        f"{seen.executed} run by the gate itself with {seen.runner}."
+        f"{_what_broke(seen)}\n{seen.tail}" + behind_the_trunk(ctx) + f"\n{WATCHED}",
+        artifact=Artifact(ctx.worktree_root / seen.kept if seen.kept else root, 0.0, False,
+                          seen.executed, seen.failed, _detail(seen.executed, seen.failed, 0),
+                          failures=seen.failures),
+    )
+
+
+
+def _the_cards_tests_judged(ctx: GitContext, seen: witness.Witnessed, only: list[str]) -> Verdict:
+    """A pass of the card's tests alone: UNVERIFIED where the run fell short of what those files
+    declare (a skip mark, a declaration deleted after it), as a run of the suite is held to the
+    tree. Never held to the ceiling above the count: one parametrised declaration is forty cases,
+    and in a file or two that is no forgery but the ordinary case, the count being the gate's own
+    report's. Records nothing."""
+    declared = testcount.declared_in([ctx.worktree_root / rel for rel in only])
+    if declared and testcount.shortfall(declared, seen.executed) >= NARROW_RUN_SHORTFALL:
+        return Verdict(
+            True,
+            f"{seen.runner} passed {seen.executed} test(s) of the card's tests, but "
+            f"{', '.join(only[:8])} declare {declared}. Something skipped or removed them, so "
+            f"this is not a witnessed pass of the card's tests.\n{seen.tail}",
+            unverified=True,
+        )
+    return Verdict(True, f"{seen.executed} test(s) of the card's tests run by the gate itself via "
+                         f"{seen.runner}" + _recovered(seen))
 
 
 def _lost_its_connection(ctx: GitContext, seen: witness.Witnessed) -> Verdict:

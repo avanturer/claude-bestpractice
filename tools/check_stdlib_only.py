@@ -22,7 +22,7 @@ _STDLIB_39 = {
     "configparser", "contextlib", "copy", "csv", "ctypes", "dataclasses", "datetime", "difflib", "enum", "errno",
     "fcntl", "filecmp", "fnmatch", "functools", "glob", "hashlib", "heapq", "hmac", "html", "http",
     "importlib", "inspect", "io", "itertools", "json", "locale", "logging", "math", "os",
-    "pathlib", "pickle", "platform", "posixpath", "pprint", "queue", "random", "re", "runpy", "secrets",
+    "pathlib", "pickle", "platform", "posixpath", "pprint", "queue", "random", "re", "resource", "runpy", "secrets",
     "select", "shlex", "shutil", "signal", "socket", "sqlite3", "stat", "statistics",
     "string", "subprocess", "sys", "tempfile", "textwrap", "threading", "time", "token",
     "tokenize", "traceback", "types", "typing", "unicodedata", "unittest", "urllib",

@@ -43,12 +43,14 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import tempfile
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import hookio, hostos, testcount
@@ -179,6 +181,11 @@ class Witnessed:
     # reports were written to a temp directory deleted with the run, so the one thing that
     # could tell a database under load from a broken fixture was gone before anybody read it.
     kept: str = ""
+    # From the run's own report, from the top of the tree: the files the tests that broke live
+    # in, every one, and the seconds each test file took. The 25 lines of the tail named only
+    # the last files a red run failed in, and nothing said which files a heavy suite spends on.
+    failures: tuple[str, ...] = ()
+    timed: dict[str, float] = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
@@ -218,8 +225,13 @@ class Witnessed:
 
 def _has_pytest(python: list[str]) -> bool:
     """Whether `python`, as `python_for` starts it, can import pytest."""
+    return _imports(python, "pytest")
+
+
+def _imports(python: list[str], module: str) -> bool:
+    """Whether `python`, as `python_for` starts it, can import `module`."""
     try:
-        probe = subprocess.run([*python, "-c", "import pytest"], capture_output=True,
+        probe = subprocess.run([*python, "-c", f"import {module}"], capture_output=True,
                                stdin=subprocess.DEVNULL, timeout=PROBE_SECONDS)
     except (OSError, subprocess.SubprocessError):
         return False
@@ -346,13 +358,18 @@ def _has_python_tests(root: Path) -> bool:
 
 
 def run(ctx: GitContext, env: dict[str, str] | None = None,
-        where: Path | None = None, seconds: float | None = None) -> Witnessed | None:
+        where: Path | None = None, seconds: float | None = None,
+        only: list[str] | None = None) -> Witnessed | None:
     """Drive the detected runner ourselves. None when we cannot witness anything.
 
     `where` is the directory to drive it in, for a repository whose suites are per
     subproject; `seconds` is what is left of the Stop hook's budget once the suites that
     already ran have spent their share of it. Both default to the whole repository and the
     whole budget, which is every single-suite repository.
+
+    `only` is the card's tests (`evidence.the_cards_tests`), paths from the top of the tree:
+    pytest is handed those files and runs nothing else. None is the whole suite. Only pytest is
+    narrowed; another runner is not driven for it (None).
     """
     root = where or ctx.worktree_root
     runner = detect(root)
@@ -363,8 +380,8 @@ def run(ctx: GitContext, env: dict[str, str] | None = None,
     with tempfile.TemporaryDirectory(prefix="claude-bestpractice-witness-") as scratch:
         try:
             if runner != "pytest":
-                return _run_go(ctx, env, root, seconds)
-            seen = _run_pytest(ctx, Path(scratch), env, root, seconds)
+                return None if only is not None else _run_go(ctx, env, root, seconds)
+            seen = _run_pytest(ctx, Path(scratch), env, root, seconds, only)
         except RanOutOfTime as killed:
             raise RanOutOfTime(killed.seconds, runner) from None
         return _keep(ctx, root, Path(scratch), seen)
@@ -778,12 +795,15 @@ def _owner(directory: Path, root: Path, known: dict[Path, Path]) -> Path:
 
 
 def _run_pytest(ctx: GitContext, scratch: Path, env: dict[str, str] | None,
-                where: Path | None = None, seconds: float | None = None) -> Witnessed | None:
+                where: Path | None = None, seconds: float | None = None,
+                only: list[str] | None = None) -> Witnessed | None:
     """pytest, started wherever the tests under `where` are configured, counted from its reports.
 
     Once for a suite whose tests share one configuration, which is nearly every suite, and
     once per project where they do not (see `projects`), each run leaving the projects inside
     it to their own. The runs share one budget, and running out in any of them is running out.
+    With `only`, each project is handed the files of it named there, and one named none is
+    not started.
     """
     root = where or ctx.worktree_root
     skipped = left_out(ctx, root)
@@ -791,7 +811,7 @@ def _run_pytest(ctx: GitContext, scratch: Path, env: dict[str, str] | None,
     budget = _budget(seconds)
     until = time.monotonic() + budget
     runs: list[tuple[Path, Witnessed]] = []
-    for home in homes:
+    for home, files in _to_run(homes, only, ctx.worktree_root):
         report = scratch / f"report-{len(runs)}.xml"
         ignored = [root / name for name in skipped] + [p for p in homes if home in p.parents]
         left = until - time.monotonic() if runs else budget
@@ -801,18 +821,143 @@ def _run_pytest(ctx: GitContext, scratch: Path, env: dict[str, str] | None,
         cache = scratch / f"cache-{len(runs)}"
         env_of_run = {**(env or {}), "PYTEST_ADDOPTS": ""}
         python = python_for(home, ctx.worktree_root)
+        rootdir = _rootdir(home, pinned, ctx.worktree_root)
+        parallel = _parallelism(pinned, python, cpus_for(ctx))
         try:
-            proc = _spawn(ctx, _pytest_argv(python, pinned, report, ignored, cache), env_of_run,
-                          home, left)
+            proc = _spawn(ctx, _pytest_argv(python, pinned, report, ignored, cache, rootdir, files,
+                                            parallel), env_of_run, home, left)
         except RanOutOfTime:
             raise RanOutOfTime(budget) from None
         seen = _reported(proc, report)
         if seen is None:
             return None
+        seen = _from_the_top(seen, rootdir, ctx.worktree_root)
         again = report.with_name(f"again-{report.name}")
-        runs.append((home, _once_more(ctx, _pytest_argv(python, pinned, again, ignored, cache),
+        # Without `-n`: the second run is of the few tests that errored (decision 0034).
+        runs.append((home, _once_more(ctx, _pytest_argv(python, pinned, again, ignored, cache,
+                                                        rootdir, files),
                                       again, env_of_run, home, until - time.monotonic(), seen)))
     return _together(ctx.worktree_root, runs)
+
+
+def _to_run(homes: list[Path], only: list[str] | None, top: Path) -> list[tuple[Path, list[Path]]]:
+    """Each project pytest is started in, with the files named to it: every one of `homes` with
+    none named, or, given `only` (paths from `top`), those holding some of them, each handed the
+    files whose deepest project it is. A file under no project is left out."""
+    if only is None:
+        return [(home, []) for home in homes]
+    found: dict[Path, list[Path]] = {}
+    for path in (top / rel for rel in only):
+        above = [home for home in homes if home in path.parents]
+        if above:
+            found.setdefault(max(above, key=lambda home: len(home.parts)), []).append(path)
+    return [(home, found[home]) for home in homes if home in found]
+
+
+def _rootdir(home: Path, pinned: Path, top: Path) -> Path:
+    """The rootdir pytest takes for a run in `home` pinned to `pinned`: the pinned file's
+    directory where that is `home` or a directory above it in the tree, as `cd home && pytest`
+    takes it, and `home` where the file pinned is the gate's own empty one outside the tree, whose
+    directory would otherwise name every test's `file=` from a temp directory."""
+    where = pinned.parent
+    if where == home or (where in home.parents and (where == top or top in where.parents)):
+        return where
+    return home
+
+
+def _from_the_top(seen: Witnessed, rootdir: Path, top: Path) -> Witnessed:
+    """`seen` with the files its report named, read from `rootdir`, named from the top of the
+    tree."""
+    def named(rel: str) -> str:
+        path = Path(os.path.normpath(rootdir / rel))
+        return path.relative_to(top).as_posix() if top in path.parents else rel
+
+    timed: dict[str, float] = {}
+    for rel, seconds in seen.timed.items():
+        timed[named(rel)] = timed.get(named(rel), 0.0) + seconds
+    return replace(seen, failures=tuple(dict.fromkeys(named(rel) for rel in seen.failures)),
+                   timed=timed)
+
+
+# The options of pytest-xdist a project's `addopts` keeps in the gate's run: how many workers,
+# at most how many, and how tests are shared out. Nothing else of `addopts` is read.
+_XDIST_VALUED = ("--numprocesses", "--maxprocesses", "--dist")
+_XDIST_ASSIGNED = tuple(f"{name}=" for name in _XDIST_VALUED)
+# `-n4`, `-nauto`, `-n=4`: the short flag with its value joined on.
+_SHORT_WORKERS = re.compile(r"-n=?(.+)$")
+_WORKER_COUNTS = ("--numprocesses", "--maxprocesses")
+
+
+def _parallelism(config: Path, python: list[str], cpus: int) -> list[str]:
+    """The xdist options `config`'s `addopts` declares, for the gate's run under `python`: a
+    count of workers, or `auto`, held to `cpus` (`witness_cpus`, 0 for every CPU). Empty where it
+    declares none, or where `python` cannot import xdist, which would refuse `-n` and run
+    nothing."""
+    declared = _xdist_options(_addopts(config))
+    if not declared or not _imports(python, "xdist"):
+        return []
+    kept = []
+    for flag, value in declared:
+        if flag in _WORKER_COUNTS and cpus > 0 and (not value.isdigit() or int(value) > cpus):
+            value = str(cpus)
+        kept.append(f"{flag}={value}")
+    return kept
+
+
+def declares_parallel(root: Path) -> bool:
+    """Whether the pytest configuration governing `root` asks for xdist's workers (`-n`)."""
+    found = _governing(root, root)
+    return found is not None and any(flag == "--numprocesses"
+                                     for flag, _ in _xdist_options(_addopts(found)))
+
+
+# Each pytest configuration file by the section it is read from (`freeze.runner_section`).
+_SECTION_OF = {"pytest.toml": "pytest", ".pytest.toml": "pytest", "pytest.ini": "pytest",
+               ".pytest.ini": "pytest", "pyproject.toml": "tool.pytest", "tox.ini": "pytest",
+               "setup.cfg": "tool:pytest"}
+
+
+def _addopts(config: Path) -> list[str]:
+    """The words of `addopts` in `config`, as pytest splits them. Empty where it cannot be read."""
+    import configparser
+
+    from . import freeze
+
+    section = _SECTION_OF.get(config.name)
+    if section is None:
+        return []
+    try:
+        part = testcount.pytest_section(config.name, config.read_text(encoding="utf-8"), section)
+    except (OSError, UnicodeDecodeError, ValueError, configparser.Error, freeze.Unreadable):
+        return []
+    if not isinstance(part, dict):
+        return []
+    value = part.get("addopts", (part.get("ini_options") or {}).get("addopts"))
+    try:
+        if isinstance(value, str):
+            return shlex.split(value)
+    except ValueError:
+        return []
+    return [str(word) for word in value] if isinstance(value, list) else []
+
+
+def _xdist_options(words: list[str]) -> list[tuple[str, str]]:
+    """The xdist options among `words`, each as (its long name, its value), in their order."""
+    found: list[tuple[str, str]] = []
+    named = ""
+    for word in words:
+        short = _SHORT_WORKERS.match(word)
+        if named:
+            found.append((named, word))
+            named = ""
+        elif word == "-n" or word in _XDIST_VALUED:
+            named = "--numprocesses" if word == "-n" else word
+        elif word.startswith(_XDIST_ASSIGNED):
+            name, _, value = word.partition("=")
+            found.append((name, value))
+        elif short:
+            found.append(("--numprocesses", short.group(1)))
+    return found
 
 
 def _once_more(ctx: GitContext, argv: list[str], report: Path, env: dict[str, str], home: Path,
@@ -851,7 +996,8 @@ def _once_more(ctx: GitContext, argv: list[str], report: Path, env: dict[str, st
 
 
 def _pytest_argv(python: list[str], config: Path, report: Path, ignored: list[Path],
-                 cache: Path) -> list[str]:
+                 cache: Path, rootdir: Path | None = None, files: list[Path] | tuple = (),
+                 parallel: list[str] | tuple = ()) -> list[str]:
     """One pytest run as this gate drives it, under `python`, pinned to `config`, leaving
     `ignored` alone.
 
@@ -867,14 +1013,24 @@ def _pytest_argv(python: list[str], config: Path, report: Path, ignored: list[Pa
     `cache` is where pytest keeps what broke, the gate's own and outside the tree, so that a
     second run of the tests that errored (`_once_more`) reads the list this run wrote and
     nothing a session could have written there first.
+
+    `-o junit_family=xunit1` writes each case's `file=`, from `rootdir` (`_rootdir`): which files
+    a red run failed in, all of them, and the seconds each file took. `files` is the card's tests
+    where only they are run, absolute, which pytest takes past every `--ignore`, so the caller
+    has left out what the gate leaves out. `parallel` is the xdist options the project's
+    `addopts` keeps (`_parallelism`); nothing else of it is.
     """
     return [
         *python, "-m", "pytest", "-q",
         "-c", str(config),
+        *([f"--rootdir={rootdir}"] if rootdir is not None else []),
         "-o", "addopts=",
         "-o", f"cache_dir={cache}",
+        "-o", "junit_family=xunit1",
         f"--junitxml={report}",
         *(f"--ignore={path}" for path in ignored),
+        *parallel,
+        *(str(path) for path in files),
     ]
 
 
@@ -891,18 +1047,22 @@ def _reported(proc: subprocess.CompletedProcess | None, report: Path) -> Witness
     executed = max(artifact.total - artifact.skipped, 0)
     return Witnessed(proc.returncode, executed, artifact.failed, _tail(proc), "pytest",
                      errors=artifact.errors, first=artifact.first,
-                     disconnected=artifact.disconnected, answered=artifact.answered)
+                     disconnected=artifact.disconnected, answered=artifact.answered,
+                     failures=artifact.failures, timed=dict(artifact.seconds))
 
 
-def _together(base: Path, runs: list[tuple[Path, Witnessed]]) -> Witnessed:
+def _together(base: Path, runs: list[tuple[Path, Witnessed]]) -> Witnessed | None:
     """One account of a suite that pytest had to be started in several places to run.
 
     The counts add up, and the status is that of the first run that broke. A run that found
     nothing to collect broke nothing: the root of a repository whose tests all live in their
     projects collects nothing by design. Each run's output is headed with where it ran,
     because pytest names every file from there, and the runs that failed come last, since the
-    end of the output is the part that is kept.
+    end of the output is the part that is kept. None where no run was started: the card's tests
+    lay in no project.
     """
+    if not runs:
+        return None
     if len(runs) == 1:
         return runs[0][1]
     seen = [one for _, one in runs]
@@ -911,7 +1071,18 @@ def _together(base: Path, runs: list[tuple[Path, Witnessed]]) -> Witnessed:
     tail = "\n".join(f"pytest in {_label(base, home)}:\n{one.tail}" for home, one in shown)
     return Witnessed(_status(seen), sum(one.executed for one in seen),
                      sum(one.failed for one in seen), hookio.tail_of(tail), "pytest",
-                     **_what_broke_together(seen))
+                     **_reports_together(seen), **_what_broke_together(seen))
+
+
+def _reports_together(seen: list[Witnessed]) -> dict:
+    """What several runs' reports name, as one: every file failed in, once, in the order met, and
+    each file's seconds added up."""
+    timed: dict[str, float] = {}
+    for one in seen:
+        for rel, seconds in one.timed.items():
+            timed[rel] = timed.get(rel, 0.0) + seconds
+    return {"failures": tuple(dict.fromkeys(rel for one in seen for rel in one.failures)),
+            "timed": timed}
 
 
 def _what_broke_together(seen: list[Witnessed]) -> dict:

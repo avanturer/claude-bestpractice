@@ -238,6 +238,20 @@ def kill_group(pid: int) -> bool:
 
 # --------------------------------------------------------------------------- /proc
 
+def children_cpu_seconds() -> float | None:
+    """The CPU-seconds, user and system, of every child process this one has waited for, and of
+    theirs it waited for in turn: before and after a suite's run, what the run spent. None on
+    Windows, which has no `resource` (decision 0147)."""
+    if windows():
+        return None
+    try:
+        import resource
+    except ImportError:
+        return None
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return used.ru_utime + used.ru_stime
+
+
 # Linux's view of its processes. Absent on macOS and Windows: every reader of a path under it
 # handles OSError, and decision 0134 says what each caller does where it is absent.
 PROC = Path("/proc")

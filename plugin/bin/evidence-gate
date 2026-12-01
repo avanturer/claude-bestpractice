@@ -31,7 +31,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, attempts, board, config, delivery, discipline, drafts, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, sessions, store, subagents, suites, witness, worktree  # noqa: E402
+from claude_bestpractice import __version__, attempts, board, config, delivery, discipline, drafts, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, safetynet, sessions, store, subagents, suites, witness, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitError, authored_floor, changed_files  # noqa: E402
 
 BLOCK_COUNTER = "_consecutive_blocks"
@@ -825,6 +825,22 @@ def _how_to_stop_here(ctx, rec: sessions.SessionRecord) -> str:
     )
 
 
+def _weigh_the_suite(ctx, spent_before: float, ran) -> None:
+    """After the gate's own full pytest run over a clean tree: a card for the step a heavy suite
+    has reached (`safetynet.test_diet`), said in one line. What the run cost is the CPU its
+    processes spent, read before and after it (`hostos`; nothing on Windows)."""
+    spent_after = hostos.children_cpu_seconds()
+    if spent_after is None:
+        return
+    with contextlib.suppress(Exception):
+        filed = safetynet.test_diet(ctx, spent_after - spent_before, dict(ran.timed),
+                                    witness.declares_parallel(ctx.worktree_root))
+        if filed:
+            sys.stderr.write(
+                f"claude-bestpractice: the suite took {spent_after - spent_before:.0f} "
+                f"CPU-seconds; card {filed} is on the board to make it cheaper.\n")
+
+
 def main() -> None:
     event = hookio.read_event()
     # Claude Code runs this gate once the turn is over (`asyncRewake` in hooks.json), so the
@@ -931,6 +947,8 @@ def main() -> None:
     # forgotten across sessions without wedging the one in front of us.
     # Not while its agents work: a pull request handed off then is handed off before the work
     # it carries is done, and "finished work" with none is work they are still finishing.
+    # A Stop that hands a pull request off runs the whole suite: the merge waits on its answer.
+    handing_off = False
     if cfg.manage_pull_requests and not at_work:
         # Asked before the record is read, because a merge this gate did not perform is
         # never recorded: merging from the website, from another clone, or with a shell
@@ -957,6 +975,7 @@ def main() -> None:
             # they sent while the session worked reached no hook: read it back first (#251).
             founder.catch_up(ctx, event.session_id, event.transcript_path)
         if waiting is not None:
+            handing_off = True
             blocking = pullrequest.blockers(ctx, str(waiting.get("base") or "main"))
             pullrequest.hand_off(ctx, waiting, blocking, event.session_id)
             pullrequest.post_hand_off(ctx, ctx.branch, blocking, rec.session_id)
@@ -1094,13 +1113,30 @@ def main() -> None:
     deadline = time.time() + witness.timeout_for()
     # Whether the founder typed while a suite ran, which stopped it: no verdict, either way.
     cut_short = False
+    # The card's tests in place of the whole suite (decision 0159): over uncommitted work, where
+    # the gate drives pytest itself and nothing bends every test. The whole suite runs where its
+    # answer is used — the Stop over a clean tree, a hand-off, the push, `claude-bp verify` — and
+    # where another runner, or the project's own command, answers for the suite.
+    only: list[str] = []
+    clean = False
+    narrowed = False
     if not let_go and paused is None and not at_work:
+        clean = bool(evidence.tree_hash(ctx))
+        if not clean and not handing_off:
+            with contextlib.suppress(Exception):
+                only = evidence.the_cards_tests(ctx, changed, must_pass)
+        spent_before = hostos.children_cpu_seconds() if clean else None
         try:
             with witness.until_spoken(listening.heard):
                 verdict = evidence.verify(ctx, cfg.artifact_globs, changed, cfg.test_command,
-                                          must_pass, deadline)
-        except witness.FounderSpoke:
+                                          must_pass, deadline, only or None)
+            narrowed = verdict.cards_tests
+            if clean and spent_before is not None and verdict.ran is not None \
+                    and verdict.ran.runner == "pytest" and not verdict.cards_tests:
+                _weigh_the_suite(ctx, spent_before, verdict.ran)
+        except witness.FounderSpoke as spoke:
             verdict, cut_short = None, True
+            narrowed = isinstance(spoke, evidence.CardsTestsStopped)
         except Exception as exc:  # noqa: BLE001 - deliberate: see below
             # A crash inside verification used to escape into hookio.guard, which blocks
             # WITHOUT touching the escalation counter — so one bad glob in config.json
@@ -1135,7 +1171,7 @@ def main() -> None:
             # it to ten of them over a suite that passed on the same commit in an isolated
             # tree (#182). The record is still written and this session is still refused;
             # what waits is the broadcast, until a run nobody could perturb confirms it.
-            entry = evidence.red(ctx)
+            entry = None if narrowed else evidence.red(ctx)
             if entry and not entry.get("shared_with"):
                 inbox.broadcast(
                     ctx, rec.session_id,
@@ -1154,7 +1190,9 @@ def main() -> None:
         # minutes of pytest and a minute of jest before `+merge` was read (#277). Stopped, the
         # run says nothing about the work, so nothing is recorded but that it was cut short,
         # which a merge reads as no green. With nothing else to say, the turn is theirs now.
-        evidence.record_cut_short(ctx, list(cfg.test_command or ()))
+        # A stopped run of the card's tests was never the suite's, and is recorded as nothing.
+        if not narrowed:
+            evidence.record_cut_short(ctx, list(cfg.test_command or ()))
         if not problems:
             sys.stderr.write(
                 "claude-bestpractice: the founder wrote while the suite ran, so it was stopped "
@@ -1166,7 +1204,8 @@ def main() -> None:
         # A merge the founder's word covers, waiting only on a run this Stop just made pass:
         # ending the turn was how to get that run, so the block the merge met is answered
         # by it, and nothing else wakes the session to make the merge (#381, #382).
-        verified = paused is None and not at_work and not let_go and not unverified_reason
+        verified = (paused is None and not at_work and not let_go and not unverified_reason
+                    and not narrowed)
         waiting_merge = (pullrequest.merge_waiting_on_the_run(ctx, ctx.branch)
                          if verified and cfg.manage_pull_requests else "")
         if waiting_merge:
@@ -1190,6 +1229,10 @@ def main() -> None:
             _let_go(ctx, rec, seen, said)
             sys.stderr.write(f"claude-bestpractice: finishing UNVERIFIED — {unverified_reason}\n")
         else:
+            if narrowed:
+                sys.stderr.write(
+                    f"claude-bestpractice: ran the card's tests ({verdict.ran.executed} test(s)); "
+                    "the whole suite runs at the Stop after a commit, and at push.\n")
             # Last, and only where the work stands up. A turn being refused has something
             # more urgent to say, and one finishing UNVERIFIED is already on the record as
             # a failure — asking either of them for notes is the gate talking over itself.

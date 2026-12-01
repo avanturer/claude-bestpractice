@@ -60,8 +60,12 @@ ASKS = [sys.executable, "-c",
 
 
 def named(name: str, *argv: str) -> list[str]:
-    """`argv` run as a process whose own argv[0] is `name`, as `exec -a` starts one."""
-    return ["bash", "-c", 'exec -a "$0" "$@"', name, *argv]
+    """`argv` run as a process whose own argv[0] is `name`, as `exec -a` starts one.
+
+    Below 3.11 Python finds its stdlib from argv[0], so a relocated build (uv's) started under
+    another name has none; `PYTHONHOME` names it. 3.11 reads /proc/self/exe instead."""
+    home = [] if sys.version_info >= (3, 11) else ["env", f"PYTHONHOME={sys.base_prefix}"]
+    return [*home, "bash", "-c", 'exec -a "$0" "$@"', name, *argv]
 
 
 @unittest.skipUnless(Path("/proc/self/stat").is_file(), "processes are read through /proc")

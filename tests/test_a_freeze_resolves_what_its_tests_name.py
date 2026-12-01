@@ -10,6 +10,7 @@ built at run time, which holds the test's own directory tree.
 
 from __future__ import annotations
 
+import sys
 import time
 
 from pathlib import Path
@@ -451,7 +452,9 @@ class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
         started = time.monotonic()
         self.held("tests/test_t.py")
         self.held("tests/t.test.ts")
-        self.assertLess(time.monotonic() - started, 5.0)
+        # Below 3.11 `ast.parse` builds the 60,000-deep chain later Pythons refuse at once, and the
+        # walk over it takes about 5s unloaded on 3.9 (0.2s on 3.13): slow, not the hang this guards.
+        self.assertLess(time.monotonic() - started, 5.0 if sys.version_info >= (3, 11) else 30.0)
 
     def test_a_quote_left_open_hides_no_other_kind_on_its_line(self):
         self.write("tests/fixtures/x.json", "{}\n")

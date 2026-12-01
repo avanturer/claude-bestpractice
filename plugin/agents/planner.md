@@ -39,9 +39,11 @@ your context.
    assumptions, each with the default you took. Then the context pack: the files, routes,
    payloads and test ids the implementer needs, and the project rules that bind this work,
    named by path.
-4. **Write the acceptance tests**: at least one per criterion, through the outer boundary (an
-   HTTP request against a real test database, the UI through the project's e2e runner), never
-   by mocking the project's own modules. Run them: each must fail now, on an assertion or on a
+4. **Write the acceptance tests** in a new file of their own (the freeze holds files): each
+   criterion at the cheapest level where it shows (a function's result, a command's output, one
+   request), never by mocking the project's own modules; at most one through the outer boundary
+   (an HTTP request against a real test database, the UI through the project's e2e runner), on
+   the main path. Run them: each must fail now, on an assertion or on a
    symbol the spec introduces, not on a broken import elsewhere. A criterion about preserving
    behaviour instead gets tests that pass now and cover the lines the change will touch.
 5. **Map each criterion to its test ids** at the end of the spec, and write it onto the card
