@@ -9,8 +9,8 @@ date: 2026-12-01
 (followed through each), **what each owns by convention, the conftests pytest loads for them, and
 the runner files and sections** (`freeze.reached`, `freeze._frozen_set`), each reference resolved
 where the code holding it would open it. Python by `ast`: modules as Python finds them (bare names
-in `pytest_plugins`, `import_module('x')`), paths built from `__file__` evaluated statically
-(`ROOT / 'plugin'` is a named path). TS/JS imports relative, through the nearest `tsconfig`/
+in `pytest_plugins`, `import_module('x')`), paths built from `__file__`, or from a root imported from another
+file (`from helpers import REPO_ROOT`), evaluated statically (`ROOT / 'plugin'` is a named path). TS/JS imports relative, through the nearest `tsconfig`/
 `jsconfig` `paths`/`baseUrl` and a plain-JSON jest `moduleNameMapper`, else as a path. A named
 path from the file's directory and each one above it to the root; a bare name only beside the file
 or in its `fixtures`/`testdata`. By convention: jest and syrupy snapshots, Go's `testdata/`,

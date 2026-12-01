@@ -302,6 +302,34 @@ class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
         self.assertLeaves(held, "plugin/bin/run", "tests/fixtures/b.json",
                           "tests/support/b_stand.py")
 
+    def test_this_repositorys_checkup_test_holds_its_fixtures_through_an_imported_root(self):
+        from claude_bestpractice.gitctx import resolve
+
+        ctx = resolve(Path(__file__).resolve().parent.parent)
+        held = freeze.reached(ctx, ["tests/test_checkup.py"], freeze._listed(ctx))
+        fixtures = {f"tests/fixtures/checkup/{name}.jsonl" for name in (
+            "hook-trouble", "routine-and-wrong", "state-refused", "stop-refused")}
+        self.assertEqual(fixtures, {path for path in held if path.startswith("tests/fixtures/")})
+
+    def test_a_root_imported_from_a_helper_by_name_or_through_its_module(self):
+        self.write("tests/helpers.py", "from pathlib import Path\n"
+                   "REPO_ROOT = Path(__file__).resolve().parent.parent\n")
+        self.write("tests/kit.py", "from helpers import REPO_ROOT as ROOT\n")
+        self.write("tests/fixtures/cases/a.json", "{}\n")
+        self.write("tests/fixtures/cases/b.json", "{}\n")
+        self.write("tests/fixtures/other/c.json", "{}\n")
+        self.write("tests/fixtures/other/d.json", "{}\n")
+        self.write("tests/test_a.py", "import helpers\nfrom kit import ROOT\n"
+                   "FIX = ROOT / 'tests' / 'fixtures' / 'cases'\n"
+                   "OTHER = helpers.REPO_ROOT / 'tests' / 'fixtures' / 'other'\n"
+                   "def test_a():\n    assert (FIX / 'a.json').read_text()\n"
+                   "    assert (OTHER / name()).read_text()\n"
+                   "def name():\n    return 'c.json'\n")
+        self.write("tests/test_b.py", "def test_b():\n    assert 'b.json' and 'd.json'\n")
+        held = self.held("tests/test_a.py")
+        self.assertHolds(held, "tests/fixtures/cases/a.json", "tests/fixtures/other/c.json")
+        self.assertLeaves(held, "tests/fixtures/cases/b.json", "tests/fixtures/other/d.json")
+
     def test_a_root_level_test(self):
         self.write("fixtures/a.json", "{}\n")
         self.write("fixtures/b.json", "{}\n")

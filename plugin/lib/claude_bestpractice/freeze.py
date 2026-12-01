@@ -1086,6 +1086,8 @@ _GLOB = re.compile(r"[*?]")
 _DATA_BESIDE = ("fixtures", "testdata")
 # The calls that import a module named by a string.
 _IMPORTERS = ("import_module", "__import__")
+# How many files deep a static path imported from another file is followed (`_Walk.path_names`).
+_IMPORT_DEPTH = 3
 # Past this a file is data nobody imports from; one with a NUL in its head is not text.
 _SCANNED_BYTES = 512 * 1024
 
@@ -1155,6 +1157,7 @@ class _Walk:
         self.loaders: set[str] = set()
         self.literals: set[str] = set()
         self._parsed: dict[str, Any] = {}
+        self._envs: dict[str, dict[str, str]] = {}
 
     def bases(self, here: str) -> list[str]:
         """Where a path or module named in a file of `here` is looked for: its directory, each
@@ -1171,6 +1174,41 @@ class _Walk:
         for `a.json`). Never the directory whole: card B's fixture beside card A's is B's."""
         return {rel for folder in self.loaders for rel in self.under(folder)
                 if _spelled(rel[len(folder) + 1:] if folder else rel, self.literals)}
+
+    def path_names(self, rel: str, tree: ast.AST | None = None, depth: int = 0) -> dict[str, str]:
+        """The static paths (`_static_path`) the Python file `rel` binds, those it imports from
+        another Python file of the tree included, by `from x import NAME` or `import x` (as
+        `x.NAME`), re-exports followed `_IMPORT_DEPTH` files deep. Each file is read once; a file
+        that imports itself back sees only `__file__` of the other."""
+        if tree is None and rel in self._envs:
+            return self._envs[rel]
+        self._envs[rel] = {"__file__": rel}
+        tree = tree if tree is not None else _parsed(_scanned(self.root / rel) or "")
+        if tree is None or depth > _IMPORT_DEPTH:
+            return self._envs[rel]
+        imported: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                imported.update(self._paths_imported(node, _dir_of(rel), depth))
+        self._envs[rel] = _path_names(tree, rel, imported)
+        return self._envs[rel]
+
+    def _paths_imported(self, node: ast.Import | ast.ImportFrom, here: str,
+                        depth: int) -> dict[str, str]:
+        """The static paths an import statement in `here` brings in, by the name each is bound
+        to: `from x import NAME as N` by `N`, `import x` by `x.NAME`."""
+        if isinstance(node, ast.ImportFrom):
+            return _taken(self._module_paths(here, node.module or "", node.level, depth), node)
+        found: dict[str, str] = {}
+        for alias in node.names:
+            env = self._module_paths(here, alias.name, 0, depth)
+            found.update({f"{alias.asname or alias.name}.{name}": path
+                          for name, path in env.items() if name != "__file__"})
+        return found
+
+    def _module_paths(self, here: str, module: str, level: int, depth: int) -> dict[str, str]:
+        source = _module_source(here, module, level, self.bases(here), self.files)
+        return {} if source is None else self.path_names(source, depth=depth + 1)
 
     def matching(self, patterns: list[str] | list[str | None]) -> set[str]:
         """The files a glob of `patterns` (paths from the root, None for none) matches, as
@@ -1209,6 +1247,31 @@ class _Walk:
             if package in self.files:
                 mapped += _jest_mapped(spec, folder, self.json_of(package, commented=False))
         return [path for path in mapped if path is not None]
+
+
+
+
+def _taken(env: dict[str, str], node: ast.ImportFrom) -> dict[str, str]:
+    """The paths of a module's `env` that `from module import …` binds, by the name it binds."""
+    if any(alias.name == "*" for alias in node.names):
+        return {name: path for name, path in env.items() if name != "__file__"}
+    return {alias.asname or alias.name: env[alias.name] for alias in node.names
+            if alias.name in env and alias.name != "__file__"}
+
+
+def _module_source(here: str, module: str, level: int, bases: list[str],
+                   files: set[str]) -> str | None:
+    """The file of `files` an import of `module` from `here` runs: `module.py` or its package's
+    `__init__.py`, from `bases`, or from the package `level` dots name."""
+    parts = here.split("/") if here else []
+    if level:
+        bases = ["/".join(parts[:len(parts) - (level - 1)])] if level - 1 <= len(parts) else []
+    path = module.replace(".", "/")
+    for base in bases:
+        for name in (f"{_joined(base, path)}.py", f"{_joined(base, path)}/__init__.py"):
+            if path and name in files:
+                return name
+    return None
 
 
 def _spelled(below: str, literals: set[str]) -> bool:
@@ -1375,8 +1438,10 @@ def _python_paths(tree: ast.AST, rel: str, walk: _Walk) -> tuple[set[str], set[s
     `os.path.join(x, 'const')` or `.joinpath('const')`: `ROOT / 'plugin'` is a named path. A
     listing of a static directory holds what it lists (`.iterdir()`, `os.listdir`, `os.walk`,
     `.glob('*.json')`, `glob.glob(str(D / '*.json'))`). A static directory with a run-time name
-    joined on (`FIX / name`, `HERE / 'cases' / f'{name}.json'`) is a loader's (`_Walk.loaded`)."""
-    env = _path_names(tree, rel)
+    joined on (`FIX / name`, `HERE / 'cases' / f'{name}.json'`) is a loader's (`_Walk.loaded`).
+    A name imported from another Python file of the tree stands for the static path that file
+    binds to it (`_Walk.path_names`): `from helpers import REPO_ROOT`, `helpers.REPO_ROOT`."""
+    env = walk.path_names(rel, tree)
     opened: set[str] = set()
     loaders: set[str] = set()
     globs: list[str | None] = []
@@ -1388,10 +1453,10 @@ def _python_paths(tree: ast.AST, rel: str, walk: _Walk) -> tuple[set[str], set[s
     return opened | walk.matching(globs), loaders  # type: ignore[return-value]
 
 
-def _path_names(tree: ast.AST, rel: str) -> dict[str, str]:
-    """`__file__` and every name the file binds to a static path (`_static_path`), the first
-    binding that is one standing."""
-    env = {"__file__": rel}
+def _path_names(tree: ast.AST, rel: str, imported: dict[str, str]) -> dict[str, str]:
+    """`__file__`, the static paths `imported` from other files, and every name the file binds to a
+    static path (`_static_path`), the first binding that is one standing."""
+    env = {**imported, "__file__": rel}
     bindings = [(node.targets[0] if isinstance(node, ast.Assign) else node.target, node.value)
                 for node in ast.walk(tree) if _binds_one_name(node)]
     grown = True
@@ -1416,12 +1481,20 @@ def _static_path(node: ast.AST, env: dict[str, str]) -> str | None:
     if isinstance(node, ast.Name):
         return env.get(node.id)
     if isinstance(node, ast.Attribute):
-        return _parent(_static_path(node.value, env)) if node.attr == "parent" else None
+        return _attribute_path(node, env)
     if isinstance(node, ast.Subscript):
         return _nth_parent(node, env)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and _a_string(node.right):
         return _onto(_static_path(node.left, env), [node.right.value])  # type: ignore[attr-defined]
     return _called_path(node, env) if isinstance(node, ast.Call) else None
+
+
+
+def _attribute_path(node: ast.Attribute, env: dict[str, str]) -> str | None:
+    """`x.parent`, or `module.NAME` where `import module` brought a static path in."""
+    if node.attr == "parent":
+        return _parent(_static_path(node.value, env))
+    return env.get(f"{node.value.id}.{node.attr}") if isinstance(node.value, ast.Name) else None
 
 
 def _nth_parent(node: ast.Subscript, env: dict[str, str]) -> str | None:
