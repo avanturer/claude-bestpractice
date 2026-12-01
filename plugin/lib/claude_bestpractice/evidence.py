@@ -1434,7 +1434,7 @@ def _verify_by_declared_command(
     #
     # A green record now means exactly what the red record's absence means, or it is not
     # written at all.
-    if clear_red(ctx, command, _executed_from_output(tail), suite) or red(ctx) is None:
+    if clear_red(ctx, command, _executed_from_output(tail), suite) or _no_red_of_this_branch(ctx):
         record_green(ctx, command, suite, tree)
     return verdict
 
@@ -1480,7 +1480,7 @@ def _judge_witnessed(ctx: GitContext, seen: witness.Witnessed, suite=None, tree:
     if short is not None:
         return short
 
-    if clear_red(ctx, command, seen.executed, suite) or red(ctx) is None:
+    if clear_red(ctx, command, seen.executed, suite) or _no_red_of_this_branch(ctx):
         record_green(ctx, command, suite, tree)
     return Verdict(True, f"{seen.executed} test(s) run by the gate itself via {seen.runner}"
                          + _recovered(seen))
@@ -2963,6 +2963,14 @@ def _on_this_branch(ctx: GitContext, entry: dict) -> bool:
     return str(entry.get("branch") or ctx.branch) == ctx.branch
 
 
+def _no_red_of_this_branch(ctx: GitContext) -> bool:
+    """Whether no red record of this branch stands in this tree, so a pass here is this branch's
+    green. A record another branch left stands in no way of this one (#290): over it, a pass
+    on this branch wrote no green, and its failed pre-push run stood whatever passed (#466)."""
+    entry = red(ctx)
+    return entry is None or not _on_this_branch(ctx, entry)
+
+
 def clear_red(
     ctx: GitContext, command: list[str] | None = None, executed: int | None = None,
     suite=None,
@@ -3188,27 +3196,38 @@ def verify_now(ctx: GitContext) -> tuple[str, Verdict | None, bool]:
     if _inside_our_own_run(ctx):
         return "this is inside a run the gate started, and such a run starts no other", None, False
     entry = red(ctx)
-    if not entry:
-        failed = failed_run(ctx)
-        if failed is None:
-            return ("nothing is on record as red in this tree, nor a run on this branch that "
-                    "failed with nothing passed since, so there is nothing for it to clear",
-                    None, False)
-        blocked = _why_nothing_clears_it(ctx, _as_record(failed))
-        if blocked:
-            return f"no run answers the failed run while {blocked}", None, False
-        named, verdict = _make_the_clearing_run(ctx, _as_record(failed))
-        return named, verdict, verdict is not None and failed_run(ctx) is None and red(ctx) is None
-    if not _on_this_branch(ctx, entry):
+    if entry and not _on_this_branch(ctx, entry):
         theirs = entry.get("branch")
-        return (f"the red record here is about `{theirs}`, and this tree is on `{ctx.branch}`: "
-                f"it does not stand in `{ctx.branch}`'s way, and a run here would judge other "
-                f"code. With `{theirs}` checked out here, this clears it", None, False)
+        if failed_run(ctx) is None:
+            return (f"the red record here is about `{theirs}`, and this tree is on "
+                    f"`{ctx.branch}`: it does not stand in `{ctx.branch}`'s way, and a run here "
+                    f"would judge other code. With `{theirs}` checked out here, this clears it",
+                    None, False)
+        # Another branch's record stands in no way of this one's, and hides nothing of it: this
+        # branch's failed run is still answered here (#466 review).
+        entry = None
+    if not entry:
+        return _answer_the_failed_run(ctx)
     blocked = _why_nothing_clears_it(ctx, entry)
     if blocked:
         return f"no run clears the red record while {blocked}", None, False
     named, verdict = _make_the_clearing_run(ctx, entry)
     return named, verdict, verdict is not None and red(ctx) is None
+
+
+def _answer_the_failed_run(ctx: GitContext) -> tuple[str, Verdict | None, bool]:
+    """`verify_now` where no red record of this branch stands: make again the branch's run that
+    failed with nothing passed since (`failed_run`, #459), or say why there is nothing to run."""
+    failed = failed_run(ctx)
+    if failed is None:
+        return ("nothing is on record as red in this tree, nor a run on this branch that "
+                "failed with nothing passed since, so there is nothing for it to clear", None, False)
+    blocked = _why_nothing_clears_it(ctx, _as_record(failed))
+    if blocked:
+        return f"no run answers the failed run while {blocked}", None, False
+    named, verdict = _make_the_clearing_run(ctx, _as_record(failed))
+    return named, verdict, verdict is not None and failed_run(ctx) is None and \
+        not red_problem(ctx, ctx.branch)
 
 
 def _make_the_clearing_run(ctx: GitContext, entry: dict) -> tuple[str, Verdict | None]:

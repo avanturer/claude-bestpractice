@@ -97,6 +97,41 @@ class TestVerifyRerunsTheFailedRun(FailedPushCase):
         self.assertIn("FAILED", evidence.unproven(self.ctx()))
 
 
+class TestAnotherBranchsRedRecordHidesNoFailedRun(FailedPushCase):
+    """#466 review: a red record `main` left in this tree returned `verify_now` early, before it
+    looked for the branch's failed run, and `claude-bp verify` exited 0 over that run."""
+
+    def a_failed_push_beside_mains_red_record(self, makefile: str) -> None:
+        self.write(".gitignore", "__pycache__/\n.pytest_cache/\n")
+        self.write("backend/pyproject.toml", "[tool.pytest.ini_options]\ntestpaths = ['tests']\n")
+        self.write("backend/tests/test_api.py", SIX)
+        self.write("Makefile", makefile)
+        self.commit("a backend")
+        evidence.record_red(self.ctx(), ["make", "check"], "1 failed")
+        git(["checkout", "-q", "-b", "feat/x"], self.repo)
+        self.write("backend/app.py", "x = 1\n")
+        self.commit("feat/x's own work")
+        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "record-run", "make test"],
+                              capture_output=True, text=True, cwd=str(self.repo), timeout=120)
+        self.assertIn("recorded a FAILED run", proc.stdout, proc.stdout + proc.stderr)
+        self.assertEqual("main", (evidence.red(self.ctx()) or {}).get("branch"), "precondition")
+        self.assertIsNotNone(evidence.failed_run(self.ctx()), "precondition")
+
+    def test_its_pass_answers_the_failed_run(self):
+        self.a_failed_push_beside_mains_red_record(PASSES)
+        proc = self.verify()
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertIn("ran `make test` again, where this plugin watched it — passed", proc.stdout)
+        self.assertIn("the failed run is answered", proc.stdout)
+        self.assertIsNone(evidence.failed_run(self.ctx()))
+
+    def test_a_rerun_that_fails_again_exits_1(self):
+        self.a_failed_push_beside_mains_red_record(FAILS)
+        proc = self.verify()
+        self.assertEqual(1, proc.returncode, proc.stdout + proc.stderr)
+        self.assertIn("still on record", proc.stdout)
+
+
 if __name__ == "__main__":
     import unittest
 

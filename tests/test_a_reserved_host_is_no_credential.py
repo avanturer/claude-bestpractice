@@ -32,7 +32,8 @@ STILL_HOSTS = ("10.0.0.5", "172.16.4.2", "192.168.1.10", "100.64.0.1", "192.0.3.
                # The host ends at the first of /?#\ (#466 review): what follows names no host.
                "api.prod.io?callback=www.example.com", "prod.corp.net?x=a.example.com",
                "rabbit.prod.io?vhost=staging.test", "api.prod.io#frag.test",
-               "api.prod.io\\.example.com", "api.prod.io?next=app.localhost")
+               "api.prod.io\\.example.com", "api.prod.io?next=app.localhost",
+               "x.example.com\\@api.prod.io")
 
 
 def url(host: str) -> str:

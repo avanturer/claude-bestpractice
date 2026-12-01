@@ -49,7 +49,7 @@ _PRIVATE_KEY = re.compile(
 _USERINFO = r"[A-Za-z0-9\-._~%!$&'()*+,;=]"
 _URL_PASSWORD = re.compile(
     r"(?<![a-z0-9+.\-])\b(?P<scheme>[a-z][a-z0-9+.\-]*)://"
-    rf"(?P<user>{_USERINFO}*):(?P<secret>{_USERINFO}+)(?P<more>(?:@[^\s/?#\\@`'\"<>]*)*)@(?P<host>\[[0-9A-Fa-f:.]+\]|[^\s:/?#\\@`'\"<>]+)")
+    rf"(?P<user>{_USERINFO}*):(?P<secret>{_USERINFO}+)(?P<more>(?:@[^\s/?#@`'\"<>]*)*)@(?P<host>\[[0-9A-Fa-f:.]+\]|[^\s:/?#\\@`'\"<>]+)")
 # Not a credential, by structure: one that opens nothing off this machine, its host the machine
 # itself (`localhost` and a `.localhost` name, RFC 6761; loopback; Docker's name for the host);
 # a development default, the same word as user and password on a compose service
