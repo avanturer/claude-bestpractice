@@ -1,4 +1,4 @@
-"""A frozen test is judged by the review of its diff, not refused at write (card 0106, decision 0164).
+"""A frozen test is judged by the review of its diff, not refused at write (card 0106, 0164).
 
 The plan, B2: «На мерже обязательное ревью при любом размере PR, если изменён или удалён тест-файл,
 бывший на merge-base; если новый замороженный файл отличается от blob; если сдвинулась секция
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import unittest
 
 from helpers import git
 from test_a_merge_is_judged_by_its_diff import DiffCase
@@ -55,9 +56,13 @@ class TestATestChangeNeedsAReviewAtAnySize(TestsCase):
         self.ready({"pyproject.toml": PYPROJECT.replace('"-q"', '"-q -k nothing"')})
         self.assertIn("pyproject.toml", self.needs_a_review())
 
-    def test_the_rest_of_a_runners_file_and_a_new_test_merge_unreviewed(self):
-        self.ready({"pyproject.toml": PYPROJECT.replace("100", "120"),
-                    "tests/test_new.py": "def test_new():\n    assert 2 == 2\n"})
+    def test_a_new_test_merges_unreviewed(self):
+        self.ready({"tests/test_new.py": "def test_new():\n    assert 2 == 2\n"})
+        self.assert_merges()
+
+    @unittest.skipUnless(freeze.tomllib, "below 3.11 any change to pyproject.toml moves it")
+    def test_the_rest_of_a_runners_file_merges_unreviewed(self):
+        self.ready({"pyproject.toml": PYPROJECT.replace("100", "120")})
         self.assert_merges()
 
     def test_a_new_frozen_test_changed_since_its_freeze(self):
