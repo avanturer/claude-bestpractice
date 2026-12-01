@@ -509,17 +509,24 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
     files = sorted(set(before) | set(_numstat(ctx, [f"{trunk}...{head}"])))
     changed = _numstat(ctx, [then, head, "--", *files]) if files else {}
     blocking, findings = int(row.get("blocking") or 0), str(row.get("findings") or "")
-    lost = _findings_lost(row) if blocking else ""
-    at = (_git(ctx, ["rev-parse", "--verify", "--quiet", f"{trunk}^{{commit}}"]) or "").strip()
+    why = list(filter(None, [_findings_lost(row)]))
     return _Since(then, blocking, findings, changed,
-                  "; ".join(([lost] if lost else [])
-                            + _past_what_was_read(ctx, before, _Diff(then, head, changed))),
-                  at or trunk)
+                  "; ".join(why + _past_what_was_read(ctx, before, _Diff(then, head, changed))),
+                  _commit_of(ctx, trunk))
+
+
+def _commit_of(ctx: GitContext, ref: str) -> str:
+    """The commit `ref` names now, so a command handed on is not moved by the ref moving; `ref`
+    itself where git cannot say."""
+    return (_git(ctx, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]) or "").strip() or ref
 
 
 def _findings_lost(row: dict[str, Any]) -> str:
-    """Why the review after the verdict `row` cannot check all its findings, "" where it can: the
-    one test of it, for the refusal that asks for that review and the brief that starts it."""
+    """Why the review after the blocking verdict `row` cannot check all its findings, "" where it
+    can or there is none to check: the one test of it, for the refusal that asks for that review
+    and the brief that starts it."""
+    if not int(row.get("blocking") or 0):
+        return ""
     if not row.get("findings"):
         return "its findings were not kept"
     if row.get(FINDINGS_CUT):
