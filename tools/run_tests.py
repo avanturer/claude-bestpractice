@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Run the test suite across processes, for the edit loop.
+"""Run the test suite across processes: the edit loop, and the release's parts.
 
-NOT the gate. `make check` keeps the serial run on purpose: this suite spawns real
-subprocesses against real git repositories, and running every module in one process is
-what lets it catch state leaking between tests — which is the class of defect this whole
-project is written about. Splitting across processes hides exactly that, so the fast run
-is for iterating and the serial run is for deciding.
+`make check` keeps the serial run on purpose: this suite spawns real subprocesses against
+real git repositories, and running every module in one process is what lets it catch
+state leaking between tests — which is the class of defect this whole project is written about.
+Splitting across processes hides exactly that. The release workflow waits on
+`--part i/N` over N runners and runs the serial suite beside it, on the same commit, opening
+an issue when that one is red (decision 0157); locally the serial run decides.
 
 The unit of work is one TestCase class, not one module: by module, the heaviest module
 bounded the wall clock however many shards ran. Each class weighs what it took last time,
@@ -140,6 +141,43 @@ def shards(weighted: list[tuple[str, float]], count: int) -> list[list[str]]:
         buckets[lightest].append(name)
         loads[lightest] += size
     return [sorted(b) for b in buckets if b]
+
+
+def parse_part(text: str) -> tuple[int, int]:
+    """`i/N`, one-based, as the release matrix writes it; ValueError on anything else."""
+    index, sep, total = text.partition("/")
+    if not sep or not index.isdigit() or not total.isdigit():
+        raise ValueError(f"a part is written i/N, not {text!r}")
+    i, n = int(index), int(total)
+    if n < 1 or not 1 <= i <= n:
+        raise ValueError(f"part {text!r} is not one of 1..N")
+    return i, n
+
+
+def part_units(counts: dict[str, int], index: int, total: int) -> list[str]:
+    """The classes part `index` of `total` runs, by test count alone.
+
+    Every matrix job computes its own part, so the split reads nothing one runner may have
+    and another not: no times record. Heaviest first onto the lightest part, as `shards`,
+    with empty parts kept so the numbering holds when there are fewer classes than parts.
+    """
+    loads = [0.0] * total
+    parts: list[list[str]] = [[] for _ in range(total)]
+    for name, size in sorted(weigh(counts, {}), key=lambda pair: (-pair[1], pair[0])):
+        lightest = loads.index(min(loads))
+        parts[lightest].append(name)
+        loads[lightest] += size
+    return sorted(parts[index - 1])
+
+
+def only_part(parser: argparse.ArgumentParser, counts: dict[str, int], text: str) -> dict[str, int]:
+    """`counts` narrowed to part `text` (`i/N`); a malformed part is the parser's usage error."""
+    try:
+        index, total = parse_part(text)
+    except ValueError as exc:
+        parser.error(str(exc))
+    mine = set(part_units(counts, index, total))
+    return {name: n for name, n in counts.items() if name in mine}
 
 
 def default_jobs(cpus: int, available_kb: int, shard_kb: int) -> int:
@@ -316,6 +354,9 @@ def main() -> int:
     parser.add_argument("-j", type=int, default=None,
                         help="shards to run at once (default: one per usable CPU, fewer if "
                              "memory would not hold them)")
+    parser.add_argument("--part", default=None,
+                        help="run only part i of N (i/N), split by test count so every "
+                             "runner of a matrix computes the same split")
     parser.add_argument("--list", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--shard", nargs="+", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -326,6 +367,9 @@ def main() -> int:
 
     started = time.time()
     counts = units()
+    if args.part:
+        # An empty part (more parts than classes) runs no shard and passes: "0 class(es)".
+        counts = only_part(parser, counts, args.part)
     path = times_path()
     record = read_times(path)
     jobs, why = choose_jobs(args.j, record)

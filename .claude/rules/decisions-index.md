@@ -1,6 +1,5 @@
 # Decisions
 
-- [0146] What a gate reads is read in one pass under one budget — `decisions/0146-what-a-gate-reads-is-read-in-one-pass-under-one-budget.md`
 - [0147] Windows is answered in one module, and only a release files a defect — `decisions/0147-windows-is-answered-in-one-module-and-only-a-release-files-a.md`
 - [0148] A freeze is kept per tree and card, and names every file it holds — `decisions/0148-a-freeze-is-kept-per-tree-and-card-and-names-every-file-it-h.md`
 - [0149] Harness text is known by the shape of its tag, and taken off in one place — `decisions/0149-harness-text-is-known-by-the-shape-of-its-tag-and-taken-off.md`
@@ -11,4 +10,5 @@
 - [0154] After a review came back, the next one reads what changed — `decisions/0154-after-a-review-came-back-the-next-one-reads-what-changed.md`
 - [0155] A question about a path never raises, and the founder's word is waited for one way — `decisions/0155-a-question-about-a-path-never-raises-and-the-founder-s-word.md`
 - [0156] A freeze holds what its tests reach — `decisions/0156-a-freeze-holds-what-its-tests-reach.md`
-- ... 138 older, see `decisions/`
+- [0157] A release is proved in parts, and the serial run goes beside it — `decisions/0157-a-release-is-proved-in-parts-and-the-serial-run-goes-beside-it.md`
+- ... 139 older, see `decisions/`

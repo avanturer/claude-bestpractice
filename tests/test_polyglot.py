@@ -139,7 +139,9 @@ class TestItRunsInTheSuite(unittest.TestCase):
     def test_make_check_includes_it(self):
         """Two check surfaces that disagree is worse than one."""
         makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertIn("polyglot", makefile.split("check:")[1].split("\n")[0])
+        # Through `check-gates`, the part of `check` the release runs as one job (decision 0157).
+        self.assertIn("check-gates", makefile.split("\ncheck:")[1].split("\n")[0])
+        self.assertIn("polyglot", makefile.split("\ncheck-gates:")[1].split("\n")[0])
 
     def test_ci_runs_it_too(self):
         workflow = (REPO_ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
