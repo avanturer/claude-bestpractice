@@ -1,4 +1,4 @@
-.PHONY: check check-fast replay checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-gates test-part check-fast replay checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
@@ -24,9 +24,17 @@ help:
 
 # One definition of done, identical in every session, with no --no-verify path.
 # Eight parallel sessions must not converge on eight notions of finished.
-check: lint docs slop polyglot knowledge skills shipped manifests test doctor budget
+check: check-gates test
 	@echo ""
 	@echo "check: all green"
+
+# Everything `check` holds but the suite. The release runs it as one job while the suite runs
+# as `test-part` across a matrix of runners (decision 0157).
+check-gates: lint docs slop polyglot knowledge skills shipped manifests doctor budget
+
+# One part of the suite, `PART=i/N`, sharded over this machine's CPUs: a release matrix job.
+test-part: needs-pytest
+	@$(PY) -X utf8 tools/run_tests.py --part $(PART)
 
 # `claude plugin update` compares version strings and fetches nothing when they match, so
 # a change under plugin/ that keeps the version is a change no installed copy can ever

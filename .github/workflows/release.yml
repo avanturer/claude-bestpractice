@@ -21,26 +21,32 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# contents: write cuts the tag; issues: write lets the serial run say it went red.
 permissions:
   contents: write
+  issues: write
 
+# Proved in parts so the founder waits minutes, not the nineteen a serial run took (card
+# 0057, decision 0157): `version` decides whether there is anything to release; `gates`
+# runs every check but the suite; `suite` runs the suite as PARTS matrix jobs of
+# `tools/run_tests.py --part i/PARTS`, each sharded over its runner's CPUs; `release` waits
+# for both. `serial` runs the whole suite in one process on the same commit, the one place
+# state leaking between tests shows, and does not hold the tag: the marketplace serves the
+# default branch whether or not a tag exists, so the tag never gated what users install. A
+# red serial run opens an issue, which the next session's board carries.
 jobs:
-  release:
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.existing.outputs.release }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          # Tags are the state this job reads to decide whether there is anything to do.
-          fetch-depth: 0
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
 
       - name: Read the version the marketplace will serve
         id: version
         run: |
-          version=$(python -c "import json;print(json.load(open('plugin/.claude-plugin/plugin.json'))['version'])")
+          version=$(python3 -c "import json;print(json.load(open('plugin/.claude-plugin/plugin.json'))['version'])")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Declared version: $version"
 
@@ -56,51 +62,88 @@ jobs:
             echo "release=no" >> "$GITHUB_OUTPUT"
           fi
 
-      # Everything below is skipped on the overwhelming majority of pushes to main, which
-      # do not change the version. That is what keeps this cheap.
-
+  # Everything below is skipped on the overwhelming majority of pushes to main, which do not
+  # change the version. That is what keeps this cheap.
+  #
+  # The whole thesis of this project is that a claim is worth nothing without the run behind
+  # it. A merge is made through the API, so the pre-push hook that guarded the branch never
+  # saw this commit. Several tests build a throwaway Python project and require the gate to
+  # drive `python3 -m pytest` over it, so every job that runs tests installs pytest first: a
+  # test-environment dependency; the plugin imports only the stdlib.
+  gates:
+    needs: version
+    if: needs.version.outputs.release == 'no'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Tags and history are what several checks read; a shallow clone answers differently.
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
       - name: Identify git
-        if: steps.existing.outputs.release == 'no'
         run: |
           git config --global user.email "ci@claude-bestpractice"
           git config --global user.name "ci"
           git config --global init.defaultBranch main
-
-      # The whole thesis of this project is that a claim is worth nothing without the run
-      # behind it. Publishing a release nobody executed would be that failure, committed
-      # by the release mechanism. A merge is made through the API, so the pre-push hook
-      # that guarded the branch never saw this commit.
-      # Several tests build a throwaway Python project and require the gate to actually drive
-      # `python3 -m pytest` over it. A runner with no pytest cannot witness anything, so the
-      # gate correctly declines and those tests fail. This is a test-environment dependency;
-      # the plugin imports only the stdlib and `tools/check_stdlib_only.py` enforces it.
       - name: A test runner for the gate to drive
-        if: steps.existing.outputs.release == 'no'
         run: python -m pip install --quiet --disable-pip-version-check pytest
-
-      - name: Prove it before publishing it
-        if: steps.existing.outputs.release == 'no'
-        run: make check
-
+      - name: Every check but the suite
+        run: make check-gates
       - name: Notes, or refuse
-        if: steps.existing.outputs.release == 'no'
+        run: python tools/release_notes.py "${{ needs.version.outputs.version }}" > /dev/null
+
+  suite:
+    needs: version
+    if: needs.version.outputs.release == 'no'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Identify git
         run: |
-          python tools/release_notes.py "${{ steps.version.outputs.version }}" > /tmp/notes.md
+          git config --global user.email "ci@claude-bestpractice"
+          git config --global user.name "ci"
+          git config --global init.defaultBranch main
+      - name: A test runner for the gate to drive
+        run: python -m pip install --quiet --disable-pip-version-check pytest
+      - name: Part ${{ matrix.part }} of the suite
+        run: make test-part PART=${{ matrix.part }}/8
+
+  release:
+    needs: [version, gates, suite]
+    if: needs.version.outputs.release == 'no'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Notes, or refuse
+        run: |
+          python tools/release_notes.py "${{ needs.version.outputs.version }}" > /tmp/notes.md
           echo "--- release body ---"
           head -20 /tmp/notes.md
-
       - name: Tag and release
-        if: steps.existing.outputs.release == 'no'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # `gh release create` creates the tag at this commit when it does not exist, so
           # the tag can never point at anything but the code that was just proven.
-          if gh release create "v${{ steps.version.outputs.version }}" \
+          if gh release create "v${{ needs.version.outputs.version }}" \
                --target "${{ github.sha }}" \
-               --title "v${{ steps.version.outputs.version }}" \
+               --title "v${{ needs.version.outputs.version }}" \
                --notes-file /tmp/notes.md; then
-            echo "Released v${{ steps.version.outputs.version }} at ${{ github.sha }}"
+            echo "Released v${{ needs.version.outputs.version }} at ${{ github.sha }}"
             exit 0
           fi
 
@@ -118,3 +161,32 @@ jobs:
           safe: this job is a no-op once the release exists.
           WHY
           exit 1
+
+  serial:
+    needs: version
+    if: needs.version.outputs.release == 'no'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Identify git
+        run: |
+          git config --global user.email "ci@claude-bestpractice"
+          git config --global user.name "ci"
+          git config --global init.defaultBranch main
+      - name: A test runner for the gate to drive
+        run: python -m pip install --quiet --disable-pip-version-check pytest
+      - name: The whole suite in one process
+        run: make test
+      - name: Say it went red where the next session looks
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "v${{ needs.version.outputs.version }}: the serial suite failed after the parts passed" \
+            --body "The release passed the suite in parts and was tagged; the same commit failed in one process: state leaking between tests, which the parts cannot see. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Reproduce with \`make test\`; fix in a patch release (decision 0157)."

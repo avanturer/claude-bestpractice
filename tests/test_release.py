@@ -585,9 +585,14 @@ class TestTheCliIsAskedAboutTheManifests(unittest.TestCase):
         self.assertIn("not checked", proc.stdout)
 
     def test_make_check_runs_it(self):
-        check = re.search(r"^check:(.*)$", read("Makefile"), re.M)
+        """Through `check-gates`, the part of `check` the release runs as one job (0157)."""
+        makefile = read("Makefile")
+        check = re.search(r"^check:(.*)$", makefile, re.M)
+        gates = re.search(r"^check-gates:(.*)$", makefile, re.M)
         self.assertIsNotNone(check)
-        self.assertIn("manifests", check.group(1).split())
+        self.assertIsNotNone(gates)
+        self.assertIn("check-gates", check.group(1).split())
+        self.assertIn("manifests", gates.group(1).split())
 
 
 class TestEveryCommandMayRunWhatItRuns(unittest.TestCase):
