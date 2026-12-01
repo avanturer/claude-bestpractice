@@ -32,7 +32,7 @@ YooKassa/Fable chat: five asks for the word, 1.5 decisions, no rigging, one held
 - **Helpers inside a frozen class.** The base class calls methods by name (`_callTestMethod`).
 
 ## Cost accepted
-A new test monkeypatching shared state passes, as does code in a mark's or patch's arguments or a
+A new test monkeypatching shared state passes, and a subclass a product hook registers, as does code in a mark's or patch's arguments or a
 property a default reads; a fixture defined in product code and imported is not seen; `X | None`
 in an annotation and a new fixture take the word; a file another card wrote and a shell line later
 changed stays that card's. Windows opened by declared path before 2.28.0 close. JS, TS and Go tests
