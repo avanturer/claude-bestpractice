@@ -138,15 +138,14 @@ check-fast: lint docs slop polyglot knowledge skills shipped replay-if-gates tes
 replay:
 	@$(PY) tools/replay.py
 
-# What the replay asks: `guarded_state_named` in pre-tool and `redact.find`, and the modules they
-# read a call with. Since card 0071 `check-fast` replays only where one of these changed from
-# origin/main: the replay reads every transcript on the machine (about six minutes on 9.5 GB in
-# December 2026, growing with them), and a push that touches no parser learns nothing from it.
-# `make replay` and the release (RELEASING.md) run it whatever changed; no origin/main replays too.
-REPLAY_WHEN := plugin/bin/pre-tool plugin/lib/claude_bestpractice/shellcmd.py \
-	plugin/lib/claude_bestpractice/redact.py plugin/lib/claude_bestpractice/secretformats.py \
-	plugin/lib/claude_bestpractice/vouch.py plugin/lib/claude_bestpractice/gitpolicy.py \
-	plugin/lib/claude_bestpractice/worktree.py tools/replay.py tools/replay-accepted.json
+# What the replay asks: `guarded_state_named` in pre-tool and `redact.find`. pre-tool loads 25
+# library modules, so the honest boundary is the whole library: a change only to tests, docs, CI
+# or the Makefile cannot move an answer and skips it. Since card 0071 `check-fast` replays only
+# where one of these changed from origin/main: the replay reads every transcript on the machine
+# (about six minutes on 9.5 GB in December 2026, growing with them). `make replay` and the release
+# (RELEASING.md) run it whatever changed; with no origin/main it runs too.
+REPLAY_WHEN := plugin/bin/pre-tool plugin/lib/claude_bestpractice tools/replay.py \
+	tools/replay-accepted.json
 replay-if-gates:
 	@if git diff --quiet origin/main -- $(REPLAY_WHEN) 2>/dev/null; then \
 		echo "replay: no gate parser changed from origin/main, skipped ('make replay' runs it)"; \
