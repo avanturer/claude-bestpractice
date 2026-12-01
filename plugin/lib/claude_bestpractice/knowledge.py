@@ -41,8 +41,9 @@ DECISIONS_DIR = ".claude/decisions"
 DECISIONS_UNDER_RULES = ".claude/rules/decisions"
 DECISIONS_DIRS = (DECISIONS_DIR, DECISIONS_UNDER_RULES)
 # The move, in the tree it is run in, and the index rebuilt from where the records then stand.
-MOVE_RECORDS = (f"mkdir -p {DECISIONS_DIR} && git mv {DECISIONS_UNDER_RULES}/* {DECISIONS_DIR}/ "
-                "&& claude-bp-knowledge index")
+# `git add` first: `git mv` of a glob holding one record git does not track yet moves none of them.
+MOVE_RECORDS = (f"mkdir -p {DECISIONS_DIR} && git add -- {DECISIONS_UNDER_RULES} "
+                f"&& git mv {DECISIONS_UNDER_RULES}/* {DECISIONS_DIR}/ && claude-bp-knowledge index")
 
 PRODUCT = "product.md"
 GLOSSARY = "glossary.md"
@@ -527,7 +528,7 @@ def records_to_move_line(ctx: GitContext) -> str:
     in the founder's tree; files the founder commits are never rewritten by a repair (card 0101).
     "" once none is left."""
     old = ctx.worktree_root / DECISIONS_UNDER_RULES
-    if not hostos.is_dir(old) or not any(old.rglob("*.md")):
+    if not any(path.suffix == ".md" for path in store.files_under(old)):
         return ""
     return (f"\nDecision records are still in {DECISIONS_UNDER_RULES}/, where Claude Code loads them "
             "into context beside every file they name. In your own worktree, not the main checkout: "
