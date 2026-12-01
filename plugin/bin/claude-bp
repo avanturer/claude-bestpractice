@@ -26,7 +26,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, board, ci, conflicts, defects, delivery, drafts, hookio, knowledge, onboard, pullrequest  # noqa: E402
+from claude_bestpractice import __version__, board, ci, conflicts, defects, delivery, hookio, knowledge, onboard, pullrequest  # noqa: E402
 from claude_bestpractice import config, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, skilluse, spend, startup, upgrade, vouch  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve, resolve_for_cli  # noqa: E402
 
@@ -58,7 +58,6 @@ def cmd_status(ctx) -> int:
     layer = knowledge.load(ctx)
     problems = knowledge.validate(ctx)
     gaps = onboard.unanswered(ctx)
-    pending = drafts.pending(ctx)
 
     print(f"{BOLD}claude-bestpractice {__version__}{OFF}  {ctx.repo_name} @ {ctx.branch}")
 
@@ -195,8 +194,6 @@ def cmd_status(ctx) -> int:
     # this replaced: nothing is broken, and what is here was never looked at (#112).
     for problem in (problems[:5] if onboard.present(ctx) else []):
         print(f"  problem: {problem}")
-    if pending:
-        print(f"  {len(pending)} decision draft(s) waiting — `claude-bp-decide list`")
 
     heading("MEMORY HEALTH")
     stale = prov.get(provenance.SUSPECT, 0) + prov.get(provenance.GONE, 0)
@@ -242,8 +239,6 @@ def cmd_status(ctx) -> int:
         print("  Repair the knowledge layer: `claude-bp-knowledge validate`")
     elif counts["doing"] == 0 and counts["next"] > 0:
         print("  Claim a task: `claude-bp-plan claim <id>`")
-    elif pending:
-        print("  Review drafted decisions: `claude-bp-decide list`")
     else:
         print("  Nothing blocking. `claude-bp-doctor` proves the gates still fire.")
     print()

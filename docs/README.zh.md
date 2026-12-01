@@ -398,7 +398,6 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp statusline` | 让会话看到账号自身用量上限的桥梁 |
 | `claude-bp doctor` | 通过尝试一个已知的坏动作来证明每个 gate 有效 |
 | `claude-bp-plan` | 工作台账：`add`、`list`、`claim`、`done` |
-| `claude-bp-decide` | 采纳一条由你自己的纠正草拟出的决策 |
 | `claude-bp-ingest` | 把生产环境错误净化成智能体当作数据读取的文件（`.claude/signals/`） |
 | `claude-bp-knowledge` | 校验已决层，刷新其索引；`decision "<标题>"` 以克隆计数器给出的下一个编号写一条新记录 |
 | `claude-bp-reindex` | 丢弃并重建所有推导内容 |
@@ -422,7 +421,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `worktree-create` | WorktreeCreate | **失败拦截**：给出路径，或以 exit 2 说明原因 | 命名、同一克隆内逐个创建、播种信任、推导私有端口与数据库 |
 | `subagent-brief` | SubagentStart | 失败放行 | 把非目标、实体和按查询偏置的代码图交给不继承任何规则的子智能体 |
 | `checkpoint` | PreCompact | 失败放行 | 抽取式检查点，零模型调用，密钥已清洗；告诉摘要要保留什么。**从不拒绝压缩** —— 该事件上的拒绝只有创始人看得到，模型看不到（决策 0021） |
-| `evidence-gate` | Stop | **失败拦截** | 测试证据；会话写下而它自己的卡片都没有列出的文件会记到它的卡片上；顺带收割决策草稿；就只有这个上下文窗口知道的东西索要一次记录；收走已完成的 worktree；会话自己的代理还在工作时等待 |
+| `evidence-gate` | Stop | **失败拦截** | 测试证据；会话写下而它自己的卡片都没有列出的文件会记到它的卡片上；就只有这个上下文窗口知道的东西索要一次记录；收走已完成的 worktree；会话自己的代理还在工作时等待 |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`，以及运行 `gh pr` 的 `Bash` | 失败放行 | 登记刚打开的 pull request 并记下它的编号，让合并门区分自己的和别人的；通过工具关闭的会被结清；合并真正完成后才收尾 |
 
 十一个条目（`pre-tool` 与 `review-commit` 共用 PreToolUse 事件，`pr-opened` 占两个），自设上限是十二个。常驻上下文 **约 247 tokens**，上限 400 ——

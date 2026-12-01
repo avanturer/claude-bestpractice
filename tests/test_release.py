@@ -630,11 +630,11 @@ if __name__ == "__main__":
 
 
 class TestReindexKeepsWhatItCannotRebuild(RepoCase):
-    """Tier B is described as entirely derived, and four of its files record EVENTS.
+    """Tier B is described as entirely derived, and some of its files record EVENTS.
 
-    A finish that could not be proved, a suite observed failing, a decision drafted and
-    not yet accepted: no amount of rescanning the repository brings an event back. Purging
-    them was silent and permanent, and the command printed "Nothing durable was lost".
+    An item put on the board, a repair this clone has had: no amount of rescanning the
+    repository brings an event back. Purging them was silent and permanent, and the command
+    printed "Nothing durable was lost".
     """
 
     def seed(self) -> None:
@@ -644,8 +644,7 @@ class TestReindexKeepsWhatItCannotRebuild(RepoCase):
         board.add_open_item(
             ctx, item_id="u-1", text="UNVERIFIED finish on main", branch="main", session_id="s1"
         )
-        store.append_jsonl(store.tier_b(ctx, "unverified.jsonl"), {"branch": "main"})
-        store.append_jsonl(store.tier_b(ctx, "decision-inbox.jsonl"), {"title": "use postgres"})
+        store.write_json(store.tier_b(ctx, "migrations.json"), {"0001-a-repair": 1})
 
     def test_the_records_survive(self):
         from claude_bestpractice import board, store
@@ -655,8 +654,7 @@ class TestReindexKeepsWhatItCannotRebuild(RepoCase):
 
         ctx = self.ctx()
         self.assertEqual(len(board.open_items(ctx, branch="main")), 1)
-        self.assertEqual(len(store.read_jsonl(store.tier_b(ctx, "unverified.jsonl"))), 1)
-        self.assertEqual(len(store.read_jsonl(store.tier_b(ctx, "decision-inbox.jsonl"))), 1)
+        self.assertEqual({"0001-a-repair": 1}, store.read_json(store.tier_b(ctx, "migrations.json")))
 
     def test_the_genuinely_derived_state_is_still_dropped(self):
         """Otherwise this is not a rebuild, it is a no-op with extra steps."""
@@ -678,7 +676,7 @@ class TestReindexKeepsWhatItCannotRebuild(RepoCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("Kept, because nothing can rebuild them", proc.stdout)
-        self.assertIn("unverified.jsonl", proc.stdout)
+        self.assertIn("open-items.jsonl", proc.stdout)
 
 
 class TestTheFastRunnerIsUsable(unittest.TestCase):

@@ -476,7 +476,7 @@ class TestAMovedFreezeIsNotEvidence(FrozenCase):
 
     def test_the_stop_gates_verdict_over_a_moved_freeze_is_not_a_pass(self):
         (self.repo / "tests/test_new.py").write_text("def test_new():\n    pass\n")
-        verdict = evidence.verify(self.ctx(), [], ["app/core.py"], [sys.executable, "-c", "0"])
+        verdict = evidence.verify(self.ctx(), ["app/core.py"], [sys.executable, "-c", "0"])
         self.assertFalse(verdict.ok)
         self.assertIn("tests/test_new.py", verdict.reason)
         self.assertIn("frozen", verdict.reason)
@@ -512,7 +512,7 @@ class TestWhatTheTrunkBroughtInIsNotAnEdit(FrozenCase):
         self.assertEqual([], freeze.moved(self.ctx()))
         self.assertEqual(git(["hash-object", "tests/conftest.py"], self.repo),
                          self.record()["paths"]["tests/conftest.py"])
-        verdict = evidence.verify(self.ctx(), [], ["app/core.py"], [sys.executable, "-c", "0"])
+        verdict = evidence.verify(self.ctx(), ["app/core.py"], [sys.executable, "-c", "0"])
         self.assertNotIn("frozen", verdict.reason)
 
     def test_a_local_edit_of_the_same_file_is_still_moved(self):

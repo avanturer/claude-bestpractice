@@ -533,26 +533,6 @@ def _forget_a_statement_that_was_only_a_switch(ctx: GitContext) -> str:
             "the next thing the founder says will fill it")
 
 
-def _collapse_the_decision_inbox(ctx: GitContext) -> str:
-    """One row per draft, in a store that had fifteen copies of some of them.
-
-    `record` appended unconditionally while the extractor re-read the same recent turns
-    every time it ran, so the inbox reached sixty rows carrying four distinct sentences —
-    and `claude-bp status` pointed at it as the next action. Nobody reviews a list that
-    deep, and a list nobody can act on drifts without limit.
-
-    Revision 2: a re-sighting still appended a row, and one clone's inbox had grown back to
-    10.9 MB by the time its machine was audited. `record` now collapses it past a size.
-    """
-    from . import drafts
-
-    dropped, waiting = drafts.collapse(ctx)
-    if not dropped:
-        return ""
-    return (f"{dropped} duplicate decision draft(s) collapsed; the inbox now holds "
-            f"{waiting} waiting to be reviewed")
-
-
 def _drop_defects_from_things_that_are_not_gates(ctx: GitContext) -> str:
     """Crashes captured from programs this plugin does not ship.
 
@@ -652,37 +632,6 @@ def _carry_one(path: Path, target: Path) -> int:
 
 # name -> (revision, step). Raise the revision when the step's behaviour changes; every
 # clone that ran an older revision reconciles again on its next session start.
-def _shrink_unverified_reasons(ctx: GitContext) -> str:
-    """Failure markers written when a gate's reason had no length limit.
-
-    `unverified.jsonl` is append-only and clone-wide, and every pull-request readiness
-    check parses the whole of it. Until 1.54.0 the row carried the gate's reason verbatim,
-    and the reason carried the end of the suite output — bounded at 25 LINES and nothing
-    else. One run that failed with a base64 blob, a wide assert diff or a minified bundle
-    on a single line wrote that line here, permanently, to be re-parsed on every check
-    afterwards.
-
-    Only the field shrinks. Which branch finished unverified is the only thing any reader
-    looks at, and dropping the row would forgive a finish nobody proved.
-    """
-    path = store.tier_b(ctx, "unverified.jsonl")
-    rows = store.read_jsonl(path)
-    if not rows:
-        return ""
-    cap = 2000
-    shrunk = 0
-    out = []
-    for row in rows:
-        if isinstance(row, dict) and len(str(row.get("reason") or "")) > cap:
-            row = {**row, "reason": str(row["reason"])[:cap]}
-            shrunk += 1
-        out.append(row)
-    if not shrunk:
-        return ""
-    store.rewrite_jsonl(path, out)
-    return f"{shrunk} oversized unverified-finish record(s) trimmed"
-
-
 def _close_cards_whose_work_shipped(ctx: GitContext) -> str:
     """Cards left in flight by a ledger that had no closing half.
 
@@ -934,27 +883,6 @@ def _unstage_what_another_tree_staged(ctx: GitContext) -> str:
         # its deletions would ride into that sibling's next commit after all.
         raise Unfinished(said)
     return said
-
-
-def _withdraw_messages_that_were_never_work(ctx: GitContext) -> str:
-    """Cards older versions opened from a founder's message that no work ever followed.
-
-    Until 1.73.0 a session's first message opened a card whatever it said, and so did every
-    question after it: twenty-one of one board's 156 open cards were «статус», «тебя можно
-    закрывать?», «не в тот чат отправил» and an idle notice, and nobody closed them (#256).
-    A Stop now withdraws the card its turn did not plan; this applies that rule once to the
-    cards already there — exactly as a message opened them, opened by a session no longer
-    live. A live session's goes at its own next Stop. Moved to `withdrawn/`, never deleted.
-    """
-    from . import hookio, plan, sessions
-
-    live = {hookio.harness_of(record.session_id, record.worktree)
-            for record in sessions.live_sessions(ctx)}
-    openers = {task.opened_by for task in plan.load_all(ctx, plan.NEXT)
-               if task.source == plan.FROM_THE_FOUNDER and task.opened_by}
-    taken = sum(len(plan.withdraw_unplanned(ctx, opener)) for opener in sorted(openers - live))
-    return f"{taken} card(s) a message opened and no work followed taken off the board" \
-        if taken else ""
 
 
 def _name_who_paused_a_card(ctx: GitContext) -> str:
@@ -1474,22 +1402,6 @@ def _forget_a_red_suite_of_lost_connections(ctx: GitContext) -> str:
             "had lost its connection to a server, so the run never reached the code")
 
 
-def _drop_drafts_nobody_typed(ctx: GitContext) -> str:
-    """Decision drafts 2.11 made from text no person typed.
-
-    `drafts.user_turns` took every user record of the transcript, so a task's notification, a
-    command's expanded text and a hook's line were drafted as the founder's decisions: on one
-    founder's clone `claude-bp status` said 730 drafts were waiting, and the newest of them were
-    `<task-notification>` rows and the instructions `/loop` expands to, and many of the rest
-    another session's message. The reader takes only the founder's own messages now; this drops
-    the drafts it left, and keeps every draft of a person's words and every one already resolved.
-    """
-    from . import drafts
-
-    dropped = drafts.drop_what_nobody_typed(ctx)
-    return f"{dropped} decision draft(s) made from text nobody typed dropped" if dropped else ""
-
-
 def _kept_reports(ctx: GitContext, suite: str) -> list:
     """The reports the gate kept of its last run of the suite at `suite` that broke, each as
     `evidence.parse_artifact` reads it: None for one it cannot."""
@@ -1577,17 +1489,15 @@ def _cut_the_logs_down_to_what_is_live(ctx: GitContext) -> str:
 def _scrub_what_a_failing_suite_printed(ctx: GitContext) -> str:
     """Credentials a failing suite printed, already written where the gate records failures.
 
-    Until 1.69.0 the end of a failing run's output went unscrubbed into the red-suite record,
-    and through the reason of an unverified finish into its attempt, the unverified-finish
-    marker and the open item — a DSN carrying a production password among them, in files
-    under `.claude/` that are untracked and not ignored. The gate scrubs before it writes
-    now; this scrubs what it wrote before, and changes nothing else in those files.
+    Until 1.69.0 the end of a failing run's output went unscrubbed into the red-suite record and
+    the open item — a DSN carrying a production password among them, in files under `.claude/`
+    that are untracked and not ignored. The gate scrubs before it writes now; this scrubs what it
+    wrote before, and changes nothing else in those files. The unverified finish's attempt and
+    marker it scrubbed too are deleted whole since card 0104 (`_take_out_what_card_0104_cut`).
     """
     from . import board
 
-    fixed = _scrub_red_record(ctx) + _scrub_unverified_attempts(ctx)
-    for name, field in (("unverified.jsonl", "reason"), (board.OPEN_ITEMS_FILE, "text")):
-        fixed += _scrub_field(store.tier_b(ctx, name), field)
+    fixed = _scrub_red_record(ctx) + _scrub_field(store.tier_b(ctx, board.OPEN_ITEMS_FILE), "text")
     return f"scrubbed what a failing suite had printed out of {fixed} record file(s)" if fixed else ""
 
 
@@ -1601,19 +1511,6 @@ def _scrub_red_record(ctx: GitContext) -> int:
         return 0
     store.write_json(path, {**entry, "tail": redact.scrub(tail)}, mode=0o644)
     return 1
-
-
-def _scrub_unverified_attempts(ctx: GitContext) -> int:
-    """The attempts an unverified finish filed — only those; the rest are the session's words."""
-    from . import attempts, redact
-
-    fixed = 0
-    for path in sorted(attempts.attempts_dir(ctx).glob("*.md")):
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if "Finished without proof." in text and redact.scrub(text) != text:
-            store.atomic_write(path, redact.scrub(text), mode=0o644)
-            fixed += 1
-    return fixed
 
 
 def _scrub_field(path: Path, field: str) -> int:
@@ -2135,26 +2032,28 @@ def _unescaped(read: str, page: str) -> str:
                    for ch in read)
 
 
+# What the prompt gate puts after a statement it cut (`prompt-capture`), as the plugin wrote it.
+_TRUNCATED = " […truncated; this is not the whole instruction]"
+
+
 def _read_back_as_utf8(text: str, page: str) -> str:
     """`text` as it was before a reader decoded its UTF-8 bytes with `page`, or `text` itself
     where it is no such reading.
 
     Read run by run, never whole, since what was stored is not a bare reading: the plugin
-    wrote its own words right beside it (the `…` of `drafts.TRUNCATED` is cp1251 byte 0x85,
+    wrote its own words right beside it (the `…` of `_TRUNCATED` is cp1251 byte 0x85,
     which no UTF-8 takes there), and `strip_control` dropped the half of a capital Р or Э
     that cp1251 shows as unprintable. A byte no UTF-8 takes stays the character it was; a D0
     with its second byte gone gets one back. Russian written right is told from a reading by
     count: its cp1251 bytes are almost never UTF-8, while a reading decodes nearly whole, so
     it is taken only where at most one byte in five stays as it was. A statement or title cut
-    inside a character loses that half, before `drafts.TRUNCATED` where the plugin added it.
+    inside a character loses that half, before `_TRUNCATED` where the plugin added it.
     """
     import codecs
 
-    from .drafts import TRUNCATED
-
     if text.isascii():
         return text
-    head, marker = (text[:-len(TRUNCATED)], TRUNCATED) if text.endswith(TRUNCATED) else (text, "")
+    head, marker = (text[:-len(_TRUNCATED)], _TRUNCATED) if text.endswith(_TRUNCATED) else (text, "")
     try:
         raw = head.encode(page)
     except UnicodeError:
@@ -2520,10 +2419,10 @@ def _take_harness_blocks_off_the_founders_words(ctx: GitContext) -> str:
     own XML stays: a statement is rewritten to what is left (nothing, where it
     was cut inside the block); a card a message opened is retitled, or withdrawn where nothing is
     left and nobody took it up or wrote on it, or else titled as the Stop gate titles a card
-    with no statement; a kept message that was only the block goes; a draft made from a block
-    goes (`drafts.nobodys_words`). Running it again finds nothing.
+    with no statement; a kept message that was only the block goes. Running it again finds
+    nothing.
     """
-    from . import drafts, verbatim
+    from . import verbatim
 
     said: list[str] = []
     statements = _strip_statements(ctx)
@@ -2538,9 +2437,6 @@ def _take_harness_blocks_off_the_founders_words(ctx: GitContext) -> str:
         if hostos.is_dir(folder) else 0
     if kept:
         said.append(f"took the harness's blocks off the founder's kept words of {kept} chat(s)")
-    dropped = drafts.drop_what_nobody_typed(ctx)
-    if dropped:
-        said.append(f"dropped {dropped} decision draft(s) made from a harness block")
     return "; ".join(said)
 
 
@@ -2747,6 +2643,66 @@ def _old_starts_dropped(path: Path) -> bool:
         raise Unfinished("") from exc
 
 
+# What card 0104 cut left on the founder's machine: the Stop gate's records of a finish it could
+# not prove, the decision drafts, and the report-glob setting.
+_UNPROVEN_FINISHES = "unverified.jsonl"
+_UNPROVEN_ATTEMPT = "Finished without proof."
+_UNPROVEN_ITEM = "unverified-"
+_DRAFTS_INBOX = "decision-inbox.jsonl"
+_REPORT_GLOBS = ("artifact_globs",)
+
+
+def _take_out_what_card_0104_cut(ctx: GitContext) -> str:
+    """Card 0104: a Stop that proves nothing writes nothing, no report on the disk is read as a
+    run, and no decision is drafted from the founder's corrections. What each wrote goes: the
+    attempts titled «Finished without proof» from every tree, committed state whose deletion is
+    the founder's to commit; `unverified.jsonl` and the board's `unverified-*` items, which no
+    merge reads (decision 0144); the drafts' inbox; `artifact_globs` from the config."""
+    attempts = _remove_unproven_attempts(ctx)
+    gone = _remove_tier_b(ctx, (_UNPROVEN_FINISHES, _DRAFTS_INBOX, f"{_DRAFTS_INBOX}.lock"))
+    dropped = _drop_unproven_items(ctx)
+    keys = _drop_config_keys(ctx, _REPORT_GLOBS)
+    said = [f"{attempts} «{_UNPROVEN_ATTEMPT}» attempt(s) removed; commit their deletion"
+            if attempts else "",
+            f"removed {', '.join(gone)}" if gone else "",
+            f"{dropped} unverified board item(s) dropped" if dropped else "",
+            f"{', '.join(keys)} dropped from the config: nothing reads it" if keys else ""]
+    return "; ".join(part for part in said if part)
+
+
+def _remove_unproven_attempts(ctx: GitContext) -> int:
+    """Delete the attempts the Stop gate filed for a finish it could not prove, in every tree."""
+    from . import attempts, gitpolicy
+
+    folder = (store.TIER_A_DIRNAME, attempts.ATTEMPTS_DIR)
+    filed = [path for root in gitpolicy.working_trees(ctx)
+             for path in sorted(root.joinpath(*folder).glob("*.md"))
+             if _UNPROVEN_ATTEMPT in path.read_text(encoding="utf-8", errors="replace")]
+    for path in filed:
+        path.unlink()
+    return len(filed)
+
+
+def _remove_tier_b(ctx: GitContext, names: tuple[str, ...]) -> list[str]:
+    """Delete these Tier B files where they are; the names of those that were."""
+    found = [path for path in (store.tier_b(ctx, name) for name in names) if hostos.is_file(path)]
+    for path in found:
+        path.unlink()
+    return [path.name for path in found]
+
+
+def _drop_unproven_items(ctx: GitContext) -> int:
+    """Rewrite the board's open items without the `unverified-*` ones; how many went."""
+    from . import board
+
+    items = store.tier_b(ctx, board.OPEN_ITEMS_FILE)
+    rows = store.read_jsonl(items)
+    kept = [row for row in rows
+            if not (isinstance(row, dict) and str(row.get("id") or "").startswith(_UNPROVEN_ITEM))]
+    if len(kept) != len(rows):
+        store.rewrite_jsonl(items, kept)
+    return len(rows) - len(kept)
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2755,9 +2711,7 @@ _REPAIRS = {
     "0005-trees-into-the-no-prompt-zone": (3, _move_trees_into_the_no_prompt_zone),
     "0006-drop-the-witness-timeout": (2, _drop_the_witness_timeout),
     "0007-forget-a-switch-taken-as-a-task": (1, _forget_a_statement_that_was_only_a_switch),
-    "0008-collapse-the-decision-inbox": (2, _collapse_the_decision_inbox),
     "0009-drop-defects-that-are-not-ours": (1, _drop_defects_from_things_that_are_not_gates),
-    "0010-shrink-unverified-reasons": (1, _shrink_unverified_reasons),
     "0011-close-shipped-cards": (1, _close_cards_whose_work_shipped),
     "0012-carry-worktree-tasks-home": (1, _carry_this_worktrees_tasks_home),
     "0013-restage-ledger-moves": (1, _restage_ledger_moves_git_lost),
@@ -2792,13 +2746,11 @@ _REPAIRS = {
     "0036-forget-a-number-another-tree-opened": (1, _forget_a_number_another_tree_opened),
     "0037-begin-the-log-of-the-founders-words": (1, _begin_the_log_of_the_founders_words),
     "0038-unstage-what-another-tree-staged": (1, _unstage_what_another_tree_staged),
-    "0039-withdraw-messages-that-were-never-work": (1, _withdraw_messages_that_were_never_work),
     "0040-name-who-paused-a-card": (1, _name_who_paused_a_card),
     "0041-forget-a-red-suite-the-pytest-guard-left": (1, _forget_a_red_suite_the_pytest_guard_left),
     "0042-let-go-of-what-dead-runs-and-sessions-left": (1, _let_go_of_what_dead_runs_left),
     "0043-cut-the-logs-down-to-what-is-live": (1, _cut_the_logs_down_to_what_is_live),
     "0044-forget-a-red-suite-of-lost-connections": (2, _forget_a_red_suite_of_lost_connections),
-    "0045-drop-drafts-nobody-typed": (1, _drop_drafts_nobody_typed),
     "0046-carry-attempts-out-of-trees": (1, _carry_attempts_out_of_trees),
     "0047-clear-blockers-off-cards-not-paused": (1, _clear_blockers_off_cards_not_paused),
     "0048-judge-open-pull-requests-again": (1, _refresh_what_pull_requests_are_blocked_by),
@@ -2828,6 +2780,7 @@ _REPAIRS = {
     "0069-let-go-of-helpers-no-frozen-test-reaches": (1, _let_go_of_helpers_no_frozen_test_reaches),
     "0070-move-decisions-out-of-the-rules": (1, _move_decisions_out_of_the_rules),
     "0071-reviews-name-their-diff": (1, _reviews_name_their_diff),
+    "0072-take-out-what-card-0104-cut": (1, _take_out_what_card_0104_cut),
 }
 
 

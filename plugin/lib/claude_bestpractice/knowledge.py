@@ -97,6 +97,16 @@ class Layer:
         )
 
 
+def next_number(ctx: GitContext) -> int:
+    """The next decision number, from the clone's counter (`numbering`, decision 0143), so two
+    trees writing one at once never take the same number. Raises `GitError` when git cannot list
+    the trees: this tree's records alone are that collision (decision 0105)."""
+    from . import numbering
+
+    return numbering.next_number(ctx, "decisions", *DECISIONS_DIRS)
+
+
+
 def _read(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8")

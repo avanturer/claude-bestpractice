@@ -210,7 +210,9 @@ def judge(ctx: GitContext, record: dict[str, Any], base: str, branch: str, sessi
     diff = _diff_of(ctx, record, base, branch)
     if not diff.head:
         return judged
-    _green_at_head(ctx, branch, diff.head, judged)
+    green = not_green_at(ctx, branch, diff.head)
+    if green:
+        judged.problems.append(green)
     if diff.trunk:
         patch = patch_of(ctx, record, diff.head)
         _since_the_word(ctx, record, diff.head, patch, judged)
@@ -276,22 +278,23 @@ def patch_of(ctx: GitContext, record: dict[str, Any], head: str) -> str:
 # The run.
 
 
-def _green_at_head(ctx: GitContext, branch: str, head: str, judged: Judged) -> None:
-    """The repository's suite must have passed on the tree of `head`, the Stop gate's run or the
-    pre-push hook's: what the Stop gate asks of a finish, a merge asks of the commit it takes."""
+def not_green_at(ctx: GitContext, branch: str, head: str,
+                 what: str = "the commit this merge takes") -> str:
+    """Why the repository's suite has not passed on the tree of `head`, the Stop gate's run or the
+    pre-push hook's; "" where it has, or where there is no suite. What the Stop gate asks of a
+    finish, a merge asks of the commit it takes, and `claude-bp-ship --pr` of the commit it opens
+    with (`delivery.ready`), `what` saying which it is."""
     from . import evidence
 
     if not _has_a_suite(ctx):
-        return
+        return ""
     tree = (_git(ctx, ["rev-parse", "--verify", "--quiet", f"{head}^{{tree}}"]) or "").strip()
     if not tree or evidence.suite_passed_on(ctx, tree, branch):
-        return
-    judged.problems.append(
-        f"{NOT_GREEN_AT_HEAD} {head[:8]}, the commit this merge takes: the session's next "
-        "finish runs the suite, and so does `git push` where the pre-push hook is installed "
-        "(`claude-bp-ci local` installs it). A run in the session's own shell is not one this "
-        "plugin watched")
-
+        return ""
+    return (f"{NOT_GREEN_AT_HEAD} {head[:8]}, {what}: the session's next "
+            "finish runs the suite, and so does `git push` where the pre-push hook is installed "
+            "(`claude-bp-ci local` installs it). A run in the session's own shell is not one this "
+            "plugin watched")
 
 
 def _has_a_suite(ctx: GitContext) -> bool:

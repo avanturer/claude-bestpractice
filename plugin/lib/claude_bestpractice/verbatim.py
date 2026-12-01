@@ -10,11 +10,12 @@ the session caused is left out where it can be told (`the_founders`).
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import Any
 
-from . import hookio, sessions, store
+from . import founder, hookio, sessions, store
 from .gitctx import GitContext
 
 DIRNAME = "verbatim"
@@ -38,6 +39,30 @@ KEPT_DAYS = 14
 LOCK_SECONDS = 0.5
 
 
+# The plain-text lines the harness opens what it delivers with, read off one founder's 1.2 GB
+# transcript (Claude Code 2.1.314): a hook's feedback, a compaction summary, an interrupt, another
+# session's message, a skill's expanded text, the content others wrote, an idle notice.
+_DELIVERED = re.compile(
+    r"(?i)^(?:"
+    r"stop hook feedback\b|"
+    r"\[[^\]]*hook[^\]]*\]|"
+    r"this session is being continued from a previous conversation\b|"
+    r"\[request interrupted\b|"
+    r"caveat: the messages below\b|"
+    r"another claude session sent a message\b|"
+    r"base directory for this skill\b|"
+    r"<" + re.escape(founder.AUTHORED_BY_OTHERS) + r"\b|"
+    r"\[cross-session idle notice\]"
+    r")"
+)
+
+
+def a_delivery(text: str) -> bool:
+    """Whether a turn opens as the harness opens what it delivers, not as a person types. Read at
+    the start only, so a founder quoting one of these lines mid-message is still heard."""
+    return bool(_DELIVERED.match(str(text).lstrip()))
+
+
 def _path(ctx: GitContext, chat: str) -> Path:
     return store.tier_b(ctx, DIRNAME, f"{sessions.safe_id(chat)}.jsonl")
 
@@ -48,11 +73,10 @@ def the_founders(text: str) -> bool:
     UserPromptSubmit fires for what the session itself caused, with nothing in the event to tell
     it from a message the founder typed (decision 0072). So not a block the harness wrote, not a
     delivery by the line it opens with (another session's message, a hook's feedback, a notice:
-    `drafts.a_delivery`), and nothing heard under a CLI a session's tool started: a `claude -p`
+    `a_delivery`), and nothing heard under a CLI a session's tool started: a `claude -p`
     shares the chat's harness id, and its prompt was shown to every agent as the ask. Scheduled
     prompts (`/loop`, `CronCreate`, `ScheduleWakeup`) arrive with no mark this can read, and stay.
     """
-    from .drafts import a_delivery
     from .statements import is_harness_block
 
     return not (is_harness_block(text) or a_delivery(text) or _under_a_sessions_cli())

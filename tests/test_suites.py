@@ -185,7 +185,7 @@ class TestAPlantedSuiteIsNotASuite(SuiteCase):
         cfg = self.cfg(test_command=FAILS)
         self.commit("a planted runner and a real failure")
         plan = suites.for_changes(self.ctx(), cfg, ["sneaky/src/thing.js"])
-        verdict = evidence.verify(self.ctx(), cfg.artifact_globs, ["sneaky/src/thing.js"],
+        verdict = evidence.verify(self.ctx(), ["sneaky/src/thing.js"],
                                   cfg.test_command, plan)
         self.assertFalse(verdict.ok, verdict.reason)
 
@@ -234,7 +234,7 @@ class TestOnlyTheSuitesTheDiffTouchesRun(SuiteCase):
         self.write("mobile/src/screen.js", "export const Screen = () => 1\n")
 
         plan = suites.for_changes(self.ctx(), cfg, ["mobile/src/screen.js"])
-        verdict = evidence.verify(self.ctx(), cfg.artifact_globs, ["mobile/src/screen.js"],
+        verdict = evidence.verify(self.ctx(), ["mobile/src/screen.js"],
                                   cfg.test_command, plan)
         self.assertTrue(verdict.ok, verdict.reason)
         self.assertIsNone(evidence.red(self.ctx()), "the wide suite ran and failed")
@@ -244,7 +244,7 @@ class TestOnlyTheSuitesTheDiffTouchesRun(SuiteCase):
         cfg = self.cfg(test_command=PASSES, test_commands={"mobile/": FAILS})
         self.commit("the app and its suite")
         plan = suites.for_changes(self.ctx(), cfg, ["mobile/src/screen.js"])
-        verdict = evidence.verify(self.ctx(), cfg.artifact_globs, ["mobile/src/screen.js"],
+        verdict = evidence.verify(self.ctx(), ["mobile/src/screen.js"],
                                   cfg.test_command, plan)
         self.assertFalse(verdict.ok)
         self.assertIn("mobile/", verdict.reason)
@@ -255,7 +255,7 @@ class TestOnlyTheSuitesTheDiffTouchesRun(SuiteCase):
         cfg = self.cfg(test_command=PASSES)
         self.commit("the app")
         plan = [suites.Suite("mobile/", tuple(NO_RUNNER), False)]
-        verdict = evidence.verify(self.ctx(), cfg.artifact_globs, ["mobile/src/screen.js"],
+        verdict = evidence.verify(self.ctx(), ["mobile/src/screen.js"],
                                   cfg.test_command, plan)
         self.assertTrue(verdict.ok, verdict.reason)
 
@@ -265,7 +265,7 @@ class TestOnlyTheSuitesTheDiffTouchesRun(SuiteCase):
         cfg = self.cfg(test_command=PASSES, test_commands={"mobile/": NO_RUNNER})
         self.commit("the app")
         plan = suites.for_changes(self.ctx(), cfg, ["mobile/src/screen.js"])
-        verdict = evidence.verify(self.ctx(), cfg.artifact_globs, ["mobile/src/screen.js"],
+        verdict = evidence.verify(self.ctx(), ["mobile/src/screen.js"],
                                   cfg.test_command, plan)
         self.assertFalse(verdict.ok)
         self.assertIn("environment problem", verdict.reason)
@@ -279,7 +279,7 @@ class TestOnlyTheSuitesTheDiffTouchesRun(SuiteCase):
         cfg = self.cfg(test_command=FAILS, test_commands={"mobile/": PASSES})
         self.commit("a big backend and a small app")
         plan = suites.for_changes(self.ctx(), cfg, ["mobile/src/screen.js"])
-        verdict = evidence.verify(self.ctx(), cfg.artifact_globs, ["mobile/src/screen.js"],
+        verdict = evidence.verify(self.ctx(), ["mobile/src/screen.js"],
                                   cfg.test_command, plan)
         self.assertTrue(verdict.ok, verdict.reason)
         self.assertFalse(verdict.unverified, verdict.reason)
@@ -318,7 +318,7 @@ class TestNoSuiteTheDiffReachesIsDroppedInSilence(SuiteCase):
 
     def verdict(self, cfg, changed):
         plan = suites.for_changes(self.ctx(), cfg, changed)
-        return evidence.verify(self.ctx(), cfg.artifact_globs, changed, cfg.test_command, plan)
+        return evidence.verify(self.ctx(), changed, cfg.test_command, plan)
 
     def test_the_fourth_suite_is_run_and_its_failure_refuses(self):
         cfg, changed = self.four_subprojects()
@@ -360,7 +360,7 @@ class TestAFailureIsNotRediscoveredFourTimes(SuiteCase):
     def verdict(self):
         cfg = self.cfg(test_command=PASSES)
         plan = suites.for_changes(self.ctx(), cfg, ["src/app.py"])
-        return evidence.verify(self.ctx(), cfg.artifact_globs, ["src/app.py"],
+        return evidence.verify(self.ctx(), ["src/app.py"],
                                cfg.test_command, plan)
 
     def setUp(self) -> None:
@@ -430,7 +430,7 @@ class TestAVerdictIsTheGateVersionsOwn(SuiteCase):
     def verdict(self):
         cfg = self.cfg(test_command=PASSES)
         plan = suites.for_changes(self.ctx(), cfg, ["src/app.py"])
-        return evidence.verify(self.ctx(), cfg.artifact_globs, ["src/app.py"],
+        return evidence.verify(self.ctx(), ["src/app.py"],
                                cfg.test_command, plan)
 
     def test_an_older_gates_failure_on_this_tree_is_run_again(self):
@@ -543,7 +543,7 @@ class TestAGuessThatCannotStartIsDropped(SuiteCase):
         self.commit("two subprojects")
         plan = [suites.Suite("web/", ("npm", "test", "--silent"), False),
                 suites.Suite("mobile/", tuple(PASSES), True)]
-        verdict = evidence.verify(self.ctx(), cfg.artifact_globs, ["web/src/app.js"],
+        verdict = evidence.verify(self.ctx(), ["web/src/app.js"],
                                   cfg.test_command, plan)
         self.assertTrue(verdict.ok, verdict.reason)
         self.assertFalse(verdict.unverified, verdict.reason)
@@ -555,7 +555,7 @@ class TestAGuessThatCannotStartIsDropped(SuiteCase):
         self.commit("a web app")
         plan = [suites.Suite("web/", ("definitely-not-an-installed-runner",), True),
                 suites.Suite("", tuple(PASSES), True)]
-        verdict = evidence.verify(self.ctx(), cfg.artifact_globs, ["web/src/app.js", "app.py"],
+        verdict = evidence.verify(self.ctx(), ["web/src/app.js", "app.py"],
                                   cfg.test_command, plan)
         self.assertFalse(verdict.ok and not verdict.unverified,
                          "a declared suite nobody could run was answered for by another")

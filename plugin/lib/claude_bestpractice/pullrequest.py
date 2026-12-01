@@ -181,8 +181,8 @@ def _record_of(ctx: GitContext, branch: str) -> dict[str, Any] | None:
 
 
 def local_branch(record: dict[str, Any]) -> str:
-    """The branch of this clone a record's pull request was opened from: what its unverified
-    finishes, its review findings and its commits are filed and found under here."""
+    """The branch of this clone a record's pull request was opened from: what its review
+    findings and its commits are filed and found under here."""
     return str(record.get(LOCAL) or record.get("branch") or "")
 
 

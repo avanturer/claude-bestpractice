@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from helpers import sid
 
-from claude_bestpractice import evidence, plan, sessions, store
+from claude_bestpractice import evidence, sessions, store
 
 from test_gates import GateCase
 
@@ -163,22 +163,3 @@ class TestTheirLeasesAreKept(GateCase):
         self.assertEqual(0, self.stop(background_tasks=[]).returncode)
         self.assertEqual([], sessions.leases_held_by(self.ctx(), self.held))
 
-
-class TestTheCardTheFounderOpenedIsNotWithdrawn(GateCase):
-    """The card a message opens is planned by the work that follows it, and that work is the
-    agents' when the session hands it to them and ends the turn to wait."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.start()
-        self.gate("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
-                                     "prompt": "исследуй новые харнессы и возьми лучшее в плагин"})
-        self.card = plan.load_all(self.ctx(), plan.NEXT)[0]
-
-    def test_it_stays_on_the_board_while_they_work(self):
-        self.stop(background_tasks=[an_agent("research the newest agent harnesses")])
-        self.assertEqual([self.card.id], [card.id for card in plan.load_all(self.ctx(), plan.NEXT)])
-
-    def test_without_them_a_turn_that_planned_nothing_still_withdraws_it(self):
-        self.stop(background_tasks=[])
-        self.assertEqual([], plan.load_all(self.ctx(), plan.NEXT))

@@ -6,6 +6,8 @@ date: 2026-07-25
 ---
 
 ## Decision
+*Narrowed by decision 0163: an artifact is never read, even where no runner is found.*
+
 The Stop gate runs the project's test command itself and treats its own observed exit
 code as the evidence. An artifact is read only when no runner is detectable, and the
 verdict then says UNBOUND. Re-runs are skipped when a receipt already covers the

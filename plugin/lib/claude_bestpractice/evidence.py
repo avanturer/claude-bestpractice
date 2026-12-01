@@ -95,10 +95,9 @@ class Verdict:
     ok: bool
     reason: str
     artifact: Artifact | None = None
-    # Allowed, but the gate could not witness a run — no runner is detectable, so the
-    # only thing available was an artifact, and an artifact is forgeable. Neither block
-    # (the founder could never finish) nor pretend (that is what "no enforcement" looks
-    # like): let the turn end and put it on the permanent record.
+    # Allowed, but the gate witnessed no run: no runner and no command, or a suite longer than
+    # the hook lives. Neither block (the founder could never finish) nor pretend: the turn
+    # ends saying so, and a merge still asks for a green on its head (card 0104).
     unverified: bool = False
     # The gate's own run this verdict judged (`witness.Witnessed`), where it drove one.
     ran: Any = None
@@ -106,9 +105,23 @@ class Verdict:
     cards_tests: bool = False
 
 
-def find_artifacts(root: Path, globs: list[str]) -> list[Path]:
+# The reports a run commonly leaves where it runs. Read for the detail of a run this gate made
+# (`_judge_green_run`) and to send a failure back to be run (`_passed_since`), never as a run
+# itself; and no work of the session's, wherever they appear (`material_changes`).
+RUN_REPORTS = (
+    "junit.xml",
+    "report.xml",
+    "test-results.xml",
+    "pytest-report.json",
+    "test-results/**/*.xml",
+    "reports/**/*.xml",
+    "target/nextest/**/*.xml",
+)
+
+
+def find_artifacts(root: Path) -> list[Path]:
     seen: dict[Path, None] = {}
-    for pattern in globs:
+    for pattern in RUN_REPORTS:
         for path in root.glob(pattern):
             if hostos.is_file(path):
                 seen[hostos.resolve(path)] = None
@@ -331,128 +344,13 @@ def _json_failures(data: dict) -> tuple[str, ...]:
     return tuple(out[:8])
 
 
-# Where this gate asks for a report it reads instead of witnessing a run, under Tier A and
-# kept out of git by `worktree.hide`. In the working tree, because that is the one place both
-# ends can reach: Claude Code's sandbox lets a command write the tree and its own temp
-# directory, which is not the temp directory this hook sees, and `.git` is a path it asks the
-# founder about. Out of git, because the report the gate asked for must not be what refuses
-# the merge: a `backend/` suite was told to "run your test suite with a JUnit XML reporter",
-# the session wrote one to a file the repository tracks, and the tree read as uncommitted
-# work from then on (#261).
+# Where the gate's own runs keep their reports (`witness.KEPT_DIR`), under Tier A and kept out of
+# git by `worktree.hide`: a report git can see is uncommitted work to every check that asks git,
+# and the merge was refused over one (#261).
 REPORTS_DIR = "test-reports"
 
 
-# The reports this gate names, by format: JUnit for every runner that writes it, and the JSON
-# jest writes with nothing installed (#358). Read in one place, so the one it asked for is read.
-JUNIT_REPORT = "junit.xml"
-JSON_REPORT = "report.json"
-
-
-def report_path(ctx: GitContext, suite=None, name: str = JUNIT_REPORT) -> Path:
-    """Where this gate asks `suite` to write its report called `name`, and reads it first.
-
-    One per suite, under the suite's own path, so a report about `backend/` never answers for
-    `mobile/`; `junit.xml` at the top for the repository's own suite.
-    """
-    where = PurePosixPath(suite.path).parts if suite is not None and suite.path else ()
-    return store.tier_a(ctx, REPORTS_DIR, *where, name)
-
-
-def _ready(ctx: GitContext, report: Path) -> Path:
-    """`report`, with its directory made and kept out of git, so a command naming it runs as
-    printed and what it writes is never anybody's uncommitted work."""
-    from . import worktree
-
-    with contextlib.suppress(OSError):
-        report.parent.mkdir(parents=True, exist_ok=True)
-    worktree.hide(ctx)
-    return report
-
-
-# A gate that tells a Node project to run pytest is a gate the agent learns to ignore.
-# `{report}` is filled with `report_path`, and `{python}` with how the suite's own project starts
-# Python (`witness.python_for`); Cargo, Maven and Gradle write where their build puts reports, so
-# their lines name that place instead.
-_PYTEST = "{python} -m pytest --junitxml={report}"
-# go-junit-report reads `go test -v`: without `-v` a passing test prints nothing for it to
-# count, and the report it wrote said no test had run.
-_GO = "go test -v ./... 2>&1 | go-junit-report -iocopy -out {report}"
-_ARTIFACT_HINTS: list[tuple[str, str]] = [
-    ("pytest.ini", _PYTEST),
-    ("tox.ini", _PYTEST),
-    ("Cargo.toml", "cargo nextest run --profile ci   # writes target/nextest/ci/junit.xml"),
-    ("go.mod", _GO),
-    ("pom.xml", "mvn -q test   # surefire writes target/surefire-reports/*.xml"),
-    ("build.gradle", "gradle test   # writes build/test-results/test/*.xml"),
-    ("Gemfile", "bundle exec rspec --format RspecJunitFormatter --out {report}"),
-    ("package.json", "npx vitest run --reporter=junit --outputFile={report}"),
-    ("pyproject.toml", _PYTEST),
-]
-# Jest writes JUnit through the `jest-junit` reporter, where the project has it. Named for a project
-# that runs jest: fuddy's mobile app was told to run vitest, which it does not have, over its jest
-# suite (on 2.2.0).
-_JEST = "JEST_JUNIT_OUTPUT_FILE={report} npx jest --ci --reporters=default --reporters=jest-junit"
-# Where it has not, jest's own JSON, which needs nothing installed: the same app had no
-# `jest-junit`, and the line above was a command it could not run (#358).
-_JEST_JSON = "npx jest --ci --json --outputFile={report}"
-
-# The runners this gate drives itself (`witness.detect`), by the name a run it stopped carries.
-_DRIVEN = {"pytest": _PYTEST, "go": _GO}
-
-
-def artifact_hint(ctx: GitContext, suite=None, runner: str = "") -> str:
-    """How THIS suite should write its report: one command, run where the suite is, writing
-    to `report_path`.
-
-    The runner this gate drove when it is the one that was stopped; otherwise inferred from
-    what is on disk where the suite runs. The suite's directory, not the repository's: the
-    markers were read at the top of the tree, so a `backend/` suite got no command and no path
-    at all (#261).
-    """
-    from . import witness
-
-    root = _root_of(ctx, suite)
-    command = _DRIVEN.get(runner) or next(
-        (line for marker, line in _ARTIFACT_HINTS if hostos.exists(root / marker)), "")
-    if command == dict(_ARTIFACT_HINTS)["package.json"]:
-        command = _jest_line(root) or command
-    name = JSON_REPORT if command == _JEST_JSON else JUNIT_REPORT
-    report = shlex.quote(str(_ready(ctx, report_path(ctx, suite, name))))
-    if not command:
-        return f"run your test suite with a JUnit XML reporter writing {report}, then finish"
-    python = shlex.join(witness.python_for(root, ctx.worktree_root))
-    return f"cd {shlex.quote(str(root))} && {command.format(report=report, python=python)}"
-
-
-def _jest_line(root: Path) -> str:
-    """The command that has the Node project at `root` write a report, where it tests with jest
-    and not vitest, by its package.json: JUnit through `jest-junit` where it depends on that,
-    else jest's own JSON. "" for any other project."""
-    try:
-        manifest = json.loads((root / "package.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return ""
-    sections = {key: manifest.get(key) for key in ("dependencies", "devDependencies", "scripts")
-                if isinstance(manifest, dict) and isinstance(manifest.get(key), dict)}
-    named = " ".join(f"{name} {value}" for section in sections.values()
-                     for name, value in section.items())
-    if "jest" not in named or "vitest" in named:
-        return ""
-    declared = {**sections.get("dependencies", {}), **sections.get("devDependencies", {})}
-    return _JEST if "jest-junit" in declared else _JEST_JSON
-
-
-def newest_source_mtime(root: Path, relpaths: list[str]) -> float:
-    newest = 0.0
-    for rel in relpaths:
-        try:
-            newest = max(newest, (root / rel).stat().st_mtime)
-        except OSError:
-            continue
-    return newest
-
-
-def _is_exempt(rel: str, exempt: list[str], globs: list[str], byproducts: set[str]) -> bool:
+def _is_exempt(rel: str, exempt: list[str], byproducts: set[str]) -> bool:
     """Whether one changed path can be ignored. Three rules, each earned by a defect.
 
     PREFIX for exempt paths, and never a component match: applying the component rule to
@@ -473,7 +371,7 @@ def _is_exempt(rel: str, exempt: list[str], globs: list[str], byproducts: set[st
     the safe way: a stray source file inside a real byproduct directory costs one
     unnecessary suite run, while the reverse never runs the suite at all.
 
-    The artifact this gate demands is matched AS A GLOB. The caller used to truncate
+    A run's report (`RUN_REPORTS`) is matched AS A GLOB. The caller used to truncate
     `reports/**/*.xml` to `reports` and pass it as a prefix, which exempted every file
     under reports/ — so a repository whose source lived there had that service made
     invisible and Stop exited 0 over a real regression.
@@ -482,12 +380,10 @@ def _is_exempt(rel: str, exempt: list[str], globs: list[str], byproducts: set[st
         return True
     if byproducts & set(rel.split("/")) and not rel.endswith(SOURCE_SUFFIXES):
         return True
-    return any(PurePosixPath(rel).match(pattern) for pattern in globs)
+    return any(PurePosixPath(rel).match(pattern) for pattern in RUN_REPORTS)
 
 
-def material_changes(
-    changed: list[str], exempt: list[str], artifact_globs: list[str] | None = None
-) -> list[str]:
+def material_changes(changed: list[str], exempt: list[str]) -> list[str]:
     """Drop paths that cannot break anything.
 
     The plugin's own state files land in the working tree untracked, so without this
@@ -495,8 +391,7 @@ def material_changes(
     agent that the gate is noise.
     """
     byproducts = {p.rstrip("/") for p in RUN_BYPRODUCTS}
-    globs = list(artifact_globs or ())
-    return [rel for rel in changed if not _is_exempt(rel, exempt, globs, byproducts)]
+    return [rel for rel in changed if not _is_exempt(rel, exempt, byproducts)]
 
 
 
@@ -621,15 +516,15 @@ def run_suite(ctx: GitContext, command: list[str], where: Path | None = None,
     return proc.returncode, tail
 
 
-def verify(ctx: GitContext, globs: list[str], changed: list[str], command: list[str] | None = None,
+def verify(ctx: GitContext, changed: list[str], command: list[str] | None = None,
            plan: list | None = None, deadline: float | None = None,
            only: list[str] | None = None) -> Verdict:
     """Tier 1: the suite must have actually run, here, on this code, and passed.
 
     `changed` is passed in rather than recomputed so the caller decides what counts as
     material, and so one git invocation serves the whole gate. `command` is what turns
-    a claim into evidence — without it the gate can only read an artifact, and an
-    artifact on its own is unbound.
+    a claim into evidence: with no runner to drive and no command, nothing is verified, and
+    the verdict says so rather than reading a report off the disk (card 0104).
 
     `plan` is the suites the diff actually reaches (`suites.for_changes`). It is tried
     first and `command` is what answers for whatever it could not: a guessed subproject
@@ -656,7 +551,7 @@ def verify(ctx: GitContext, globs: list[str], changed: list[str], command: list[
 
     wide = list(command or ())
     if plan:
-        settled = _settled_by_the_plan(ctx, globs, changed, plan, deadline, bool(wide), only)
+        settled = _settled_by_the_plan(ctx, plan, deadline, bool(wide), only)
         if settled is not None:
             return settled
         if any(not suite.path for suite in plan):
@@ -665,11 +560,18 @@ def verify(ctx: GitContext, globs: list[str], changed: list[str], command: list[
             wide = []
 
     if wide:
-        bound = _verify_by_running(ctx, globs, wide, changed, deadline)
+        bound = _verify_by_running(ctx, wide, deadline)
         if bound is not None:
             return bound
 
-    return _verify_by_reading(ctx, globs, changed)
+    return Verdict(True, NOTHING_TO_RUN, unverified=True)
+
+
+# What a finish with no runner to drive and no command to run is told: nothing was verified, and
+# the one setting that changes that. No refusal: nothing the session can do here would answer it.
+NOTHING_TO_RUN = ("no test runner was found and no `test_command` is set, so nothing was verified: "
+                  "`test_command` in .claude/claude-bestpractice/config.json, the founder's to set, "
+                  "makes a finish verifiable")
 
 
 # What every test's run leans on whatever file is named: a lockfile is the environment itself.
@@ -762,24 +664,22 @@ def _left_out_of(suite, rel: str, skipped: list[str]) -> bool:
                for name in skipped)
 
 
-def _settled_by_the_plan(ctx: GitContext, globs: list[str], changed: list[str], plan: list,
-                         deadline: float | None, stand_in: bool,
+def _settled_by_the_plan(ctx: GitContext, plan: list, deadline: float | None, stand_in: bool,
                          only: list[str] | None) -> Verdict | None:
     """The plan's answer: the card's tests alone where `only` names some and they could be run so,
     and every suite of it otherwise."""
     if only:
         try:
-            narrowed = _verify_the_plan(ctx, globs, changed, plan, deadline, False, only)
+            narrowed = _verify_the_plan(ctx, plan, deadline, False, only)
         except witness.FounderSpoke:
             raise CardsTestsStopped() from None
         if narrowed is not None:
             return narrowed
-    return _verify_the_plan(ctx, globs, changed, plan, deadline, stand_in)
+    return _verify_the_plan(ctx, plan, deadline, stand_in)
 
 
-def _verify_the_plan(ctx: GitContext, globs: list[str], changed: list[str], plan: list,
-                     deadline: float | None = None, stand_in: bool = False,
-                     only: list[str] | None = None) -> Verdict | None:
+def _verify_the_plan(ctx: GitContext, plan: list, deadline: float | None = None,
+                     stand_in: bool = False, only: list[str] | None = None) -> Verdict | None:
     """Run the suites this change touched. None when the plan could not answer for them.
 
     A hard failure in any suite settles the turn immediately — there is nothing a later
@@ -808,7 +708,7 @@ def _verify_the_plan(ctx: GitContext, globs: list[str], changed: list[str], plan
         if time.time() >= deadline:
             unreached.append(suite)
             continue
-        verdict = _verify_one(ctx, globs, changed, suite, deadline, mine)
+        verdict = _verify_one(ctx, suite, deadline, mine)
         if verdict is not None and not verdict.ok:
             return verdict
         (unwitnessed if verdict is None else answers).append((suite, verdict))
@@ -844,8 +744,8 @@ def _plan_answered(answers: list, unwitnessed: list, stand_in: bool) -> bool:
 def _plan_verdict(answers: list, unreached: list) -> Verdict:
     """One verdict for a whole plan that passed, as far as it was run.
 
-    An UNVERIFIED answer from any suite carries: a suite that could only be read rather
-    than witnessed does not become witnessed by standing next to one that was. A plan of
+    An UNVERIFIED answer from any suite carries: a suite that could not be witnessed does
+    not become witnessed by standing next to one that was. A plan of
     one keeps that suite's own words, which is every single-project repository and every
     message this gate printed before plans existed.
 
@@ -884,8 +784,8 @@ def _runs_together(runs: list) -> Any:
     return replace(runs[0], executed=sum(one.executed for one in runs), timed=timed)
 
 
-def _verify_one(ctx: GitContext, globs: list[str], changed: list[str], suite,
-                deadline: float | None = None, only: list[str] | None = None) -> Verdict | None:
+def _verify_one(ctx: GitContext, suite, deadline: float | None = None,
+                only: list[str] | None = None) -> Verdict | None:
     """Witness ONE suite, in its own directory. None when nothing could be witnessed.
 
     The suite is run every time there is something material to verify. An earlier version
@@ -907,14 +807,14 @@ def _verify_one(ctx: GitContext, globs: list[str], changed: list[str], suite,
         return None
 
     tree = tree_hash(ctx)
-    standing = None if only is not None else _standing_failure(ctx, suite, tree, globs)
+    standing = None if only is not None else _standing_failure(ctx, suite, tree)
     if standing is not None:
         return standing
-    return _run_one(ctx, globs, changed, suite, tree, deadline, only)
+    return _run_one(ctx, suite, tree, deadline, only)
 
 
-def _run_one(ctx: GitContext, globs: list[str], changed: list[str], suite, tree: str,
-             deadline: float | None = None, only: list[str] | None = None) -> Verdict | None:
+def _run_one(ctx: GitContext, suite, tree: str, deadline: float | None = None,
+             only: list[str] | None = None) -> Verdict | None:
     """Run ONE suite now, the gate's way, and record what it found. None when nothing could
     be witnessed and the suite has no command of its own to run.
 
@@ -946,12 +846,10 @@ def _run_one(ctx: GitContext, globs: list[str], changed: list[str], suite, tree:
         if only is not None:
             # Nothing is read in place of the card's tests: the whole suite is owed instead.
             return None
-        # FALLS THROUGH, and this is the whole correction. A suite longer than the hook
-        # lives cannot be witnessed here by anyone — the harness kills the process, and no
-        # setting can grant time it does not have. Refusing outright left the repository
-        # blocked on every turn; reading the artifact its own run wrote is weaker evidence,
-        # says so in the verdict, and is the only thing that can be true (#158).
-        return _too_long_to_witness(ctx, globs, changed, killed.seconds, suite, killed.runner)
+        # A suite longer than the hook lives cannot be witnessed here by anyone — the harness
+        # kills the process, and no setting can grant time it does not have. Refusing outright
+        # left the repository blocked on every turn (#158), so the finish is unverified.
+        return _too_long_to_witness(killed.seconds, suite, killed.runner)
     finally:
         _retire_nonce(ctx, nonce)
     if seen is not None:
@@ -963,12 +861,10 @@ def _run_one(ctx: GitContext, globs: list[str], changed: list[str], suite, tree:
         return None
 
     try:
-        return _verify_by_declared_command(ctx, globs, suite, tree, seconds)
+        return _verify_by_declared_command(ctx, suite, tree, seconds)
     except witness.RanOutOfTime as killed:
-        # The same correction for the project's own command, which it never reached: this
-        # run was capped at 300 seconds, and the kill was read as "no machine-readable test
-        # artifact found" — advice to add a JUnit reporter to a suite that was simply long.
-        return _too_long_to_witness(ctx, globs, changed, killed.seconds, suite)
+        # The same for the project's own command.
+        return _too_long_to_witness(killed.seconds, suite)
 
 
 # Paths in a failing run's output, by extension. Matched loosely and then checked against
@@ -1122,8 +1018,7 @@ WATCHED = ("A run in your own shell is not watched and clears nothing. If the fa
            "again where this plugin watches it.")
 
 
-def _standing_failure(ctx: GitContext, suite, tree: str,
-                      globs: list[str] | None = None) -> Verdict | None:
+def _standing_failure(ctx: GitContext, suite, tree: str) -> Verdict | None:
     """The failure already observed for this suite on exactly this tree. None otherwise.
 
     Remembering a FAILURE is not the cache this module refuses to have. A cached pass
@@ -1154,7 +1049,7 @@ def _standing_failure(ctx: GitContext, suite, tree: str,
     project's own `make test` on the same commit wrote a report of 8228 passed (#266).
     """
     entry = red(ctx)
-    if not _the_same_run(entry, suite, tree) or _passed_since(ctx, globs, suite, entry):
+    if not _the_same_run(entry, suite, tree) or _passed_since(ctx, suite, entry):
         return None
     ran = " ".join(entry.get("command") or ["?"])
     where = "" if not suite.path else f" in {suite.path}"
@@ -1183,14 +1078,14 @@ def _the_same_run(entry: dict | None, suite, tree: str) -> bool:
     return time.time() - seen_at <= REASSERT_SECONDS
 
 
-def _passed_since(ctx: GitContext, globs: list[str] | None, suite, entry: dict) -> bool:
+def _passed_since(ctx: GitContext, suite, entry: dict) -> bool:
     """Whether a report this gate reads for `suite`, written after `entry` was last seen,
     says the suite passed."""
     try:
         seen_at = float(entry.get("last_seen") or 0)
     except (TypeError, ValueError):
         return False
-    for path in _reports(ctx, list(globs or []), suite):
+    for path in _reports(ctx, suite):
         if _mtime(path) <= seen_at:
             return False
         artifact = parse_artifact(path)
@@ -1211,17 +1106,15 @@ def _counted_by_this_gate(entry: dict) -> bool:
     return str(entry.get("gate") or "") == __version__
 
 
-def _too_long_to_witness(
-    ctx: GitContext, globs: list[str], changed: list[str], seconds: float, suite, runner: str = ""
-) -> Verdict:
-    """The suite outran the hook. Read what the project's own run left, and name why.
+def _too_long_to_witness(seconds: float, suite, runner: str = "") -> Verdict:
+    """The suite outran the hook: the finish is unverified, with nothing asked of the session and
+    nothing recorded. A green comes from the pre-push hook or `claude-bp verify` (card 0104).
 
     `runner` is the runner this gate drove, when that is what was stopped. Empty, what was
     stopped is the project's OWN command, `suite.command`, and the lever is different:
     `witness_exclude` only reaches a run the gate builds itself, and naming it for `make test`
     would be naming a switch that is not connected to anything.
     """
-    verdict = _verify_by_reading(ctx, globs, changed, suite, runner)
     lever = (
         "  `witness_exclude` in .claude/claude-bestpractice/config.json names paths this "
         "gate should skip, if part of the suite is what makes it long."
@@ -1231,27 +1124,20 @@ def _too_long_to_witness(
         "change runs only the part it reaches."
     )
     return Verdict(
-        verdict.ok,
+        True,
         f"This gate's own run was stopped at {int(seconds)}s — longer than the Stop hook "
-        "lives, so it cannot be witnessed here whatever the settings say. Falling back to "
-        "the artifact your run wrote.\n"
-        f"  {verdict.reason}\n" + lever,
-        verdict.artifact,
+        "lives, so nothing was verified here. `git push` runs the suite where the pre-push hook "
+        "is installed, and so does `claude-bp verify`.\n" + lever,
         unverified=True,
     )
 
 
-def _reports(ctx: GitContext, globs: list[str], suite=None) -> list[Path]:
-    """Every report this gate reads for `suite`, newest first.
-
-    The ones it names (`report_path`), then what the configured globs find in the suite's own
-    directory — the artifact search follows the suite (decision 0012) — and, as they always
-    were, at the top of the tree.
-    """
-    named = (report_path(ctx, suite, name) for name in (JUNIT_REPORT, JSON_REPORT))
-    found = [hostos.resolve(path) for path in named if hostos.is_file(path)]
+def _reports(ctx: GitContext, suite=None) -> list[Path]:
+    """Every report a run left for `suite` (`RUN_REPORTS`), newest first: in the suite's own
+    directory — the search follows the suite (decision 0012) — and at the top of the tree."""
+    found: list[Path] = []
     for root in dict.fromkeys((_root_of(ctx, suite), ctx.worktree_root)):
-        found += find_artifacts(root, globs)
+        found += find_artifacts(root)
     return sorted(_untracked(ctx, list(dict.fromkeys(found))), key=_mtime, reverse=True)
 
 
@@ -1285,75 +1171,6 @@ def _mtime(path: Path) -> float:
         return 0.0
 
 
-def _shown(ctx: GitContext, path: Path) -> str:
-    """A report as a refusal names it: from the top of the tree, since more than one place
-    holds a `junit.xml`."""
-    try:
-        return path.relative_to(ctx.worktree_root).as_posix()
-    except ValueError:
-        return str(path)
-
-
-def _verify_by_reading(ctx: GitContext, globs: list[str], changed: list[str], suite=None,
-                       runner: str = "") -> Verdict:
-    """Fall back to reading an artifact. Weaker, and the verdict says so.
-
-    `suite` is the suite the report is about, and `runner` the runner this gate drove for it
-    when that is what was stopped: together they say where the report is read and which
-    command writes it there.
-    """
-    candidates = _reports(ctx, globs, suite)
-    if not candidates:
-        return Verdict(
-            False,
-            "No machine-readable test artifact found. Run the suite so it writes one:\n"
-            f"  {artifact_hint(ctx, suite, runner)}\n"
-            "A statement that tests pass is not accepted as evidence.",
-        )
-
-    artifact = None
-    for path in candidates:
-        artifact = parse_artifact(path)
-        if artifact:
-            break
-    if artifact is None:
-        return Verdict(
-            False,
-            f"Found {_shown(ctx, candidates[0])} but could not parse it as JUnit XML, a "
-            "pytest JSON report or jest's `--json`. Emit one of those formats.",
-        )
-
-    source_mtime = newest_source_mtime(ctx.worktree_root, changed)
-    if artifact.mtime < source_mtime:
-        stale_by = source_mtime - artifact.mtime
-        return Verdict(
-            False,
-            f"{_shown(ctx, artifact.path)} is {stale_by:.0f}s older than the newest changed "
-            "file. It describes code that no longer exists. Re-run the suite:\n"
-            f"  {artifact_hint(ctx, suite, runner)}",
-            artifact,
-        )
-
-    if not artifact.passed:
-        return Verdict(
-            False,
-            f"{_shown(ctx, artifact.path)}: {artifact.detail}. Fix the failures, then re-run:\n"
-            f"  {artifact_hint(ctx, suite, runner)}",
-            artifact,
-        )
-
-    return Verdict(
-        True,
-        f"{_shown(ctx, artifact.path)}: {artifact.detail} — UNBOUND. No test command could be "
-        "run here, so this artifact was read, not witnessed, and a hand-written one is "
-        "indistinguishable from a real one. `test_command` in "
-        ".claude/claude-bestpractice/config.json makes finishing verifiable — that file is "
-        "refused to sessions, so this is the founder's to set, not yours.",
-        artifact,
-        unverified=True,
-    )
-
-
 def _declared(ctx: GitContext, root: Path, runner: str = "") -> int:
     """The tests the tree under `root` declares, less what the gate's own run leaves out —
     what the founder excluded and the test files git ignores (`witness.left_out`) — so the
@@ -1363,21 +1180,19 @@ def _declared(ctx: GitContext, root: Path, runner: str = "") -> int:
     return testcount.count_tree(root, witness.left_out(ctx, root), {suffix} if suffix else None)
 
 
-def _verify_by_running(
-    ctx: GitContext, globs: list[str], command: list[str], changed: list[str],
-    deadline: float | None = None,
-) -> Verdict | None:
-    """Witness the REPOSITORY'S OWN command. Returns None to fall back to reading.
+def _verify_by_running(ctx: GitContext, command: list[str],
+                       deadline: float | None = None) -> Verdict | None:
+    """Witness the REPOSITORY'S OWN command. None when nothing could be witnessed.
 
     One suite covering everything, which is what a single-project repository has and what
     answers for whatever no scoped suite claimed — by `deadline`, when a plan has already
     spent part of the Stop's time.
     """
-    return _verify_one(ctx, globs, changed, suites.Suite("", tuple(command), True), deadline)
+    return _verify_one(ctx, suites.Suite("", tuple(command), True), deadline)
 
 
 def _verify_by_declared_command(
-    ctx: GitContext, globs: list[str], suite, tree: str = "", seconds: float | None = None
+    ctx: GitContext, suite, tree: str = "", seconds: float | None = None
 ) -> Verdict | None:
     """Fall back to the command the PROJECT declares, when no runner is drivable.
 
@@ -1422,7 +1237,7 @@ def _verify_by_declared_command(
     # arrive here with code 0. Writing the green record before asking those questions
     # meant the two most common fake greens each cleared the red ledger on their way to
     # being refused, so the refusal was correct and the state it left behind was a lie.
-    verdict = _judge_green_run(ctx, globs, command, tail, started, suite)
+    verdict = _judge_green_run(ctx, command, tail, started, suite)
     if not (verdict.ok and not verdict.unverified):
         return verdict
 
@@ -1711,8 +1526,8 @@ def _shadowed_package(root: Path, env: dict[str, str] | None = None,
     return None
 
 
-def _first_artifact(root: Path, globs: list[str]) -> Artifact | None:
-    for path in find_artifacts(root, globs):
+def _first_artifact(root: Path) -> Artifact | None:
+    for path in find_artifacts(root):
         artifact = parse_artifact(path)
         if artifact:
             return artifact
@@ -1734,8 +1549,7 @@ def _judge_by_counts(
             False,
             "The suite exited 0 but EXECUTED NOTHING — every test was skipped, or none was "
             f"collected.\n$ {' '.join(command)}\n{tail}\n"
-            "A run that asserts nothing is not evidence. Make the tests runnable here, or "
-            f"emit a machine-readable report: {artifact_hint(ctx, suite)}",
+            "A run that asserts nothing is not evidence. Make the tests runnable here.",
         )
 
     # -1 is "the output said nothing I can count", and it was being treated as a pass.
@@ -1783,7 +1597,7 @@ def _judge_by_counts(
 
 
 def _judge_green_run(
-    ctx: GitContext, globs: list[str], command: list[str], tail: str, started: float, suite=None
+    ctx: GitContext, command: list[str], tail: str, started: float, suite=None
 ) -> Verdict:
     """The runner exited 0. Decide whether anything was actually asserted.
 
@@ -1811,7 +1625,7 @@ def _judge_green_run(
             "Fix the tests, or stop hiding the status so a real failure can stop a push.",
         )
 
-    artifact = _first_artifact(_root_of(ctx, suite), globs)
+    artifact = _first_artifact(_root_of(ctx, suite))
     if artifact and artifact.mtime < started:
         artifact = None
     if artifact:
@@ -2418,8 +2232,8 @@ def _green_path(ctx: GitContext, branch: str = ""):
     having run, which is an assertion wearing evidence's clothes (decision 0002).
 
     Per branch, because the message is a claim about a branch. One file for the clone meant
-    a green run on `feat/a` answered for `feat/b` — the same defect `_unverified_here` was
-    fixed for, still open here in the permissive direction.
+    a green run on `feat/a` answered for `feat/b` — the same defect the per-branch unverified record
+    was fixed for, still open here in the permissive direction.
     """
     return store.tier_b(ctx, GREEN_DIR, f"{_record_name(branch or ctx.branch)}.json")
 
@@ -2518,10 +2332,8 @@ def content_hash(ctx: GitContext, floor: str, changed: list[str]) -> str:
 
 def _is_work(status: str, path: str) -> bool:
     """Whether one `git status` entry is content the committed tree does not hold."""
-    from . import config
-
     if status == "??":
-        return bool(material_changes([path], [".claude/"], config.DEFAULT_ARTIFACT_GLOBS))
+        return bool(material_changes([path], [".claude/"]))
     return not (path == ".claude" or path.startswith(".claude/"))
 
 
@@ -3214,16 +3026,13 @@ def verify_now(ctx: GitContext) -> tuple[str, Verdict | None, bool]:
 def _make_the_clearing_run(ctx: GitContext, entry: dict) -> tuple[str, Verdict | None]:
     """Make `entry`'s clearing run (`_clearing_run`) now, recorded as the Stop gate records its
     runs: (how it was named, its verdict), the name saying why where nothing could be started."""
-    from . import config
-
     suite, named, as_command = _clearing_run(ctx, entry)
-    globs = list(config.load(ctx).artifact_globs)
     tree = tree_hash(ctx)
     try:
-        verdict = (_verify_by_declared_command(ctx, globs, suite, tree) if as_command
-                   else _run_one(ctx, globs, [], suite, tree))
+        verdict = (_verify_by_declared_command(ctx, suite, tree) if as_command
+                   else _run_one(ctx, suite, tree))
     except witness.RanOutOfTime as killed:
-        verdict = _too_long_to_witness(ctx, globs, [], killed.seconds, suite)
+        verdict = _too_long_to_witness(killed.seconds, suite)
     if verdict is None:
         return f"{named} could not be started here", None
     return named, verdict

@@ -1,6 +1,5 @@
 # Decisions
 
-- [0150] A card's body is its spec, and a role is shown every call its definition names — `.claude/decisions/0150-a-card-s-body-is-its-spec-and-a-role-is-shown-every-call-its.md`
 - [0151] An edit is linted when its batch has resolved, never per call — `.claude/decisions/0151-an-edit-is-linted-when-its-batch-has-resolved-never-per-call.md`
 - [0152] A moved upstream comes in as one pull request the weekly job opens — `.claude/decisions/0152-a-moved-upstream-comes-in-as-one-pull-request-the-weekly-job.md`
 - [0153] Explore runs on Sonnet, each role compacts at its own ceiling, and the implementer runs its own suites — `.claude/decisions/0153-explore-runs-on-sonnet-each-role-compacts-at-its-own-ceiling.md`
@@ -11,4 +10,5 @@
 - [0159] A dirty Stop runs the card's tests, and the whole suite runs where its answer is used — `.claude/decisions/0159-a-dirty-stop-runs-the-card-s-tests-and-the-whole-suite-runs.md`
 - [0160] Decisions are read where they are asked for, and a start says only what changes the work — `.claude/decisions/0160-decisions-are-read-where-they-are-asked-for-and-a-start-says.md`
 - [0161] A review counts by the diff its verdict names, and the same reviewer is continued — `.claude/decisions/0161-a-review-counts-by-the-diff-its-verdict-names-and-the-same-r.md`
-- ... 142 older, see `.claude/decisions/`
+- [0163] A Stop that proves nothing writes nothing, and a message opens no card — `.claude/decisions/0163-a-stop-that-proves-nothing-writes-nothing-and-a-message-open.md`
+- ... 143 older, see `.claude/decisions/`

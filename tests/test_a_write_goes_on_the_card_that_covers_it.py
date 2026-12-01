@@ -31,7 +31,10 @@ class CoverCase(RepoCase):
         # What the founder asked for, which is what makes a write owe a card at all.
         self.hook("prompt-capture", self.repo, hook_event_name="UserPromptSubmit",
                   prompt="Shorten the state notes in src/product to a couple of words")
-        self.opened = plan.opened_for(self.ctx(), "S")
+        # The card a message opened for S before 2.29.0, which `claim_for` still hands back;
+        # since card 0104 a message opens none.
+        self.opened = plan.add(self.ctx(), "Shorten the state notes in src/product to a couple of words",
+                               source=plan.FROM_THE_FOUNDER, opened_by="S")
 
     def hook(self, gate, cwd, session="S", **event):
         return self.run_hook(gate, {"session_id": session, **event}, cwd=cwd)

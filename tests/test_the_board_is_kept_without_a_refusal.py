@@ -48,19 +48,6 @@ class TestAFileGoesOnTheCardTheSessionHolds(TheCase, StopCase):
         self.assertIn(card.id, self.told())
 
 
-class TestTheCardTheFoundersMessageOpenedIsTaken(TheCase, StopCase):
-    def test_the_opened_card_is_claimed_with_the_files(self):
-        opened = plan.opened_for(self.ctx(), "s1")
-        self.assertIsNotNone(opened, "precondition: the founder's message opened a card")
-        self.write(CONFIG, "data_hash: new\n")
-
-        proc = self.finished()
-        self.assertNotEqual(2, proc.returncode, proc.stderr)
-        self.assertNotIn("Nothing on the board says", proc.stderr)
-        self.assertEqual([opened.id], [task.id for task in self.held()])
-        self.assertEqual([CONFIG], self.held()[0].paths)
-
-
 class TestWithNoCardOneIsFiled(StopCase):
     def test_a_card_is_filed_and_held_with_the_files(self):
         self.write("app.py", "VERSION = 1\n")

@@ -47,6 +47,17 @@ its items below; the founder merges the chain whole.
   made again, and its pass answers it. Verify exits 1 while that run still stands. The FAILED
   sentence of `unproven` names `claude-bp verify`, then the next Stop and `git push`, and says a
   run in the session's own shell is not one. No repair: run records keep their shape.
+- **A message opens no card, and an unproven Stop writes nothing** (card 0104, decision 0163).
+  A card appears at the first write (`claim_for`) or at the finish; nothing is withdrawn.
+  No «Finished without proof» attempt, `unverified.jsonl` or `unverified-*` board item.
+  `claude-bp-ship --pr` asks what the merge asks of tests: no red record, a green on the head.
+- **No report on the disk is read as a run** (card 0104): `artifact_globs` and the junit
+  demand are gone. No runner and no command: unverified, one line naming `test_command`. A suite
+  longer than the hook: unverified, nothing recorded; `git push` or `claude-bp verify` greens it.
+- **Decision drafts are gone** (card 0104): `claude-bp-decide`, its inbox and the Stop's harvest.
+- **Repair 0072** deletes «Finished without proof» attempts in every tree, `unverified.jsonl`,
+  `decision-inbox.jsonl`, `unverified-*` items and `artifact_globs`. Repairs 0008, 0010,
+  0039 and 0045 are deleted.
 
 ## v2.28.0
 

@@ -87,7 +87,7 @@ class TestAStoppedRunSaysWhetherItWasTheCardsTests(RepoCase):
     def stopped(self, only: list[str]) -> witness.FounderSpoke:
         with witness.until_spoken(lambda: True):
             with self.assertRaises(witness.FounderSpoke) as raised:
-                evidence.verify(self.ctx(), [], self.changed, None, self.plan, only=only)
+                evidence.verify(self.ctx(), self.changed, None, self.plan, only=only)
         return raised.exception
 
     def test_a_stopped_run_of_the_card_s_tests_says_so(self):

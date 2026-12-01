@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """The ledger of dead ends — what was tried and did not work.
 
-Most of it fills itself: an unverified finish is filed automatically, because that is
-exactly the knowledge a revert destroys. This is for the rest.
+A revert destroys exactly this knowledge, so a session writes it here.
 
     claude-bp-attempt add "websockets for live updates" --why "reconnect storms under
         flaky mobile networks; server ran out of file descriptors" --paths src/ws.ts

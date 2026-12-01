@@ -19,7 +19,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, git
 
-from claude_bestpractice import drafts, knowledge, mergecheck, migrate, rulescope
+from claude_bestpractice import knowledge, mergecheck, migrate, rulescope
 
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
@@ -66,7 +66,7 @@ class TestTheOldDirectoryIsStillRead(DecisionCase):
 
     def test_a_record_in_the_old_place_is_not_numbered_over(self):
         self.record(LEGACY, "0007-from-an-open-branch.md", "From an open branch")
-        self.assertEqual(8, drafts.next_number(self.ctx()))
+        self.assertEqual(8, knowledge.next_number(self.ctx()))
 
     def test_the_index_lists_both(self):
         self.record(LEGACY, "0001-old.md", "Old")

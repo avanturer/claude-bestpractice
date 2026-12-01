@@ -18,7 +18,7 @@ import unittest
 
 from helpers import BIN, REPO_ROOT, RepoCase, add_origin, another_clone, git, push_from, sid
 
-from claude_bestpractice import drafts, knowledge, migrate, plan, safetynet, store
+from claude_bestpractice import knowledge, migrate, plan, safetynet, store
 from claude_bestpractice.gitctx import resolve
 
 
@@ -121,15 +121,15 @@ class TestTwoTreesNumberApart(RepoCase):
             self.assertTrue((tree / path).is_file(), path)
 
     def test_a_number_handed_out_is_not_handed_out_again_before_its_file_is_written(self):
-        first = drafts.next_number(resolve(self.add_worktree("feat-a")))
-        self.assertEqual(first + 1, drafts.next_number(resolve(self.add_worktree("feat-b"))))
+        first = knowledge.next_number(resolve(self.add_worktree("feat-a")))
+        self.assertEqual(first + 1, knowledge.next_number(resolve(self.add_worktree("feat-b"))))
 
     def test_the_trunk_seeds_it(self):
         origin = add_origin(self.repo, self.tmp)
         other = another_clone(origin, self.tmp / "other")
         push_from(other, "main", f"{knowledge.DECISIONS_DIR}/0009-merged-elsewhere.md", "x\n")
         git(["fetch", "-q", "origin"], self.repo)
-        self.assertEqual(10, drafts.next_number(self.ctx()))
+        self.assertEqual(10, knowledge.next_number(self.ctx()))
 
 
 class TestTheRepairTakesItOut(RepoCase):
