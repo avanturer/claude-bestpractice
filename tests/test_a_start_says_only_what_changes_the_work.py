@@ -53,10 +53,10 @@ class TestHousekeepingGoesToTheStatus(StartCase):
         self.assertNotIn("more notice(s)", body)
         self.assertNotIn("left off this start", body)
 
-    def test_what_only_the_founder_can_settle_is_not_said_at_a_start(self):
-        body = self.start()
-        self.assertNotIn("no knowledge layer here yet", body)
-        self.assertNotIn(board.FOUNDERS_TODO, body)
+    def test_what_only_the_founder_can_settle_is_said_once_per_clone(self):
+        """Not housekeeping: a record git cannot see is lost work (#464 review)."""
+        self.assertIn("no knowledge layer here yet", self.start())
+        self.assertNotIn(board.FOUNDERS_TODO, self.start("s2"))
 
 
 class TestWhatChangesTheWorkIsStillSaid(StartCase):

@@ -10,12 +10,16 @@ its items below; the founder merges the chain whole.
   `plugin/bin/pre-tool` loaded 55 records, about 33k tokens. The index stays in the rules. The
   independent reviewer's brief names the number and title of each record whose `paths:` cover a
   changed file (`mergecheck._decisions_on`). Repair 0070 `git mv`s a tracked old directory in
-  the session's own tree, staged and not committed, and waits in the main checkout while another
-  live session is there. `check_budget` and `claude-bp rules` no longer exempt the records.
+  the session's own tree, staged and not committed. It waits in the main checkout under the
+  worktree rule or beside another live session, and while a rebase or merge waits for its commit.
+  It counts as done for the clone only once the trunk holds no record there. `claude-bp-knowledge
+  validate` refuses a record under `.claude/rules/decisions/`, and `claude-bp rules` no longer
+  exempts the records.
 - **A session start says only what changes the work**: the board, its mode, a config or settings
-  file that does not parse, its own card back, the tree it must work in, the reload advice, and
-  RESTORED. Everything else (sweeps, branches nobody comes back to, what an upgrade repaired, the
-  safety net, spend, the founder's to-do) is kept for `claude-bp status` under HOUSEKEEPING
+  file that does not parse, its own card back, what only the founder can settle (once per clone),
+  the tree it must work in, the reload advice, and RESTORED. Everything else (sweeps, branches
+  nobody comes back to, what an upgrade repaired, the safety net, spend) is kept for
+  `claude-bp status` under HOUSEKEEPING
   (`board.keep_for_status`). No notices in turns, no "N left off" line.
 - **RESTORED lists paths only**, 15 at most, plus a count of the rest; no blob hashes.
 - **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,

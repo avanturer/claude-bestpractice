@@ -382,8 +382,9 @@ def _unfinished_line(ctx: GitContext, cfg) -> str:
 def _knowledge_line(ctx: GitContext) -> str:
     """Where a new rule belongs, in a repository whose instruction layer is the founder's own.
 
-    A repository with NO layer is the founder's to settle, and `claude-bp status` lists it
-    (#427). Kept for `claude-bp status` with the rest of the start's housekeeping (card 0101).
+    A repository with NO layer is the founder's to settle, and `board.founders_todo_line` says
+    so once (#427). This line is kept for `claude-bp status` with the rest of the start's
+    housekeeping (card 0101).
     """
     if onboard.shape(ctx) != onboard.ANOTHER:
         return ""
@@ -534,11 +535,16 @@ def main() -> None:
     send_captured_defects(ctx)
 
     # What changes what this session does now, and nothing else (card 0101): the mode it works
-    # in, a config or settings file that does not parse, its own card back after a restart, the
-    # tree it must work in, and a reload when it runs a superseded copy. The board goes first.
+    # in, a config or settings file that does not parse, its own card back after a restart, what
+    # only the founder can settle (once per clone), the tree it must work in, and a reload when
+    # it runs a superseded copy. The board goes first.
     body = "\n" + _autonomy_line(cfg.autonomy)
     body += _config_line(ctx, complaints)
     body += _reclaimed_line(returned)
+    # What only the founder can settle — no knowledge layer, a Tier A git cannot see — said at
+    # the first start that has it, once per clone (#427, decision 0143).
+    with contextlib.suppress(Exception):
+        body += board.founders_todo_line(ctx)
     # Brought up to date here rather than named as a command, because the command was
     # refused by the classifier it exists to inform (#116). Writes nothing when nothing
     # moved, which is every session after the first.

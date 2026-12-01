@@ -2016,14 +2016,10 @@ class TestTheBoardAsksForWhatOnlyAFounderKnows(GateCase):
     """
 
     def board(self) -> str:
-        """`claude-bp status` after a session start: where it is said, and no start says it (card
-        0101)."""
         proc = self.run_hook(
             "session-start", {"session_id": "b1", "hook_event_name": "SessionStart"}
         )
-        self.assertNotIn("no knowledge layer here yet", proc.stdout)
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
-                              capture_output=True, text=True, cwd=str(self.repo), timeout=120).stdout
+        return proc.stdout
 
     def test_a_repository_without_a_layer_is_told_so(self):
         out = self.board()
@@ -2045,6 +2041,25 @@ class TestTheBoardAsksForWhatOnlyAFounderKnows(GateCase):
         exclude.parent.mkdir(parents=True, exist_ok=True)
         with exclude.open("a", encoding="utf-8") as handle:
             handle.write(f"\n{store.TIER_A_DIRNAME}/\n")
+
+    def test_what_only_the_founder_can_do_is_one_line_said_once(self):
+        """#427. Both were said at every start of a new repository, to sessions that can
+        resolve neither: a session cannot answer what the product is, nor edit an exclude
+        rule it did not write."""
+        self.hide_the_layer()
+        first = self.board()
+        self.assertIn("no knowledge layer here yet", first)
+        self.assertIn("GIT CANNOT SEE", first)
+        again = self.board()
+        self.assertNotIn("no knowledge layer here yet", again)
+        self.assertNotIn("GIT CANNOT SEE", again)
+
+    def test_it_is_said_again_when_what_it_says_changes(self):
+        self.board()
+        self.hide_the_layer()
+        changed = self.board()
+        self.assertIn("GIT CANNOT SEE", changed)
+        self.assertNotIn("no knowledge layer here yet", changed, "said already, and unchanged")
 
     def test_status_lists_it_after_the_start_that_said_it(self):
         self.hide_the_layer()

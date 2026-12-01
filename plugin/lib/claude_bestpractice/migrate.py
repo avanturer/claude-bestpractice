@@ -2608,25 +2608,72 @@ def _move_decisions_out_of_the_rules(ctx: GitContext) -> str:
     Claude Code loads what is under `.claude/rules/` beside every file its `paths:` names, so
     whoever read a file took in every record about it: 55 records, ~33k tokens, on one read of
     `plugin/bin/pre-tool`. Staged, never committed: the session ships the move in its next pull
-    request. This tree's index and no other (#254). In the main checkout not while another live
-    session works there, whose next commit would carry it: left for a later start. A record whose
-    name the new directory already holds stays where it is, read from there all the same.
+    request. This tree's index and no other (#254). Done for the clone only once the trunk holds
+    none there: until then each tree moves its own (#464 review). A record whose name the new
+    directory already holds stays where it is, read from there all the same.
     """
     from . import knowledge
 
     root = ctx.worktree_root
     listed = _git_here(root, ["ls-files", "-z", "--", knowledge.DECISIONS_UNDER_RULES])
+    if listed.returncode != 0:
+        raise Unfinished("")
     tracked = [name for name in listed.stdout.split("\0") if name]
-    if listed.returncode == 0 and not tracked:
+    held = _the_trunk_holds_them(ctx)
+    if not tracked:
+        if held:
+            raise Unfinished("")
         return ""
-    if listed.returncode != 0 or _another_session_in_the_main_checkout(ctx):
+    if _the_move_waits(ctx):
         raise Unfinished("")
     moved = _git_mv_records(root, tracked)
     _drop_emptied(root / knowledge.DECISIONS_UNDER_RULES)
     index = root / knowledge.RULES_DIR / knowledge.INDEX
     if moved and hostos.is_file(index):
         index.write_text(knowledge.build_index(ctx), encoding="utf-8")
+    if held:
+        raise Unfinished(_moved_note(moved))
     return _moved_note(moved)
+
+
+def _the_trunk_holds_them(ctx: GitContext) -> bool:
+    """Whether the trunk still tracks records under the rules: a tree cut from it brings them
+    back, so the repair is not done for the clone. True where git cannot say."""
+    from . import knowledge
+    from .gitctx import trunk
+
+    ref = trunk(ctx).ref
+    if not ref:
+        return False
+    found = _git_here(ctx.worktree_root, ["ls-tree", "-d", "--name-only", ref, "--",
+                                          knowledge.DECISIONS_UNDER_RULES])
+    return found.returncode != 0 or bool(found.stdout.strip())
+
+
+# What a tree's git dir holds while a rebase, a merge, a cherry-pick or a revert waits for its
+# commit, which would carry a move staged now.
+_UNDER_WAY = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
+
+
+def _the_move_waits(ctx: GitContext) -> bool:
+    """Whether a move staged in this tree now would ship where it must not: in a commit a
+    rebase, merge, cherry-pick or revert under way here makes, or in the main checkout, where
+    nobody commits under the worktree rule and staged renames keep it from coming level with
+    the trunk, and where another live session's next commit would carry it."""
+    from . import config, sessions, worktree
+
+    found = _git_here(ctx.worktree_root, ["rev-parse", "--absolute-git-dir"])
+    git_dir = Path(found.stdout.strip())
+    if found.returncode != 0 or any(hostos.exists(git_dir / name) for name in _UNDER_WAY):
+        return True
+    here = hostos.resolve(ctx.worktree_root)
+    if here != hostos.resolve(worktree.main_checkout(ctx)):
+        return False
+    if config.load(ctx).require_worktree:
+        return True
+    mine, _trust = sessions.resolve_owner()
+    return any(rec.pid != mine and hostos.resolve(Path(rec.worktree)) == here
+               for rec in sessions.live_sessions(ctx))
 
 
 def _drop_emptied(old: Path) -> None:
@@ -2635,18 +2682,6 @@ def _drop_emptied(old: Path) -> None:
                        key=lambda path: -len(path.parts)):
         with contextlib.suppress(OSError):
             left.rmdir()
-
-
-def _another_session_in_the_main_checkout(ctx: GitContext) -> bool:
-    """Whether this tree is the main checkout and a live session other than this one works in it."""
-    from . import sessions, worktree
-
-    here = hostos.resolve(ctx.worktree_root)
-    if here != hostos.resolve(worktree.main_checkout(ctx)):
-        return False
-    mine, _trust = sessions.resolve_owner()
-    return any(rec.pid != mine and hostos.resolve(Path(rec.worktree)) == here
-               for rec in sessions.live_sessions(ctx))
 
 
 def _git_mv_records(root: Path, tracked: list[str]) -> int:

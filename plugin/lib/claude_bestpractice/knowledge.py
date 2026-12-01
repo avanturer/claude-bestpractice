@@ -526,6 +526,9 @@ def validate_decisions(ctx: GitContext) -> list[Problem]:
 
         if _lines(text) > DECISION_MAX_LINES:
             problems.append(Problem(rel, f"over {DECISION_MAX_LINES} lines"))
+        if rel.startswith(f"{DECISIONS_UNDER_RULES}/"):
+            problems.append(Problem(rel, "under `.claude/rules/`, so Claude Code loads it beside every "
+                                         f"file its `paths:` names: `git mv` it into `{DECISIONS_DIR}/`"))
 
         globs = [g.strip() for g in meta.get("paths", "").strip("[]").split(",") if g.strip()]
         if not globs:

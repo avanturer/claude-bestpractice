@@ -8,11 +8,14 @@ date: 2026-12-01
 **Records live in `.claude/decisions/`** (`knowledge.DECISIONS_DIR`), outside the rules Claude Code
 loads beside the files a `paths:` names. Every reader reads `.claude/rules/decisions/` too while
 branches still add there; repair 0070 moves a tracked one with `git mv` in the session's own tree,
-staged, never committed. The index stays in the rules. `paths:` stays: **the independent reviewer's
-brief names each record covering a changed file** (`mergecheck._decisions_on`). Nothing under
-`.claude/rules/` is exempt from the budget. **A session start says only the board, its mode, a
-config or settings file that does not parse, its own card back, the tree it must work in, the
-reload advice and RESTORED** (paths only, 15 at most). Everything else is kept for `claude-bp
+staged, never committed: not in the main checkout under the worktree rule or beside another live
+session, not while a rebase or merge waits, and done for the clone only once the trunk holds none.
+`claude-bp-knowledge validate` refuses a record under `.claude/rules/decisions/`; the budget leaves
+path-scoped rules out as before (#375). The index stays in the rules. `paths:` stays: **the
+independent reviewer's brief names each record covering a changed file** (`mergecheck._decisions_on`).
+**A session start says only the board, its mode, a config or settings file that does not parse, its
+own card back, what only the founder can settle (once per clone: a record git cannot see is lost
+work), the tree it must work in, the reload advice and RESTORED** (paths only, 15 at most). Everything else is kept for `claude-bp
 status` (`board.keep_for_status`), never injected; no rotation, no "N left off". **An agent's brief
 leaves out the founder's messages of two words or fewer.** Revises 0115 (the notices no longer take
 turns in the start's budget), 0114 and 0007 where they name the decisions directory.

@@ -152,10 +152,17 @@ class TestTheRepairMovesThemWithGitMv(DecisionCase):
         self.write(".claude/rules/decisions-index.md", "# Decisions\n")
         return self.commit("records in the old place")
 
+    def moved(self, tree: Path) -> str:
+        """What the repair said in `tree`, done or not."""
+        try:
+            return migrate._move_decisions_out_of_the_rules(_ctx(tree))
+        except migrate.Unfinished as unfinished:
+            return f"UNFINISHED {unfinished}"
+
     def test_in_a_tree_they_are_moved_and_staged_not_committed(self):
         head = self.tracked_in_the_old_place()
         tree = self.add_worktree("feat-a")
-        said = migrate._move_decisions_out_of_the_rules(_ctx(tree))
+        said = self.moved(tree)
         self.assertIn("2 decision record(s)", said)
         self.assertEqual(head, git(["rev-parse", "HEAD"], tree), "nothing is committed")
         staged = git(["diff", "--cached", "--name-status", "-M"], tree)
@@ -165,13 +172,38 @@ class TestTheRepairMovesThemWithGitMv(DecisionCase):
                       (tree / ".claude/rules/decisions-index.md").read_text())
         self.assertEqual("", git(["status", "--porcelain"], self.repo), "no other tree is touched")
 
+    def test_it_is_not_done_while_the_trunk_holds_them(self):
+        """A tree cut from the trunk later brings them back (#464 review): each tree moves its own."""
+        self.tracked_in_the_old_place()
+        self.assertTrue(self.moved(self.add_worktree("feat-a")).startswith("UNFINISHED"))
+        later = self.add_worktree("feat-b")
+        self.assertIn("2 decision record(s)", self.moved(later))
+
+    def test_it_is_done_once_the_trunk_holds_none(self):
+        self.assertEqual("", self.moved(self.repo))
+        tree = self.add_worktree("feat-a")
+        (tree / LEGACY).mkdir(parents=True)
+        (tree / LEGACY / "0001-a.md").write_text(RECORD.format(title="A", paths="src/*.py"))
+        git(["add", "-A"], tree)
+        git(["commit", "-q", "-m", "a record in the old place, on a branch"], tree)
+        self.assertIn("1 decision record(s)", self.moved(tree))
+        self.assertFalse(self.moved(tree).startswith("UNFINISHED"))
+
     def test_it_is_idempotent(self):
         self.tracked_in_the_old_place()
         tree = self.add_worktree("feat-a")
-        migrate._move_decisions_out_of_the_rules(_ctx(tree))
+        self.moved(tree)
         before = git(["status", "--porcelain"], tree)
-        self.assertEqual("", migrate._move_decisions_out_of_the_rules(_ctx(tree)))
+        self.assertEqual("UNFINISHED ", self.moved(tree))
         self.assertEqual(before, git(["status", "--porcelain"], tree))
+
+    def test_not_in_the_main_checkout_under_the_worktree_rule(self):
+        """Nobody commits there, and staged renames stop it coming level with the trunk."""
+        self.tracked_in_the_old_place()
+        self.configure(require_worktree=True)
+        self.assertEqual("UNFINISHED ", self.moved(self.repo))
+        self.assertTrue((self.repo / LEGACY / "0001-a.md").is_file())
+        self.assertEqual("", git(["diff", "--cached", "--name-only"], self.repo))
 
     def test_not_in_the_main_checkout_while_another_session_is_there(self):
         from claude_bestpractice import sessions
@@ -179,20 +211,49 @@ class TestTheRepairMovesThemWithGitMv(DecisionCase):
         self.tracked_in_the_old_place()
         other = self.session_record("someone-else", pid=1)
         with mock.patch.object(sessions, "live_sessions", return_value=[other]):
-            with self.assertRaises(migrate.Unfinished):
-                migrate._move_decisions_out_of_the_rules(self.ctx())
+            self.assertEqual("UNFINISHED ", self.moved(self.repo))
         self.assertTrue((self.repo / LEGACY / "0001-a.md").is_file())
 
-    def test_in_the_main_checkout_alone_they_move(self):
+    def test_in_a_main_checkout_without_the_rule_and_alone_they_move(self):
+        """Where the founder works in the main checkout, his next commit ships it."""
         from claude_bestpractice import sessions
 
         self.tracked_in_the_old_place()
         with mock.patch.object(sessions, "live_sessions", return_value=[]):
-            self.assertIn("2 decision record(s)", migrate._move_decisions_out_of_the_rules(self.ctx()))
+            self.assertIn("2 decision record(s)", self.moved(self.repo))
         self.assertTrue((self.repo / knowledge.DECISIONS_DIR / "0001-a.md").is_file())
+
+    def test_not_while_a_merge_waits_for_its_commit(self):
+        """Its commit would carry the move (#464 review)."""
+        self.tracked_in_the_old_place()
+        tree = self.add_worktree("feat-a")
+        git(["checkout", "-q", "-b", "side"], tree)
+        (tree / "side.txt").write_text("s\n")
+        git(["add", "side.txt"], tree)
+        git(["commit", "-q", "-m", "side"], tree)
+        git(["checkout", "-q", "feat-a"], tree)
+        git(["merge", "-q", "--no-commit", "--no-ff", "side"], tree)
+        self.assertEqual("UNFINISHED ", self.moved(tree))
+        self.assertTrue((tree / LEGACY / "0001-a.md").is_file())
 
     def test_it_is_a_repair(self):
         self.assertIn("0070-move-decisions-out-of-the-rules", migrate._REPAIRS)
+
+
+class TestARecordUnderTheRulesIsRefused(DecisionCase):
+    def test_validation_refuses_one_with_paths(self):
+        """D1.7: the budget leaves path-scoped rules out, so validation is what refuses a record
+        merged into the old place after the move (#464 review)."""
+        self.write("src/app.py", "x = 1\n")
+        self.record(LEGACY, "0001-a.md", "A")
+        problems = [str(problem) for problem in knowledge.validate_decisions(self.ctx())]
+        self.assertTrue(any("0001-a.md" in problem and "git mv" in problem for problem in problems),
+                        problems)
+
+    def test_one_in_the_new_place_is_not(self):
+        self.write("src/app.py", "x = 1\n")
+        self.record(knowledge.DECISIONS_DIR, "0001-a.md", "A")
+        self.assertEqual([], [str(p) for p in knowledge.validate_decisions(self.ctx())])
 
 
 class TestThisRepositoryMovedItsOwn(unittest.TestCase):

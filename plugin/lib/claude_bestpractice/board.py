@@ -590,10 +590,11 @@ def keep_for_status(ctx: GitContext, notices: list[str], now: float | None = Non
         box[0] = state
 
 
-# What only the founder can settle here, listed by `claude-bp status` and said at no start (#427,
-# card 0101). A repository with no knowledge layer, or one whose Tier A git cannot see, heard both
-# at every start: sessions can answer neither what the product is nor an exclude rule they did not
-# write.
+# What only the founder can settle here, said once per clone at the first start that has it (#427):
+# a repository with no knowledge layer, or one whose Tier A git cannot see, heard both at every
+# start, to sessions that can answer neither what the product is nor an exclude rule they did not
+# write. Kept at the start when the rest of its housekeeping left it (card 0101): a record git
+# cannot see is lost work, and the founder does not run `claude-bp status` (#464 review).
 FOUNDERS_TODO = "FOR THE FOUNDER — only they can settle these; tell them once, then go on"
 
 
@@ -636,6 +637,36 @@ def _hidden(ctx: GitContext) -> str:
         "(The task ledger is deliberately out of git and is not counted here — its files live "
         "in the main checkout and outlive every worktree.)"
     )
+
+
+def founders_todo_line(ctx: GitContext) -> str:
+    """The founder's to-do, once per clone for each item, at the first start that has it; ""
+    otherwise. `claude-bp status` lists it until it is done."""
+    todo = founders_todo(ctx)
+    fresh = said_once(ctx, todo)
+    if not fresh:
+        return ""
+    return (f"\n{FOUNDERS_TODO} (said once; `claude-bp status` lists it until done):"
+            + "".join(f"\n- {todo[key]}" for key in fresh))
+
+
+def said_once(ctx: GitContext, notes: dict[str, str]) -> list[str]:
+    """The keys of `notes` not said before on this clone, remembered as said now.
+
+    By key alone, in Tier B, so once per clone: the words of an item change with the tree that
+    reads them (one tree's records not in git are not another's), and a fingerprint of them
+    said GIT CANNOT SEE again at nearly every start. A key no longer holding is forgotten, so an
+    item that comes back after it was settled is said again.
+    """
+    held_now = [key for key, note in notes.items() if note.strip()]
+    with store.guarded_json(store.tier_b(ctx, NOTICES_FILE), default={}) as box:
+        state = box[0] if isinstance(box[0], dict) else {}
+        held = state.get("once")
+        once = held if isinstance(held, dict) else {}
+        fresh = [key for key in held_now if key not in once]
+        state["once"] = {key: once.get(key, True) for key in held_now}
+        box[0] = state
+    return fresh
 
 
 def housekeeping(ctx: GitContext) -> list[str]:
