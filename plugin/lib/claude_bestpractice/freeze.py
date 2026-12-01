@@ -662,10 +662,56 @@ def weakening(frozen_text: str | bytes, text: str | bytes, runner: bool,
         why = _scope_kept(*scopes.pop(0), added, scopes)
         if why:
             return why
-    spelled = _identifiers(frozen)
-    importable = importable or _importable_in(None, "")
+    return _shadow_refused(frozen, added) or _additions_refused(
+        added, _identifiers(frozen), runner, importable or _importable_in(None, ""))
+
+
+def _additions_refused(added: list[tuple[str, ast.stmt]], spelled: set[str], runner: bool,
+                       importable: Importable) -> str:
+    """The first addition refused for itself, "" where none is."""
     return next((said for said in (_addition_refused(scope, node, spelled, runner, importable)
                                    for scope, node in added) if said), "")
+
+
+# Bases a frozen class may have and still take an added `test*` method: they bring no test names.
+_TEST_BASES = {"TestCase", "IsolatedAsyncioTestCase", "object", "unittest.TestCase",
+               "unittest.IsolatedAsyncioTestCase"}
+
+
+def _shadow_refused(frozen: ast.Module, added: list[tuple[str, ast.stmt]]) -> str:
+    """An addition whose name may be one the frozen file has from another file, which no
+    identifier of it spells: beside a star import at module level, or in a frozen class with a
+    base from elsewhere (an inherited `test_roundtrip` replaced by `pass`; card 0084)."""
+    star = any(isinstance(node, ast.ImportFrom) and any(a.name == "*" for a in node.names)
+               for node in frozen.body)
+    local = {node.name: node for node in frozen.body if isinstance(node, ast.ClassDef)}
+    for scope, node in added:
+        if not scope and star:
+            return (f"adds {getattr(node, 'name', 'a statement')} beside a star import, whose "
+                    "names it may replace")
+        outside = _outside_base(scope.split(".")[0], local) if scope else ""
+        if outside:
+            return (f"adds {_qualified(scope, getattr(node, 'name', ''))} to a class that "
+                    f"inherits from {outside}, whose tests it may replace")
+    return ""
+
+
+def _outside_base(name: str, local: dict[str, ast.ClassDef]) -> str:
+    """The first base of frozen class `name`, followed through the file's own classes, that is
+    neither a plain test case nor a class of this file; "" for none."""
+    seen, pending = set(), [name]
+    while pending:
+        cls = local.get(pending.pop())
+        if cls is None or cls.name in seen:
+            continue
+        seen.add(cls.name)
+        for base in cls.bases:
+            spelled = ast.unparse(base)
+            if spelled in local:
+                pending.append(spelled)
+            elif spelled not in _TEST_BASES:
+                return spelled
+    return ""
 
 
 def _bytes(text: str | bytes) -> bytes | None:

@@ -9,7 +9,8 @@
   split over two edits is refused on the second. What an addition may hold is narrow, so that it cannot
   replace what the frozen tests use or run its own code at collection: imports only from the stdlib or product code, no new fixture (new fixtures go
   in a new file), decorators only `pytest.mark.*` or `patch` on a test, a new class holds only
-  non-dunder defs and takes no keyword, defaults and annotations are inert, UTF-8 only. Not
+  non-dunder defs and takes no keyword, nothing is added beside a star import or to a
+  class inheriting tests from another file, defaults and annotations are inert, UTF-8 only. Not
   caught: a new test that monkeypatches shared state before a frozen one, or a subclass of a product
   class whose own `__init_subclass__` registers it; the merge's independent review reads for both.
   Anything else still needs `+refreeze`, and the refusal names in one line what it weakens. Four independent
