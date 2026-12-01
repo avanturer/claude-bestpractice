@@ -176,6 +176,11 @@ def count_tree(root: Path, skip: list[str] | None = None,
     return sum(_declarations(path) for path in _test_files(root, _clean(skip), suffixes))
 
 
+def declared_in(paths: list[Path]) -> int:
+    """Test declarations in these files alone: what a run of the card's tests is held to."""
+    return sum(_declarations(path) for path in paths)
+
+
 def per_suffix(root: Path, skip: list[str] | None = None) -> dict[str, int]:
     """Test declarations under `root` by the suffix of the file declaring them, from the walk
     `count_tree` makes: which languages a tree's tests are written in, and how many of each."""
@@ -388,16 +393,28 @@ def _stamp(path: Path) -> tuple[int, int] | None:
     return stat.st_mtime_ns, stat.st_size
 
 
-def _configured_python_files(root: Path) -> tuple[str, ...] | None:
-    """`python_files` from the file pytest takes, read by the freeze's grammar reader
-    (`freeze.runner_section`; imported here, since `freeze` imports this module). A string is
-    split as pytest splits an `args` option; `[tool.pytest]` holds it natively or under
-    `ini_options`. Unreadable, it is the default."""
-    from . import freeze
+def pytest_section(name: str, text: str, section: str) -> Any:
+    """`section` of pytest's config file `name`, as `freeze.runner_section` reads it, and a TOML
+    file below Python 3.11, which has no `tomllib`, by the plugin's own `manifests.toml`.
 
+    What a project configures pytest to do is read the same on every Python: on 3.9 its
+    `python_files` and `-n` in `pyproject.toml` went unread. A freeze's stamp still hashes such a
+    file whole there (`freeze.section_hash`, decision 0135): stricter, which a stamp may be.
+    Imported lazily, since `freeze` imports this module. Raises what the readers raise."""
+    from . import freeze, manifests
+
+    if name.endswith(".toml") and freeze.tomllib is None:
+        return freeze._dotted(manifests.toml(text), section)
+    return freeze.runner_section(name, text, section)
+
+
+def _configured_python_files(root: Path) -> tuple[str, ...] | None:
+    """`python_files` from the file pytest takes, read by `pytest_section`. A string is split as
+    pytest splits an `args` option; `[tool.pytest]` holds it natively or under `ini_options`.
+    Unreadable, it is the default."""
     for at, (name, section) in enumerate(_PYTEST_CONFIGS):
         try:
-            part = freeze.runner_section(name, (root / name).read_text(encoding="utf-8"), section)
+            part = pytest_section(name, (root / name).read_text(encoding="utf-8"), section)
         except (OSError, UnicodeDecodeError, ValueError, configparser.Error):
             continue
         if part is None and at >= 4:

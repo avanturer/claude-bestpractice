@@ -1,5 +1,42 @@
 # Changelog
 
+## v2.28.0
+
+- **A Stop over uncommitted work runs the card's tests, not the whole suite** (card 0067, decision
+  0159): the acceptance tests frozen for any card of the tree and the test files changed since the
+  baseline that are still on disk, less `witness_exclude` and what git ignores
+  (`evidence.the_cards_tests`), handed to the gate's own pytest (`evidence.verify(..., only=)`).
+  The session reads "ran the card's tests (N test(s)); the whole suite runs at the Stop after a
+  commit, and at push." Such a run writes no green, red, run or cut-short record, the founder
+  writing during it included; a red one still refuses the turn. Held to what those files declare
+  (a skip mark or a deleted declaration finishes UNVERIFIED), never to the overcount ceiling. The
+  whole suite still runs over a clean tree, on a hand-off, at push, in `claude-bp verify`, with a
+  red record of this branch, after a conftest, test support file, runner file, `pyproject.toml`,
+  `setup.cfg`, `tox.ini`, `uv.lock` or `poetry.lock` changed, where a changed file lies in a suite
+  none of the card's tests is in, and wherever go,
+  jest, vitest, cargo or the project's command answers instead of the gate's pytest.
+- **The gate's pytest keeps the project's `-n`/`--numprocesses`, `--maxprocesses` and `--dist`**
+  from `addopts`, `auto` or more than `witness_cpus` held to `witness_cpus`, only where the tests'
+  interpreter imports xdist; the rest of `addopts` is still blanked. The second run of 0034
+  (`--lf`) runs without them.
+- **A full run over a clean tree past 300 CPU-seconds files one "Test diet" card** per step (300,
+  600, 1200, ...), never again for that step once done or withdrawn (`safetynet.test_diet`): the
+  total, the heaviest files first, and `-n` where the project declares none. CPU read through
+  `hostos.children_cpu_seconds`; nothing on Windows.
+- **A red run of the gate's pytest names every file it failed in**, read off its report
+  (`-o junit_family=xunit1` gives each case its `file=`, `--rootdir` names it from the tree), not
+  only those in the 25-line tail; `failing_files` keeps them all.
+- The planner writes each card's tests at the cheapest level where the criterion shows, at most one
+  through the outer boundary, in a new file. `make check-fast` runs the suite once, on Python 3.9
+  through uv; the release workflow runs 3.9 throughout.
+- **A project's pytest config in `pyproject.toml` is read on Python 3.9 and 3.10 too**
+  (`testcount.pytest_section`, by the plugin's own `manifests.toml` where there is no `tomllib`):
+  its `python_files` and its `-n` went unread there. A freeze's stamp still hashes the file whole
+  below 3.11 (decision 0135). The suite's own tests that assumed 3.11 now run on 3.9: unittest's
+  older `-v` line, `itertools.pairwise`, a relocated interpreter started under another name.
+- No repair: no state on disk changes shape. Old green records came from full runs and stand; the
+  diet card is filed by the first full run after the upgrade.
+
 ## v2.27.2
 
 - **A freeze holds what its tests reach, not the test directory** (#455): `claude-bp freeze A

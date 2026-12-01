@@ -199,7 +199,8 @@ def _unittest_runs(root: Path) -> set[str]:
     proc = subprocess.run([sys.executable, "-m", "unittest", "discover", "-v", "-s", str(root),
                            "-t", str(root)], cwd=str(root), capture_output=True, text=True,
                           timeout=300)
-    modules = re.findall(r"^test_a \(([\w.]+)\.T\.test_a\)", proc.stderr, re.M)
+    # `test_a (pkg.mod.T.test_a)` from 3.11, `test_a (pkg.mod.T)` before it.
+    modules = re.findall(r"^test_a \(([\w.]+)\.T(?:\.test_a)?\)", proc.stderr, re.M)
     return {module.replace(".", "/") + ".py" for module in modules}
 
 

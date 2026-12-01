@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import ast
 import difflib
-import itertools
 import json
 import os
 import re
@@ -212,7 +211,7 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
         each later state is one pair's `Edit`, written to disk and then handed to PostToolUse,
         which must say nothing, before the next pair is applied."""
         self.write(relpath, states[0])
-        for before, after in itertools.pairwise(states):
+        for before, after in zip(states, states[1:]):  # `pairwise` is 3.10's
             self.write(relpath, after)
             self.assertEqual("", self.context(self.post(relpath, the_patch(before, after),
                                                         chat=chat, agent=agent)))

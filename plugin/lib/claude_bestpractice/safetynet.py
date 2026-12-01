@@ -425,6 +425,55 @@ def line(ctx: GitContext) -> str:
             f"{named}. `claude-bp safetynet` lists every piece.")
 
 
+# Where a full run of the suite starts to cost a card: CPU-seconds of the gate's own pytest run over
+# a clean tree, and a card for each doubling past it (300, 600, 1200, ...), each filed once.
+DIET_FROM = 300.0
+DIET_SOURCE = "test diet"
+# How many of the heaviest files a diet card names.
+DIET_FILES = 10
+
+
+def test_diet(ctx: GitContext, cpu_seconds: float, files: dict[str, float], parallel: bool) -> str:
+    """File the card for the step a heavy suite has reached: the id of the card filed now, or "".
+
+    Asked by the Stop gate after its own full pytest run over a clean tree, with the CPU-seconds
+    the run spent, the seconds each test file took (its report's `file=`), and whether the
+    project declares xdist's `-n`. Past `DIET_FROM` the step is the largest of 300, 600, 1200, ...
+    at or under it, named in the title within the six words its file is named by, so a card for
+    that step anywhere on the ledger, done and withdrawn included (`on_ledger`), is found by its
+    file name and never filed again; nothing else is kept (decision 0159). The body names the
+    total, the heaviest files first, and `-n` where the project declares none.
+    """
+    if os.environ.get(OFF_ENV) or cpu_seconds < DIET_FROM:
+        return ""
+    step = DIET_FROM
+    while step * 2 <= cpu_seconds:
+        step *= 2
+    piece = Piece(f"test-diet-{int(step)}", f"Test diet: {int(step)} CPU-seconds per full run",
+                  "", "", lambda _shape: True)
+    if on_ledger(ctx, piece):
+        return ""
+    heaviest = sorted(files.items(), key=lambda item: (-item[1], item[0]))[:DIET_FILES]
+    lines = [f"A full run of the suite took {cpu_seconds:.0f} CPU-seconds on the Stop gate's own "
+             f"pytest, past the {int(step)} this card is for. Every Stop after a commit and every "
+             "push pays it.", ""]
+    if heaviest:
+        lines += ["The heaviest test files, by the seconds their tests took:"]
+        lines += [f"- {rel}: {seconds:.1f}s" for rel, seconds in heaviest]
+        lines.append("")
+    lines.append("Make the slowest tests cheaper where a cheaper level shows the same thing, and "
+                 "delete the ones another test already answers for.")
+    if not parallel:
+        lines.append("The project declares no `-n`: with pytest-xdist installed, `addopts = -n auto` "
+                     "in its pytest configuration runs the suite on the CPUs the gate allows.")
+    task = plan.add(ctx, piece.title, body="\n".join(lines),
+                    paths=[rel for rel, _ in heaviest[:3]],
+                    done_when=f"a full run of the suite spends under {int(step)} CPU-seconds, or "
+                              "the card says why it cannot",
+                    source=DIET_SOURCE)
+    return task.id
+
+
 def report(ctx: GitContext) -> list[str]:
     """`claude-bp safetynet`: each piece, whether it applies, whether the CI has it, its card."""
     proposed = store.read_json(store.tier_b(ctx, FILE), default={})

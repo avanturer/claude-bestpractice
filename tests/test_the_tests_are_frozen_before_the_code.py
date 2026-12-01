@@ -235,6 +235,8 @@ class TestAFrozenPathIsNotWritten(FrozenCase):
             proc = self.pre_tool("Write", {"file_path": str(self.repo / rel), "content": "x = 1\n"})
             self.assertTrue(self.refused_as_frozen(proc), rel)
 
+    @unittest.skipIf(sys.version_info < (3, 11),
+                     "below 3.11 there is no tomllib and pyproject.toml is frozen whole (decision 0135)")
     def test_the_pytest_section_is_frozen_and_the_rest_of_pyproject_is_not(self):
         target = str(self.repo / "pyproject.toml")
         bump = self.pre_tool("Edit", {"file_path": target, "old_string": 'version = "0.1.0"',

@@ -1,6 +1,5 @@
 # Decisions
 
-- [0147] Windows is answered in one module, and only a release files a defect — `decisions/0147-windows-is-answered-in-one-module-and-only-a-release-files-a.md`
 - [0148] A freeze is kept per tree and card, and names every file it holds — `decisions/0148-a-freeze-is-kept-per-tree-and-card-and-names-every-file-it-h.md`
 - [0149] Harness text is known by the shape of its tag, and taken off in one place — `decisions/0149-harness-text-is-known-by-the-shape-of-its-tag-and-taken-off.md`
 - [0150] A card's body is its spec, and a role is shown every call its definition names — `decisions/0150-a-card-s-body-is-its-spec-and-a-role-is-shown-every-call-its.md`
@@ -11,4 +10,5 @@
 - [0155] A question about a path never raises, and the founder's word is waited for one way — `decisions/0155-a-question-about-a-path-never-raises-and-the-founder-s-word.md`
 - [0156] A freeze holds what its tests reach — `decisions/0156-a-freeze-holds-what-its-tests-reach.md`
 - [0157] A release is proved in parts, and the serial run goes beside it — `decisions/0157-a-release-is-proved-in-parts-and-the-serial-run-goes-beside-it.md`
-- ... 139 older, see `decisions/`
+- [0159] A dirty Stop runs the card's tests, and the whole suite runs where its answer is used — `decisions/0159-a-dirty-stop-runs-the-card-s-tests-and-the-whole-suite-runs.md`
+- ... 140 older, see `decisions/`
