@@ -1086,8 +1086,8 @@ _GLOB = re.compile(r"[*?]")
 _DATA_BESIDE = ("fixtures", "testdata")
 # The calls that import a module named by a string.
 _IMPORTERS = ("import_module", "__import__")
-# How many files deep a static path imported from another file is followed (`_Walk.path_names`).
-_IMPORT_DEPTH = 3
+# The most static paths one name is held to stand for (`_grown`).
+_MAX_PATHS = 32
 # Past this a file is data nobody imports from; one with a NUL in its head is not text.
 _SCANNED_BYTES = 512 * 1024
 
@@ -1175,66 +1175,91 @@ class _Walk:
         return {rel for folder in self.loaders for rel in self.under(folder)
                 if _spelled(rel[len(folder) + 1:] if folder else rel, self.literals)}
 
-    def path_names(self, rel: str, tree: ast.AST | None = None) -> dict[str, str]:
-        """The static paths (`_static_path`) the Python file `rel` binds, those it imports from
-        another Python file of the tree included, by `from x import NAME` or `import x` (as
-        `x.NAME`), re-exports followed `_IMPORT_DEPTH` files deep (`_names`)."""
-        return self._names(rel, tree, ())[0]
+    def path_names(self, rel: str, tree: ast.AST | None = None) -> dict[str, set[str]]:
+        """The static paths (`_static_paths`) each name of the Python file `rel` may be bound to,
+        those imported from another Python file of the tree included: `from x import NAME`,
+        `from x import *`, `import x` (as `x.NAME`). Every file its imports reach is bound with it (`_bind`)."""
+        if rel not in self._envs:
+            self._bind(rel, tree)
+        return self._envs.get(rel) or {"__file__": {rel}}
 
-    def _names(self, rel: str, tree: ast.AST | None,
-               stack: tuple[str, ...]) -> tuple[dict[str, str], bool]:
-        """(`path_names` of `rel` read with the files of `stack` being imported, whether that is
-        whole). A file met again on the stack, or past `_IMPORT_DEPTH`, gives only `__file__` and
-        is not whole; only a whole answer is kept, so no answer depends on the order files are
-        read."""
-        if rel in self._envs:
-            return self._envs[rel], True
-        if rel in stack or len(stack) > _IMPORT_DEPTH:
-            return {"__file__": rel}, False
-        tree = tree if tree is not None else _parsed(_scanned(self.root / rel) or "")
-        if tree is None:
-            return {"__file__": rel}, True
-        env, whole = self._module_level(tree, rel, (*stack, rel))
-        env = _path_names(tree, env)
-        if whole:
-            self._envs[rel] = env
-        return env, whole
+    def _bind(self, rel: str, tree: ast.AST | None) -> None:
+        """Bind `rel` and every Python file its imports reach, transitively, together: each pass
+        reads every file statement by statement against the others' bindings so far, until no
+        binding grows. Bindings only grow (`_grown`), so it ends whatever the order, depth or cycles
+        of the imports, and the answer is the same; each file's is kept for the next asker."""
+        trees = self._import_closure(rel, tree)
+        envs: dict[str, dict[str, set[str]]] = {name: {} for name in trees}
+        changed = True
+        while changed:
+            changed = False
+            for name, module in trees.items():
+                grown = _grown(envs[name], self._one_pass(name, module, envs))
+                changed = changed or grown != envs[name]
+                envs[name] = grown
+        self._envs.update(envs)
 
-    def _module_level(self, tree: ast.AST, rel: str,
-                      stack: tuple[str, ...]) -> tuple[dict[str, str], bool]:
-        """The names `rel` binds at module level, statement by statement as Python runs them: an
-        assignment after an import rebinds the name, to a static path or to none."""
-        env = {"__file__": rel}
-        whole = True
-        for statement in _in_order(getattr(tree, "body", [])):
+    def _import_closure(self, rel: str, tree: ast.AST | None) -> dict[str, ast.AST]:
+        """The parsed Python files `rel` imports, and what those import, not bound yet."""
+        trees: dict[str, ast.AST] = {}
+        todo: list[tuple[str, ast.AST | None]] = [(rel, tree)]
+        while todo:
+            name, module = todo.pop()
+            if name in trees or name in self._envs:
+                continue
+            module = module if module is not None else _parsed(_scanned(self.root / name) or "")
+            if module is not None:
+                trees[name] = module
+                todo += [(source, None) for source in self._sources(name, module)]
+        return trees
+
+    def _sources(self, rel: str, tree: ast.AST) -> list[str]:
+        here = _dir_of(rel)
+        found = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                found.append(self._source(here, node.module or "", node.level))
+            elif isinstance(node, ast.Import):
+                found += [self._source(here, alias.name, 0) for alias in node.names]
+        return [source for source in found if source is not None]
+
+    def _source(self, here: str, module: str, level: int) -> str | None:
+        return _module_source(here, module, level, self.bases(here), self.files)
+
+    def _one_pass(self, rel: str, tree: ast.AST,
+                  envs: dict[str, dict[str, set[str]]]) -> dict[str, set[str]]:
+        """What `rel` binds, read once in statement order against `envs`: an import adds what its
+        module binds now; an assignment to a static path adds it, and replaces what the name had
+        where it runs unconditionally at module level; any other assignment (`None`, a call) takes
+        nothing away, since an earlier path may still flow past it through an `if` or `except`."""
+        env: dict[str, set[str]] = {"__file__": {rel}}
+        for statement, unconditional in _in_order(getattr(tree, "body", []), True):
             if isinstance(statement, (ast.Import, ast.ImportFrom)):
-                imported, complete = self._paths_imported(statement, _dir_of(rel), stack)
-                env.update(imported)
-                whole = whole and complete
+                for name, paths in self._imported(statement, _dir_of(rel), envs).items():
+                    env[name] = env.get(name, set()) | paths
             elif _binds_one_name(statement):
-                _rebind(env, statement)
-        return env, whole
+                _bind_static(env, statement, unconditional)
+        return _nested_names(tree, env)
 
-    def _paths_imported(self, node: ast.Import | ast.ImportFrom, here: str,
-                        stack: tuple[str, ...]) -> tuple[dict[str, str], bool]:
-        """(the static paths an import statement in `here` brings in, by the name each is bound
-        to: `from x import NAME as N` by `N`, `import x` by `x.NAME`; whether that is whole)."""
+    def _imported(self, node: ast.Import | ast.ImportFrom, here: str,
+                  envs: dict[str, dict[str, set[str]]]) -> dict[str, set[str]]:
+        """The static paths an import statement in `here` brings in, by the name each is bound
+        to: `from x import NAME as N` by `N`, `import x` by `x.NAME`."""
         if isinstance(node, ast.ImportFrom):
-            env, whole = self._module_paths(here, node.module or "", node.level, stack)
-            return _taken(env, node), whole
-        found: dict[str, str] = {}
-        whole = True
+            return _taken(self._env_of(self._source(here, node.module or "", node.level), envs),
+                          node)
+        found: dict[str, set[str]] = {}
         for alias in node.names:
-            env, complete = self._module_paths(here, alias.name, 0, stack)
-            whole = whole and complete
-            found.update({f"{alias.asname or alias.name}.{name}": path
-                          for name, path in env.items() if name != "__file__"})
-        return found, whole
+            env = self._env_of(self._source(here, alias.name, 0), envs)
+            found.update({f"{alias.asname or alias.name}.{name}": paths
+                          for name, paths in env.items() if name != "__file__" and "." not in name})
+        return found
 
-    def _module_paths(self, here: str, module: str, level: int,
-                      stack: tuple[str, ...]) -> tuple[dict[str, str], bool]:
-        source = _module_source(here, module, level, self.bases(here), self.files)
-        return ({}, True) if source is None else self._names(source, None, stack)
+    def _env_of(self, rel: str | None,
+                envs: dict[str, dict[str, set[str]]]) -> dict[str, set[str]]:
+        if rel is None:
+            return {}
+        return envs[rel] if rel in envs else self._envs.get(rel, {})
 
     def matching(self, patterns: list[str] | list[str | None]) -> set[str]:
         """The files a glob of `patterns` (paths from the root, None for none) matches, as
@@ -1277,7 +1302,7 @@ class _Walk:
 
 
 
-def _taken(env: dict[str, str], node: ast.ImportFrom) -> dict[str, str]:
+def _taken(env: dict[str, set[str]], node: ast.ImportFrom) -> dict[str, set[str]]:
     """The paths of a module's `env` that `from module import …` binds, by the name it binds."""
     if any(alias.name == "*" for alias in node.names):
         return {name: path for name, path in env.items() if name != "__file__"}
@@ -1461,62 +1486,73 @@ def _python_paths(tree: ast.AST, rel: str, walk: _Walk) -> tuple[set[str], set[s
 
     A path is static where it is `__file__`, a name bound to a static path, or one made of them by
     `.parent`, `.parents[n]`, `Path()`, `.resolve()`, `os.path.dirname/abspath`, `/ 'const'`,
-    `os.path.join(x, 'const')` or `.joinpath('const')`: `ROOT / 'plugin'` is a named path. A
-    listing of a static directory holds what it lists (`.iterdir()`, `os.listdir`, `os.walk`,
-    `.glob('*.json')`, `glob.glob(str(D / '*.json'))`). A static directory with a run-time name
-    joined on (`FIX / name`, `HERE / 'cases' / f'{name}.json'`) is a loader's (`_Walk.loaded`).
-    A name imported from another Python file of the tree stands for the static path that file
-    binds to it (`_Walk.path_names`): `from helpers import REPO_ROOT`, `helpers.REPO_ROOT`."""
+    `os.path.join(x, 'const')` or `.joinpath('const')`: `ROOT / 'plugin'` is a named path. A name
+    may be bound to several (`_Walk.path_names`), its imports' among them: `from helpers import
+    REPO_ROOT`, `helpers.REPO_ROOT`. A listing of a static directory holds what it lists
+    (`.iterdir()`, `os.listdir`, `os.walk`, `.glob('*.json')`, `glob.glob(str(D / '*.json'))`). A
+    static directory with a run-time name joined on (`FIX / name`, `HERE / 'cases' /
+    f'{name}.json'`) is a loader's (`_Walk.loaded`)."""
     env = walk.path_names(rel, tree)
     opened: set[str] = set()
     loaders: set[str] = set()
-    globs: list[str | None] = []
+    globs: set[str] = set()
     for node in ast.walk(tree):
-        path = _static_path(node, env)
-        opened |= {path} & walk.files if path is not None else set()
-        loaders |= {_loader_dir(node, env)} - {None}
-        globs.append(_listing(node, env))
-    return opened | walk.matching(globs), loaders  # type: ignore[return-value]
+        opened |= _static_paths(node, env) & walk.files
+        loaders |= _loader_dirs(node, env)
+        globs |= _listing(node, env)
+    return opened | walk.matching(sorted(globs)), loaders
 
 
-def _path_names(tree: ast.AST, env: dict[str, str]) -> dict[str, str]:
-    """`env`, what the file binds at module level, and every name it binds elsewhere (in a function)
-    to a static path (`_static_path`) and not at module level, the first binding that is one
-    standing."""
+def _grown(before: dict[str, set[str]], after: dict[str, set[str]]) -> dict[str, set[str]]:
+    """`before` with what `after` adds, each name's paths capped at `_MAX_PATHS`: a name rebound
+    onto itself (`ROOT = ROOT / 'x'` in a loop) would grow forever."""
+    grown = dict(before)
+    for name, paths in after.items():
+        known = before.get(name, set())
+        union = known | paths
+        capped = known or set(sorted(paths)[:_MAX_PATHS])
+        grown[name] = union if len(union) <= _MAX_PATHS else capped
+    return grown
+
+
+def _nested_names(tree: ast.AST, env: dict[str, set[str]]) -> dict[str, set[str]]:
+    """`env`, what the file binds at module level, and every name it binds elsewhere (in a
+    function) to static paths (`_static_paths`) and not at module level."""
     env = dict(env)
     bindings = [(node.targets[0] if isinstance(node, ast.Assign) else node.target, node.value)
                 for node in ast.walk(tree) if _binds_one_name(node)]
     grown = True
     while grown:
-        bound = {target.id: path for target, value in bindings  # type: ignore[union-attr]
+        bound = {target.id: paths for target, value in bindings  # type: ignore[union-attr]
                  if target.id not in env  # type: ignore[union-attr]
-                 for path in [_static_path(value, env)] if path is not None}
+                 for paths in [_static_paths(value, env)] if paths}
         env.update(bound)
         grown = bool(bound)
     return env
 
 
-def _in_order(body: list[ast.stmt]) -> Iterator[ast.stmt]:
-    """The module-level statements of `body` in the order they run, those inside an `if`, `try`,
-    `with` or loop included; a function's or a class's own are not module-level."""
+def _in_order(body: list[ast.stmt], unconditional: bool) -> Iterator[tuple[ast.stmt, bool]]:
+    """(each module-level statement of `body`, whether it runs unconditionally) in the order they
+    run, those inside an `if`, `try`, `with` or loop included and conditional; a function's or a
+    class's own are not module-level."""
     for statement in body:
-        yield statement
+        yield statement, unconditional
         if not isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             blocks = [getattr(statement, field, None) for field in ("body", "orelse", "finalbody")]
             blocks += [handler.body for handler in getattr(statement, "handlers", [])]
             for block in blocks:
-                yield from _in_order(block) if isinstance(block, list) else ()
+                yield from _in_order(block, False) if isinstance(block, list) else ()
 
 
-def _rebind(env: dict[str, str], node: ast.Assign | ast.AnnAssign) -> None:
-    """Bind the name `node` assigns in `env`: to the static path its value is, or to none."""
+def _bind_static(env: dict[str, set[str]], node: ast.Assign | ast.AnnAssign,
+                 unconditional: bool) -> None:
+    """Bind the name `node` assigns in `env` to the static paths its value may be: in place of what
+    it had where `unconditional`, beside it otherwise; a value that is no static path leaves it."""
     target = node.targets[0] if isinstance(node, ast.Assign) else node.target
-    path = _static_path(node.value, env) if node.value is not None else None
+    paths = _static_paths(node.value, env) if node.value is not None else set()
     name = target.id  # type: ignore[union-attr]
-    if path is None:
-        env.pop(name, None)
-    else:
-        env[name] = path
+    if paths:
+        env[name] = paths if unconditional else env.get(name, set()) | paths
 
 
 def _binds_one_name(node: ast.AST) -> bool:
@@ -1526,50 +1562,50 @@ def _binds_one_name(node: ast.AST) -> bool:
         and isinstance(node.target, ast.Name)
 
 
-def _static_path(node: ast.AST, env: dict[str, str]) -> str | None:
-    """The path from the root `node` is, where it is static (`_python_paths`), else None."""
+def _static_paths(node: ast.AST, env: dict[str, set[str]]) -> set[str]:
+    """The paths from the root `node` may be, where it is static (`_python_paths`), else none."""
     if isinstance(node, ast.Name):
-        return env.get(node.id)
+        return env.get(node.id, set())
     if isinstance(node, ast.Attribute):
-        return _attribute_path(node, env)
+        return _attribute_paths(node, env)
     if isinstance(node, ast.Subscript):
-        return _nth_parent(node, env)
+        return _nth_parents(node, env)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and _a_string(node.right):
-        return _onto(_static_path(node.left, env), [node.right.value])  # type: ignore[attr-defined]
-    return _called_path(node, env) if isinstance(node, ast.Call) else None
+        return _onto(_static_paths(node.left, env), _string_values([node.right]))
+    return _called_paths(node, env) if isinstance(node, ast.Call) else set()
 
 
-
-def _attribute_path(node: ast.Attribute, env: dict[str, str]) -> str | None:
-    """`x.parent`, or `module.NAME` where `import module` brought a static path in."""
+def _attribute_paths(node: ast.Attribute, env: dict[str, set[str]]) -> set[str]:
+    """`x.parent`, or `module.NAME` where `import module` brought static paths in."""
     if node.attr == "parent":
-        return _parent(_static_path(node.value, env))
-    return env.get(f"{node.value.id}.{node.attr}") if isinstance(node.value, ast.Name) else None
+        return _parents_of(_static_paths(node.value, env))
+    return env.get(f"{node.value.id}.{node.attr}", set()) if isinstance(node.value, ast.Name) \
+        else set()
 
 
-def _nth_parent(node: ast.Subscript, env: dict[str, str]) -> str | None:
+def _nth_parents(node: ast.Subscript, env: dict[str, set[str]]) -> set[str]:
     """`x.parents[n]`."""
     owner, index = node.value, node.slice
     if not (isinstance(owner, ast.Attribute) and owner.attr == "parents"
             and isinstance(index, ast.Constant) and isinstance(index.value, int)):
-        return None
-    path = _static_path(owner.value, env)
+        return set()
+    paths = _static_paths(owner.value, env)
     for _ in range(index.value + 1):
-        path = _parent(path)
-    return path
+        paths = _parents_of(paths)
+    return paths
 
 
-def _called_path(call: ast.Call, env: dict[str, str]) -> str | None:
+def _called_paths(call: ast.Call, env: dict[str, set[str]]) -> set[str]:
     name = _callee(call)
     if name in _SAME_PATH:
         inner = _wrapped(call)
-        return None if inner is None else _static_path(inner, env)
+        return set() if inner is None else _static_paths(inner, env)
     if name == "dirname" and call.args:
-        return _parent(_static_path(call.args[0], env))
+        return _parents_of(_static_paths(call.args[0], env))
     base, parts = _join_parts(call)
     if base is None or not all(_a_string(part) for part in parts):
-        return None
-    return _onto(_static_path(base, env), _string_values(parts))
+        return set()
+    return _onto(_static_paths(base, env), _string_values(parts))
 
 
 def _wrapped(call: ast.Call) -> ast.AST | None:
@@ -1589,16 +1625,16 @@ def _join_parts(call: ast.Call) -> tuple[ast.AST | None, list[ast.expr]]:
     return None, []
 
 
-def _loader_dir(node: ast.AST, env: dict[str, str]) -> str | None:
-    """The static directory `node` joins a run-time name onto, else None: `FIX / name`,
+def _loader_dirs(node: ast.AST, env: dict[str, set[str]]) -> set[str]:
+    """The static directories `node` joins a run-time name onto: `FIX / name`,
     `HERE / f'cases/{name}.json'` (`tests/cases`), `os.path.join(HERE, 'cases', name)`."""
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and not _a_string(node.right):
-        return _onto(_static_path(node.left, env), _head_dir(node.right))
+        return _onto(_static_paths(node.left, env), _head_dir(node.right))
     base, parts = _join_parts(node) if isinstance(node, ast.Call) else (None, [])
     if base is None or all(_a_string(part) for part in parts):
-        return None
+        return set()
     heads = list(itertools.takewhile(_a_string, parts))
-    return _onto(_static_path(base, env), _string_values(heads))
+    return _onto(_static_paths(base, env), _string_values(heads))
 
 
 def _head_dir(node: ast.AST) -> list[str]:
@@ -1608,34 +1644,34 @@ def _head_dir(node: ast.AST) -> list[str]:
     return [posixpath.dirname(text)] if "/" in text else []
 
 
-def _listing(node: ast.AST, env: dict[str, str]) -> str | None:
-    """The glob, from the root, of what a call lists of a static directory, else None."""
+def _listing(node: ast.AST, env: dict[str, set[str]]) -> set[str]:
+    """The globs, from the root, of what a call lists of a static directory."""
     if not isinstance(node, ast.Call):
-        return None
+        return set()
     receiver = node.func.value if isinstance(node.func, ast.Attribute) else None
     if receiver is None or (isinstance(receiver, ast.Name) and receiver.id in ("os", "glob")):
         return _listed_by_function(node, env)
     return _listed_by_method(node, receiver, env)
 
 
-def _listed_by_function(call: ast.Call, env: dict[str, str]) -> str | None:
+def _listed_by_function(call: ast.Call, env: dict[str, set[str]]) -> set[str]:
     """`os.listdir(D)`, `os.scandir(D)`, `os.walk(D)`, `glob.glob(str(D / '*.json'))`."""
     name = _callee(call)
-    target = _static_path(call.args[0], env) if call.args else None
+    targets = _static_paths(call.args[0], env) if call.args else set()
     if name in ("glob", "iglob"):
-        return target
-    return _onto(target, [_LISTERS[name]]) if name in _LISTERS else None
+        return targets
+    return _onto(targets, [_LISTERS[name]]) if name in _LISTERS else set()
 
 
-def _listed_by_method(call: ast.Call, receiver: ast.AST, env: dict[str, str]) -> str | None:
+def _listed_by_method(call: ast.Call, receiver: ast.AST, env: dict[str, set[str]]) -> set[str]:
     """`D.iterdir()`, `D.glob('*.json')`, `D.rglob('*.json')`."""
     name = _callee(call)
     pattern = "".join(_string_values(call.args[:1]))
     if name == "iterdir":
-        return _onto(_static_path(receiver, env), ["*"])
+        return _onto(_static_paths(receiver, env), ["*"])
     if name in ("glob", "rglob") and pattern:
-        return _onto(_static_path(receiver, env), [("**/" if name == "rglob" else "") + pattern])
-    return None
+        return _onto(_static_paths(receiver, env), [("**/" if name == "rglob" else "") + pattern])
+    return set()
 
 
 def _string_values(nodes: list[ast.expr]) -> list[str]:
@@ -1643,23 +1679,14 @@ def _string_values(nodes: list[ast.expr]) -> list[str]:
             if isinstance(node, ast.Constant) and isinstance(node.value, str)]
 
 
-def _parent(path: str | None) -> str | None:
-    """The directory holding `path`; None above the root."""
-    return None if not path else posixpath.dirname(path)
+def _parents_of(paths: set[str]) -> set[str]:
+    """The directories holding `paths`; none above the root."""
+    return {posixpath.dirname(path) for path in paths if path}
 
 
-def _onto(path: str | None, parts: list[str]) -> str | None:
-    return None if path is None else _normal(posixpath.join(path, *parts))
-
-
-
-
-
-
-
-
-
-
+def _onto(paths: set[str], parts: list[str]) -> set[str]:
+    joined = (_normal(posixpath.join(path, *parts)) for path in paths)
+    return {path for path in joined if path is not None}
 
 
 def _a_string(node: ast.AST) -> bool:

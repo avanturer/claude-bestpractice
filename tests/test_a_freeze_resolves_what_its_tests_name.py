@@ -10,6 +10,8 @@ built at run time, which holds the test's own directory tree.
 
 from __future__ import annotations
 
+import time
+
 from pathlib import Path
 
 from helpers import RepoCase
@@ -352,17 +354,51 @@ class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
                       ["tests/test_b.py", "tests/test_a.py"]):
             self.assertHolds(self.held(*tests), "tests/data/b.json")
 
-    def test_a_chain_cut_by_depth_does_not_cut_a_shorter_one(self):
+    def test_a_chain_of_any_depth_holds_the_same_in_any_order(self):
         self.write("tests/h4.py", "from pathlib import Path\n"
                    "ROOT = Path(__file__).resolve().parent.parent\n")
         for upper, lower in (("h3", "h4"), ("h2", "h3"), ("h1", "h2")):
             self.write(f"tests/{upper}.py", f"from {lower} import ROOT\n")
+        self.write("tests/data/a.json", "{}\n")
         self.write("tests/data/c.json", "{}\n")
-        self.write("tests/test_a.py", "from h1 import ROOT\n")
+        self.write("tests/test_a.py", "from h1 import ROOT\n"
+                   "A = ROOT / 'tests' / 'data' / 'a.json'\n")
         self.write("tests/test_c.py", "from h4 import ROOT\n"
                    "C = ROOT / 'tests' / 'data' / 'c.json'\n")
-        for tests in (["tests/test_c.py"], ["tests/test_a.py", "tests/test_c.py"]):
-            self.assertHolds(self.held(*tests), "tests/data/c.json")
+        alone_a, alone_c = self.held("tests/test_a.py"), self.held("tests/test_c.py")
+        self.assertHolds(alone_a, "tests/data/a.json")
+        self.assertHolds(alone_c, "tests/data/c.json")
+        for tests in (["tests/test_a.py", "tests/test_c.py"],
+                      ["tests/test_c.py", "tests/test_a.py"]):
+            self.assertEqual(alone_a | alone_c, self.held(*tests))
+
+    def test_a_root_imported_under_try_or_if_keeps_its_static_path(self):
+        self.write("tests/helpers.py", "from pathlib import Path\n"
+                   "ROOT = Path(__file__).resolve().parent.parent\n")
+        self.write("tests/data/a.json", "{}\n")
+        self.write("tests/data/b.json", "{}\n")
+        self.write("tests/test_a.py", "try:\n    from helpers import ROOT\n"
+                   "except ImportError:\n    ROOT = None\n"
+                   "A = ROOT / 'tests' / 'data' / 'a.json'\n")
+        self.write("tests/test_b.py", "from pathlib import Path\nfrom helpers import ROOT\n"
+                   "if ROOT is None:\n    ROOT = Path.cwd()\n"
+                   "B = ROOT / 'tests' / 'data' / 'b.json'\n")
+        self.assertHolds(self.held("tests/test_a.py"), "tests/data/a.json")
+        self.assertHolds(self.held("tests/test_b.py"), "tests/data/b.json")
+
+    def test_thirty_helpers_star_importing_each_other_are_read_in_time(self):
+        count = 30
+        for index in range(count):
+            bound = "from pathlib import Path\nROOT = Path(__file__).resolve().parent.parent\n" \
+                if index == 0 else ""
+            self.write(f"tests/ring{index}.py", f"from ring{(index + 1) % count} import *\n{bound}")
+        self.write("tests/data/c.json", "{}\n")
+        self.write("tests/test_c.py", "from ring7 import *\n"
+                   "C = ROOT / 'tests' / 'data' / 'c.json'\n")
+        started = time.monotonic()
+        held = self.held("tests/test_c.py")
+        self.assertLess(time.monotonic() - started, 2.0)
+        self.assertHolds(held, "tests/data/c.json")
 
     def test_a_root_level_test(self):
         self.write("fixtures/a.json", "{}\n")
