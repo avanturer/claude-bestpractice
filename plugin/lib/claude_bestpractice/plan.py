@@ -304,7 +304,7 @@ def _answering_copies(ctx: GitContext) -> list[tuple[Path, str, str]]:
     """
     best: dict[str, tuple[tuple[int, int], Path, str, str]] = {}
     for root in sibling_worktrees(ctx) or [ctx.worktree_root]:
-        label = "" if root.resolve() == ctx.worktree_root.resolve() else root.name
+        label = "" if hostos.resolve(root) == hostos.resolve(ctx.worktree_root) else root.name
         for name, path in _cards_under(root):
             rank = _rank(name, label)
             if path.name not in best or rank > best[path.name][0]:
@@ -317,7 +317,7 @@ def _cards_under(root: Path, states: tuple[str, ...] = STATES) -> list[tuple[str
     out: list[tuple[str, Path]] = []
     for name in states:
         directory = root / store.TIER_A_DIRNAME / PLAN_DIR / name
-        if directory.is_dir():
+        if hostos.is_dir(directory):
             out.extend((name, path) for path in sorted(directory.glob("[0-9][0-9][0-9][0-9]-*.md")))
     return out
 
@@ -360,7 +360,7 @@ def sibling_worktrees(ctx: GitContext) -> list[Path]:
     try:
         return worktree_paths(ctx)
     except GitError:
-        here = ctx.worktree_root.resolve()
+        here = hostos.resolve(ctx.worktree_root)
         main = worktree.main_checkout(ctx)
         return [main] if main == here else [main, here]
 
@@ -463,7 +463,7 @@ def next_id(ctx: GitContext) -> str:
     for root in sibling_worktrees(ctx) or [ctx.worktree_root]:
         for state in (*STATES, WITHDRAWN):
             directory = root / store.TIER_A_DIRNAME / PLAN_DIR / state
-            if not directory.is_dir():
+            if not hostos.is_dir(directory):
                 continue
             for path in directory.glob("[0-9][0-9][0-9][0-9]-*.md"):
                 head = path.name.split("-", 1)[0]
@@ -806,7 +806,7 @@ def copies(ctx: GitContext, task_id: str, states: tuple[str, ...] = STATES) -> l
     wanted = task_id.zfill(4)
     out: list[Task] = []
     for root in sibling_worktrees(ctx) or [ctx.worktree_root]:
-        label = "" if root.resolve() == ctx.worktree_root.resolve() else root.name
+        label = "" if hostos.resolve(root) == hostos.resolve(ctx.worktree_root) else root.name
         for name, path in _cards_under(root, states):
             task = _load(path, name) if path.name.split("-", 1)[0] in (wanted, task_id) else None
             if task:
@@ -2109,7 +2109,7 @@ def release(ctx: GitContext, session_id: str) -> int:
     freed: list[str] = []
     for root in sibling_worktrees(ctx) or [ctx.worktree_root]:
         directory = root / store.TIER_A_DIRNAME / PLAN_DIR / DOING
-        if not directory.is_dir():
+        if not hostos.is_dir(directory):
             continue
         for path in sorted(directory.glob("[0-9][0-9][0-9][0-9]-*.md")):
             task = _load(path, DOING)

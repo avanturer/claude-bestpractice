@@ -19,7 +19,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import PLUGIN, skills, store
+from . import PLUGIN, hostos, skills, store
 from .gitctx import GitContext
 
 FILE = "skill-uses.json"
@@ -36,7 +36,7 @@ def ours() -> list[str]:
 def counting(ctx: GitContext) -> None:
     """Start the count on this clone, once."""
     path = store.tier_b(ctx, FILE)
-    if path.exists():
+    if hostos.exists(path):
         return
     with store.guarded_json(path, default={}) as box:
         if not isinstance(box[0], dict) or "since" not in box[0]:
@@ -81,15 +81,12 @@ def _named_by(ctx: GitContext, path: Path) -> str:
     repository counted `aso`, which nothing lists (only `growth:aso`), and the next session
     start said `aso` was gone (#364).
     """
-    try:
-        resolved = path.resolve()
-    except OSError:
-        resolved = path
+    resolved = hostos.resolve(path)
     listed = skills.inventory(ctx.worktree_root)
     for item in listed:
-        if item.path == path or item.path.resolve() == resolved:
+        if item.path == path or hostos.resolve(item.path) == resolved:
             return item.name
-    if resolved.parent.parent == skills.SHIPPED.resolve():
+    if resolved.parent.parent == hostos.resolve(skills.SHIPPED):
         return resolved.parent.name
     bare = path.parent.name if path.name == "SKILL.md" else path.stem
     return bare if bare in {item.name for item in listed} else ""

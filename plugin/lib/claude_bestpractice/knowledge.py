@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import store
+from . import hostos, store
 from .gitctx import GitContext
 
 RULES_DIR = ".claude/rules"
@@ -152,9 +152,9 @@ def existing_rules(ctx: GitContext) -> list[Path]:
     a repository that has them has been through `init`.
     """
     root = ctx.worktree_root
-    found = [path for path in (root / "CLAUDE.md", root / "CLAUDE.local.md") if path.is_file()]
+    found = [path for path in (root / "CLAUDE.md", root / "CLAUDE.local.md") if hostos.is_file(path)]
     rules = root / RULES_DIR
-    if not rules.is_dir():
+    if not hostos.is_dir(rules):
         return found
     # Every level down, as Claude Code finds them; the decisions are this plugin's. A directory
     # that cannot be read, or is gone mid-walk (#340), is passed by: an unreadable rules
@@ -213,8 +213,8 @@ def _imported(path: Path, hops: int) -> list[Path]:
     text = re.sub(r"(?ms)^```.*?^```|`[^`\n]*`", "", _read(path))
     found: list[Path] = []
     for match in _IMPORT.finditer(text):
-        target = (path.parent / Path(match["path"]).expanduser()).resolve()
-        if target.is_file() and target not in found:
+        target = hostos.resolve(path.parent / Path(match["path"]).expanduser())
+        if hostos.is_file(target) and target not in found:
             found += [target, *_imported(target, hops - 1)]
     return found
 
@@ -309,7 +309,7 @@ def stale_rules(ctx: GitContext, limit: int = 6) -> list[str]:
                 continue
             for named in _NAMES_A_PATH.findall(line):
                 if named.startswith(_NOT_OURS) or not _a_path(root, named) \
-                        or (root / named).exists():
+                        or hostos.exists(root / named):
                     continue
                 out.append(f"{path.name}:{number} names {named}, which is not here")
                 break
@@ -321,7 +321,7 @@ def _a_path(root: Path, named: str) -> bool:
     directory the tree has, or ending in a file name. «checkpoint save/restore» in a founder's
     rule was reported on every session start as a file that is not here."""
     first, *_, last = named.split("/")
-    if (root / first).is_dir():
+    if hostos.is_dir(root / first):
         return True
     return bool(_EXTENSION.search(last.lstrip("."))) and not _EXTENSION.search(first.lstrip("."))
 
@@ -344,7 +344,7 @@ def anchor_resolves(ctx: GitContext, code: str) -> bool:
     if not rel:
         rel, identifier = identifier, ""
     target = ctx.worktree_root / rel
-    if not target.exists():
+    if not hostos.exists(target):
         return False
     if not identifier:
         return True
@@ -353,9 +353,9 @@ def anchor_resolves(ctx: GitContext, code: str) -> bool:
     # against its own replacement and the headline promise — a rename fails validation
     # — was false for exactly the renames people actually perform.
     word = re.compile(rf"\b{re.escape(identifier)}\b")
-    if target.is_dir():
+    if hostos.is_dir(target):
         # Past a directory gone mid-walk, which `rglob` raised for on Python 3.10 (#340).
-        return any(word.search(_read(p)) for p in store.files_under(target) if p.is_file())
+        return any(word.search(_read(p)) for p in store.files_under(target) if hostos.is_file(p))
     return bool(word.search(_read(target)))
 
 
@@ -437,7 +437,7 @@ def validate(ctx: GitContext) -> list[Problem]:
 
 def decision_files(ctx: GitContext) -> list[Path]:
     directory = ctx.worktree_root / DECISIONS_DIR
-    return sorted(directory.glob("[0-9][0-9][0-9][0-9]-*.md")) if directory.is_dir() else []
+    return sorted(directory.glob("[0-9][0-9][0-9][0-9]-*.md")) if hostos.is_dir(directory) else []
 
 
 def frontmatter(text: str) -> dict[str, str]:

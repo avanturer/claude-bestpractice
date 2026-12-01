@@ -293,8 +293,8 @@ def atomic_write(path: Path, data: str | bytes, mode: int = 0o600,
     lands beside the real target rather than beside the link, possibly on another
     filesystem. On Windows the rename waits out a sibling reading `path` (`hostos.replace`).
     """
-    if follow_symlink and path.is_symlink():
-        path = Path(os.path.realpath(path))
+    if follow_symlink and hostos.is_symlink(path):
+        path = Path(hostos.realpath(path))
     ensure_dir(path.parent)
     tmp = path.parent / f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
     try:
@@ -401,7 +401,7 @@ def append_jsonl(path: Path, obj: Any, mode: int = 0o600, locked: bool = False,
     # raises here refuses their work over somebody else's plant. `getattr` because Windows
     # has no O_NOFOLLOW and no symlinks to speak of.
     nofollow = getattr(os, "O_NOFOLLOW", 0)
-    if nofollow and path.is_symlink():
+    if nofollow and hostos.is_symlink(path):
         path.unlink()
     fd = os.open(str(path), os.O_CREAT | os.O_WRONLY | os.O_APPEND | nofollow, mode)
     try:
@@ -696,12 +696,12 @@ CARRIED_PATTERNS = (
 def carried_files(ctx: GitContext) -> list[str]:
     """The files in Tier B that a purge keeps, by name."""
     root = tier_b(ctx)
-    named = [name for name in CARRIED if (root / name).is_file()]
+    named = [name for name in CARRIED if hostos.is_file(root / name)]
     try:
         matched = sorted({p.name for pattern in CARRIED_PATTERNS for p in root.glob(pattern)})
     except OSError:
         matched = []
-    return named + [name for name in matched if (root / name).is_file()]
+    return named + [name for name in matched if hostos.is_file(root / name)]
 
 # Same rule, one directory rather than one file. A note another session queued is an event
 # too — the lease conflict that produced it happened at a moment that rescanning cannot
@@ -730,7 +730,7 @@ def purge_tier_b(ctx: GitContext) -> None:
 
     restore_carried(ctx)
     root = tier_b(ctx)
-    if not root.exists():
+    if not hostos.exists(root):
         return
 
     kept = {name: (root / name).read_bytes() for name in carried_files(ctx)}
@@ -739,7 +739,7 @@ def purge_tier_b(ctx: GitContext) -> None:
     # one per run, so one a crashed run left behind is never overwritten or deleted.
     carry = Path(tempfile.mkdtemp(prefix=f".{root.name}.carry-", dir=str(root.parent)))
     for name in CARRIED_DIRS:
-        if (root / name).is_dir():
+        if hostos.is_dir(root / name):
             shutil.move(str(root / name), str(carry / name))
 
     try:
@@ -766,14 +766,14 @@ def restore_carried(ctx: GitContext) -> list[str]:
     for carry in sorted(root.parent.glob(f".{root.name}.carry*")):
         for name in CARRIED_DIRS:
             source, target = carry / name, root / name
-            if not source.is_dir():
+            if not hostos.is_dir(source):
                 continue
-            if not target.exists():
+            if not hostos.exists(target):
                 ensure_dir(root)
                 shutil.move(str(source), str(target))
                 back.append(name)
                 continue
-            moved = [item for item in sorted(source.iterdir()) if not (target / item.name).exists()]
+            moved = [item for item in sorted(source.iterdir()) if not hostos.exists(target / item.name)]
             for item in moved:
                 shutil.move(str(item), str(target / item.name))
             back.extend([name] if moved else [])
@@ -783,5 +783,5 @@ def restore_carried(ctx: GitContext) -> list[str]:
 
 
 def _remove_if_empty(directory: Path) -> None:
-    if directory.is_dir() and not any(directory.iterdir()):
+    if hostos.is_dir(directory) and not any(directory.iterdir()):
         directory.rmdir()

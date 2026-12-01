@@ -42,7 +42,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import config, projectfiles, redact, sqlscan, store, testcount
+from . import config, hostos, projectfiles, redact, sqlscan, store, testcount
 from .gitctx import GitContext
 
 # Past this many changed lines of logic a pull request has outgrown the short path and needs
@@ -294,7 +294,7 @@ def _has_a_suite(ctx: GitContext) -> bool:
     from . import config, suites
 
     makefile = ctx.worktree_root / "Makefile"
-    if makefile.is_file() and any(line.startswith(("check-fast:", "check:")) for line in
+    if hostos.is_file(makefile) and any(line.startswith(("check-fast:", "check:")) for line in
                                   makefile.read_text(encoding="utf-8", errors="replace").splitlines()):
         return True
     cfg = config.load(ctx)
@@ -752,7 +752,7 @@ def _a_verdict(ctx: GitContext, agent_id: str, blocking: int,
     if not branch:
         # Only where a review of this tree's branch started: heard from any tree, an unrecorded
         # reply was filed under whichever branch heard it.
-        here = bool(ctx.branch) and _reviews_file(ctx, ctx.branch).is_file()
+        here = bool(ctx.branch) and hostos.is_file(_reviews_file(ctx, ctx.branch))
         branch, began = ctx.branch, (_began_at_head(ctx, at) if here else {})
     held = store.read_json(_reviews_file(ctx, branch), default={}) if branch else {}
     held = held if isinstance(held, dict) else {}
@@ -765,7 +765,7 @@ def _a_verdict(ctx: GitContext, agent_id: str, blocking: int,
 def _started_on(ctx: GitContext, agent_id: str) -> tuple[str, dict[str, Any]]:
     """The branch whose reviews record `agent_id`'s start, and what it began on; ("", {})."""
     folder = store.tier_b(ctx, REVIEWS_DIR)
-    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+    for path in sorted(folder.glob("*.json")) if hostos.is_dir(folder) else []:
         held = store.read_json(path, default={})
         began = _kept(held, STARTED).get(agent_id) if isinstance(held, dict) else None
         if began and held.get("branch"):
@@ -792,7 +792,7 @@ def hear_the_reviews(ctx: GitContext, transcript_path: str) -> int:
 
     # Wherever the merge or the Stop runs: each reply is filed under the branch it reviewed.
     folder = store.tier_b(ctx, REVIEWS_DIR)
-    if not transcript_path or not folder.is_dir() or not any(folder.glob("*.json")):
+    if not transcript_path or not hostos.is_dir(folder) or not any(folder.glob("*.json")):
         return 0
     return sum(heard_a_review(ctx, agent, reply, at)
                for agent, reply, at in subagents.came_back(transcript_path, REVIEWER))

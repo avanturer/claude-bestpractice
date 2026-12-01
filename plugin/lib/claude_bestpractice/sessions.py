@@ -425,9 +425,9 @@ def who_works_in(ctx: GitContext, tree: Path, me: SessionRecord | None = None) -
     One that is `me`'s own chat says so. Its name and id are the reader's own, and named bare
     they told fuddy-71 that fuddy-71 worked there, as if it were somebody else (#263).
     """
-    where = tree.resolve()
+    where = hostos.resolve(tree)
     return ", ".join(as_seen_by(me, rec) for rec in one_per_session(live_sessions(ctx))
-                     if Path(rec.worktree).resolve() == where)
+                     if hostos.resolve(Path(rec.worktree)) == where)
 
 
 def as_seen_by(me: SessionRecord | None, rec: SessionRecord) -> str:
@@ -1094,12 +1094,12 @@ def _through_a_tree(ctx: GitContext, me: SessionRecord, harness: str,
     trees = worktree.made_for(ctx, harness)
     if not trees:
         return set()
-    main = ctx.common_dir.parent.resolve()
-    here = Path(me.worktree).resolve()
+    main = hostos.resolve(ctx.common_dir.parent)
+    here = hostos.resolve(Path(me.worktree))
     places = trees | {main} if here == main or here in trees else set()
     return {
         record.session_id for record in records
-        if Path(record.worktree).resolve() in places
+        if hostos.resolve(Path(record.worktree)) in places
         and hookio.harness_of(record.session_id, record.worktree) == harness
     }
 

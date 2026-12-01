@@ -41,7 +41,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from . import __version__, freeze, hookio, plan, redact, store, suites, testcount, witness
+from . import __version__, freeze, hookio, hostos, plan, redact, store, suites, testcount, witness
 from .gitctx import GitContext, quiet_env
 
 # Consecutive Stop blocks before we stop blocking and leave a durable marker instead.
@@ -102,8 +102,8 @@ def find_artifacts(root: Path, globs: list[str]) -> list[Path]:
     seen: dict[Path, None] = {}
     for pattern in globs:
         for path in root.glob(pattern):
-            if path.is_file():
-                seen[path.resolve()] = None
+            if hostos.is_file(path):
+                seen[hostos.resolve(path)] = None
     return sorted(seen, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
@@ -390,7 +390,7 @@ def artifact_hint(ctx: GitContext, suite=None, runner: str = "") -> str:
 
     root = _root_of(ctx, suite)
     command = _DRIVEN.get(runner) or next(
-        (line for marker, line in _ARTIFACT_HINTS if (root / marker).exists()), "")
+        (line for marker, line in _ARTIFACT_HINTS if hostos.exists(root / marker)), "")
     if command == dict(_ARTIFACT_HINTS)["package.json"]:
         command = _jest_line(root) or command
     name = JSON_REPORT if command == _JEST_JSON else JUNIT_REPORT
@@ -540,7 +540,7 @@ def retire_stale_nonces(ctx: GitContext) -> int:
 def _inside_our_own_run(ctx: GitContext) -> bool:
     """True only for a process this gate spawned, not for anything that set the name."""
     seen = os.environ.get(VERIFYING_ENV, "")
-    return bool(_NONCE.match(seen)) and store.tier_b(ctx, NONCE_DIR, seen).is_file()
+    return bool(_NONCE.match(seen)) and hostos.is_file(store.tier_b(ctx, NONCE_DIR, seen))
 
 # What running a test suite leaves behind. The gate runs the suite itself now, so
 # without this the gate creates these files and then reports them to the agent as its
@@ -825,23 +825,9 @@ def failing_files(ctx: GitContext, verdict: "Verdict") -> list[str]:
     out: list[str] = []
     for candidate in dict.fromkeys(found):
         rel = candidate.lstrip("./")
-        if rel not in out and _is_file(ctx.worktree_root / rel):
+        if rel not in out and hostos.is_file(ctx.worktree_root / rel):
             out.append(rel)
     return out[:8]
-
-
-def _is_file(path: Path) -> bool:
-    """`Path.is_file`, for a name read out of somebody's test output.
-
-    Such a name can be longer than a file name may be: a test about over-long names printed
-    one, and `is_file` raised ENAMETOOLONG out of a gate that fails closed — every Stop
-    refused with "gate failed (OSError ...)", the escalation counter never moving, and the
-    failure the session had to fix never shown to it.
-    """
-    try:
-        return path.is_file()
-    except OSError:
-        return False
 
 
 def not_this_trees_code(ctx: GitContext, failing: list[str], changed: list[str]) -> str:
@@ -1096,7 +1082,7 @@ def _reports(ctx: GitContext, globs: list[str], suite=None) -> list[Path]:
     were, at the top of the tree.
     """
     named = (report_path(ctx, suite, name) for name in (JUNIT_REPORT, JSON_REPORT))
-    found = [path.resolve() for path in named if path.is_file()]
+    found = [hostos.resolve(path) for path in named if hostos.is_file(path)]
     for root in dict.fromkeys((_root_of(ctx, suite), ctx.worktree_root)):
         found += find_artifacts(root, globs)
     return sorted(_untracked(ctx, list(dict.fromkeys(found))), key=_mtime, reverse=True)
@@ -1111,7 +1097,7 @@ def _untracked(ctx: GitContext, paths: list[Path]) -> list[Path]:
     """
     from .gitctx import _run
 
-    root = ctx.worktree_root.resolve()
+    root = hostos.resolve(ctx.worktree_root)
     inside: dict[Path, str] = {}
     for path in paths:
         with contextlib.suppress(ValueError):
@@ -1478,7 +1464,7 @@ def _packages_in(parent: Path) -> list[str]:
     except OSError:
         return []
     return [entry.name for entry in entries
-            if (entry / "__init__.py").is_file() and not entry.name.startswith((".", "_"))
+            if hostos.is_file(entry / "__init__.py") and not entry.name.startswith((".", "_"))
             and not testcount.a_test_path(f"{entry.name}/__init__.py")]
 
 
@@ -1513,7 +1499,7 @@ def _shadowed_package(root: Path, env: dict[str, str] | None = None,
         if proc.returncode != 0 or not where:
             continue
         try:
-            Path(where).resolve().relative_to(root.resolve())
+            hostos.resolve(Path(where)).relative_to(hostos.resolve(root))
         except ValueError:
             return name, where
     return None
@@ -1997,7 +1983,7 @@ def landed(ctx, changed: list[str]) -> list[str]:
     # was called drift, reverting it turned the suite red again, and the two gates asked for
     # opposite things until a person intervened (#217). HEAD answers for a file that is gone
     # from the tree.
-    here = _working_blobs(ctx, [rel for rel in paths if (ctx.worktree_root / rel).is_file()])
+    here = _working_blobs(ctx, [rel for rel in paths if hostos.is_file(ctx.worktree_root / rel)])
     return [rel for rel in paths if _same_on(remote, rel, here, known)]
 
 
@@ -2253,7 +2239,7 @@ def forget_gone_branches(ctx: GitContext) -> int:
     gone = 0
     for name in (GREEN_DIR, RUN_FILE):
         directory = store.tier_b(ctx, name)
-        for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
+        for path in sorted(directory.glob("*.json")) if hostos.is_dir(directory) else []:
             if path.stem not in kept:
                 path.unlink(missing_ok=True)
                 gone += 1
@@ -2306,7 +2292,7 @@ def content_hash(ctx: GitContext, floor: str, changed: list[str]) -> str:
     """
     from .gitctx import _run
 
-    present = [rel for rel in changed if (ctx.worktree_root / rel).is_file()]
+    present = [rel for rel in changed if hostos.is_file(ctx.worktree_root / rel)]
     proc = subprocess.run(
         ["git", "hash-object", "--stdin-paths"], input="\n".join(present),
         cwd=str(ctx.worktree_root), capture_output=True,
@@ -2713,7 +2699,7 @@ def _why_nothing_clears_it(ctx: GitContext, entry: dict) -> str:
     #287 was about: a run nobody can make, or one whose pass changes nothing.
     """
     path = str(entry.get("path") or "")
-    if path and not (ctx.worktree_root / path).is_dir():
+    if path and not hostos.is_dir(ctx.worktree_root / path):
         return f"{path} is no longer in this tree"
     shifted = freeze.moved(ctx)
     if shifted:

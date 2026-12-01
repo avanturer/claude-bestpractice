@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
 from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
@@ -60,7 +61,7 @@ def extract_paths(text: str, root: Path) -> list[str]:
     can never match anything and turns the whole check into "all of it is drift".
     """
     try:
-        base = root.resolve()
+        base = hostos.resolve(root)
     except OSError:
         return []
 
@@ -71,16 +72,16 @@ def extract_paths(text: str, root: Path) -> list[str]:
             continue
         candidate = root / token
         try:
-            inside = candidate.resolve().relative_to(base)
+            inside = hostos.resolve(candidate).relative_to(base)
         except (ValueError, OSError):
             continue
         if not str(inside) or str(inside).startswith(".."):
             continue
-        if candidate.exists():
+        if hostos.exists(candidate):
             found.append(token.rstrip("/"))
             continue
         parent = candidate.parent
-        if parent != root and parent.is_dir():
+        if parent != root and hostos.is_dir(parent):
             found.append(token.rstrip("/"))
     return sorted(set(found))
 

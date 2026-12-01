@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
 from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
@@ -193,7 +194,7 @@ def cmd_park(ctx, title: str, paths: str, note: str, source: str = "",
               "what was ruled out, where it stands>\"", file=sys.stderr)
         return 1
 
-    missing = [p for p in wanted if not (ctx.worktree_root / p).exists()]
+    missing = [p for p in wanted if not hostos.exists(ctx.worktree_root / p)]
     if missing:
         # Named but absent is worth saying rather than refusing: a task can legitimately
         # be about a file that does not exist yet, and a gate that cannot tell the
@@ -236,7 +237,7 @@ def cmd_adopt(ctx, brief: str, check: str, ignore: str) -> int:
         # registry and names this command as the way to say "this one is mine", and the
         # file does not exist yet precisely because the gate just refused it (#103).
         # `park` settled the same question the same way: name it, record it, move on.
-        missing = [r for r in wanted if not (ctx.worktree_root / r).is_file()]
+        missing = [r for r in wanted if not hostos.is_file(ctx.worktree_root / r)]
         if missing:
             print(f"note: {', '.join(missing)} not in the tree yet")
         for relative in wanted:
@@ -249,7 +250,7 @@ def cmd_adopt(ctx, brief: str, check: str, ignore: str) -> int:
 
     if brief or check:
         target = ctx.worktree_root / (brief or check)
-        if not target.is_file():
+        if not hostos.is_file(target):
             print(f"no such document: {brief or check}", file=sys.stderr)
             return 1
         if brief:

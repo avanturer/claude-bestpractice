@@ -101,7 +101,7 @@ def _worktree_of(cwd: str) -> str:
             cwd=cwd, capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30,
         )
         if proc.returncode == 0:
-            root = os.path.realpath(proc.stdout.strip())
+            root = hostos.realpath(proc.stdout.strip())
     _WORKTREE_CACHE[cwd] = root
     return root
 
@@ -147,7 +147,7 @@ def harness_of(session_id: str, worktree: str) -> str:
     in posix form and the id was composed from the native one, and on Windows those are two
     strings: hashed as stored, nothing there was ever anybody's.
     """
-    tag = hashlib.sha1(os.path.realpath(worktree).encode("utf-8")).hexdigest()[:8]
+    tag = hashlib.sha1(hostos.realpath(worktree).encode("utf-8")).hexdigest()[:8]
     harness, _, found = session_id.rpartition("-")
     return harness if found == tag and harness not in ("", "anon") else ""
 
@@ -578,25 +578,25 @@ def the_sessions(tree: str) -> bool:
         started = Path(project)
         if started == root or root in started.parents or started in root.parents:
             return True
-    if (root / ".claude" / "claude-bestpractice").is_dir():
+    if hostos.is_dir(root / ".claude" / "claude-bestpractice"):
         return True
     common = _common_dir(root)
-    return common is not None and (common / "claude-bestpractice" / "migrations.json").is_file()
+    return common is not None and hostos.is_file(common / "claude-bestpractice" / "migrations.json")
 
 
 def _common_dir(root: Path) -> Path | None:
     """The git common directory of the working tree at `root`, read off its `.git` as git
     reads it; None where it cannot be read."""
     dot_git = root / ".git"
-    if dot_git.is_dir():
+    if hostos.is_dir(dot_git):
         return dot_git
     try:
         own = Path(dot_git.read_text(encoding="utf-8").split(":", 1)[1].strip())
         if not own.is_absolute():
             own = root / own
         pointer = own / "commondir"
-        common = pointer.read_text(encoding="utf-8").strip() if pointer.is_file() else "."
-        return (own / common).resolve()
+        common = pointer.read_text(encoding="utf-8").strip() if hostos.is_file(pointer) else "."
+        return hostos.resolve(own / common)
     except (OSError, IndexError):
         return None
 
@@ -623,11 +623,11 @@ def _tree_holding(place: str) -> str:
 def is_a_git_dir(dot_git: Path) -> bool:
     """Whether git would read `dot_git` (a `.git` directory or file) as a repository's."""
     try:
-        if dot_git.is_dir():
-            return (dot_git / "HEAD").is_file()
+        if hostos.is_dir(dot_git):
+            return hostos.is_file(dot_git / "HEAD")
         with open(dot_git, "rb") as handle:
             return handle.read(8) == b"gitdir: "
-    except OSError:
+    except (OSError, ValueError):  # ValueError: a NUL in a tool's path (#452)
         return False
 
 
@@ -668,7 +668,7 @@ def _one_of_our_gates() -> bool:
     program ours, and it stays true wherever the plugin is installed.
     """
     try:
-        return Path(sys.argv[0]).resolve().parent == Path(__file__).resolve().parents[2] / "bin"
+        return hostos.resolve(Path(sys.argv[0])).parent == Path(__file__).resolve().parents[2] / "bin"
     except (OSError, IndexError, ValueError):
         return False
 

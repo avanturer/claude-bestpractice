@@ -28,7 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import config, inbox, redact, store
+from . import config, hostos, inbox, redact, store
 from .gitctx import GitContext
 
 # Every word heard, from either door: its identity, when it was said, whose chat, what it
@@ -1035,8 +1035,8 @@ def writes_the_record(target: Path, transcript_path: str) -> bool:
     if not transcript_path:
         return False
     try:
-        home = Path(transcript_path).parent.resolve()
-        target = target.resolve()
+        home = hostos.resolve(Path(transcript_path).parent)
+        target = hostos.resolve(target)
     except (OSError, RuntimeError):
         return False
     if target == home or target in home.parents:

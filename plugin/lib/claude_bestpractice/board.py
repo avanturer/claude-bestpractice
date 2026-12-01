@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import provenance, rulescope, sessions, store
+from . import hostos, provenance, rulescope, sessions, store
 from .gitctx import GitContext, known_branches
 from .sessions import SessionRecord
 
@@ -227,7 +227,7 @@ def health_line(ctx: GitContext, live_count: int, reaped: int) -> str:
     """
     root = store.tier_b(ctx)
     try:
-        size = sum(f.stat().st_size for f in root.rglob("*") if f.is_file())
+        size = sum(f.stat().st_size for f in root.rglob("*") if hostos.is_file(f))
     except OSError:
         size = 0
     items = open_items(ctx)
@@ -431,9 +431,9 @@ def this_chats_agents(ctx: GitContext, me: SessionRecord,
     from . import hookio, worktree
 
     trees = worktree.made_for(ctx, hookio.harness_of(me.session_id, me.worktree))
-    trees.discard(Path(me.worktree).resolve())
+    trees.discard(hostos.resolve(Path(me.worktree)))
     return [rec for rec in records
-            if sessions.same_chat(me, rec) and Path(rec.worktree).resolve() in trees]
+            if sessions.same_chat(me, rec) and hostos.resolve(Path(rec.worktree)) in trees]
 
 
 def agents_line(agents: list[SessionRecord]) -> list[str]:

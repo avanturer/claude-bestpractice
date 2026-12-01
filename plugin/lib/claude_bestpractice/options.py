@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import manifests, store
+from . import hostos, manifests, store
 from .gitctx import GitContext, fork_point
 
 OPTIONS_DIR = "options"
@@ -96,7 +96,7 @@ def _slug(text: str) -> str:
 
 def load_all(ctx: GitContext) -> list[Comparison]:
     directory = options_dir(ctx)
-    if not directory.is_dir():
+    if not hostos.is_dir(directory):
         return []
     loaded = (_from_json(path, store.read_json(path, default=None))
               for path in sorted(directory.glob("[0-9][0-9][0-9][0-9]-*.json")))
@@ -206,7 +206,7 @@ def _arriving(ctx: GitContext) -> tuple[str, ...]:
 
 def _text(path: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        return path.read_text(encoding="utf-8", errors="replace") if hostos.is_file(path) else ""
     except OSError:
         return ""
 

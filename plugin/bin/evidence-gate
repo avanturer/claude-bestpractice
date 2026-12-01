@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
 from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
@@ -232,14 +233,14 @@ def _closed_the_tree(ctx, rec: sessions.SessionRecord, cfg, shell: str) -> tuple
         # the session that had just finished its work was blocked by the housekeeping that
         # followed it. Caught by the test below, which is why it is written down here.
         where = worktree.main_checkout(ctx)
-        stood = Path(shell).resolve()
+        stood = hostos.resolve(Path(shell))
         gone = worktree.release_mine(ctx, rec.session_id)
     except Exception:  # noqa: BLE001 - housekeeping must never be what ends a turn badly
         return "", False
     if not gone:
         return "", False
     path, branch, also = gone
-    tree = Path(path).resolve()
+    tree = hostos.resolve(Path(path))
     held = stood == tree or tree in stood.parents
     carried = f" With it: {'; '.join(also)}." if also else ""
     said = (

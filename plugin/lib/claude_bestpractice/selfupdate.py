@@ -29,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import MARKETPLACE, PLUGIN, store, upgrade
+from . import MARKETPLACE, PLUGIN, hostos, store, upgrade
 
 INTERVAL = 6 * 3600
 # One CLI call that takes longer than this is waited on no further; the next start retries.
@@ -88,7 +88,7 @@ def plan(projects: list[Path], state: dict, home: Path | None = None) -> list[tu
     place `--scope project` finds it; a project this session is not in waits for a session
     there. `curated` is installed for the user, once.
     """
-    here = {str(path.resolve()) for path in projects}
+    here = {str(hostos.resolve(path)) for path in projects}
     found = installed(home)
     calls = [(["plugin", "marketplace", "update", MARKETPLACE], None)]
     calls += [call for name, entries in sorted(found.items())
@@ -104,7 +104,7 @@ def _update(name: str, entry: dict, here: set[str]) -> tuple[list[str], Path | N
     scope, project = entry.get("scope"), str(entry.get("projectPath") or "")
     if scope == "user":
         return ["plugin", "update", name, "--scope", "user"], None
-    if scope in ("project", "local") and project and str(Path(project).resolve()) in here:
+    if scope in ("project", "local") and project and str(hostos.resolve(Path(project))) in here:
         return ["plugin", "update", name, "--scope", scope], Path(project)
     return None
 

@@ -24,7 +24,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import provenance, store
+from . import hostos, provenance, store
 from .gitctx import GitContext
 
 ATTEMPTS_DIR = "attempts"
@@ -147,7 +147,7 @@ def _parse(path: Path) -> Attempt | None:
 
 def load_all(ctx: GitContext) -> list[Attempt]:
     directory = attempts_dir(ctx)
-    if not directory.is_dir():
+    if not hostos.is_dir(directory):
         return []
     out = [_parse(p) for p in sorted(directory.glob("[0-9][0-9][0-9][0-9]-*.md"))]
     return [a for a in out if a]

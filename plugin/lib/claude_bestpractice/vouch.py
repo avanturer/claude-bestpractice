@@ -36,7 +36,7 @@ import glob
 import re
 from pathlib import Path
 
-from . import ci, shellcmd
+from . import ci, hostos, shellcmd
 from .gitctx import GitContext, _run
 
 WORKTREE = (
@@ -194,10 +194,7 @@ def _resolve(here: Path, token: str) -> Path | None:
     fixed = re.split(r"[*?\[]", token, maxsplit=1)[0]
     if fixed != token:
         fixed = fixed.rsplit("/", 1)[0] if "/" in fixed else "."
-    try:
-        return (Path(fixed) if fixed.startswith("/") else here / fixed).resolve()
-    except (OSError, ValueError):
-        return None
+    return hostos.resolve(Path(fixed) if fixed.startswith("/") else here / fixed)
 
 
 def _inside(root: Path, path: Path) -> bool:
@@ -254,7 +251,7 @@ def _reaches_what_git_ignores(root: Path, here: Path, argv: list[str], tokens: l
         return True
     if not _descends(argv):
         return False
-    folders = [rel for path, rel in zip(named, relative) if path.is_dir()] or \
+    folders = [rel for path, rel in zip(named, relative) if hostos.is_dir(path)] or \
         [here.relative_to(root).as_posix() or "."]
     return bool(_run(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory",
                       "--", *folders], root, check=False).strip())
@@ -266,7 +263,7 @@ def _expanded(here: Path, token: str) -> list[Path]:
         resolved = _resolve(here, token)
         return [resolved] if resolved is not None else []
     base = token if token.startswith("/") else str(here / token)
-    return [Path(found).resolve() for found in glob.glob(base, recursive=True)]
+    return [hostos.resolve(Path(found)) for found in glob.glob(base, recursive=True)]
 
 
 def _descends(argv: list[str]) -> bool:
@@ -471,15 +468,12 @@ def for_bash(ctx: GitContext, line: str, test_command: list[str], cwd: Path | No
     parsed = shellcmd.segments(line)
     if not parsed:
         return ""
-    root = ctx.worktree_root.resolve()
-    here = (cwd or ctx.worktree_root).resolve()
+    root = hostos.resolve(ctx.worktree_root)
+    here = hostos.resolve(cwd or ctx.worktree_root)
     if not _inside(root, here):
         return ""
     # The main checkout of this clone, reached without asking git: worktrees live under it.
-    try:
-        clone = ctx.common_dir.parent.resolve()
-    except OSError:
-        clone = None
+    clone = hostos.resolve(ctx.common_dir.parent)
     may_commit = _may_commit(ctx, parsed, require_worktree, protect_trunk)
 
     reasons: list[str] = []
@@ -558,8 +552,8 @@ def for_write(ctx: GitContext, session_id: str, paths: list[Path]) -> str:
     if not paths:
         return ""
     for path in paths:
-        landed = path.resolve()
-        tree = next((parent for parent in landed.parents if (parent / ".git").exists()), None)
+        landed = hostos.resolve(path)
+        tree = next((parent for parent in landed.parents if hostos.exists(parent / ".git")), None)
         if tree is not None and gitpolicy.git_ignores(tree, landed.relative_to(tree).as_posix()):
             return ""
         if (not gitpolicy.owned_by_session(ctx, path)
@@ -640,10 +634,7 @@ def _in_our_bin(token: str) -> bool:
     found = token if ("/" in token or "\\" in token) else (shutil.which(token) or _ours(token))
     if not found:
         return False
-    try:
-        resolved = Path(found).resolve()
-    except OSError:
-        return False
+    resolved = hostos.resolve(Path(found))
     return resolved.parent == _OWN_BIN and resolved.name.startswith("claude-bp")
 
 
@@ -656,7 +647,7 @@ def _ours(name: str) -> str:
     some other directory on the hook's PATH answers to is still that one's, never this.
     """
     candidate = _OWN_BIN / name
-    return str(candidate) if candidate.is_file() else ""
+    return str(candidate) if hostos.is_file(candidate) else ""
 
 
 # `discard_changes` is absent by design: it is the one exit that destroys work, and no

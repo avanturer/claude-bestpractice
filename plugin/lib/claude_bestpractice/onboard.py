@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import knowledge, repomap, testcount
+from . import hostos, knowledge, repomap, testcount
 from .gitctx import GitContext
 
 MAX_ENTITIES = 10
@@ -80,11 +80,11 @@ def detect(ctx: GitContext) -> Findings:
     found = Findings()
 
     for marker, name in _STACK_MARKERS:
-        if (root / marker).exists() and name not in found.stack:
+        if hostos.exists(root / marker) and name not in found.stack:
             found.stack.append(name)
 
     manifest = "\n".join(
-        _read(root / marker).lower() for marker, _ in _STACK_MARKERS if (root / marker).exists()
+        _read(root / marker).lower() for marker, _ in _STACK_MARKERS if hostos.exists(root / marker)
     )
     for needle, label in _FRAMEWORKS:
         if needle in manifest:
@@ -247,7 +247,7 @@ def write(ctx: GitContext, force: bool = False) -> list[str]:
         (root / knowledge.RULES_DIR / knowledge.GLOSSARY, render_glossary(found)),
     ]
     for path, content in targets:
-        if path.exists() and (not force or answered(path, content)):
+        if hostos.exists(path) and (not force or answered(path, content)):
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
@@ -307,7 +307,7 @@ def present(ctx: GitContext) -> bool:
     about something that had never existed.
     """
     root = ctx.worktree_root
-    return (root / knowledge.RULES_DIR / knowledge.PRODUCT).exists()
+    return hostos.exists(root / knowledge.RULES_DIR / knowledge.PRODUCT)
 
 
 # What shape the instruction layer is in, which is a different question from whether one

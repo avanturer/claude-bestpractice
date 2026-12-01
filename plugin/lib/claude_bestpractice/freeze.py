@@ -93,7 +93,7 @@ _NOT_RUN = ("not run here: {}. Only pytest and go tests are run at a freeze; the
 
 def _tag(ctx: GitContext) -> str:
     """This worktree's part of a freeze file's name: its path, hashed."""
-    return hashlib.sha1(os.path.realpath(ctx.worktree_root).encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha1(hostos.realpath(ctx.worktree_root).encode("utf-8")).hexdigest()[:12]
 
 
 def file_name(tag: str, card: str) -> str:
@@ -114,7 +114,7 @@ def kept_files(ctx: GitContext) -> list[Path]:
     of the code before 2.25.1 too (`_tree_file`): for `ended` and the repairs, which read them
     all."""
     folder = store.tier_b(ctx, DIRNAME)
-    return sorted(folder.glob("*.json")) if folder.is_dir() else []
+    return sorted(folder.glob("*.json")) if hostos.is_dir(folder) else []
 
 
 def _tree_file(ctx: GitContext) -> Path:
@@ -190,7 +190,7 @@ def records(ctx: GitContext) -> list[dict[str, Any]]:
     the write path."""
     folder = store.tier_b(ctx, DIRNAME)
     found = (_kept(ctx, path) for path in (sorted(folder.glob(f"{_tag(ctx)}-*.json"))
-                                           if folder.is_dir() else []))
+                                           if hostos.is_dir(folder) else []))
     by_card = {str(record["card"]): record for record in found if record is not None}
     old = _kept(ctx, _tree_file(ctx))
     if old is not None and _when(old) > _when(by_card.get(str(old["card"]))):
@@ -329,7 +329,7 @@ def blob_hashes(ctx: GitContext, rels: list[str], write: bool = False) -> dict[s
     One git call for all of them; where its answers do not pair up with the names (a file it
     could not read, a newline in a name), each is hashed alone, so one bad file does not make
     every frozen path read as moved."""
-    present = [rel for rel in rels if (ctx.worktree_root / rel).is_file()]
+    present = [rel for rel in rels if hostos.is_file(ctx.worktree_root / rel)]
     if not present:
         return {}
     flag = ["-w"] if write else []
@@ -884,7 +884,7 @@ def _shared_now(ctx: GitContext, other: dict[str, Any], made: dict[str, Any]) ->
 def _shared_paths(ctx: GitContext, own: set[str], held: dict[str, str],
                   made: dict[str, str]) -> dict[str, str]:
     kept = {rel: sha for rel, sha in held.items()
-            if rel in own or rel in made or (ctx.worktree_root / rel).is_file()}
+            if rel in own or rel in made or hostos.is_file(ctx.worktree_root / rel)}
     shared = {rel: sha for rel, sha in made.items()
               if rel not in own and (rel in held or frozen_by_name(rel))}
     return {**kept, **shared}
@@ -936,7 +936,7 @@ def _acceptance(ctx: GitContext, named: list[str], baseline: str,
 
 def _changed_tests(ctx: GitContext, baseline: str, theirs: dict[str, str]) -> tuple[list[str], str]:
     changed = sorted(rel for rel in changed_files(ctx, baseline)
-                     if _a_test_file(ctx, rel) and (ctx.worktree_root / rel).is_file()
+                     if _a_test_file(ctx, rel) and hostos.is_file(ctx.worktree_root / rel)
                      and rel not in theirs)
     return changed, "" if changed else (
         f"no test was named and none changed since the baseline {baseline[:12]} that another "
@@ -947,7 +947,7 @@ def _changed_tests(ctx: GitContext, baseline: str, theirs: dict[str, str]) -> tu
 def _named_tests(ctx: GitContext, named: list[str], theirs: dict[str, str]) -> tuple[list[str], str]:
     root = ctx.worktree_root
     rels = [_relative(root, raw) for raw in named]
-    missing = [raw for raw, rel in zip(named, rels) if not rel or not (root / rel).is_file()]
+    missing = [raw for raw, rel in zip(named, rels) if not rel or not hostos.is_file(root / rel)]
     if missing:
         return rels, f"no such test file in this tree: {', '.join(missing)}"
     taken = [f"{rel} (card {theirs[rel]})" for rel in rels if rel in theirs]
@@ -958,7 +958,7 @@ def _named_tests(ctx: GitContext, named: list[str], theirs: dict[str, str]) -> t
 
 def _relative(root: Path, raw: str) -> str:
     try:
-        return (Path.cwd() / raw).resolve().relative_to(root.resolve()).as_posix()
+        return hostos.resolve(Path.cwd() / raw).relative_to(hostos.resolve(root)).as_posix()
     except (OSError, ValueError):
         return ""
 
@@ -1010,7 +1010,7 @@ def _frozen_set(ctx: GitContext, baseline: str, acceptance: list[str],
     card's tests in the same tree (#435) — and every runner file, wherever it is."""
     written = {rel for rel in changed_files(ctx, baseline or None)
                if _in_test_dir(rel) and not _a_test_file(ctx, rel) and not _byproduct(rel)
-               and (ctx.worktree_root / rel).is_file()}
+               and hostos.is_file(ctx.worktree_root / rel)}
     return sorted(set(acceptance) | written | {rel for rel in listing if frozen_by_name(rel)})
 
 
@@ -1174,7 +1174,7 @@ def _a_symbol_not_yet_written(root: Path, text: str) -> bool:
     for match in _MISSING.finditer(text):
         module = match.group("module") or match.group("missing") or match.group("owner")
         top = module.split(".")[0]
-        if any((base / top).is_dir() or (base / f"{top}.py").is_file() for base in bases):
+        if any(hostos.is_dir(base / top) or hostos.is_file(base / f"{top}.py") for base in bases):
             return True
     return False
 

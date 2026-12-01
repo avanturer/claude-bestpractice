@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
+from . import hostos
 from .gitctx import GitContext
 
 # How many suites one turn may run. The Stop hook has a fixed budget and every suite in
@@ -139,7 +140,7 @@ def detected(root: Path) -> list[Suite]:
     for directory in itertools.islice(_candidates(root), MAX_DIRS):
         if probes >= MAX_PROBES or len(found) >= MAX_SUITES:
             break
-        if not any((directory / marker).is_file() for marker in _MARKERS):
+        if not any(hostos.is_file(directory / marker) for marker in _MARKERS):
             continue
         probes += 1
         command = config.detect_test_command(directory)
@@ -166,7 +167,7 @@ def _children(directory: Path) -> list[Path]:
         return []
     return [
         entry for entry in entries
-        if entry.is_dir() and entry.name not in _SKIP and not entry.name.startswith(".")
+        if hostos.is_dir(entry) and entry.name not in _SKIP and not entry.name.startswith(".")
     ]
 
 

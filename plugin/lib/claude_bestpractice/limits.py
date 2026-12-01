@@ -23,7 +23,7 @@ import shlex
 import time
 from pathlib import Path
 
-from . import store
+from . import hostos, store
 from .gitctx import GitContext
 
 FILE = "rate-limits.json"
@@ -165,7 +165,7 @@ def requote(home=None) -> str:
     current = installed(home)
     if "claude-bp-statusline" not in current or not any(ch.isspace() for ch in current):
         return ""
-    if not Path(current).is_file():
+    if not hostos.is_file(Path(current)):
         return ""
     ok, found = install(shlex.quote(current), home)
     return found if ok else ""

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import MARKETPLACE, PLUGIN, store
+from . import MARKETPLACE, PLUGIN, hostos, store
 from .gitctx import GitContext
 
 CONFIG_NAME = "config.json"
@@ -247,7 +247,7 @@ class Config:
 def detect_test_command(root: Path) -> list[str]:
     """Infer how this project runs its tests. Returns [] when nothing is detectable."""
     for marker, runner, command in _TEST_RUNNERS:
-        if not (root / marker).exists():
+        if not hostos.exists(root / marker):
             continue
         if runner == "npm" and not _npm_has_test(root):
             continue
@@ -274,7 +274,7 @@ def _in_its_environment(root: Path, command: list[str]) -> list[str]:
     hook every worktree of the clone shares, and a path into one tree's `.venv` is wrong in
     every other. The Stop gate's own run, which happens in one tree, uses it (`witness`).
     """
-    if command[:1] != ["python3"] or not (root / "uv.lock").is_file() or not shutil.which("uv"):
+    if command[:1] != ["python3"] or not hostos.is_file(root / "uv.lock") or not shutil.which("uv"):
         return command
     return [*_UV_PYTHON, *command[1:]]
 
@@ -939,7 +939,7 @@ def founders_tree(ctx: GitContext) -> Path:
         # list the trees, and that answer is this tree's alone, not the clone's.
         if main == ctx.worktree_root:
             return ctx.worktree_root
-        _MAIN_CHECKOUT[key] = main if main is not None and (main / ".git").exists() else None
+        _MAIN_CHECKOUT[key] = main if main is not None and hostos.exists(main / ".git") else None
     return _MAIN_CHECKOUT[key] or ctx.worktree_root
 
 

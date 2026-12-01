@@ -22,6 +22,7 @@ sys.path.insert(0, str(BIN.parent / "lib"))
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
 from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
@@ -353,7 +354,7 @@ def cmd_init(ctx, force: bool) -> int:
         print("\nknowledge layer already present (--force regenerates what you have not answered)")
     # Said, because `--force` reads as "all of it": what it left alone is what holds answers.
     kept = [rel for rel in onboard.LAYER
-            if force and rel not in written and (ctx.worktree_root / rel).exists()]
+            if force and rel not in written and hostos.exists(ctx.worktree_root / rel)]
     if kept:
         print("\nkept, because they carry your answers — delete one and run this again to "
               "start it over:")

@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from . import hostos
 
 # A prefix match against `migrations/` missed fuddy's backend/src/fuddy/db/migrations/, so the
 # gate never saw a path it was there for.
@@ -64,7 +65,7 @@ def _listing(where: Path) -> tuple[list[Path], int]:
     _, names, files = next(os.walk(where), (None, [], []))
     dirs = sorted(where / name for name in names
                   if not name.startswith(".") and name not in _NOT_THE_PROJECT
-                  and not (where / name).is_symlink())
+                  and not hostos.is_symlink(where / name))
     return dirs, len(names) + len(files)
 
 

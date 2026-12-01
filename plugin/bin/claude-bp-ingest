@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
 from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
@@ -88,10 +89,10 @@ def repo_relative(frame: object, root: Path) -> str:
         # traceback took every other signal in the batch with it.
         candidate = root / part
         try:
-            rel = candidate.resolve().relative_to(root.resolve()).as_posix()
+            rel = hostos.resolve(candidate).relative_to(hostos.resolve(root)).as_posix()
         except (OSError, ValueError):
             continue
-        if candidate.exists():
+        if hostos.exists(candidate):
             return f"{rel}:{lineno}" if lineno else rel
     return f"{text}:{lineno}" if lineno else text
 

@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
 from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
@@ -154,7 +155,7 @@ def _armed_line(ctx: GitContext) -> str:
     # A promise larger than the fact is the exact failure this project is written against,
     # and it was this project making it. Reported from a real install.
     makefile = ctx.worktree_root / "Makefile"
-    if makefile.is_file() and any(
+    if hostos.is_file(makefile) and any(
         line.startswith("check:") for line in makefile.read_text(
             encoding="utf-8", errors="replace").splitlines()
     ):
