@@ -866,11 +866,13 @@ def blocking_review(ctx: GitContext, record: dict[str, Any], branch: str) -> lis
 
 
 def _about(ctx: GitContext, row: dict[str, Any], head: str, patch: str) -> bool:
-    """Is the verdict `row` about the diff at `head` (`patch`)? On the same diff (a rebase keeps
-    it), or on a commit the merge takes or that takes it. A clean one only where it named its
-    diff: one kept before card 0102 named none, and counts only while blocking."""
-    if not row.get(NAMED) and int(row.get("blocking") or 0) <= 0:
-        return False
+    """Is the verdict `row` about the diff at `head` (`patch`)? A clean one only where it named
+    this very diff (a rebase keeps it): one on a later commit the merge does not take, or a late
+    one on an earlier commit, clears nothing (#465 review). A blocking one also on a commit the
+    merge takes or that takes it, so a fix is held until a verdict names it; one kept before card
+    0102 named no diff, and counts only while blocking."""
+    if int(row.get("blocking") or 0) <= 0:
+        return bool(row.get(NAMED) and patch and row.get("patch") == patch)
     if patch and row.get("patch") == patch:
         return True
     return _in_line(ctx, str(row.get("head") or ""), head)

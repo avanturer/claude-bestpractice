@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import time
 
-from helpers import REPO_ROOT
+from helpers import REPO_ROOT, git
 from test_a_merge_is_judged_by_its_diff import REVIEWER, DiffCase, TestTheRouteIsReadOffTheDiff
 
 from claude_bestpractice import mergecheck, migrate, pullrequest, store, subagents
@@ -97,6 +97,38 @@ class TestTheSameReviewerContinued(ReviewCase):
         self.assertEqual([], subagents.came_back(str(self.transcript), mergecheck.REVIEWER))
 
 
+class TestTheReviewersIdComesFromItsSpawn(ReviewCase):
+    def spawned(self, call: str, agent: str) -> None:
+        """An Agent call for a reviewer sent to the background, and its result naming the agent."""
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        entries = [
+            {"type": "assistant", "timestamp": now, "message": {"content": [
+                {"type": "tool_use", "id": call, "name": "Agent",
+                 "input": {"subagent_type": f"bestpractice:{REVIEWER}", "prompt": "review"}}]}},
+            {"type": "user", "timestamp": now,
+             "toolUseResult": {"status": "async_launched", "agentId": agent},
+             "message": {"content": [{"type": "tool_result", "tool_use_id": call,
+                                      "content": "launched"}]}}]
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            for entry in entries:
+                handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
+
+    def test_the_agent_call_s_result_names_the_reviewer(self):
+        """#465 review: no brief named it; the transcript's own spawn does."""
+        self.spawned("toolu_spawn", "a9")
+        self.notified("a9", "toolu_sendmessage", "VERDICT: 0 blocking on 0123abcd")
+        back = subagents.came_back(str(self.transcript), mergecheck.REVIEWER)
+        self.assertEqual([("a9", "VERDICT: 0 blocking on 0123abcd")], [b[:2] for b in back])
+
+    def test_a_result_for_another_call_names_nobody(self):
+        entry = {"toolUseResult": {"agentId": "a9"},
+                 "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_other"}]}}
+        self.assertEqual(set(), subagents._agent_given(entry, {"toolu_spawn"}))
+        self.assertEqual({"a9"}, subagents._agent_given(
+            {**entry, "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_spawn"}]}},
+            {"toolu_spawn"}))
+
+
 class TestAVerdictNamesWhatItRead(ReviewCase):
     def test_the_brief_names_the_current_diff(self):
         """Criterion 3."""
@@ -152,6 +184,33 @@ class TestABlockingVerdictHoldsTheFix(ReviewCase):
         self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
         self.accept()
         self.assert_merges()
+
+
+class TestACleanVerdictClearsOnlyItsOwnDiff(ReviewCase):
+    """#465 review: a clean verdict on another commit of the line cleared a blocking one."""
+
+    def test_clean_on_an_unpushed_fix_leaves_the_pushed_head_blocked(self):
+        self.ready({"src/big.py": BIG})
+        pushed = git(["rev-parse", "HEAD"], self.repo).strip()
+        git(["update-ref", "refs/remotes/origin/feat/x", pushed], self.repo)
+        self.came_back(BLOCKING, "a1")
+        self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
+        self.change("src/big.py", BIG + "fixed = 1\n")
+        self.came_back("Fixed.\nVERDICT: 0 blocking", "a1")
+        record = pullrequest.outstanding(self.ctx())[0]
+        self.assertEqual(pushed, mergecheck.head_of(self.ctx(), record, "feat/x"))
+        self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
+
+    def test_a_late_clean_verdict_on_an_earlier_commit_leaves_the_current_one_blocked(self):
+        self.ready({"src/big.py": BIG})
+        self.brief("a1")
+        earlier = self.diff_id()
+        self.change("src/big.py", BIG + "more = 1\n")
+        self.accept()
+        self.came_back(BLOCKING, "a2")
+        self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
+        mergecheck.heard_a_review(self.ctx(), "a1", "VERDICT: 0 blocking on " + earlier, time.time() + 5)
+        self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
 
 
 class TestStartsAreKeptByDiff(ReviewCase):
