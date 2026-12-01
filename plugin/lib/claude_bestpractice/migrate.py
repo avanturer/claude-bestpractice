@@ -2631,7 +2631,7 @@ def _move_decisions_out_of_the_rules(ctx: GitContext) -> str:
 
 def _drop_emptied(old: Path) -> None:
     """`git mv` leaves the emptied directory behind; one with anything untracked in it stays."""
-    for left in sorted([old, *(path for path in old.rglob("*") if path.is_dir())],
+    for left in sorted([old, *(path for path in old.rglob("*") if hostos.is_dir(path))],
                        key=lambda path: -len(path.parts)):
         with contextlib.suppress(OSError):
             left.rmdir()

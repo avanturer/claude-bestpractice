@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-DECISIONS = REPO / ".claude" / "rules" / "decisions"
+DECISIONS = REPO / ".claude" / "decisions"
 # The last decision before this card's.
 BEFORE = 157
 
