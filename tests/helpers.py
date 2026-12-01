@@ -595,3 +595,10 @@ def a_session_created(repo, file_path, moment: float | None = None, kind: str = 
             {"type": "tool_result", "tool_use_id": "toolu_1", "content": "File created"}]},
         "toolUseResult": {"type": kind, "filePath": str(file_path), "content": ""},
     })
+
+
+def freeze_cli(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    """`claude-bp freeze <args>` run in `repo` as a session would run it."""
+    return subprocess.run([sys.executable, str(BIN / "claude-bp"), "freeze", *args],
+                          cwd=str(repo), capture_output=True, text=True, timeout=300,
+                          env=dict(_os.environ))

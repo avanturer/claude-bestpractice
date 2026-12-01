@@ -20,7 +20,7 @@ import subprocess
 import sys
 import unittest
 
-from helpers import BIN, RepoCase
+from helpers import BIN, RepoCase, freeze_cli
 
 from claude_bestpractice import config, evidence, freeze, plan
 
@@ -127,9 +127,7 @@ class FrozenTestCase(RepoCase):
         self.write("app/core.py", "def old():\n    return 1\n\n\ndef new():\n    return 0\n")
 
     def freeze_cli(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "freeze", *args],
-                              cwd=str(self.repo), capture_output=True, text=True, timeout=300,
-                              env=dict(os.environ))
+        return freeze_cli(self.repo, *args)
 
     def record(self) -> dict | None:
         return freeze.live(self.ctx(), self.card)

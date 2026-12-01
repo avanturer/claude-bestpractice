@@ -18,7 +18,7 @@ import subprocess
 import sys
 import unittest
 
-from helpers import BIN, RepoCase, git, sid
+from helpers import BIN, RepoCase, freeze_cli, git, sid
 
 from claude_bestpractice import freeze, plan
 
@@ -55,9 +55,7 @@ class TwoCardsCase(RepoCase):
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
 
     def freeze_cli(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "freeze", *args],
-                              cwd=str(self.repo), capture_output=True, text=True, timeout=300,
-                              env=dict(os.environ))
+        return freeze_cli(self.repo, *args)
 
     def record(self) -> dict | None:
         return freeze.live(self.ctx(), self.card)
