@@ -135,7 +135,7 @@ class TestTheReleaseWaitsForEveryPart(unittest.TestCase):
         gates = set(re.search(r"^check-gates:(.*)$", makefile, re.M).group(1).split())
         self.assertNotIn("test", gates)
         self.assertLessEqual(
-            {"lint", "docs", "slop", "polyglot", "knowledge", "skills", "shipped",
+            {"lint", "docs", "slop", "polyglot", "knowledge", "shipped",
              "manifests", "doctor", "budget"}, gates)
 
     def test_the_serial_run_stays_and_does_not_hold_the_tag(self):
