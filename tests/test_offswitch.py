@@ -676,12 +676,25 @@ class TestEveryChatsWordIsKept(RepoCase):
 
     def test_a_switch_used_leaves_the_others_asked_for(self):
         ctx = self.ctx()
-        config.record_switches(ctx, {"loop_detect": "off", "require_task": "off"})
+        config.record_switches(ctx, {"leases_enabled": "off", "require_task": "off"})
 
-        config.clear_switch(ctx, "loop_detect")
+        config.clear_switch(ctx, "leases_enabled")
 
-        self.assertIsNone(config.asked_for(ctx, "loop_detect"))
+        self.assertIsNone(config.asked_for(ctx, "leases_enabled"))
         self.assertEqual("off", config.asked_for(ctx, "require_task"))
+
+
+class TestTheCycleDetectorsKeyIsReadPast(RepoCase):
+    """`loop_detect` went with the cycle detector (card 0107). An old config.json still holds it,
+    and that file is the founder's and committed: it is read past, with no complaint and no repair."""
+
+    def test_an_old_config_holding_it_loads_with_no_complaint(self):
+        self.configure(loop_detect=False, leases_enabled=False)
+        cfg, complaints = config.load_checked(self.ctx())
+        self.assertEqual([], complaints)
+        self.assertFalse(cfg.leases_enabled)
+        self.assertNotIn("loop_detect", cfg.to_dict())
+        self.assertIn("loop_detect", json.loads(config.config_path(self.ctx()).read_text()))
 
 
 if __name__ == "__main__":

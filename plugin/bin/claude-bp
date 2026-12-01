@@ -912,7 +912,7 @@ def main() -> int:
         "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")
-    switch.add_argument("key", help="a config key, e.g. loop_detect")
+    switch.add_argument("key", help="a config key, e.g. leases_enabled")
     switch.add_argument("value", help="on/off, a number, or a string")
 
     args, extra = parser.parse_known_args()

@@ -50,6 +50,16 @@ its items below; the founder merges the chain whole.
   A pass clears only this branch's red record (`clear_red`), and a rerun failing over another
   branch's record leaves that record as it was (decision 0064). A record with no branch is read as
   the asking branch's everywhere (`_of_branch`). No repair: run records keep their shape.
+- **The state gate lets a plain read through** (card 0107, decision 0166): `du`, `find` with no
+  `-delete`, `-exec*`, `-ok*`, `-fprint*` or `-fls`, and `sed` with no `-i` (`-ni`, `-i.bak` and
+  `--in-place` included) and no `w` or `e` in its script, and a `for`'s word list. The replay's
+  state-gate refusals go from 12 to the 3 that run `python3` over the state.
+- **The cycle detector is gone** (card 0107): `loop_detect`, `evidence.detect_loop` and the call
+  history `pre-tool` kept for it. An old config.json holding `loop_detect` loads with no complaint
+  and is left as it is; a session record's history is dropped at its next call.
+- **A crash already filed is a `+1` on its issue** (card 0107): the issue body names the report's
+  signature, and `claude-bp-report send` comments `+1, version X` on an open issue with it rather
+  than filing another. A refusal a session reported is filed as before.
 
 ## v2.28.0
 

@@ -2022,22 +2022,6 @@ _SUMMARIES = (_pytest_said, _unittest_said, _node_said, _mocha_said, _jest_said,
               _cargo_said, _go_said)
 
 
-def detect_loop(signatures: list[str], n: int = 3, repeats: int = 3) -> str | None:
-    """Find an n-gram of tool signatures repeating `repeats` times consecutively.
-
-    A 3-gram detector caught 100% of degenerate-abstention runs with zero false
-    positives in the study this comes from, and it needs no model and no tests.
-    """
-    if len(signatures) < n * repeats:
-        return None
-    tail = signatures[-(n * repeats) :]
-    first = tail[:n]
-    for i in range(1, repeats):
-        if tail[i * n : (i + 1) * n] != first:
-            return None
-    return " -> ".join(first)
-
-
 # 127 is the shell's "command not found", and make relays it verbatim. The message text is
 # checked too because a wrapper can swallow the code while still printing the reason.
 # Three shapes, because three shells say it three ways and `make` relays a fourth:

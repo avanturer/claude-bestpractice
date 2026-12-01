@@ -225,27 +225,6 @@ class TestMaterialChanges(unittest.TestCase):
         self.assertEqual(tests, evidence.material_changes(tests + ["docs/guide.md"], exempt))
 
 
-class TestLoopDetection(unittest.TestCase):
-    def test_detects_a_three_gram_repeated_three_times(self):
-        sigs = ["Bash:a", "Read:b", "Edit:c"] * 3
-        self.assertIsNotNone(evidence.detect_loop(sigs))
-
-    def test_ignores_varied_work(self):
-        sigs = [f"Edit:file{i}.py" for i in range(20)]
-        self.assertIsNone(evidence.detect_loop(sigs))
-
-    def test_ignores_short_history(self):
-        self.assertIsNone(evidence.detect_loop(["Bash:a", "Read:b"]))
-
-    def test_only_the_tail_matters(self):
-        """Past thrashing that stopped is not a live loop."""
-        sigs = ["Bash:x", "Bash:x", "Bash:x"] * 3 + [f"Edit:f{i}" for i in range(12)]
-        self.assertIsNone(evidence.detect_loop(sigs))
-
-    def test_detects_a_tight_single_command_loop(self):
-        self.assertIsNotNone(evidence.detect_loop(["Bash:npm test"] * 12))
-
-
 class TestAGreenRunIsStampedWithItsTree(RepoCase):
     """`record_green` wrote a command, a time and a branch — none of which can tell "green
     now" from "green three edits ago". So the push gate had no choice but to re-run the

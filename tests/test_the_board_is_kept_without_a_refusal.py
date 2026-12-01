@@ -90,7 +90,7 @@ class TestTheUpgradeClearsWhatTheyLeft(StopCase):
 
         from claude_bestpractice import migrate, store
 
-        self.configure(scope_drift_block=False, compare_dependencies=True, loop_detect=False)
+        self.configure(scope_drift_block=False, compare_dependencies=True, leases_enabled=False)
         config.record_switches(self.ctx(), {"scope_drift_block": "off"})
         store.write_json(store.tier_b(self.ctx(), "settled-drift.json"), {"s1": ["a.py"]})
         store.write_json(store.tier_a(self.ctx(), "review-dismissed.json"), {"findings": ["x:a.py"]})
@@ -100,7 +100,7 @@ class TestTheUpgradeClearsWhatTheyLeft(StopCase):
         kept = json.loads(config.config_path(self.ctx()).read_text(encoding="utf-8"))
         self.assertNotIn("scope_drift_block", kept)
         self.assertNotIn("compare_dependencies", kept)
-        self.assertEqual(False, kept["loop_detect"])
+        self.assertEqual(False, kept["leases_enabled"])
         self.assertIsNone(config.asked_for(self.ctx(), "scope_drift_block"))
         self.assertFalse(store.tier_b(self.ctx(), "settled-drift.json").exists())
         self.assertFalse(store.tier_a(self.ctx(), "review-dismissed.json").exists())

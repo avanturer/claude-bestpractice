@@ -391,58 +391,6 @@ class TestAWriteOfNewContentIsNoRepeat(RepoCase):
         self.assertFalse(any("in a row" in reason for reason in said), said)
 
 
-
-class TestAPollWithTimeBetweenIsNoRepeat(RepoCase):
-    """A script polling CI with `sleep(8000)` between calls, the same `gh run list` each time: refused
-    seven times as "has now been run 4…10 times in a row with nothing in between". Time passing
-    between two reads is what a poll is. A repeated call refuses nothing now (decision 0145)."""
-
-    POLL = "gh run list --branch main --limit 1 --json status,conclusion,headSha"
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.gate = gate_module("pre-tool")
-        self.sid = hookio.compose_session_id("s1", str(self.repo))
-
-    def call(self, command: str) -> str:
-        return self.hook_reason(self.run_hook("pre-tool", {
-            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-            "tool_input": {"command": command}, "cwd": str(self.repo)}))
-
-    def seconds_pass(self, seconds: float) -> None:
-        """The script's `sleep` between two calls: the last call is put back `seconds`."""
-        rec = sessions.get(self.ctx(), self.sid)
-        held = dict(rec.tool_signatures)
-        key = getattr(self.gate, "LAST_CALL_AT", "")
-        if key not in held:
-            return
-        held[key] = float(held[key]) - seconds
-        sessions.touch(self.ctx(), self.sid, tool_signatures=held)
-
-    def polled(self, command: str, times: int = 11, apart: float = 8.0) -> list[str]:
-        said = []
-        for _ in range(times):
-            said.append(self.call(command))
-            if apart:
-                self.seconds_pass(apart)
-        return said
-
-    def test_a_status_poll_with_time_between_is_not_refused(self):
-        for command in (f"cd '{self.repo}' && {self.POLL}",
-                        "gh pr checks 12; git status --short | wc -l",
-                        "git fetch -q origin main 2>&1 | tail -1; git log origin/main --oneline | head -3",
-                        "curl -s http://127.0.0.1:8080/health", "ls dist; cat VERSION"):
-            with self.subTest(command=command):
-                said = self.polled(command)
-                refused = [reason[:160] for reason in said
-                           if "in a row" in reason or "repeating cycle" in reason]
-                self.assertEqual([], refused)
-
-    def test_the_same_poll_with_no_time_between_is_no_repeat_either(self):
-        said = self.polled(f"cd '{self.repo}' && {self.POLL}", times=6, apart=0)
-        self.assertFalse(any("in a row" in reason for reason in said), [r[:160] for r in said])
-
-
 class TestAReportCarriesTheRefusalItIsAbout(RepoCase):
     """#422 and #423 were filed with `refused:` naming a card refusal that came after the one
     they described, which was the only one the report could see."""
