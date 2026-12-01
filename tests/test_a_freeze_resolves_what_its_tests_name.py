@@ -400,6 +400,35 @@ class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
         self.assertLess(time.monotonic() - started, 2.0)
         self.assertHolds(held, "tests/data/c.json")
 
+    def test_a_name_rebound_after_its_imports_settle_is_the_same_in_any_order(self):
+        self.write("tests/a.py",
+                   "from pathlib import Path\nROOT = Path(__file__).parent / 'adir'\n")
+        self.write("tests/c.py",
+                   "from pathlib import Path\nBASE = Path(__file__).parent / 'cdir'\n")
+        self.write("tests/b.py", "from c import BASE\n")
+        self.write("tests/adir/d.json", "{}\n")
+        self.write("tests/cdir/x/d.json", "{}\n")
+        self.write("tests/test_t.py", "from a import ROOT\nfrom b import BASE\n"
+                   "ROOT = BASE / 'x'\nD = ROOT / 'd.json'\n")
+        self.write("tests/test_u.py", "from b import BASE\n")
+        for tests in (["tests/test_t.py"], ["tests/test_t.py", "tests/test_u.py"],
+                      ["tests/test_u.py", "tests/test_t.py"]):
+            held = self.held(*tests)
+            self.assertHolds(held, "tests/cdir/x/d.json")
+            self.assertLeaves(held, "tests/adir/d.json")
+
+    def test_an_unconditional_import_replaces_what_the_name_held(self):
+        self.write("tests/h.py",
+                   "from pathlib import Path\nROOT = Path(__file__).parent / 'hdir'\n")
+        self.write("tests/hdir/d.json", "{}\n")
+        self.write("tests/own/d.json", "{}\n")
+        self.write("tests/test_i.py", "from pathlib import Path\n"
+                   "ROOT = Path(__file__).parent / 'own'\nfrom h import ROOT\n"
+                   "D = ROOT / 'd.json'\n")
+        held = self.held("tests/test_i.py")
+        self.assertHolds(held, "tests/hdir/d.json")
+        self.assertLeaves(held, "tests/own/d.json")
+
     def test_a_root_level_test(self):
         self.write("fixtures/a.json", "{}\n")
         self.write("fixtures/b.json", "{}\n")

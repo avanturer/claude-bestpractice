@@ -1086,8 +1086,6 @@ _GLOB = re.compile(r"[*?]")
 _DATA_BESIDE = ("fixtures", "testdata")
 # The calls that import a module named by a string.
 _IMPORTERS = ("import_module", "__import__")
-# The most static paths one name is held to stand for (`_grown`).
-_MAX_PATHS = 32
 # Past this a file is data nobody imports from; one with a NUL in its head is not text.
 _SCANNED_BYTES = 512 * 1024
 
@@ -1178,25 +1176,30 @@ class _Walk:
     def path_names(self, rel: str, tree: ast.AST | None = None) -> dict[str, set[str]]:
         """The static paths (`_static_paths`) each name of the Python file `rel` may be bound to,
         those imported from another Python file of the tree included: `from x import NAME`,
-        `from x import *`, `import x` (as `x.NAME`). Every file its imports reach is bound with it (`_bind`)."""
+        `from x import *`, `import x` (as `x.NAME`). Every file its imports reach is bound with it
+        (`_bind`)."""
         if rel not in self._envs:
             self._bind(rel, tree)
         return self._envs.get(rel) or {"__file__": {rel}}
 
     def _bind(self, rel: str, tree: ast.AST | None) -> None:
-        """Bind `rel` and every Python file its imports reach, transitively, together: each pass
-        reads every file statement by statement against the others' bindings so far, until no
-        binding grows. Bindings only grow (`_grown`), so it ends whatever the order, depth or cycles
-        of the imports, and the answer is the same; each file's is kept for the next asker."""
+        """Bind `rel` and every Python file its imports reach, transitively, together. Each pass
+        reads every file afresh, in sorted order, against what the previous pass bound alone
+        (`_one_pass`), until a pass changes nothing: the answer is the same whatever order the
+        tests are read in, however deep or circular the imports. One that has not settled after a
+        pass per file and two more takes the union of its last two passes. Each file's answer is
+        kept for the next asker."""
         trees = self._import_closure(rel, tree)
-        envs: dict[str, dict[str, set[str]]] = {name: {} for name in trees}
-        changed = True
-        while changed:
-            changed = False
-            for name, module in trees.items():
-                grown = _grown(envs[name], self._one_pass(name, module, envs))
-                changed = changed or grown != envs[name]
-                envs[name] = grown
+        names = sorted(trees)
+        envs: dict[str, dict[str, set[str]]] = {name: {} for name in names}
+        last = envs
+        for _ in range(len(names) + 2):
+            passed = {name: self._one_pass(name, trees[name], envs) for name in names}
+            if passed == envs:
+                break
+            last, envs = envs, passed
+        else:
+            envs = {name: _union(last[name], envs[name]) for name in names}
         self._envs.update(envs)
 
     def _import_closure(self, rel: str, tree: ast.AST | None) -> dict[str, ast.AST]:
@@ -1228,15 +1231,16 @@ class _Walk:
 
     def _one_pass(self, rel: str, tree: ast.AST,
                   envs: dict[str, dict[str, set[str]]]) -> dict[str, set[str]]:
-        """What `rel` binds, read once in statement order against `envs`: an import adds what its
-        module binds now; an assignment to a static path adds it, and replaces what the name had
-        where it runs unconditionally at module level; any other assignment (`None`, a call) takes
-        nothing away, since an earlier path may still flow past it through an `if` or `except`."""
+        """What `rel` binds, read once in statement order against `envs`: an import of a name, or an
+        assignment of static paths to it, replaces what it had where the statement runs
+        unconditionally at module level and adds to it where it runs under an `if`, `try` or loop;
+        any other assignment (`None`, a call) takes nothing away, since an earlier path may still
+        flow past it through an `if` or `except`."""
         env: dict[str, set[str]] = {"__file__": {rel}}
         for statement, unconditional in _in_order(getattr(tree, "body", []), True):
             if isinstance(statement, (ast.Import, ast.ImportFrom)):
                 for name, paths in self._imported(statement, _dir_of(rel), envs).items():
-                    env[name] = env.get(name, set()) | paths
+                    env[name] = paths if unconditional else env.get(name, set()) | paths
             elif _binds_one_name(statement):
                 _bind_static(env, statement, unconditional)
         return _nested_names(tree, env)
@@ -1503,16 +1507,9 @@ def _python_paths(tree: ast.AST, rel: str, walk: _Walk) -> tuple[set[str], set[s
     return opened | walk.matching(sorted(globs)), loaders
 
 
-def _grown(before: dict[str, set[str]], after: dict[str, set[str]]) -> dict[str, set[str]]:
-    """`before` with what `after` adds, each name's paths capped at `_MAX_PATHS`: a name rebound
-    onto itself (`ROOT = ROOT / 'x'` in a loop) would grow forever."""
-    grown = dict(before)
-    for name, paths in after.items():
-        known = before.get(name, set())
-        union = known | paths
-        capped = known or set(sorted(paths)[:_MAX_PATHS])
-        grown[name] = union if len(union) <= _MAX_PATHS else capped
-    return grown
+def _union(first: dict[str, set[str]], second: dict[str, set[str]]) -> dict[str, set[str]]:
+    return {name: first.get(name, set()) | second.get(name, set())
+            for name in sorted(first.keys() | second.keys())}
 
 
 def _nested_names(tree: ast.AST, env: dict[str, set[str]]) -> dict[str, set[str]]:
