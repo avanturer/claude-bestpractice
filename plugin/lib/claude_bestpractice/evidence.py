@@ -2831,13 +2831,50 @@ def unproven(ctx: GitContext, branch: str = "") -> str:
                 "again at the session's next finish, and on `git push` where the pre-push hook "
                 "is installed (`claude-bp-ci status`)")
     if not seen:
-        return (f"{NEVER_RUN}{where}: the Stop gate runs the suite at the session's next "
-                "finish, and so does `git push` where the pre-push hook is installed "
-                "(`claude-bp-ci local` installs it). A run in the session's own shell, or in a "
-                "Code Mode script, is not one this plugin watched")
+        return f"{NEVER_RUN}{where}: {_WATCHED_RUNS}"
     ran = " ".join(seen.get("command") or ["?"])
     return (f"the last run observed{where} FAILED ({_lasted(seen.get('at'))}) — `{ran}`; "
-            "nothing has passed since")
+            f"nothing has passed since. {_verify_answers(ctx, branch)}{_WATCHED_RUNS}")
+
+
+# The runs that give a branch its first green or answer a failed one, and the one that does not:
+# the tail of both of `unproven`'s sentences about a run, so neither names fewer ways out (#459).
+_WATCHED_RUNS = ("the Stop gate runs the suite at the session's next finish, and so does "
+                 "`git push` where the pre-push hook is installed (`claude-bp-ci local` installs "
+                 "it). A run in the session's own shell, or in a Code Mode script, is not one this "
+                 "plugin watched")
+
+
+def _verify_answers(ctx: GitContext, branch: str) -> str:
+    """The FAILED sentence's first way out: the run `verify_now` makes of `failed_run`, named as
+    `_clearing_run` names it, or "" where `verify_now` would make none."""
+    failed = failed_run(ctx, branch)
+    if failed is None or _why_nothing_clears_it(ctx, _as_record(failed)):
+        return ""
+    _, clears, _ = _clearing_run(ctx, _as_record(failed))
+    checked_out = (f", with `{branch}` checked out in this tree,"
+                   if branch and branch != ctx.branch else "")
+    return f"`claude-bp verify`{checked_out} runs {clears}, and its pass clears it; "
+
+
+def failed_run(ctx: GitContext, branch: str = "") -> dict | None:
+    """The branch's last run where it FAILED and nothing has passed since; None otherwise.
+
+    What the pre-push hook leaves (`claude-bp-ci record-run`): a run, and no red record, so
+    `claude-bp verify` once found nothing to clear and only another push or a Stop answered it
+    (#459). A run stopped for the founder is no verdict (decision 0044): `cut_short` speaks for it.
+    """
+    seen = last_run(ctx, branch)
+    if not seen or seen.get("passed") is not False or seen.get("cut_short"):
+        return None
+    green = last_green(ctx, branch)
+    return None if green and _at(green) >= _at(seen) else seen
+
+
+def _as_record(run: dict) -> dict:
+    """A failed run read as a red record of the repository's suite, which is what it was a run
+    of: the shape `_clearing_run` and `_why_nothing_clears_it` take."""
+    return {"command": list(run.get("command") or []), "path": "", "branch": run.get("branch")}
 
 
 def _failed_since(green: dict, seen: dict | None) -> bool:
@@ -3142,18 +3179,26 @@ def verify_now(ctx: GitContext) -> tuple[str, Verdict | None, bool]:
     same count guards — and never answered from the failure remembered for this tree (decision
     0013): asking for a run is the point, as a report of the suite passing buys one (0034).
 
-    Only for a record, and only one about this tree's branch. With none there is nothing to
-    clear, and a run here would answer for a plan nobody made; a record of another branch is
-    that branch's code to clear, not this one's, and it stands in no way of this one's (#290).
+    Only for a record, and only one about this tree's branch. With none, a run that failed on
+    this branch with nothing passed since (`failed_run`, the pre-push hook's) is made again, and
+    its pass answers it (#459); with neither there is nothing to clear, and a run here would
+    answer for a plan nobody made. A record of another branch is that branch's code to clear, not
+    this one's, and it stands in no way of this one's (#290).
     """
-    from . import config
-
     if _inside_our_own_run(ctx):
         return "this is inside a run the gate started, and such a run starts no other", None, False
     entry = red(ctx)
     if not entry:
-        return ("nothing is on record as red in this tree, so there is nothing for it to clear",
-                None, False)
+        failed = failed_run(ctx)
+        if failed is None:
+            return ("nothing is on record as red in this tree, nor a run on this branch that "
+                    "failed with nothing passed since, so there is nothing for it to clear",
+                    None, False)
+        blocked = _why_nothing_clears_it(ctx, _as_record(failed))
+        if blocked:
+            return f"no run answers the failed run while {blocked}", None, False
+        named, verdict = _make_the_clearing_run(ctx, _as_record(failed))
+        return named, verdict, verdict is not None and failed_run(ctx) is None and red(ctx) is None
     if not _on_this_branch(ctx, entry):
         theirs = entry.get("branch")
         return (f"the red record here is about `{theirs}`, and this tree is on `{ctx.branch}`: "
@@ -3162,6 +3207,15 @@ def verify_now(ctx: GitContext) -> tuple[str, Verdict | None, bool]:
     blocked = _why_nothing_clears_it(ctx, entry)
     if blocked:
         return f"no run clears the red record while {blocked}", None, False
+    named, verdict = _make_the_clearing_run(ctx, entry)
+    return named, verdict, verdict is not None and red(ctx) is None
+
+
+def _make_the_clearing_run(ctx: GitContext, entry: dict) -> tuple[str, Verdict | None]:
+    """Make `entry`'s clearing run (`_clearing_run`) now, recorded as the Stop gate records its
+    runs: (how it was named, its verdict), the name saying why where nothing could be started."""
+    from . import config
+
     suite, named, as_command = _clearing_run(ctx, entry)
     globs = list(config.load(ctx).artifact_globs)
     tree = tree_hash(ctx)
@@ -3171,8 +3225,8 @@ def verify_now(ctx: GitContext) -> tuple[str, Verdict | None, bool]:
     except witness.RanOutOfTime as killed:
         verdict = _too_long_to_witness(ctx, globs, [], killed.seconds, suite)
     if verdict is None:
-        return f"{named} could not be started here", None, False
-    return named, verdict, red(ctx) is None
+        return f"{named} could not be started here", None
+    return named, verdict
 
 
 def _whose(suite: suites.Suite) -> str:

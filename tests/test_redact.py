@@ -177,7 +177,7 @@ class TestTheScanTakesTimeInProportionToTheText(RepoCase):
         for text, secret in ((f"postgres://admin:s3cretpw{AT}db.internal:5432/app", "s3cretpw"),
                              (f"DATABASE_URL=mysql+pymysql://root:hunter2hunter2{AT}db/app",
                               "hunter2hunter2"),
-                             (f"cloned https://deploy:t0kenvalue{AT}git.example.com/r.git",
+                             (f"cloned https://deploy:t0kenvalue{AT}git.acme.io/r.git",
                               "t0kenvalue"),
                              (f'{{"url": "amqp://guest:rabbitpass{AT}mq:5672"}}', "rabbitpass"),
                              (f"a.b.c.git+ssh://git:s3cretpw{AT}host/repo", "s3cretpw")):

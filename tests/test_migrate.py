@@ -1728,7 +1728,7 @@ class TestCredentialsAFailingSuitePrintedAreScrubbed(RepoCase):
     record, and through an unverified finish's reason in its attempt, the unverified marker
     and the open item. The gate scrubs before it writes now; this is what it wrote before."""
 
-    SAID = "ConnectionError: could not reach postgres://billing:Pr0dS3cretPass99" "@db.prod.example.com/b"
+    SAID = "ConnectionError: could not reach postgres://billing:Pr0dS3cretPass99" "@db.prod.acme.io/b"
 
     def test_every_record_of_it_is_scrubbed_and_nothing_else_moves(self):
         from claude_bestpractice import attempts, board, evidence

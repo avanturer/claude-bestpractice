@@ -32,6 +32,20 @@ its items below; the founder merges the chain whole.
 - **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,
   «ок»). The record keeps them, and `+merge`, `+migration` and `+release` still count for the gates.
 
+- **A URL password to a reserved documentation or test host is no credential** (#458, cards 0063
+  and 0069, decision 0142): RFC 5737 addresses, `2001:db8::/32`, `example.com/.net/.org` and their
+  names, `*.example`, `*.test`, `*.invalid`. Private ranges and `.internal` are still refused. A
+  URL's host is read after its last `@`, and a bracketed IPv6 host whole. A line carrying
+  `gitleaks:allow` is not refused by the write gate (`find`, `locate`), as gitleaks does not
+  refuse it; `scrub` takes its key out all the same, and a web search or fetch is refused whatever
+  marks it (`search.secrets_in` calls `find(..., honour_mark=False)`). Card 0103 takes this from
+  #462 without that pull request's freeze.
+- **`claude-bp verify` answers a failed pre-push run** (#459, card 0064, decision 0063): with no red
+  record, a run that failed on this branch with nothing passed since (`evidence.failed_run`) is
+  made again, and its pass answers it. Verify exits 1 while that run still stands. The FAILED
+  sentence of `unproven` names `claude-bp verify`, then the next Stop and `git push`, and says a
+  run in the session's own shell is not one. No repair: run records keep their shape.
+
 ## v2.28.0
 
 - **A Stop over uncommitted work runs the card's tests, not the whole suite** (card 0067, decision

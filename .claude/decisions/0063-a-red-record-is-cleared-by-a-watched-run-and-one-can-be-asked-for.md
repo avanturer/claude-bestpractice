@@ -11,9 +11,12 @@ it answers for it (0035), the run that went red otherwise. It is recorded as the
 its runs, under the same count guards, and the failure remembered for the tree (0013) does not
 answer it. It runs only where it can clear: never with nothing on record, never for another
 branch's record, never for a suite that is gone or has shed tests. Its status is the record's.
+With no red record, a run that failed on this branch with nothing passed since (the pre-push
+hook's `record-run`, `evidence.failed_run`) is that record: made again, its pass answers it (#459).
 
 **Every surface that says the suite is red names that run**, or why none can clear it, and says a
-run in a session's own shell is not one: the merge refusal, the board, the gate's red verdict.
+run in a session's own shell is not one: the merge refusal, the board, the gate's red verdict,
+and `unproven`'s FAILED sentence, which ends as its "never observed" one does.
 
 **The founder's `test_command` answers for a suite the gate only detected**, as it did before the
 guess (0012): its pass clears the record of the gate's own run there.
@@ -32,7 +35,8 @@ and the merge refusal, "that same command passing clears it", stood over every o
 - **The Stop gate running the founder's command in place of the runner.** Their recipe is a
   session's to edit, and the witness exists because recipes were forged; a finish keeps it.
 - **Verify with nothing on record running the repository's suite.** It answered for a plan
-  nobody made, and its green let a push skip suites that never ran.
+  nobody made, and its green let a push skip suites that never ran. A failed run is a record:
+  its command is what reruns, never a suite chosen in its place.
 - **A push as the way to ask.** The hook runs `make check` before their command, records the
   repository's suite only, and a `--no-verify` push runs nothing.
 
