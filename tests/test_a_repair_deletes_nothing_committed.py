@@ -1,16 +1,19 @@
-"""No repair deletes or rewrites a file the founder committed (#468 review).
+"""No repair deletes a file the founder committed (#468 review).
 
 Repairs 0070 and 0072 removed committed files: every tree was left with a ` D` no card claims,
-and the Stop gate refused the turn. The class, not the case: a repository where everything this
-plugin ever wrote into a tree is committed, in the main checkout and a linked tree, runs every
-repair of `migrate._REPAIRS` and is left clean. A repair that deletes in a tree goes through
-`migrate.drop_untracked`.
+and the Stop gate refused the turn. A repository where the files of `WRITTEN`, what the repairs
+that delete in a tree take away, are committed, in the main checkout and a linked tree, runs
+every repair of `migrate._REPAIRS` and is left clean. A repair that deletes in a tree goes
+through `migrate.drop_untracked`; a file it deletes is added to `WRITTEN` with it. A repair
+that rewrites a committed file (0027's scrub) is not this test's.
 
 The ledger is not in the fixture: taking it out of git's index (repair 0015, decision 0018) is
 the one staged change a repair makes on purpose, and says so to commit.
 """
 
 from __future__ import annotations
+
+import json
 
 from helpers import RepoCase, git
 
@@ -25,6 +28,9 @@ WRITTEN = {
     f"{A}/review-dismissed.json": "{}\n",                            # 0065
     f"{A}/checkpoints/20261130-1200.md": "# checkpoint\n",           # 0025
     f"{A}/attempts/0001-tried.md": "# tried\n",                      # 0046
+    # 0026: a red record of a run that never reached the code (0041 and 0044 drop it the same way).
+    f"{A}/failing-suite.json": json.dumps({"command": ["python3", "-m", "pytest"],
+                                           "tail": "No module named pytest", "executed": 0}),
 }
 
 
@@ -37,7 +43,8 @@ class TestEveryRepairLeavesACommittedTreeClean(RepoCase):
         for tree in (self.repo, linked):
             migrate.repair(resolve(tree))
         ran = set(migrate._REPAIRS) - set(migrate.pending(self.ctx()))
-        self.assertLessEqual({"0064-take-out-what-the-cut-features-left",
+        self.assertLessEqual({"0026-forget-a-red-suite-that-never-ran",
+                              "0064-take-out-what-the-cut-features-left",
                               "0065-clear-what-the-stop-refusals-left",
                               "0072-let-go-of-the-commit-review"}, ran)
         for tree in (self.repo, linked):
@@ -47,7 +54,7 @@ class TestEveryRepairLeavesACommittedTreeClean(RepoCase):
 
 
 class TestDropUntracked(RepoCase):
-    def test_what_git_tracks_stays_and_the_rest_goes_with_its_emptied_folders(self):
+    def test_what_git_tracks_stays_and_the_rest_goes_with_its_folders(self):
         kept = self.write(f"{A}/reviews/kept.md", "x\n")
         self.commit("one report committed")
         loose = self.write(f"{A}/reviews/deep/loose.md", "y\n")
@@ -60,6 +67,11 @@ class TestDropUntracked(RepoCase):
         self.write(f"{A}/stage/reached-1.json", "{}\n")
         self.assertEqual(1, migrate.drop_untracked(self.repo, [self.repo / A / "stage"]))
         self.assertFalse((self.repo / A / "stage").exists())
+
+    def test_a_red_record_nothing_tracks_still_goes(self):
+        record = self.write(f"{A}/failing-suite.json", WRITTEN[f"{A}/failing-suite.json"])
+        self.assertIn("never reached the code", migrate._forget_a_red_suite_that_never_ran(self.ctx()))
+        self.assertFalse(record.exists())
 
     def test_nothing_goes_where_git_cannot_list(self):
         loose = self.tmp / "not-a-repo" / "a.md"

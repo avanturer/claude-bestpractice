@@ -13,11 +13,11 @@ tools and skill counting (supersedes 0080, 0099, 0101 and 0100, 0110, 0152; `sel
 uninstalls `curated` where it installed it; `landing-not-slop` stays as its own plugin under
 `extras/`; the weekly job watches only gitleaks, 0142); **`review-commit`** (supersedes 0074;
 repair 0072); **`pr-opened` at PostToolUse for edits**: PostToolBatch's `tool_calls` carry each
-edit's `new_string` and no patch (measured on 2.1.333), so an edit's lines are where its string
-stands as whole lines in the file the batch left; a `Write`, a call without its string, or a
-string not found whole is the whole file. Revises 0112's mechanism, not its rule. A repair
-deletes in a working tree only what git does not track there (`migrate.drop_untracked`). Peer notices about one pair of sessions gather (`inbox.gather`): a waiting
-notice takes in each next file and goes once none joined for 30 s (cards 0075, 0080).
+edit's `new_string` and no patch (measured on 2.1.333), so the lines are the hunks of
+`git diff -U0 HEAD` of each file it wrote; a file git does not track, or a branch with no
+commit, is the whole file. Revises 0112's mechanism, not its rule. A repair deletes in a working
+tree only what git does not track (`migrate.drop_untracked`, `git clean`). Peer notices about
+one pair of sessions gather (`inbox.gather`): a waiting notice takes in each next file and goes once none joined for 30 s (cards 0075, 0080).
 
 ## Why
 Each cost every session and paid nothing back. The map ranked by identifiers in the task text,
@@ -30,10 +30,11 @@ Three hook processes per edit cost about 230 ms each, for what the batch already
 - Moving the scanner into `onboard`: churn, no reader gained.
 - Deleting `landing-not-slop`: keeping it is one folder and one marketplace entry.
 - Uninstalling `curated` from `_REPAIRS`: a repair runs per clone; the install was per machine.
-- Linting the whole file every batch: the strings are there, and a finding on every line of a
-  legacy file is one the session learns to read past (0112).
+- Linting the whole file every batch: a finding on every line of a legacy file is one the
+  session learns to read past (0112).
+- Finding an edit's `new_string` in the file: identical lines (`});`) were marked as its own.
 - Gathering notices at PostToolBatch: it needs the repository every batch, the cost cut here.
 
 ## Cost accepted
-A line identical to an edit's is marked too; an edit within a line lints the whole file. A notice arrives at least
-30 s after its last file, at the recipient's next call.
+Lines changed since the last commit are said again in a later batch until committed. A notice
+arrives at least 30 s after its last file, at the recipient's next call.

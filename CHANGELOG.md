@@ -38,8 +38,8 @@ its items below; the founder merges the chain whole.
   reports git does not track and the board items it opened; a repair deletes nothing committed). `landing-not-slop` stays, installed on request:
   `claude plugin install landing-not-slop@claude-bestpractice`.
 - **One hook process per batch of edits, not three per edit**: the project's linter reads the
-  lines each edit's `new_string` stands on as whole lines in the file the batch left, and the
-  whole file where it stands on none (decision 0112 revised).
+  lines `git diff -U0 HEAD` shows changed in each file the batch wrote, and the whole of a file
+  git does not track yet (decision 0112 revised).
 - **Peer notices about one pair of sessions come as one message naming every file** (cards 0075,
   0080), once no file has joined for 30 s.
 - **The independent reviewer may name a simpler change**, worth fixing and never blocking, only

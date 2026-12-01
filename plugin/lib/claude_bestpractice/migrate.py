@@ -31,7 +31,6 @@ import calendar
 import contextlib
 import hashlib
 import json
-import os
 import re
 import subprocess
 import time
@@ -1243,38 +1242,20 @@ def _git_out(tree: Path, args: list[str]) -> str:
 
 
 def drop_untracked(tree: Path, paths: list[Path]) -> int:
-    """Remove from `tree` each file of `paths`, or under a directory of them, that git does not
-    track there, and the directories that leaves empty. How many files went.
+    """Remove from `tree` each of `paths` git does not track there, files and folders, and what
+    git does not track under a folder of them (`git clean -f -d -x`). How many entries went.
 
     The one way a repair deletes in a working tree. A tracked file is the founder's commit:
     deleted, it sits in every tree as ` D` that no card claims, and the Stop gate refuses the
-    turn (repairs 0070, 0072). Nothing goes when git cannot list what it tracks."""
-    tracked = _tracked(tree, paths)
-    if tracked is None:
-        return 0
-    gone = [path for given in paths
-            for path in ([given] if hostos.is_file(given) else store.files_under(given))
-            if hostos.resolve(path) not in tracked]
-    for path in gone:
-        path.unlink(missing_ok=True)
-    for given in paths:
-        # Bottom up, and past a directory gone mid-walk, which `rglob` raises on (#340).
-        for here, _dirs, _files in os.walk(given, topdown=False):
-            with contextlib.suppress(OSError):
-                os.rmdir(here)
-    return len(gone)
-
-
-def _tracked(tree: Path, paths: list[Path]) -> set[Path] | None:
-    """The files of `paths` git tracks in `tree`, resolved; None when git cannot say."""
+    turn (repairs 0070, 0072). Nothing goes when git cannot say what it tracks."""
     try:
-        listed = subprocess.run(["git", "ls-files", "-z", "--", *(str(p) for p in paths)],
-                                cwd=str(tree), capture_output=True, timeout=60)
-    except OSError:
-        return None
-    if listed.returncode != 0:
-        return None
-    return {hostos.resolve(tree / os.fsdecode(name)) for name in listed.stdout.split(b"\0") if name}
+        done = subprocess.run(["git", "--literal-pathspecs", "clean", "-f", "-d", "-x", "--",
+                               *(str(path) for path in paths)],
+                              cwd=str(tree), capture_output=True, encoding="utf-8",
+                              errors="surrogateescape", timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return done.stdout.count("Removing ") if done.returncode == 0 else 0
 
 
 def _drop_the_compaction_demand_marker(ctx: GitContext) -> str:
@@ -1477,7 +1458,8 @@ def _forget_a_red_suite_that_never_ran(ctx: GitContext) -> str:
     absent = evidence._absent_module(command, str(entry.get("tail") or ""))
     if not absent:
         return ""
-    store.tier_a(ctx, evidence.RED_SUITE_FILE).unlink(missing_ok=True)
+    if not drop_untracked(ctx.worktree_root, [store.tier_a(ctx, evidence.RED_SUITE_FILE)]):
+        return ""
     return (f"dropped the red-suite record for `{' '.join(command)}` — `{absent}` was not "
             "installed, so that run never reached the code")
 
@@ -1504,7 +1486,8 @@ def _forget_a_red_suite_of_lost_connections(ctx: GitContext) -> str:
         return ""
     if not _every_break_a_lost_connection(_kept_reports(ctx, str(entry.get("path") or ""))):
         return ""
-    store.tier_a(ctx, evidence.RED_SUITE_FILE).unlink(missing_ok=True)
+    if not drop_untracked(ctx.worktree_root, [store.tier_a(ctx, evidence.RED_SUITE_FILE)]):
+        return ""
     suite = f" in {entry['path']}" if entry.get("path") else ""
     return (f"dropped the red-suite record of the gate's pytest{suite}: every test that broke "
             "had lost its connection to a server, so the run never reached the code")
@@ -1568,7 +1551,8 @@ def _forget_a_red_suite_the_pytest_guard_left(ctx: GitContext) -> str:
         return ""
     if not _THE_PYTEST_GUARD_STOPPED_MAKE.search(str(entry.get("tail") or "")):
         return ""
-    store.tier_a(ctx, evidence.RED_SUITE_FILE).unlink(missing_ok=True)
+    if not drop_untracked(ctx.worktree_root, [store.tier_a(ctx, evidence.RED_SUITE_FILE)]):
+        return ""
     return (f"dropped the red-suite record for `{' '.join(entry.get('command') or [])}` — its "
             "`needs-pytest` guard stopped it before any test ran")
 

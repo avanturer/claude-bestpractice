@@ -11,7 +11,8 @@ one Code Mode script made. A script's `edit(path, [[old, new], ...])` is one `Ed
 pair, each written before the next pair is applied (measured on 2.1.332, #448): a linter run
 per call reads a file the batch has not finished writing. Each call in `tool_calls` carries its
 input, `old_string` and `new_string` included, and its result as text, no patch (measured on
-2.1.333, card 0105): the edits' lines are found by their strings in the file the batch left.
+2.1.333, card 0105): the lines are read off `git diff -U0 HEAD` of the file the batch left, so a
+case commits the file as it stood before its edits.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from helpers import REPO_ROOT, RepoCase, harness_matches
+from helpers import REPO_ROOT, RepoCase, git, harness_matches
 
 from claude_bestpractice import config, editcheck
 
@@ -97,6 +98,8 @@ class EditLintCase(RepoCase):
 
     def test_a_finding_on_a_line_the_edit_did_not_write_is_not_said(self) -> None:
         self.write("ruff.toml", "")
+        self.write("app.py", "import os\nx = 1\n")
+        self.commit("app.py before the edit")
         self.write("app.py", "import os\nx = 1\nif x == None: pass\n")
         self.a_linter(".venv/bin/ruff", RUFF_SAYS)
         said = self.context(self.edited("app.py", "if x == None: pass"))
@@ -177,7 +180,10 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
     def pairs(self, relpath: str, *states: str) -> list[tuple[str, str, dict]]:
         """A script's batch edit as Claude Code runs it: the file starts as `states[0]` and ends
         as the last, each later state one pair's `Edit`. Its calls as the batch lists them, each
-        with the lines it replaced and the lines it wrote."""
+        with the lines it replaced and the lines it wrote. The file as it starts is committed."""
+        self.write(relpath, states[0])
+        if git(["status", "--porcelain"], self.repo).strip():
+            self.commit("the file as the batch finds it")
         self.write(relpath, states[-1])
         calls = []
         for before, after in zip(states, states[1:]):  # `pairwise` is 3.10's
@@ -220,7 +226,7 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
         self.assertEqual(1, said.count("  2:1  X1"))
         self.assertEqual(1, len(argv.read_text().splitlines()))
 
-    def test_the_next_batch_says_only_its_own_lines(self) -> None:
+    def test_the_next_batch_after_a_commit_says_only_its_own_lines(self) -> None:
         self.write("ruff.toml", "")
         self.a_linter(".venv/bin/ruff", None)
         self.assertIn("1:1", self.context(self.batch(*self.pairs("app.py", "a = 1\n", "a = FLAGGED\n"))))
@@ -256,47 +262,18 @@ class ABatchIsLintedAsItEndsCase(EditLintCase):
         self.assertEqual("", self.context(self.batch(*calls)))
 
 
-class WrittenLinesCase(unittest.TestCase):
-    """The lines a batch's edits wrote, found by their strings in the file the batch left."""
+class WrittenInCase(unittest.TestCase):
+    """The files a batch's edit calls wrote; their lines are read off git (`lines_written`)."""
 
-    def setUp(self) -> None:
-        import tempfile
-
-        made = tempfile.TemporaryDirectory()
-        self.addCleanup(made.cleanup)
-        self.path = Path(made.name) / "app.py"
-        self.path.write_text("a = 1\nb = 2\nc = 3\nd = 4\n")
-
-    def lines(self, *calls: dict) -> set[int] | None:
-        written = editcheck.written_in([{"tool_response": "", **call} for call in calls])
-        return editcheck.lines_written(self.path, written[self.path])
-
-    def an_edit(self, new: str, tool: str = "Edit") -> dict:
-        return {"tool_name": tool, "tool_input": {"file_path": str(self.path), "old_string": "x",
-                                                  "new_string": new}}
-
-    def test_a_string_marks_each_line_it_spans_and_not_the_one_after_its_newline(self) -> None:
-        self.assertEqual({2, 3}, self.lines(self.an_edit("b = 2\nc = 3\n")))
-
-    def test_each_edit_of_the_batch_adds_its_lines(self) -> None:
-        self.assertEqual({1, 4}, self.lines(self.an_edit("a = 1"), self.an_edit("d = 4")))
-        self.assertEqual({1, 4}, self.lines({"tool_name": "MultiEdit", "tool_input": {
-            "file_path": str(self.path),
-            "edits": [{"old_string": "x", "new_string": "a = 1"},
-                      {"old_string": "y", "new_string": "d = 4"}]}}))
-
-    def test_a_deletion_marks_nothing(self) -> None:
-        self.assertEqual(set(), self.lines(self.an_edit("")))
-
-    def test_a_write_or_an_edit_without_its_string_is_every_line(self) -> None:
-        self.assertIsNone(self.lines({"tool_name": "Write", "tool_input": {
-            "file_path": str(self.path), "content": "a = 1\n"}}, self.an_edit("a = 1")))
-        self.assertIsNone(self.lines({"tool_name": "Edit", "tool_input": {
-            "file_path": str(self.path)}}))
+    def test_each_file_once_in_the_order_first_written(self) -> None:
+        a, b = Path("/x/a.py"), Path("/x/b.py")
+        calls = [{"tool_name": tool, "tool_input": {"file_path": str(path)}, "tool_response": ""}
+                 for tool, path in (("Edit", a), ("Write", b), ("MultiEdit", a))]
+        self.assertEqual([a, b], editcheck.written_in(calls))
 
     def test_a_call_of_another_tool_is_no_edit(self) -> None:
-        self.assertEqual({}, editcheck.written_in([{"tool_name": "Bash", "tool_input": {
-            "file_path": str(self.path)}}]))
+        self.assertEqual([], editcheck.written_in([{"tool_name": "Bash", "tool_input": {
+            "file_path": "/x/a.py"}}]))
 
 
 class WiringCase(unittest.TestCase):

@@ -13,8 +13,9 @@ next pair is applied. Linted per call, pair 1's import was F401 because pair 2 h
 written its use. PostToolBatch fires once every call has resolved, when the file on disk is the
 one the batch wrote, and it alone runs: one hook process per batch, not three per edit (card
 0105, decision 0164). Its `tool_calls` carry each call's input, `old_string`/`new_string`
-included, and no patch (measured on 2.1.333), so an edit's lines are where its `new_string`
-stands in the file the batch left (`written_in`, `lines_written`).
+included, and no patch (measured on 2.1.333), so the lines are read off `git diff -U0 HEAD` of
+each file the batch wrote (`written_in`, `lines_written`): what the branch changed in it and has
+not committed, this batch's lines and the earlier batches' since the last commit.
 
 Only a linter the project configured AND installed is run, found where the project keeps it:
 ruff where a `ruff.toml`, `.ruff.toml` or a `[tool.ruff]` table governs the file, ESLint where
@@ -23,7 +24,7 @@ install, and no linter on PATH that the project never asked for. A linter is run
 writes nothing (`--no-fix`), never a formatter: a file rewritten under the session would no
 longer hold the text its next `Edit` was written against.
 
-Only the lines the batch's edits wrote are reported.
+Only the lines the edits changed are reported; a file git does not track yet, every line.
 A file the session opens carries whatever its history left in it, and a finding on every edit
 of a legacy file is a finding the session learns to read past (`discipline` holds the same
 line for stubs). Advisory: the edit has already happened, and the suite still decides.
@@ -33,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -156,60 +158,43 @@ def edited(tool_input: dict, response: object) -> Path | None:
     return path if path is not None and path.is_absolute() else None
 
 
-def written_in(calls: object) -> dict[Path, list[str] | None]:
-    """Each file a PostToolBatch's edit calls wrote, in the order first written, with the text
-    they wrote into it: every `new_string`, or None where a call wrote the whole file (`Write`)
-    or carries no string to find, and every line is then the batch's."""
-    written: dict[Path, list[str] | None] = {}
+def written_in(calls: object) -> list[Path]:
+    """Each file a PostToolBatch's edit calls wrote, once, in the order first written."""
+    written: list[Path] = []
     for call in calls if isinstance(calls, list) else []:
         if not isinstance(call, dict) or call.get("tool_name") not in EDIT_TOOLS:
             continue
         tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
         path = edited(tool_input, call.get("tool_response"))
-        if path is not None:
-            new, before = _new_strings(str(call.get("tool_name")), tool_input), written.get(path, [])
-            written[path] = None if new is None or before is None else before + new
+        if path is not None and path not in written:
+            written.append(path)
     return written
 
 
-def _new_strings(tool: str, tool_input: dict) -> list[str] | None:
-    """What one call wrote into its file, or None for all of it."""
-    edits = tool_input.get("edits") if tool == "MultiEdit" else [tool_input]
-    if tool == "Write" or not isinstance(edits, list):
-        return None
-    new = [edit.get("new_string") if isinstance(edit, dict) else None for edit in edits]
-    return [str(text) for text in new] if all(isinstance(text, str) for text in new) else None
+_HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.M)
 
 
-def lines_written(path: Path, strings: list[str] | None) -> set[int] | None:
-    """The lines of `path` as it stands that `strings` wrote, or None for every line.
-
-    A string is found as a run of whole lines, every place it stands. One that stands only
-    inside a line is an edit within it: the whole file. One a later call of the batch changed
-    marks those of its lines that still stand whole; the lines that call wrote, its own string
-    marks. None too when `strings` is None: a Write, or a call without its string. An empty
-    string deleted, and wrote no line."""
-    if strings is None:
-        return None
+def lines_written(ctx: GitContext, path: Path) -> set[int] | None:
+    """The lines of `path` that differ from HEAD, read off the hunks of `git diff -U0` in the
+    repository of `ctx`; None for every line where git has no version of it to differ from: a
+    file it does not track, or a branch with no commit yet. A hunk that only deletes marks
+    nothing. One `git diff` a file, and a `git ls-files` only when it says nothing."""
     try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    held = text.splitlines()
-    lines: set[int] = set()
-    for string in filter(None, (string.strip("\r\n") for string in strings)):
-        wrote = string.splitlines()
-        runs = _runs(held, wrote)
-        if not runs and string in text:
+        rel = hostos.resolve(path).relative_to(hostos.resolve(ctx.worktree_root)).as_posix()
+        diff = _git(ctx, ["diff", "-U0", "--no-ext-diff", "--no-color", "HEAD", "--", rel])
+        if diff is None or not diff and not _git(ctx, ["ls-files", "--", rel]):
             return None
-        lines.update(runs or {at + 1 for at, line in enumerate(held) if line.strip() and line in wrote})
-    return lines
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
+    return {line for hunk in _HUNK.finditer(diff)
+            for line in range(int(hunk[1]), int(hunk[1]) + int(hunk[2] or 1))}
 
 
-def _runs(held: list[str], wrote: list[str]) -> set[int]:
-    """The lines, 1-based, of each run of `held` equal to `wrote`."""
-    return {at + 1 + k for at in range(len(held) - len(wrote) + 1)
-            if held[at:at + len(wrote)] == wrote for k in range(len(wrote))}
+def _git(ctx: GitContext, args: list[str]) -> str | None:
+    """What one git call in the tree of `ctx` printed, None when it failed."""
+    done = subprocess.run(["git", "--literal-pathspecs", *args], cwd=str(ctx.worktree_root),
+                          capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30)
+    return done.stdout if done.returncode == 0 else None
 
 
 def lintable(path: Path) -> bool:

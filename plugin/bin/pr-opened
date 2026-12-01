@@ -106,7 +106,7 @@ def _a_batch_resolved(event: hookio.HookEvent) -> None:
     the plugin or with `lint_on_edit off`; a batch without an edit leaves before any git."""
     written = editcheck.written_in(event.raw.get("tool_calls"))
     found = []
-    for path, strings in written.items():
+    for path in written:
         if not editcheck.lintable(path):
             continue
         try:
@@ -115,7 +115,7 @@ def _a_batch_resolved(event: hookio.HookEvent) -> None:
             continue
         if not config.enforcing(ctx)[0] or not config.load(ctx).lint_on_edit:
             continue
-        said = editcheck.said(ctx, path, editcheck.lines_written(path, strings))
+        said = editcheck.said(ctx, path, editcheck.lines_written(ctx, path))
         if said:
             found.append(said)
     if found:
