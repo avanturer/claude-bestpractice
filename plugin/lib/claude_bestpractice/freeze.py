@@ -1540,17 +1540,20 @@ def _nested_names(tree: ast.AST, env: dict[str, set[str]]) -> dict[str, set[str]
     return env
 
 
-def _in_order(body: list[ast.stmt], unconditional: bool) -> Iterator[tuple[ast.stmt, bool]]:
+def _in_order(body: list[ast.stmt], unconditional: bool,
+              depth: int = 0) -> Iterator[tuple[ast.stmt, bool]]:
     """(each module-level statement of `body`, whether it runs unconditionally) in the order they
     run, those inside an `if`, `try`, `with` or loop included and conditional; a function's or a
-    class's own are not module-level."""
+    class's own are not module-level. Blocks deeper than `_DEEPEST_PATH` are not read."""
+    if depth > _DEEPEST_PATH:
+        return
     for statement in body:
         yield statement, unconditional
         if not isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             blocks = [getattr(statement, field, None) for field in ("body", "orelse", "finalbody")]
             blocks += [handler.body for handler in getattr(statement, "handlers", [])]
             for block in blocks:
-                yield from _in_order(block, False) if isinstance(block, list) else ()
+                yield from _in_order(block, False, depth + 1) if isinstance(block, list) else ()
 
 
 def _bind_static(env: dict[str, set[str]], node: ast.Assign | ast.AnnAssign,
@@ -1573,50 +1576,60 @@ def _binds_one_name(node: ast.AST) -> bool:
         and isinstance(node.target, ast.Name)
 
 
-def _static_paths(node: ast.AST, env: dict[str, set[str]]) -> set[str]:
-    """The paths from the root `node` may be, where it is static (`_python_paths`), else none."""
+# How deep an expression or a block is read for a static path: a chain of `/ 'a'` thousands long
+# parses, and read to its end it would exhaust the stack.
+_DEEPEST_PATH = 64
+
+
+def _static_paths(node: ast.AST, env: dict[str, set[str]], depth: int = 0) -> set[str]:
+    """The paths from the root `node` may be, where it is static (`_python_paths`), else none;
+    none past `_DEEPEST_PATH` levels of expression."""
+    if depth > _DEEPEST_PATH:
+        return set()
     if isinstance(node, ast.Name):
         return env.get(node.id, set())
     if isinstance(node, ast.Attribute):
-        return _attribute_paths(node, env)
+        return _attribute_paths(node, env, depth + 1)
     if isinstance(node, ast.Subscript):
-        return _nth_parents(node, env)
+        return _nth_parents(node, env, depth + 1)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and _a_string(node.right):
-        return _onto(_static_paths(node.left, env), _string_values([node.right]))
-    return _called_paths(node, env) if isinstance(node, ast.Call) else set()
+        return _onto(_static_paths(node.left, env, depth + 1), _string_values([node.right]))
+    return _called_paths(node, env, depth + 1) if isinstance(node, ast.Call) else set()
 
 
-def _attribute_paths(node: ast.Attribute, env: dict[str, set[str]]) -> set[str]:
+def _attribute_paths(node: ast.Attribute, env: dict[str, set[str]], depth: int) -> set[str]:
     """`x.parent`, or `module.NAME` where `import module` brought static paths in."""
     if node.attr == "parent":
-        return _parents_of(_static_paths(node.value, env))
+        return _parents_of(_static_paths(node.value, env, depth))
     return env.get(f"{node.value.id}.{node.attr}", set()) if isinstance(node.value, ast.Name) \
         else set()
 
 
-def _nth_parents(node: ast.Subscript, env: dict[str, set[str]]) -> set[str]:
+def _nth_parents(node: ast.Subscript, env: dict[str, set[str]], depth: int) -> set[str]:
     """`x.parents[n]`."""
     owner, index = node.value, node.slice
     if not (isinstance(owner, ast.Attribute) and owner.attr == "parents"
             and isinstance(index, ast.Constant) and isinstance(index.value, int)):
         return set()
-    paths = _static_paths(owner.value, env)
-    for _ in range(index.value + 1):
+    paths = _static_paths(owner.value, env, depth)
+    for _ in range(min(index.value + 1, _DEEPEST_PATH)):
+        if not paths:
+            break
         paths = _parents_of(paths)
     return paths
 
 
-def _called_paths(call: ast.Call, env: dict[str, set[str]]) -> set[str]:
+def _called_paths(call: ast.Call, env: dict[str, set[str]], depth: int) -> set[str]:
     name = _callee(call)
     if name in _SAME_PATH:
         inner = _wrapped(call)
-        return set() if inner is None else _static_paths(inner, env)
+        return set() if inner is None else _static_paths(inner, env, depth)
     if name == "dirname" and call.args:
-        return _parents_of(_static_paths(call.args[0], env))
+        return _parents_of(_static_paths(call.args[0], env, depth))
     base, parts = _join_parts(call)
     if base is None or not all(_a_string(part) for part in parts):
         return set()
-    return _onto(_static_paths(base, env), _string_values(parts))
+    return _onto(_static_paths(base, env, depth), _string_values(parts))
 
 
 def _wrapped(call: ast.Call) -> ast.AST | None:

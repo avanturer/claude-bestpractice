@@ -426,6 +426,15 @@ class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
         self.held("tests/test_t.py")
         self.assertLess(time.monotonic() - started, 2.0)
 
+    def test_a_path_expression_thousands_deep_is_read_no_further(self):
+        """`R / 'a' / 'a' …` parses at any length; read to its end it exhausted the stack."""
+        self.write("tests/helpers.py", "from pathlib import Path\nR = Path(__file__).parent"
+                   + " / 'a'" * 3000 + "\nS = Path(__file__).parents[10 ** 12]\n")
+        self.write("tests/test_t.py", "from helpers import R, S\nDATA = R / 'x.json'\n")
+        started = time.monotonic()
+        self.held("tests/test_t.py")
+        self.assertLess(time.monotonic() - started, 2.0)
+
     def test_a_name_rebound_after_its_imports_settle_is_the_same_in_any_order(self):
         self.write("tests/a.py",
                    "from pathlib import Path\nROOT = Path(__file__).parent / 'adir'\n")
