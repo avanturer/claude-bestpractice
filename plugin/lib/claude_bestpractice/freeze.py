@@ -1561,7 +1561,9 @@ def _bind_static(env: dict[str, set[str]], node: ast.Assign | ast.AnnAssign,
     paths = _static_paths(node.value, env) if node.value is not None else set()
     name = target.id  # type: ignore[union-attr]
     if paths:
-        env[name] = paths if unconditional else env.get(name, set()) | paths
+        bound = paths if unconditional else env.get(name, set()) | paths
+        env[name] = bound if len(bound) <= MOST_PATHS_A_NAME \
+            else set(sorted(bound)[:MOST_PATHS_A_NAME])
 
 
 def _binds_one_name(node: ast.AST) -> bool:

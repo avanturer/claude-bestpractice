@@ -416,6 +416,16 @@ class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
         self.held("tests/test_t.py")
         self.assertLess(time.monotonic() - started, 2.0)
 
+    def test_one_file_extending_a_name_under_many_ifs_stays_bounded(self):
+        """Each `if c: R = R / 'pN'` doubled the paths within one pass: 20 made a million."""
+        self.write("tests/helpers.py", "import os\nfrom pathlib import Path\nR = Path(__file__).parent\n"
+                   + "".join(f"if os.environ.get('C{index}'):\n    R = R / 'p{index}'\n"
+                             for index in range(24)))
+        self.write("tests/test_t.py", "from helpers import R\nDATA = R / 'x.json'\n")
+        started = time.monotonic()
+        self.held("tests/test_t.py")
+        self.assertLess(time.monotonic() - started, 2.0)
+
     def test_a_name_rebound_after_its_imports_settle_is_the_same_in_any_order(self):
         self.write("tests/a.py",
                    "from pathlib import Path\nROOT = Path(__file__).parent / 'adir'\n")
