@@ -36,9 +36,13 @@ DOMAIN_DIR = ".claude/domain"
 # The index stays in the rules; a record is read when it is asked for, and named to a reviewer.
 DECISIONS_DIR = ".claude/decisions"
 # Where records were before. Read, never written: a branch cut before the move still adds one
-# there, and a reader that skipped it would lose it or number over it. `migrate` moves it.
+# there, and a reader that skipped it would lose it or number over it. Nothing moves them for
+# the founder: a session told at its start (`records_to_move_line`) moves them as its work.
 DECISIONS_UNDER_RULES = ".claude/rules/decisions"
 DECISIONS_DIRS = (DECISIONS_DIR, DECISIONS_UNDER_RULES)
+# The move, in the tree it is run in, and the index rebuilt from where the records then stand.
+MOVE_RECORDS = (f"mkdir -p {DECISIONS_DIR} && git mv {DECISIONS_UNDER_RULES}/* {DECISIONS_DIR}/ "
+                "&& claude-bp-knowledge index")
 
 PRODUCT = "product.md"
 GLOSSARY = "glossary.md"
@@ -515,6 +519,19 @@ def covering(ctx: GitContext, paths: list[str]) -> list[tuple[str, str, list[str
     wanted = {p for p in paths if p}
     return [row for row in live_decisions(ctx)
             if any(path == glob or fnmatch.fnmatchcase(path, glob) for path in wanted for glob in row[2])]
+
+
+def records_to_move_line(ctx: GitContext) -> str:
+    """One line at a session's start while this tree holds a record under the rules: the exact
+    commands that move them, for the session to commit as its work. A repair rewrote these files
+    in the founder's tree; files the founder commits are never rewritten by a repair (card 0101).
+    "" once none is left."""
+    old = ctx.worktree_root / DECISIONS_UNDER_RULES
+    if not hostos.is_dir(old) or not any(old.rglob("*.md")):
+        return ""
+    return (f"\nDecision records are still in {DECISIONS_UNDER_RULES}/, where Claude Code loads them "
+            "into context beside every file they name. In your own worktree, not the main checkout: "
+            f"`{MOVE_RECORDS}`, then commit it in your next pull request.")
 
 
 def validate_decisions(ctx: GitContext) -> list[Problem]:

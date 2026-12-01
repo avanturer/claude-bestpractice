@@ -34,7 +34,9 @@ sessions in parallel, and reads almost none of the resulting code.
   decisions log, notes — where a mechanism exists, it is the only one. See decision 0005.
 - **Every change ships its repair.** The founder upgrades on top of what was working, so a
   fix that only improves the next repository is half a fix. State left behind gets a step
-  in `migrate._REPAIRS`.
+  in `migrate._REPAIRS`. State the plugin keeps (Tier B) it repairs itself; files the founder
+  commits are never rewritten by a repair — the session that upgraded is told, at its start,
+  the exact command, and ships it as work.
 - **A card before the code.** No file is written until a task on the board says who is
   doing what; the board is how the other sessions decide what is safe to touch.
 - **Written for Claude sessions, and for nobody else.** Code, comments, docs, commit

@@ -28,7 +28,6 @@ command.
 from __future__ import annotations
 
 import calendar
-import contextlib
 import hashlib
 import json
 import re
@@ -2601,119 +2600,6 @@ _CUT_KEYS = ("rules_in_context", "route_search", "commit_conventions", "max_repe
              "subagent_fanout", "research_fanout")
 
 
-def _move_decisions_out_of_the_rules(ctx: GitContext) -> str:
-    """Decision records tracked in `.claude/rules/decisions/`, moved with `git mv` into
-    `.claude/decisions/` in this session's own tree (card 0101).
-
-    Claude Code loads what is under `.claude/rules/` beside every file its `paths:` names, so
-    whoever read a file took in every record about it: 55 records, ~33k tokens, on one read of
-    `plugin/bin/pre-tool`. Staged, never committed: the session ships the move in its next pull
-    request. This tree's index and no other (#254). Done for the clone only once the trunk holds
-    none there: until then each tree moves its own (#464 review). A record whose name the new
-    directory already holds stays where it is, read from there all the same.
-    """
-    from . import knowledge
-
-    root = ctx.worktree_root
-    listed = _git_here(root, ["ls-files", "-z", "--", knowledge.DECISIONS_UNDER_RULES])
-    if listed.returncode != 0:
-        raise Unfinished("")
-    tracked = [name for name in listed.stdout.split("\0") if name]
-    held = _the_trunk_holds_them(ctx)
-    if not tracked:
-        if held:
-            raise Unfinished("")
-        return ""
-    if _the_move_waits(ctx):
-        raise Unfinished("")
-    moved = _git_mv_records(root, tracked)
-    _drop_emptied(root / knowledge.DECISIONS_UNDER_RULES)
-    index = root / knowledge.RULES_DIR / knowledge.INDEX
-    if moved and hostos.is_file(index):
-        index.write_text(knowledge.build_index(ctx), encoding="utf-8")
-    if held:
-        raise Unfinished(_moved_note(moved))
-    return _moved_note(moved)
-
-
-def _the_trunk_holds_them(ctx: GitContext) -> bool:
-    """Whether the trunk still tracks records under the rules: a tree cut from it brings them
-    back, so the repair is not done for the clone. True where git cannot say, a trunk it cannot
-    name included: one tree marking it done would skip every tree after it."""
-    from . import knowledge
-    from .gitctx import trunk
-
-    ref = trunk(ctx).ref
-    if not ref:
-        return True
-    found = _git_here(ctx.worktree_root, ["ls-tree", "-d", "--name-only", ref, "--",
-                                          knowledge.DECISIONS_UNDER_RULES])
-    return found.returncode != 0 or bool(found.stdout.strip())
-
-
-# What a tree's git dir holds while a rebase, a merge, a cherry-pick or a revert waits for its
-# commit, which would carry a move staged now.
-_UNDER_WAY = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
-
-
-def _the_move_waits(ctx: GitContext) -> bool:
-    """Whether a move staged in this tree now would ship where it must not: in a commit a
-    rebase, merge, cherry-pick or revert under way here makes, or in the main checkout, where
-    nobody commits under the worktree rule and staged renames keep it from coming level with
-    the trunk, and where another live session's next commit would carry it."""
-    from . import config, sessions, worktree
-
-    found = _git_here(ctx.worktree_root, ["rev-parse", "--absolute-git-dir"])
-    git_dir = Path(found.stdout.strip())
-    if found.returncode != 0 or any(hostos.exists(git_dir / name) for name in _UNDER_WAY):
-        return True
-    here = hostos.resolve(ctx.worktree_root)
-    if here != hostos.resolve(worktree.main_checkout(ctx)):
-        return False
-    if config.load(ctx).require_worktree:
-        return True
-    mine, _trust = sessions.resolve_owner()
-    return any(rec.pid != mine and hostos.resolve(Path(rec.worktree)) == here
-               for rec in sessions.live_sessions(ctx))
-
-
-def _drop_emptied(old: Path) -> None:
-    """`git mv` leaves the emptied directory behind; one with anything untracked in it stays."""
-    for left in sorted([old, *(path for path in old.rglob("*") if hostos.is_dir(path))],
-                       key=lambda path: -len(path.parts)):
-        with contextlib.suppress(OSError):
-            left.rmdir()
-
-
-def _git_mv_records(root: Path, tracked: list[str]) -> int:
-    """`git mv` each of `tracked` from under the rules into the decisions directory, by the
-    directory it goes into; one whose name is there already stays. How many moved."""
-    from . import knowledge
-
-    groups: dict[str, list[str]] = {}
-    for name in tracked:
-        target = Path(knowledge.DECISIONS_DIR) / Path(name).relative_to(knowledge.DECISIONS_UNDER_RULES)
-        if not hostos.exists(root / target):
-            groups.setdefault(target.parent.as_posix(), []).append(name)
-    moved = 0
-    for into, names in groups.items():
-        (root / into).mkdir(parents=True, exist_ok=True)
-        if _git_here(root, ["mv", "--", *names, f"{into}/"]).returncode != 0:
-            raise Unfinished(_moved_note(moved))
-        moved += len(names)
-    return moved
-
-
-def _moved_note(moved: int) -> str:
-    return (f"{moved} decision record(s) moved with `git mv` out of `.claude/rules/decisions/` "
-            "into `.claude/decisions/`, staged for this tree's next pull request" if moved else "")
-
-
-def _git_here(root: Path, args: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=str(root), capture_output=True,
-                          encoding="utf-8", errors="surrogateescape", timeout=120)
-
-
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2793,7 +2679,6 @@ _REPAIRS = {
     "0068-take-harness-blocks-off-the-founders-words":
         (1, _take_harness_blocks_off_the_founders_words),
     "0069-let-go-of-helpers-no-frozen-test-reaches": (1, _let_go_of_helpers_no_frozen_test_reaches),
-    "0070-move-decisions-out-of-the-rules": (1, _move_decisions_out_of_the_rules),
 }
 
 

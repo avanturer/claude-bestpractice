@@ -9,10 +9,10 @@ its items below; the founder merges the chain whole.
   in `.claude/decisions/`, and every reader still reads `.claude/rules/decisions/`. Reading
   `plugin/bin/pre-tool` loaded 55 records, about 33k tokens. The index stays in the rules. The
   independent reviewer's brief names the number and title of each record whose `paths:` cover a
-  changed file (`mergecheck._decisions_on`). Repair 0070 `git mv`s a tracked old directory in
-  the session's own tree, staged and not committed. It waits in the main checkout under the
-  worktree rule or beside another live session, and while a rebase or merge waits for its commit.
-  It counts as done for the clone only once the trunk holds no record there. `claude-bp-knowledge
+  changed file (`mergecheck._decisions_on`). Nothing rewrites the founder's files: while a tree
+  still holds records there, its session start names the exact move (`mkdir -p .claude/decisions
+  && git mv .claude/rules/decisions/* .claude/decisions/ && claude-bp-knowledge index`), to run in
+  the session's own tree and commit in its next pull request. `claude-bp-knowledge
   validate` refuses a record under `.claude/rules/decisions/`, and `claude-bp rules` no longer
   exempts the records.
 - **A session start says only what changes the work**: the board, its mode, a config or settings

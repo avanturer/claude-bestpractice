@@ -7,9 +7,10 @@ date: 2026-12-01
 ## Decision
 **Records live in `.claude/decisions/`** (`knowledge.DECISIONS_DIR`), outside the rules Claude Code
 loads beside the files a `paths:` names. Every reader reads `.claude/rules/decisions/` too while
-branches still add there; repair 0070 moves a tracked one with `git mv` in the session's own tree,
-staged, never committed: not in the main checkout under the worktree rule or beside another live
-session, not while a rebase or merge waits, and done for the clone only once the trunk holds none.
+branches still add there. **Nothing moves them for the founder**: while a tree holds one there, its
+session start names the exact move (`knowledge.MOVE_RECORDS`: `git mv` and `claude-bp-knowledge
+index`), for the session to run in its own tree and commit in its next pull request. A repair that
+did it needed guards for the main checkout, other sessions, a rebase under way and the trunk.
 `claude-bp-knowledge validate` refuses a record under `.claude/rules/decisions/`; the budget leaves
 path-scoped rules out as before (#375). The index stays in the rules. `paths:` stays: **the
 independent reviewer's brief names each record covering a changed file** (`mergecheck._decisions_on`).

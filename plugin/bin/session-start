@@ -545,6 +545,8 @@ def main() -> None:
     # the first start that has it, once per clone (#427, decision 0143).
     with contextlib.suppress(Exception):
         body += board.founders_todo_line(ctx)
+    # Records Claude Code still loads from the rules: the exact move, for this session to ship.
+    body += knowledge.records_to_move_line(ctx)
     # Brought up to date here rather than named as a command, because the command was
     # refused by the classifier it exists to inform (#116). Writes nothing when nothing
     # moved, which is every session after the first.
