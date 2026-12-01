@@ -536,6 +536,7 @@ def cmd_verify(ctx) -> int:
     from claude_bestpractice import evidence
 
     _stop_the_run_with_this_process()
+    had_red = evidence.red(ctx) is not None
     named, verdict, cleared = evidence.verify_now(ctx)
     if verdict is None:
         print(f"claude-bp verify: nothing was run — {named}")
@@ -546,13 +547,20 @@ def cmd_verify(ctx) -> int:
         for line in verdict.reason.strip().splitlines():
             print(f"  {line}")
         if cleared:
-            print("the red record is cleared: a merge no longer stops on it")
+            print("the red record is cleared: a merge no longer stops on it" if had_red
+                  else "the failed run is answered: a merge no longer stops on it")
         elif passed and evidence.red(ctx):
             print("  its pass cleared nothing: a pass clears the record only by running at least "
                   "the tests the red run did")
     standing = evidence.red_problem(ctx, ctx.branch)
     if standing:
         print(f"still on record: {standing}")
+        return 1
+    # A failed run the pre-push hook recorded is no red record, and refuses a merge all the same
+    # (`delivery.ready`): 0 over it would walk `verify && gh pr merge` into that refusal (#459).
+    # Only where it was that run verify made: a red record's status stays the record's.
+    if not had_red and evidence.failed_run(ctx):
+        print(f"still on record: {evidence.unproven(ctx)}")
         return 1
     return 0
 

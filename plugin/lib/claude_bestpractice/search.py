@@ -45,8 +45,10 @@ def vouched(tool: str) -> bool:
 
 
 def secrets_in(tool_input: dict[str, Any]) -> list[str]:
-    """The credential detectors that fire on what this call would send. Empty when none do."""
-    return redact.find("\n".join(_strings(tool_input)))
+    """The credential detectors that fire on what this call would send. Empty when none do.
+    A `gitleaks:allow` mark lets nothing through: it is a writer's word about a commit, and the
+    engine that reads the query never heard it (decision 0142)."""
+    return redact.find("\n".join(_strings(tool_input)), honour_mark=False)
 
 
 def refusal(tool: str, found: list[str]) -> str:
