@@ -32,7 +32,7 @@ def as_prompt_capture_kept_it(text: str, truncated: bool = False) -> str:
     """What an older `prompt-capture` stored: the reading, less what `strip_control` drops,
     with its own marker written right after a statement it cut."""
     kept = redact.strip_control(as_cp1251_read_it(text))
-    return kept + migrate._TRUNCATED if truncated else kept
+    return kept + sessions.TRUNCATED if truncated else kept
 
 
 def a_cp1251_machine() -> dict:
@@ -115,7 +115,7 @@ class TestWhatAnOlderVersionKeptWrongIsPutBack(RepoCase):
             with self.subTest(said=said[:20]):
                 self.session_saying(as_prompt_capture_kept_it(said, truncated))
                 self.repaired()
-                want = said + migrate._TRUNCATED if truncated else said
+                want = said + sessions.TRUNCATED if truncated else said
                 if "ЭТО" in said:
                     want = said.replace("ЭТО", "РТО")  # all capitals: Э is not told from Р
                 self.assertEqual(want, self.statement_now())
@@ -126,12 +126,12 @@ class TestWhatAnOlderVersionKeptWrongIsPutBack(RepoCase):
         said = "Сделай релиз и проверь всё"
         for cut in (11, 14, 16, 18):
             with self.subTest(cut=cut):
-                kept = redact.strip_control(as_cp1251_read_it(said))[:cut] + migrate._TRUNCATED
+                kept = redact.strip_control(as_cp1251_read_it(said))[:cut] + sessions.TRUNCATED
                 self.session_saying(kept)
                 self.repaired()
                 got = self.statement_now()
-                self.assertTrue(got.endswith(migrate._TRUNCATED), got)
-                self.assertTrue(said.startswith(got[:-len(migrate._TRUNCATED)]), got)
+                self.assertTrue(got.endswith(sessions.TRUNCATED), got)
+                self.assertTrue(said.startswith(got[:-len(sessions.TRUNCATED)]), got)
 
     def test_a_few_right_letters_are_no_reading(self):
         """A right Р at the end of a statement took a guessed byte, and the letter after it

@@ -62,6 +62,9 @@ BOOT_ID = hostos.proc("sys", "kernel", "random", "boot_id")
 
 SESSIONS_DIR = "sessions"
 
+# What `prompt-capture` puts after a task statement it cut, and what repairs read back.
+TRUNCATED = " […truncated; this is not the whole instruction]"
+
 # How the recorded pid was arrived at, and therefore how much it is worth as evidence.
 # OWNER: the CLI process itself, as Claude Code named it to the hook — its death is the
 # session's death. PARENT: no CLI was named and the hook's immediate parent was recorded

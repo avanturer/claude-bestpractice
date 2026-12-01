@@ -1,9 +1,9 @@
 """What card 0104 cut, and what stays where behaviour changed.
 
-A Stop that proves nothing writes nothing: no committed «Finished without proof» attempt, no
+A Stop that proves nothing writes nothing: no «Finished without proof» attempt, no
 `unverified.jsonl`, no `unverified-*` board item. A pull request asks what its merge asks of
-its tests (`mergecheck.judge`): no red record, and a green on its head; neither a review nor
-the founder's `+merge`. Repair 0072 clears what the cut pieces left on a founder's machine.
+its tests (`mergecheck.judge`): a green on its head; neither a red record, a review nor the
+founder's `+merge`. Repair 0072 clears what the cut pieces left on a founder's machine.
 F1's two outcomes are asserted beside the rest of the verdicts: `test_evidence` (no runner, no
 command) and `test_evidence_integrity` (a suite longer than the hook).
 """
@@ -42,11 +42,12 @@ class TestAPullRequestAsksWhatItsMergeAsks(MergeCase):
                            {"branch": "feat/x", "reason": "an older gate's record"})
         self.assertEqual([], self.ready())
 
-    def test_a_red_record_of_the_branch_is_said(self):
+    def test_a_red_record_beside_a_green_head_is_not_asked_as_the_merge_does_not(self):
         evidence.record_green(self.ctx(), ["python3", "-c", "pass"])
         evidence.record_red(self.ctx(), ["python3", "-c", "pass"], "1 failed", None,
                             evidence.tree_hash(self.ctx()))
-        self.assertTrue(self.ready(), "a red record did not keep the pull request back")
+        self.assertEqual([], self.listed(), "precondition: the merge asks nothing here")
+        self.assertEqual([], self.ready())
 
 
 class TestTheRepairClearsWhatTheCutLeft(RepoCase):
@@ -54,15 +55,20 @@ class TestTheRepairClearsWhatTheCutLeft(RepoCase):
 
     def seed(self) -> None:
         ctx = self.ctx()
-        attempts.record(ctx, title="unverified finish", why=self.PROOFLESS, paths=["db.py"])
-        attempts.record(ctx, title="a session's own note", why="kept as the session wrote it",
-                        paths=["db.py"])
+        self.committed = attempts.record(ctx, title="an unproven finish, committed",
+                                         why=self.PROOFLESS, paths=["db.py"]).path
+        self.commit("the founder's history")
+        self.loose = attempts.record(ctx, title="an unproven finish, never committed",
+                                     why=self.PROOFLESS, paths=["api.py"]).path
+        self.note = attempts.record(ctx, title="a session's own note",
+                                    why=f"The gate said «{self.PROOFLESS}» and was right.",
+                                    paths=["ui.py"]).path
         tree = self.add_worktree("feat-a")
         there = tree / store.TIER_A_DIRNAME / attempts.ATTEMPTS_DIR
         there.mkdir(parents=True, exist_ok=True)
-        (there / "0099-unverified-finish.md").write_text(f"---\n---\n{self.PROOFLESS}\n",
-                                                         encoding="utf-8")
         self.tree_attempt = there / "0099-unverified-finish.md"
+        self.tree_attempt.write_text(f"---\ntitle: unverified finish\n---\n{self.PROOFLESS}\n",
+                                     encoding="utf-8")
         store.append_jsonl(store.tier_b(ctx, "unverified.jsonl"), {"branch": "main"})
         store.append_jsonl(store.tier_b(ctx, "decision-inbox.jsonl"), {"quote": "use postgres"})
         board.add_open_item(ctx, item_id="unverified-abc", text="UNVERIFIED finish on main",
@@ -76,10 +82,10 @@ class TestTheRepairClearsWhatTheCutLeft(RepoCase):
         ctx = self.ctx()
         said = migrate._REPAIRS[REPAIR][1](ctx)
 
-        notes = [path.read_text(encoding="utf-8") for path in attempts.attempts_dir(ctx).glob("*.md")]
-        self.assertEqual(1, len(notes), notes)
-        self.assertIn("kept as the session wrote it", notes[0])
-        self.assertFalse(self.tree_attempt.exists(), "another tree's attempt was left")
+        self.assertFalse(self.loose.exists(), "an uncommitted unproven attempt was left")
+        self.assertFalse(self.tree_attempt.exists(), "another tree's uncommitted one was left")
+        self.assertTrue(self.committed.exists(), "a committed attempt was deleted (#254)")
+        self.assertTrue(self.note.exists(), "a note quoting the phrase was taken for the gate's")
         self.assertFalse(store.tier_b(ctx, "unverified.jsonl").exists())
         self.assertFalse(store.tier_b(ctx, "decision-inbox.jsonl").exists())
         ids = [row.get("id") for row in store.read_jsonl(store.tier_b(ctx, board.OPEN_ITEMS_FILE))]
@@ -88,7 +94,13 @@ class TestTheRepairClearsWhatTheCutLeft(RepoCase):
                             .read_text(encoding="utf-8"))
         self.assertNotIn("artifact_globs", config)
         self.assertEqual(["make", "test"], config["test_command"])
-        self.assertIn("commit their deletion", said)
+        self.assertIn("2 uncommitted", said)
+
+    def test_a_committed_one_is_kept_and_not_read(self):
+        self.seed()
+        migrate._REPAIRS[REPAIR][1](self.ctx())
+        self.assertEqual(["a session's own note"],
+                         [attempt.title for attempt in attempts.load_all(self.ctx())])
 
     def test_run_again_it_finds_nothing(self):
         self.seed()
@@ -99,10 +111,6 @@ class TestTheRepairClearsWhatTheCutLeft(RepoCase):
         self.seed()
         migrate.repair(self.ctx())
         self.assertFalse(store.tier_b(self.ctx(), "unverified.jsonl").exists())
-
-    def test_the_repairs_it_replaces_are_gone(self):
-        for retired in ("0008-", "0010-", "0039-", "0045-"):
-            self.assertEqual([], [key for key in migrate._REPAIRS if key.startswith(retired)])
 
 
 if __name__ == "__main__":

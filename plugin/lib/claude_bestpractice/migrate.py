@@ -2032,28 +2032,26 @@ def _unescaped(read: str, page: str) -> str:
                    for ch in read)
 
 
-# What the prompt gate puts after a statement it cut (`prompt-capture`), as the plugin wrote it.
-_TRUNCATED = " […truncated; this is not the whole instruction]"
-
-
 def _read_back_as_utf8(text: str, page: str) -> str:
     """`text` as it was before a reader decoded its UTF-8 bytes with `page`, or `text` itself
     where it is no such reading.
 
     Read run by run, never whole, since what was stored is not a bare reading: the plugin
-    wrote its own words right beside it (the `…` of `_TRUNCATED` is cp1251 byte 0x85,
+    wrote its own words right beside it (the `…` of `sessions.TRUNCATED` is cp1251 byte 0x85,
     which no UTF-8 takes there), and `strip_control` dropped the half of a capital Р or Э
     that cp1251 shows as unprintable. A byte no UTF-8 takes stays the character it was; a D0
     with its second byte gone gets one back. Russian written right is told from a reading by
     count: its cp1251 bytes are almost never UTF-8, while a reading decodes nearly whole, so
     it is taken only where at most one byte in five stays as it was. A statement or title cut
-    inside a character loses that half, before `_TRUNCATED` where the plugin added it.
+    inside a character loses that half, before `sessions.TRUNCATED` where the plugin added it.
     """
     import codecs
 
+    from .sessions import TRUNCATED
+
     if text.isascii():
         return text
-    head, marker = (text[:-len(_TRUNCATED)], _TRUNCATED) if text.endswith(_TRUNCATED) else (text, "")
+    head, marker = (text[:-len(TRUNCATED)], TRUNCATED) if text.endswith(TRUNCATED) else (text, "")
     try:
         raw = head.encode(page)
     except UnicodeError:
@@ -2643,27 +2641,18 @@ def _old_starts_dropped(path: Path) -> bool:
         raise Unfinished("") from exc
 
 
-# What card 0104 cut left on the founder's machine: the Stop gate's records of a finish it could
-# not prove, the decision drafts, and the report-glob setting.
-_UNPROVEN_FINISHES = "unverified.jsonl"
-_UNPROVEN_ATTEMPT = "Finished without proof."
-_UNPROVEN_ITEM = "unverified-"
-_DRAFTS_INBOX = "decision-inbox.jsonl"
-_REPORT_GLOBS = ("artifact_globs",)
-
-
 def _take_out_what_card_0104_cut(ctx: GitContext) -> str:
     """Card 0104: a Stop that proves nothing writes nothing, no report on the disk is read as a
     run, and no decision is drafted from the founder's corrections. What each wrote goes: the
-    attempts titled «Finished without proof» from every tree, committed state whose deletion is
-    the founder's to commit; `unverified.jsonl` and the board's `unverified-*` items, which no
-    merge reads (decision 0144); the drafts' inbox; `artifact_globs` from the config."""
+    attempts the Stop gate filed for a finish it could not prove, where no commit holds them (a
+    committed one stays, and `attempts.load_all` no longer reads it); `unverified.jsonl` and the
+    board's `unverified-*` items, which no merge reads (decision 0144); the drafts' inbox;
+    `artifact_globs` from the config."""
     attempts = _remove_unproven_attempts(ctx)
-    gone = _remove_tier_b(ctx, (_UNPROVEN_FINISHES, _DRAFTS_INBOX, f"{_DRAFTS_INBOX}.lock"))
+    gone = _remove_tier_b(ctx, ("unverified.jsonl", "decision-inbox.jsonl", "decision-inbox.jsonl.lock"))
     dropped = _drop_unproven_items(ctx)
-    keys = _drop_config_keys(ctx, _REPORT_GLOBS)
-    said = [f"{attempts} «{_UNPROVEN_ATTEMPT}» attempt(s) removed; commit their deletion"
-            if attempts else "",
+    keys = _drop_config_keys(ctx, ("artifact_globs",))
+    said = [f"{attempts} uncommitted unproven-finish attempt(s) removed" if attempts else "",
             f"removed {', '.join(gone)}" if gone else "",
             f"{dropped} unverified board item(s) dropped" if dropped else "",
             f"{', '.join(keys)} dropped from the config: nothing reads it" if keys else ""]
@@ -2671,13 +2660,16 @@ def _take_out_what_card_0104_cut(ctx: GitContext) -> str:
 
 
 def _remove_unproven_attempts(ctx: GitContext) -> int:
-    """Delete the attempts the Stop gate filed for a finish it could not prove, in every tree."""
+    """Delete, in every tree, the attempts the Stop gate filed for a finish it could not prove
+    that git does not track. A tracked one is the founder's committed history, never rewritten
+    here (#254)."""
     from . import attempts, gitpolicy
 
-    folder = (store.TIER_A_DIRNAME, attempts.ATTEMPTS_DIR)
-    filed = [path for root in gitpolicy.working_trees(ctx)
-             for path in sorted(root.joinpath(*folder).glob("*.md"))
-             if _UNPROVEN_ATTEMPT in path.read_text(encoding="utf-8", errors="replace")]
+    folder = f"{store.TIER_A_DIRNAME}/{attempts.ATTEMPTS_DIR}/"
+    filed = [root / name for root in gitpolicy.working_trees(ctx)
+             for name in _git_out(root, ["ls-files", "-z", "--others", "--", folder]).split("\0")
+             if name.endswith(".md")]
+    filed = [path for path in filed if attempts.unproven(path)]
     for path in filed:
         path.unlink()
     return len(filed)
@@ -2698,7 +2690,7 @@ def _drop_unproven_items(ctx: GitContext) -> int:
     items = store.tier_b(ctx, board.OPEN_ITEMS_FILE)
     rows = store.read_jsonl(items)
     kept = [row for row in rows
-            if not (isinstance(row, dict) and str(row.get("id") or "").startswith(_UNPROVEN_ITEM))]
+            if not (isinstance(row, dict) and str(row.get("id") or "").startswith("unverified-"))]
     if len(kept) != len(rows):
         store.rewrite_jsonl(items, kept)
     return len(rows) - len(kept)

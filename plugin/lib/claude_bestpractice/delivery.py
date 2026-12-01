@@ -258,9 +258,9 @@ UNCOMMITTED = "uncommitted changes"
 
 def ready(ctx: GitContext, base: str) -> list[str]:
     """Reasons this branch is not ready to open a pull request. Empty when it is. Of its tests,
-    what a merge asks (`mergecheck.judge`, decision 0144): no red record of the branch, and a
-    green on its head. Neither a review nor the founder's `+merge` is asked here."""
-    from . import evidence, mergecheck
+    only what a merge asks (`mergecheck.judge`, decisions 0144, 0163): a green on its head.
+    Neither a red record, a review nor the founder's `+merge` is asked here."""
+    from . import mergecheck
 
     problems: list[str] = []
     state = merge_state(ctx)
@@ -268,13 +268,7 @@ def ready(ctx: GitContext, base: str) -> list[str]:
         problems.append(f"a {state.kind} is unfinished")
     if not commits_since(ctx, base):
         problems.append(f"no commits on top of {base}")
-    # This branch's record only. A tree keeps the record of the branch it was on, and asked
-    # about every branch, a `pytest` that went red on `A` refused the merge of `B` checked out
-    # after it, while the run that clears it was `A`'s to make (#290).
-    said = evidence.red_problem(ctx, ctx.branch)
-    if said:
-        problems.append(said)
-    # And green on the commit it opens with, asked as the merge asks it, and nothing else about
+    # Green on the commit it opens with, asked as the merge asks it, and nothing else about
     # tests: a pull request was refused on a condition its merge does not hold (card 0104).
     green = mergecheck.not_green_at(ctx, ctx.branch, ctx.head,
                                    "the commit this pull request opens with")

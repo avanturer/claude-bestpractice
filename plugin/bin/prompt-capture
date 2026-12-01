@@ -198,7 +198,7 @@ def main() -> None:
             # cannot check. Reported as issue #41, where "…перезапустил д" was shown.
             statement = safe[:MAX_TASK_CHARS]
             if len(safe) > MAX_TASK_CHARS:
-                statement += " […truncated; this is not the whole instruction]"
+                statement += sessions.TRUNCATED
         # Paths from the ORIGINAL: redaction rewrites credential-shaped tokens, and a
         # filename is not a credential. Scrubbing first would lose real paths. Under every
         # id this session has, because the Stop gate reads whichever one it ends as.
