@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
 from . import hostos
 
 
@@ -35,11 +36,11 @@ def quiet_env() -> dict[str, str]:
 
 
 def _run(args: list[str], cwd: Path | str, check: bool = True) -> str:
-    if any("\0" in arg for arg in args):
-        # A NUL in an argument is a tool's path no file can have, and `subprocess` raises
-        # ValueError on it inside a gate that fails closed (#452). Git would find nothing.
+    if not all(hostos.nameable(arg) for arg in args):
+        # A tool's path or a shell word no file can have, a NUL or a lone surrogate in it:
+        # `subprocess` raises on it inside a gate that fails closed (#452). Git would find nothing.
         if check:
-            raise GitError(f"git {args[0] if args else ''}: an argument holds a NUL byte")
+            raise GitError(f"git {args[0] if args else ''}: an argument no file can be named")
         return ""
     proc = subprocess.run(
         ["git", *args],

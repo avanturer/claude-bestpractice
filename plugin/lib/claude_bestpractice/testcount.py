@@ -40,6 +40,7 @@ import shlex
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
 from . import hostos
 
 # One pattern per ecosystem, matched against declarations rather than call sites. Each is

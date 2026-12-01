@@ -116,6 +116,16 @@ def resolve(path: str | os.PathLike) -> Path:
         return Path(os.path.abspath(path))
 
 
+def nameable(path: str | os.PathLike) -> bool:
+    """Could a file have this name at all: no NUL, and the filesystem's encoding takes it (a lone
+    surrogate such as U+D800 it does not). A word that fails this names no file, and handed to a
+    process as an argument it raises (ValueError, UnicodeEncodeError) before the process starts."""
+    try:
+        return b"\0" not in os.fsencode(path)
+    except (UnicodeEncodeError, TypeError):
+        return False
+
+
 def realpath(path: str | os.PathLike) -> str:
     """`os.path.realpath`, which raises ValueError on a NUL; the absolute path then, as `resolve`."""
     try:

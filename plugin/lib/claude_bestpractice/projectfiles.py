@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+
 from . import hostos
 
 # A prefix match against `migrations/` missed fuddy's backend/src/fuddy/db/migrations/, so the

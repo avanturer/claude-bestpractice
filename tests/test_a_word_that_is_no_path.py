@@ -39,6 +39,13 @@ class TestAWordIsAskedWithoutRaising(unittest.TestCase):
                     self.assertFalse(hostos.is_symlink(absolute))
                     self.assertIsInstance(hostos.resolve(Path(absolute)), Path)
 
+    def test_a_word_no_file_can_be_named_is_known(self):
+        for word in ("a" + chr(0) + "b", "echo" + chr(0xD800)):
+            with self.subTest(word=repr(word)):
+                self.assertFalse(hostos.nameable(word))
+        self.assertTrue(hostos.nameable(LONG))
+        self.assertTrue(hostos.nameable("caf" + chr(0xDCE9)))  # a byte the filesystem gave back
+
     def test_a_real_file_is_still_answered(self):
         here = Path(__file__)
         self.assertTrue(hostos.is_file(here))

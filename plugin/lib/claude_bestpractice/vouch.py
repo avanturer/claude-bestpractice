@@ -185,8 +185,9 @@ def _program(argv: list[str]) -> str:
 
 
 def _resolve(here: Path, token: str) -> Path | None:
-    """Where a path-shaped argument points, or None when it cannot be reasoned about."""
-    if token.startswith("~"):
+    """Where a path-shaped argument points, or None when it cannot be reasoned about: a home
+    to expand, or a word no file can be named (`hostos.nameable`)."""
+    if token.startswith("~") or not hostos.nameable(token):
         return None
     # A glob is answered by its fixed prefix: `/etc/*` is outside the repository whether or
     # not anything matches it, and the alternative — treating an unmatched glob as a
