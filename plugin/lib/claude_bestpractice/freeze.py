@@ -1194,12 +1194,12 @@ class _Walk:
         envs: dict[str, dict[str, set[str]]] = {name: {} for name in names}
         last = envs
         for _ in range(len(names) + 2):
-            passed = {name: self._one_pass(name, trees[name], envs) for name in names}
+            passed = {name: _capped(self._one_pass(name, trees[name], envs)) for name in names}
             if passed == envs:
                 break
             last, envs = envs, passed
         else:
-            envs = {name: _union(last[name], envs[name]) for name in names}
+            envs = {name: _capped(_union(last[name], envs[name])) for name in names}
         self._envs.update(envs)
 
     def _import_closure(self, rel: str, tree: ast.AST | None) -> dict[str, ast.AST]:
@@ -1505,6 +1505,18 @@ def _python_paths(tree: ast.AST, rel: str, walk: _Walk) -> tuple[set[str], set[s
         loaders |= _loader_dirs(node, env)
         globs |= _listing(node, env)
     return opened | walk.matching(sorted(globs)), loaders
+
+
+# The most static paths one name may hold. Two modules that each extend a name they import from the
+# other double it on every pass: unbounded, 26 helpers made it two million paths and 26 s.
+MOST_PATHS_A_NAME = 32
+
+
+def _capped(env: dict[str, set[str]]) -> dict[str, set[str]]:
+    """`env` with each name's paths cut to the `MOST_PATHS_A_NAME` that sort first, so a pass
+    stays small and the cut is the same whatever order the files were read in."""
+    return {name: paths if len(paths) <= MOST_PATHS_A_NAME else set(sorted(paths)[:MOST_PATHS_A_NAME])
+            for name, paths in env.items()}
 
 
 def _union(first: dict[str, set[str]], second: dict[str, set[str]]) -> dict[str, set[str]]:

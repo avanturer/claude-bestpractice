@@ -35,4 +35,5 @@ test-shaped import froze `testcount.py`.
 A file reached by a name computed at run time (`load(case)` over a parametrized list built in
 code), a module imported by a computed name, an alias nothing maps, a path from configuration, a
 `jest.config.js` or a `tsconfig` `extends` is not held. A loader matches by name, so card B's
-`a.json` in a directory A's loader opens is held when A spells `'a'`.
+`a.json` in a directory A's loader opens is held when A spells `'a'`. A name holds at most
+32 static paths (`MOST_PATHS_A_NAME`), the first by sort.

@@ -400,6 +400,22 @@ class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
         self.assertLess(time.monotonic() - started, 2.0)
         self.assertHolds(held, "tests/data/c.json")
 
+    def test_two_modules_extending_a_name_from_each_other_stay_bounded(self):
+        """Each extends, under an `if`, the name it imports from the other: unbounded, the set of
+        paths doubled on every pass, two million of them and 26 s for 26 helpers."""
+        self.write("tests/a.py", "import os\nfrom b import R\nif os.environ.get('X'):\n"
+                   "    R = R / 'a'\n")
+        self.write("tests/b.py", "import os\nfrom pathlib import Path\ntry:\n    from a import R\n"
+                   "except ImportError:\n    R = Path(__file__).parent\n"
+                   "if os.environ.get('Y'):\n    R = R / 'b'\n")
+        for index in range(26):
+            self.write(f"tests/h{index}.py", "from a import R\n")
+        self.write("tests/test_t.py", "".join(f"import h{index}\n" for index in range(26))
+                   + "from a import R\nDATA = R / 'x.json'\n")
+        started = time.monotonic()
+        self.held("tests/test_t.py")
+        self.assertLess(time.monotonic() - started, 2.0)
+
     def test_a_name_rebound_after_its_imports_settle_is_the_same_in_any_order(self):
         self.write("tests/a.py",
                    "from pathlib import Path\nROOT = Path(__file__).parent / 'adir'\n")
