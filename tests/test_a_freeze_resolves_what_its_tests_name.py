@@ -453,6 +453,23 @@ class TestNoLoaderHoldsAnotherCardsFiles(HeldCase):
         self.held("tests/t.test.ts")
         self.assertLess(time.monotonic() - started, 5.0)
 
+    def test_a_quote_left_open_hides_no_other_kind_on_its_line(self):
+        self.write("tests/fixtures/x.json", "{}\n")
+        self.write("tests/t.test.js", "// don't read \"fixtures/x.json\" twice\n")
+        self.assertHolds(self.held("tests/t.test.js"), "tests/fixtures/x.json")
+
+    def test_many_folders_and_bare_globs_are_matched_in_time(self):
+        """Every named folder times every bare glob times every file took seconds (#455 review)."""
+        for folder in range(100):
+            for index in range(8):
+                self.write(f"tests/f{folder}/{index}.json", "{}\n")
+        names = "".join(f"'f{folder}', " for folder in range(100))
+        globs = "".join(f"'*{index}.json', " for index in range(160))
+        self.write("tests/t.test.js", f"const a = [{names}];\nconst b = [{globs}];\n")
+        started = time.monotonic()
+        self.held("tests/t.test.js")
+        self.assertLess(time.monotonic() - started, 2.0)
+
     def test_a_name_rebound_after_its_imports_settle_is_the_same_in_any_order(self):
         self.write("tests/a.py",
                    "from pathlib import Path\nROOT = Path(__file__).parent / 'adir'\n")

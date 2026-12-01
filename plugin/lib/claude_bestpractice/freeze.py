@@ -1155,7 +1155,8 @@ class _Walk:
         self.loaders: set[str] = set()
         self.literals: set[str] = set()
         self._parsed: dict[str, Any] = {}
-        self._envs: dict[str, dict[str, str]] = {}
+        self._envs: dict[str, dict[str, set[str]]] = {}
+        self._under: dict[str, list[str]] = {}
 
     def bases(self, here: str) -> list[str]:
         """Where a path or module named in a file of `here` is looked for: its directory, each
@@ -1163,8 +1164,11 @@ class _Walk:
         return [*_above(here), *self.projects]
 
     def under(self, folder: str) -> list[str]:
-        prefix = f"{folder}/" if folder else ""
-        return sorted(rel for rel in self.files if rel.startswith(prefix))
+        """The files below `folder`, sorted; each folder is listed once per walk."""
+        if folder not in self._under:
+            prefix = f"{folder}/" if folder else ""
+            self._under[folder] = sorted(rel for rel in self.files if rel.startswith(prefix))
+        return self._under[folder]
 
     def loaded(self) -> set[str]:
         """The files of a directory a loader joins a run-time name onto (`FIX / name`) that a
@@ -1268,8 +1272,8 @@ class _Walk:
     def matching(self, patterns: list[str] | list[str | None]) -> set[str]:
         """The files a glob of `patterns` (paths from the root, None for none) matches, as
         `pathlib` globs."""
-        wanted = [pattern for pattern in patterns if pattern is not None]
-        return {rel for rel in self.files if any(_glob_matches(pattern, rel) for pattern in wanted)}
+        return {rel for pattern in patterns if pattern is not None
+                for rel in self.under(_fixed_head(pattern)) if _glob_matches(pattern, rel)}
 
     def json_of(self, rel: str, commented: bool) -> Any:
         """The data of the JSON file `rel`, None where it is not JSON; `commented`: read as
@@ -2041,6 +2045,14 @@ def _inside(path: str, folder: str) -> bool:
     return path != folder and (not folder or path.startswith(folder + "/"))
 
 
+def _fixed_head(pattern: str) -> str:
+    """The directory a glob's matches all lie below: its parts before the first with a wildcard,
+    its last part apart. Matching looks only there, not at the whole tree once per glob."""
+    parts = pattern.split("/")[:-1]
+    head = list(itertools.takewhile(lambda part: not any(char in part for char in "*?["), parts))
+    return "/".join(head)
+
+
 def _glob_matches(pattern: str, rel: str) -> bool:
     """Whether the path `rel` matches `pattern`, a `pathlib` glob: `*` and `?` within one
     directory, a `**` part across any number. Read part by part and each part by one pointer per
@@ -2082,25 +2094,37 @@ _A_QUOTE = re.compile("[\"'`]")
 def _quoted_strings(text: str) -> Iterator[tuple[str, str]]:
     """(the quote, the body) of each string in `text` quoted by `"`, `'` or a backtick on one
     line, a backslash escaping the next character. One pass: a quote left open ends its line's
-    reading, where a regular expression retried from every later quote, quadratic on a line of
-    `\\"` (#455 review)."""
+    reading for its kind alone, where a regular expression retried from every later quote,
+    quadratic on a line of `\\"` (#455 review)."""
     at = 0
+    dead: dict[str, int] = {}
     while True:
         found = _A_QUOTE.search(text, at)
         if found is None:
             return
         opened = found.start()
         quote, scan = text[opened], opened + 1
-        while scan < len(text) and text[scan] not in (quote, "\n"):
-            scan += 2 if text[scan] == "\\" and text[scan + 1:scan + 2] != "\n" else 1
+        if opened < dead.get(quote, -1):
+            at = opened + 1
+            continue
+        scan = _closing(text, scan, quote)
         if scan < len(text) and text[scan] == quote:
             yield quote, text[opened + 1:scan]
             at = scan + 1
         else:
-            newline = text.find("\n", scan)
-            if newline < 0:
-                return
-            at = newline + 1
+            # Open to its line's end: no later quote of its kind on the line closes anything, so
+            # that kind is passed over there, and the others are still read (`// don't "a.json"`).
+            line_end = text.find("\n", opened)
+            dead[quote] = len(text) if line_end < 0 else line_end
+            at = opened + 1
+
+
+def _closing(text: str, scan: int, quote: str) -> int:
+    """Where the string opened before `scan` by `quote` closes, or the line ends, or the text does:
+    a backslash escapes the next character, a newline excepted."""
+    while scan < len(text) and text[scan] not in (quote, "\n"):
+        scan += 2 if text[scan] == "\\" and text[scan + 1:scan + 2] != "\n" else 1
+    return scan
 
 
 def _owned(walk: _Walk, rel: str) -> set[str]:
