@@ -19,7 +19,7 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import freeze, mergecheck, plan
+from claude_bestpractice import freeze, plan
 
 NEW_SYMBOL = "from app.core import new\n\n\ndef test_new():\n    assert new() == 2\n"
 OLD_BEHAVIOUR = "from app.core import old\n\n\ndef test_old():\n    assert old() == 1\n"
@@ -41,7 +41,6 @@ class FrozenCase(RepoCase):
         self.write("tests/conftest.py", "import sys, pathlib\n"
                    "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))\n")
         self.commit("product code")
-        git(["switch", "-q", "-c", "feat/x"], self.repo)
         self.card = plan.add(self.ctx(), "the new symbol", done_when="new() is 2").id
 
     def freeze_cli(self, *args: str) -> subprocess.CompletedProcess:
@@ -195,10 +194,11 @@ class TestARiskyPathWrittenUnplannedIsSaidOnce(FrozenCase):
 
 
 class TestAFreezeIsMadeOnABranch(FrozenCase):
-    """The merge of a branch reads its freeze (`freeze.of_branch`): one made on the trunk or on a
-    detached HEAD would be read by no merge, so it is not made."""
+    """The merge of a branch reads its freeze (`freeze.of_branch`): one made on a detached HEAD,
+    or on a trunk the founder keeps for merges (`protect_trunk`), would be read by no merge."""
 
-    def test_on_the_trunk_or_a_detached_head_nothing_is_frozen(self):
+    def test_on_a_protected_trunk_or_a_detached_head_nothing_is_frozen(self):
+        self.configure(protect_trunk=True)
         self.write("tests/test_new.py", NEW_SYMBOL)
         for where, said in ((["switch", "-q", "main"], "trunk"),
                             (["switch", "-q", "--detach"], "detached")):
@@ -208,6 +208,12 @@ class TestAFreezeIsMadeOnABranch(FrozenCase):
                 self.assertEqual(1, done.returncode, done.stdout)
                 self.assertIn(said, done.stdout + done.stderr)
                 self.assertIsNone(self.record())
+
+    def test_on_a_trunk_the_founder_commits_to_it_is(self):
+        self.configure(protect_trunk=False)
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        self.frozen("tests/test_new.py")
+        self.assertEqual("main", self.record()["branch"])
 
 
 class TestNothingIsRefusedAtWrite(FrozenCase):
@@ -264,7 +270,8 @@ class TestEachCardHasItsOwnFreeze(FrozenCase):
 
 class TestAFreezeLivesUntilItsBranchMerges(FrozenCase):
     """Its blobs are what the merge reads a frozen test against: a card done keeps them until its
-    branch merges; a card withdrawn, whose work no pull request carries, lets them go."""
+    branch merges (`pullrequest.settle`, in `test_a_frozen_test_is_judged_by_its_review.py`); a
+    card withdrawn, whose work no pull request carries, lets them go."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -281,15 +288,6 @@ class TestAFreezeLivesUntilItsBranchMerges(FrozenCase):
     def test_a_card_withdrawn_ends_its_freeze(self):
         taken = plan.withdraw_filed(self.ctx(), "", lambda task: task.id == self.card)
         self.assertEqual([self.card], [task.id for task in taken])
-        self.assertIsNone(self.record())
-
-    def test_a_merge_that_ran_ends_the_freezes_of_its_branch_alone(self):
-        held = {"mergecheck": {"branch": self.branch}}
-        mergecheck.after_the_merge(self.ctx(), held, merged=False)
-        self.assertIsNotNone(self.record())
-        mergecheck.after_the_merge(self.ctx(), {"mergecheck": {"branch": "feat/other"}}, merged=True)
-        self.assertIsNotNone(self.record())
-        mergecheck.after_the_merge(self.ctx(), held, merged=True)
         self.assertIsNone(self.record())
 
 

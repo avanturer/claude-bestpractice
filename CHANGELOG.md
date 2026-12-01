@@ -65,11 +65,11 @@ its items below; the founder merges the chain whole.
   an `independent-reviewer` is needed when the diff changes or deletes a test the merge-base had,
   holds a frozen test other than by its blob or not at all (deleted, renamed), touches a runner's
   file by its name (`conftest.py`, `pytest.toml`, `vite.config.*`, `.mocharc*`, …), or moves a
-  runner's section (`pyproject.toml`, `setup.cfg`, `package.json` jest). Its brief carries the
+  runner's section (`pyproject.toml`, `setup.cfg`; `package.json` jest, mocha and `test*` scripts). Its brief carries the
   command that shows those changes and asks whether a test is weakened; a weakened test is a
-  blocking finding. `claude-bp freeze` refuses on the trunk and on a detached HEAD. A freeze lives
-  until its branch merges, here or on GitHub's page (`pullrequest.reconcile`); withdrawing its
-  card ends it. Cost: before the merge, the Stop counts green on a weakened test. No repair: a
+  blocking finding. `claude-bp freeze` refuses on a detached HEAD, and on the trunk under
+  `protect_trunk`. A freeze lives until its pull request is settled merged, here or on GitHub's
+  page (`pullrequest.settle`); withdrawing its card ends it. Cost: before the merge, the Stop counts green on a weakened test. No repair: a
   lifted freeze is skipped where it is read. Repairs 0060, 0063, 0067 and 0069 are deleted.
 
 ## v2.28.0

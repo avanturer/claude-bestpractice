@@ -454,12 +454,18 @@ def _number_unheard(record: dict[str, Any]) -> bool:
 
 def settle(ctx: GitContext, branch: str, state: str, by: str = "") -> None:
     """Discharge the obligation — merged, or closed without merging. `by` says how, where that
-    is not GitHub's word or the trunk's (`GONE`). Its hand-off leaves the board with it."""
+    is not GitHub's word or the trunk's (`GONE`). Its hand-off leaves the board with it, and
+    merged, the freezes of its branch (`freeze.merged`): by this gate, on GitHub's page or by
+    `--auto`."""
+    from . import freeze
+
     record = _record_of(ctx, branch)
     if record and record.get("state") == OPEN:
         _write(ctx, {**record, "state": state, "settled_at": time.time(),
                      **({SETTLED_BY: by} if by else {})})
         _close_hand_offs(ctx, {branch, local_branch(record)})
+        if state == MERGED:
+            freeze.merged(ctx, local_branch(record))
 
 
 # How the board item the Stop gate files at a hand-off begins, the branch after it.
@@ -588,7 +594,6 @@ def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
     So is the number GitHub writes into the trunk's history when it merges one, which is the
     one answer a squash-merged branch that is still here gives (`_merged_by_number`).
     """
-    from . import freeze
     from .gitctx import known_branches
 
     settled: list[str] = []
@@ -597,13 +602,12 @@ def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
     merged = _merged_by_number(ctx, live)
     for record in live:
         name = str(record.get("branch") or "")
-        gone = present is not None and not {name, local_branch(record)} & present
-        if _as_number(record.get("number")) in merged or not gone and landed(
-                ctx, record, by_content=not branch or branch in (name, local_branch(record))):
+        if _as_number(record.get("number")) in merged:
             settle(ctx, name, MERGED)
-            freeze.merged(ctx, local_branch(record))  # merged on GitHub's page or by `--auto`
-        elif gone:
+        elif present is not None and not {name, local_branch(record)} & present:
             settle(ctx, name, CLOSED, by=GONE)
+        elif landed(ctx, record, by_content=not branch or branch in (name, local_branch(record))):
+            settle(ctx, name, MERGED)
         else:
             continue
         settled.append(name)

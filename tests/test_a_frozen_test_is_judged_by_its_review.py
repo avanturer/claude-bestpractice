@@ -8,6 +8,7 @@ text, and asked whether a test is weakened; a weakened test is a blocking findin
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import unittest
@@ -149,3 +150,56 @@ class TestAMergeElsewhereEndsTheFreeze(TestsCase):
         git(["checkout", "-q", "feat/x"], self.repo)
         self.assertEqual(["feat/x"], pullrequest.reconcile(self.ctx(), "feat/x"))
         self.assertEqual([], freeze.of_branch(self.ctx(), "feat/x"))
+
+
+class TestAPackageJsonsRunners(TestsCase):
+    """jest's key, mocha's key and the `test*` scripts: `--exclude` in `npm test` is the same
+    rigging as `--deselect` in pytest's `addopts` (the second review's P1, P2)."""
+
+    def on_the_trunk(self, rel: str, text: str) -> None:
+        git(["checkout", "-q", "main"], self.repo)
+        self.write(rel, text)
+        self.commit(f"{rel} on the trunk")
+        git(["checkout", "-q", "-B", "feat/x", "main"], self.repo)
+
+    def test_a_test_script_that_excludes_a_test(self):
+        package = {"name": "a", "scripts": {"test": "vitest run", "build": "vite build"}}
+        self.on_the_trunk("package.json", json.dumps(package))
+        package["scripts"]["test"] = "vitest run --exclude src/pay.test.ts"
+        self.ready({"package.json": json.dumps(package)})
+        self.assertIn("package.json", self.needs_a_review())
+
+    def test_a_mocha_key_that_ignores_a_test(self):
+        self.ready({"package.json": json.dumps({"name": "a",
+                                                "mocha": {"ignore": ["test/pay.spec.js"]}})})
+        self.assertIn("package.json", self.needs_a_review())
+
+    def test_the_rest_of_package_json_merges_unreviewed(self):
+        package = {"name": "a", "scripts": {"test": "vitest run", "build": "vite build"}}
+        self.on_the_trunk("package.json", json.dumps(package))
+        package["scripts"]["build"] = "vite build --minify"
+        package["version"] = "2.0.0"
+        self.ready({"package.json": json.dumps(package)})
+        self.assert_merges()
+
+
+class TestAMergeSettledEndsTheFreeze(TestsCase):
+    def test_merged_lets_its_branch_go_and_closed_does_not(self):
+        self.ready({"tests/test_new.py": NEW})
+        self.frozen()
+        pullrequest.settle(self.ctx(), "feat/x", pullrequest.CLOSED)
+        self.assertEqual(1, len(freeze.of_branch(self.ctx(), "feat/x")))
+
+    def test_the_gates_own_merge_settles_it_merged(self):
+        self.ready({"tests/test_new.py": NEW})
+        self.frozen()
+        pullrequest.settle(self.ctx(), "feat/x", pullrequest.MERGED)
+        self.assertEqual([], freeze.of_branch(self.ctx(), "feat/x"))
+
+
+class TestAnExistingTestRenamed(TestsCase):
+    def test_renamed_and_weakened_is_read_as_the_merge_bases_test(self):
+        """The second review's P3."""
+        git(["mv", "tests/test_old.py", "tests/test_renamed.py"], self.repo)
+        self.ready({"tests/test_renamed.py": "def test_old():\n    pass\n"})
+        self.assertIn("tests/test_old.py", self.needs_a_review())

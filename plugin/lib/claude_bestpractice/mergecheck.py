@@ -170,17 +170,15 @@ _DECIDES_GREEN = re.compile(
 
 @dataclass
 class Judged:
-    """What `judge` found: `problems` hold the merge, `migration_word` is the `+migration`
-    it is allowed on, spent once it has run, and `branch` the pull request's, whose freezes go
-    once it has merged."""
+    """What `judge` found: `problems` hold the merge, and `migration_word` is the `+migration`
+    it is allowed on, spent once it has run."""
 
     problems: list[str] = field(default_factory=list)
     migration_word: bool = False
-    branch: str = ""
 
     def held(self) -> dict[str, Any]:
         """What the held merge carries to `after_the_merge`."""
-        return {"migration_word": self.migration_word, "branch": self.branch}
+        return {"migration_word": self.migration_word}
 
 
 @dataclass
@@ -208,7 +206,7 @@ def judge(ctx: GitContext, record: dict[str, Any], base: str, branch: str, sessi
     """Everything the pull request of `branch` (its record `record`, merging into `base`) says
     against its merge now. Asked in the tree the merge runs in; `session_id` and
     `transcript_path` are the merging chat's, whose founder's words are read back first."""
-    judged = Judged(branch=branch)
+    judged = Judged()
     diff = _diff_of(ctx, record, base, branch)
     if not diff.head:
         return judged
@@ -707,7 +705,7 @@ def _tests_line(ctx: GitContext, record: dict[str, Any], room: int) -> str:
     for kept in range(len(items), 0, -1):
         rest = f"; {len(items) - kept} more are among `git diff {left[:12]} HEAD`" \
             if kept < len(items) else ""
-        text = f"{head}: `{freeze.changes_command(ctx, dict(items[:kept]), left)}`{rest}."
+        text = f"{head}: `{freeze.changes_command(dict(items[:kept]), left)}`{rest}."
         if len(text) <= room:
             return text
     text = f"{head} are among `git diff {left[:12]} HEAD`."
@@ -715,7 +713,7 @@ def _tests_line(ctx: GitContext, record: dict[str, Any], room: int) -> str:
 
 
 def _tests_changed(ctx: GitContext, branch: str, trunk: str, head: str,
-                   changed: dict[str, int]) -> tuple[dict[str, str], str]:
+                   changed: dict[str, int]) -> tuple[dict[str, tuple[str, bool]], str]:
     """(`freeze.changed_tests` of the diff from `trunk` to `head`, the merge-base it is read
     from); ({}, "") where git names no merge-base."""
     from . import freeze
@@ -1034,17 +1032,12 @@ def _called(held: dict[str, Any]) -> str:
     return f"#{held['number']}" if held.get("number") else f"the pull request of {held.get('branch')}"
 
 
-def after_the_merge(ctx: GitContext, merge: dict[str, Any], merged: bool = False) -> None:
-    """Once a merge has run: give its lane back, spend the `+migration` it was allowed on, and
-    where it `merged`, let go of the freezes of its branch (`freeze.merged`)."""
+def after_the_merge(ctx: GitContext, merge: dict[str, Any]) -> None:
+    """Once a merge has run: give its lane back, and spend the `+migration` it was allowed on."""
     _give_back_the_lane(ctx, str(merge.get("session") or ""))
     held = merge.get("mergecheck") if isinstance(merge.get("mergecheck"), dict) else {}
     if held.get("migration_word"):
         config.clear_switch(ctx, config.APPROVE_MIGRATION)
-    if merged and held.get("branch"):
-        from . import freeze
-
-        freeze.merged(ctx, str(held["branch"]))
 
 
 # ---------------------------------------------------------------------------------------------

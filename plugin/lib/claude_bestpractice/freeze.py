@@ -9,11 +9,11 @@ on the baseline code, with no product file changed since the baseline.
 The record, in Tier B, one per tree AND card (`record_path`, the only place a freeze file is
 named), holds each acceptance test's git blob, written into the object store, and the branch it
 was made on. Nothing refuses a write to a frozen test, and the Stop does not read the freeze
-(decision 0164): the merge does. A pull request whose diff changes a test the merge-base had, a
-frozen test away from its blob, or a runner's section (`_SECTIONS`, by `section_hash`) waits for
-an `independent-reviewer`'s verdict on it at any size (`changed_tests`, `mergecheck._route`), and
-the reviewer's brief hands it the command that shows those changes (`changes_command`). A
-conftest and a runner's own file go through `mergecheck.decides_green`.
+(decision 0164): the merge does. A pull request whose diff changes or deletes a test the
+merge-base had, holds a frozen test away from its blob or not at all, touches a runner's file
+(`frozen_by_name`) or moves a runner's section (`_SECTIONS`, by `section_hash`) waits for an
+`independent-reviewer`'s verdict on it at any size (`changed_tests`, `mergecheck._route`), and
+the reviewer's brief hands it the command that shows those changes (`changes_command`).
 
 A freeze lives until its branch merges (`merged`) or its card is withdrawn (`ended`). Only pytest
 and go tests are run here; other runners' tests are kept by blob and answered for by the
@@ -64,6 +64,9 @@ _RUNNER_CONFIG = re.compile(
 # by their pytest section, each named as pytest reads it.
 _SECTIONS = {"pyproject.toml": "tool.pytest", "setup.cfg": "tool:pytest", "tox.ini": "pytest",
              "package.json": "jest"}
+# What else of `package.json` runs the tests: mocha's key, and the scripts `npm test` and its kin
+# run, where `--exclude` is the same rigging as pytest's `--deselect`.
+_PACKAGE_RUNNERS = ("jest", "mocha")
 
 # What a run that cannot import a symbol says, in Python: the module it looked in.
 _MISSING = re.compile(r"cannot import name '\w+' from '(?P<module>[\w.]+)'"
@@ -281,7 +284,7 @@ def section_hash(rel: str, text: str) -> str:
     Python 3.11, which has no `tomllib`: stricter, never looser."""
     name = PurePosixPath(rel).name
     try:
-        body = json.dumps(runner_section(name, text, _SECTIONS[name]), sort_keys=True, default=str)
+        body = json.dumps(_runners_part(name, text), sort_keys=True, default=str)
     except (ValueError, configparser.Error):
         body = text
     return hashlib.sha1(body.encode("utf-8", "surrogateescape")).hexdigest()
@@ -289,6 +292,18 @@ def section_hash(rel: str, text: str) -> str:
 
 class Unreadable(ValueError):
     """No reader of this file's grammar is at hand."""
+
+
+def _runners_part(name: str, text: str) -> Any:
+    """What of the shared config file `name` configures a runner: its `_SECTIONS` entry; of
+    `package.json`, jest's and mocha's keys and the `test*` scripts."""
+    if name != "package.json":
+        return runner_section(name, text, _SECTIONS[name])
+    data = json.loads(text)
+    scripts = _dotted(data, "scripts")
+    return {**{key: _dotted(data, key) for key in _PACKAGE_RUNNERS},
+            "scripts": {key: value for key, value in scripts.items() if key.startswith("test")}
+            if isinstance(scripts, dict) else None}
 
 
 def runner_section(name: str, text: str, section: str) -> Any:
@@ -350,44 +365,42 @@ def _edited(text: str, edit: Any) -> str:
 
 
 def changed_tests(ctx: GitContext, branch: str, left: str, head: str,
-                  changed: list[str]) -> dict[str, str]:
+                  changed: list[str]) -> dict[str, tuple[str, bool]]:
     """Each test change of a pull request's diff that an `independent-reviewer` must read whatever
     its size, by path, with what it is read against: a test file the merge-base `left` had,
     changed or deleted, a runner's file (`frozen_by_name`) and a section file whose runner's
     section moved, against `left`; a test frozen on `branch` that `head` holds other than its
-    blob, or not at all (deleted, renamed), against that blob. `changed` is the diff's files; {}
-    where none is such a change."""
+    blob, or not at all (deleted, renamed), against that blob. Each with whether `head` holds it.
+    `changed` is the diff's files; {} where none is such a change."""
     tests = [rel for rel in changed if testcount.a_test_path(rel, ctx)]
-    found = dict.fromkeys(_blobs_at(ctx, left, tests) if tests else {}, left)
-    found.update({rel: left for rel in changed if frozen_by_name(rel)})
-    found.update({rel: left for rel in changed if PurePosixPath(rel).name in _SECTIONS
+    found = dict.fromkeys(_blobs_at(ctx, left, tests) if tests else {}, (left, True))
+    found.update({rel: (left, True) for rel in changed if frozen_by_name(rel)})
+    found.update({rel: (left, True) for rel in changed if PurePosixPath(rel).name in _SECTIONS
                   and _section_at(ctx, left, rel) != _section_at(ctx, head, rel)})
-    found.update({rel: sha for rel, sha in _off_their_blobs(ctx, branch, head).items()
+    found.update({rel: off for rel, off in _off_their_blobs(ctx, branch, head).items()
                   if rel not in found})
     return dict(sorted(found.items()))
 
 
-def _off_their_blobs(ctx: GitContext, branch: str, head: str) -> dict[str, str]:
+def _off_their_blobs(ctx: GitContext, branch: str, head: str) -> dict[str, tuple[str, bool]]:
     """Each test frozen on `branch` that `head` holds other than its frozen blob or not at all,
-    with that blob."""
+    with that blob and whether `head` holds it."""
     held = {rel: sha for record in of_branch(ctx, branch)
             for rel, sha in (record.get("paths") or {}).items()}
     now = _blobs_at(ctx, head, list(held)) if held else {}
-    return {rel: sha for rel, sha in held.items() if now.get(rel) != sha}
+    return {rel: (sha, rel in now) for rel, sha in held.items() if now.get(rel) != sha}
 
 
-def changes_command(ctx: GitContext, changes: dict[str, str], left: str) -> str:
+def changes_command(changes: dict[str, tuple[str, bool]], left: str) -> str:
     """The command that shows each change of `changes` (`changed_tests`) at the tree's HEAD: one
     `git diff` from the merge-base `left` over the paths read against it; for each frozen test,
-    a `git diff` from its blob, or `git show` of the blob where HEAD no longer has the file.
+    a `git diff` from its blob, or `git show` of the blob where HEAD no longer holds the file.
     "" for none."""
-    since = [rel for rel, base in changes.items() if base == left]
-    frozen = {rel: base for rel, base in changes.items() if base != left}
-    present = _blobs_at(ctx, "HEAD", list(frozen)) if frozen else {}
+    since = [rel for rel, (base, _) in changes.items() if base == left]
     lines = [f"git diff {left[:12]} HEAD -- {' '.join(shlex.quote(rel) for rel in since)}"] \
         if since else []
-    lines += [f"git diff {base[:12]} {shlex.quote('HEAD:' + rel)}" if rel in present
-              else f"git show {base[:12]}" for rel, base in frozen.items()]
+    lines += [f"git diff {base[:12]} {shlex.quote('HEAD:' + rel)}" if here
+              else f"git show {base[:12]}" for rel, (base, here) in changes.items() if base != left]
     return "; ".join(lines)
 
 
@@ -453,12 +466,14 @@ def freeze(ctx: GitContext, card: str, named: list[str], refactor: bool,
 
 
 def _no_branch(ctx: GitContext) -> str:
-    """Why this tree has no branch a pull request could merge a freeze from; "" where it has."""
-    from . import gitpolicy
+    """Why this tree has no branch a pull request could merge a freeze from; "" where it has. The
+    trunk counts only where the founder keeps it for merges (`protect_trunk`)."""
+    from . import config, gitpolicy
 
     if ctx.branch in ("", "HEAD"):
         return "this tree is on a detached HEAD"
-    return f"this tree is on the trunk, {ctx.branch}" if gitpolicy.on_trunk(ctx) else ""
+    return f"this tree is on the trunk, {ctx.branch}" \
+        if config.load(ctx).protect_trunk and gitpolicy.on_trunk(ctx) else ""
 
 
 def _beside(ctx: GitContext, card: str) -> tuple[plan.Task | None, list[dict[str, Any]]]:

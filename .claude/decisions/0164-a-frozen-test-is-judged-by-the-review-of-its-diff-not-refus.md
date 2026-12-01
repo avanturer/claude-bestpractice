@@ -15,15 +15,16 @@ test reaches (`reached`/`_Walk`) and the Stop's verdict over a moved freeze. **T
 branch other than by its blob or not at all (deleted, renamed), touches a runner's file by its
 name (`frozen_by_name`: `conftest.py`, `pytest.ini`, `pytest.toml`, `vite.config.*`,
 `vitest.workspace.*`, `cypress.config.*`, `.mocharc*`, `karma.conf.*`, …), or moves a runner's
-section by `section_hash` (`pyproject.toml`, `setup.cfg`, `package.json` jest). What
+section by `section_hash` (`pyproject.toml`, `setup.cfg`; of `package.json`, jest's and mocha's
+keys and the `test*` scripts). What
 `decides_green` names (conftest, CI, Makefile) needs the founder's word besides. The reviewer's brief carries the command that shows those changes, never
 their text, and asks whether a test is weakened (an assert loosened, parameters narrowed, a skip
 or xfail, the project's own package mocked, a branch on `TESTING`/`PYTEST_CURRENT_TEST`); a
 weakened test is a blocking finding, which holds the merge (0161). **A freeze is made on a
-branch**: on the trunk or a detached HEAD `claude-bp freeze` refuses, as no merge would read it.
-**It lives until its branch merges**, by this gate (`mergecheck.after_the_merge`) or elsewhere,
-GitHub's page or `--auto` (`pullrequest.reconcile`), both through `freeze.merged`; withdrawing
-its card ends it. No repair: a lifted record is skipped wherever records are read. Repairs 0060,
+branch**: on a detached HEAD, and on the trunk where `protect_trunk` keeps it for merges,
+`claude-bp freeze` refuses, as no merge would read it. **It lives until its branch merges**, by
+this gate, on GitHub's page or by `--auto`: `pullrequest.settle` lets it go when it records the
+pull request merged (`freeze.merged`); withdrawing its card ends it. No repair: a lifted record is skipped wherever records are read. Repairs 0060,
 0063, 0067 and 0069 are deleted.
 
 ## Why
@@ -42,3 +43,5 @@ itself: an independent reviewer judges, and the merge gate blocks on its finding
 
 ## Cost accepted
 Before the merge, the Stop counts green on a weakened test. The merge is where it is caught.
+A freeze is found by the branch it was made on: a branch renamed after the freeze leaves it
+unread, and a change to its frozen tests is read only as the merge-base reads them.
