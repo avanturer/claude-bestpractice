@@ -2954,6 +2954,10 @@ def main() -> None:
     if target and event.tool_name in WRITE_TOOLS:
         with contextlib.suppress(OSError, store.LockTimeout):
             plan.note_written(ctx, event.session_id, [target])
+        # And for the freezes here: only a card's own Write or Edit makes a changed product
+        # file another card's and leaves a card's amend window open (card 0068).
+        with contextlib.suppress(OSError, store.LockTimeout):
+            freeze.note_written(ctx, event.session_id, [target])
 
     # Last, and only here. `allow_tool` ends the permission pipeline, so a vouch placed any
     # earlier would walk past this gate's own refusals — the credential scan, the leases,

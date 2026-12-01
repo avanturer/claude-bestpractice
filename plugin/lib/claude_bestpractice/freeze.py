@@ -36,6 +36,9 @@ only adds tests, helpers and imports under new names (`weakening`, read against 
 goes through without it, lifts nothing and spends nothing, and is not read as moved at the Stop
 nor put back by `--restore`. Any other write is refused as before, naming in one line what it
 would weaken. A shell line, a file that is not Python and a new runner file still take the word.
+After review (card 0068): an added `from X import` takes only the standard library or product
+code, a decorator only marks, a literal fixture or a patch, both texts are read as bytes in UTF-8,
+and only another card's own Write or Edit (`note_written`) leaves a window open.
 What the trunk carried in since the freeze is the trunk's, not an edit (`_reconciled`). Only
 pytest and go tests are run here; other runners' tests are frozen by hash and answered for by the
 repository's own `make ci` (decision 0121).
@@ -46,17 +49,22 @@ from __future__ import annotations
 import ast
 import configparser
 import hashlib
+import importlib.util
+import io
 import itertools
 import json
 import os
 import posixpath
 import re
 import subprocess
+import sys
+import sysconfig
 import tempfile
 import time
+import tokenize
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 try:
     import tomllib
@@ -568,6 +576,17 @@ _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 # The fields a node spells an identifier in: a name read or bound, a parameter, an attribute, the
 # name of a function or class, an import's bound name, an exception's.
 _SPELLING = ("id", "arg", "attr", "name", "asname")
+# What an added `from X import name` never takes names from, the standard library's `unittest`
+# included: what defines tests, fixtures and hooks (card 0068).
+_RUNNER_MODULES = frozenset({"pytest", "_pytest", "unittest", "pluggy"})
+# The only arguments an added `pytest.fixture` takes, each a literal: no `autouse`, no `name`.
+_FIXTURE_KEYWORDS = frozenset({"scope", "params", "ids"})
+_PATCHES = frozenset({"unittest.mock.patch", "mock.patch", "patch"})
+# The names a decorator is read by, and what an addition may bind each of them to.
+_DECORATOR_ROOTS = {"pytest": {"pytest"}, "unittest": {"unittest"},
+                    "mock": {"unittest.mock", "mock"}, "patch": _PATCHES - {"patch"}}
+_UTF8 = ("utf-8", "utf-8-sig")
+Importable = Callable[[ast.ImportFrom], bool]
 
 
 def _not_additions(ctx: GitContext, held: list[tuple[dict[str, Any], str]], tool_name: str,
@@ -595,7 +614,7 @@ def _weakens(ctx: GitContext, record: dict[str, Any], rel: str, tool_name: str,
     frozen = _frozen_text(ctx, str(sha))
     if after is None or frozen is None:
         return _UNREAD
-    return weakening(frozen, after, frozen_by_name(rel))
+    return weakening(frozen, after, frozen_by_name(rel), _importable_in(ctx, rel))
 
 
 def _only_grew(ctx: GitContext, rel: str, sha: str) -> bool:
@@ -604,7 +623,7 @@ def _only_grew(ctx: GitContext, rel: str, sha: str) -> bool:
         return False
     text, frozen = _read(ctx.worktree_root / rel), _frozen_text(ctx, sha)
     return text is not None and frozen is not None \
-        and not weakening(frozen, text, frozen_by_name(rel))
+        and not weakening(frozen, text, frozen_by_name(rel), _importable_in(ctx, rel))
 
 
 def _frozen_text(ctx: GitContext, sha: str) -> str | None:
@@ -612,16 +631,27 @@ def _frozen_text(ctx: GitContext, sha: str) -> str | None:
     return text if code == 0 else None
 
 
-def weakening(frozen_text: str, text: str, runner: bool) -> str:
+def weakening(frozen_text: str | bytes, text: str | bytes, runner: bool,
+              importable: Importable | None = None) -> str:
     """What `text` does to the Python test frozen as `frozen_text` that more than adds to it, in
     one line; "" where it only adds. `runner`: a runner's file (`frozen_by_name`, a conftest).
+    `importable`: whether an added `from X import name` may take its names from X (`_importable_in`);
+    without it, only from the standard library.
 
+    Both are read as the bytes Python reads, by the coding they declare: only UTF-8, and no byte
+    order mark added or taken off (a `utf-7` line makes a comment run while the str AST stays).
     Every frozen statement stays, in order, its AST unchanged (a class: same header, its body
     judged the same way); what is new is a def, class or import at module level, or a `test*`
     method in a frozen class, binding no name the frozen text spells, none the runner calls by
-    its name, no autouse fixture, nothing decorated in a runner file. Comments and formatting are
-    not in the AST."""
-    frozen, grown = _parsed(frozen_text), _parsed(text)
+    its name, under no decorator but `pytest.mark.*`, a literal `pytest.fixture` and `patch` on a
+    test, none at all in a runner file. Comments and formatting are not in the AST."""
+    sources = [_bytes(frozen_text), _bytes(text)]
+    if None in sources:
+        return _UNREAD
+    why = _coding_refused(*sources)  # type: ignore[arg-type]
+    if why:
+        return why
+    frozen, grown = _parsed(sources[0]), _parsed(sources[1])  # type: ignore[arg-type]
     if not isinstance(frozen, ast.Module) or not isinstance(grown, ast.Module):
         return _NO_PARSE
     added: list[tuple[str, ast.stmt]] = []
@@ -632,8 +662,34 @@ def weakening(frozen_text: str, text: str, runner: bool) -> str:
         if why:
             return why
     spelled = _identifiers(frozen)
-    return next((said for said in (_addition_refused(scope, node, spelled, runner)
+    importable = importable or _importable_in(None, "")
+    return next((said for said in (_addition_refused(scope, node, spelled, runner, importable)
                                    for scope, node in added) if said), "")
+
+
+def _bytes(text: str | bytes) -> bytes | None:
+    """The bytes `text` stands for: a file or blob read with `surrogateescape` goes back exact."""
+    try:
+        return text if isinstance(text, bytes) else text.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:
+        return None
+
+
+def _coding_refused(frozen: bytes, source: bytes) -> str:
+    """A coding Python reads `source` by other than UTF-8, or a byte order mark added or taken
+    off since `frozen`: what runs is then not the text the AST was read from (card 0068)."""
+    codings = []
+    for text in (frozen, source):
+        try:
+            codings.append(tokenize.detect_encoding(io.BytesIO(text).readline)[0])
+        except SyntaxError:
+            codings.append("")
+    if codings[1] not in _UTF8:
+        return (f"declares the coding {codings[1] or 'Python cannot read'}: only UTF-8 is read "
+                "as it was frozen")
+    if (codings[0] == "utf-8-sig") != (codings[1] == "utf-8-sig"):
+        return "adds or takes off a byte order mark"
+    return ""
 
 
 def _scope_kept(frozen: list[ast.stmt], body: list[ast.stmt], scope: str,
@@ -695,17 +751,105 @@ def _identifiers(tree: ast.AST) -> set[str]:
     return names
 
 
-def _addition_refused(scope: str, node: ast.stmt, spelled: set[str], runner: bool) -> str:
-    """Why the statement added in `scope` may bend a frozen test, "" where it cannot."""
+def _addition_refused(scope: str, node: ast.stmt, spelled: set[str], runner: bool,
+                      importable: Importable) -> str:
+    """Why the statement added in `scope` may bend a frozen test, "" where it cannot; an added
+    `from X import` asked of `importable`."""
     why = _kind_refused(scope, node)
     if why:
         return why
-    bound = [alias.asname or alias.name.split(".")[0] for alias in getattr(node, "names", [])] \
-        if isinstance(node, (ast.Import, ast.ImportFrom)) else [getattr(node, "name", "")]
-    clash = next((name for name in bound if name in spelled), "")
+    return _name_refused(scope, _binds(node), spelled) or _import_refused(node, importable) \
+        or _definition_refused(_qualified(scope, getattr(node, "name", "")), node, runner)
+
+
+def _name_refused(scope: str, binds: list[tuple[str, str]], spelled: set[str]) -> str:
+    """A name bound that the frozen text spells, that the runner calls by itself, or that a
+    decorator is read by (`pytest`, `mock`, `patch`, `unittest`) bound to anything else."""
+    clash = next((name for name, _ in binds if name in spelled), "")
     if clash:
         return f"redefines {clash}"
-    return _definition_refused(_qualified(scope, getattr(node, "name", "")), node, runner)
+    called = next((name for name, _ in binds if _CALLED_BY_NAME.fullmatch(name)), "")
+    if called:
+        return f"adds {_qualified(scope, called)}, which the runner calls by its name"
+    return next((f"binds {name} to {what or 'a definition'}" for name, what in binds
+                 if name in _DECORATOR_ROOTS and what not in _DECORATOR_ROOTS[name]), "")
+
+
+def _binds(node: ast.stmt) -> list[tuple[str, str]]:
+    """(each name the statement binds, the module or name it binds it to; "" for a definition)."""
+    if isinstance(node, ast.Import):
+        return [(alias.asname or alias.name.split(".")[0],
+                 alias.name if alias.asname else alias.name.split(".")[0]) for alias in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [(alias.asname or alias.name, f"{'.' * node.level}{node.module or ''}.{alias.name}")
+                for alias in node.names]
+    return [(getattr(node, "name", ""), "")]
+
+
+def _import_refused(node: ast.stmt, importable: Importable) -> str:
+    """An added `from X import names` whose X is not the standard library or this tree's product
+    code: a test-side module's names may be fixtures, hooks or `setup_module` (card 0068)."""
+    if not isinstance(node, ast.ImportFrom) or importable(node):
+        return ""
+    names = ", ".join(alias.name for alias in node.names)
+    return (f"adds from {'.' * node.level}{node.module or ''} import {names}: names are taken "
+            "only from the standard library and this tree's product code")
+
+
+def _importable_in(ctx: GitContext | None, rel: str) -> Importable:
+    """Whether an added `from X import …` in the file `rel` takes its names from where no fixture,
+    hook or setup can come: never pytest's, pluggy's or unittest's; else every file of this tree
+    the import would run is product code (no test, support file or conftest), and with none, X
+    is the standard library. Lists the tree once, and only when asked."""
+    listing: list[set[str]] = []
+
+    def importable(node: ast.ImportFrom) -> bool:
+        if node.level == 0 and (node.module or "").split(".")[0] in _RUNNER_MODULES:
+            return False
+        if ctx is not None and not listing:
+            listing.append(set(_listed(ctx)))
+        return _imported_from_product(ctx, rel, node, listing[0] if listing else set())
+    return importable
+
+
+def _imported_from_product(ctx: GitContext | None, rel: str, node: ast.ImportFrom,
+                           files: set[str]) -> bool:
+    found = _imported_files(rel, node, files)
+    if found:
+        return all(not testcount.a_test_path(name, ctx, support=True)
+                   and PurePosixPath(name).name != "conftest.py" for name in found)
+    return node.level == 0 and _standard_library(node.module or "")
+
+
+def _imported_files(rel: str, node: ast.ImportFrom, files: set[str]) -> set[str]:
+    """The files of `files` the import `node` in `rel` may run, a relative one from its directory,
+    an absolute one under whichever directory of the tree holds its module (as a test's
+    `sys.path` may)."""
+    if node.level:
+        return _relative_import(_dir_of(rel), node, files)
+    module = node.module or ""
+    found: set[str] = set()
+    for name in [module, *(f"{module}.{alias.name}" for alias in node.names)]:
+        path = name.replace(".", "/")
+        bases = {hit[:-len(end)].rstrip("/") for end in (f"{path}.py", f"{path}/__init__.py")
+                 for hit in files if hit == end or hit.endswith("/" + end)}
+        found |= _module_files(name, sorted(bases), files)
+    return found
+
+
+def _standard_library(module: str) -> bool:
+    """Whether `module` is the standard library's: `sys.stdlib_module_names`, else (below 3.10)
+    a module Python finds built in or under its own library outside `site-packages`."""
+    top = module.split(".")[0]
+    names = getattr(sys, "stdlib_module_names", None)
+    if names is not None:
+        return top in names
+    try:
+        origin = str(getattr(importlib.util.find_spec(top), "origin", "") or "")
+    except (ImportError, ValueError):
+        return False
+    return origin in ("built-in", "frozen") or (
+        origin.startswith(sysconfig.get_paths()["stdlib"]) and "site-packages" not in origin)
 
 
 def _kind_refused(scope: str, node: ast.stmt) -> str:
@@ -724,15 +868,55 @@ def _kind_refused(scope: str, node: ast.stmt) -> str:
 
 
 def _definition_refused(qualified: str, node: ast.stmt, runner: bool) -> str:
-    """A def the runner calls by its name, an autouse fixture, a fixture in a runner file."""
-    if isinstance(node, _FUNCTIONS) and _CALLED_BY_NAME.fullmatch(node.name):
-        return f"adds {qualified}, which the runner calls by its name"
+    """A decorator other than `pytest.mark.*`, a `pytest.fixture` of literal `scope`, `params`
+    or `ids` alone, or `patch(...)` on a `test*` function; any decorator in a runner file."""
     decorators = getattr(node, "decorator_list", [])
-    if any("autouse" in ast.unparse(decorator) for decorator in decorators):
-        return f"adds {qualified}, an autouse fixture"
+    odd = next((decorator for decorator in decorators if not _known_decorator(decorator, node)),
+               None)
+    if odd is not None:
+        return (f"adds {qualified} under @{ast.unparse(odd)[:120]}: an addition takes only "
+                "pytest.mark, a pytest.fixture of literal scope, params or ids, and patch on a test")
     if runner and decorators:
         return f"adds {qualified} under a decorator in a runner file"
     return ""
+
+
+def _known_decorator(decorator: ast.expr, node: ast.stmt) -> bool:
+    call = decorator if isinstance(decorator, ast.Call) else None
+    name = _dotted_name(call.func if call else decorator)
+    if name.startswith("pytest.mark."):
+        return True
+    if name == "pytest.fixture":
+        return call is None or _a_plain_fixture(call)
+    return name in _PATCHES and call is not None and _a_test_function(node)
+
+
+def _a_plain_fixture(call: ast.Call) -> bool:
+    """`pytest.fixture(...)` given only literal `scope`, `params` or `ids`."""
+    return not call.args and all(keyword.arg in _FIXTURE_KEYWORDS and _a_literal(keyword.value)
+                                 for keyword in call.keywords)
+
+
+def _a_test_function(node: ast.stmt) -> bool:
+    return isinstance(node, _FUNCTIONS) and node.name.startswith("test")
+
+
+def _dotted_name(node: ast.expr) -> str:
+    """`a.b.c` for a chain of attributes on a name, "" for anything else."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    return ".".join([node.id, *reversed(parts)]) if isinstance(node, ast.Name) else ""
+
+
+def _a_literal(node: ast.expr) -> bool:
+    """Whether `node` is a literal. Its nesting is the parser's, which brackets bound."""
+    try:
+        ast.literal_eval(node)
+    except (ValueError, TypeError, SyntaxError, MemoryError):
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1249,18 +1433,64 @@ def amendable(ctx: GitContext, record: dict[str, Any],
 
 
 def _only_other_cards(ctx: GitContext, card: str, changed: set[str]) -> bool:
-    """Whether each of `changed` is named by an open card other than `card` and not by `card`
-    itself: a card's files, or what the ledger records as written under it. Reads the ledger, so
-    it is asked only once product code has changed since a freeze."""
-    named: dict[str, set[str]] = {}
-    for task in plan.load_all(ctx):
-        if task.state in (plan.NEXT, plan.DOING, plan.PAUSED):
-            named.setdefault(task.id, set()).update(
-                rel for rel in changed
-                if rel in task.also_wrote or any(plan.covers(path, rel) for path in task.paths))
-    own = named.pop(card, set())
-    others = set().union(*named.values())
-    return not (changed & own) and changed <= others
+    """Whether each of `changed` was written by an open card other than `card` through an Edit,
+    MultiEdit or Write (`note_written`, or the ledger's `also_wrote`), and is none of `card`'s:
+    not written under it, not among its files. A card's files no longer make a file another
+    card's: a card naming `.` named every file, and a shell line's write was then any card's
+    that named it (card 0068). Reads the ledger, so it is asked only once product code has
+    changed since a freeze."""
+    open_cards = [task for task in plan.load_all(ctx)
+                  if task.state in (plan.NEXT, plan.DOING, plan.PAUSED)]
+    written = _written_by(ctx)
+    mine = [path for task in open_cards if task.id == card for path in task.paths]
+    for rel in changed:
+        writers = _writers(rel, open_cards, written)
+        if card in writers or not writers or any(plan.covers(path, rel) for path in mine):
+            return False
+    return True
+
+
+def _writers(rel: str, open_cards: list[plan.Task], written: dict[str, list[str]]) -> set[str]:
+    """The open cards that wrote `rel` through an Edit, MultiEdit or Write."""
+    ids = {task.id for task in open_cards}
+    return {task.id for task in open_cards if rel in task.also_wrote} \
+        | {wrote for wrote in written.get(rel) or [] if wrote in ids}
+
+
+def _written_path(ctx: GitContext) -> Path:
+    """Which cards wrote each file of this tree through an Edit, MultiEdit or Write since a freeze
+    stood here: beside the freezes, under the state the gates keep a session from writing, and
+    named so that no `*.json` reader of the freezes takes it for one."""
+    return store.tier_b(ctx, DIRNAME, f"{_tag(ctx)}.written")
+
+
+def _written_by(ctx: GitContext) -> dict[str, list[str]]:
+    return _written_in(ctx, store.read_json(_written_path(ctx), default=None))
+
+
+def _written_in(ctx: GitContext, record: Any) -> dict[str, list[str]]:
+    """The cards by file of a `_written_path` record that is this tree's, {} for any other."""
+    if not isinstance(record, dict) or record.get("tree") != _tree_id(ctx):
+        return {}
+    by = record.get("by")
+    return dict(by) if isinstance(by, dict) else {}
+
+
+def note_written(ctx: GitContext, session_id: str, written: list[str]) -> None:
+    """Put each of `written` (relative to this tree), which an Edit, MultiEdit or Write of
+    `session_id` is writing, down as written by every card that session holds: what
+    `_only_other_cards` reads as another card's. Only while a freeze stands in this tree; a
+    shell line's writes never, so they leave no card's window open. `pre-tool` calls it."""
+    if not written or not records(ctx):
+        return
+    cards = [task.id for task in plan.held_by(ctx, session_id)]
+    if not cards:
+        return
+    with store.guarded_json(_written_path(ctx), default={}) as box:
+        by = _written_in(ctx, box[0])
+        for rel in written:
+            by[rel] = sorted({*(by.get(rel) or []), *cards})
+        box[0] = {"tree": _tree_id(ctx), "by": by}
 
 
 def _product_now(ctx: GitContext, baseline: str) -> dict[str, str]:
@@ -1643,9 +1873,10 @@ def _dir_of(rel: str) -> str:
     return "" if here == "." else here
 
 
-def _parsed(text: str) -> ast.AST | None:
-    """The module `text` parses to; None for one that does not, or nests past what `ast.parse`
-    itself can recurse through (a `/ 'a'` chain fifty thousand long)."""
+def _parsed(text: str | bytes) -> ast.AST | None:
+    """The module `text` parses to, bytes by the coding they declare; None for one that does
+    not, or nests past what `ast.parse` itself can recurse through (a `/ 'a'` chain fifty
+    thousand long)."""
     try:
         return ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
