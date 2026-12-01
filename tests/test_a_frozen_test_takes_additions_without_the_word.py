@@ -82,8 +82,9 @@ class TestNewTwice(unittest.TestCase):
     def test_twice(self):
         self.assertEqual(4, new() + new())
 
-    def test_twice_is_even(self):
-        self.assertEqual(0, (new() + new()) % 2)
+
+def test_twice_is_even():
+    assert (new() + new()) % 2 == 0
 '''
 
 CONFTEST = ("import sys, pathlib\n"
@@ -171,8 +172,9 @@ class TestAnAdditionGoesThroughWithoutTheWord(FrozenTestCase):
         self.goes_through(self.edit_call("tests/test_new.py", LAST, LAST + NEW_TEST))
 
     def test_additions_between_and_inside_the_frozen_tests_go_through_by_a_write(self):
-        """A new import, a new class between two frozen tests, a new test method in the frozen
-        class, and a comment: every frozen def and class is as it was, in the same order."""
+        """A new import, a new class between two frozen tests, a new test function after the frozen
+        class, and a comment: every frozen def and class is as it was, in the same order. Nothing
+        goes into a frozen class (card 0085)."""
         self.goes_through(self.write_call("tests/test_new.py", GROWN))
 
     def test_additions_by_a_multiedit_go_through(self):

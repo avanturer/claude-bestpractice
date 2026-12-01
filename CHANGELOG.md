@@ -2,18 +2,19 @@
 
 ## v2.28.0
 
-- **A frozen test takes additions without the founder's word** (cards 0062, 0068, 0070, 0073,
+- **A frozen test takes additions without the founder's word** (cards 0062, 0068, 0070, 0073, 0084, 0085,
   decision 0158): once product code has begun, a Write or Edit to a frozen Python test or conftest
-  that only adds new tests, helpers or imports under new names goes through: the freeze stands, no
+  that only adds, at module level, new test functions, helpers, classes on `unittest.TestCase` or
+  none, or imports, under new names, goes through: the freeze stands, no
   word is spent, the Stop does not count it as moved. Judged against the FROZEN bytes, so a weakening
   split over two edits is refused on the second. What an addition may hold is narrow, so that it cannot
   replace what the frozen tests use or run its own code at collection: imports only from the stdlib or product code, no new fixture (new fixtures go
-  in a new file), decorators only `pytest.mark.*` or `patch` on a test, a new class holds only
-  non-dunder defs and takes no keyword, nothing is added beside a star import or to a
-  class inheriting tests from another file, defaults and annotations are inert, UTF-8 only. Not
+  in a new file), decorators only `pytest.mark.*` or `patch` on a test, nothing goes into a frozen class,
+  a new class holds only non-dunder defs and takes no keyword, a file with a star import or
+  `globals()`/`exec` takes no addition, defaults and annotations are inert, UTF-8 only. Not
   caught: a new test that monkeypatches shared state before a frozen one, or a subclass of a product
   class whose own `__init_subclass__` registers it; the merge's independent review reads for both.
-  Anything else still needs `+refreeze`, and the refusal names in one line what it weakens. Four independent
+  Anything else still needs `+refreeze`, and the refusal names in one line what it weakens. Seven independent
   reviews ran bypasses of the first versions in pytest; each is now a test. Measured on the YooKassa
   chat: of five `+refreeze` asks, two were decisions; one blocked a branch 5.5 h.
 - **Another card's code leaves a card's amend window open**: the window (0126) closes on a product

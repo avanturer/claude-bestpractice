@@ -28,7 +28,7 @@ class TestAnInheritedTestIsNotShadowed(unittest.TestCase):
     def test_a_method_added_to_a_class_with_an_outside_base_is_refused(self):
         text = grown(CONTRACT, "        assert 1\n",
                      "        assert 1\n\n    def test_roundtrip(self):\n        pass\n")
-        self.assertIn("StorageContract", freeze.weakening(CONTRACT, text, False))
+        self.assertIn("frozen class", freeze.weakening(CONTRACT, text, False))
 
     def test_a_def_added_beside_a_star_import_is_refused(self):
         why = freeze.weakening(STAR, STAR + "\n\ndef test_x():\n    pass\n", False)

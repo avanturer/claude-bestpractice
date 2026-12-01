@@ -8,8 +8,8 @@ date: 2026-12-01
 **Once the code has begun, an Edit, MultiEdit or Write to a frozen Python test or conftest that only
 adds passes without `+refreeze`**: nothing lifted, spent or re-stamped (`freeze.weakening`, read
 against the frozen blob, never the file as it is now). Only adds: every frozen statement kept in
-order with its AST unchanged; new only a def, class or import at module level, or a `test*` method
-in a frozen class, binding no name the frozen text spells nor one the runner calls (`setUp`…,
+order with its AST unchanged; new only a def, class (base `unittest.TestCase` or none) or import
+at module level, never into a frozen class, none beside a star import or `globals()` (0085), binding no name the frozen text spells nor one the runner calls (`setUp`…,
 `setup_*`, `pytest_*`, dunders); `import X`/`from X import` only from the stdlib or this tree's
 product code, no star; decorators only `pytest.mark.*` or `patch(...)` on a `test*`, never a
 fixture (new fixtures go in a new file); nothing run at collection: a new class holds only defs (no

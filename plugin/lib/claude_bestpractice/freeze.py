@@ -674,44 +674,26 @@ def _additions_refused(added: list[tuple[str, ast.stmt]], spelled: set[str], run
 
 
 # Bases a frozen class may have and still take an added `test*` method: they bring no test names.
-_TEST_BASES = {"TestCase", "IsolatedAsyncioTestCase", "object", "unittest.TestCase",
-               "unittest.IsolatedAsyncioTestCase"}
+_TEST_BASES = {"unittest.TestCase", "unittest.IsolatedAsyncioTestCase"}
 
 
 def _shadow_refused(frozen: ast.Module, added: list[tuple[str, ast.stmt]]) -> str:
-    """An addition whose name may be one the frozen file has from another file, which no
-    identifier of it spells: beside a star import at module level, or in a frozen class with a
-    base from elsewhere (an inherited `test_roundtrip` replaced by `pass`; card 0084)."""
-    star = any(isinstance(node, ast.ImportFrom) and any(a.name == "*" for a in node.names)
-               for node in frozen.body)
-    local = {node.name: node for node in frozen.body if isinstance(node, ast.ClassDef)}
-    for scope, node in added:
-        if not scope and star:
-            return (f"adds {getattr(node, 'name', 'a statement')} beside a star import, whose "
-                    "names it may replace")
-        outside = _outside_base(scope.split(".")[0], local) if scope else ""
-        if outside:
-            return (f"adds {_qualified(scope, getattr(node, 'name', ''))} to a class that "
-                    f"inherits from {outside}, whose tests it may replace")
+    """Any addition to a frozen file that binds names no identifier of it spells: a star import,
+    `globals()`, `vars()` or `exec` anywhere in it, a `try` or `if` included. A new name
+    there may be one of those and replace a frozen test (cards 0084, 0085)."""
+    if not added:
+        return ""
+    for node in ast.walk(frozen):
+        if isinstance(node, ast.ImportFrom) and any(a.name == "*" for a in node.names):
+            return "adds to a file with a star import, whose names an addition may replace"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+                and node.func.id in _BINDS_UNSEEN:
+            return (f"adds to a file that calls {node.func.id}(), which binds names an addition "
+                    "may replace")
     return ""
 
 
-def _outside_base(name: str, local: dict[str, ast.ClassDef]) -> str:
-    """The first base of frozen class `name`, followed through the file's own classes, that is
-    neither a plain test case nor a class of this file; "" for none."""
-    seen, pending = set(), [name]
-    while pending:
-        cls = local.get(pending.pop())
-        if cls is None or cls.name in seen:
-            continue
-        seen.add(cls.name)
-        for base in cls.bases:
-            spelled = ast.unparse(base)
-            if spelled in local:
-                pending.append(spelled)
-            elif spelled not in _TEST_BASES:
-                return spelled
-    return ""
+_BINDS_UNSEEN = {"globals", "vars", "exec", "setattr", "__import__"}
 
 
 def _bytes(text: str | bytes) -> bytes | None:
@@ -915,11 +897,11 @@ def _kind_refused(scope: str, node: ast.stmt) -> str:
         kind = "a star import" if star else kind
         plain = isinstance(node, (*_DEFINED, ast.Import, ast.ImportFrom)) and not star
         return "" if plain else f"adds {kind} at module level"
-    if isinstance(node, _FUNCTIONS) and node.name.startswith("test"):
-        return ""
-    if isinstance(node, _DEFINED):
-        return f"adds {scope}.{node.name}, not a test method, in a frozen class"
-    return f"adds {kind} {_where(scope)}"
+    # Nothing goes into a frozen class at any depth (card 0085): its bases may bring tests from
+    # another file that a new method of the same name would replace, which no rule here can see.
+    name = getattr(node, "name", None)
+    return (f"adds {_qualified(scope, name) if name else kind} in a frozen class: new tests go at "
+            "module level, as functions or a new class")
 
 
 def _runs_refused(qualified: str, node: ast.stmt, runner: bool) -> str:
@@ -962,6 +944,10 @@ def _class_refused(qualified: str, node: ast.ClassDef) -> str:
     hook = _class_hook_refused(qualified, node)
     if hook:
         return hook
+    base = next((value for value in node.bases if ast.unparse(value) not in _TEST_BASES), None)
+    if base is not None:
+        return (f"adds {qualified} on {ast.unparse(base)[:120]}: a new class's base is "
+                "unittest.TestCase or none, since another base may bring tests of its own")
     odd = next((value for value in node.bases if not _inert(value)), None)
     if odd is not None:
         return (f"adds {qualified} on {ast.unparse(odd)[:120]}, which runs at collection: a base "
