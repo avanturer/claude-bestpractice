@@ -3,10 +3,11 @@
 The failure this closes: an implementer "makes the tests pass" by editing the tests, a conftest,
 a fixture or the runner's configuration. So, before any product code, `claude-bp freeze` records
 in Tier B, for this worktree and one card, every file that decides what the tests check — the
-acceptance tests, the helpers and fixtures in a test directory (`TEST_DIRS`) changed since the
-baseline, every runner file (`frozen_by_name`) — by git blob hash, and the runner sections of shared config files
-(`_SECTIONS`) by the hash of what the section says, read by its file's own grammar (`section_hash`).
-Product code is never frozen.
+acceptance tests, the helpers and fixtures in a test directory (`TEST_DIRS`) they reach by import
+or by name (`reached`), every runner file (`frozen_by_name`) — by git blob hash, and the runner
+sections of shared config files (`_SECTIONS`) by the hash of what the section says, read by its
+file's own grammar (`section_hash`). Product code is never frozen, and neither is a helper no
+frozen test reaches: another planner's, beside them in the same directory (#455).
 
 A freeze is only recorded over tests that fail now (`_not_failing`): a test that passes before the
 code tests nothing the card adds. Failing on an import of a symbol the project does not have yet
@@ -34,17 +35,20 @@ repository's own `make ci` (decision 0121).
 
 from __future__ import annotations
 
+import ast
 import configparser
 import hashlib
+import itertools
 import json
 import os
+import posixpath
 import re
 import subprocess
 import tempfile
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Iterator
 
 try:
     import tomllib
@@ -56,8 +60,10 @@ from .gitctx import GitContext, changed_files, quiet_env, trunk
 
 DIRNAME = "freezes"
 
-# Directories whose files are the tests' own: helpers, fixtures, snapshots, data. Frozen where
-# changed since the baseline; another open card's tests in the same tree are not this one's (#435).
+# Directories whose files are the tests' own: helpers, fixtures, snapshots, data. Never product code
+# (`_test_side`). A file in one is frozen only where a frozen test reaches it (`reached`): imports
+# or names it, owns it by convention (a snapshot, a golden file, Go's testdata), lists its
+# directory, or loads it by a name it spells out (`FIX / name`); never by being here (#455).
 TEST_DIRS = frozenset({"tests", "test", "__tests__", "__snapshots__", "testdata", "fixtures",
                        "e2e"})
 
@@ -285,7 +291,16 @@ def frozen_by_name(rel: str) -> bool:
 
 
 def _in_test_dir(rel: str) -> bool:
+    """Whether `rel` lies in a test directory. Asked by `_test_side` and `_support` only: a frozen
+    set built from it directly is the directory sweep of #455 (a test pins the callers)."""
     return any(part in TEST_DIRS for part in PurePosixPath(rel).parts[:-1])
+
+
+def _support(ctx: GitContext, rel: str, tests_too: bool = False) -> bool:
+    """Whether `rel` is what a test leans on without being one: a helper, fixture or snapshot in a
+    test directory. What `reached` may freeze and follow. `tests_too`: a test file there counts
+    too, as one a frozen test imports does."""
+    return _in_test_dir(rel) and (tests_too or not _a_test_file(ctx, rel)) and not _byproduct(rel)
 
 
 def _a_test_file(ctx: GitContext, rel: str) -> bool:
@@ -498,8 +513,9 @@ def _refused(holders: list[dict[str, Any]], rel: str) -> str:
     cards = ", ".join(str(record.get("card")) for record in holders)
     return (
         f"claude-bestpractice: {rel} is frozen for card {cards} in this tree: the "
-        "acceptance tests, what lies in the test directories (conftest, helpers, fixtures, "
-        "snapshots) and the runners' configuration, frozen before the code so that the code is "
+        "acceptance tests, the conftests pytest loads for them, the helpers, fixtures, snapshots "
+        "and data they import, name or own by convention (`claude-bp freeze` lists each), and the "
+        "runners' configuration, frozen before the code so that the code is "
         "what makes them pass. Product code is not frozen: write that instead.\n"
         "  A test that seems wrong is not yours to fix. Say which criterion it contradicts, and "
         "stop on it. New tests in new files are yours to add.\n"
@@ -1026,21 +1042,1124 @@ def _product_now(ctx: GitContext, baseline: str) -> dict[str, str]:
     return {rel: hashes.get(rel, "") for rel in rels}
 
 
-def _frozen_set(ctx: GitContext, baseline: str, acceptance: list[str],
-                listing: list[str]) -> list[str]:
-    """What a freeze holds by hash: the acceptance tests, the helpers and fixtures in the test
-    directories changed since the baseline — what this card's planner wrote, not another open
-    card's tests in the same tree (#435) — and every runner file, wherever it is."""
-    written = {rel for rel in changed_files(ctx, baseline or None)
-               if _in_test_dir(rel) and not _a_test_file(ctx, rel) and not _byproduct(rel)
-               and hostos.is_file(ctx.worktree_root / rel)}
-    return sorted(set(acceptance) | written | {rel for rel in listing if frozen_by_name(rel)})
+def _frozen_set(ctx: GitContext, acceptance: list[str], listing: list[str]) -> list[str]:
+    """What a freeze holds by hash: the acceptance tests, the helpers and fixtures they reach
+    (`reached`), and every runner file, wherever it is: a conftest runs before every test.
+
+    Not every helper in a test directory changed since the baseline: that froze another
+    planner's helper being written beside them for card B, and a closed card's, and refused
+    writes to both as "frozen for card A" (#455). Not only the files changed since the baseline
+    either: an unchanged helper a test imports bends it as well as a new one."""
+    return sorted(set(acceptance) | reached(ctx, acceptance, listing)
+                  | {rel for rel in listing if frozen_by_name(rel)})
+
+
+# What a relative import of a JavaScript or TypeScript module may leave off: `./a` is `./a.ts` or
+# `./a/index.js`.
+_MODULE_SUFFIXES = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".json")
+# A file of these is code: read for its imports, the directories and globs it names and the paths it
+# builds at run time. Any other reached file (a fixture, a snapshot) only for the paths it names.
+_CODE_SUFFIXES = frozenset({".py", ".go", ".rb", ".rs", ".java", ".kt", ".php", ".cs", ".swift",
+                            *(suffix for suffix in _MODULE_SUFFIXES if suffix != ".json")})
+# A quoted string in a file no Python parser reads: where a test names a fixture or a module.
+_QUOTED = re.compile(r"""(["'`])((?:\\.|(?!\1)[^\\\n])*)\1""")
+_DOTTED = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$")
+# A module specifier: `from 'x'`, `import 'x'`, `import('x')`, `require('x')`, `jest.mock('x')`.
+_IMPORTED = re.compile(r"""(?:\bfrom\s+|\bimport\s+|\bimport\s*\(\s*|\brequire\s*\(\s*"""
+                       r"""|\b(?:jest|vi)\.(?:mock|requireActual|importActual)\s*\(\s*)"""
+                       r"""(["'])([^"'\n]+)\1""")
+# An import through a name the project maps: `@/a`, `~/a`, `#a`, `$lib/a`. A scoped package
+# (`@scope/a`) is not one.
+_ALIASED = re.compile(r"^(?:[@~]/|[#$~])")
+# A path a JavaScript file builds from its own directory: `path.join(__dirname, …)`, a template.
+_JS_JOINED = re.compile(r"\bpath\.(?:join|resolve)\(([^()]*)\)")
+_JS_HERE = ("__dirname", "import.meta.dirname")
+_JS_HERE_TEMPLATES = ("${__dirname}/", "${import.meta.dirname}/")
+# The calls that hand back their path's own path, and what each listing call lists of a directory.
+_SAME_PATH = frozenset({"Path", "PurePath", "PosixPath", "PurePosixPath", "resolve", "absolute",
+                        "abspath", "realpath", "normpath", "expanduser", "fspath", "str"})
+_LISTERS = {"listdir": "*", "scandir": "*", "walk": "**/*"}
+# What a test may name as a path, a directory or a glob; a glob has one of `*?`.
+_PATH_LIKE = re.compile(r"^(?=.*\w)[\w.@+~\-/*?]{1,240}$")
+_GLOB = re.compile(r"[*?]")
+# Where a bare file name is looked for beside the test that names it.
+_DATA_BESIDE = ("fixtures", "testdata")
+# The calls that import a module named by a string.
+_IMPORTERS = ("import_module", "__import__")
+# Past this a file is data nobody imports from; one with a NUL in its head is not text.
+_SCANNED_BYTES = 512 * 1024
+
+
+def reached(ctx: GitContext, acceptance: list[str], listing: list[str]) -> set[str]:
+    """The support files (`_support`) of `listing` the `acceptance` tests reach, the test files they
+    import, and what those reach in turn: what the tests need, and so what an edit could bend
+    them by. Static, from the text alone, each reference resolved where the code holding it would
+    open it (`_references`). The conftests pytest loads for the tests are read too: a helper they
+    import runs before every test. What a test owns by convention is held with it (`_owned`), and
+    what a loader opens by a name the reached files spell out (`_Walk.loaded`). A helper nothing
+    reached names is not frozen, wherever it is and whoever writes it (#455)."""
+    walk = _Walk(ctx, acceptance, listing)
+    todo = [rel for rel in acceptance if rel in walk.files or hostos.is_file(walk.root / rel)]
+    todo += [rel for rel in _conftests_over(acceptance, walk.files) if rel not in todo]
+    seen, found = set(todo), set()
+    while todo:
+        named: set[str] = set()
+        imported: set[str] = set()
+        for rel in todo:
+            more_named, more_imported = _candidates(walk, rel)
+            named |= more_named
+            imported |= more_imported
+        named |= walk.loaded()
+        todo = sorted(target for target in (named | imported) - seen
+                      if _held_as(walk, target, target in imported))
+        seen.update(todo)
+        found.update(todo)
+        walk.tests.update(rel for rel in todo if rel in imported and _a_test_file(ctx, rel))
+    return found
+
+
+def _candidates(walk: _Walk, rel: str) -> tuple[set[str], set[str]]:
+    """(what `rel` names or owns, what it imports); what it loads by name, and the strings it
+    spells out, are kept on `walk` for `_Walk.loaded`."""
+    named, imported, loaders, strings = _references(walk, rel)
+    walk.loaders |= loaders
+    walk.literals.update(strings)
+    return named | (_owned(walk, rel) if rel in walk.tests else set()), imported
+
+
+def _held_as(walk: _Walk, target: str, imported: bool) -> bool:
+    """Whether a reached `target` is held. A support file (`_support`) is. A test file a reached
+    file imports is where it lies in a test directory or beside a frozen test: a base class kept in
+    `test_base.py` bends every test built on it. Product code never is, whatever its name:
+    `testcount.py` and `src/test.py` have a test's shape."""
+    if imported and _a_test_file(walk.ctx, target):
+        return _support(walk.ctx, target, tests_too=True) or _dir_of(target) in walk.test_dirs
+    return _support(walk.ctx, target)
+
+
+class _Walk:
+    """What one `reached` reads once and gathers as it goes: the listing and its directories, the
+    project directories, the config files that map an import (parsed on first ask), the test
+    files held, the directories a loader opens and every string the reached files spell out."""
+
+    def __init__(self, ctx: GitContext, acceptance: list[str], listing: list[str]) -> None:
+        self.ctx = ctx
+        self.root = ctx.worktree_root
+        self.files = set(listing)
+        self.tests = set(acceptance)
+        self.test_dirs = {_dir_of(rel) for rel in acceptance}
+        self.dirs = {parent.as_posix() for rel in self.files
+                     for parent in PurePosixPath(rel).parents} - {"."}
+        self.projects = sorted({_rel_dir(self.root, base)
+                                for base in projectfiles.project_dirs(self.root)} - {None})
+        self.loaders: set[str] = set()
+        self.literals: set[str] = set()
+        self._parsed: dict[str, Any] = {}
+        self._envs: dict[str, dict[str, set[str]]] = {}
+        self._under: dict[str, list[str]] = {}
+
+    def bases(self, here: str) -> list[str]:
+        """Where a path or module named in a file of `here` is looked for: its directory, each
+        one above it up to the root, then the project directories."""
+        return [*_above(here), *self.projects]
+
+    def under(self, folder: str) -> list[str]:
+        """The files below `folder`, sorted; each folder is listed once per walk."""
+        if folder not in self._under:
+            prefix = f"{folder}/" if folder else ""
+            self._under[folder] = sorted(rel for rel in self.files if rel.startswith(prefix))
+        return self._under[folder]
+
+    def loaded(self) -> set[str]:
+        """The files of a directory a loader joins a run-time name onto (`FIX / name`) that a
+        reached file spells out: by their path below it, or, in it, by name or stem (`load('a')`
+        for `a.json`). Never the directory whole: card B's fixture beside card A's is B's."""
+        return {rel for folder in self.loaders for rel in self.under(folder)
+                if _spelled(rel[len(folder) + 1:] if folder else rel, self.literals)}
+
+    def path_names(self, rel: str, tree: ast.AST | None = None) -> dict[str, set[str]]:
+        """The static paths (`_static_paths`) each name of the Python file `rel` may be bound to,
+        those imported from another Python file of the tree included: `from x import NAME`,
+        `from x import *`, `import x` (as `x.NAME`). Every file its imports reach is bound with it
+        (`_bind`)."""
+        if rel not in self._envs:
+            self._bind(rel, tree)
+        return self._envs.get(rel) or {"__file__": {rel}}
+
+    def _bind(self, rel: str, tree: ast.AST | None) -> None:
+        """Bind `rel` and every Python file its imports reach, transitively, together. Each pass
+        reads every file afresh, in sorted order, against what the previous pass bound alone
+        (`_one_pass`), until a pass changes nothing: the answer is the same whatever order the
+        tests are read in, however deep or circular the imports. One that has not settled after a
+        pass per file and two more takes the union of its last two passes. Each file's answer is
+        kept for the next asker."""
+        trees = self._import_closure(rel, tree)
+        names = sorted(trees)
+        envs: dict[str, dict[str, set[str]]] = {name: {} for name in names}
+        last = envs
+        for _ in range(len(names) + 2):
+            passed = {name: _capped(self._one_pass(name, trees[name], envs)) for name in names}
+            if passed == envs:
+                break
+            last, envs = envs, passed
+        else:
+            envs = {name: _capped(_union(last[name], envs[name])) for name in names}
+        self._envs.update(envs)
+
+    def _import_closure(self, rel: str, tree: ast.AST | None) -> dict[str, ast.AST]:
+        """The parsed Python files `rel` imports, and what those import, not bound yet."""
+        trees: dict[str, ast.AST] = {}
+        todo: list[tuple[str, ast.AST | None]] = [(rel, tree)]
+        while todo:
+            name, module = todo.pop()
+            if name in trees or name in self._envs:
+                continue
+            module = module if module is not None else _parsed(_scanned(self.root / name) or "")
+            if module is not None:
+                trees[name] = module
+                todo += [(source, None) for source in self._sources(name, module)]
+        return trees
+
+    def _sources(self, rel: str, tree: ast.AST) -> list[str]:
+        here = _dir_of(rel)
+        found = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                found.append(self._source(here, node.module or "", node.level))
+            elif isinstance(node, ast.Import):
+                found += [self._source(here, alias.name, 0) for alias in node.names]
+        return [source for source in found if source is not None]
+
+    def _source(self, here: str, module: str, level: int) -> str | None:
+        return _module_source(here, module, level, self.bases(here), self.files)
+
+    def _one_pass(self, rel: str, tree: ast.AST,
+                  envs: dict[str, dict[str, set[str]]]) -> dict[str, set[str]]:
+        """What `rel` binds, read once in statement order against `envs`: an import of a name, or an
+        assignment of static paths to it, replaces what it had where the statement runs
+        unconditionally at module level and adds to it where it runs under an `if`, `try` or loop;
+        any other assignment (`None`, a call) takes nothing away, since an earlier path may still
+        flow past it through an `if` or `except`."""
+        env: dict[str, set[str]] = {"__file__": {rel}}
+        for statement, unconditional in _in_order(getattr(tree, "body", []), True):
+            if isinstance(statement, (ast.Import, ast.ImportFrom)):
+                for name, paths in self._imported(statement, _dir_of(rel), envs).items():
+                    env[name] = paths if unconditional else env.get(name, set()) | paths
+            elif _binds_one_name(statement):
+                _bind_static(env, statement, unconditional)
+        return _nested_names(tree, env)
+
+    def _imported(self, node: ast.Import | ast.ImportFrom, here: str,
+                  envs: dict[str, dict[str, set[str]]]) -> dict[str, set[str]]:
+        """The static paths an import statement in `here` brings in, by the name each is bound
+        to: `from x import NAME as N` by `N`, `import x` by `x.NAME`."""
+        if isinstance(node, ast.ImportFrom):
+            return _taken(self._env_of(self._source(here, node.module or "", node.level), envs),
+                          node)
+        found: dict[str, set[str]] = {}
+        for alias in node.names:
+            env = self._env_of(self._source(here, alias.name, 0), envs)
+            found.update({f"{alias.asname or alias.name}.{name}": paths
+                          for name, paths in env.items() if name != "__file__" and "." not in name})
+        return found
+
+    def _env_of(self, rel: str | None,
+                envs: dict[str, dict[str, set[str]]]) -> dict[str, set[str]]:
+        if rel is None:
+            return {}
+        return envs[rel] if rel in envs else self._envs.get(rel, {})
+
+    def matching(self, patterns: list[str] | list[str | None]) -> set[str]:
+        """The files a glob of `patterns` (paths from the root, None for none) matches, as
+        `pathlib` globs."""
+        return {rel for pattern in patterns if pattern is not None
+                for rel in self.under(_fixed_head(pattern)) if _glob_matches(pattern, rel)}
+
+    def json_of(self, rel: str, commented: bool) -> Any:
+        """The data of the JSON file `rel`, None where it is not JSON; `commented`: read as
+        `tsconfig.json` is, with comments and trailing commas."""
+        if rel not in self._parsed:
+            text = _read(self.root / rel) or ""
+            try:
+                self._parsed[rel] = json.loads(_jsonc(text) if commented else text)
+            except (ValueError, RecursionError):
+                self._parsed[rel] = None
+        return self._parsed[rel]
+
+    def aliased(self, here: str, spec: str) -> list[str]:
+        """Where the project's own config maps the import `spec` of a file in `here`: the
+        nearest `tsconfig.json` or `jsconfig.json` above it (`compilerOptions.paths` and `baseUrl`;
+        an `extends` is not followed), and jest's `moduleNameMapper` in a `package.json` above it,
+        read only where that is plain JSON. A config in JavaScript is not run, so not read."""
+        mapped: list[str | None] = []
+        for folder in _above(here):
+            configs = [_joined(folder, name) for name in ("tsconfig.json", "jsconfig.json")
+                       if _joined(folder, name) in self.files]
+            for rel in configs:
+                data = self.json_of(rel, commented=True)
+                options = data.get("compilerOptions") if isinstance(data, dict) else None
+                mapped += _ts_mapped(spec, folder, options) if isinstance(options, dict) else []
+            if configs:
+                break
+        for folder in _above(here):
+            package = _joined(folder, "package.json")
+            if package in self.files:
+                mapped += _jest_mapped(spec, folder, self.json_of(package, commented=False))
+        return [path for path in mapped if path is not None]
+
+
+
+
+def _taken(env: dict[str, set[str]], node: ast.ImportFrom) -> dict[str, set[str]]:
+    """The paths of a module's `env` that `from module import …` binds, by the name it binds."""
+    if any(alias.name == "*" for alias in node.names):
+        return {name: path for name, path in env.items() if name != "__file__"}
+    return {alias.asname or alias.name: env[alias.name] for alias in node.names
+            if alias.name in env and alias.name != "__file__"}
+
+
+def _module_source(here: str, module: str, level: int, bases: list[str],
+                   files: set[str]) -> str | None:
+    """The file of `files` an import of `module` from `here` runs: `module.py` or its package's
+    `__init__.py`, from `bases`, or from the package `level` dots name."""
+    parts = here.split("/") if here else []
+    if level:
+        bases = ["/".join(parts[:len(parts) - (level - 1)])] if level - 1 <= len(parts) else []
+    path = module.replace(".", "/")
+    for base in bases:
+        for name in (f"{_joined(base, path)}.py", f"{_joined(base, path)}/__init__.py"):
+            if path and name in files:
+                return name
+    return None
+
+
+def _spelled(below: str, literals: set[str]) -> bool:
+    """Whether `below`, a file's path under a loader's directory, is among `literals`: whole, or,
+    for a file directly in it, by name or stem."""
+    return below in literals or ("/" not in below and PurePosixPath(below).stem in literals)
+
+
+def _rel_dir(root: Path, base: Path) -> str | None:
+    try:
+        rel = base.relative_to(root).as_posix()
+    except ValueError:
+        return None
+    return "" if rel == "." else rel
+
+
+def _conftests_over(acceptance: list[str], files: set[str]) -> list[str]:
+    """The `conftest.py` files pytest loads for the Python tests of `acceptance`: in each test's
+    directory and every directory above it."""
+    found = []
+    for rel in acceptance:
+        if not rel.endswith(".py"):
+            continue
+        parents = PurePosixPath(rel).parents
+        for folder in reversed(list(parents)):
+            conftest = "conftest.py" if str(folder) == "." else f"{folder.as_posix()}/conftest.py"
+            if conftest in files and conftest not in found:
+                found.append(conftest)
+    return found
+
+
+def _references(walk: _Walk, rel: str) -> tuple[set[str], set[str], set[str], list[str]]:
+    """(the files of the listing `rel` names, those it imports, the directories it joins a
+    run-time name onto, the strings it spells out).
+
+    Python by its own grammar (`ast`): every module imported, resolved as an import would find it
+    from the file's directory, any directory above it or a project directory, the packages'
+    `__init__.py` on the way, bare names in `pytest_plugins` and `import_module('x')` included; and
+    every path it builds from its own location (`_python_paths`). JavaScript and TypeScript by
+    their import specifiers: relative, through the project's aliases (`_Walk.aliased`), else as a
+    path from the file's directory or one above it. Every quoted string as a path (`_named_by`) or
+    a glob (`_named_globs`). What no reading resolves (a module named at run time, an alias
+    nothing maps, a name computed at run time) reaches nothing: no directory is ever held whole."""
+    text = _scanned(walk.root / rel)
+    if text is None:
+        return set(), set(), set(), []
+    here = _dir_of(rel)
+    code = PurePosixPath(rel).suffix in _CODE_SUFFIXES
+    modules, strings, imported, named, loaders = _what_it_names(walk, rel, text, code)
+    bases = walk.bases(here)
+    for string in strings:
+        named |= _named_by(here, string, walk.files, walk.projects)
+        named |= _module_files(string, bases, walk.files) if _DOTTED.match(string) else set()
+    for module in modules:
+        imported |= _module_files(module, bases, walk.files)
+    if code:
+        named |= _named_globs(walk, here, strings, loose=not rel.endswith(".py"))
+    return named, imported, loaders, strings
+
+
+def _what_it_names(walk: _Walk, rel: str, text: str, code: bool
+                   ) -> tuple[list[str], list[str], set[str], set[str], set[str]]:
+    """(the modules `rel` imports by name, its strings, the files it imports by path, the files
+    it opens by a path it builds, the directories it joins a run-time name onto). A file that is
+    not code: its strings alone."""
+    here = _dir_of(rel)
+    tree = _parsed(text) if rel.endswith(".py") else None
+    if tree is not None:
+        modules, strings, imported = _python_names(tree, here, walk.files)
+        opened, loaders = _python_paths(tree, rel, walk)
+        return modules, [string.strip() for string in strings], imported, opened, loaders
+    strings = [body.strip() for _, body in _quoted_strings(text)]
+    if not code:
+        return [], strings, set(), set(), set()
+    return [], strings, _script_imports(walk, here, text), set(), _script_loaders(here, text)
+
+
+def _dir_of(rel: str) -> str:
+    here = PurePosixPath(rel).parent.as_posix()
+    return "" if here == "." else here
+
+
+def _parsed(text: str) -> ast.AST | None:
+    """The module `text` parses to; None for one that does not, or nests past what `ast.parse`
+    itself can recurse through (a `/ 'a'` chain fifty thousand long)."""
+    try:
+        return ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+
+def _python_names(tree: ast.AST, here: str,
+                  files: set[str]) -> tuple[list[str], list[str], set[str]]:
+    """(the modules a Python file imports by absolute name, its strings, the files its relative
+    imports name), the file lying in the directory `here`."""
+    modules: list[str] = []
+    strings: list[str] = []
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names, by_path = _imports_of(node, here, files)
+            modules += names
+            found |= by_path
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            strings.append(node.value)
+        else:
+            modules += _named_modules(node)
+    return modules, strings, found
+
+
+def _imports_of(node: ast.Import | ast.ImportFrom, here: str,
+                files: set[str]) -> tuple[list[str], set[str]]:
+    """(the modules an import statement names, the files a relative one names)."""
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names], set()
+    if node.level:
+        return [], _relative_import(here, node, files)
+    return _imported_from(node), set()
+
+
+def _named_modules(node: ast.AST) -> list[str]:
+    """The modules `node` imports by a string, as Python would (bare names too): `pytest_plugins =
+    ['fx_db']`, `importlib.import_module('stand')`, `__import__('x')`. A module named by a value
+    computed at run time is none."""
+    if isinstance(node, ast.Call) and _callee(node) in _IMPORTERS:
+        names = (_literal(node.args[0]) if node.args else None) or []
+        return [name for name in names if not name.startswith(".")]
+    if _assigns(node, "pytest_plugins"):
+        return _literal(getattr(node, "value", None)) or []
+    return []
+
+
+def _callee(node: ast.Call) -> str:
+    func = node.func
+    return func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) \
+        else ""
+
+
+def _literal(node: ast.AST | None) -> list[str] | None:
+    """The strings `node` spells out (one, or a list, tuple or set of them), None for any other."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)) and all(
+            isinstance(item, ast.Constant) and isinstance(item.value, str) for item in node.elts):
+        return [item.value for item in node.elts]  # type: ignore[attr-defined]
+    return None
+
+
+def _assigns(node: ast.AST, name: str) -> bool:
+    """Whether `node` binds the module-level name `name` (`=`, `+=`, or annotated with a value)."""
+    if isinstance(node, ast.Assign):
+        targets = node.targets
+    elif isinstance(node, (ast.AugAssign, ast.AnnAssign)) and node.value is not None:
+        targets = [node.target]
+    else:
+        return False
+    return any(isinstance(target, ast.Name) and target.id == name for target in targets)
+
+
+def _python_paths(tree: ast.AST, rel: str, walk: _Walk) -> tuple[set[str], set[str]]:
+    """(the files a Python file opens or lists by a path it builds from its own location, the
+    directories it joins a run-time name onto).
+
+    A path is static where it is `__file__`, a name bound to a static path, or one made of them by
+    `.parent`, `.parents[n]`, `Path()`, `.resolve()`, `os.path.dirname/abspath`, `/ 'const'`,
+    `os.path.join(x, 'const')` or `.joinpath('const')`: `ROOT / 'plugin'` is a named path. A name
+    may be bound to several (`_Walk.path_names`), its imports' among them: `from helpers import
+    REPO_ROOT`, `helpers.REPO_ROOT`. A listing of a static directory holds what it lists
+    (`.iterdir()`, `os.listdir`, `os.walk`, `.glob('*.json')`, `glob.glob(str(D / '*.json'))`). A
+    static directory with a run-time name joined on (`FIX / name`, `HERE / 'cases' /
+    f'{name}.json'`) is a loader's (`_Walk.loaded`)."""
+    env = walk.path_names(rel, tree)
+    opened: set[str] = set()
+    loaders: set[str] = set()
+    globs: set[str] = set()
+    for node in ast.walk(tree):
+        opened |= _static_paths(node, env) & walk.files
+        loaders |= _loader_dirs(node, env)
+        globs |= _listing(node, env)
+    return opened | walk.matching(sorted(globs)), loaders
+
+
+# The most static paths one name may hold. Two modules that each extend a name they import from the
+# other double it on every pass: unbounded, 26 helpers made it two million paths and 26 s.
+MOST_PATHS_A_NAME = 32
+
+
+def _capped(env: dict[str, set[str]]) -> dict[str, set[str]]:
+    """`env` with each name's paths cut to the `MOST_PATHS_A_NAME` that sort first, so a pass
+    stays small and the cut is the same whatever order the files were read in."""
+    return {name: paths if len(paths) <= MOST_PATHS_A_NAME else set(sorted(paths)[:MOST_PATHS_A_NAME])
+            for name, paths in env.items()}
+
+
+def _union(first: dict[str, set[str]], second: dict[str, set[str]]) -> dict[str, set[str]]:
+    return {name: first.get(name, set()) | second.get(name, set())
+            for name in sorted(first.keys() | second.keys())}
+
+
+def _nested_names(tree: ast.AST, env: dict[str, set[str]]) -> dict[str, set[str]]:
+    """`env`, what the file binds at module level, and every name it binds elsewhere (in a
+    function) to static paths (`_static_paths`) and not at module level."""
+    env = dict(env)
+    bindings = [(node.targets[0] if isinstance(node, ast.Assign) else node.target, node.value)
+                for node in ast.walk(tree) if _binds_one_name(node)]
+    grown = True
+    while grown:
+        bound = {target.id: paths for target, value in bindings  # type: ignore[union-attr]
+                 if target.id not in env  # type: ignore[union-attr]
+                 for paths in [_static_paths(value, env)] if paths}
+        env.update(bound)
+        grown = bool(bound)
+    return env
+
+
+def _in_order(body: list[ast.stmt], unconditional: bool,
+              depth: int = 0) -> Iterator[tuple[ast.stmt, bool]]:
+    """(each module-level statement of `body`, whether it runs unconditionally) in the order they
+    run, those inside an `if`, `try`, `with` or loop included and conditional; a function's or a
+    class's own are not module-level. Blocks deeper than `_DEEPEST_PATH` are not read."""
+    if depth > _DEEPEST_PATH:
+        return
+    for statement in body:
+        yield statement, unconditional
+        if not isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            blocks = [getattr(statement, field, None) for field in ("body", "orelse", "finalbody")]
+            blocks += [handler.body for handler in getattr(statement, "handlers", [])]
+            for block in blocks:
+                yield from _in_order(block, False, depth + 1) if isinstance(block, list) else ()
+
+
+def _bind_static(env: dict[str, set[str]], node: ast.Assign | ast.AnnAssign,
+                 unconditional: bool) -> None:
+    """Bind the name `node` assigns in `env` to the static paths its value may be: in place of what
+    it had where `unconditional`, beside it otherwise; a value that is no static path leaves it."""
+    target = node.targets[0] if isinstance(node, ast.Assign) else node.target
+    paths = _static_paths(node.value, env) if node.value is not None else set()
+    name = target.id  # type: ignore[union-attr]
+    if paths:
+        bound = paths if unconditional else env.get(name, set()) | paths
+        env[name] = bound if len(bound) <= MOST_PATHS_A_NAME \
+            else set(sorted(bound)[:MOST_PATHS_A_NAME])
+
+
+def _binds_one_name(node: ast.AST) -> bool:
+    if isinstance(node, ast.Assign):
+        return len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+    return isinstance(node, ast.AnnAssign) and node.value is not None \
+        and isinstance(node.target, ast.Name)
+
+
+# How deep an expression or a block is read for a static path: a chain of `/ 'a'` thousands long
+# parses, and read to its end it would exhaust the stack.
+_DEEPEST_PATH = 64
+
+
+def _static_paths(node: ast.AST, env: dict[str, set[str]], depth: int = 0) -> set[str]:
+    """The paths from the root `node` may be, where it is static (`_python_paths`), else none;
+    none past `_DEEPEST_PATH` levels of expression."""
+    if depth > _DEEPEST_PATH:
+        return set()
+    if isinstance(node, ast.Name):
+        return env.get(node.id, set())
+    if isinstance(node, ast.Attribute):
+        return _attribute_paths(node, env, depth + 1)
+    if isinstance(node, ast.Subscript):
+        return _nth_parents(node, env, depth + 1)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and _a_string(node.right):
+        return _onto(_static_paths(node.left, env, depth + 1), _string_values([node.right]))
+    return _called_paths(node, env, depth + 1) if isinstance(node, ast.Call) else set()
+
+
+def _attribute_paths(node: ast.Attribute, env: dict[str, set[str]], depth: int) -> set[str]:
+    """`x.parent`, or `module.NAME` where `import module` brought static paths in."""
+    if node.attr == "parent":
+        return _parents_of(_static_paths(node.value, env, depth))
+    return env.get(f"{node.value.id}.{node.attr}", set()) if isinstance(node.value, ast.Name) \
+        else set()
+
+
+def _nth_parents(node: ast.Subscript, env: dict[str, set[str]], depth: int) -> set[str]:
+    """`x.parents[n]`."""
+    owner, index = node.value, node.slice
+    if not (isinstance(owner, ast.Attribute) and owner.attr == "parents"
+            and isinstance(index, ast.Constant) and isinstance(index.value, int)):
+        return set()
+    paths = _static_paths(owner.value, env, depth)
+    for _ in range(min(index.value + 1, _DEEPEST_PATH)):
+        if not paths:
+            break
+        paths = _parents_of(paths)
+    return paths
+
+
+def _called_paths(call: ast.Call, env: dict[str, set[str]], depth: int) -> set[str]:
+    name = _callee(call)
+    if name in _SAME_PATH:
+        inner = _wrapped(call)
+        return set() if inner is None else _static_paths(inner, env, depth)
+    if name == "dirname" and call.args:
+        return _parents_of(_static_paths(call.args[0], env, depth))
+    base, parts = _join_parts(call)
+    if base is None or not all(_a_string(part) for part in parts):
+        return set()
+    return _onto(_static_paths(base, env, depth), _string_values(parts))
+
+
+def _wrapped(call: ast.Call) -> ast.AST | None:
+    """The path a call that hands back its own path is given: `Path(x)`, `x.resolve()`."""
+    if call.args:
+        return call.args[0]
+    return call.func.value if isinstance(call.func, ast.Attribute) else None
+
+
+def _join_parts(call: ast.Call) -> tuple[ast.AST | None, list[ast.expr]]:
+    """(what a `join` or `joinpath` call joins onto, what it joins), (None, []) for any other."""
+    name = _callee(call)
+    if name == "join" and call.args:
+        return call.args[0], list(call.args[1:])
+    if name == "joinpath" and isinstance(call.func, ast.Attribute):
+        return call.func.value, list(call.args)
+    return None, []
+
+
+def _loader_dirs(node: ast.AST, env: dict[str, set[str]]) -> set[str]:
+    """The static directories `node` joins a run-time name onto: `FIX / name`,
+    `HERE / f'cases/{name}.json'` (`tests/cases`), `os.path.join(HERE, 'cases', name)`."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and not _a_string(node.right):
+        return _onto(_static_paths(node.left, env), _head_dir(node.right))
+    base, parts = _join_parts(node) if isinstance(node, ast.Call) else (None, [])
+    if base is None or all(_a_string(part) for part in parts):
+        return set()
+    heads = list(itertools.takewhile(_a_string, parts))
+    return _onto(_static_paths(base, env), _string_values(heads))
+
+
+def _head_dir(node: ast.AST) -> list[str]:
+    """The directory an f-string's literal head names: `f'cases/{name}.json'`, `cases`."""
+    head = node.values[0] if isinstance(node, ast.JoinedStr) and node.values else None
+    text = head.value if isinstance(head, ast.Constant) and isinstance(head.value, str) else ""
+    return [posixpath.dirname(text)] if "/" in text else []
+
+
+def _listing(node: ast.AST, env: dict[str, set[str]]) -> set[str]:
+    """The globs, from the root, of what a call lists of a static directory."""
+    if not isinstance(node, ast.Call):
+        return set()
+    receiver = node.func.value if isinstance(node.func, ast.Attribute) else None
+    if receiver is None or (isinstance(receiver, ast.Name) and receiver.id in ("os", "glob")):
+        return _listed_by_function(node, env)
+    return _listed_by_method(node, receiver, env)
+
+
+def _listed_by_function(call: ast.Call, env: dict[str, set[str]]) -> set[str]:
+    """`os.listdir(D)`, `os.scandir(D)`, `os.walk(D)`, `glob.glob(str(D / '*.json'))`."""
+    name = _callee(call)
+    targets = _static_paths(call.args[0], env) if call.args else set()
+    if name in ("glob", "iglob"):
+        return targets
+    return _onto(targets, [_LISTERS[name]]) if name in _LISTERS else set()
+
+
+def _listed_by_method(call: ast.Call, receiver: ast.AST, env: dict[str, set[str]]) -> set[str]:
+    """`D.iterdir()`, `D.glob('*.json')`, `D.rglob('*.json')`."""
+    name = _callee(call)
+    pattern = "".join(_string_values(call.args[:1]))
+    if name == "iterdir":
+        return _onto(_static_paths(receiver, env), ["*"])
+    if name in ("glob", "rglob") and pattern:
+        return _onto(_static_paths(receiver, env), [("**/" if name == "rglob" else "") + pattern])
+    return set()
+
+
+def _string_values(nodes: list[ast.expr]) -> list[str]:
+    return [node.value for node in nodes
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+
+
+def _parents_of(paths: set[str]) -> set[str]:
+    """The directories holding `paths`; none above the root."""
+    return {posixpath.dirname(path) for path in paths if path}
+
+
+def _onto(paths: set[str], parts: list[str]) -> set[str]:
+    joined = (_normal(posixpath.join(path, *parts)) for path in paths)
+    return {path for path in joined if path is not None}
+
+
+def _a_string(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def _imported_from(node: ast.ImportFrom) -> list[str]:
+    """`from a.b import c`: `a.b`, and `a.b.c` where `c` is a module."""
+    module = node.module or ""
+    return [module, *(f"{module}.{alias.name}" for alias in node.names)] if module else []
+
+
+def _script_imports(walk: _Walk, here: str, text: str) -> set[str]:
+    """The files the import specifiers of a JavaScript or TypeScript file in `here` name. A
+    specifier not relative is looked up through the project's aliases, then as a path from `here`
+    or a directory above it (`tests/kit`), then with its alias segment taken off (`@/tests/kit`); a
+    bare package name (`react`), or an alias nothing maps, names no file of the tree."""
+    found: set[str] = set()
+    for match in _IMPORTED.finditer(text):
+        spec = match.group(2).strip()
+        if spec.startswith("."):
+            found |= _relative_path(here, spec, walk.files)
+            continue
+        hits = _existing(walk.aliased(here, spec), walk.files)
+        hits = hits or _existing([_joined(base, spec) for base in walk.bases(here)], walk.files)
+        if not hits and _ALIASED.match(spec) and "/" in spec:
+            rest = spec.split("/", 1)[1]
+            hits = _existing([_joined(base, rest) for base in walk.bases(here)], walk.files)
+        found |= hits
+    return found
+
+
+def _script_loaders(here: str, text: str) -> set[str]:
+    """The directories a JavaScript or TypeScript file in `here` joins a run-time name onto: a
+    template literal `./cases/${name}.json` or `${__dirname}/cases/${name}` (`here/cases`), or
+    `path.join(__dirname, 'cases', name)`."""
+    found = {_template_dir(here, body) for quote, body in _quoted_strings(text) if quote == "`"}
+    found |= {_joined_dir(here, match.group(1)) for match in _JS_JOINED.finditer(text)}
+    return found - {None}  # type: ignore[return-value]
+
+
+def _template_dir(here: str, body: str) -> str | None:
+    """The static directory a template literal from its file's directory joins a value onto."""
+    for start in _JS_HERE_TEMPLATES:
+        if body.startswith(start):
+            body = "./" + body[len(start):]
+    head, value, _ = body.partition("${")
+    if not value or not head.startswith(("./", "../")):
+        return None
+    return _normal(_joined(here, posixpath.dirname(head)))
+
+
+def _joined_dir(here: str, arguments: str) -> str | None:
+    """The directory a `path.join(__dirname, 'a', name)` joins a value onto: `here/a`."""
+    args = [arg.strip() for arg in arguments.split(",")]
+    if len(args) < 2 or args[0] not in _JS_HERE:
+        return None
+    heads = list(itertools.takewhile(lambda arg: bool(_QUOTED.fullmatch(arg)), args[1:]))
+    if len(heads) == len(args) - 1:
+        return None
+    return _normal(_joined(here, "/".join(head[1:-1] for head in heads)))
+
+
+def _ts_mapped(spec: str, folder: str, options: dict[str, Any]) -> list[str | None]:
+    """Where `compilerOptions` of a config in `folder` map `spec`: each `paths` entry it matches,
+    from `baseUrl` (or the config's directory), and `spec` from `baseUrl` itself."""
+    base_url = options.get("baseUrl")
+    base = _normal(_joined(folder, base_url)) if isinstance(base_url, str) else None
+    anchor = folder if base is None else base
+    mapped: list[str | None] = []
+    paths = options.get("paths")
+    for pattern, targets in (paths.items() if isinstance(paths, dict) else []):
+        star = _star(str(pattern), spec)
+        if star is None or not isinstance(targets, list):
+            continue
+        mapped += [_normal(_joined(anchor, target.replace("*", star, 1)))
+                   for target in targets if isinstance(target, str)]
+    if base is not None:
+        mapped.append(_normal(_joined(base, spec)))
+    return mapped
+
+
+def _star(pattern: str, spec: str) -> str | None:
+    """What the `*` of a `paths` key stands for in `spec`, "" for a key without one; None where
+    the key does not match."""
+    if "*" not in pattern:
+        return "" if pattern == spec else None
+    head, tail = pattern.split("*", 1)
+    if len(spec) >= len(head) + len(tail) and spec.startswith(head) and spec.endswith(tail):
+        return spec[len(head):len(spec) - len(tail)]
+    return None
+
+
+def _jest_mapped(spec: str, folder: str, data: Any) -> list[str | None]:
+    """Where jest's `moduleNameMapper`, in the `package.json` of `folder`, maps `spec`."""
+    jest = data.get("jest") if isinstance(data, dict) else None
+    mapper = jest.get("moduleNameMapper") if isinstance(jest, dict) else None
+    if not isinstance(mapper, dict):
+        return []
+    root_dir = jest.get("rootDir")
+    root = _normal(_joined(folder, root_dir)) if isinstance(root_dir, str) else folder
+    if root is None:
+        return []
+    return [path for pattern, targets in mapper.items()
+            for path in _mapped_by(str(pattern), targets, spec, root)]
+
+
+def _mapped_by(pattern: str, targets: Any, spec: str, root: str) -> list[str | None]:
+    """Where one `moduleNameMapper` entry maps `spec`: its targets with `$1` and `<rootDir>` put in,
+    from `root`; [] where its pattern does not match."""
+    try:
+        match = re.search(pattern, spec)
+    except re.error:
+        return []
+    if match is None:
+        return []
+    mapped: list[str | None] = []
+    for target in targets if isinstance(targets, list) else [targets]:
+        if isinstance(target, str):
+            path = re.sub(r"\$(\d)", lambda group: _group(match, int(group.group(1))), target)
+            path = path[len("<rootDir>"):].lstrip("/") if path.startswith("<rootDir>") else path
+            mapped.append(_normal(_joined(root, path)))
+    return mapped
+
+
+def _group(match: re.Match[str], number: int) -> str:
+    return (match.group(number) or "") if number <= (match.re.groups or 0) else ""
+
+
+def _jsonc(text: str) -> str:
+    """JSON with comments and trailing commas, as `tsconfig.json` allows them, made plain JSON.
+    Read character by character, so neither is taken from inside a string."""
+    plain: list[str] = []
+    at, quoted = 0, False
+    while at < len(text):
+        char = text[at]
+        past = -1 if quoted else _past_comment(text, at)
+        if past >= 0:
+            plain.append(" ")
+            at = past
+        elif quoted:
+            step = 2 if char == "\\" else 1
+            plain.append(text[at:at + step])
+            quoted = step == 2 or char != '"'
+            at += step
+        elif char == "," and _closes_next(text, at + 1):
+            at += 1
+        else:
+            quoted = char == '"'
+            plain.append(char)
+            at += 1
+    return "".join(plain)
+
+
+def _past_comment(text: str, at: int) -> int:
+    """Where the comment starting at `at` ends, -1 where none starts there."""
+    if text.startswith("//", at):
+        stop = text.find("\n", at)
+        return len(text) if stop < 0 else stop
+    if text.startswith("/*", at):
+        stop = text.find("*/", at + 2)
+        return len(text) if stop < 0 else stop + 2
+    return -1
+
+
+def _closes_next(text: str, at: int) -> bool:
+    """Whether the next thing after `at`, past blanks and comments, closes an object or array."""
+    while at < len(text):
+        past = _past_comment(text, at)
+        if past >= 0:
+            at = past
+        elif text[at].isspace():
+            at += 1
+        else:
+            return text[at] in "}]"
+    return False
+
+
+def _scanned(path: Path) -> str | None:
+    """The text of a file small enough to be read for references, or None."""
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(_SCANNED_BYTES + 1)
+    except OSError:
+        return None
+    if len(head) > _SCANNED_BYTES or b"\0" in head[:8192]:
+        return None
+    return head.decode("utf-8", errors="surrogateescape")
+
+
+def _above(here: str) -> list[str]:
+    """`here` and every directory above it up to the tree's root, "", nearest first."""
+    parts = here.split("/") if here else []
+    return ["/".join(parts[:end]) for end in range(len(parts), -1, -1)]
+
+
+def _joined(base: str, rel: str) -> str:
+    return f"{base}/{rel}" if base else rel
+
+
+def _normal(path: str) -> str | None:
+    """`path` made plain, "" for the root; None where it leaves the tree."""
+    plain = posixpath.normpath(path) if path else "."
+    if plain == "..":
+        return None
+    if plain.startswith(("../", "/")):
+        return None
+    return "" if plain == "." else plain
+
+
+def _module_files(module: str, bases: list[str], files: set[str]) -> set[str]:
+    """The files of `files` an import of `module` would run, from any of `bases`: the module and
+    the `__init__.py` of every package on its way."""
+    parts = module.split(".")
+    found = set()
+    for base in bases:
+        for end in range(1, len(parts) + 1):
+            path = _joined(base, "/".join(parts[:end]))
+            found |= {name for name in (f"{path}.py", f"{path}/__init__.py") if name in files}
+    return found
+
+
+def _relative_import(here: str, node: ast.ImportFrom, files: set[str]) -> set[str]:
+    """What `from .x import y` (`node`, in a file of the directory `here`) names in `files`."""
+    parts = here.split("/") if here else []
+    if node.level - 1 > len(parts):
+        return set()
+    package = "/".join(parts[:len(parts) - (node.level - 1)])
+    module = node.module or ""
+    names = [module] if module else []
+    names += [f"{module}.{alias.name}" if module else alias.name for alias in node.names]
+    return set().union(*(_module_files(name, [package], files) for name in names))
+
+
+def _named_by(here: str, string: str, files: set[str], projects: list[str] | tuple[str, ...] = ()
+              ) -> set[str]:
+    """The files of `files` a string in a file of the directory `here` names, where the code would
+    open it: a path relative to it (`./a`, `../fixtures/rows.json`, a module's suffix left off as an
+    import leaves it); a path from it, from a directory above it up to the root, or from a project
+    directory (`fixtures/in.txt`: `tests/a/fixtures/in.txt`, `tests/fixtures/in.txt`,
+    `fixtures/in.txt`); a file's bare name (`rows.json`) in `here` or a fixtures or testdata
+    directory beside it. Never a file that only ends the same way: that was another card's
+    (#455)."""
+    if not _nameable(string):
+        return set()
+    if string.startswith(("./", "../")):
+        return _relative_path(here, string, files)
+    if "/" in string:
+        return _existing([_joined(base, string.lstrip("/")) for base in [*_above(here), *projects]],
+                         files)
+    return _bare_name(here, string, files)
+
+
+def _nameable(string: str) -> bool:
+    """Whether `string` could be one path: not empty, not a glob, no newline or backslash."""
+    return 0 < len(string) <= 240 and "\n" not in string and "\\" not in string \
+        and not _GLOB.search(string)
+
+
+def _bare_name(here: str, string: str, files: set[str]) -> set[str]:
+    """The file the bare name `string` is in `here` or a fixtures or testdata directory there."""
+    if "." not in string.strip("."):
+        return set()
+    folders = [here, *(_joined(here, folder) for folder in _DATA_BESIDE)]
+    return {path for path in (_joined(folder, string) for folder in folders) if path in files}
+
+
+def _relative_path(here: str, string: str, files: set[str]) -> set[str]:
+    """What `./a` or `../a`, written in a file of the directory `here`, names in `files`."""
+    return _existing([_joined(here, string)], files)
+
+
+def _existing(paths: list[str | None], files: set[str]) -> set[str]:
+    """The files of `files` each of `paths` is, as written or as a module with its suffix or its
+    `index` left off."""
+    found = set()
+    for raw in paths:
+        path = None if raw is None else _normal(raw)
+        if not path:
+            continue
+        candidates = [path, *(path + suffix for suffix in _MODULE_SUFFIXES),
+                      *(f"{path}/index{suffix}" for suffix in _MODULE_SUFFIXES)]
+        found |= {name for name in candidates if name in files}
+    return found
+
+
+def _named_globs(walk: _Walk, here: str, strings: list[str], loose: bool) -> set[str]:
+    """What a code file in `here` reaches by the globs it spells out. One with a directory of its
+    own (`'fixtures/*.json'`) from `here` and every directory above it, as a path is. With `loose`
+    (a file no `ast` reads), one with none (`'*.json'`) in each directory inside `here` the file
+    names (`_folders_named`); a Python file's listings are read off its grammar instead."""
+    shaped = [string for string in strings if _PATH_LIKE.match(string)]
+    bare, rooted = _globs(here, shaped, walk.bases(here))
+    held = walk.matching(rooted)
+    if not (loose and bare):
+        return held
+    folders = _folders_named(walk, here, [string for string in shaped if not _GLOB.search(string)])
+    return held | walk.matching([_joined(folder, glob) for folder in folders for glob in bare])
+
+
+def _globs(here: str, shaped: list[str], bases: list[str]) -> tuple[list[str], list[str | None]]:
+    """(the globs of `shaped` with no directory of their own, the paths each other glob may be)."""
+    globs = [string for string in shaped if _GLOB.search(string)]
+    loose = [glob for glob in globs if "/" not in _GLOB.split(glob, 1)[0]]
+    return loose, [path for glob in globs if glob not in loose
+                   for path in _paths_from(here, glob, bases)]
+
+
+def _folders_named(walk: _Walk, here: str, strings: list[str]) -> list[str]:
+    """The directories of the tree inside `here` that `strings` name as paths."""
+    bases = walk.bases(here)
+    return sorted({path for string in strings for path in _paths_from(here, string, bases)
+                   if path and path in walk.dirs and _inside(path, here)})
+
+
+
+
+def _paths_from(here: str, string: str, bases: list[str]) -> list[str | None]:
+    """Each path `string`, written in a file of `here`, may name."""
+    if string.startswith(("./", "../")):
+        return [_normal(_joined(here, string))]
+    return [_normal(_joined(base, string.lstrip("/"))) for base in bases]
+
+
+def _inside(path: str, folder: str) -> bool:
+    return path != folder and (not folder or path.startswith(folder + "/"))
+
+
+def _fixed_head(pattern: str) -> str:
+    """The directory a glob's matches all lie below: its parts before the first with a wildcard,
+    its last part apart. Matching looks only there, not at the whole tree once per glob."""
+    parts = pattern.split("/")[:-1]
+    head = list(itertools.takewhile(lambda part: not any(char in part for char in "*?["), parts))
+    return "/".join(head)
+
+
+def _glob_matches(pattern: str, rel: str) -> bool:
+    """Whether the path `rel` matches `pattern`, a `pathlib` glob: `*` and `?` within one
+    directory, a `**` part across any number. Read part by part and each part by one pointer per
+    side, never by a regular expression: `*a*a*a…b` backtracked past a minute (#455 review)."""
+    parts, names = pattern.split("/"), rel.split("/")
+    reached = {0}
+    for part in parts:
+        if part == "**":
+            reached = set(range(min(reached), len(names) + 1)) if reached else set()
+        else:
+            reached = {at + 1 for at in reached
+                       if at < len(names) and _part_matches(part.replace("**", "*"), names[at])}
+        if not reached:
+            return False
+    return len(names) in reached
+
+
+def _part_matches(pattern: str, name: str) -> bool:
+    """Whether one directory's `name` matches `pattern` of `*` and `?`: the last `*` is
+    retried one character further each time, so the work is at most the two lengths multiplied."""
+    at = seen = 0
+    star = taken = -1
+    while seen < len(name):
+        if at < len(pattern) and pattern[at] in ("?", name[seen]):
+            at, seen = at + 1, seen + 1
+        elif at < len(pattern) and pattern[at] == "*":
+            star, taken, at = at, seen, at + 1
+        elif star >= 0:
+            taken += 1
+            at, seen = star + 1, taken
+        else:
+            return False
+    return all(char == "*" for char in pattern[at:])
+
+
+_A_QUOTE = re.compile("[\"'`]")
+
+
+def _quoted_strings(text: str) -> Iterator[tuple[str, str]]:
+    """(the quote, the body) of each string in `text` quoted by `"`, `'` or a backtick on one
+    line, a backslash escaping the next character. One pass: a quote left open ends its line's
+    reading for its kind alone, where a regular expression retried from every later quote,
+    quadratic on a line of `\\"` (#455 review)."""
+    at = 0
+    dead: dict[str, int] = {}
+    while True:
+        found = _A_QUOTE.search(text, at)
+        if found is None:
+            return
+        opened = found.start()
+        quote, scan = text[opened], opened + 1
+        if opened < dead.get(quote, -1):
+            at = opened + 1
+            continue
+        scan = _closing(text, scan, quote)
+        if scan < len(text) and text[scan] == quote:
+            yield quote, text[opened + 1:scan]
+            at = scan + 1
+        else:
+            # Open to its line's end: no later quote of its kind on the line closes anything, so
+            # that kind is passed over there, and the others are still read (`// don't "a.json"`).
+            line_end = text.find("\n", opened)
+            dead[quote] = len(text) if line_end < 0 else line_end
+            at = opened + 1
+
+
+def _closing(text: str, scan: int, quote: str) -> int:
+    """Where the string opened before `scan` by `quote` closes, or the line ends, or the text does:
+    a backslash escapes the next character, a newline excepted."""
+    while scan < len(text) and text[scan] not in (quote, "\n"):
+        scan += 2 if text[scan] == "\\" and text[scan + 1:scan + 2] != "\n" else 1
+    return scan
+
+
+def _owned(walk: _Walk, rel: str) -> set[str]:
+    """What the test file `rel` owns by its runner's convention, named or not: its jest snapshot
+    (`__snapshots__/a.test.js.snap`), its syrupy snapshots (`__snapshots__/test_a.ambr`,
+    `__snapshots__/test_a/`), the `testdata/` beside a Go test, and the `.golden` files under its
+    directory named for it (`test_render.py`: `render_ok.golden`). Another test's are not."""
+    path = PurePosixPath(rel)
+    here = _dir_of(rel)
+    snapshots = _joined(here, "__snapshots__")
+    owned = set()
+    for other in walk.under(snapshots):
+        first = other[len(snapshots) + 1:].split("/")[0]
+        if first == f"{path.name}.snap" or (path.suffix == ".py" and (
+                first == path.stem or first.startswith(f"{path.stem}."))):
+            owned.add(other)
+    if path.name.endswith("_test.go"):
+        owned |= set(walk.under(_joined(here, "testdata")))
+    stems = tuple({path.stem, *_bare_stem(path.stem)})
+    owned |= {other for other in walk.under(here)
+              if other.endswith(".golden") and PurePosixPath(other).name.startswith(stems)}
+    return owned
+
+
+def _bare_stem(stem: str) -> list[str]:
+    """A test module's name without its runner's marking (`test_render`, `render_test`,
+    `render.test`: `render`), where three characters or more are left."""
+    bare = re.sub(r"^test_|(?:_test|\.test|\.spec)$", "", stem)
+    return [bare] if bare != stem and len(bare) >= 3 else []
 
 
 def _record(ctx: GitContext, card: str, baseline: str, acceptance: list[str], mode: str,
             outcome: dict[str, Any]) -> dict[str, Any]:
     listing = _listed(ctx)
-    whole = _frozen_set(ctx, baseline, acceptance, listing)
+    whole = _frozen_set(ctx, acceptance, listing)
     sections = {rel: section_hash(rel, text) for rel in listing
                 if PurePosixPath(rel).name in _SECTIONS
                 for text in [_read(ctx.worktree_root / rel)] if text is not None}
@@ -1081,7 +2200,7 @@ def _held_lines(record: dict[str, Any]) -> list[str]:
     for rel in sorted(set(record.get("paths") or {}) - set(acceptance)):
         (runners if frozen_by_name(rel) else beside).append(rel)
     return [f"  acceptance: {_listed_or_none(acceptance)}",
-            f"  beside them in the test directories: {_listed_or_none(beside)}",
+            f"  helpers and fixtures they reach: {_listed_or_none(beside)}",
             f"  runner files: {_listed_or_none(runners)}",
             f"  runner sections of: {_listed_or_none(sorted(record.get('sections') or {}))}"]
 

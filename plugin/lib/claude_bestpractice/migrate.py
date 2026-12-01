@@ -2327,6 +2327,31 @@ def _a_freeze_per_card(ctx: GitContext) -> str:
     return f"kept {moved} test freeze(s) by their tree and card" if moved else ""
 
 
+def _let_go_of_helpers_no_frozen_test_reaches(ctx: GitContext) -> str:
+    """Freezes made before 2.27.2 held every helper in a test directory changed since the
+    baseline, another planner's and a closed card's among them, and refused writes to those as
+    frozen for their card until it closed (#455). Each standing freeze lets go of what its
+    acceptance tests do not reach now (`freeze._frozen_set`); it gains nothing, so nothing the
+    implementer may have changed is stamped. A freeze with any held file moved is left as it
+    stands: what its tests reach cannot be read off files that are no longer what was frozen."""
+    from . import freeze
+
+    narrowed = 0
+    for path, record, tree in _standing_freezes(ctx):
+        held = record.get("paths")
+        acceptance = record.get("acceptance")
+        if not isinstance(held, dict) or not isinstance(acceptance, list) or not acceptance \
+                or freeze.blob_hashes(tree, list(held)) != held:
+            continue
+        keep = set(freeze._frozen_set(tree, [str(rel) for rel in acceptance], freeze._listed(tree)))
+        paths = {rel: blob for rel, blob in held.items() if rel in keep}
+        if paths != held:
+            store.write_json(path, {**record, "paths": paths})
+            narrowed += 1
+    return (f"let go of the helpers no frozen test reaches in {narrowed} test freeze(s)"
+            if narrowed else "")
+
+
 # The switches of refusals decision 0144 deleted, and the state they kept: the drift the Stop gate
 # had given up on, by session.
 _RETIRED_KEYS = ("compare_dependencies", "scope_drift_block")
@@ -2653,6 +2678,7 @@ _REPAIRS = {
     "0067-a-freeze-per-card": (1, _a_freeze_per_card),
     "0068-take-harness-blocks-off-the-founders-words":
         (1, _take_harness_blocks_off_the_founders_words),
+    "0069-let-go-of-helpers-no-frozen-test-reaches": (1, _let_go_of_helpers_no_frozen_test_reaches),
 }
 
 

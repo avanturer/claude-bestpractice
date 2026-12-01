@@ -1,5 +1,35 @@
 # Changelog
 
+## v2.27.2
+
+- **A freeze holds what its tests reach, not the test directory** (#455): `claude-bp freeze A
+  tests/test_a1.py …` froze every helper in a test directory changed since the baseline, card B's
+  untracked helper being written beside them and a closed card's among them, and refused writes to
+  both as "frozen for card A". Now the frozen set is the tests, the helpers and fixtures they import
+  or name, transitively (Python by `ast`, other languages by their quoted paths), the conftests pytest
+  loads for them, and the runner files: `freeze.reached`. An imported helper is held whether or not it
+  changed since the baseline. The command lists every file under "helpers and fixtures they reach".
+- **A reference is resolved where the code would open it**: a path from the test's directory and each
+  one above it up to the root, a bare file name beside the test or in its `fixtures`/`testdata`; a
+  path matched by its suffix anywhere held card B's `tests/b/fixtures/data.json` for card A again.
+  Also reached: TypeScript and JavaScript imports through `tsconfig`/`jsconfig` `paths`/`baseUrl`
+  and jest's `moduleNameMapper` in `package.json`, else as a path; bare names in `pytest_plugins` and
+  `import_module('x')`; Python paths built from `__file__` or from a root another test file binds
+  (`from helpers import REPO_ROOT`), evaluated statically: every file the imports reach is read
+  afresh each pass against the last until a pass changes nothing, so order, depth and cycles do not
+  change what is held; a name keeps each static path it may hold under `try` or `if`
+  (`except ImportError: ROOT = None`), and an unconditional module-level import or assignment
+  replaces it; a test file a frozen test imports (`from test_base import Base`) where it lies in a
+  test directory or beside a frozen test, never product code shaped like one (`testcount.py`). Held
+  by convention: a test's
+  jest or syrupy snapshots, Go's `testdata/`, `.golden` files named for it; what a test lists of a
+  static directory. A loader joining a run-time name onto a directory (`FIX / name`) holds only the
+  files there a reached file spells by name or stem; no directory or tree is held whole. The
+  refusal says what is held.
+- Repair 0069 recomputes standing freezes with the same rule and lets go of what it does not hold; a
+  freeze with any held file moved is left as it stands. A test pins the only callers of the
+  test-directory check.
+
 ## v2.27.1
 
 - **A word of a shell line or a tool's path that can be no file's name never crashes a gate**
