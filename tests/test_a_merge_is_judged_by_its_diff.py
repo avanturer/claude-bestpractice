@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
+import unittest
 from unittest import mock
 
 from helpers import BIN, add_origin, another_clone, git, queued, stub_program
@@ -64,6 +66,36 @@ class DiffCase(MergeCase):
         """An `independent-reviewer` started in this tree, as the harness starts one."""
         self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
                                      "agent_id": "a1", "agent_type": REVIEWER})
+
+    def brief(self, agent: str) -> str:
+        """The reviewer `agent` started in this tree: what its SubagentStart brief hands it."""
+        proc = self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
+                                            "agent_id": agent, "agent_type": REVIEWER})
+        return json.loads(proc.stdout or "{}").get("hookSpecificOutput", {}).get(
+            "additionalContext", "")
+
+    def came_back(self, text: str, agent: str = "a1") -> str:
+        """The reviewer started on the diff as it stands and returned `text`, its PostToolUse
+        as Claude Code 2.1.331 hands one that ran in the foreground. What its brief said."""
+        said = self.brief(agent)
+        self.gate("pr-opened", {
+            "session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "Agent",
+            "tool_use_id": f"toolu_{agent}",
+            "tool_input": {"subagent_type": REVIEWER, "description": "review the diff",
+                           "prompt": "End with VERDICT: 0 blocking if nothing blocks."},
+            "tool_response": {"status": "completed", "agentId": agent, "agentType": REVIEWER,
+                              "content": [{"type": "text", "text": text}]}})
+        return said
+
+    def delta_files(self, brief: str) -> set[str]:
+        """The files the command a delta brief hands its reviewer shows a change in, run as the
+        reviewer runs it: by bash, in this tree."""
+        found = re.search(r"`(\{ git diff[^`]*)`", brief)
+        self.assertIsNotNone(found, brief)
+        shown = subprocess.run(["bash", "-c", found.group(1)], cwd=self.repo, capture_output=True,
+                               text=True, timeout=60)
+        self.assertEqual(0, shown.returncode, shown.stderr)
+        return set(re.findall(r"(?m)^diff --git a/(\S+) b/", shown.stdout))
 
 
 class TestTheSuiteMustHavePassedOnTheHead(DiffCase):
@@ -367,19 +399,6 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
     come back blocking four times on the same branch (5, 3, 2, 1 blocking): only its start was
     recorded, and its `VERDICT:` line was read nowhere."""
 
-    def came_back(self, text: str, agent: str = "a1") -> None:
-        """The reviewer started on the diff as it stands and returned `text`, its PostToolUse
-        as Claude Code 2.1.331 hands one that ran in the foreground."""
-        self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
-                                     "agent_id": agent, "agent_type": REVIEWER})
-        self.gate("pr-opened", {
-            "session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "Agent",
-            "tool_use_id": f"toolu_{agent}",
-            "tool_input": {"subagent_type": REVIEWER, "description": "review the diff",
-                           "prompt": "End with VERDICT: 0 blocking if nothing blocks."},
-            "tool_response": {"status": "completed", "agentId": agent, "agentType": REVIEWER,
-                              "content": [{"type": "text", "text": text}]}})
-
     def replied_in_the_background(self, reply: str) -> None:
         """Reviewer a1, sent to the background, came back with `reply`: the entries Claude Code
         2.1.331 writes to the transcript, its task notification the last, which no hook is handed."""
@@ -531,6 +550,265 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
     def test_the_last_verdict_line_is_the_one_read(self):
         self.assertEqual(1, mergecheck.verdict_in("VERDICT: 5 blocking\n…\n**VERDICT: 1 blocking, 2 worth fixing**"))
         self.assertIsNone(mergecheck.verdict_in("Verdict: approve."))
+
+
+class TestAReReviewReadsOnlyWhatChanged(DiffCase):
+    """Card 0036: six whole re-reviews of the same two pull requests in one chat, each after a
+    small fix. A review of diff D, and one of what changed from D to D', together read D'. The
+    reviewer is handed what changed and the earlier findings at SubagentStart; the gate still
+    counts a start on the diff as it stands, so nothing about '+merge' or the refusals moves."""
+
+    BIG = TestTheRouteIsReadOffTheDiff.BIG
+    FIX = "late = 1\n"
+    FINDINGS = ("1. src/big.py:3 divides by zero on an empty cart.\n2. src/big.py:9 leaks the "
+                "handle.\n\nVERDICT: 2 blocking, 0 worth fixing")
+
+    def reviewed_then_changed(self, verdict: str, files: dict[str, str] | None = None,
+                              start: dict[str, str] | None = None) -> str:
+        """`start` (the big change) reviewed with `verdict`, then `files` committed on top and
+        the word given again. The head the review read."""
+        self.ready(start or {"src/big.py": self.BIG})
+        self.came_back(verdict, "a1")
+        then = git(["rev-parse", "HEAD"], self.repo)
+        for rel, text in (files or {"src/big.py": self.BIG + self.FIX}).items():
+            self.write(rel, text)
+        self.commit("the fix")
+        self.green()
+        self.accept()
+        return then
+
+    def test_after_a_clean_review_the_refusal_asks_only_for_what_changed(self):
+        then = self.reviewed_then_changed("Nothing blocks.\nVERDICT: 0 blocking")
+        said = self.refused()
+        self.assertIn(mergecheck.UNREVIEWED, said)
+        self.assertIn(f"read {then[:8]}", said)
+        self.assertIn("only what changed since", said)
+
+    def test_the_next_reviewer_is_handed_what_changed_and_its_start_lets_it_through(self):
+        then = self.reviewed_then_changed("Nothing blocks.\nVERDICT: 0 blocking")
+        brief = self.brief("a2")
+        self.assertEqual({"src/big.py"}, self.delta_files(brief))
+        self.assertIn(then, brief)
+        self.assertIn("VERDICT: 0 blocking", brief)
+        self.assertIn(mergecheck.DELTA_REVIEW, brief)
+        self.assert_merges()
+
+    def test_after_a_blocking_review_the_fix_is_reviewed_with_the_findings_in_hand(self):
+        then = self.reviewed_then_changed(self.FINDINGS)
+        brief = self.brief("a2")
+        self.assertEqual({"src/big.py"}, self.delta_files(brief))
+        self.assertIn(then, brief)
+        self.assertIn("divides by zero on an empty cart", brief)
+        self.assertIn("leaks the handle", brief)
+
+    def test_the_blocking_refusal_says_the_next_reviewer_gets_the_findings(self):
+        self.ready({"src/big.py": self.BIG})
+        self.came_back(self.FINDINGS, "a1")
+        said = self.refused()
+        self.assertIn(pullrequest.REVIEW_BLOCKING, said)
+        self.assertIn("hands it these findings", said)
+
+    def test_a_change_past_the_threshold_since_the_review_takes_a_whole_review(self):
+        more = "".join(f"other_{n} = {n}\n" for n in range(120))
+        then = self.reviewed_then_changed("VERDICT: 0 blocking", {"src/more.py": more})
+        said = self.refused()
+        self.assertIn("120 lines of logic", said)
+        self.assertNotIn("only what changed since", said)
+        brief = self.brief("a2")
+        self.assertNotIn("git diff", brief)
+        self.assertIn(then, brief)
+        self.assertIn(mergecheck.WHOLE_REVIEW, brief)
+
+    def test_a_risky_place_the_review_never_read_takes_a_whole_review(self):
+        self.reviewed_then_changed("VERDICT: 0 blocking", {"src/auth/login.py": "ok = True\n"})
+        said = self.refused()
+        self.assertIn("auth", said)
+        self.assertNotIn("only what changed since", said)
+
+    def test_a_fix_in_a_risky_place_the_review_read_is_reviewed_as_what_changed(self):
+        then = self.reviewed_then_changed("VERDICT: 0 blocking",
+                                          {"src/auth/login.py": "ok = False\n"},
+                                          start={"src/auth/login.py": "ok = True\n"})
+        brief = self.brief("a2")
+        self.assertEqual({"src/auth/login.py"}, self.delta_files(brief))
+        self.assertIn(then, brief)
+
+    def test_a_blocking_verdict_kept_without_its_findings_takes_a_whole_review(self):
+        """A verdict recorded before card 0036 kept the count and not the findings: a reviewer of
+        the fix could not check them, so it reads the whole diff, as every re-review did."""
+        self.ready({"src/big.py": self.BIG})
+        self.came_back(self.FINDINGS, "a1")
+        held = store.read_json(mergecheck._reviews_file(self.ctx(), "feat/x"), default={})
+        for row in held[mergecheck.VERDICTS].values():
+            row.pop("findings", None)
+        store.write_json(mergecheck._reviews_file(self.ctx(), "feat/x"), held)
+        self.change("src/big.py", self.BIG + self.FIX)
+        self.accept()
+        self.assertIn("findings were not kept", self.refused())
+        self.assertIn(mergecheck.WHOLE_REVIEW, self.brief("a2"))
+
+    def test_a_trunk_change_brought_in_is_not_part_of_what_changed(self):
+        """A base merge brings the trunk's files into `git diff <reviewed> HEAD`; only the
+        pull request's own files are the reviewer's."""
+        then = self.reviewed_then_changed("VERDICT: 0 blocking")
+        git(["checkout", "-q", "main"], self.repo)
+        self.write("src/trunk_only.py", "t = 1\n")
+        self.commit("on the trunk")
+        git(["checkout", "-q", "feat/x"], self.repo)
+        git(["merge", "-q", "--no-edit", "main"], self.repo)
+        self.green()
+        brief = self.brief("a2")
+        self.assertEqual({"src/big.py"}, self.delta_files(brief))
+        self.assertIn(then, brief)
+        self.assertNotIn("trunk_only", brief)
+
+    def test_a_rebase_that_changes_no_code_needs_no_new_review(self):
+        self.ready({"src/big.py": self.BIG})
+        self.came_back("VERDICT: 0 blocking", "a1")
+        git(["checkout", "-q", "main"], self.repo)
+        self.write("src/trunk_only.py", "t = 1\n")
+        self.commit("on the trunk")
+        git(["checkout", "-q", "feat/x"], self.repo)
+        git(["rebase", "-q", "main"], self.repo)
+        self.green()
+        self.assert_merges()
+
+    # A reviewer's whole reply: three findings ranked by damage, the third past 2,500 characters,
+    # as the replies measured on this machine run (~3.5-4k characters).
+    THREE = ("1. src/big.py:3 divides by zero on an empty cart. " + "Why it matters. " * 90 + "\n"
+             "2. src/big.py:9 leaks the handle. " + "Why it matters. " * 90 + "\n"
+             "3. src/big.py:12 THIRD-MARK drops the refund. " + "Why it matters. " * 40 + "\n\n"
+             "VERDICT: 3 blocking, 0 worth fixing")
+
+    def test_a_whole_reply_reaches_the_next_reviewer_whatever_the_brief_holds(self):
+        """Review finding on 2.27.0: findings were cut at 2,500 characters unsaid, so a third
+        blocking finding vanished and the delta reviewer was told the rest had been read."""
+        self.assertGreater(len(self.THREE), 3_500, "the fixture proves nothing")
+        self.reviewed_then_changed(self.THREE)
+        brief = self.brief("a2")
+        self.assertIn(mergecheck.DELTA_REVIEW, brief)
+        where = re.search(r"all of them are in (\S+?):", brief)
+        self.assertIsNotNone(where, brief)
+        from pathlib import Path
+
+        self.assertIn("THIRD-MARK drops the refund", Path(where.group(1)).read_text(encoding="utf-8"))
+
+    def test_a_blocking_verdict_whose_findings_were_cut_takes_a_whole_review(self):
+        """Past `FINDINGS_CHARS` the rest of a reply is not kept: the next reviewer cannot check
+        what it never sees, so it reads the whole diff, as for findings never kept."""
+        past = "1. src/big.py:3 divides by zero. " + "x" * mergecheck.FINDINGS_CHARS + \
+            "\n9. LAST-MARK\nVERDICT: 9 blocking"
+        self.ready({"src/big.py": self.BIG})
+        self.came_back(past, "a1")
+        self.assertIn("reads the whole diff again", self.refused())
+        self.change("src/big.py", self.BIG + self.FIX)
+        self.accept()
+        said = self.refused()
+        self.assertIn("findings were cut", said)
+        self.assertNotIn("only what changed since", said)
+        self.assertIn(mergecheck.WHOLE_REVIEW, self.brief("a2"))
+
+    def test_the_review_section_keeps_to_its_cap_at_its_largest(self):
+        since = mergecheck._Since("a" * 40, 9, "f" * mergecheck.FINDINGS_CHARS,
+                                  {f"src/file_{n}.py": 1 for n in range(500)},
+                                  "; ".join(f"it now touches auth (src/auth/{n}.py)" for n in range(200)),
+                                  "b" * 40)
+        for whole in (since.whole_because, ""):
+            since.whole_because = whole
+            self.assertLessEqual(len(mergecheck._review_brief(since, "/tmp/findings.md")),
+                                 mergecheck.REVIEW_BRIEF_CHARS)
+
+    def test_a_delta_of_three_hundred_files_is_handed_whole(self):
+        """A file list in the brief filled it past ~120 files and the fence cut the list unsaid;
+        the command lists them itself."""
+        docs = {f"docs/page_{n:03d}.md": f"page {n}\n" for n in range(300)}
+        self.reviewed_then_changed("VERDICT: 0 blocking",
+                                   {rel: text + "more\n" for rel, text in docs.items()},
+                                   start={"src/big.py": self.BIG, **docs})
+        brief = self.brief("a2")
+        self.assertIn(mergecheck.DELTA_REVIEW, brief)
+        self.assertEqual(set(docs), self.delta_files(brief))
+
+    def test_at_its_largest_the_section_leaves_the_founders_newest_words_and_the_card(self):
+        """The review section goes first and the fence cuts last: a section of ~3k pushed out
+        the founder's newest message and the card. Its room is added to the brief's, and
+        the whole stays within what Claude Code keeps of a hook's context."""
+        from claude_bestpractice import hookio
+
+        docs = {f"docs/page_{n:03d}.md": f"page {n}\n" for n in range(300)}
+        self.ready({"src/big.py": self.BIG, **docs})
+        card = self.claim_a_task("s1", "src/big.py")
+        for n in range(20):
+            self.gate("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+                                         "prompt": f"уточнение NUMBER-{n:02d}: " + "z" * 300})
+        self.came_back("1. " + "y" * 9_000 + "\nVERDICT: 4 blocking", "a1")
+        for rel, text in docs.items():
+            self.write(rel, text + "more\n")
+        self.commit("every page")
+        self.green()
+        # The project's non-goals past the knowledge brief's own budget, as a real one runs.
+        self.write(".claude/rules/product.md", "# Product\n\n## Non-goals\n" + "".join(
+            f"- **Not thing {n}.** A sentence that says why this is not done here.\n"
+            for n in range(40)))
+        from claude_bestpractice import knowledge
+
+        self.assertGreater(len(knowledge.subagent_brief(self.ctx(), 1_700)), 1_500,
+                           "the fixture proves nothing")
+        brief = self.brief("a2")
+        self.assertIn("NUMBER-19", brief)
+        self.assertIn(f"card {card.id}", brief)
+        self.assertLessEqual(len(brief), hookio.MAX_ADDITIONAL_CONTEXT_CHARS)
+        self.assertIn(mergecheck.WHOLE_REVIEW, brief)
+
+    def test_the_findings_kept_are_scrubbed_of_credentials(self):
+        token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+        self.ready({"src/big.py": self.BIG})
+        self.came_back(f"1. src/big.py:1 logs {token}.\nVERDICT: 1 blocking", "a1")
+        held = store.read_json(mergecheck._reviews_file(self.ctx(), "feat/x"), default={})
+        kept = " ".join(str(row.get("findings")) for row in held[mergecheck.VERDICTS].values())
+        self.assertIn("logs", kept)
+        self.assertNotIn(token, kept)
+
+
+class TestOnlyTheMergeGateTellsASessionHowToReview(unittest.TestCase):
+    """One source of truth for how a review is asked for: every text that tells a session to
+    spawn the `independent-reviewer` is written by `mergecheck._how_to_review`, which knows
+    what an earlier review already read. A second wording elsewhere would ask for a whole
+    review again, which is the defect card 0036 removed."""
+
+    def test_the_definition_says_what_each_opening_line_asks(self):
+        """The brief opens with one of these; the reviewer's definition is where each is
+        explained, so a rewording on one side and not the other leaves the reviewer guessing."""
+        from pathlib import Path
+
+        root = Path(mergecheck.__file__).resolve().parents[2]
+        text = (root / "agents" / "independent-reviewer.md").read_text(encoding="utf-8")
+        for line in (mergecheck.DELTA_REVIEW, mergecheck.WHOLE_REVIEW):
+            self.assertIn(f'"{line}"', text)
+
+    ASKING = re.compile(
+        r"(?i)spawn\W+(?:the\W+|an\W+|a\W+)?\W*`?(?:bestpractice:)?independent-reviewer")
+
+    def asking_in(self, path) -> list[str]:
+        """Where `path` holds a string that asks for a reviewer, outside `_how_to_review`."""
+        import ast
+
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        allowed = {id(inner) for node in ast.walk(tree) if path.name == "mergecheck.py"
+                   and isinstance(node, ast.FunctionDef) and node.name == "_how_to_review"
+                   for inner in ast.walk(node)}
+        return [f"{path.name}:{node.lineno}" for node in ast.walk(tree)
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and self.ASKING.search(node.value) and id(node) not in allowed]
+
+    def test_no_other_string_asks_for_a_reviewer(self):
+        from pathlib import Path
+
+        root = Path(mergecheck.__file__).resolve().parents[2]
+        sources = [*sorted((root / "lib").rglob("*.py")),
+                   *(path for path in sorted((root / "bin").iterdir())
+                     if path.is_file() and not path.suffix)]
+        self.assertEqual([], [where for path in sources for where in self.asking_in(path)])
 
 
 class TestAMigrationsWholeDiffIsRead(DiffCase):

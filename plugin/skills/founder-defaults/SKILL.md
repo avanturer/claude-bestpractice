@@ -110,7 +110,8 @@ path in a tree with no tests frozen is told so once.
     - `bestpractice:independent-reviewer` (Opus, high) — the planner's tests against the
       criteria before any code; then the change against the spec, never shown the
       implementer's report; on a risky path a second pass with the security and data lens.
-    - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for. Split by
+    - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for, checked by
+      the suites its files reach; the full check is yours, once, when you integrate. Split by
       module so none passes about 250k of context; backend and mobile are two implementers
       and an integration card with its own e2e test.
     - `bestpractice:web-researcher` (Sonnet, high) — anything only the web answers: a question,
@@ -121,12 +122,13 @@ path in a tree with no tests frozen is told so once.
 - **Solo when the founder says so** ("сам", "без агентов"): the planner's and implementer's
   steps are yours, the failing test still first. The merge check still asks for the
   independent reviewer on a large or risky diff: an author misses their own mistakes.
-- **A built-in agent that can write runs on `opus`; nothing that only reads runs at `max`.**
-  `model` on the call for built-ins: `sonnet` to explore, `opus` for anything that writes.
+- **Explore runs on Sonnet when the call names no model** **[enforced]**: the hooks module
+  sets it, under any chat model. A built-in that can write gets `opus` on the call; nothing
+  that only reads runs at `max`.
 - **A fan-out needs a reason beyond speed.** Each agent pays for its own context of this
   repository before it reads a line of the answer, and three searching the same tree
-  return the same answer three times. Three per turn is the ceiling; it is the founder's
-  number, not this session's.
+  return the same answer three times: one agent per stream of work. Nothing counts them
+  (decision 0145); every agent is told so when it starts.
 - **Delegate a QUESTION, not a chapter.** An agent that comes back with a conclusion has
   earned its context. One that comes back with the files it read has spent it.
 

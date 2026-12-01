@@ -34,6 +34,14 @@ from claude_bestpractice.gitctx import resolve  # noqa: E402
 # it is the dominant recurring cost in the whole design.
 BRIEF_CHAR_BUDGET = 2_000
 
+# Said to every agent, nested ones included, first and outside the fence: the plugin's own words.
+# Measured in one product's chats: general-purpose agents (Opus by the founder's env) were 22% of
+# all agent spend and some wrote code past the roles, and several agents read the same files. It
+# takes its share of BRIEF_CHAR_BUDGET, so the brief grows by nothing.
+DELEGATION = ("Delegate only a question you cannot answer by reading: one agent per stream of work, "
+              "never several reading the same files; code is written by bestpractice:implementer, "
+              "a search is Explore's.")
+
 # The cards of the spawning session an agent is told of, and how much of each.
 CARDS_TOLD = 2
 CARD_CHARS = 400
@@ -93,11 +101,12 @@ def main() -> None:
     ctx = hookio.repo(event.cwd or os.getcwd())
     # The one event that names the agent's kind: a reviewer starting here is the review a merge
     # past the short path waits for, on the diff the branch has now (decision 0120).
-    # Under its id, which its verdict comes back under (#426).
-    mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""),
-                             str(event.raw.get("agent_id") or ""))
+    # Under its id, which its verdict comes back under (#426). After a review of the branch came
+    # back, it is told what that one read and found, first, where the fence cuts last (card 0036).
+    scope = mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""),
+                                     str(event.raw.get("agent_id") or ""))
 
-    parts = [knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET)]
+    parts = [scope, knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET - len(DELEGATION) - 1)]
     try:
         parts.append(the_card_it_works_under(ctx, event.session_id))
     except Exception:  # noqa: BLE001 - the card is a hint; never fail a spawn over one
@@ -121,10 +130,14 @@ def main() -> None:
         except Exception:  # noqa: BLE001 - a map is a hint; never fail a spawn over one
             pass
     brief = "\n\n".join(p for p in parts if p.strip())
-    if not brief.strip():
-        hookio.emit_silent()
-
-    hookio.emit_context("SubagentStart", brief, limit=BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000)
+    # Raised by what the review section takes, at most `mergecheck.REVIEW_BRIEF_CHARS`: it goes
+    # first and the fence cuts last, so without its room it pushed out the founder's newest words
+    # and the card. Any other agent's brief is the size it was; the sum stays within the 10,000
+    # characters Claude Code keeps of one hook's context.
+    hookio.emit_context("SubagentStart", brief,
+                        limit=min(BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000 + len(scope),
+                                  hookio.MAX_ADDITIONAL_CONTEXT_CHARS),
+                        lead=DELEGATION)
 
 
 if __name__ == "__main__":

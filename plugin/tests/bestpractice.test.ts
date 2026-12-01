@@ -21,7 +21,7 @@ const SESSIONS_TYPED = {
 } as const
 
 // An Agent call's spawn as Claude Code 2.1.325 makes it: a built-in agent, in the foreground.
-function spawned(task: { prompt: string, description: string, subagentType: string, model: string }) {
+function spawned(task: { prompt: string, description: string, subagentType: string, model?: string }) {
   return { ...task, tool_use_id: 'toolu_test', provider: { plugin: 'engine', tier: 'core' as const },
     parentModel: 'opus', background: false, fork: false }
 }
@@ -85,6 +85,64 @@ test('a subagent at or above the floor runs on what it named', async ($, on) => 
   })
   await $.agent.spawn(spawned({ prompt: 'design it', description: 'design', subagentType: 'Plan', model: 'opus' }))
   expect(started).toBe('opus')
+})
+
+// The model the spawn goes on with, as the next hook in line receives it; '' where it names none.
+function spawnedOn(on: On): () => string {
+  let started = ''
+  on('agent.spawn', async ($inner: unknown, e: { model?: string }) => {
+    started = e.model ?? ''
+    return { model: started }
+  })
+  return () => started
+}
+
+test('an Explore that names no model runs on Sonnet, whatever model the session runs on', async ($, on) => {
+  inASession(on as On)
+  on('process.run', library({ settings: { enabled: true, subagent_min_model: 'haiku' } }))
+  const started = spawnedOn(on as On)
+  await $.agent.spawn({ ...spawned({ prompt: 'find the config', description: 'find', subagentType: 'Explore' }),
+    parentModel: 'claude-fable-5' })
+  expect(started()).toBe('sonnet')
+})
+
+test('an Explore the founder defined in their own settings runs on the model its definition names', async ($, on) => {
+  inASession(on as On)
+  on('process.run', library({ settings: { enabled: true, subagent_min_model: 'haiku' } }))
+  const started = spawnedOn(on as On)
+  // As Claude Code 2.1.333 hands a spawn of .claude/agents/Explore.md: its `model` is the call's
+  // alone, so the definition's model is not in the event, and `provider` says whose agent it is.
+  for (const provider of [{ plugin: 'project', tier: 'user' as const }, { plugin: 'user', tier: 'user' as const }]) {
+    await $.agent.spawn({ ...spawned({ prompt: 'find the config', description: 'find', subagentType: 'Explore' }),
+      provider })
+    expect(started()).toBe('')
+  }
+})
+
+test('an Explore the session named a model for runs on that model', async ($, on) => {
+  inASession(on as On)
+  on('process.run', library({ settings: { enabled: true, subagent_min_model: 'haiku' } }))
+  const started = spawnedOn(on as On)
+  await $.agent.spawn(spawned({ prompt: 'find the config', description: 'find', subagentType: 'Explore', model: 'opus' }))
+  expect(started()).toBe('opus')
+})
+
+test('an Explore that names no model still runs no lower than the founder\'s floor', async ($, on) => {
+  inASession(on as On)
+  on('process.run', library({ settings: { enabled: true, subagent_min_model: 'opus' } }))
+  const started = spawnedOn(on as On)
+  await $.agent.spawn(spawned({ prompt: 'find the config', description: 'find', subagentType: 'Explore' }))
+  expect(started()).toBe('opus')
+})
+
+test('a Plan or a general-purpose agent that names no model is left to Claude Code', async ($, on) => {
+  inASession(on as On)
+  on('process.run', library({ settings: { enabled: true, subagent_min_model: 'sonnet' } }))
+  const started = spawnedOn(on as On)
+  for (const subagentType of ['Plan', 'general-purpose', 'someplugin:Explore']) {
+    await $.agent.spawn(spawned({ prompt: 'design it', description: 'design', subagentType }))
+    expect(started()).toBe('')
+  }
 })
 
 test('a subagent is handed the map of its own task', async ($, on) => {

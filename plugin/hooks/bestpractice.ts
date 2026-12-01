@@ -3,7 +3,8 @@
 // It changes what the model reads, which no settings hook can: a long successful command result
 // becomes a digest with the whole kept on disk (decision 0048), a listing of the agents a session
 // can message says what each session on the repository is doing (decision 0050), a subagent runs
-// no lower than the founder's floor (decision 0051), and the founder sees the board beside the
+// no lower than the founder's floor (decision 0051) and an Explore that names no model on Sonnet,
+// and the founder sees the board beside the
 // chat, a status line and a pane the model is never sent (decision 0076). Which search a session
 // uses is the founder's own rule's to say, not this module's (decision 0145).
 // What any of that should be is asked of the plugin's Python library through
@@ -21,6 +22,16 @@ const NOT_FOUND = new Set([127, 9009])
 
 // The tiers a subagent can name, cheapest first, as `spend.MODEL_TIERS` in the library has them.
 const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
+// The built-in searcher, as Claude Code names it in `subagentType` and `provider`, and the model
+// it runs on when the call names none. Unnamed it runs on the session's own model, Opus under a
+// Fable or Opus chat, and `CLAUDE_CODE_SUBAGENT_MODEL` does not move it: it reads excerpts to
+// locate code, and Sonnet finds what Opus finds. A model the call names is kept; the founder's
+// floor still applies. An Explore the founder defined in .claude/agents comes as `provider`
+// `project` or `user` (2.1.333), and its definition's model is not in the event: a model set
+// here would replace it, so that one is left to Claude Code.
+const EXPLORE = 'Explore'
+const BUILT_IN = 'engine'
+const EXPLORE_MODEL = 'sonnet'
 // The pane the founder opens with `/sessions`, and how often the board is read again besides the
 // end of every turn: a session that only waits still sees a sibling's pull request come in.
 const BOARD_PANE = 'sessions'
@@ -181,8 +192,10 @@ export const register: Register = (on) => {
   on('agent.spawn', async ($, e, next) => {
     if (e.fork) return next(e)
     const floor = String((await ask($, 'settings', {})).subagent_min_model ?? '')
-    const named = e.model ? tierOf(e.model) : -1
-    const model = named >= 0 && named < TIERS.indexOf(floor) ? floor : e.model
+    const searcher = e.subagentType === EXPLORE && e.provider.plugin === BUILT_IN
+    const asked = e.model || (searcher ? EXPLORE_MODEL : e.model)
+    const named = asked ? tierOf(asked) : -1
+    const model = named >= 0 && named < TIERS.indexOf(floor) ? floor : asked
     const map = await ask($, 'map', { task: `${e.description}\n${e.prompt}` })
     const prompt = typeof map.text === 'string' && map.text !== '' ? `${e.prompt}\n\n${map.text}` : e.prompt
     return next({ ...e, model, prompt })
