@@ -16,6 +16,7 @@ v1.0.2 is what v1.0.2 wrote.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -34,9 +35,74 @@ def git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     )
 
 
+# Set by the release workflow's serial job (decision 0157): every tag is walked there, once per
+# release. The everyday suite walks a sample, since the walk is one subprocess chain per tag and
+# at 160 tags it alone held the sharded run at 140 s.
+EVERY_TAG_ENV = "CLAUDE_BESTPRACTICE_EVERY_TAG"
+
+
 def released_tags() -> list[str]:
+    """Every release tag, oldest first: `v1.*` and `v2.*` alike.
+
+    Only `v1.*` were taken until v2.28: the forty-nine v2 releases were never walked, and the
+    check that HEAD has not moved past its own release tag never found the tag it looked for.
+    """
     out = git(["tag", "--list", "v*", "--sort=version:refname"], REPO_ROOT).stdout.split()
-    return [t for t in out if t.startswith("v1.")]
+    return [t for t in out if t[1:2].isdigit()]
+
+
+def sampled(tags: list[str]) -> list[str]:
+    """The tags the everyday suite walks: the first and last of v1, and the three newest of v2.
+
+    The first v1 wrote the oldest state anything still reads; the last v1 is the format the v2
+    line was cut over from; the newest v2 tags are what a founder updating today is on.
+    """
+    v1 = [t for t in tags if t.startswith("v1.")]
+    v2 = [t for t in tags if t.startswith("v2.")]
+    picked = v1[:1] + v1[-1:] + v2[-3:]
+    return [t for t in tags if t in picked]
+
+
+def walked(tags: list[str], environ: dict) -> list[str]:
+    """Every tag where `EVERY_TAG_ENV` is set to anything but empty, else the sample."""
+    return list(tags) if environ.get(EVERY_TAG_ENV) else sampled(tags)
+
+
+class TestTheEverydayWalkIsASample(unittest.TestCase):
+    """Which release tags the handover test walks, and where every one of them is walked."""
+
+    TAGS = ["v1.0.0", "v1.0.1", "v1.9.0", "v1.73.0", "v2.0.0", "v2.1.0", "v2.2.0", "v2.3.0"]
+
+    def test_the_sample_is_each_lines_oldest_or_newest(self):
+        self.assertEqual(["v1.0.0", "v1.73.0", "v2.1.0", "v2.2.0", "v2.3.0"], sampled(self.TAGS))
+
+    def test_a_line_with_fewer_tags_than_the_sample_takes_what_there_is(self):
+        self.assertEqual(["v1.0.0", "v2.0.0"], sampled(["v1.0.0", "v2.0.0"]))
+        self.assertEqual([], sampled([]))
+
+    def test_every_tag_is_walked_where_the_variable_is_set(self):
+        self.assertEqual(self.TAGS, walked(self.TAGS, {EVERY_TAG_ENV: "1"}))
+        self.assertEqual(sampled(self.TAGS), walked(self.TAGS, {EVERY_TAG_ENV: ""}))
+        self.assertEqual(sampled(self.TAGS), walked(self.TAGS, {}))
+
+    def test_the_second_line_is_among_the_released_tags(self):
+        tags = released_tags()
+        if not tags:
+            self.skipTest("no release tags fetched in this clone")
+        self.assertTrue(any(t.startswith("v2.") for t in tags), tags[-5:])
+
+    def test_the_release_serial_job_walks_every_tag(self):
+        """Decision 0157's serial job: the one place the whole walk runs, once per release."""
+        import re
+
+        text = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        serial = re.search(r"^  serial:\n(.*?)(?=^  \S|\Z)", text, re.M | re.S)
+        self.assertIsNotNone(serial, "release.yml has no serial job")
+        step = re.search(r"- name: The whole suite in one process\n(.*?)(?=^      - |\Z)",
+                         serial.group(1), re.M | re.S)
+        self.assertIsNotNone(step, "the serial job has no whole-suite step")
+        self.assertRegex(step.group(1), rf'{EVERY_TAG_ENV}: "?1"?')
+        self.assertRegex(step.group(1), re.compile(r"^\s*run: make test\s*$", re.M))
 
 
 class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
@@ -96,7 +162,7 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
         )
 
     def test_every_release_hands_over_to_the_current_one(self):
-        for tag in self.tags:
+        for tag in walked(self.tags, os.environ):
             with self.subTest(tag=tag), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 old = self._plugin_at(tag, root)
@@ -146,8 +212,11 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
         on exactly the tree a user clones and installs, and the pre-push hook refused to
         push out of a fresh release. Reported as issue #34.
 
-        The condition the docstring always meant is: the tag exists AND the tree has moved
-        past it.
+        The condition the docstring always meant is: the tag exists AND the shipped tree has
+        moved past it. `plugin/` alone, as `tools/check_shipped.py` reads it: a commit to the
+        tests or the docs after a release reaches nobody through the marketplace and needs no
+        bump. Asked of HEAD as a whole, this went red on the default branch the first time it
+        was asked of a v2 tag, the moment a test-only change landed after a release.
         """
         from claude_bestpractice import __version__
 
@@ -156,11 +225,11 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
         if tag not in self.tags:
             return
 
-        at_tag = git(["rev-parse", f"{tag}^{{commit}}"], REPO_ROOT).stdout.strip()
-        head = git(["rev-parse", "HEAD"], REPO_ROOT).stdout.strip()
+        moved = git(["diff", "--name-only", f"{tag}^{{commit}}", "HEAD", "--", "plugin/"], REPO_ROOT)
+        self.assertEqual(0, moved.returncode, moved.stderr[:300])
         self.assertEqual(
-            at_tag, head,
-            f"{tag} is released and HEAD has moved past it; bump before shipping more changes",
+            "", moved.stdout.strip(),
+            f"{tag} is released and plugin/ has moved past it; bump before shipping more changes",
         )
 
 

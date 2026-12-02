@@ -307,8 +307,19 @@ class TestALineMergesOnePullRequest(PRCase):
     """
 
     OTHER = 49
+    # `armed` is a session start, a pull request and a word: 0.54 s, about 10 of the class's
+    # 27 s. Made once for each word and config a test arms it with, and put back for the next
+    # test that asks for the same (card 0071).
+    tree_kept = True
 
     def armed(self, accepted: bool = True) -> None:
+        import hashlib
+
+        config = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        held = config.read_bytes() if config.is_file() else b""
+        key = f"{'word' if accepted else 'no-word'}-{hashlib.sha1(held).hexdigest()[:12]}"
+        if self.restored(key):
+            return
         self.write("src/app.py", "x = 1\n")
         self.commit("add the app module")
         evidence.record_green(self.ctx(), ["pytest"])
@@ -316,6 +327,7 @@ class TestALineMergesOnePullRequest(PRCase):
         self.open_a_pr()
         if accepted:
             self.accept()
+        self.keep(key)
 
     def bash(self, command: str):
         return self.tool("Bash", {"command": command}, "s1")

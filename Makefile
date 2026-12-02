@@ -1,4 +1,4 @@
-.PHONY: check check-gates test-part check-fast replay checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-gates test-part check-fast replay replay-if-gates checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
@@ -80,10 +80,17 @@ test: needs-pytest
 # way a shell names a missing program, `pytest: not found`, which is how the Stop gate tells
 # a suite that never ran from one that failed: said any other way, a missing pytest was filed
 # as a red `make test` that no later run in this repository could clear.
+#
+# pytest-xdist too: `pytest.ini` runs the suite with `-n 4`, and a pytest without xdist refuses
+# that option, so `$(PY) -m pytest tests/test_x.py` by hand would fail on an unknown argument.
 needs-pytest:
 	@$(PY) -c "import pytest" 2>/dev/null || { \
 		echo "pytest: not found — the suite needs it, because the Stop gate it tests drives \`$(PY) -m pytest\`." >&2; \
-		echo "      $(PY) -m pip install pytest" >&2; \
+		echo "      $(PY) -m pip install pytest pytest-xdist" >&2; \
+		exit 1; }
+	@$(PY) -c "import xdist" 2>/dev/null || { \
+		echo "pytest-xdist: not found — pytest.ini runs the suite with \`-n 4\`, which pytest without it refuses." >&2; \
+		echo "      $(PY) -m pip install pytest-xdist" >&2; \
 		exit 1; }
 
 # For iterating, never for deciding. One process is what lets the suite catch state
@@ -103,7 +110,7 @@ RELEASE_PY := $(shell sed -n 's/.*python-version: *"\([0-9.]*\)".*/\1/p' .github
 test-release-python:
 	@if command -v uv >/dev/null 2>&1; then \
 		echo "test-release-python: the suite on Python $(RELEASE_PY), as the release runs it"; \
-		uv run -q --python $(RELEASE_PY) --with pytest python tools/run_tests.py; \
+		uv run -q --python $(RELEASE_PY) --with pytest --with pytest-xdist python tools/run_tests.py; \
 	else \
 		echo "test-release-python: no uv here, so the suite runs on $(PY), not Python $(RELEASE_PY) as the release runs it"; \
 		$(PY) tools/run_tests.py; \
@@ -121,7 +128,7 @@ test-mod:
 
 # The edit loop's whole gate: every cheap check (2s together) plus the sharded suite, once.
 # `check` stays what decides — this is what you run twenty times before you get there.
-check-fast: lint docs slop polyglot knowledge skills shipped replay test-mod test-release-python
+check-fast: lint docs slop polyglot knowledge skills shipped replay-if-gates test-mod test-release-python
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
 
@@ -130,6 +137,21 @@ check-fast: lint docs slop polyglot knowledge skills shipped replay test-mod tes
 # transcripts under ~/.claude/projects and sends nothing anywhere; with none, as in CI, passes.
 replay:
 	@$(PY) tools/replay.py
+
+# What the replay asks: `guarded_state_named` in pre-tool and `redact.find`. pre-tool loads 25
+# library modules, so the honest boundary is the whole library: a change only to tests, docs, CI
+# or the Makefile cannot move an answer and skips it. Since card 0071 `check-fast` replays only
+# where one of these changed from origin/main: the replay reads every transcript on the machine
+# (about six minutes on 9.5 GB in December 2026, growing with them). `make replay` and the release
+# (RELEASING.md) run it whatever changed; with no origin/main it runs too.
+REPLAY_WHEN := plugin/bin/pre-tool plugin/lib/claude_bestpractice tools/replay.py \
+	tools/replay-accepted.json
+replay-if-gates:
+	@if git diff --quiet origin/main -- $(REPLAY_WHEN) 2>/dev/null; then \
+		echo "replay: no gate parser changed from origin/main, skipped ('make replay' runs it)"; \
+	else \
+		$(PY) tools/replay.py; \
+	fi
 
 # The release's end-to-end step (decision 0130): headless sessions of this tree's plugin on
 # throwaway repositories, two at a time, each judged on its stream-json log against the scenarios

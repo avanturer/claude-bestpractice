@@ -15,8 +15,10 @@ a class with no record weighs its test count at the recorded seconds per test.
 
 Measured on a 24-thread machine, 139 modules: 407s and 383s by module across eight shards;
 169s and 143s by class across 24 with durations recorded; 159s at 36, so more shards than
-CPUs buys nothing once every CPU has one. The floor left is one test,
-`TestStateFromEveryReleaseStillLoads`, which walks every release tag: 83-125s under load.
+CPUs buys nothing once every CPU has one. The floor was one test,
+`TestStateFromEveryReleaseStillLoads`, walking every release tag: 140s of a 140s run. It walks
+five here and every tag only in the release's serial job (card 0071): 118s across 24, bounded by
+the suite's whole CPU time rather than by one class.
 
 Standard library only, like everything else here — a test runner that needs installing is
 one more thing between a change and knowing whether it broke something.

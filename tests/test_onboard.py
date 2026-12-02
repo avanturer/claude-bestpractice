@@ -548,9 +548,30 @@ class TestTheMachineWideCommandsRunAnywhere(unittest.TestCase):
         self.assertIn("claude-bp-statusline", settings["statusLine"]["command"])
 
     def test_the_doctor(self):
-        proc = self.claude_bp("doctor", timeout=600)
+        """`claude-bp doctor` outside a repository reaches the doctor and is not refused.
+
+        The doctor itself is not run here: forty seconds of throwaway repositories proved only
+        that it was reached. `claude-bp` is driven as it is on the command line, with its
+        `cmd_doctor` standing in for the run; the doctor's own checks pass in `make doctor`
+        (`check-gates`, the release's gates job, and check.yml's Doctor step).
+        """
+        driver = (
+            "import importlib.machinery, importlib.util, sys\n"
+            "loader = importlib.machinery.SourceFileLoader('claude_bp', sys.argv[1])\n"
+            "cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))\n"
+            "loader.exec_module(cli)\n"
+            "cli.cmd_doctor = lambda: print('the doctor was reached') or 0\n"
+            "sys.argv = ['claude-bp', 'doctor']\n"
+            "sys.exit(cli.main())\n"
+        )
+        import os
+
+        proc = subprocess.run([sys.executable, "-c", driver, str(BIN / "claude-bp")],
+                              capture_output=True, text=True, cwd=str(self.nowhere), timeout=120,
+                              env={**os.environ, "HOME": str(self.home)})
         self.assertNotIn("not inside a git repository", proc.stderr)
-        self.assertIn("checks passed", proc.stdout)
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertIn("the doctor was reached", proc.stdout)
 
 
 class TestSlopChecker(RepoCase):
