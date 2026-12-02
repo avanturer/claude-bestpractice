@@ -113,6 +113,7 @@ class TestAQuietSessionKeepsEnforcing(DisarmCase):
         self.assertTrue(self.secret_write_denied("never-started"))
 
     def test_a_quiet_session_still_has_to_prove_completion(self):
+        self.configure(test_command=[sys.executable, "-c", "raise SystemExit(1)"])
         self.write("app.py", "x = 1\n")
         self.commit()
         self.start("victim")
@@ -348,7 +349,7 @@ class TestNothingCanWedgeTheGate(RepoCase):
         self.commit()
         self.run_hook("session-start", {"session_id": "w", "hook_event_name": "SessionStart"})
         self.write("a.py", "x = 2\n")
-        for broken in ({"artifact_globs": ["/tmp/junit.xml"]}, {"artifact_globs": [""]}):
+        for broken in ({"test_command": "/tmp/run tests"}, {"exempt_paths": [""]}):
             with self.subTest(config=broken):
                 path = self.repo / ".claude" / "claude-bestpractice" / "config.json"
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -630,7 +631,7 @@ class TestTheDecisionIndexKeepsTheNewest(RepoCase):
 
         for i in range(1, 26):
             self.write(
-                f".claude/rules/decisions/{i:04d}-decision-{i}.md",
+                f".claude/decisions/{i:04d}-decision-{i}.md",
                 f"---\ntitle: Decision {i}\n---\n\n## Decision\nx\n",
             )
         index = knowledge.build_index(self.ctx())
@@ -638,7 +639,7 @@ class TestTheDecisionIndexKeepsTheNewest(RepoCase):
         self.assertNotIn("[0001]", index, "the oldest was kept over the newest")
 
         claimed = int(index.split("... ")[1].split(" older")[0])
-        listed = index.count("— `decisions/")
+        listed = index.count("— `.claude/decisions/")
         self.assertEqual(claimed + listed, 25, "the dropped count does not add up")
 
 
@@ -689,7 +690,6 @@ class TestCLIsOutsideARepositorySaySoPlainly(unittest.TestCase):
         "claude-bp-plan": ["list"],
         "claude-bp-knowledge": ["validate"],
         "claude-bp-reindex": [],
-        "claude-bp-decide": ["list"],
     }
 
     def run_cli(self, name: str, args: list) -> subprocess.CompletedProcess:

@@ -39,18 +39,6 @@ _TEST_RUNNERS: list[tuple[str, str, list[str]]] = [
     ("Makefile", "make", ["make", "test"]),
 ]
 
-# Where a machine-readable result lands. Checked in order; the newest match wins.
-DEFAULT_ARTIFACT_GLOBS = [
-    "junit.xml",
-    "report.xml",
-    "test-results.xml",
-    "pytest-report.json",
-    "test-results/**/*.xml",
-    "reports/**/*.xml",
-    "target/nextest/**/*.xml",
-]
-
-
 # How much the founder is in the loop. Advisory by construction — no matcher can tell
 # "asked a necessary question" from "asked because asking is easier than finding out" —
 # so this is injected as context rather than enforced, and it is labelled as such.
@@ -96,7 +84,6 @@ class Config:
     # which is what happened before suites existed. That direction is why this is not an
     # evidence key — a session has nothing to gain by asking for it.
     detect_suites: bool = True
-    artifact_globs: list[str] = field(default_factory=lambda: list(DEFAULT_ARTIFACT_GLOBS))
     # Paths the gate's own run skips. Lives HERE, not in pytest.ini: this file is refused
     # to the session by `pre-tool`, so the list is the founder's, while `addopts` in a
     # runner config is one line the gated party can write (#158).
@@ -125,14 +112,12 @@ class Config:
     # migrations create it on first use. Cannot be guessed: `createdb` is Postgres, and a
     # plugin that hardcodes it breaks on the first repository that is not.
     worktree_setup: list[str] = field(default_factory=list)
-    loop_detect: bool = True
     leases_enabled: bool = True
     lease_ttl_seconds: float = 1800.0
-    # Off. A ceiling on tool calls catches DURATION, and a runaway is a SHAPE — the two
-    # detector that reads shape, `loop_detect`, is what actually
-    # stops one. By count alone an eleven-hour measuring session is indistinguishable
-    # from a loop, so the ceiling only ever fired on the wrong one, and when it fired it
-    # refused everything including the read that would have shown the result.
+    # Off. A ceiling on tool calls catches DURATION, and a runaway is a SHAPE. By count alone an
+    # eleven-hour measuring session is indistinguishable from a loop, so the ceiling only ever
+    # fired on the wrong one, and when it fired it refused everything including the read that
+    # would have shown the result.
     #
     # Kept as a key rather than deleted: somebody may want a ceiling, and a number they
     # chose is a different thing from a number this plugin invented. Any value above zero
@@ -214,7 +199,6 @@ class Config:
             "test_command": self.test_command,
             "test_commands": self.test_commands,
             "detect_suites": self.detect_suites,
-            "artifact_globs": self.artifact_globs,
             "witness_exclude": self.witness_exclude,
             "witness_cpus": self.witness_cpus,
             "compress_output": self.compress_output,
@@ -222,7 +206,6 @@ class Config:
             "subagent_min_model": self.subagent_min_model,
             "isolate_databases": self.isolate_databases,
             "worktree_setup": self.worktree_setup,
-            "loop_detect": self.loop_detect,
             "leases_enabled": self.leases_enabled,
             "lease_ttl_seconds": self.lease_ttl_seconds,
             "max_tool_calls": self.max_tool_calls,
@@ -331,7 +314,6 @@ _EXPECTED: dict[str, type] = {
     "test_command": list,
     "test_commands": dict,
     "detect_suites": bool,
-    "artifact_globs": list,
     "witness_exclude": list,
     "witness_cpus": int,
     "compress_output": bool,
@@ -339,7 +321,6 @@ _EXPECTED: dict[str, type] = {
     "subagent_min_model": str,
     "isolate_databases": bool,
     "worktree_setup": list,
-    "loop_detect": bool,
     "leases_enabled": bool,
     "lease_ttl_seconds": float,
     "max_tool_calls": int,
@@ -376,7 +357,7 @@ _BOOL_WORDS = {
 # its verbs are fixed and none of them writes config — and the claim had been copied into
 # two refusals, so a session told to make finishing verifiable was handed a command that
 # errors, by three different messages. Say what is true or say nothing.
-EVIDENCE_KEYS = {"test_command", "test_commands", "artifact_globs"}
+EVIDENCE_KEYS = {"test_command", "test_commands"}
 
 # The founder's own words, captured by the hook that reads them and stored where no
 # session can write. Tier B by decision 0001: bookkeeping about this clone, not a fact
@@ -393,7 +374,7 @@ PUSH_GATE = "pre_push"
 # stops every apply after it (decision 0117), so only `global_defaults off` from them opens it.
 GLOBAL_DEFAULTS = "global_defaults"
 
-# `loop_detect off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
+# `leases_enabled off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
 # narrow: the key is a literal this plugin printed for them to repeat, so there is no
 # prose to interpret and no way for an agent to phrase its way into a match.
 _SWITCH = re.compile(
@@ -510,11 +491,11 @@ def _a_switch(key: str) -> bool:
 # a literal this plugin printed for them to repeat, recorded from THEIR message where no
 # session can write it, and consumed on use.
 #
-# Five of them, because they authorise different things. `+merge` says a branch has been
+# Four of them, because they authorise different things. `+merge` says a branch has been
 # looked at and may land — the assistant then opens, checks and merges on its own, which
 # is the whole point. `+release` says one promotion to production may happen, `+migration`
-# one destructive statement, `+refreeze` one change to a tree's frozen tests (decision
-# 0121). Each is spent immediately, so none can become a standing grant. `+nopr` grants
+# one destructive statement. Each is spent immediately, so none can become a standing grant.
+# A change to a frozen test needs no word: a reviewer judges it (decision 0165). `+nopr` grants
 # nothing: it stands down the Stop gate's demand for a pull request on the branch the chat
 # was on when it was said, and is kept by that chat (decision 0128).
 #
@@ -525,8 +506,6 @@ def _a_switch(key: str) -> bool:
 APPROVE_MERGE = "approve:merge"
 APPROVE_RELEASE = "approve:release"
 APPROVE_MIGRATION = "approve:migration"
-# Lifts or replaces the freeze on a card's acceptance tests in a tree (decision 0121).
-APPROVE_REFREEZE = "approve:refreeze"
 # No pull request for this chat's branch: tokens `branch:chat` (`pullrequest.decline`).
 APPROVE_NOPR = "approve:nopr"
 # The pull requests one `+merge` accepted when the session it was said to had some open:
@@ -554,7 +533,6 @@ _APPROVAL_KEYS = {
     "release": APPROVE_RELEASE,
     "deploy": APPROVE_RELEASE,
     "migration": APPROVE_MIGRATION,
-    "refreeze": APPROVE_REFREEZE,
     "nopr": APPROVE_NOPR,
 }
 APPROVAL_WORDS = tuple(_APPROVAL_KEYS)
@@ -724,18 +702,6 @@ def pool_word(ctx: GitContext, key: str, chat: str) -> None:
     with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
         record = box[0] if isinstance(box[0], dict) else {}
         record[key] = " ".join(sorted(set(str(record.get(key) or "").split()) | {chat}))
-        box[0] = record
-
-
-def spend_word(ctx: GitContext, key: str, chat: str) -> None:
-    """Spend the word on `key` that `chat` was given (`pool_word`); the key goes with the last."""
-    with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
-        record = box[0] if isinstance(box[0], dict) else {}
-        left = [held for held in str(record.get(key) or "").split() if held != chat]
-        if left:
-            record[key] = " ".join(left)
-        else:
-            record.pop(key, None)
         box[0] = record
 
 
@@ -983,6 +949,20 @@ def is_set(ctx: GitContext, key: str) -> bool:
     return isinstance(raw, dict) and key in raw
 
 
+# Keys of a feature that is gone, read past in silence: an old config.json still holds them, and
+# the file is the founder's, committed, so no repair rewrites it (a rewrite left it ` M` in every
+# tree). `loop_detect` went with the cycle detector (card 0107), `artifact_globs` with reports
+# read as runs (card 0104), `witness_timeout_seconds` with the configurable ceiling (#158), the
+# Stop refusals' switches with decision 0144, the stage's with 0143, the cut gates' with 0145.
+RETIRED_KEYS = frozenset({
+    "loop_detect", "artifact_globs", "witness_timeout_seconds",
+    "compare_dependencies", "scope_drift_block",
+    "stage_override", "clean_rerun",
+    "rules_in_context", "route_search", "commit_conventions", "max_repeat_signature",
+    "subagent_fanout", "research_fanout",
+})
+
+
 def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
     """The config, and every complaint about it a human should be shown.
 
@@ -1000,6 +980,8 @@ def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
     known = cfg.to_dict()
     for key, value in raw.items():
         if key not in known:
+            if key in RETIRED_KEYS:
+                continue
             # `$comment` and its kind are notes: JSON has no comments, and this plugin's
             # own hooks.json uses the same convention. Theirs to keep, not to hear about.
             if not key.startswith("$"):
@@ -1012,15 +994,6 @@ def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
             complaints.append(f"{complaint} — using the default {known[key]!r}")
             continue
         setattr(cfg, key, coerced)
-
-    # A glob's CONTENTS matter, not just its type. `Path.glob` raises on an absolute or
-    # empty pattern, and that exception reached a fail-closed gate: one plausible typo in
-    # a documented key blocked every tool call in the repository for every session.
-    usable = [g for g in cfg.artifact_globs if g and not g.startswith(("/", "~"))]
-    if len(usable) != len(cfg.artifact_globs):
-        dropped = [g for g in cfg.artifact_globs if g not in usable]
-        complaints.append(f"artifact_globs must be relative and non-empty; dropped {dropped}")
-        cfg.artifact_globs = usable or list(DEFAULT_ARTIFACT_GLOBS)
 
     if cfg.autonomy not in AUTONOMY:
         complaints.append(f"autonomy {cfg.autonomy!r} is not one of {', '.join(AUTONOMY)}; using vibecode")
@@ -1101,7 +1074,7 @@ def set_key(ctx: GitContext, key: str, value: Any) -> Path:
 
     `claude-bp set` used to `save` the whole defaulted view: their `$comment` and every key
     this version does not know were deleted, every default was pinned into a committed file
-    (the pattern repairs 0004 and 0006 exist to undo), and the DETECTED `test_command` was
+    (`RETIRED_KEYS` reads past what it left), and the DETECTED `test_command` was
     written in as if the founder had chosen it — an evidence key no command may set. On a
     file that did not parse it wrote the defaults over it.
 

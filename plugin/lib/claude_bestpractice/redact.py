@@ -10,7 +10,9 @@ its own prefix and shape, as gitleaks' default config spells them (`secretformat
 a private key block; a password in a URL. None of them is judged by the name it is set under or
 by how random it looks: a password written as words under `DB_PASSWORD` is for gitleaks in
 `make ci` and GitHub's push protection, which read a whole commit, to find. The scan refuses
-the same things `scrub` takes out, so the founder's kept words are scrubbed by the same reading.
+the same things `scrub` takes out, so the founder's kept words are scrubbed by the same reading,
+with one difference: a line marked `gitleaks:allow` is not refused by a file write, and is scrubbed
+all the same; text that leaves the machine (a search query, a page fetch) is refused whatever marks it.
 """
 
 from __future__ import annotations
@@ -38,25 +40,24 @@ _PRIVATE_KEY = re.compile(
 # characters, percent-escapes and sub-delimiters, so a template (`<password>`, `${DB_PASSWORD}`,
 # `{{ password }}`) is no password. The scheme starts only where a run of scheme characters
 # starts: anchored on `\b` alone, every dot in `a.a.a…` began a fresh scan of the rest of the
-# run, and the time went with the SQUARE of its length.
+# run, and the time went with the SQUARE of its length. The host ends at the first of `/?#\` as
+# well as `:`: read past them, `u:pw@api.prod.io?next=a.localhost` was a password to the machine
+# (#466 review).
 _USERINFO = r"[A-Za-z0-9\-._~%!$&'()*+,;=]"
 _URL_PASSWORD = re.compile(
     r"(?<![a-z0-9+.\-])\b(?P<scheme>[a-z][a-z0-9+.\-]*)://"
-    rf"(?P<user>{_USERINFO}*):(?P<secret>{_USERINFO}+)@(?P<host>[^\s:/@`'\"<>]+)")
+    rf"(?P<user>{_USERINFO}*):(?P<secret>{_USERINFO}+)@(?P<host>[^\s:/?#\\@`'\"<>]+)")
 # Not a credential, by structure: one that opens nothing off this machine, its host the machine
 # itself (`localhost` and a `.localhost` name, RFC 6761; loopback; Docker's name for the host);
 # a development default, the same word as user and password on a compose service
-# (`postgres://app:app@db/app`, #75); and a shell's reference to the variable that holds it.
+# (`postgres://app:app@db/app`, #75); and a shell's reference to the variable that holds it. A
+# value that is fake on purpose, in a test, is marked `gitleaks:allow` on its line (`_MARK`).
 _LOOPBACK = re.compile(r"(?i)^(?:localhost|.+\.localhost|127(?:\.\d{1,3}){3}|::1|\[::1\]|0\.0\.0\.0"
                        r"|host\.docker\.internal)$")
 _COMPOSE_DEFAULTS = {"db", "postgres"}
 _REFERENCE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
-
-
 def _url_password_is_none(match: "re.Match") -> bool:
-    host = match.group("host").rsplit(":", 1)[0] if match.group("host").count(":") == 1 \
-        else match.group("host")
-    secret = match.group("secret")
+    host, secret = match.group("host"), match.group("secret")
     return bool(_LOOPBACK.match(host)) or bool(_REFERENCE.match(secret)) or \
         (host.lower() in _COMPOSE_DEFAULTS and match.group("user") == secret)
 
@@ -123,10 +124,29 @@ def _hits(text: str, path: str | None) -> Iterator[tuple[str, int, int]]:
             yield "url-credentials", match.start("user"), match.end("secret")
 
 
-def find(text: str, path: str | None = None) -> list[str]:
-    """Names of the detectors that fired on `text`, the file at `path` (none: no file). Used by
-    gates that must refuse a write."""
-    return sorted({name for name, _, _ in _hits(text or "", path)})
+# gitleaks' own mark, on the line a hit is on: whoever wrote the line says it holds no key, as
+# they would say it to gitleaks in `make ci` (#458). Honoured where a file write is refused
+# (`find`, `locate`), and only there: `scrub` takes the key out all the same, since what the
+# plugin keeps is no commit anyone chose to make, and text that leaves the machine is judged by
+# `find(..., honour_mark=False)`, since whoever reads a query never heard the writer's word.
+_MARK = "gitleaks:allow"
+
+
+def _refused(text: str, path: str | None) -> Iterator[tuple[str, int, int]]:
+    """The hits of `_hits` whose lines, from the one it starts on to the one it ends on, carry
+    no `_MARK`."""
+    for name, start, end in _hits(text, path):
+        last = text.find("\n", end)
+        if _MARK not in text[text.rfind("\n", 0, start) + 1:len(text) if last < 0 else last]:
+            yield name, start, end
+
+
+def find(text: str, path: str | None = None, *, honour_mark: bool = True) -> list[str]:
+    """Names of the detectors that fired on `text`, the file at `path` (none: no file), on lines
+    not marked `gitleaks:allow`. Used by gates that must refuse a write. `honour_mark=False`
+    counts marked lines too: for text that leaves the machine, where the mark means nothing."""
+    hits = _refused(text or "", path) if honour_mark else _hits(text or "", path)
+    return sorted({name for name, _, _ in hits})
 
 
 def contains_secret(text: str) -> bool:
@@ -134,7 +154,9 @@ def contains_secret(text: str) -> bool:
 
 
 def scrub(text: str) -> str:
-    """Return `text` with every credential `find` would refuse replaced by `REDACTED`."""
+    """Return `text` with every credential in it replaced by `REDACTED`: what `find` names in a
+    text that is no file, lines marked `gitleaks:allow` included. A URL's password goes with its
+    user."""
     if not text:
         return text
     spans = sorted((start, end) for _, start, end in _hits(text, None))
@@ -197,7 +219,7 @@ def locate(text: str, path: str | None = None) -> list[tuple[str, int, str]]:
     text = text or ""
     lines = text.split("\n")
     found: dict[tuple[int, str], str] = {}
-    for name, start, end in _hits(text, path):
+    for name, start, end in _refused(text, path):
         number = text.count("\n", 0, start) + 1
         if (number, name) not in found:
             found[(number, name)] = _excerpt(lines[number - 1], text[start:end])

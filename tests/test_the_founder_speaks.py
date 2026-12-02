@@ -13,7 +13,7 @@ from pathlib import Path
 
 from helpers import RepoCase
 
-from claude_bestpractice import delivery, evidence, founder, witness
+from claude_bestpractice import delivery, evidence, founder, mergecheck, witness
 
 
 def enqueued(text: str) -> str:
@@ -250,7 +250,9 @@ class TestTheStopGateLetsTheFounderIn(RepoCase):
         said = evidence.unproven(self.ctx())
         self.assertIn("because the founder wrote, or the session went back to work, while it ran",
                       said)
-        self.assertIn(said, delivery.ready(self.ctx(), "main"))
+        # A pull request asks what its merge asks: a green on the commit it opens with (card 0104).
+        self.assertTrue(any(problem.startswith(mergecheck.NOT_GREEN_AT_HEAD)
+                            for problem in delivery.ready(self.ctx(), "main")))
         self.assertIn("stopped when the founder wrote or the session went back to work",
                       delivery._test_health(self.ctx()))
         proc, _ = self.stop(slow=0)

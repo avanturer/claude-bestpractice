@@ -107,15 +107,15 @@ The glossary has a hook rejecting any line over 160 characters or containing
 *should / must / always / prefer*: the single measured Worse trial was caused by definitional
 padding crowding out directness.
 
-**Conditionally loaded:** `.claude/rules/decisions/NNNN-slug.md`, ≤ 40 lines each, with a `paths:`
-frontmatter glob list. Each carries a `## Rejected` block with at least one reasoned alternative —
+**Read when asked for:** `.claude/decisions/NNNN-slug.md`, ≤ 40 lines each, with a `paths:`
+frontmatter glob list. Outside `.claude/rules/`, so Claude Code does not load them beside the files they
+name; the index is always loaded, and the independent reviewer's brief names each record whose
+`paths:` covers a changed file. Each carries a `## Rejected` block with at least one reasoned alternative —
 the only genuinely non-derivable content in a repository — and a `confirm:` predicate.
 
-Decision records are **auto-drafted from transcripts and never authored from scratch**. A Stop hook
-reads `transcript_path`, filters user turns, matches correction markers (*no / don't / instead /
-actually / we decided / never / always / rather than / because*), and appends candidates to an
-inbox. The founder accepts with one keystroke. Roughly half of repositories that adopt ADRs stop
-under five records — any design requiring the founder to write a document is already dead.
+Decision records are written by the session, never by the founder: `claude-bp-knowledge decision`
+numbers one from the clone's counter. Drafting them from the founder's corrections for a one-keystroke
+accept was built and cut in 2.29.0 (card 0104): 47 drafts waited on one clone and none was accepted.
 
 ### 3.3 EPHEMERAL — per-session, gitignored, TTL'd, machine-written only
 

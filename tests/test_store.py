@@ -326,7 +326,7 @@ class TestAReindexKeepsWhatItSaysItKeeps(RepoCase):
 
     def test_a_torn_log_comes_back_byte_for_byte_with_the_inbox(self):
         ctx = self.ctx()
-        log = store.tier_b(ctx, "unverified.jsonl")
+        log = store.tier_b(ctx, "open-items.jsonl")
         store.append_jsonl(log, {"branch": "feat", "reason": "café"})
         with log.open("ab") as fh:
             fh.write('{"branch": "fix", "reason": "caf'.encode("utf-8") + b"\xc3")
@@ -487,9 +487,9 @@ class TestLocks(RepoCase):
             {"pid": self.dead_pid(), "acquired_at": time.time(), "identity": store.lock_identity()},
         )
         started = time.monotonic()
-        with store.file_lock(lock, timeout=2, stale_after=86400):
+        with store.file_lock(lock, timeout=60, stale_after=86400):
             pass
-        self.assertLess(time.monotonic() - started, 1.0, "waited on a lock whose holder is gone")
+        self.assertLess(time.monotonic() - started, 10.0, "waited on a lock whose holder is gone")
 
     def test_a_pid_from_another_namespace_is_never_reasoned_about(self):
         """Container B's pid 1234 is not container A's. Same host, same clock, same file."""

@@ -181,8 +181,8 @@ def _record_of(ctx: GitContext, branch: str) -> dict[str, Any] | None:
 
 
 def local_branch(record: dict[str, Any]) -> str:
-    """The branch of this clone a record's pull request was opened from: what its unverified
-    finishes, its review findings and its commits are filed and found under here."""
+    """The branch of this clone a record's pull request was opened from: what its review
+    findings and its commits are filed and found under here."""
     return str(record.get(LOCAL) or record.get("branch") or "")
 
 
@@ -454,12 +454,18 @@ def _number_unheard(record: dict[str, Any]) -> bool:
 
 def settle(ctx: GitContext, branch: str, state: str, by: str = "") -> None:
     """Discharge the obligation — merged, or closed without merging. `by` says how, where that
-    is not GitHub's word or the trunk's (`GONE`). Its hand-off leaves the board with it."""
+    is not GitHub's word or the trunk's (`GONE`). Its hand-off leaves the board with it, and
+    merged, the freezes of its branch (`freeze.merged`): by this gate, on GitHub's page or by
+    `--auto`."""
+    from . import freeze
+
     record = _record_of(ctx, branch)
     if record and record.get("state") == OPEN:
         _write(ctx, {**record, "state": state, "settled_at": time.time(),
                      **({SETTLED_BY: by} if by else {})})
         _close_hand_offs(ctx, {branch, local_branch(record)})
+        if state == MERGED:
+            freeze.merged(ctx, local_branch(record))
 
 
 # How the board item the Stop gate files at a hand-off begins, the branch after it.
@@ -1327,26 +1333,27 @@ def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = Tr
     return (
         f"claude-bestpractice: pull request {named} is open and cannot be merged — the final "
         f"check found {len(problems)} thing(s):\n{listed}\n"
-        "Report exactly this to the founder and stop. Do NOT push changes to make the check "
-        "pass — how to resolve these is their decision, because the fixes that make a branch "
-        "green at merge time are often ones nobody wanted.\n"
+        f"{_what_to_do_with(problems)} Do NOT push changes to make the check "
+        "pass — how to resolve the founder's is their decision, because the fixes that make a "
+        "branch green at merge time are often ones nobody wanted.\n"
         "This will not be raised again; it is now on the board until the pull request is "
         f"merged or closed."
-        f"{_how_findings_are_decided(problems)}{_what_is_the_sessions(problems)}"
+        f"{_how_findings_are_decided(problems)}"
     )
 
 
-def _what_is_the_sessions(problems: list[str]) -> str:
-    """How many items of a list put to the founder the session clears itself: a review it
-    starts, a rebase, a run. "" where none is."""
+def _what_to_do_with(problems: list[str]) -> str:
+    """One instruction for a list put to the founder: clear the session's own items first (a
+    review it starts, a rebase, a run), then report the rest and stop. Said as two separate
+    orders, "report and stop" and "do what each says" read as a contradiction (card 0081)."""
     from . import mergecheck
 
     yours = [problem for problem in problems if mergecheck.the_sessions(problem)]
     if not yours:
-        return ""
-    return (f"\n{len(yours)} of them {'is' if len(yours) == 1 else 'are'} yours to clear, not "
-            "theirs: do what each says (an `independent-reviewer` started on the diff, a rebase, "
-            "a run) and tell them it is done.")
+        return "Report exactly this to the founder and stop."
+    return (f"{len(yours)} of them {'is' if len(yours) == 1 else 'are'} yours to clear, not "
+            "theirs: first do what each says (an `independent-reviewer` started on the diff, a "
+            "rebase, a run), then report the rest to the founder exactly as listed, and stop.")
 
 
 # Raised once per branch, and the marker is per clone rather than per session: a founder

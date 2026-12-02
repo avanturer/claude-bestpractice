@@ -1,17 +1,12 @@
 name: upstream
 
-# A skill a pack copied from another repository says where from and at which commit. Once a
-# week this asks GitHub whether each upstream moved past its commit, rebuilds each moved copy
-# from a clone of its upstream (`tools/refresh_upstream.py`, #449), and opens or updates ONE
-# pull request on the branch `upstream-refresh` with the copies and the upstream's commits.
-# Nothing merges on its own: a skill's text is instructions to an agent, so a session reads the
-# diff before merging (decision 0100). What the refresh could not take in (a patch that no
-# longer fits, gitleaks' formats, a pull request Actions may not open here) goes in one issue.
+# The credential formats `secretformats` copied from gitleaks say at which commit (decision 0142).
+# Once a week this asks GitHub whether gitleaks' file moved past it (`tools/check_upstream.py`)
+# and keeps ONE issue open naming what moved and the command that rebuilds the copy, closed once
+# nothing has. Nothing is rebuilt here: the formats decide what the write gate refuses, so a
+# session reads the change before it lands.
 #
-# A pull request opened with this token starts no workflow, so `check` is started on the
-# branch by hand below. Opening it at all needs Settings -> Actions -> General -> "Allow GitHub
-# Actions to create and approve pull requests"; without it the branch is pushed and the issue
-# says how to open the pull request.
+# The skill packs this also refreshed left the plugin with card 0105 (decision 0164).
 
 on:
   schedule:
@@ -19,88 +14,42 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write       # push the refresh branch; the default branch is never pushed
-  pull-requests: write  # open or update its one pull request
-  issues: write         # file what the refresh could not take in
-  actions: write        # start `check` on the refresh branch
+  contents: read
+  issues: write         # file what moved, once
 
 jobs:
   upstream:
     runs-on: ubuntu-latest
-    env:
-      BRANCH: upstream-refresh
-      BOT: "41898549+github-actions[bot]@users.noreply.github.com"
     steps:
       - uses: actions/checkout@v7
 
-      - name: Ask each copied skill's upstream what changed since it was copied
+      - name: Ask gitleaks what changed since the formats were copied
         id: drift
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set +e
-          python3 tools/check_upstream.py > drift.txt
+          python3 tools/check_upstream.py > "$RUNNER_TEMP/drift.md"
           echo "code=$?" >> "$GITHUB_OUTPUT"
-          cat drift.txt
+          cat "$RUNNER_TEMP/drift.md"
 
-      # The clones are data: nothing in them is run, and the vendor tool refuses a link out.
-      # Exit 1 is copies left for a hand (named in left.md), and what was rebuilt is pushed. Any
-      # other failure is the tool's own: the step fails, so no later step commits or pushes
-      # what it half wrote, and the failed run is what the founder sees.
-      - name: Rebuild each moved copy from a clone of its upstream
-        if: steps.drift.outputs.code == '1'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          code=0
-          python3 tools/refresh_upstream.py --clones "$RUNNER_TEMP/upstream" \
-            --body "$RUNNER_TEMP/refresh.md" --left "$RUNNER_TEMP/left.md" || code=$?
-          git status --short
-          if [ "$code" -gt 1 ]; then exit "$code"; fi
-
-      # A commit of a session's on the branch (a guard, a patch) is never pushed over.
-      - name: Open or update the one pull request that carries them
-        if: steps.drift.outputs.code == '1'
+      # One open issue at a time, its text replaced by this week's, and closed once nothing moved.
+      - name: Keep one issue for what moved
+        if: steps.drift.outputs.code == '0' || steps.drift.outputs.code == '1'
         env:
           GH_TOKEN: ${{ github.token }}
-          DEFAULT: ${{ github.event.repository.default_branch }}
+          CODE: ${{ steps.drift.outputs.code }}
         run: |
-          if [ -z "$(git status --porcelain -- packs .claude-plugin)" ]; then exit 0; fi
-          if git fetch -q origin "$BRANCH" 2>/dev/null && [ "$(git log -1 --format=%ae FETCH_HEAD)" != "$BOT" ]; then
-            echo "- \`$BRANCH\` holds a commit this workflow did not make, so this week's refresh was not pushed over it. Merge or close its pull request." >> "$RUNNER_TEMP/left.md"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "$BOT"
-          git switch -q -C "$BRANCH"
-          git add -A -- packs .claude-plugin
-          git commit -q -m "packs: refresh the skills whose upstream moved" -m "Made by .github/workflows/upstream.yml with tools/refresh_upstream.py; read the diff before merging."
-          git push -q --force origin "$BRANCH"
-          open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
-          if [ -n "$open" ]; then
-            gh pr edit "$open" --body-file "$RUNNER_TEMP/refresh.md"
-          elif ! made=$(gh pr create --base "$DEFAULT" --head "$BRANCH" --title "Refresh the skills a pack copied from upstreams that moved" --body-file "$RUNNER_TEMP/refresh.md" 2>&1); then
-            echo "- The refresh is on \`$BRANCH\`, and no pull request could be opened for it: $(printf '%s' "$made" | tail -n 1). Where Actions may not open one here (Settings -> Actions -> General), open it: \`gh pr create --head $BRANCH --fill\`" >> "$RUNNER_TEMP/left.md"
-          fi
-          gh workflow run check.yml --ref "$BRANCH" || true
-
-      # One open issue at a time, its text replaced by this week's, and closed once the pull
-      # request carries everything.
-      - name: File what the refresh left, once
-        if: steps.drift.outputs.code == '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          title="A skill a pack copied has changed upstream"
+          title="A copy of another repository's files has changed upstream"
           open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
-          if [ ! -s "$RUNNER_TEMP/left.md" ]; then
-            if [ -n "$open" ]; then gh issue close "$open" --comment "The \`$BRANCH\` pull request carries every moved copy."; fi
+          if [ "$CODE" = "0" ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Nothing copied here has moved upstream."; fi
             exit 0
           fi
           if [ -n "$open" ]; then
-            gh issue edit "$open" --body-file "$RUNNER_TEMP/left.md"
+            gh issue edit "$open" --body-file "$RUNNER_TEMP/drift.md"
           else
-            gh issue create --title "$title" --body-file "$RUNNER_TEMP/left.md"
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/drift.md"
           fi
 
       - name: Fail where GitHub could not be asked

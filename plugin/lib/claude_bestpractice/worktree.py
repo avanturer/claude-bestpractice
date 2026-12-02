@@ -724,14 +724,9 @@ _EXCLUDE_LINE = "/.claude/worktrees/"
 # `git worktree remove` still cannot take them.
 _LEDGER_EXCLUDE = "/.claude/claude-bestpractice/plan/"
 
-# The JUnit reports the Stop gate asks for where it cannot watch a suite run itself
-# (`evidence.report_path`). A report the gate asked for that git can see is uncommitted work
-# to every check that asks git, and the merge was refused over one (#261).
+# The reports of the gate's own runs (`evidence.REPORTS_DIR`). A report git can see is
+# uncommitted work to every check that asks git, and the merge was refused over one (#261).
 _REPORTS_EXCLUDE = "/.claude/claude-bestpractice/test-reports/"
-
-# The commit review's reports, read once by the session a finding woke. Visible, the next
-# `git add -A` took one into the founder's history.
-_REVIEWS_EXCLUDE = "/.claude/claude-bestpractice/reviews/"
 
 # The whole outputs a digest stands for (`outputs.keep`), kept for the session to read.
 _OUTPUTS_EXCLUDE = "/.claude/claude-bestpractice/out/"
@@ -740,7 +735,6 @@ _EXCLUDED = (
     (_EXCLUDE_LINE, "worktrees this plugin provisions"),
     (_LEDGER_EXCLUDE, "the task ledger, written by every session and committed by none"),
     (_REPORTS_EXCLUDE, "the test reports the Stop gate asks for and reads"),
-    (_REVIEWS_EXCLUDE, "the commit review's reports, read once by the session they woke"),
     (_OUTPUTS_EXCLUDE, "the whole outputs the digests a session read stand for"),
 )
 

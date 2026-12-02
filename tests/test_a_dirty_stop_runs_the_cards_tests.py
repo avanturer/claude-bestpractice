@@ -144,7 +144,7 @@ class TestARunOfTheCardsTestsIsJudgedOnItsOwnFiles(RepoCase):
         ctx = self.ctx()
         changed = ["app.py", "tests/test_card.py"]
         cfg = config.load(ctx)
-        return evidence.verify(ctx, [], changed, list(cfg.test_command),
+        return evidence.verify(ctx, changed, list(cfg.test_command),
                                suites.for_changes(ctx, cfg, changed), only=["tests/test_card.py"])
 
     def test_a_red_card_test_refuses_and_files_nothing(self):
@@ -255,7 +255,7 @@ class TestWhichTestsADirtyStopRuns(RepoCase):
         changed = ["app.py", "tests/test_a.py"]
         self.assertEqual([], self.the_cards_tests(changed))
         ctx = self.ctx()
-        verdict = evidence.verify(ctx, [], changed, None, self.plan)
+        verdict = evidence.verify(ctx, changed, None, self.plan)
         self.assertTrue(verdict.ok, verdict.reason)
         self.assertFalse(verdict.unverified, verdict.reason)
         self.assertIn("6 test(s)", verdict.reason)

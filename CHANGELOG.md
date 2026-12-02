@@ -1,5 +1,153 @@
 # Changelog
 
+## v2.29.0
+
+Stabilization: less context, faster checks, the same gates. Each pull request of the chain adds
+its items below; the founder merges the chain whole.
+
+- **Decision records leave the rules Claude Code auto-loads** (card 0101, decision 0160): they live
+  in `.claude/decisions/`, and every reader still reads `.claude/rules/decisions/`. Reading
+  `plugin/bin/pre-tool` loaded 55 records, about 33k tokens. The index stays in the rules. The
+  independent reviewer's brief names the number and title of each record whose `paths:` cover a
+  changed file (`mergecheck._decisions_on`). Nothing rewrites the founder's files: while a tree
+  still holds records there, its session start names the exact move (`mkdir -p .claude/decisions
+  && git mv .claude/rules/decisions/* .claude/decisions/ && claude-bp-knowledge index`), to run in
+  the session's own tree and commit in its next pull request. `claude-bp-knowledge
+  validate` refuses a record under `.claude/rules/decisions/`, and `claude-bp rules` no longer
+  exempts the records.
+- **A session start says only what changes the work**: the board, its mode, a config or settings
+  file that does not parse, its own card back, what only the founder can settle (once per clone),
+  the tree it must work in, the reload advice, and RESTORED. Everything else (sweeps, branches
+  nobody comes back to, what an upgrade repaired, the safety net, spend) is kept for
+  `claude-bp status` under HOUSEKEEPING
+  (`board.keep_for_status`). No notices in turns, no "N left off" line.
+- **RESTORED lists paths only**, 15 at most, plus a count of the rest; no blob hashes.
+- **A review counts by the diff its verdict names** (card 0102, decision 0161): the reviewer's brief
+  names the current diff, and its verdict ends `VERDICT: N blocking on <id>`. The merge counts a
+  clean verdict only on the diff it takes; a blocking one holds a fix committed after it until a
+  verdict names the fix, or the founder's `+merge`. A plan or design review names no diff and
+  counts for nothing, and a start is no longer a review. A reviewer spawned from a script is
+  heard by its own id, and each round is kept. Each round after the first is a new reviewer on
+  what changed (decision 0169); the same one answers only about the verdict it just gave.
+  A record kept before is read as it stands: a branch reviewed before asks one more round.
+- **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,
+  «ок»). The record keeps them, and `+merge`, `+migration` and `+release` still count for the gates.
+- **Cut** (card 0105, decision 0164): the map handed to each subagent's task and its cache
+  (repair 0074); the skill packs, `curated`, `claude-bp skills` and the skill counting, about
+  1,110 always-on tokens in every session (the plugin uninstalls `curated` where it installed it,
+  Claude Code removes the packs at the next start); `review-commit` (repair 0073 removes the
+  reports git does not track and the board items it opened; a repair deletes nothing committed). `landing-not-slop` stays, installed on request:
+  `claude plugin install landing-not-slop@claude-bestpractice`.
+- **One hook process per batch of edits, not three per edit**: the project's linter reads the
+  lines `git diff -U0 HEAD` shows changed in each file the batch wrote, and the whole of a file
+  git does not track yet (decision 0112 revised).
+- **Peer notices about one pair of sessions come as one message naming every file** (cards 0075,
+  0080), once no file has joined for 30 s.
+- **The independent reviewer may name a simpler change**, worth fixing and never blocking, only
+  with the lines it deletes.
+
+- **A fake value in a test is written by marking its line `# gitleaks:allow`** (#458, cards 0063
+  and 0069, decision 0142), and the credential refusal says so. The write gate (`find`,
+  `locate`) does not refuse a marked line, as gitleaks does not; `scrub` takes its key out all
+  the same, and a web search or fetch is refused whatever marks it (`search.secrets_in` calls
+  `find(..., honour_mark=False)`). A URL's host ends at `?`, `#` and `\` too, so a `.localhost`
+  name in a query no longer lets a password through. #462's
+  list of hosts reserved for documentation is not taken: the mark covers it. Card 0103 takes this
+  from #462 without that pull request's freeze. Five credential refusals the replay found, and three
+  writes of `tests/test_gitpolicy.py`, are right ones, accepted in `tools/replay-accepted.json`.
+- **`claude-bp verify` answers a failed pre-push run** (#459, card 0064, decision 0063): with no red
+  record, a run that failed on this branch with nothing passed since (`evidence.failed_run`) is
+  made again, and its pass answers it. Verify exits 1 while that run still stands. The FAILED
+  sentence of `unproven` names `claude-bp verify`, then the next Stop and `git push`, and says a
+  run in the session's own shell is not one. A red record another branch left in the tree hides
+  no failed run of this one: verify still answers it, and a pass here is this branch's green.
+  A pass clears only this branch's red record (`clear_red`), and a rerun failing over another
+  branch's record leaves that record as it was (decision 0064). A record with no branch is read as
+  the asking branch's everywhere (`_on_this_branch`). No repair: run records keep their shape.
+- **A message opens no card, and an unproven Stop writes nothing** (card 0104, decision 0163).
+  A card appears at the first write (`claim_for`) or at the finish; nothing is withdrawn.
+  No «Finished without proof» attempt, `unverified.jsonl` or `unverified-*` board item.
+  `claude-bp-ship --pr` asks only what the merge asks of tests: a green on the head.
+- **No report on the disk is read as a run** (card 0104): `artifact_globs` and the junit
+  demand are gone. No runner and no command: unverified, one line naming `test_command`. A suite
+  longer than the hook: unverified, nothing recorded; `git push` or `claude-bp verify` greens it.
+- **Decision drafts are gone** (card 0104): `claude-bp-decide`, its inbox and the Stop's harvest.
+- **Repair 0072** deletes the uncommitted «Finished without proof» attempts in every tree,
+  `unverified.jsonl`, `decision-inbox.jsonl`, `unverified-*` items and `artifact_globs`. A
+  committed one stays and is no longer read. Repairs 0008, 0010, 0039 and 0045 are deleted.
+- **A frozen test is judged by the review of its diff, not refused at write** (card 0106, decision
+  0165). `claude-bp freeze` still runs the tests, refuses ones that pass, and keeps each one's
+  blob. Gone: the write refusal, `+refreeze`, `--lift`, `--restore`, the amend window, the walk
+  of helpers a test reaches, and the Stop's verdict over a moved freeze. At the merge, at any size,
+  an `independent-reviewer` is needed when the diff changes or deletes a test the merge-base had,
+  holds a frozen test other than by its blob or not at all (deleted, renamed), touches a runner's
+  file by its name (`conftest.py`, `pytest.toml`, `vite.config.*`, `.mocharc*`, …), or moves a
+  runner's section (`pyproject.toml`, `setup.cfg`; `package.json` jest, mocha and `test*` scripts). Its brief carries the
+  command that shows those changes and asks whether a test is weakened; a weakened test is a
+  blocking finding. `claude-bp freeze` refuses on a detached HEAD, and on the trunk under
+  `protect_trunk`. A freeze lives until its pull request is settled merged, here or on GitHub's
+  page (`pullrequest.settle`); withdrawing its card ends it. Cost: before the merge, the Stop counts green on a weakened test. No repair: a
+  lifted freeze is skipped where it is read. Repairs 0060, 0063, 0067 and 0069 are deleted.
+- **The state gate lets a plain read through** (card 0107, decision 0166): `du`, `find` with no
+  `-delete`, `-exec*`, `-ok*`, `-fprint*` or `-fls`, and `sed` with no `-i` (`-ni`, `-i.bak` and
+  `--in-place` and its prefixes `--in`, `--i` included) and no `w` or `e` in its script, nor a
+  script file (`-f`, `-nf`). The replay's state-gate refusals go from 12 to the 4 that run
+  `python3` or a `for` over the state.
+- **The cycle detector is gone** (card 0107): `loop_detect`, `evidence.detect_loop` and the call
+  history `pre-tool` kept for it. An old config.json holding `loop_detect` loads with no complaint
+  and is left as it is.
+- **A crash already filed is a `+1` on its issue** (card 0107): the issue body names the report's
+  signature, and `claude-bp-report send` comments `+1, version X` on an open issue with it rather
+  than filing another. A refusal a session reported is filed as before.
+- **`make refusals` counts each gate's refusals** (card 0108): over two weeks of this machine's
+  sessions, per rule, the share where the session retried the same call and the share where the
+  founder spoke next (`tools/refusals.py`, in no check). The defect reports undercount wrong
+  refusals: `loop_detect` refused 355 calls wrongly and was the subject of no issue.
+- **A step into the shared checkout from a linked tree stays refused** (card 0108, decision 0167):
+  Claude Code puts the shell back only when the main checkout is outside every working directory
+  of the session, and `additionalDirectories` usually holds it.
+- **Release fixes** (v2.29.0, the chain's reviews): the state gate reads `sed`'s long options by
+  any prefix GNU takes (`--expr`, `--fil`) and skips the number after `--line-length`; an edit's
+  lines are the diff's hunks whatever `diff.interHunkContext` joins; `drop_untracked` counts
+  the lines git prints; a signal that ends `claude-bp verify` while its suite is being
+  started still ends the suite. Decision 0164's number for the freeze is 0165, and the cuts'
+  repairs are 0073 and 0074.
+- **No repair rewrites the founder's `config.json` to drop a key** (final review): the keys of
+  cut features (`artifact_globs`, `witness_timeout_seconds`, the switches of decisions 0143–0145)
+  are `config.RETIRED_KEYS`, read past in silence; repairs 0004 and 0006 go, and 0064, 0065, 0066 and
+  0072 leave the file as it is. The shared repair test commits a config holding them.
+  `check_slop` fails when `git ls-files` does.
+- **A frozen test is held whichever branch its tree moves to** (YooKassa, card 0023): a merge
+  that changes a test any live freeze of the clone holds, to other than its blob, needs the
+  review, and so does one whose commits delete or rename a frozen test; a merged branch lets
+  its freeze go only where it holds the frozen tests, so a branch deleted first keeps it.
+- **A fix of a fix is a `cascade`**: `independent-reviewer` marks a blocking finding in a change
+  that itself fixed an earlier finding `cascade`, and names what to delete or the simpler design,
+  with line numbers, instead of a patch.
+- **`rm` reads its operands as the shell does** (card 0109, follow-up 0110): `rm -f '<dir>'/x` was read off the
+  text with quoted spans blanked as `/x`, and `'/tmp/x'/'y'` as `/`, refused as a parent of the
+  plugin's state. `unlink`, `shred` and `truncate` with it; `sed -i` and `mkdir` were right.
+- **Timing asserts that failed under load**: in-process bounds count process time; the redaction
+  gate's wall-clock bound goes (the scan is bounded in process); the grace test counts the gate's
+  `time.sleep` calls; the dead-holder lock test waits up to 60 s and asserts 10.
+- **A quoted redirect target is read as the shell reads it**: `> 'dir'/'f'.txt` was scanned with
+  its quoted spans blanked, left `/`, and was refused as a parent of the plugin's state (2.28.0
+  refused a drill whose output went to the scratchpad). The state is still refused, quoted or not.
+- **A repair lives 30 days** (decision 0168): then one that touches Tier B alone goes with its
+  tests. Eleven went (0007, 0009, 0016, 0018, 0024, 0028, 0029, 0035, 0036, 0042, 0043), and
+  `inbox.drop_unread_boxes` with them. A clone whose last repair ran before
+  `migrate.RESET_BEFORE` loses at its next start what those repairs fixed (crash records, old
+  tokens, greens) and nothing else; a stranded reindex carry is put back: the founder's words, sessions and
+  the pull-request log stay.
+  `test_upgrade_compat` dates an old tag's repairs to its release and expects the reset.
+- **A general-purpose agent that names no model runs on Sonnet**, as Explore does (decision
+  0153). `founder-defaults` says who writes what: related work goes on in the same agent, a
+  branch's commits are its implementer's, the first review is fresh and the next ones read only
+  what changed, and a finding blocks only with a concrete failure scenario.
+- **The pull-request hand-off is one instruction** (card 0081): clear the items that are the
+  session's, then report the rest to the founder and stop. `NARROW_RUN_SHORTFALL` lives in
+  `testcount`, read by both checks (card 0077), and `make help` gives check-fast's real time.
+
 ## v2.28.0
 
 - **A Stop over uncommitted work runs the card's tests, not the whole suite** (card 0067, decision

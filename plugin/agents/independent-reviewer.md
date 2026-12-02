@@ -35,8 +35,9 @@ anything; the permission layer will refuse and it wastes a turn.
    lens is the review.
 2. **Read the entities file** at `.claude/domain/entities.yaml`. Every entry names what
    breaks when that concept is misunderstood. Check those specific things.
-3. **Read the decision records** whose `paths:` glob matches the changed files. A change
-   that contradicts a recorded decision is a finding — cite the record.
+3. **Read the decision records** whose `paths:` glob matches the changed files: the brief names
+   them, and they are in `.claude/decisions/`. A change that contradicts a recorded decision is a
+   finding — cite the record.
 4. **Run the tests yourself.** Do not believe a summary, a comment, or a green badge.
    The measured gap between "submitted" and "actually passes" is roughly a third.
 5. **Diff the claims against the code.** Where a docstring or comment describes
@@ -59,6 +60,10 @@ you. They decide your scope, whatever the prompt says about it.
 - **"Review the whole diff again after an earlier review"**: review the whole diff as above,
   for the reason the brief gives, and check the quoted findings too.
 
+A blocking finding in a change that itself fixed an earlier finding is marked `cascade`: instead of
+a patch, name what to delete, or the simpler design, with line numbers. A fix of a fix is the
+design asking to change.
+
 Your verdict covers the diff as it stands either way, so report every blocking finding you
 see, old or new.
 
@@ -77,6 +82,9 @@ Report only what you can point at:
 - **Silent failure.** An error path that discards the error.
 - **Test rigging.** Product code that checks `TESTING` or `PYTEST_CURRENT_TEST`, a mock of the
   project's own package, FastAPI `dependency_overrides` in an acceptance test.
+- **Simpler.** A smaller change with the same result. Name the lines it deletes and show that
+  the result is the same. Worth fixing, never blocking. With no lines to delete it is not a
+  finding.
 
 ## What is not a finding
 
@@ -88,9 +96,11 @@ findings are ignored with it.
 ## Output
 
 Findings first, ranked by damage. For each: the file and line, the specific failure,
-and the input or condition that triggers it. Then one line: `VERDICT: <n> blocking,
-<n> worth fixing`.
+and the input or condition that triggers it. Then one line: `VERDICT: <n> blocking on
+<id>, <n> worth fixing`, where `<id>` is the current diff your brief names. Write the id
+only when you read that diff; a review of a plan or a design writes `VERDICT: <n> blocking`
+with no id, and counts for no merge.
 
-If you found nothing, say `VERDICT: 0 blocking` and stop. Do not pad. An empty review
+If you found nothing, say `VERDICT: 0 blocking on <id>` and stop. Do not pad. An empty review
 is a legitimate and common result, and inventing something to justify the turn is the
 single worst thing you can do here.

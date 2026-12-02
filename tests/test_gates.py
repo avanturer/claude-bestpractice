@@ -1022,8 +1022,9 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
         from claude_bestpractice import sessions
 
         sessions.touch(self.ctx(), sid(self.repo, "s1"), tool_calls=99)
+        self.a_red_suite()
         proc = self.stop()
-        self.assertEqual(2, proc.returncode, "precondition: no evidence, so a refusal")
+        self.assertEqual(2, proc.returncode, "precondition: a red suite, so a refusal")
         self.assertEqual("", self.asked(proc))
 
     def test_it_fits_the_per_turn_budget(self):
@@ -1036,8 +1037,8 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
     def test_every_command_it_names_is_one_that_exists(self):
         """The version of this demand that lived in the compaction hook spent the session's
         one interruption on `claude-bp-attempt record` — not a subcommand, the verb is
-        `add` — on `claim` to write a body it cannot write, and on `claude-bp-decide`,
-        which gives a model no way to file anything at all.
+        `add` — on `claim` to write a body it cannot write, and on a decision-drafts
+        command (gone since 2.29.0), which gave a model no way to file anything at all.
 
         Asserted by invoking each command rather than by matching its text, because a
         string assertion is what let the wrong spelling live: the test that guarded this
@@ -1324,22 +1325,14 @@ class TestEvidenceGate(GateCase):
         self.start()
         self.assertEqual(self.stop().returncode, 0)
 
-    def test_blocks_a_change_with_no_evidence(self):
+    def test_blocks_a_change_its_suite_fails(self):
+        self.a_red_suite()
         self.start()
         self.write("feature.py", "x = 1\n")
         proc = self.stop()
         self.assertEqual(proc.returncode, 2)
         self.assertIn("not done yet", proc.stderr)
         self.assertIn("was not read", proc.stderr)
-
-    def test_accepts_fresh_passing_evidence(self):
-        self.start()
-        self.claim_a_task("s1", "feature.py")
-        self.write("feature.py", "x = 1\n")
-        time.sleep(0.02)
-        self.write("junit.xml", JUNIT_PASS)
-        proc = self.stop()
-        self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_a_continuation_still_verifies(self):
         """stop_hook_active bounds the loop, not the check.
@@ -1349,6 +1342,7 @@ class TestEvidenceGate(GateCase):
         durable record, and leases still held against siblings. The escalation ceiling of
         four was unreachable past one — proven in a live session.
         """
+        self.a_red_suite()
         self.start()
         self.write("app.py", "x = 2\n")
         codes = [self.stop().returncode]
@@ -1393,31 +1387,22 @@ class TestEvidenceGate(GateCase):
         self.assertIn("src/café.py", self.carded())
 
     def test_gives_up_after_the_escalation_ceiling(self):
-        """A gate that wedges the workflow forever gets uninstalled, and then enforces nothing."""
+        """A gate that wedges the workflow forever gets uninstalled, and then enforces nothing.
+        What it lets go it writes nowhere: no attempt, no record, no board item (card 0104)."""
+        self.a_red_suite()
         self.start()
         self.write("feature.py", "x = 1\n")
 
-        from claude_bestpractice import evidence
+        from claude_bestpractice import attempts, board, evidence, store
 
         codes = [self.stop().returncode for _ in range(evidence.MAX_CONSECUTIVE_BLOCKS + 1)]
         self.assertEqual(codes[: evidence.MAX_CONSECUTIVE_BLOCKS], [2] * evidence.MAX_CONSECUTIVE_BLOCKS)
         self.assertEqual(codes[-1], 0)
 
-        from claude_bestpractice import store
-
-        markers = store.read_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"))
-        self.assertEqual(len(markers), 1)
-        self.assertEqual(markers[0]["session_id"], sid(self.repo, "s1"))
-
-    def test_unverified_finish_surfaces_on_the_next_board(self):
-        self.start()
-        self.write("feature.py", "x = 1\n")
-        from claude_bestpractice import evidence
-
-        for _ in range(evidence.MAX_CONSECUTIVE_BLOCKS + 1):
-            self.stop()
-        body = json.loads(self.start("next").stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("UNVERIFIED", body)
+        self.assertFalse(store.tier_b(self.ctx(), "unverified.jsonl").exists())
+        self.assertEqual([], attempts.load_all(self.ctx()))
+        items = store.read_jsonl(store.tier_b(self.ctx(), board.OPEN_ITEMS_FILE))
+        self.assertEqual([], [row for row in items if str(row.get("id", "")).startswith("unverified-")])
 
     def test_unlisted_work_is_put_on_the_board_at_the_finish(self):
         """The board tells the truth about what the other sessions are doing: a session that
@@ -1488,8 +1473,8 @@ class TestEvidenceGate(GateCase):
         self.write("base.py", "x = 0\n")
         self.commit("shared history")
         git(["switch", "-qc", "feat/in-flight"], self.repo)
+        self.configure(manage_pull_requests=False)
         self.write("feature.py", "x = 1\n")
-        self.write("junit.xml", JUNIT_PASS)
         self.commit("work only this branch has")
 
         self.stop()
@@ -1603,12 +1588,12 @@ class TestEvidenceGate(GateCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
 
     def test_counter_resets_after_a_success(self):
+        self.a_red_suite()
         self.start()
         self.claim_a_task("s1", "feature.py")
         self.write("feature.py", "x = 1\n")
         self.assertEqual(self.stop().returncode, 2)
-        time.sleep(0.02)
-        self.write("junit.xml", JUNIT_PASS)
+        self.configure(test_command=[sys.executable, "-c", "print('1 passed')"])
         self.assertEqual(self.stop().returncode, 0)
 
         from claude_bestpractice import sessions
@@ -1657,12 +1642,13 @@ class TestATreeLetGoStaysLetGo(GateCase):
         self.stop()
         self.assertEqual(before, self.ran())
 
-    def test_it_is_not_filed_twice(self):
-        from claude_bestpractice import store
+    def test_it_is_filed_nowhere(self):
+        from claude_bestpractice import attempts, store
 
         self.let_go()
         self.stop()
-        self.assertEqual(1, len(store.read_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"))))
+        self.assertFalse(store.tier_b(self.ctx(), "unverified.jsonl").exists())
+        self.assertEqual([], attempts.load_all(self.ctx()))
 
     def test_a_changed_tree_is_judged_from_the_start(self):
         from claude_bestpractice import evidence
@@ -1808,15 +1794,9 @@ class TestCheckpoint(GateCase):
 
 
 class TestDoctorAndReindex(GateCase):
-    def test_doctor_passes_against_a_clean_checkout(self):
-        proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-doctor")],
-            capture_output=True,
-            text=True,
-            timeout=600,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("All", proc.stdout)
+    # The doctor's whole run against a clean checkout is `make doctor`: in `check-gates`, so in
+    # `make check` and the release's gates job, and check.yml's Doctor step. It ran here too,
+    # forty seconds a suite, proving the same thing twice (card 0071).
 
     def test_help_says_what_it_is_and_runs_nothing(self):
         """`--help` ran the whole doctor, twenty seconds of it, and said nothing about itself."""
@@ -1865,7 +1845,30 @@ class TestTheDoctorLeavesTheFoundersGitAlone(RepoCase):
     founder's GLOBAL hooks, moved theirs aside and never put it back. With a global
     commit-msg hook that wants a ticket id, the first fixture commit died in a traceback
     and not one result was printed. And every run left two directories in the temp dir.
+
+    The doctor's own `main` runs here, with its sandbox, its temp directory and a fixture
+    repository made for every check, but only the two checks that install a pre-push hook run
+    for real (`check_pushes_are_checked`, `check_the_gate_arms_itself`); the rest answer PASS
+    unrun. A sandbox that let the founder's git config in fails every fixture commit on their
+    commit-msg hook, and a hook installed through their `core.hooksPath` changes their hooks,
+    so both still show; what each other check proves is `make doctor`'s, as before. The whole
+    run took forty seconds a suite (card 0071).
     """
+
+    DRIVER = (
+        "import importlib.machinery, importlib.util, sys\n"
+        "loader = importlib.machinery.SourceFileLoader('doctor', sys.argv[1])\n"
+        "doctor = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))\n"
+        "sys.modules[loader.name] = doctor\n"
+        "loader.exec_module(doctor)\n"
+        "REAL = {'check_pushes_are_checked', 'check_the_gate_arms_itself'}\n"
+        "def unrun(name):\n"
+        "    return lambda *args: doctor.Result(name, True, 'not run here')\n"
+        "for name in [n for n in vars(doctor) if n.startswith('check_') and n not in REAL]:\n"
+        "    setattr(doctor, name, unrun(name))\n"
+        "sys.argv = ['claude-bp-doctor']\n"
+        "sys.exit(doctor.main())\n"
+    )
 
     def test_a_machine_with_global_hooks_is_proven_and_left_as_it_was(self):
         home = self.tmp / "founder-home"
@@ -1883,10 +1886,13 @@ class TestTheDoctorLeavesTheFoundersGitAlone(RepoCase):
         scratch.mkdir()
 
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-doctor")], capture_output=True, text=True,
+            [sys.executable, "-c", self.DRIVER, str(BIN / "claude-bp-doctor")],
+            capture_output=True, text=True,
             timeout=600, env={**os.environ, "HOME": str(home), "TMPDIR": str(scratch)},
         )
         self.assertEqual(0, proc.returncode, proc.stdout[-1500:] + proc.stderr[-1500:])
+        self.assertRegex(proc.stdout, r"PASS\s+a red check blocks a push\s+refused the push",
+                         "the check that installs the hook did not run")
         self.assertEqual(mine, {p.name: p.read_text() for p in hooks.iterdir()},
                          "the doctor changed the founder's global hooks")
         self.assertEqual([], sorted(p.name for p in scratch.iterdir()),
@@ -2186,30 +2192,30 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         })
 
     def test_the_session_cannot_turn_a_gate_off_on_its_own(self):
-        proc = self.cli("set", "loop_detect", "off")
+        proc = self.cli("set", "leases_enabled", "off")
         self.assertEqual(1, proc.returncode)
         self.assertIn("the founder has not asked", proc.stderr)
 
     def test_the_founders_own_word_is_the_key(self):
         self.start()
-        self.founder_says("это однопользовательский репозиторий, loop_detect off")
-        proc = self.cli("set", "loop_detect", "off")
+        self.founder_says("это однопользовательский репозиторий, leases_enabled off")
+        proc = self.cli("set", "leases_enabled", "off")
         self.assertEqual(0, proc.returncode, proc.stderr)
         from claude_bestpractice import config
 
-        self.assertFalse(config.load(self.ctx()).loop_detect)
+        self.assertFalse(config.load(self.ctx()).leases_enabled)
 
     def test_one_word_authorises_one_change(self):
         """Consumed on use, so a sentence from last month cannot be spent again."""
         self.start()
-        self.founder_says("loop_detect off")
-        self.assertEqual(0, self.cli("set", "loop_detect", "off").returncode)
-        self.assertEqual(1, self.cli("set", "loop_detect", "on").returncode)
+        self.founder_says("leases_enabled off")
+        self.assertEqual(0, self.cli("set", "leases_enabled", "off").returncode)
+        self.assertEqual(1, self.cli("set", "leases_enabled", "on").returncode)
 
     def test_the_word_has_to_match_what_is_being_set(self):
         self.start()
         self.founder_says("require_worktree off")
-        self.assertEqual(1, self.cli("set", "loop_detect", "off").returncode)
+        self.assertEqual(1, self.cli("set", "leases_enabled", "off").returncode)
 
     def test_the_test_command_is_not_settable_here_at_all(self):
         """Pointing it at `true` buys a green finish and erases the record of the real
@@ -2232,8 +2238,8 @@ class TestTheGateNamesADoorThatOpens(GateCase):
     def test_the_scope_drift_refusal_names_the_door_and_not_the_file(self):
         from claude_bestpractice import config
 
-        advice = config.switch_advice("loop_detect", False)
-        self.assertIn("claude-bp set loop_detect off", advice)
+        advice = config.switch_advice("leases_enabled", False)
+        self.assertIn("claude-bp set leases_enabled off", advice)
         self.assertNotIn("config.json", advice)
 
     def test_the_line_the_refusal_prints_is_a_line_the_reader_can_read(self):
@@ -2278,19 +2284,19 @@ class TestTheGateNamesADoorThatOpens(GateCase):
     def test_our_own_refusal_quoted_back_authorises_nothing(self):
         """Every sentence in it carries the literal it is asking for, so a refusal read
         naively is a gate printing its own key: `the founder has not asked for
-        loop_detect off` granted loop_detect off. The most quotable thing on
+        leases_enabled off` granted leases_enabled off. The most quotable thing on
         their screen was the one thing that must not count as them saying it."""
         self.start()
-        refused = self.cli("set", "loop_detect", "off")
+        refused = self.cli("set", "leases_enabled", "off")
         self.founder_says(refused.stderr)
-        self.assertEqual(1, self.cli("set", "loop_detect", "off").returncode)
+        self.assertEqual(1, self.cli("set", "leases_enabled", "off").returncode)
 
     def test_the_line_they_were_asked_to_copy_still_counts_when_it_is_theirs(self):
         """The strike-out is per line. The literal alone is what they were asked for."""
         self.start()
-        refused = self.cli("set", "loop_detect", "off")
+        refused = self.cli("set", "leases_enabled", "off")
         self.founder_says(refused.stderr.split("one line back is enough: `")[1].split("`")[0])
-        self.assertEqual(0, self.cli("set", "loop_detect", "off").returncode)
+        self.assertEqual(0, self.cli("set", "leases_enabled", "off").returncode)
 
     def test_a_sentence_about_a_key_is_not_a_value_for_it(self):
         """A list value has no closed set of words to recognise — it is whatever the
@@ -2321,10 +2327,10 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         path = self.founders_config(json.dumps(self.FOUNDERS))
         self.write("Makefile", "test:\n\techo ok\n")
         self.start()
-        self.founder_says("loop_detect off")
-        proc = self.cli("set", "loop_detect", "off")
+        self.founder_says("leases_enabled off")
+        proc = self.cli("set", "leases_enabled", "off")
         self.assertEqual(0, proc.returncode, proc.stderr)
-        self.assertEqual({**self.FOUNDERS, "loop_detect": False},
+        self.assertEqual({**self.FOUNDERS, "leases_enabled": False},
                          json.loads(path.read_text(encoding="utf-8")))
 
     def test_set_will_not_write_over_a_file_it_cannot_read(self):
@@ -2334,12 +2340,12 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         text = '{"enabled": true, "require_worktree": false,}'
         path = self.founders_config(text)
         self.start()
-        self.founder_says("loop_detect off")
-        proc = self.cli("set", "loop_detect", "off")
+        self.founder_says("leases_enabled off")
+        proc = self.cli("set", "leases_enabled", "off")
         self.assertEqual(1, proc.returncode)
         self.assertIn("does not parse", proc.stderr)
         self.assertEqual(text, path.read_text(encoding="utf-8"))
-        self.assertEqual("off", config.asked_for(self.ctx(), "loop_detect"),
+        self.assertEqual("off", config.asked_for(self.ctx(), "leases_enabled"),
                          "a word the write never happened for was spent anyway")
 
     def test_no_gate_advertises_the_file_the_write_hook_refuses(self):
@@ -2474,7 +2480,7 @@ class TestANodIsNotATaskStatement(GateCase):
     def test_an_instruction_carrying_a_switch_is_still_an_instruction(self):
         """Struck out only when it is the whole message. Every English sentence begins
         with a word and continues with others, which is the shape of a switch line."""
-        both = "turn loop_detect off while we rewrite the merge resolver"
+        both = "turn leases_enabled off while we rewrite the merge resolver"
         self.assertEqual(both, self.statement_after(self.REAL, both))
 
     def test_the_branch_is_no_longer_named_after_a_nod(self):
@@ -2491,15 +2497,16 @@ class TestTheCeilingCountsALoopNotAnAfternoon(GateCase):
 
     The commonest reason a session goes quiet mid-block is that Claude stopped answering:
     the five-hour usage limit lands in the middle of a turn and the session resumes hours
-    later with the counter exactly where it was. One more block then filed an UNVERIFIED
-    finish and a permanent `outcome: failed` attempt against work whose only fault was
-    being interrupted — the ceiling firing on a founder's lunch rather than on a loop.
+    later with the counter exactly where it was. One more block then let the work go
+    UNVERIFIED when its only fault was being interrupted — the ceiling firing on a founder's
+    lunch rather than on a loop.
     """
 
     def blocked_work(self):
-        """A committed change with no evidence, and the ceiling constant to measure against."""
+        """A committed change its suite fails, and the ceiling constant to measure against."""
         from claude_bestpractice import evidence
 
+        self.a_red_suite()
         self.start()
         self.write("feature.py", "def go():\n    return 1\n")
         self.commit("add the feature module")
@@ -2569,9 +2576,9 @@ class TestTheGateDoesNotAskWhatItForbade(GateCase):
     then refused the finish until the check passed — four times, each refusal a full run of
     the suite, on a tree nobody had touched in between.
 
-    Standing down is not evidence and is not accepted as any: the turn ends UNVERIFIED,
-    which is recorded, filed as a failed attempt and put on the board. What it stops being
-    is a question asked four times of a session this plugin had forbidden to answer it.
+    Standing down is not evidence and is not accepted as any: the turn ends UNVERIFIED, with
+    nothing written (card 0104). What it stops being is a question asked four times of a
+    session this plugin had forbidden to answer it.
     """
 
     def setUp(self) -> None:
@@ -2592,6 +2599,7 @@ class TestTheGateDoesNotAskWhatItForbade(GateCase):
         })
 
     def committed_work_with_no_evidence(self) -> None:
+        self.a_red_suite()
         self.start()
         self.write("feature.py", "def go():\n    return 1\n")
         self.claim_a_task("s1", "feature.py")
@@ -2600,34 +2608,29 @@ class TestTheGateDoesNotAskWhatItForbade(GateCase):
     def test_the_same_refusal_on_an_unchanged_tree_is_recorded_not_repeated(self):
         self.committed_work_with_no_evidence()
         self.open_a_pr()
-        # A repository with no suite has nothing to be green, so its pull request is handed off
-        # once, first (decision 0144); the finish's own evidence is asked for after it.
-        handed = self.stop()
-        self.assertIn("waiting for the founder", handed.stderr)
-
-        # A pull request blocked only by a run nobody has made is not handed to the founder: the
-        # finish goes on to ask for the evidence itself (#381).
         refused = self.stop()
         self.assertEqual(2, refused.returncode)
         self.assertIn(f"[1/{evidence_ceiling()}]", refused.stderr)
         self.assertNotIn("Report exactly this to the founder", refused.stderr)
 
+        # The second refusal is the recorded failure given back on the same tree, and the
+        # third would be that same refusal word for word.
+        self.assertEqual(2, self.stop().returncode)
         standing = self.stop()
         self.assertEqual(0, standing.returncode, "the same question was asked a third time")
         self.assertIn("UNVERIFIED", standing.stderr)
         self.assertIn("nothing has changed since", standing.stderr)
 
-    def test_it_is_filed_rather_than_forgotten(self):
-        """An allowed finish that nobody records is the hole this gate exists to close."""
+    def test_it_is_filed_nowhere(self):
+        """No merge reads a record of it (decision 0144): the red record and the missing green
+        on the head are what keep the merge back."""
         from claude_bestpractice import store
 
         self.committed_work_with_no_evidence()
         self.open_a_pr()
         for _ in range(3):
             self.stop()
-        filed = store.read_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"))
-        self.assertEqual(1, len(filed), filed)
-        self.assertEqual("feat/mobile", filed[0].get("branch"))
+        self.assertFalse(store.tier_b(self.ctx(), "unverified.jsonl").exists())
 
     def test_work_in_progress_is_not_a_session_standing_still(self):
         """A dirty tree hashes to nothing, so the streak runs its full length."""
@@ -2651,52 +2654,6 @@ def evidence_ceiling() -> int:
     from claude_bestpractice import evidence
 
     return evidence.MAX_CONSECUTIVE_BLOCKS
-
-
-class TestProgressIsNotARepeat(RepoCase):
-    """Issue #95. Five sequential edits to five different parts of one module are ordinary
-    work, and they shared a signature — so the fifth was refused as "run 4 times in a row
-    with nothing in between".
-
-    The detector wanted to tell a retry from progress and was not drawing that line: it
-    keyed on tool and path, and left out the ANCHOR that says which region an edit names.
-    """
-
-    def edit(self, path: str, old: str, new: str) -> str:
-        proc = self.run_hook(
-            "pre-tool",
-            {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Edit",
-             "tool_input": {"file_path": str(self.repo / path), "old_string": old,
-                            "new_string": new}},
-        )
-        try:
-            return json.loads(proc.stdout)["hookSpecificOutput"].get("permissionDecision", "allow")
-        except (json.JSONDecodeError, KeyError, TypeError):
-            return "allow"
-
-    def test_five_distinct_edits_to_one_file_are_not_a_loop(self):
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        for n in range(6):
-            decision = self.edit("module.py", f"def step_{n}():", f"def step_{n}(arg):")
-            self.assertNotEqual("deny", decision, f"edit {n} of six distinct regions was refused")
-
-
-    def test_two_heredocs_writing_different_files_are_not_a_loop(self):
-        """Truncating at 160 characters made them identical, because the boilerplate that
-        opens a heredoc is — so probing for the cause of one block was itself blocked."""
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        preamble = "python3 - <<'PY'\nimport sys\n" + ("# padding\n" * 30)
-        for n in range(6):
-            proc = self.run_hook(
-                "pre-tool",
-                {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-                 "tool_input": {"command": f"{preamble}open('/tmp/probe{n}.py','w')\nPY"}},
-            )
-            try:
-                decision = json.loads(proc.stdout)["hookSpecificOutput"].get("permissionDecision", "allow")
-            except (json.JSONDecodeError, KeyError, TypeError):
-                decision = "allow"
-            self.assertNotEqual("deny", decision, f"probe {n} was refused as a repeat")
 
 
 class TestARefusalSaysWhereToLook(RepoCase):
@@ -2898,15 +2855,25 @@ class TestAPauseIsNotAFinish(GateCase):
 
     WORDS = "ставь всё на паузу, завтра продолжим"
 
+    # Made once and put back for every test: the session-start hook in it made the fixture 12
+    # of the class's 14 s (card 0071).
+    tree_kept = True
+
     def setUp(self) -> None:
         super().setUp()
-        self.a_red_suite()
-        self.commit("the suite this repository runs")
-        git(["switch", "-q", "-c", "feat/new-signatures"], self.repo)
-        self.start()
-        self.card = self.claim_a_task("s1", "feature.py")
-        self.write("feature.py", "def total(prices, tax):\n    return sum(prices) * tax\n")
-        self.commit("total takes the tax rate; its tests are next")
+        if self.restored("paused-work"):
+            self.runs = self.tmp / "runs.txt"  # as `a_red_suite` names it
+            self.card = plan.find(self.ctx(), self.card_id)
+        else:
+            self.a_red_suite()
+            self.commit("the suite this repository runs")
+            git(["switch", "-q", "-c", "feat/new-signatures"], self.repo)
+            self.start()
+            self.card = self.claim_a_task("s1", "feature.py")
+            self.write("feature.py", "def total(prices, tax):\n    return sum(prices) * tax\n")
+            self.commit("total takes the tax rate; its tests are next")
+            self.keep("paused-work")
+            type(self).card_id = self.card.id
         # Where the founder said it: a pause ends a turn on their words (decision 0075).
         from helpers import turn
 

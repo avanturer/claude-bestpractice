@@ -46,10 +46,10 @@ NEXT, DOING, DONE = "next", "doing", "done"
 PAUSED = "paused"
 STATES = (NEXT, DOING, PAUSED, DONE)
 
-# Off the board and still on the disk: a card a founder's message opened that no work
-# followed (`withdraw_unplanned`, #256). Kept rather than deleted, so its number is never
-# handed to another card — a session may have been told "claim 0123" about it — and so
-# moving the file back is all it takes to undo.
+# Off the board and still on the disk: a card taken back before anyone worked on it
+# (`withdraw_filed`; before 2.29.0 also a card a founder's message opened, #256). Kept rather
+# than deleted, so its number is never handed to another card — a session may have been told
+# "claim 0123" about it — and so moving the file back is all it takes to undo.
 WITHDRAWN = "withdrawn"
 
 MAX_TITLE_CHARS = 120
@@ -122,8 +122,8 @@ class Task:
     # Empty when the task file is in THIS checkout. The sibling's directory name
     # otherwise, so the board can say where the work actually is.
     worktree: str = ""
-    # The harness session whose founder's message opened this card — the one session whose
-    # later messages may retitle it while it sits unclaimed. Empty on every other card.
+    # The harness session this card was opened for at its first write (`claim_for`), or, before
+    # 2.29.0, by a founder's message. Empty on every other card.
     opened_by: str = ""
     # The session that paused this card, while it is paused. A pause hands the work back,
     # so the owner goes; this is what still says whose turn ended on it (#264).
@@ -618,87 +618,6 @@ def withdraw_filed(ctx: GitContext, source: str, answered) -> list[Task]:
                 taken.append(task)
                 _unfreeze(ctx, task.id)
     return taken
-
-
-def withdraw_unplanned(ctx: GitContext, opener: str) -> list[Task]:
-    """Take back the cards a founder's message opened for this session that no work followed.
-
-    A card opened at the message is a claim about the turn it starts, made before anything
-    is known. The turn that followed either planned it — a write demands that, a card
-    `update`d and `claim`ed — or it did not, and then the message was a question, a remark,
-    or work that has not begun: twenty-one of one board's 156 open cards were «статус»,
-    «обнови» and «не в тот чат отправил», and nobody ever closed them (#256). The session's
-    statement still says what it is for, and work that comes later is demanded a card
-    then, named by the session doing it.
-
-    `opener` is the harness id the message came from, as `open_for` files it. Moved to
-    `withdrawn/` in every tree that holds a copy, off the board and still on disk.
-
-    Read and moved under the lock a claim takes. The Stop gate runs once the turn is over
-    (decision 0046), beside the session's next step: a card listed here as untouched and
-    claimed before it was moved went to `withdrawn/` with its owner on it, since the move
-    finds the card by its number wherever it stands.
-    """
-    if not opener:
-        return []
-    taken: list[Task] = []
-    with store.file_lock(store.tier_b(ctx, CLAIM_LOCK)):
-        for task in load_all(ctx, NEXT):
-            if (task.source == FROM_THE_FOUNDER and task.opened_by == opener
-                    and _untouched(task) and _move_every(ctx, task.id, WITHDRAWN) is not None):
-                taken.append(task)
-                _unfreeze(ctx, task.id)
-    return taken
-
-
-def open_for(ctx: GitContext, statement: str, session_id: str, opener: str = "") -> Task | None:
-    """Put the founder's instruction on the board the moment it arrives. None if one is.
-
-    The demand fired at the first WRITE, so between "the founder gave a task" and "the
-    session touched a file" the board said nothing — and every sibling deciding what was
-    safe to touch read an empty board while somebody was already working. In practice the
-    card got filed because a gate refused, which makes it a description of work already
-    done rather than a claim on work about to happen.
-
-    Filed into NEXT and deliberately NOT claimed. Claiming requires `done_when` and the
-    paths, and neither is knowable before the session has looked at anything — a card
-    guessed at that moment is worse than a late one, which is why `claim` refuses an
-    unplanned task. So the board learns WHO and WHAT immediately, and the plan is filled
-    in with `update` once it is real.
-
-    One per session. A founder who sends three messages about one task gets one card, not
-    three, because the ledger is only worth reading while it does not drift.
-
-    `opener` is the harness session id, which survives the move into a worktree that
-    `session_id` does not. It used to be the BRANCH that decided whose card this was, and
-    every session starts in the main checkout on the trunk: the second session's first
-    message retitled the first session's card, and the first session's work left the board.
-    """
-    if not statement.strip():
-        return None
-    opener = opener or session_id
-    # Held under any id this session has had. Claimed in the main checkout and spoken to
-    # again from its own tree, it is one session on one card — and the founder's next line
-    # filed a second card for work already on the board, the drift #131 describes.
-    if held_by(ctx, session_id):
-        return None
-    said = statement.strip().splitlines()[0][:120]
-    mine = opened_for(ctx, opener)
-    if mine is not None:
-        # FOLLOWS the founder while nobody has claimed it. Their first message is often a
-        # remark rather than the work — «потом как все задачи на доске доделаю» cleared the
-        # bar and sat on the board as a task, which is the drift the ledger exists not to
-        # have. The statement itself already follows them; the card had no reason not to
-        # (#170).
-        #
-        # Only while UNTOUCHED. Once a session has written anything on it — a plan, a note,
-        # a title of its own — overwriting its title with whatever was said next clobbers
-        # work with conversation: a card about a login-code budget alarm was renamed
-        # «тебя можно закрывать?», with what it was about left only in its body (#256).
-        if mine.title != said and _untouched(mine):
-            amend(ctx, mine.id, title=said)
-        return None
-    return add(ctx, said, branch=ctx.branch, source=FROM_THE_FOUNDER, opened_by=opener)
 
 
 def add(ctx: GitContext, title: str, body: str = "", branch: str = "",
@@ -1303,7 +1222,7 @@ def where_it_stands(task: Task) -> str:
 
 
 def withdrawn(ctx: GitContext, task_id: str) -> Task | None:
-    """The card by this number `withdraw_unplanned` took off the board, if it is off it."""
+    """The card by this number that was withdrawn off the board, if it is off it."""
     found = copies(ctx, task_id, (WITHDRAWN,))
     return found[0] if found else None
 
@@ -1733,7 +1652,6 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
         landed, refused = _close_every_copy(ctx, task_id, session_id)
     if landed is None:
         return None, refused
-    _unfreeze(ctx, landed.id)
 
     # Whoever was waiting on this is waiting right now, in a session that will not be
     # restarted for hours. `startable` already answers "what can begin"; nobody reads it
@@ -1752,8 +1670,8 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
 
 
 def _unfreeze(ctx: GitContext, task_id: str) -> None:
-    """A card done or withdrawn ends the freeze of its tests in every tree: the work it guarded
-    is finished, and no word of the founder's is owed for that (decision 0121). A pause keeps it."""
+    """A card withdrawn ends the freeze of its tests in every tree: no pull request carries its
+    work. A card done keeps it until its branch merges, and a pause keeps it (decision 0165)."""
     from . import freeze
 
     with contextlib.suppress(OSError):

@@ -27,7 +27,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import hookio, knowledge, mergecheck, repomap  # noqa: E402
+from claude_bestpractice import hookio, knowledge, mergecheck  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
 
 # Deliberately small. This is re-paid on every spawn, and at several parallel sessions
@@ -111,24 +111,12 @@ def main() -> None:
         parts.append(the_card_it_works_under(ctx, event.session_id))
     except Exception:  # noqa: BLE001 - the card is a hint; never fail a spawn over one
         pass
-    # Before the map, which the fence cuts first when the brief runs over: what was asked is
-    # worth more to the agent than where the code is, which it can search for.
+    # What was asked, last: its room is counted in the limit below, so the fence leaves it whole.
     if hears_the_founder(ctx, str(event.raw.get("agent_type") or "")):
         from claude_bestpractice import verbatim
 
         parts.append(verbatim.for_an_agent(ctx, str(event.raw.get("session_id") or ""),
                                            WORDS_CHARS))
-
-    # The map for the subagent's own task is added by the hooks module when it is spawned,
-    # where its prompt is known (`repomap.for_a_task`). This event carries neither the prompt
-    # nor the description, so a map ranked here was the same generic one for every task, and
-    # on a repository of 2,000 sources it outran this hook's fifteen seconds on every spawn.
-    task = " ".join(str(event.raw.get(key, "")) for key in ("description", "prompt")).strip()
-    if task:
-        try:
-            parts.append(repomap.for_a_task(ctx, task))
-        except Exception:  # noqa: BLE001 - a map is a hint; never fail a spawn over one
-            pass
     brief = "\n\n".join(p for p in parts if p.strip())
     # Raised by what the review section takes, at most `mergecheck.REVIEW_BRIEF_CHARS`: it goes
     # first and the fence cuts last, so without its room it pushed out the founder's newest words

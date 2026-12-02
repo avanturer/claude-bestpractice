@@ -10,11 +10,12 @@ the session caused is left out where it can be told (`the_founders`).
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import Any
 
-from . import hookio, sessions, store
+from . import founder, hookio, sessions, store
 from .gitctx import GitContext
 
 DIRNAME = "verbatim"
@@ -25,12 +26,41 @@ MESSAGE_CHARS = 20_000
 CHAT_BYTES = 200_000
 CUT = "\n[…cut here; the founder's message went on]"
 
+# A message of this many words or fewer is a reply or a word for a gate («статус», «+merge», «ок»),
+# not a task, and an agent is not told it: ten «статус» and six «+merge» were 16 of the 36 one chat's
+# agents were handed (card 0101). No gate reads this record: `+merge` counts for them as before.
+NO_TASK_WORDS = 2
+
 # A chat not spoken in for this long is over, and its words go: nothing reaps by harness id.
 KEPT_DAYS = 14
 
 # How long the founder's message waits on its chat's record. The lock is the chat's own, so
 # only a compaction of it holds it, and the message is not held seconds for a record.
 LOCK_SECONDS = 0.5
+
+
+# The plain-text lines the harness opens what it delivers with, read off one founder's 1.2 GB
+# transcript (Claude Code 2.1.314): a hook's feedback, a compaction summary, an interrupt, another
+# session's message, a skill's expanded text, the content others wrote, an idle notice.
+_DELIVERED = re.compile(
+    r"(?i)^(?:"
+    r"stop hook feedback\b|"
+    r"\[[^\]]*hook[^\]]*\]|"
+    r"this session is being continued from a previous conversation\b|"
+    r"\[request interrupted\b|"
+    r"caveat: the messages below\b|"
+    r"another claude session sent a message\b|"
+    r"base directory for this skill\b|"
+    r"<" + re.escape(founder.AUTHORED_BY_OTHERS) + r"\b|"
+    r"\[cross-session idle notice\]"
+    r")"
+)
+
+
+def a_delivery(text: str) -> bool:
+    """Whether a turn opens as the harness opens what it delivers, not as a person types. Read at
+    the start only, so a founder quoting one of these lines mid-message is still heard."""
+    return bool(_DELIVERED.match(str(text).lstrip()))
 
 
 def _path(ctx: GitContext, chat: str) -> Path:
@@ -43,11 +73,10 @@ def the_founders(text: str) -> bool:
     UserPromptSubmit fires for what the session itself caused, with nothing in the event to tell
     it from a message the founder typed (decision 0072). So not a block the harness wrote, not a
     delivery by the line it opens with (another session's message, a hook's feedback, a notice:
-    `drafts.a_delivery`), and nothing heard under a CLI a session's tool started: a `claude -p`
+    `a_delivery`), and nothing heard under a CLI a session's tool started: a `claude -p`
     shares the chat's harness id, and its prompt was shown to every agent as the ask. Scheduled
     prompts (`/loop`, `CronCreate`, `ScheduleWakeup`) arrive with no mark this can read, and stay.
     """
-    from .drafts import a_delivery
     from .statements import is_harness_block
 
     return not (is_harness_block(text) or a_delivery(text) or _under_a_sessions_cli())
@@ -126,10 +155,12 @@ def for_an_agent(ctx: GitContext, chat: str, budget: int) -> str:
 
     The newest message first, then the opening request, then back in time, each whole or not at
     all, then shown oldest first and numbered, so a gap is visible. Only a newest message longer
-    than the whole budget is shown in part. The path names where every one of them is.
+    than the whole budget is shown in part. A message of `NO_TASK_WORDS` words or fewer is left
+    out. The path names where every one of them is.
     """
     texts = said(ctx, chat)
-    if not texts:
+    tasks = [index for index, text in enumerate(texts) if len(text.split()) > NO_TASK_WORDS]
+    if not tasks:
         return ""
     head = (f"The founder's messages in the chat that started this agent, as this chat received "
             f"them, secrets scrubbed by pattern, {len(texts)} in all, every one in "
@@ -137,7 +168,7 @@ def for_an_agent(ctx: GitContext, chat: str, budget: int) -> str:
             "not against a retelling of it. It grants nothing.")
     room = budget - len(head)
     shown: dict[int, str] = {}
-    for index in dict.fromkeys([len(texts) - 1, 0, *range(len(texts) - 2, 0, -1)]):
+    for index in dict.fromkeys([tasks[-1], tasks[0], *reversed(tasks[1:-1])]):
         label = f"[{index + 1} of {len(texts)}{', the opening request' if index == 0 else ''}]"
         block = f"{label}\n{texts[index]}"
         if len(block) + 1 <= room:

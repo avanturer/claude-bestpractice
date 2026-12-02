@@ -26,8 +26,8 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, board, ci, conflicts, defects, delivery, drafts, hookio, knowledge, onboard, pullrequest  # noqa: E402
-from claude_bestpractice import config, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, skilluse, spend, startup, upgrade, vouch  # noqa: E402
+from claude_bestpractice import __version__, board, ci, conflicts, defects, delivery, hookio, knowledge, onboard, pullrequest  # noqa: E402
+from claude_bestpractice import config, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, spend, startup, upgrade, vouch  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve, resolve_for_cli  # noqa: E402
 
 BOLD = "\033[1m" if sys.stdout.isatty() else ""
@@ -58,7 +58,6 @@ def cmd_status(ctx) -> int:
     layer = knowledge.load(ctx)
     problems = knowledge.validate(ctx)
     gaps = onboard.unanswered(ctx)
-    pending = drafts.pending(ctx)
 
     print(f"{BOLD}claude-bestpractice {__version__}{OFF}  {ctx.repo_name} @ {ctx.branch}")
 
@@ -128,12 +127,12 @@ def cmd_status(ctx) -> int:
         for item in mine:
             print(f"  [{str(item.get('id', ''))[:8]}] {str(item.get('text', ''))[:200]}")
 
-    # What the last session start here held back for room, said in full where the founder
-    # and a session asking look (decision 0115).
-    held_back = board.notices_left_off(ctx)
-    if held_back:
-        heading("LEFT OFF THE LAST SESSION START FOR ROOM")
-        for note in held_back:
+    # The repository's housekeeping as the last session start here found it: kept here, never
+    # injected into a session (card 0101).
+    kept = board.housekeeping(ctx)
+    if kept:
+        heading("HOUSEKEEPING, AS THE LAST SESSION START HERE FOUND IT")
+        for note in kept:
             print(f"  {note}")
 
     # What only the founder can settle. A session start says it once (#427); this says it
@@ -195,16 +194,11 @@ def cmd_status(ctx) -> int:
     # this replaced: nothing is broken, and what is here was never looked at (#112).
     for problem in (problems[:5] if onboard.present(ctx) else []):
         print(f"  problem: {problem}")
-    if pending:
-        print(f"  {len(pending)} decision draft(s) waiting — `claude-bp-decide list`")
 
     heading("MEMORY HEALTH")
     stale = prov.get(provenance.SUSPECT, 0) + prov.get(provenance.GONE, 0)
     print(f"  {prov.get(provenance.FRESH, 0)} live claim(s), {stale} stale and suppressed")
     print(f"  {DIM}{board.health_line(ctx, len(live), 0)}{OFF}")
-    heading("SKILLS")
-    for said in skilluse.report(ctx):
-        print(f"  {said}")
     # What the cross-session channel has actually carried on this clone. Printed only
     # when it has carried something, and printed at all because the question "is this
     # worth its undocumented socket frame" deserves a number rather than an opinion.
@@ -242,22 +236,9 @@ def cmd_status(ctx) -> int:
         print("  Repair the knowledge layer: `claude-bp-knowledge validate`")
     elif counts["doing"] == 0 and counts["next"] > 0:
         print("  Claim a task: `claude-bp-plan claim <id>`")
-    elif pending:
-        print("  Review drafted decisions: `claude-bp-decide list`")
     else:
         print("  Nothing blocking. `claude-bp-doctor` proves the gates still fire.")
     print()
-    return 0
-
-
-def cmd_skills(ctx) -> int:
-    """Every skill a session here can load, where it comes from and how it was read (#364)."""
-    heading("SKILLS")
-    for said in skilluse.report(ctx):
-        print(f"  {said}")
-    heading("EACH, WHERE IT COMES FROM AND HOW IT WAS READ")
-    for said in skilluse.inventory_lines(ctx):
-        print(f"  {said}")
     return 0
 
 
@@ -293,14 +274,9 @@ def cmd_rules(ctx, since: str, accept_dropped: bool, probe: bool, only: str) -> 
               "need beside them, every line kept, and a reference read only while doing one "
               "kind of work into a skill.")
     scoped = [rule for rule in rulescope.rules(ctx) if rule.paths]
-    records = [rule for rule in scoped if "/decisions/" in rule.shown]
     heading(f"SCOPED: {len(scoped)} rule(s)")
     for rule in scoped:
-        if rule in records:
-            continue
         print(f"  {rule.shown}  ({', '.join(rule.paths)})")
-    if records:
-        print(f"  and {len(records)} decision record(s), each beside the files it names")
     failed = False
     doubled = rulescope.duplicate_servers(ctx)
     heading("MCP SERVERS CONNECTED MORE THAN ONCE")
@@ -526,8 +502,12 @@ def cmd_spend(ctx, days: float, everywhere: bool = False) -> int:
 
 
 def cmd_verify(ctx) -> int:
-    """Make, now, the run that clears this tree's red record, where this plugin watches it.
-    0 when no red record of this branch stands here afterwards, 1 while one does.
+    """Make, now, the run that clears this tree's red record, where this plugin watches it; with
+    no red record, rerun the branch's last run that failed with nothing passed since (the
+    pre-push hook's, `evidence.failed_run`, #459). 0 when neither stands here afterwards, 1 while
+    a red record of this branch or that failed run does. Where it cleared this branch's red record,
+    the status is the record's: an UNVERIFIED pass clears the record and writes no green, and the
+    failed run it leaves is the red run's own, not one to answer again.
 
     Only a run the plugin makes is evidence, and the only such runs were a Stop's and a push's:
     the merge was refused over the gate's own `pytest` in `backend/`, the session ran `pytest`,
@@ -541,6 +521,7 @@ def cmd_verify(ctx) -> int:
     from claude_bestpractice import evidence
 
     _stop_the_run_with_this_process()
+    had_red = bool(evidence.red_problem(ctx, ctx.branch))
     named, verdict, cleared = evidence.verify_now(ctx)
     if verdict is None:
         print(f"claude-bp verify: nothing was run — {named}")
@@ -551,11 +532,17 @@ def cmd_verify(ctx) -> int:
         for line in verdict.reason.strip().splitlines():
             print(f"  {line}")
         if cleared:
-            print("the red record is cleared: a merge no longer stops on it")
-        elif passed and evidence.red(ctx):
+            print("the red record is cleared: a merge no longer stops on it" if had_red
+                  else "the failed run is answered: a merge no longer stops on it")
+        elif passed and evidence.red_problem(ctx, ctx.branch):
             print("  its pass cleared nothing: a pass clears the record only by running at least "
                   "the tests the red run did")
-    standing = evidence.red_problem(ctx, ctx.branch)
+    # A failed run the pre-push hook recorded is no red record, and refuses a merge all the same
+    # (`delivery.ready`): 0 over it would walk `verify && gh pr merge` into that refusal (#459).
+    # Only where verify answered that run: where it cleared this branch's red record, the status
+    # is the record's, as an UNVERIFIED pass clears the record and writes no green.
+    standing = evidence.red_problem(ctx, ctx.branch) or (
+        evidence.unproven(ctx) if not had_red and evidence.failed_run(ctx) else "")
     if standing:
         print(f"still on record: {standing}")
         return 1
@@ -564,15 +551,10 @@ def cmd_verify(ctx) -> int:
 
 def cmd_freeze(ctx, args) -> int:
     """Freeze a card's acceptance tests in this tree before the code, or show every card's freeze
-    here, lift one or restore them. Once the code has begun, lifting and replacing a card's freeze
-    are the founder's: `+refreeze` (decision 0121)."""
+    here. A change to them after waits at the merge for a reviewer's verdict (decision 0165)."""
     from claude_bestpractice import freeze
 
-    if args.lift:
-        code, lines = freeze.lift(ctx, args.card, hookio.current_session_id(os.getcwd()))
-    elif args.restore:
-        code, lines = freeze.restore(ctx)
-    elif args.card:
+    if args.card:
         code, lines = freeze.freeze(ctx, args.card, args.tests, args.refactor,
                                     hookio.current_session_id(os.getcwd()))
     else:
@@ -856,18 +838,12 @@ def main() -> int:
                        "tree's red suite record; it takes as long as that suite does")
     frozen = sub.add_parser(
         "freeze", help="freeze a card's acceptance tests in this tree before the code, one freeze "
-                       "per card; once the code has begun, lifted or replaced only on the "
-                       "founder's `+refreeze`")
+                       "per card; a change to them after waits at the merge for a reviewer")
     frozen.add_argument("card", nargs="?", default="", help="the card whose tests these are")
     frozen.add_argument("tests", nargs="*",
                         help="the acceptance test files (default: tests changed since the baseline)")
     frozen.add_argument("--refactor", action="store_true",
                         help="tests of behaviour that stays: green now, on the baseline's code")
-    frozen.add_argument("--lift", action="store_true",
-                        help="take the card's freeze away (`+refreeze`); the card is needed where "
-                             "several cards' freezes stand")
-    frozen.add_argument("--restore", action="store_true",
-                        help="put back each frozen file changed since, as it was frozen")
     rules = sub.add_parser(
         "policy", help="keep auto mode told what this repository is, and name dead rules")
     rules.add_argument("--apply", action="store_true", help="write it, rather than showing it")
@@ -882,8 +858,6 @@ def main() -> int:
     reply.add_argument("text", help="the answer, in your own words")
     sub.add_parser(
         "database", help="create this worktree's own database if the server has not got it")
-    sub.add_parser(
-        "skills", help="every skill a session here can load, and what in them cannot be followed")
     scoping = sub.add_parser(
         "rules", help="what each instruction file costs, and whether its scoping holds")
     scoping.add_argument("--since", default="",
@@ -906,7 +880,7 @@ def main() -> int:
         "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")
-    switch.add_argument("key", help="a config key, e.g. loop_detect")
+    switch.add_argument("key", help="a config key, e.g. leases_enabled")
     switch.add_argument("value", help="on/off, a number, or a string")
 
     args, extra = parser.parse_known_args()
@@ -950,8 +924,6 @@ def main() -> int:
         return cmd_answer(ctx, args.id, args.text)
     if args.command == "database":
         return cmd_database(ctx)
-    if args.command == "skills":
-        return cmd_skills(ctx)
     if args.command == "safetynet":
         return cmd_safetynet(ctx)
     if args.command == "rules":

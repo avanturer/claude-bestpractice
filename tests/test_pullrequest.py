@@ -307,8 +307,19 @@ class TestALineMergesOnePullRequest(PRCase):
     """
 
     OTHER = 49
+    # `armed` is a session start, a pull request and a word: 0.54 s, about 10 of the class's
+    # 27 s. Made once for each word and config a test arms it with, and put back for the next
+    # test that asks for the same (card 0071).
+    tree_kept = True
 
     def armed(self, accepted: bool = True) -> None:
+        import hashlib
+
+        config = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        held = config.read_bytes() if config.is_file() else b""
+        key = f"{'word' if accepted else 'no-word'}-{hashlib.sha1(held).hexdigest()[:12]}"
+        if self.restored(key):
+            return
         self.write("src/app.py", "x = 1\n")
         self.commit("add the app module")
         evidence.record_green(self.ctx(), ["pytest"])
@@ -316,6 +327,7 @@ class TestALineMergesOnePullRequest(PRCase):
         self.open_a_pr()
         if accepted:
             self.accept()
+        self.keep(key)
 
     def bash(self, command: str):
         return self.tool("Bash", {"command": command}, "s1")
@@ -928,7 +940,7 @@ class TestAPullRequestIsNeverLeftHanging(PRCase):
 
         proc = self.stop()
         self.assertEqual(2, proc.returncode)
-        self.assertIn("Report exactly this to the founder", proc.stderr)
+        self.assertIn("report the rest to the founder exactly as listed, and stop", proc.stderr)
         self.assertIn("Do NOT push changes", proc.stderr)
 
     def test_it_interrupts_exactly_once(self):
@@ -1638,12 +1650,24 @@ class TestTheWaitCanOnlyBeShortened(PRCase):
                 self.assertEqual(config.ACCEPTANCE_GRACE, self.grace_with(value))
 
     def test_it_reaches_the_gate(self):
-        """The suite's own speed depends on it: a refusal it provokes answers at once."""
+        """The suite's own speed depends on it: a refusal it provokes answers at once. Counted by
+        the gate's `time.sleep` calls in `within_grace`, since its wall clock under load is Python
+        starting, and a lock waited on under load sleeps too."""
         self.start()
-        began = time.monotonic()
-        proc = self.tool("Bash", {"command": "gh pr merge 501 --squash"})
+        site, slept = self.tmp / "site", self.tmp / "slept"
+        site.mkdir()
+        (site / "sitecustomize.py").write_text(
+            f"import sys, time\n_sleep = time.sleep\ndef _counted(s):\n"
+            f"    if sys._getframe(1).f_code.co_name == 'within_grace':\n"
+            f"        open({str(slept)!r}, 'a').write('.')\n    _sleep(s)\ntime.sleep = _counted\n")
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [
+            str(site), os.environ.get("PYTHONPATH", "")]))}
+        proc = self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
+                                          "tool_name": "Bash",
+                                          "tool_input": {"command": "gh pr merge 501 --squash"}},
+                             env=env)
         self.assertEqual("deny", self.decision(proc))
-        self.assertLess(time.monotonic() - began, 3.0)
+        self.assertFalse(slept.exists(), "the gate paused for the founder's word")
 
 
 class TestTheHarnessSendsTheToolsMergeToTheGate(unittest.TestCase):
@@ -3677,6 +3701,8 @@ class TestWhatTheHandOffCallsReadyIsWhatTheMergeLetsThrough(HandOffCase):
         self.assertIn(mergecheck.UNREVIEWED, proc.stderr)
         self.assertIn(pullrequest.DECIDES_GREEN, proc.stderr)
         self.assertIn("1 of them is yours to clear", proc.stderr)
+        self.assertIn("then report the rest to the founder", proc.stderr)
+        self.assertNotIn("Report exactly this to the founder and stop", proc.stderr)
 
     def test_a_small_ordinary_diff_is_still_waiting_for_the_founder_alone(self):
         self.opened_on({"src/app.py": "x = 1\n"})

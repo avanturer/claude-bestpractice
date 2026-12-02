@@ -212,26 +212,6 @@ class TestTheTreesASuitePassedOnAreKept(MergeCase):
         self.assertTrue(evidence.suite_passed_on(self.ctx(), tree))
 
 
-class TestARepairThatUnstampsGreensTakesTheListToo(MergeCase):
-    """Repair 0029 drops every tree stamp a green carried before `tree_hash` was fixed; the
-    trees a suite passed on are stamps of the same kind, and go with it."""
-
-    def test_neither_stamp_is_left(self):
-        from claude_bestpractice import migrate
-
-        self.write("src/app.py", "x = 1\n")
-        self.commit("one")
-        evidence.record_green(self.ctx(), ["make", "test"])
-        self.assertTrue(evidence.last_green(self.ctx())["passed_trees"], "the fixture")
-        # Stamped by a gate from before `tree_hash` was fixed: the repair leaves the stamps a
-        # later gate wrote, which cannot carry the defect (decision 0120).
-        path = evidence._green_path(self.ctx())
-        store.write_json(path, {**store.read_json(path, default={}), "gate": "1.68.0"})
-        migrate.repair(self.ctx())
-        green = evidence.last_green(self.ctx())
-        self.assertEqual((None, None), (green.get("tree"), green.get("passed_trees")))
-
-
 class TestWhatTheStatusLineSaysIsJudgedAgain(MergeCase):
     """A pull request is handed off once, and its hand-off's list was the founder's status line
     for good: "blocked" over a pull request nothing stood in the way of any more."""

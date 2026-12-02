@@ -440,19 +440,20 @@ class TestTheShippedWorkflowIsOptIn(unittest.TestCase):
         execute pytest over it. A bare runner has none, the gate correctly declines, and
         those three fail — which is what happened the first time anything ran `make check`
         on a clean machine. So exactly one install is permitted, it is named here, and the
-        plugin may not import it. Each job makes it once: the Windows job too.
+        plugin may not import it. Each job makes it once: the Windows job too. pytest-xdist
+        rides in the same install since `pytest.ini` runs `-n 4` (card 0071).
         """
         import re
 
         text = (REPO_ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
         installs = {line.strip() for line in re.findall(r"pip install.*", text)}
-        self.assertEqual({"pip install --quiet --disable-pip-version-check pytest"}, installs,
+        self.assertEqual({"pip install --quiet --disable-pip-version-check pytest pytest-xdist"}, installs,
                          f"unexpected install step(s): {installs}")
 
         offenders = [
             path.name
             for path in (REPO_ROOT / "plugin" / "lib" / "claude_bestpractice").glob("*.py")
-            if re.search(r"^\s*(import|from)\s+pytest\b", path.read_text(encoding="utf-8"), re.M)
+            if re.search(r"^\s*(import|from)\s+(pytest|xdist)\b", path.read_text(encoding="utf-8"), re.M)
         ]
         self.assertEqual(offenders, [], "the plugin imports what CI installs")
 
@@ -696,7 +697,7 @@ class TestTheGateArmsItself(CICase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertTrue(ci.installed(self.ctx()), "a session started and left the push path open")
-        self.assertIn("before every push", proc.stdout)
+        self.assertIn("before every push", self.housekeeping())
 
     def test_the_line_names_the_command_it_is_promising(self):
         """"Checks now run" is not checkable, and the founder cannot tell which checks."""
@@ -704,7 +705,7 @@ class TestTheGateArmsItself(CICase):
         proc = self.run_hook(
             "session-start", {"session_id": "s1", "hook_event_name": "SessionStart"}
         )
-        self.assertIn("pytest", proc.stdout)
+        self.assertIn("pytest", self.housekeeping())
 
     def test_a_make_check_target_is_named_ahead_of_the_runner(self):
         self.write("Makefile", "check:\n\t@echo ok\n")
@@ -712,8 +713,8 @@ class TestTheGateArmsItself(CICase):
         proc = self.run_hook(
             "session-start", {"session_id": "s1", "hook_event_name": "SessionStart"}
         )
-        self.assertIn("make check", proc.stdout)
-        self.assertNotIn("pytest", proc.stdout)
+        self.assertIn("make check", self.housekeeping())
+        self.assertNotIn("pytest", self.housekeeping())
 
     def test_it_does_not_promise_a_check_that_will_not_run(self):
         """The board said "checks now run before every push" in every repository.
@@ -726,8 +727,8 @@ class TestTheGateArmsItself(CICase):
         proc = self.run_hook(
             "session-start", {"session_id": "s1", "hook_event_name": "SessionStart"}
         )
-        self.assertNotIn("before every push", proc.stdout)
-        self.assertIn("refuse nothing", proc.stdout)
+        self.assertNotIn("before every push", self.housekeeping())
+        self.assertIn("refuse nothing", self.housekeeping())
 
     def test_the_session_start_gate_honours_the_optout(self):
         from claude_bestpractice import ci

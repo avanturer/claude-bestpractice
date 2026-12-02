@@ -55,7 +55,7 @@ class TestASuiteTheGateStartsHasItsShareOfTheMachine(RepoCase):
         self.write("tests/test_cpus.py", "import os\n\n\ndef test_one_cpu():\n"
                    "    assert len(os.sched_getaffinity(0)) == 1\n")
         self.commit("a test that counts its CPUs")
-        verdict = evidence._verify_by_running(self.ctx(), [], ["make", "test"], [])
+        verdict = evidence._verify_by_running(self.ctx(), ["make", "test"])
         self.assertTrue(verdict.ok, verdict.reason)
 
     def test_the_projects_own_command_runs_on_the_founders_number(self):

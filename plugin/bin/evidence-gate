@@ -31,14 +31,12 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, attempts, board, config, delivery, discipline, drafts, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, safetynet, sessions, store, subagents, suites, witness, worktree  # noqa: E402
-from claude_bestpractice.gitctx import GitError, authored_floor, changed_files  # noqa: E402
+from claude_bestpractice import __version__, attempts, board, config, discipline, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, safetynet, sessions, subagents, suites, witness, worktree  # noqa: E402
+from claude_bestpractice.gitctx import authored_floor, changed_files  # noqa: E402
 
 BLOCK_COUNTER = "_consecutive_blocks"
-FAILURE_MARKER = "unverified.jsonl"
 
 BLOCK_REASON = "_last_block_reason"
-BLOCK_PATHS = "_last_block_paths"
 BLOCK_AT = "_last_block_at"
 BLOCK_TREE = "_last_block_tree"
 BLOCK_SEEN = "_last_block_seen"
@@ -73,8 +71,7 @@ AGENTS_ASKED = "_agents_asked"
 # afternoon are four separate attempts by a founder who went away in between, and the
 # commonest reason they went away is that Claude stopped answering: the five-hour usage
 # limit lands mid-turn, and the session resumes hours later with the counter exactly where
-# it was. One more block then filed an UNVERIFIED finish and a permanent `outcome: failed`
-# attempt against work whose only crime was being interrupted.
+# it was. One more block then let go UNVERIFIED work whose only crime was being interrupted.
 BLOCK_STREAK_SECONDS = 3600.0
 
 
@@ -90,15 +87,10 @@ def _blocks(rec: sessions.SessionRecord) -> int:
 
 
 def _bump_blocks(ctx, rec: sessions.SessionRecord, value: int,
-                 reason: str = "", changed: list | None = None, tree: str = "",
+                 reason: str = "", tree: str = "",
                  seen: str = "", said: str = "", settled: bool = True) -> None:
-    """Count the block, and remember WHAT it was about.
-
-    The ceiling branch had nothing to hand forward, so it wrote the literal string
-    "continuation ceiling reached" over the real reason and an empty path list — and the
-    empty list also skipped the attempts record entirely and left the open item with no
-    subjects, so provenance could never retire it. The warning outlived the code it was
-    about. Reported as issue #31.
+    """Count the block, and remember WHAT it was about: the next refusal is compared with it
+    (`_asked_and_answered`).
 
     `settled` is False for a turn let end while its agents still work: the streak is over,
     and the turn is not, so a card it closed is still judged at the finish after them.
@@ -110,7 +102,6 @@ def _bump_blocks(ctx, rec: sessions.SessionRecord, value: int,
         payload[SETTLED_AT] = payload[BLOCK_AT]
     if reason:
         payload[BLOCK_REASON] = _as_remembered(reason)
-        payload[BLOCK_PATHS] = list(changed or [])[:64]
         payload[BLOCK_TREE] = tree
         payload[BLOCK_SEEN] = seen
         payload[BLOCK_SAID] = _as_remembered(said)
@@ -133,7 +124,7 @@ def _let_go_already(rec: sessions.SessionRecord, seen: str) -> bool:
     """Is this the tree the gate last finished UNVERIFIED, byte for byte?
 
     Then the suite has nothing new to say about it: it ran over this content and the finish
-    is already on record as unverified, attempt and board item included. Running it again
+    was already let go unverified. Running it again
     can only cost the founder the minutes it takes. A tree with anything changed in it is
     another tree, and is judged from the start.
     """
@@ -179,8 +170,8 @@ def _asked_and_answered(ctx, rec: sessions.SessionRecord, reason: str, tree: str
     word for word, and the COMMITTED tree hashes to what the last block judged. A dirty tree
     hashes to nothing and never matches, so work in progress is never read as standing still.
 
-    It does NOT accept the work. The turn ends UNVERIFIED — recorded, filed as a failed
-    attempt, on the board — exactly as the ceiling would have ended it three turns later.
+    It does NOT accept the work. The turn ends UNVERIFIED, with no record written (card 0104),
+    exactly as the ceiling would have ended it three turns later.
     """
     stored = rec.tool_signatures
     if not tree or stored.get(BLOCK_TREE) != tree:
@@ -188,16 +179,6 @@ def _asked_and_answered(ctx, rec: sessions.SessionRecord, reason: str, tree: str
     if stored.get(BLOCK_REASON) != _as_remembered(reason):
         return False
     return pullrequest.handed_off(ctx, ctx.branch)
-
-
-def _remembered_block(rec: sessions.SessionRecord) -> tuple:
-    """(reason, paths) from the blocks that led here, or the bare fallback."""
-    stored = rec.tool_signatures
-    reason = stored.get(BLOCK_REASON) if isinstance(stored.get(BLOCK_REASON), str) else ""
-    paths = stored.get(BLOCK_PATHS) if isinstance(stored.get(BLOCK_PATHS), list) else []
-    if not reason:
-        return "continuation ceiling reached", []
-    return f"continuation ceiling reached after: {reason}", list(paths)
 
 
 def _closed_the_tree(ctx, rec: sessions.SessionRecord, cfg, shell: str) -> tuple[str, bool]:
@@ -267,22 +248,15 @@ def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
     session that claimed a file and then finished without touching it would otherwise
     hold that path against its siblings for the full TTL.
 
-    And take back the card the founder's message opened, if the turn never planned it.
-    A finish this gate accepts without that card is a turn that needed none: a question, a
-    remark, work not begun — and the card stayed in `next` for weeks, nobody's to close
-    (#256). `opener` is the harness id the message came from. A turn that wrote something
-    is refused before it gets here, with this card named as the one to plan.
+    `opener` is the harness id of the chat, whose agents' trees go with the turn.
 
-    None of the three while `at_work` names agents of this session still running: the card
-    is the work they were sent to do, the leases cover what they write, and the tree is where
-    they stand. Each is handed back at the finish after their reports (decision 0070).
+    Neither while `at_work` names agents of this session still running: the leases cover what
+    they write, and the tree is where they stand. Each is handed back at the finish after their
+    reports (decision 0070).
     """
-    from claude_bestpractice import plan
-
     if at_work:
         _bump_blocks(ctx, rec, 0, settled=False)
         hookio.emit_silent()
-    plan.withdraw_unplanned(ctx, opener)
     _bump_blocks(ctx, rec, 0)
     sessions.release_all(ctx, rec.session_id)
     said, held = _closed_the_tree(ctx, rec, cfg, shell)
@@ -300,97 +274,11 @@ def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
     hookio.emit_silent(said)
 
 
-def _the_work(ctx, rec: sessions.SessionRecord, branch: str) -> str:
-    """What an unverified finish was about, as the attempt is titled: the cards the session
-    holds, or the branch.
-
-    Not the founder's last message. That is whatever they said last, and a finish after "pause
-    for four hours" was filed as a failed attempt titled with the pause, in a directory that
-    is committed.
-    """
-    from claude_bestpractice import plan
-
-    held = [task.title for task in plan.held_by(ctx, rec.session_id) if task.title]
-    return ("; ".join(held) or f"unverified finish on {branch or 'this branch'}")[:120]
-
-
 def _cut(text: str, limit: int) -> str:
     """`text` cut at most `limit` characters long, at the last word that fits."""
     if len(text) <= limit:
         return text
     return text[:limit].rsplit(None, 1)[0] + " …"
-
-
-def _give_up(ctx, rec: sessions.SessionRecord, reason: str, changed: list) -> None:
-    """Record an unverified finish so it survives the turn and surfaces next session.
-
-    Also files it as a failed ATTEMPT. A session that could not prove its work is the
-    canonical thing a later session must not blindly redo — and the revert that usually
-    follows destroys the only other trace of it.
-
-    The reason is scrubbed before any of it is written. It carries the end of whatever the
-    suite printed, and a failing suite prints what it had: a DSN with a production password
-    went whole into `attempts/`, a directory meant to be committed.
-
-    Once per commit and reason. The same finish was filed again on every Stop that ended the
-    same way — three rows in one evening, each newer than the founder's word about it, so the
-    word never reached the merge it was given for (#246). Nothing is lost: the finish on this
-    commit, for this reason, is already on record, attempt and board item included.
-    """
-    reason = redact.scrub(reason)
-    # `ctx.branch`, not `rec.branch`. The record's branch is where the session STARTED,
-    # and an agent that branches mid-session — which is exactly what the worktree rule
-    # pushes it to do — files the failure against a branch that no longer holds the work.
-    # This marker is read back by `delivery.ready()` to refuse a pull request, so the
-    # wrong name there blocks an innocent branch and lets the guilty one through.
-    branch = ctx.branch or rec.branch
-    filed = delivery.unverified_finishes(ctx, branch)
-    if filed and filed[-1].get("head") == ctx.head and filed[-1].get("reason") == reason[:2000]:
-        return
-    if changed:
-        # Not numbered where git cannot list the trees, and the finish is filed below all the
-        # same: the attempt is a note for later sessions, the mark is what a merge reads.
-        with contextlib.suppress(GitError):
-            attempts.record(
-                ctx,
-                title=_the_work(ctx, rec, branch),
-                why=f"Finished without proof. {_cut(reason, 600)}",
-                paths=changed,
-                outcome=attempts.FAILED,
-                # The branch named above, for the same reason: a dead end filed against the
-                # branch the session started on is surfaced to sessions that cannot act on it
-                # and hidden from the one that can.
-                branch=branch,
-                session_id=rec.session_id,
-            )
-
-    store.append_jsonl(
-        store.tier_b(ctx, FAILURE_MARKER),
-        {
-            "session_id": rec.session_id,
-            "branch": branch,
-            # The commit it finished on. The founder's `+merge` accepts a finish on a commit,
-            # and this is what says which one (#246).
-            "head": ctx.head,
-            "baseline_commit": rec.baseline_commit,
-            # Capped like `_bump_blocks` caps its own copy, and for a harder reason: this
-            # file is APPEND-ONLY and clone-wide, and every `ready()` check parses all of
-            # it. An uncapped reason carried whatever the suite printed, so one run that
-            # failed with a base64 blob on a single line wrote that blob here permanently.
-            "reason": reason[:2000],
-            "recorded_at": time.time(),
-        },
-    )
-    board.add_open_item(
-        ctx,
-        item_id=f"unverified-{rec.session_id[:8]}-{int(time.time())}",
-        text=f"UNVERIFIED finish on {branch}: {reason[:200]}",
-        branch=branch,
-        session_id=rec.session_id,
-        # Stamped with the files this finish left unverified. Once they are rewritten,
-        # the warning is about code that no longer exists and stops being asserted.
-        subject_paths=changed[:20],
-    )
 
 
 # The one thing a window holds that nothing on disk does: the finding reasoned out and
@@ -401,10 +289,9 @@ def _give_up(ctx, rec: sessions.SessionRecord, reason: str, changed: list) -> No
 # carries the measurement.
 #
 # Marked under a `_` name, and that is load-bearing rather than incidental: `pre-tool`
-# rewrites `tool_signatures` on every allowed call and keeps the signature counts and this
-# gate's own `_` keys, nothing else — so a marker under any other name is dropped by the
-# session's next tool call, and a once-per-session ask whose mark evaporates is an ask every
-# turn.
+# rewrites `tool_signatures` on every allowed call and keeps this gate's own `_` keys, nothing
+# else — so a marker under any other name is dropped by the session's next tool call, and a
+# once-per-session ask whose mark evaporates is an ask every turn.
 NOTES_ASKED = "_notes_asked"
 
 
@@ -439,10 +326,8 @@ def _notes_demand(ctx, rec: sessions.SessionRecord, changed: list) -> str:
 
     Commands that exist, and only those: the version of this demand that lived in the
     compaction hook spent the session's single interruption on `claude-bp-attempt record`
-    (the verb is `add`), on `claim` to write a body it cannot write, and on
-    `claude-bp-decide`, which offers a model no way to file anything at all — its drafts
-    are harvested from the FOUNDER's corrections, so "say it plainly and it will be
-    caught" was simply untrue. Two fields now, each with a command the session can run.
+    (the verb is `add`) and on `claim` to write a body it cannot write. Two fields now, each
+    with a command the session can run.
     """
     from claude_bestpractice import plan
 
@@ -481,9 +366,8 @@ def _ask_for_the_notes_once(ctx, rec: sessions.SessionRecord, cfg, changed: list
     not meet it twice.
 
     `hookio.ask` and not `hookio.block`, and the difference is not cosmetic: a block is
-    counted by the escalation above, and four of them end the turn UNVERIFIED and file a
-    permanent failed attempt against work that passed its suite. Notes are worth one
-    turn; they are not worth a false failure on the record.
+    counted by the escalation above, and four of them end the turn UNVERIFIED over work that
+    passed its suite. Notes are worth one turn; they are not worth a false failure.
 
     The ask ends this hook, so `_allow` never runs after it — and the turn is verified all
     the same. Settled here, then, as every verified finish is: the block counter reset with
@@ -547,8 +431,8 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
     """Put the files this session wrote that no card of its own names on a card it holds. The
     line that says so; "" where every file was on one already.
 
-    The card it holds; else the one its turn pauses; else the one the founder's message opened
-    for it, taken; else one filed from the founder's last message and taken. Its own cards are
+    The card it holds; else the one its turn pauses; else the one a founder's message opened for
+    it before 2.29.0, taken; else one filed from the founder's last message and taken. Its own cards are
     the ones it holds, closed and paused, under any id it has had (#131, #220, #264): a file one
     of them names is on the board. A file whose content the trunk already holds is no work of
     this branch's (#106).
@@ -582,8 +466,8 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
 
 
 def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
-    """The card the founder's message opened for this session, or one filed from their last
-    message, held by it now. None where neither can be."""
+    """The card a founder's message opened for this session before 2.29.0, or one filed from
+    their last message, held by it now. None where neither can be."""
     from claude_bestpractice import plan
 
     from claude_bestpractice.statements import opens_a_card
@@ -616,7 +500,7 @@ def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list]:
     # suite was never run, and Stop exited 0 in silence over a genuine regression. Same
     # for `target/` and `test-results/`, which are ordinary directory names.
     everything = changed_files(ctx, rec.baseline_commit)
-    changed = evidence.material_changes(everything, exempt, artifact_globs=cfg.artifact_globs)
+    changed = evidence.material_changes(everything, exempt)
 
     # A HEURISTIC must never be the reason a change list became empty. The explicit path
     # exemptions are a deliberate statement that these files cannot break anything — a
@@ -892,17 +776,6 @@ def main() -> None:
     rec = sessions.follow_the_branch(ctx, rec)
 
 
-    # Harvest decision candidates from the turn's corrections. Cheap, textual, no model,
-    # and it never blocks: drafting is a convenience and its failure must cost nothing.
-    try:
-        candidates = drafts.extract(
-            drafts.user_turns(event.transcript_path), rec.branch, rec.session_id, rec.last_touched
-        )
-        if candidates:
-            drafts.record(ctx, candidates)
-    except Exception:  # noqa: BLE001 - a failed draft must never fail a turn
-        pass
-
     # stop_hook_active means "this turn already blocked once". It used to allow
     # unconditionally, which made the gate fire EXACTLY ONCE per user turn: block, then
     # every subsequent Stop in that turn passed with no verification, no unverified
@@ -912,7 +785,7 @@ def main() -> None:
     blocked = _blocks(rec)
     everything, changed = _the_changes(ctx, rec, cfg)
     # Asked before the ceiling: a turn that ends on a pause is not a finish, and the ceiling
-    # would let it go UNVERIFIED, a mark its branch carries until the founder accepts it.
+    # would let it go UNVERIFIED.
     paused = _ends_on_a_pause(ctx, rec, changed)
     # Unless nothing says the pause is the founder's, and it is the first answer to a refusal.
     unspared = None
@@ -928,8 +801,6 @@ def main() -> None:
             and not at_work:
         # Both ceiling exits describe the same outcome, and this is the one that fires in
         # the live loop — so it carries the same detail the other one always did.
-        ceiling_reason, ceiling_paths = _remembered_block(rec)
-        _give_up(ctx, rec, ceiling_reason, ceiling_paths)
         _let_go(ctx, rec, str(rec.tool_signatures.get(BLOCK_SEEN) or ""),
                 str(rec.tool_signatures.get(BLOCK_SAID) or ""))
         _bump_blocks(ctx, rec, 0)
@@ -1128,7 +999,7 @@ def main() -> None:
         spent_before = hostos.children_cpu_seconds() if clean else None
         try:
             with witness.until_spoken(listening.heard):
-                verdict = evidence.verify(ctx, cfg.artifact_globs, changed, cfg.test_command,
+                verdict = evidence.verify(ctx, changed, cfg.test_command,
                                           must_pass, deadline, only or None)
             narrowed = verdict.cards_tests
             if clean and spent_before is not None and verdict.ran is not None \
@@ -1139,8 +1010,8 @@ def main() -> None:
             narrowed = isinstance(spoke, evidence.CardsTestsStopped)
         except Exception as exc:  # noqa: BLE001 - deliberate: see below
             # A crash inside verification used to escape into hookio.guard, which blocks
-            # WITHOUT touching the escalation counter — so one bad glob in config.json
-            # ("artifact_globs": ["/tmp/junit.xml"]) blocked every Stop, in every session,
+            # WITHOUT touching the escalation counter — so one bad value in config.json
+            # blocked every Stop, in every session,
             # in that repository, forever. Failing closed is right; failing closed with a
             # frozen counter is a wedge, and a wedged founder uninstalls the plugin.
             verdict = evidence.Verdict(
@@ -1179,10 +1050,10 @@ def main() -> None:
                     "it. Anything you finish on top of this is finished on a break.",
                 )
         elif verdict.unverified:
-            # Allowed, but never silently. The alternative to recording this is either
-            # blocking a repository that has no runnable suite — which the founder
-            # uninstalls — or accepting a forgeable artifact as proof, which is the hole
-            # this gate exists to close.
+            # Allowed, and said in one line, with nothing written down (card 0104). Blocking a
+            # repository with no runnable suite is what gets the gate uninstalled, and reading
+            # a report off the disk as proof is the hole this gate exists to close. A merge asks
+            # for a green on its head, which this finish did not give.
             unverified_reason = verdict.reason
 
     if cut_short:
@@ -1225,7 +1096,6 @@ def main() -> None:
                 "claude-bestpractice: finishing UNVERIFIED — nothing in this tree has changed "
                 "since it was let go, so nothing was run again.\n")
         elif unverified_reason:
-            _give_up(ctx, rec, unverified_reason, changed)
             _let_go(ctx, rec, seen, said)
             sys.stderr.write(f"claude-bestpractice: finishing UNVERIFIED — {unverified_reason}\n")
         else:
@@ -1234,8 +1104,8 @@ def main() -> None:
                     f"claude-bestpractice: ran the card's tests ({verdict.ran.executed} test(s)); "
                     "the whole suite runs at the Stop after a commit, and at push.\n")
             # Last, and only where the work stands up. A turn being refused has something
-            # more urgent to say, and one finishing UNVERIFIED is already on the record as
-            # a failure — asking either of them for notes is the gate talking over itself.
+            # more urgent to say, and one finishing UNVERIFIED proved nothing — asking either of
+            # them for notes is the gate talking over itself.
             _ask_for_the_notes_once(ctx, rec, cfg, changed)
         _allow(ctx, rec, cfg, opener, shell, at_work)
 
@@ -1248,7 +1118,6 @@ def main() -> None:
             # The ceiling ends a loop. It does not make a finish of a turn still waiting on its
             # agents, and what it refused is asked again at the finish after their reports.
             _allow(ctx, rec, cfg, opener, shell, at_work)
-        _give_up(ctx, rec, reason, changed)
         _let_go(ctx, rec, seen, said)
         _bump_blocks(ctx, rec, 0)
         sys.stderr.write(
@@ -1256,11 +1125,11 @@ def main() -> None:
             "nothing has changed since; asking again cannot answer it differently.\n"
             if repeated else
             "claude-bestpractice: finishing UNVERIFIED after "
-            f"{blocked} blocked attempts. Recorded for the next session.\n"
+            f"{blocked} blocked attempts.\n"
         )
         hookio.emit_silent()
 
-    _bump_blocks(ctx, rec, blocked + 1, reason=reason, changed=changed, tree=tree,
+    _bump_blocks(ctx, rec, blocked + 1, reason=reason, tree=tree,
                  seen=seen, said=said)
     hookio.block(
         f"claude-bestpractice [{blocked + 1}/{evidence.MAX_CONSECUTIVE_BLOCKS}] — not done yet.\n\n"

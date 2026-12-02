@@ -69,7 +69,8 @@ jobs:
   # it. A merge is made through the API, so the pre-push hook that guarded the branch never
   # saw this commit. Several tests build a throwaway Python project and require the gate to
   # drive `python3 -m pytest` over it, so every job that runs tests installs pytest first: a
-  # test-environment dependency; the plugin imports only the stdlib.
+  # test-environment dependency; the plugin imports only the stdlib. pytest-xdist with it, because
+  # `pytest.ini` runs `-n 4` and pytest alone refuses the option.
   gates:
     needs: version
     if: needs.version.outputs.release == 'no'
@@ -88,7 +89,7 @@ jobs:
           git config --global user.name "ci"
           git config --global init.defaultBranch main
       - name: A test runner for the gate to drive
-        run: python -m pip install --quiet --disable-pip-version-check pytest
+        run: python -m pip install --quiet --disable-pip-version-check pytest pytest-xdist
       - name: Every check but the suite
         run: make check-gates
       - name: Notes, or refuse
@@ -115,7 +116,7 @@ jobs:
           git config --global user.name "ci"
           git config --global init.defaultBranch main
       - name: A test runner for the gate to drive
-        run: python -m pip install --quiet --disable-pip-version-check pytest
+        run: python -m pip install --quiet --disable-pip-version-check pytest pytest-xdist
       - name: Part ${{ matrix.part }} of the suite
         run: make test-part PART=${{ matrix.part }}/8
 
@@ -179,9 +180,13 @@ jobs:
           git config --global user.name "ci"
           git config --global init.defaultBranch main
       - name: A test runner for the gate to drive
-        run: python -m pip install --quiet --disable-pip-version-check pytest
+        run: python -m pip install --quiet --disable-pip-version-check pytest pytest-xdist
+      # Every release tag is walked here, once per release; the everyday suite walks a sample
+      # (`tests/test_upgrade_compat.py`, card 0071).
       - name: The whole suite in one process
         id: serial
+        env:
+          CLAUDE_BESTPRACTICE_EVERY_TAG: "1"
         run: make test
       # Only when the suite itself failed: a checkout or pip failure is no claim about tests.
       - name: Say it went red where the next session looks

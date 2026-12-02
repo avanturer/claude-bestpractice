@@ -657,24 +657,17 @@ def guarded_json(
 
 
 # Tier B is DESCRIBED as entirely derived, and several of its files are not. These record
-# events — a finish that could not be proved, a suite observed failing, a decision the
-# agent drafted and nobody has accepted yet — and no amount of rescanning the repository
-# brings an event back. Purging them was silent, permanent, and `claude-bp reindex`
+# events — a suite observed failing, an item on the board — and no amount of rescanning the
+# repository brings an event back. Purging them was silent, permanent, and `claude-bp reindex`
 # printed "Nothing durable was lost" over the top of it.
 #
 # Keeping the list here rather than in the command: the destruction lives here, so the
 # exception has to as well, or the next caller of `purge_tier_b` repeats the bug.
 CARRIED = (
-    "open-items.jsonl",       # board.OPEN_ITEMS_FILE — including UNVERIFIED warnings
-    "decision-inbox.jsonl",   # drafts.INBOX_FILE — drafted, not yet accepted
-    "unverified.jsonl",       # the evidence gate's record of a finish it could not prove
+    "open-items.jsonl",       # board.OPEN_ITEMS_FILE
     # migrate.LEDGER — which repairs this clone has had. Purged, it re-armed every one of
     # them, the ones that rewrite files in the founder's tree among them.
     "migrations.json",
-    # skilluse.FILE — each time a skill was read, the number the founder keeps or drops a
-    # skill on (decision 0080), and the file each was loaded from. Purged, it began again at
-    # none, and a skill gone since could no longer be missed.
-    "skill-uses.json",
     # safetynet.FILE — which safety-net pieces were filed as cards. Purged, the ledger still
     # keeps them from being filed twice; the record is what spares reading it.
     "safety-net.json",

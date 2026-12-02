@@ -27,6 +27,7 @@ repository, or the founder wrote `"report_defects": "auto"`.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -186,23 +187,44 @@ def send_unsent(ctx) -> int:
 
     sent = 0
     for report in waiting:
-        proc = subprocess.run(
-            gh_command(gh, ["issue", "create", "--repo", defects.REPORT_REPO,
-                            "--title", defects.title(report), "--body-file", "-",
-                            "--label", "bug"]),
-            input=defects.body(report),
-            capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=120,
-        )
+        already = filed_already(gh, report)
+        proc = _gh(gh, ["issue", "comment", already, "--body", f"+1, version {__version__}"]) \
+            if already else _gh(gh, ["issue", "create", "--repo", defects.REPORT_REPO,
+                                     "--title", defects.title(report), "--body-file", "-",
+                                     "--label", "bug"], defects.body(report))
         if proc.returncode != 0:
             print(f"could not file: {proc.stderr.strip()[:200]}", file=sys.stderr)
             continue
-        url = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
+        url = already or (proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else "")
         # Marked sent whatever the URL parsing did. A report filed twice is noise in
         # somebody else's repository, which is worse than a report with no link.
         defects.mark_sent(ctx, report, url)
         sent += 1
         print(url or "filed")
     return 0 if sent else 1
+
+
+def _gh(gh: str, args: list[str], said: str = "") -> subprocess.CompletedProcess:
+    return subprocess.run(gh_command(gh, args), input=said, capture_output=True, encoding="utf-8",
+                          errors="surrogateescape", timeout=120)
+
+
+def filed_already(gh: str, report: dict) -> str:
+    """The open issue a crash with this signature was filed as (`defects.body` writes it in), or
+    "". Each machine kept its own store, so one crash on three machines, or on one after a
+    reinstall, was three issues; the next one is a `+1` on the first. A refusal a session
+    reported is filed every time: two sessions' words about one gate are two reports."""
+    if report.get("kind") == defects.OBSERVED or not report.get("signature"):
+        return ""
+    proc = _gh(gh, ["issue", "list", "--repo", defects.REPORT_REPO, "--state", "open",
+                    "--search", f"{report['signature']} in:body", "--json", "url",
+                    "--limit", "1"])
+    try:
+        found = json.loads(proc.stdout) if proc.returncode == 0 else []
+    except ValueError:
+        return ""
+    return str(found[0].get("url") or "") if isinstance(found, list) and found and \
+        isinstance(found[0], dict) else ""
 
 
 def refusal_about(ctx, what: str) -> str:

@@ -560,8 +560,7 @@ TURN_TEXT = {"CronCreate": "prompt", "ScheduleWakeup": "prompt", "SendMessage": 
 # Each grant as a refusal names it: in backticks, as every message of this plugin's names the
 # founder's word, so that no line it prints is one that grants.
 _NAMED = {config.APPROVE_MERGE: "`+merge`", config.APPROVE_RELEASE: "`+release`",
-          config.APPROVE_MIGRATION: "`+migration`", config.APPROVE_REFREEZE: "`+refreeze`",
-          config.APPROVE_NOPR: "`+nopr`"}
+          config.APPROVE_MIGRATION: "`+migration`", config.APPROVE_NOPR: "`+nopr`"}
 
 
 def written_for_a_turn(tool_name: str, tool_input: Any) -> list[str]:
@@ -931,10 +930,6 @@ def heard(ctx: GitContext, approvals: dict[str, str], session_id: str, *, at: fl
     except Exception:  # noqa: BLE001 - the word outlives its pool
         granted = dict(approvals)
     harness = hookio.harness_of(session_id, str(ctx.worktree_root))
-    if config.APPROVE_REFREEZE in granted:
-        # Kept by the chat it was said to: a word about the freeze in front of one chat is not
-        # another chat's to spend on its own (decision 0121).
-        config.pool_word(ctx, config.APPROVE_REFREEZE, harness or config.ANY_CHAT)
     if config.APPROVE_NOPR in granted:
         # About the branch the chat is on as it is said, and that chat's (decision 0128). That
         # branch is the one its Stop gate judges: a chat whose shell stands in the main checkout
@@ -943,7 +938,7 @@ def heard(ctx: GitContext, approvals: dict[str, str], session_id: str, *, at: fl
 
         pullrequest.decline(worktree.working_context(ctx, session_id), harness or config.ANY_CHAT)
     config.record_switches(ctx, {key: value for key, value in granted.items()
-                                 if key not in (config.APPROVE_REFREEZE, config.APPROVE_NOPR)})
+                                 if key != config.APPROVE_NOPR})
     _log(ctx)
     store.append_jsonl(store.tier_b(ctx, WORDS), {
         "id": ident, "at": at, "source": source, "kinds": sorted(approvals), "harness": harness,
@@ -1059,17 +1054,16 @@ def awaited_word(ctx: GitContext, session_id: str, transcript_path: str,
     """What `read` finds of the founder's word on record, the chat's transcript read back (`catch_up`)
     before it is taken to find none, waited for `config.acceptance_grace()`.
 
-    The one way a gate waits for the word. `+refreeze` was waited for beside it, on the record
-    alone, so one the founder sent mid-turn, which no hook hears, lifted nothing while `+merge`
-    sent the same way merged (#453); `tests/test_every_founder_word_is_read_one_way.py` fails on
-    a wait anywhere else.
+    The one way a gate waits for the word. A word waited for beside it, on the record alone, was
+    missed when the founder sent it mid-turn, which no hook hears, while `+merge` sent the same
+    way merged (#453); `tests/test_every_founder_word_is_read_one_way.py` fails on a wait anywhere
+    else.
 
     `transcript_path` is the hook event's, the one path the harness names and the session does
     not; "" in a command the session runs, which then reads the record alone. Whatever else could
     name a transcript to a command (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_SESSION_ID`) is the
     session's to set, and a transcript it wrote was recorded as the founder's `+merge` (decision
-    0155, 0010). The word such a command waits for was caught up by `pre-tool` before it ran
-    (`before_a_command`).
+    0155, 0010).
     """
 
     def check() -> _Found:
@@ -1087,20 +1081,3 @@ def awaited(ctx: GitContext, key: str, session_id: str, transcript_path: str) ->
     return bool(awaited_word(ctx, session_id, transcript_path, lambda: config.approved(ctx, key)))
 
 
-# The commands a session runs that wait for the founder's word, as (program, subcommand): each
-# reads the record alone (`awaited_word` with no transcript), so the word is caught up for it by
-# `pre-tool` on the Bash call that runs it (`before_a_command`).
-WAITING_COMMANDS = (("claude-bp", "freeze"),)
-
-
-def before_a_command(ctx: GitContext, session_id: str, transcript_path: str, command: str) -> None:
-    """Catch up the founder's words from the hook event's transcript when `command` runs one of
-    `WAITING_COMMANDS`: a `+refreeze` sent mid-turn then `claude-bp freeze --lift` lifts (#453).
-    Any other line costs a substring test."""
-    if not transcript_path or not any(program in command for program, _ in WAITING_COMMANDS):
-        return
-    from . import shellcmd
-
-    if any(shellcmd.runs(command, program, verb) or shellcmd.hidden(command, program, verb)
-           for program, verb in WAITING_COMMANDS):
-        catch_up(ctx, session_id, transcript_path)

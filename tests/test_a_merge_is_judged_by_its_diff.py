@@ -63,9 +63,18 @@ class DiffCase(MergeCase):
         self.green()
 
     def reviewed(self) -> None:
-        """An `independent-reviewer` started in this tree, as the harness starts one."""
-        self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
-                                     "agent_id": "a1", "agent_type": REVIEWER})
+        """An `independent-reviewer` started in this tree read the diff as it stands and came back
+        clean, naming it: a start alone counts for nothing (card 0102)."""
+        self.came_back("Nothing blocks.\nVERDICT: 0 blocking")
+
+    def diff_id(self) -> str:
+        """The id a reviewer's brief hands it for the diff at this tree's HEAD."""
+        return mergecheck.patch_of(self.ctx(), mergecheck._record_here(self.ctx()), "HEAD")[:8]
+
+    @staticmethod
+    def naming(text: str, named: str) -> str:
+        """`text` with each verdict line naming the diff `named`, as the definition asks."""
+        return re.sub(r"(VERDICT: \d+ blocking)(?! on)", rf"\1 on {named}", text)
 
     def brief(self, agent: str) -> str:
         """The reviewer `agent` started in this tree: what its SubagentStart brief hands it."""
@@ -75,9 +84,11 @@ class DiffCase(MergeCase):
             "additionalContext", "")
 
     def came_back(self, text: str, agent: str = "a1") -> str:
-        """The reviewer started on the diff as it stands and returned `text`, its PostToolUse
-        as Claude Code 2.1.331 hands one that ran in the foreground. What its brief said."""
+        """The reviewer started on the diff as it stands and returned `text`, its verdict naming
+        that diff, its PostToolUse as Claude Code 2.1.331 hands one that ran in the foreground.
+        What its brief said."""
         said = self.brief(agent)
+        text = self.naming(text, self.diff_id())
         self.gate("pr-opened", {
             "session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "Agent",
             "tool_use_id": f"toolu_{agent}",
@@ -380,7 +391,7 @@ class TestTheRouteIsReadOffTheDiff(DiffCase):
         self.assertIn(mergecheck.UNREVIEWED, said)
         self.assertIn("auth", said)
 
-    def test_a_review_started_on_the_diff_as_it_stands_lets_it_through(self):
+    def test_a_verdict_naming_the_diff_as_it_stands_lets_it_through(self):
         self.ready({"src/big.py": self.BIG})
         self.reviewed()
         self.assert_merges()
@@ -400,8 +411,10 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
     recorded, and its `VERDICT:` line was read nowhere."""
 
     def replied_in_the_background(self, reply: str) -> None:
-        """Reviewer a1, sent to the background, came back with `reply`: the entries Claude Code
-        2.1.331 writes to the transcript, its task notification the last, which no hook is handed."""
+        """Reviewer a1, sent to the background, came back with `reply` naming the diff at HEAD: the
+        entries Claude Code 2.1.331 writes to the transcript, its task notification the last, which
+        no hook is handed."""
+        reply = self.naming(reply, self.diff_id())
         now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 1))
         entries = [
             {"type": "assistant", "timestamp": now, "message": {"content": [
@@ -443,12 +456,13 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
         self.came_back("Nothing blocks.\nVERDICT: 0 blocking", "a2")
         self.assert_merges()
 
-    def test_a_code_change_after_it_is_not_held_by_it(self):
+    def test_a_code_change_after_it_is_still_held_by_it(self):
+        """Card 0102: a fix is new code no reviewer has read; only a verdict on it clears this."""
         self.ready()
         self.came_back(self.BLOCKING)
         self.change("src/app.py", "x = 2\n")
         self.accept()
-        self.assert_merges()
+        self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
 
     def test_the_founders_word_after_it_was_shown_merges_past_it(self):
         self.ready()
@@ -483,28 +497,6 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
         self.assertIn(pullrequest.REVIEW_BLOCKING, said)
         self.assertIn("3 blocking", said)
 
-    def test_a_reply_heard_before_its_start_was_kept_is_read_back_at_the_merge(self):
-        """The founder's own branch: four reviews came back under 2.24.2, which kept only that
-        each started. Their replies are in the transcript, after the commit they read."""
-        self.ready()
-        self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
-                                     "agent_type": REVIEWER})
-        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 1))
-        entries = [
-            {"type": "assistant", "timestamp": now, "message": {"content": [
-                {"type": "tool_use", "id": "toolu_9", "name": "Agent",
-                 "input": {"subagent_type": REVIEWER}}]}},
-            {"type": "user", "timestamp": now,
-             "toolUseResult": {"status": "completed", "agentId": "a9", "agentType": REVIEWER,
-                               "content": [{"type": "text", "text": "VERDICT: 5 blocking"}]},
-             "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_9",
-                                      "content": [{"type": "text", "text": "VERDICT: 5 blocking"}]}]}},
-        ]
-        with self.transcript.open("a", encoding="utf-8") as handle:
-            for entry in entries:
-                handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
-        self.assertIn("5 blocking", self.refused())
-
     def test_another_branchs_clean_verdict_clears_nothing_here(self):
         """Review finding on 2.25.0: a reviewer whose start was recorded on another branch came
         back clean, and was filed against this branch's diff, which then merged."""
@@ -512,15 +504,15 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
         self.came_back(self.BLOCKING, "a1")
         elsewhere = mergecheck._reviews_file(self.ctx(), "feat/other")
         store.write_json(elsewhere, {"branch": "feat/other", mergecheck.STARTED: {
-            "a7": {"patch": "0" * 40, "head": "1" * 40}}})
+            "0" * 40: {"branch": "feat/other", "head": "1" * 40, "agents": ["a7"]}}})
         self.gate("pr-opened", {
             "session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "Agent",
             "tool_use_id": "toolu_a7", "tool_input": {"subagent_type": REVIEWER},
             "tool_response": {"status": "completed", "agentId": "a7", "agentType": REVIEWER,
-                              "content": [{"type": "text", "text": "VERDICT: 0 blocking"}]}})
+                              "content": [{"type": "text", "text": "VERDICT: 0 blocking on 00000000"}]}})
         self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
         held = store.read_json(elsewhere, default={})
-        self.assertIn("a7", held.get(mergecheck.VERDICTS) or {})
+        self.assertIn("a7 " + "0" * 40, held.get(mergecheck.VERDICTS) or {})
 
     def test_a_verdict_is_heard_from_a_tree_on_another_branch(self):
         """Review finding on 2.25.0: a background reviewer's reply, read back where the merge
@@ -584,13 +576,15 @@ class TestAReReviewReadsOnlyWhatChanged(DiffCase):
         self.assertIn(f"read {then[:8]}", said)
         self.assertIn("only what changed since", said)
 
-    def test_the_next_reviewer_is_handed_what_changed_and_its_start_lets_it_through(self):
+    def test_the_next_reviewer_is_handed_what_changed_and_its_verdict_lets_it_through(self):
         then = self.reviewed_then_changed("Nothing blocks.\nVERDICT: 0 blocking")
-        brief = self.brief("a2")
+        brief = self.brief("a1")
         self.assertEqual({"src/big.py"}, self.delta_files(brief))
         self.assertIn(then, brief)
         self.assertIn("VERDICT: 0 blocking", brief)
         self.assertIn(mergecheck.DELTA_REVIEW, brief)
+        self.assertIn(mergecheck.UNREVIEWED, self.refused(), "a start alone is no review (card 0102)")
+        self.came_back("Fixed as asked.\nVERDICT: 0 blocking", "a1")
         self.assert_merges()
 
     def test_after_a_blocking_review_the_fix_is_reviewed_with_the_findings_in_hand(self):
@@ -914,25 +908,6 @@ class TestAMigrationsWholeDiffIsRead(DiffCase):
             handle.write(json.dumps(queued("+migration", time.time() + 1)) + "\n")
         proc = self.ran("Bash", {"command": MERGE})
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
-
-
-class TestTheStampsThisGateWroteOutliveTheOldRepair(DiffCase):
-    """Repair 0029 took every green's tree away, including those a gate past the defect it
-    repairs had written: a pass of the very commit being merged, recorded before the clone's
-    first session start, then stood for no commit at all."""
-
-    def test_a_stamp_of_this_gate_is_kept_and_one_from_before_1_69_is_taken(self):
-        from claude_bestpractice import migrate
-
-        ctx = self.ctx()
-        self.write("src/app.py", "x = 1\n")
-        self.commit("the work")
-        self.green()
-        old = store.tier_b(ctx, evidence.GREEN_DIR, "feat-old.json")
-        store.write_json(old, {"command": ["pytest"], "tree": "abc", "gate": "1.60.0"})
-        migrate._unstamp_greens_a_changed_tracked_file_could_hide(ctx)
-        self.assertTrue(evidence.last_green(ctx)["tree"], "this gate's stamp was taken")
-        self.assertNotIn("tree", store.read_json(old, default={}))
 
 
 class TestTheRepairStampsWhatAnEarlierWordWasSaidAbout(DiffCase):

@@ -252,11 +252,41 @@ class RepoCase(unittest.TestCase):
     relax_git_policy = True
     # The copy whose gates `run_hook` runs: this checkout's, or an installed one (`an_installed_copy`).
     plugin_bin = BIN
+    # A class whose fixture is dear builds it once and puts it back for every test: `keep(key)`
+    # after building, `restored(key)` before. A session-start hook is half a second, and in
+    # `TestAPauseIsNotAFinish` the fixture was 12 of the class's 14 s (card 0071). The tree is
+    # then at one path for the whole class, because the plugin's state names a tree by its path.
+    tree_kept = False
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        if cls.tree_kept:
+            cls.kept = Path(tempfile.mkdtemp(prefix="claude-bestpractice-kept-"))
+            cls.addClassCleanup(shutil.rmtree, cls.kept, ignore_errors=True)
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        if self.tree_kept:
+            self.tmp = self.kept / "case"
+            shutil.rmtree(self.tmp, ignore_errors=True)
+            self.tmp.mkdir()
+        else:
+            self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.repo = make_repo(self.tmp, relax_git_policy=self.relax_git_policy)
+
+    def keep(self, key: str) -> None:
+        """Save this test's whole directory as the fixture `key` (`tree_kept` classes)."""
+        shutil.copytree(self.tmp, self.kept / key, symlinks=True)
+
+    def restored(self, key: str) -> bool:
+        """Put the fixture `key` back in place of this test's directory; False when none is kept."""
+        saved = self.kept / key
+        if not saved.is_dir():
+            return False
+        shutil.rmtree(self.tmp)
+        shutil.copytree(saved, self.tmp, symlinks=True)
+        return True
 
     def configure(self, **values) -> None:
         """Merge keys into this repository's claude-bestpractice config."""
@@ -288,6 +318,14 @@ class RepoCase(unittest.TestCase):
         git(["add", "-A"], self.repo)
         git(["commit", "-qm", message], self.repo)
         return git(["rev-parse", "HEAD"], self.repo)
+
+    def housekeeping(self, where: Path | None = None) -> str:
+        """What the last session start in `where` (this repository) kept for `claude-bp status`
+        and did not inject (card 0101), one string."""
+        from claude_bestpractice import board
+        from claude_bestpractice.gitctx import resolve
+
+        return "\n".join(board.housekeeping(resolve(where or self.repo)))
 
     def claim_a_task(self, session_id: str = "s1", *paths: str):
         """Put a turn's work on the board, which the Stop gate requires it to be on.

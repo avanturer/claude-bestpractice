@@ -167,18 +167,6 @@ class TestATranscriptIsReadOnce(StartupCase):
                         "what was read outside the lock is still written down")
 
 
-class TestAListedSkillIsNotGone(StartupCase):
-    def test_a_skill_the_newest_session_was_listed_is_loadable_though_no_disk_has_it(self):
-        from claude_bestpractice import skilluse
-
-        ctx = self.ctx()
-        skilluse.counting(ctx)
-        # From a file: one loaded from none is never gone (#433), listed or not.
-        skilluse.used(ctx, "update-config", path="/elsewhere/update-config/SKILL.md")
-        self.assertIn("update-config", [name for name, _where in skilluse.vanished(ctx, [])])
-        self.assertEqual(skilluse.vanished(ctx, [], frozenset({"update-config"})), [])
-
-
 class TestTheBoardFitsItsBudget(StartupCase):
     def test_whole_parts_go_least_needed_first_and_the_board_says_where_they_are(self):
         from claude_bestpractice import board
@@ -199,56 +187,6 @@ class TestTheBoardFitsItsBudget(StartupCase):
                                                "source": "startup"})
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertLessEqual(board.size(body), board.SESSION_START_BYTES)
-
-
-class TestWhatIsSaidOnceIsNeverHeldBack(StartupCase):
-    def test_a_refresh_is_said_at_the_start_it_happened(self):
-        """True at one start only. In the rotation it came last among the notices never shown,
-        was left off for room, and no later start had it to show."""
-        from claude_bestpractice import board
-
-        self._crowd()
-        ctx = self.ctx()
-        proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
-                                               "source": "startup"})
-        body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("auto-mode policy: refreshed", body)
-        self.assertLessEqual(board.size(body), board.SESSION_START_BYTES)
-        self.assertNotIn("auto-mode policy", " ".join(board.notices_left_off(ctx)))
-
-
-class TestNoticesTakeTurns(StartupCase):
-    def test_a_notice_left_off_is_shown_next_and_listed_meanwhile(self):
-        from claude_bestpractice import board
-
-        ctx = self.ctx()
-        first, second = "\nТРЕТЬЕ: " + "а" * 200, "\nAUTO MODE REFUSED 20 call(s): " + "b" * 200
-        room = board.size(first) + 230
-        shown = board.fit_notices(ctx, [first, second], room, now=100.0)
-        self.assertIn(first, shown)
-        self.assertNotIn(second, shown)
-        self.assertIn("1 more notice(s)", shown)
-        self.assertEqual(board.notices_left_off(ctx), [second.strip()])
-        # The count in it moved; it is the same notice, and its turn has come.
-        again = board.fit_notices(ctx, [first, second.replace("20", "21")], room, now=200.0)
-        self.assertIn(second.replace("20", "21"), again)
-        self.assertNotIn(first, again)
-
-    def test_a_notice_that_stopped_holding_is_forgotten(self):
-        from claude_bestpractice import board, store
-
-        ctx = self.ctx()
-        board.fit_notices(ctx, ["\nTREE fuddy-a: gone"], 1_000, now=1.0)
-        board.fit_notices(ctx, ["\nTREE fuddy-b: gone"], 1_000, now=2.0)
-        state = store.read_json(store.tier_b(ctx, board.NOTICES_FILE), default={})
-        self.assertEqual(list(state["shown"]), ["TREE fuddy-b"])
-
-    def test_everything_that_fits_is_shown_with_no_line_about_room(self):
-        from claude_bestpractice import board
-
-        shown = board.fit_notices(self.ctx(), ["\none: a", "", "\ntwo: b"], 1_000)
-        self.assertEqual(shown, "\none: a\ntwo: b")
-        self.assertEqual(board.notices_left_off(self.ctx()), [])
 
 
 def _session_start():

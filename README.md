@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-2.28.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.29.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#verified)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#verified)
 [![python](https://img.shields.io/badge/python-3.9%2B-blue)](#requirements)
@@ -298,9 +298,11 @@ the pre-push hook is installed, unless the suite already passed on exactly that 
 `claude -p` whose process ends with its turn takes the check with it: its work is judged where
 it lands, by the green a merge needs.
 
-It also escalates rather than wedging: after four blocked attempts it records an
-unverified finish and lets the turn end, because a gate that blocks a founder's workflow
-forever is a gate that gets uninstalled.
+It also escalates rather than wedging: after four blocked attempts it lets the turn end
+UNVERIFIED, writing nothing down, because a gate that blocks a founder's workflow forever is
+a gate that gets uninstalled. So does a suite longer than the Stop hook lives, and a
+repository with no runner the gate can find and no `test_command`: nothing is verified, and
+the green a merge needs comes from `git push` with the pre-push hook or `claude-bp verify`.
 
 **A pause is not a finish.** Tell a session to stop before the work is done and it pauses its
 card with your words as the blocker; the turn ends there, with no suite run, nothing filed as
@@ -373,15 +375,12 @@ is *refused* — not negotiated, not repaired. That half is what makes the first
 a model asked to make a branch mergeable will make it mergeable, and the moves available
 at merge time are weakening an assertion, widening a tolerance, or reverting the change
 that surfaced the problem. All three satisfy the letter. Which is acceptable is your call,
-so the gate stops there and says so. An unverified finish is the one item no fix removes, so
-there your call is the word itself: a `+merge` you send after it was shown to you merges the
-work as it stands, at the commit it was shown on. A later commit that finishes unverified is
-shown to you again.
+so the gate stops there and says so.
 
-The check is the same one that runs before a PR is opened — unfinished merge, no commits,
-red suite, never-verified branch, unverified finish, uncommitted work — plus the review
-findings already on the board. All local: no network call, because this runs on every tool
-call. `gh pr merge` is watched alongside the structured tool, since a gate that only sees
+Before a PR is opened the check asks of its tests what the merge asks — no red record, and a
+green on its head — besides an unfinished merge, no commits and uncommitted work; neither a
+review nor your `+merge` is asked then. All local: no network call, because this runs on every
+tool call. `gh pr merge` is watched alongside the structured tool, since a gate that only sees
 one of them is one an agent walks past on its first `Bash` call.
 
 It interrupts **once** per pull request and then carries it on the board, so ignoring it,
@@ -613,55 +612,25 @@ configuration silently.
 
 ---
 
-## Skill packs
+## An optional plugin
 
-Curated skills ship beside the plugin as **packs**, plugins of their own in this marketplace.
-`curated@claude-bestpractice` brings every pack to every project on the machine, including
-projects you start later, and the plugin installs it itself at the first session start after
-2.19.0 (see [Upgrading](#upgrading)). By hand it is:
+`landing-not-slop` ships beside the plugin in this marketplace and is installed only where it is
+wanted: a landing page or interface that does not read as machine-generated.
 
 ```sh
-claude plugin install curated@claude-bestpractice
+claude plugin install landing-not-slop@claude-bestpractice
 ```
 
-| Pack | Skills |
-|---|---|
-| `design@claude-bestpractice` | `landing-not-slop`: marketing pages that do not read as generated |
-| `engineering@claude-bestpractice` | `debugging-and-error-recovery`, `security-and-hardening` (from addyosmani/agent-skills) |
-| `growth@claude-bestpractice` | `aso`: App Store and Google Play listings; `video`: clips rendered from data; `marketing-loops`: recurring jobs an agent runs; `influencer-marketing`: paid creators (all from coreyhaines31/marketingskills) |
-| `mobile@claude-bestpractice` | `expo-upgrade` (from expo/skills), `react-native-best-practices` (from callstackincubator/agent-skills) |
-| `research@claude-bestpractice` | `analytics`: numbers over matching windows; `customer-research`: what reviews and interviews support; `reverse-engineer-marketing`: a competitor's moves, dated (all from coreyhaines31/marketingskills) |
-
-`curated` contains no skills of its own. It depends on every pack, so Claude Code installs each
-one beside it at user scope. Together they add about 780 tokens to each session (measured with
-`claude plugin details` on 2.1.325). A project that wants none of a pack turns it off in its
-own settings:
-
-```json
-{"enabledPlugins": {"mobile@claude-bestpractice": false}}
-```
-
-Packs change through Claude Code's own updates, and nothing is written into your skills
-folders. A pack's new version replaces the old copy, so a skill it adds appears and a skill it
-drops is removed. When `curated` lists a new pack, the update installs it. When a pack is
-retired, it is removed from the marketplace, and the next session start uninstalls it
-(`forceRemoveDeletedPlugins`). The plugin installs `curated` and brings each update itself
-(see [Upgrading](#upgrading)), so nothing here needs a command.
-
-A pack holds skills only, never hooks or servers. Each skill in one records when it was last
-checked. A skill copied from another
-repository names its upstream, the commit it was copied at and a licence that allows the copy.
-Where a step of the upstream's would be wrong under this plugin, the copy's first section says
-so. A weekly job rebuilds a copy whose upstream moved and opens one pull request with it, for a session to review and merge (decision 0152). `landing-not-slop` was part of the plugin
-until 2.17.0, and a repository that read it is told once where it went. `bestpractice` itself
-depends on no pack, so a pack that fails to load never disables a gate.
+The skill packs and `curated`, which brought them to every session, left with 2.29.0 (decision
+0164): about 780 tokens on every turn for advice no gate enforced. The plugin uninstalls
+`curated` where it installed it, and Claude Code removes the packs at the next start
+(`forceRemoveDeletedPlugins`).
 
 ## Commands
 
 | | |
 |---|---|
 | `claude-bp status` | Sessions, plan, knowledge, memory health, every skill a session can load and how often each was read, conflicts, next action |
-| `claude-bp skills` | Every skill a session here can load, where it comes from and how often it was read |
 | `claude-bp rules` | What each instruction file costs per turn (yours, `~/.claude/rules`, MEMORY.md as loaded), what is wrong with how they are scoped; `--since <commit>` names every line gone or moved, `--probe` asks headless sessions whether each scoped rule loads |
 | `claude-bp init` | Derive the knowledge layer from your code |
 | `claude-bp adopt` | Take over events another tool is contesting |
@@ -669,14 +638,13 @@ depends on no pack, so a pack that fails to load never disables a gate.
 | `claude-bp safetynet` | Each piece of the safety net `make ci` should carry (semgrep, gitleaks, a 401 test, migration round trips, smoke, e2e, screenshots): whether it applies here, whether it is there, and the card filed for it |
 | `claude-bp spend` | Where this repository's sessions spent their tokens, read off their transcripts, how much of the context the cache served (and which conversations it stopped serving), and what a ceiling on the context would have left of it |
 | `claude-bp verify` | Make, where the plugin watches it, the run that clears a red suite record: your own test command where you declared one |
-| `claude-bp freeze` | Freeze a card's acceptance tests, test directories and runner config in this tree before the code; they must fail first, and until the card is done or withdrawn only your `+refreeze` lifts it |
+| `claude-bp freeze` | Freeze a card's acceptance tests by blob before the code; they must fail first. Nothing refuses a later write: at the merge a reviewer reads any change to a frozen test, a test the trunk had or a runner's section, and a weakened test blocks it |
 | `claude-bp database` | Create this worktree's own database, if the server has not got it (needs `psql`; otherwise `worktree_setup`) |
 | `claude-bp set` | Change a gate switch you asked for in your own words |
 | `claude-bp policy` | Tell auto mode what this repository is; name rules that no longer fire |
 | `claude-bp statusline` | The bridge that lets a session see the account's own limits |
 | `claude-bp doctor` | Prove each gate by attempting a known-bad action |
 | `claude-bp-plan` | The work ledger: `add`, `list`, `claim`, `done` |
-| `claude-bp-decide` | Accept a decision drafted from your own corrections |
 | `claude-bp-ingest` | Sanitise production errors into files an agent reads as data (`.claude/signals/`) |
 | `claude-bp-knowledge` | Validate the decided layer, refresh its index; `decision "<title>"` writes a new record under the next number the clone's counter gives |
 | `claude-bp-reindex` | Drop and rebuild everything derived |
@@ -696,15 +664,13 @@ In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:r
 | `session-start` | SessionStart | fails open | Reaps the dead, registers, injects board + plan |
 | `prompt-capture` | UserPromptSubmit | fails open | Records the verbatim task. **Injects nothing** |
 | `pre-tool` | PreToolUse | **fails closed**, even when it cannot start (`onFailure`) | Call ceiling, loop break, secret pre-write scan, leases, migration and deploy gating, no founder's word in a scheduled prompt or message |
-| `review-commit` | `if: Bash(git commit:*)` | async rewake | Reviews this turn's diff; wakes you only when there is something to say |
 | `worktree-create` | WorktreeCreate | **fails closed**: a path, or exit 2 and why | Names it, makes it one at a time in a clone, seeds trust, derives a private port and database |
-| `subagent-brief` | SubagentStart | fails open | Non-goals, entities and a query-biased map to agents that inherit no rules |
+| `subagent-brief` | SubagentStart | fails open | Non-goals, entities, its card and the founder's words to agents that inherit no rules |
 | `checkpoint` | PreCompact | fails open | Extractive checkpoint, zero model calls, secrets scrubbed; tells the summary what to keep. **Never refuses a compaction** — a refusal there reaches the founder, never the model (decision 0021) |
-| `evidence-gate` | Stop | **fails closed** | Test evidence; files a session wrote that no card of its own names go on its card; harvests decision drafts; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
+| `evidence-gate` | Stop | **fails closed** | Test evidence; files a session wrote that no card of its own names go on its card; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`, and `Bash` if it runs `gh pr` | fails open | Files the pull request just opened and learns its number, so the merge gate can tell its own from somebody else's; settles one closed through the tool; finishes a merge once it has run |
 
-Eleven entries — `pre-tool` and `review-commit` share the PreToolUse event, and `pr-opened`
-is two — against a self-imposed budget of twelve. Always-on context **~247 tokens** against a cap of 400 —
+Eleven entries — `pr-opened` is three: two PostToolUse matchers and PostToolBatch — against a self-imposed budget of twelve. Always-on context **~247 tokens** against a cap of 400 —
 roughly 0.1 % of a 200k window.
 
 ---
@@ -729,7 +695,7 @@ violation, a failing suite, a green finish, and a second session reading the his
 
 Nothing to run, from 2.19.0 on. At a session's start, at most once in six hours on the
 machine, the plugin asks the CLI in the background to refresh this marketplace, update every
-plugin installed from it (this one and the packs), and install `curated` once if it never was.
+plugin installed from it, and uninstall `curated` where an earlier run installed it.
 Chats that are already open switch over on their own: each hook command of the old copy hands
 over to the newest installed copy, so every gate in every chat runs the version on disk. What
 Claude Code itself loaded for a chat, its list of skills and commands and the board pane,

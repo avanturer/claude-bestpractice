@@ -57,7 +57,7 @@ class TestTheRunnersOwnWordsOutrankItsExitCode(RepoCase):
         from claude_bestpractice import evidence
 
         verdict = evidence._judge_green_run(
-            self.ctx(), [], ["make", "test"], "1 failed, 3 passed in 0.1s", 0
+            self.ctx(), ["make", "test"], "1 failed, 3 passed in 0.1s", 0
         )
         self.assertFalse(verdict.ok)
         self.assertIn("swallowing the exit status", verdict.reason)
@@ -279,7 +279,7 @@ class TestARedLedgerSurvivesAShrinkingSuite(RepoCase):
 
         self.red(["go", "test", "./..."], "--- FAIL: TestDiscount\n1 failed")
         verdict = evidence._judge_green_run(
-            self.ctx(), [], ["go", "test", "./..."], "?   example.com/svc  [no test files]", 0
+            self.ctx(), ["go", "test", "./..."], "?   example.com/svc  [no test files]", 0
         )
         self.assertTrue(verdict.unverified, "a suite that vanished read as verified green")
         self.assertTrue(self.still_red())
@@ -381,14 +381,14 @@ class TestCannotTellIsNotGreen(RepoCase):
         from claude_bestpractice import evidence
 
         for tail in ("?   example.com/svc  [no test files]", "", "Building...\nDone.\n"):
-            verdict = evidence._judge_green_run(self.ctx(), [], ["make", "test"], tail, 0)
+            verdict = evidence._judge_green_run(self.ctx(), ["make", "test"], tail, 0)
             self.assertTrue(verdict.ok, tail)
             self.assertTrue(verdict.unverified, f"{tail!r} counted as witnessed green")
 
     def test_a_countable_run_is_verified(self):
         from claude_bestpractice import evidence
 
-        verdict = evidence._judge_green_run(self.ctx(), [], ["pytest"], "4 passed in 0.2s", 0)
+        verdict = evidence._judge_green_run(self.ctx(), ["pytest"], "4 passed in 0.2s", 0)
         self.assertTrue(verdict.ok)
         self.assertFalse(verdict.unverified)
 
@@ -487,7 +487,7 @@ class TestNodeAndMochaSummariesAreRead(RepoCase):
 
         self.two_declared_tests()
         for said in (NODE_TAP_GREEN, NODE_SPEC_GREEN, MOCHA_GREEN):
-            verdict = evidence._judge_green_run(self.ctx(), [], ["npm", "test"], said, 0)
+            verdict = evidence._judge_green_run(self.ctx(), ["npm", "test"], said, 0)
             self.assertTrue(verdict.ok and not verdict.unverified, verdict.reason)
 
     def test_a_failure_behind_a_swallowed_status_is_still_refused(self):
@@ -495,7 +495,7 @@ class TestNodeAndMochaSummariesAreRead(RepoCase):
 
         self.two_declared_tests()
         for said in (NODE_TAP_RED, MOCHA_RED):
-            verdict = evidence._judge_green_run(self.ctx(), [], ["npm", "test"], said, 0)
+            verdict = evidence._judge_green_run(self.ctx(), ["npm", "test"], said, 0)
             self.assertFalse(verdict.ok, said)
 
     def test_nothing_run_is_nothing(self):
@@ -671,52 +671,6 @@ class TestTheProjectsOwnPathSetupIsHonoured(RepoCase):
                          f"a run of this tree's code finished unverified: {proc.stderr}")
 
 
-class TestAnUnverifiedFinishIsFiledOncePerCommit(RepoCase):
-    """Issue #246. The same finish, for the same reason, on the same commit, was filed again on
-    every Stop — three rows in one evening, each newer than the founder's word about it."""
-
-    def a_suite_that_reports_no_counts(self) -> None:
-        self.configure(require_task=False, manage_pull_requests=False,
-                       test_command=["sh", "-c", "echo ok"])
-        self.write("app.py", "x = 1\n")
-        self.commit("the app")
-        self.write("app.py", "x = 2\n")
-
-    def stop(self):
-        return self.run_hook("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop",
-                                               "stop_hook_active": False})
-
-    def filed(self) -> list:
-        from claude_bestpractice import store
-
-        return store.read_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"))
-
-    def test_three_stops_on_one_commit_file_it_once(self):
-        self.a_suite_that_reports_no_counts()
-        for _ in range(3):
-            proc = self.stop()
-            self.assertEqual(0, proc.returncode, proc.stderr)
-            self.assertIn("UNVERIFIED", proc.stderr, "precondition: it finishes unverified")
-        filed = self.filed()
-        self.assertEqual(1, len(filed), filed)
-        self.assertEqual(self.ctx().head, filed[0].get("head"))
-
-    def test_a_new_commit_is_filed_again(self):
-        self.a_suite_that_reports_no_counts()
-        self.stop()
-        self.commit("the change")
-        self.write("app.py", "x = 3\n")
-        self.stop()
-        self.assertEqual(2, len(self.filed()))
-
-    def test_another_reason_on_the_same_commit_is_filed_too(self):
-        self.a_suite_that_reports_no_counts()
-        self.stop()
-        self.configure(test_command=["sh", "-c", "echo fine"])
-        self.stop()
-        self.assertEqual(2, len(self.filed()))
-
-
 def _shadowed_package_with_path(root, extra):
     """`_shadowed_package` under a PYTHONPATH that shadows the tree."""
     import os
@@ -734,85 +688,7 @@ def _shadowed_package_with_path(root, extra):
             os.environ["PYTHONPATH"] = before
 
 
-class TestTheCeilingCarriesTheReason(RepoCase):
-    """The ceiling is how an unverified finish actually happens, and it said nothing.
-
-    Reported as issue #31: the branch wrote the literal string "continuation ceiling
-    reached" over the real reason and passed an empty path list — which also skipped the
-    attempts record entirely (it is under `if changed:`) and left the open item with no
-    subjects, so provenance could never retire it. The warning outlived the code it was
-    about. The other ceiling exit, at the end of `main`, always passed both.
-    """
-
-    def seed_red(self) -> None:
-        self.write("a.py", "def add(a, b):\n    return a - b\n")
-        self.write("tests/test_add.py", "from a import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n")
-        self.commit("suite")
-        self.write("a.py", "def add(a, b):\n    return a - b - 1\n")
-
-    def hit_the_ceiling(self) -> None:
-        """A red suite, then Stop until the escalation ceiling lets the turn end."""
-        from claude_bestpractice import evidence
-
-        self.seed_red()
-        for _ in range(evidence.MAX_CONSECUTIVE_BLOCKS + 1):
-            self.run_hook(
-                "evidence-gate",
-                {"session_id": "s1", "hook_event_name": "Stop",
-                 "stop_hook_active": True, "cwd": str(self.repo)},
-            )
-
-    def test_it_names_the_failure_and_the_files(self):
-        import json
-
-        from claude_bestpractice import store
-
-        self.hit_the_ceiling()
-
-        marker = store.tier_b(self.ctx(), "unverified.jsonl")
-        self.assertTrue(marker.exists(), "no unverified record at all")
-        last = json.loads(marker.read_text(encoding="utf-8").strip().splitlines()[-1])
-        self.assertIn("continuation ceiling", last["reason"])
-        self.assertIn("suite FAILS", last["reason"], "the real reason was dropped")
-
-    def test_the_open_item_can_be_retired_by_provenance(self):
-        import json
-
-        from claude_bestpractice import store
-
-        self.hit_the_ceiling()
-
-        items = store.tier_b(self.ctx(), "open-items.jsonl")
-        last = json.loads(items.read_text(encoding="utf-8").strip().splitlines()[-1])
-        self.assertTrue(
-            last.get("subject_paths"),
-            "no subjects, so this warning can never be retired when the code is rewritten",
-        )
-
-    def test_a_tool_call_between_blocks_keeps_what_they_were_about(self):
-        """What a real session does between blocks: it looks. `pre-tool` rewrote the record on
-        that call and kept integers only, so the reason, the files and the tree were gone by
-        the time the ceiling needed them — #31 again, everywhere but in the test above."""
-        import json
-
-        from claude_bestpractice import attempts, evidence, store
-
-        self.seed_red()
-        for _ in range(evidence.MAX_CONSECUTIVE_BLOCKS + 1):
-            self.run_hook("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop",
-                                            "stop_hook_active": True, "cwd": str(self.repo)})
-            self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
-                                       "tool_name": "Bash", "tool_input": {"command": "cat a.py"},
-                                       "cwd": str(self.repo)})
-
-        rows = store.tier_b(self.ctx(), "unverified.jsonl").read_text(encoding="utf-8")
-        self.assertIn("suite FAILS", json.loads(rows.strip().splitlines()[-1])["reason"])
-        items = store.tier_b(self.ctx(), "open-items.jsonl").read_text(encoding="utf-8")
-        self.assertTrue(json.loads(items.strip().splitlines()[-1]).get("subject_paths"))
-        self.assertTrue(attempts.load_all(self.ctx()), "the unverified finish filed no attempt")
-
-
-PRODUCTION_DSN = "postgres://billing:Pr0dS3cretPass99" "@db.prod.example.com/billing"
+PRODUCTION_DSN = "postgres://billing:Pr0dS3cretPass99" "@db.prod.acme.io/billing"
 
 
 class TestWhatAFailingSuitePrintedIsScrubbedBeforeItIsKept(RepoCase):
@@ -875,7 +751,7 @@ class TestAMissingRunnerIsNotACodeFailure(RepoCase):
 
         self.write("Makefile", "test:\n\t@definitely-not-a-real-runner\n")
         self.commit("makefile")
-        verdict = evidence._verify_by_running(self.ctx(), [], ["make", "test"], [])
+        verdict = evidence._verify_by_running(self.ctx(), ["make", "test"])
         self.assertIsNotNone(verdict)
         self.assertFalse(verdict.ok)
         self.assertIn("environment problem", verdict.reason)
@@ -1023,8 +899,9 @@ class TestASuiteSlowerThanTheCeiling(RepoCase):
     Making the ceiling configurable was the first fix and it was wrong: the 300 sat inside
     a 900-second Stop hook budget, so raising it only moved the death of the run from our
     timeout to the harness's, where there is no message at all. The ceiling is derived from
-    the hook budget now, and a suite that outruns it falls back to the artifact the
-    project's own run wrote (#158).
+    the hook budget now (#158), and a suite that outruns it ends the turn UNVERIFIED: no report
+    on the disk is read for it, and its green comes from the pre-push hook or
+    `claude-bp verify` (card 0104).
     """
 
     def slow_suite(self, seconds: float) -> None:
@@ -1042,7 +919,7 @@ class TestASuiteSlowerThanTheCeiling(RepoCase):
         from claude_bestpractice import evidence, witness
 
         run = lambda: evidence.verify(  # noqa: E731 - one call, named by the caller
-            self.ctx(), ["junit.xml"], ["python3", "-m", "pytest", "-q"], ["tests/test_slow.py"]
+            self.ctx(), ["tests/test_slow.py"], ["python3", "-m", "pytest", "-q"]
         )
         if ceiling is None:
             return run()
@@ -1063,8 +940,9 @@ class TestASuiteSlowerThanTheCeiling(RepoCase):
 
         self.assertNotIn("witness_timeout_seconds", config.Config().to_dict())
 
-    def test_a_suite_longer_than_the_hook_falls_back_to_your_own_artifact(self):
-        """Refusing outright is what left the repository blocked on every turn."""
+    def test_a_suite_longer_than_the_hook_is_unverified_and_demands_nothing(self):
+        """Refusing outright is what left the repository blocked on every turn, and asking for
+        a report written by hand is asking for prose with angle brackets."""
         self.slow_suite(30)
         (self.repo / "junit.xml").write_text(
             '<?xml version="1.0"?><testsuite name="s" tests="4" failures="0" errors="0"></testsuite>',
@@ -1072,8 +950,10 @@ class TestASuiteSlowerThanTheCeiling(RepoCase):
 
         verdict = self.verdict(ceiling=1)
         self.assertTrue(verdict.ok, verdict.reason)
+        self.assertTrue(verdict.unverified)
         self.assertIn("longer than the Stop hook lives", verdict.reason)
-        self.assertTrue(verdict.unverified, "read, not witnessed — the verdict must say so")
+        self.assertIn("claude-bp verify", verdict.reason)
+        self.assertNotIn("junit", verdict.reason.lower(), "a report was asked for or read")
 
     def test_it_does_not_call_a_time_limit_a_missing_artifact(self):
         """The message that sent the founder to run the tests by hand, again."""
@@ -1107,190 +987,6 @@ class TestASuiteSlowerThanTheCeiling(RepoCase):
                       "an addopts line narrowed the run the gate drives")
 
 
-PASSING_REPORT = (
-    '<?xml version="1.0"?><testsuite name="s" tests="4" failures="0" errors="0"></testsuite>')
-
-
-class TestTheReportTheGateAsksForIsTheOneItReads(RepoCase):
-    """Issue #261. The gate's own run of a `backend/` suite outlived the Stop hook, and it
-    asked for "run your test suite with a JUnit XML reporter, then finish": no command and no
-    path, because it read the project's markers at the top of the tree. The session wrote
-    `backend/junit-backend.xml`, a file that repository tracks, and every merge check after
-    that refused over "there are uncommitted changes" — the report the gate had asked for.
-
-    It names one command now, run where the suite is, writing to a place the gate reads first
-    and git never sees (decision 0031).
-    """
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.write(".gitignore", "__pycache__/\n")
-        self.write("backend/pyproject.toml", "[tool.pytest.ini_options]\n")
-        # Slow for the gate's own run, quick for the command the refusal names.
-        self.write("backend/tests/test_slow.py", (
-            "import os\nimport time\n\n\n"
-            "def test_slow():\n    time.sleep(float(os.environ.get('SLOW_SECONDS', '30')))\n"))
-        self.write("backend/junit-backend.xml", PASSING_REPORT)
-        self.commit("a backend whose suite outlives the hook, and a report it tracks")
-
-    def suite(self, path: str = "backend/"):
-        from claude_bestpractice import suites
-
-        return suites.Suite(path, ("python3", "-m", "pytest", "-q"), False)
-
-    def verdict(self, suite=None):
-        """The gate's own run of the suite, cut short where the hook would cut it."""
-        from unittest import mock
-
-        from claude_bestpractice import config, evidence, witness
-
-        with mock.patch.object(witness, "timeout_for", return_value=1):
-            return evidence._verify_one(self.ctx(), list(config.DEFAULT_ARTIFACT_GLOBS),
-                                        ["backend/tests/test_slow.py"], suite or self.suite())
-
-    def named(self, suite=None) -> str:
-        """The command the refusal names, as it prints it."""
-        reason = self.verdict(suite).reason
-        return next(line.strip() for line in reason.splitlines() if "--junitxml=" in line)
-
-    def run_as_printed(self, command: str) -> None:
-        proc = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=120,
-                              env={**os.environ, "SLOW_SECONDS": "0"})
-        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
-
-    def test_the_refusal_names_one_command_where_the_suite_runs(self):
-        import shlex
-
-        from claude_bestpractice import evidence
-
-        report = evidence.report_path(self.ctx(), self.suite())
-        self.assertEqual(
-            self.repo / ".claude" / "claude-bestpractice" / "test-reports" / "backend" / "junit.xml",
-            report)
-        self.assertEqual(f"cd {shlex.quote(str(self.repo / 'backend'))} && python3 -m pytest "
-                         f"--junitxml={shlex.quote(str(report))}", self.named())
-
-    def test_what_it_writes_is_read_and_is_nobodys_uncommitted_work(self):
-        """The whole of #261: the command run as printed, then the finish and the merge."""
-        from claude_bestpractice import delivery
-
-        self.run_as_printed(self.named())
-
-        self.assertEqual("", git(["status", "--porcelain"], self.repo))
-        self.assertEqual([], delivery.uncommitted(self.ctx()))
-        verdict = self.verdict()
-        self.assertTrue(verdict.ok, verdict.reason)
-        self.assertTrue(verdict.unverified, "read, not witnessed — the verdict must say so")
-        self.assertIn(".claude/claude-bestpractice/test-reports/backend/junit.xml", verdict.reason)
-
-    def test_git_is_told_before_the_session_is(self):
-        """The exclude rule is written when the path is named, not when something is found
-        there, so the first report ever written is already out of `git status`."""
-        from claude_bestpractice import evidence
-
-        self.named()
-        report = evidence.report_path(self.ctx(), self.suite())
-        ignored = subprocess.run(["git", "check-ignore", "-q", str(report)], cwd=str(self.repo))
-        self.assertEqual(0, ignored.returncode, "the report the gate names is visible to git")
-
-    def test_a_worktrees_report_is_its_own_and_hidden_there_too(self):
-        from claude_bestpractice import evidence
-        from claude_bestpractice.gitctx import resolve
-
-        tree = self.add_worktree("feat-report")
-        ctx = resolve(tree)
-        evidence.artifact_hint(ctx, self.suite())
-        report = evidence.report_path(ctx, self.suite())
-        self.assertEqual(tree.resolve(), report.parents[4])
-        report.write_text(PASSING_REPORT, encoding="utf-8")
-        self.assertEqual("", git(["status", "--porcelain"], tree))
-
-    def test_a_jest_project_is_told_a_jest_command(self):
-        """Reported on 2.2.0: fuddy's mobile app, which runs jest, was told to run vitest. Then
-        told to write JUnit through `jest-junit`, which it does not have (#358): jest's own JSON
-        needs nothing installed, and `jest-junit` is named only to a project that depends on it."""
-        import json
-        import shlex
-
-        from claude_bestpractice import evidence, suites
-
-        mobile = suites.Suite("mobile", (), False)
-        report = shlex.quote(str(evidence.report_path(self.ctx(), mobile, evidence.JSON_REPORT)))
-        for manifest in ({"scripts": {"test": "jest"}, "devDependencies": {"jest-expo": "~52.0.0"}},
-                         {"scripts": {"test": "jest", "ci": "jest --reporters=jest-junit"}}):
-            with self.subTest(manifest=manifest):
-                self.write("mobile/package.json", json.dumps(manifest))
-                said = evidence.artifact_hint(self.ctx(), mobile)
-                self.assertTrue(said.endswith(f"&& npx jest --ci --json --outputFile={report}"), said)
-        junit = shlex.quote(str(evidence.report_path(self.ctx(), mobile)))
-        for section in ("devDependencies", "dependencies"):
-            with self.subTest(section=section):
-                self.write("mobile/package.json", json.dumps(
-                    {"scripts": {"test": "jest"}, section: {"jest": "^29", "jest-junit": "^16"}}))
-                said = evidence.artifact_hint(self.ctx(), mobile)
-                self.assertIn(f"JEST_JUNIT_OUTPUT_FILE={junit} npx jest", said)
-                self.assertIn("--reporters=jest-junit", said)
-        self.write("web/package.json", json.dumps({"scripts": {"test": "vitest run"}}))
-        self.assertIn("npx vitest", evidence.artifact_hint(self.ctx(), suites.Suite("web", (), False)))
-
-    def test_what_jests_own_line_writes_is_read(self):
-        """The report the line names, as jest writes it, read where it was asked for (#358)."""
-        import json
-
-        from claude_bestpractice import config, evidence, suites
-        from test_evidence import jest_report
-
-        mobile = suites.Suite("mobile", ("npm", "test"), False)
-        self.write("mobile/package.json", json.dumps({"scripts": {"test": "jest"}}))
-        self.write("mobile/app.test.js", "test('a', () => expect(1).toBe(1));\n")
-        self.commit("a jest app")
-        self.assertIn(evidence.JSON_REPORT, evidence.artifact_hint(self.ctx(), mobile))
-        evidence.report_path(self.ctx(), mobile, evidence.JSON_REPORT).write_text(
-            jest_report(passed=1), encoding="utf-8")
-        verdict = evidence._verify_by_reading(
-            self.ctx(), list(config.DEFAULT_ARTIFACT_GLOBS), ["mobile/app.test.js"], mobile)
-        self.assertTrue(verdict.ok, verdict.reason)
-        self.assertTrue(verdict.unverified, "read, not witnessed — the verdict must say so")
-        self.assertIn("test-reports/mobile/report.json: 1/1 passed", verdict.reason)
-
-    def test_the_suites_own_directory_is_searched(self):
-        """The artifact search follows the suite (decision 0012); it read the top of the tree,
-        so `cd backend && pytest --junitxml=junit.xml` wrote a report it never found."""
-        self.write("backend/junit.xml", PASSING_REPORT)
-        verdict = self.verdict()
-        self.assertTrue(verdict.ok, verdict.reason)
-        self.assertIn("backend/junit.xml", verdict.reason)
-
-    def test_a_report_the_repository_tracks_is_no_run(self):
-        """A checkout gives a tracked file a fresh mtime. One founder's repository commits a
-        `backend/test-results.xml` from two months back, one failure in it, under a name the
-        default globs read; a passing one would read as a run nobody made."""
-        self.write("backend/test-results.xml", PASSING_REPORT)
-        self.commit("a report somebody committed")
-        verdict = self.verdict()
-        self.assertFalse(verdict.ok, verdict.reason)
-        self.assertNotIn("test-results.xml", verdict.reason)
-
-        self.write("backend/junit.xml", PASSING_REPORT)
-        verdict = self.verdict()
-        self.assertTrue(verdict.ok, verdict.reason)
-        self.assertIn("backend/junit.xml", verdict.reason)
-
-    def test_one_suites_report_never_answers_for_another(self):
-        from claude_bestpractice import config, evidence
-
-        self.run_as_printed(self.named())
-        mobile = self.suite("mobile/")
-        verdict = evidence._verify_by_reading(
-            self.ctx(), list(config.DEFAULT_ARTIFACT_GLOBS), ["mobile/app.js"], mobile)
-        self.assertFalse(verdict.ok, verdict.reason)
-        self.assertIn("test-reports/mobile/junit.xml", verdict.reason)
-
-    def test_the_runner_the_gate_drove_is_the_one_it_names(self):
-        """No marker at the top of the tree says pytest, but pytest is what was stopped."""
-        self.assertIn("python3 -m pytest --junitxml=", self.named(self.suite("")))
-
-
 class TestAFileGitIgnoresIsNotTheSuite(RepoCase):
     """Issue #255. pytest does not read `.gitignore`, and the gate started it at the root: it
     collected `data/eval/test_providers.py` out of an ignored directory and called a suite
@@ -1306,7 +1002,7 @@ class TestAFileGitIgnoresIsNotTheSuite(RepoCase):
     def verdict(self):
         from claude_bestpractice import evidence
 
-        return evidence.verify(self.ctx(), ["junit.xml"], ["python3", "-m", "pytest", "-q"],
+        return evidence.verify(self.ctx(), ["python3", "-m", "pytest", "-q"],
                                ["tests/test_ok.py"])
 
     def test_an_ignored_test_file_is_not_run(self):
@@ -1359,7 +1055,7 @@ class TestTheProjectsOwnCommandRunsOnTheSameClock(RepoCase):
         from claude_bestpractice import evidence, suites, witness
 
         with mock.patch.object(witness, "timeout_for", return_value=ceiling):
-            return evidence.verify(self.ctx(), [], ["src/app.py"], command,
+            return evidence.verify(self.ctx(), ["src/app.py"], command,
                                    [suites.Suite("", tuple(command), True)])
 
     def test_it_is_given_what_the_stop_has_left(self):

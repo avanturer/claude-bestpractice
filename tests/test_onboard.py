@@ -222,8 +222,8 @@ class TestALayerInAnotherShapeIsNotAnAbsentOne(RepoCase):
 
     def test_the_board_stops_saying_there_is_none(self):
         self.theirs()
-        proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
+        context = self.housekeeping() + self.cli("status").stdout
         self.assertNotIn("no knowledge layer here yet", context)
         self.assertIn("knowledge layer: 9 instruction file(s) here", context)
 
@@ -548,9 +548,30 @@ class TestTheMachineWideCommandsRunAnywhere(unittest.TestCase):
         self.assertIn("claude-bp-statusline", settings["statusLine"]["command"])
 
     def test_the_doctor(self):
-        proc = self.claude_bp("doctor", timeout=600)
+        """`claude-bp doctor` outside a repository reaches the doctor and is not refused.
+
+        The doctor itself is not run here: forty seconds of throwaway repositories proved only
+        that it was reached. `claude-bp` is driven as it is on the command line, with its
+        `cmd_doctor` standing in for the run; the doctor's own checks pass in `make doctor`
+        (`check-gates`, the release's gates job, and check.yml's Doctor step).
+        """
+        driver = (
+            "import importlib.machinery, importlib.util, sys\n"
+            "loader = importlib.machinery.SourceFileLoader('claude_bp', sys.argv[1])\n"
+            "cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))\n"
+            "loader.exec_module(cli)\n"
+            "cli.cmd_doctor = lambda: print('the doctor was reached') or 0\n"
+            "sys.argv = ['claude-bp', 'doctor']\n"
+            "sys.exit(cli.main())\n"
+        )
+        import os
+
+        proc = subprocess.run([sys.executable, "-c", driver, str(BIN / "claude-bp")],
+                              capture_output=True, text=True, cwd=str(self.nowhere), timeout=120,
+                              env={**os.environ, "HOME": str(self.home)})
         self.assertNotIn("not inside a git repository", proc.stderr)
-        self.assertIn("checks passed", proc.stdout)
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertIn("the doctor was reached", proc.stdout)
 
 
 class TestSlopChecker(RepoCase):
@@ -613,6 +634,18 @@ class TestSlopChecker(RepoCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertNotIn("[compat_shim]", proc.stdout)
+
+    def test_a_repository_inside_that_is_not_this_ones_is_not_read(self):
+        """A tree another session is making or removing beside this one is not yet, or no
+        longer, a registered worktree, and was read by walking the directory: under a parallel
+        run the check failed on code that was not this repository's. The files are git's."""
+        beside = self.repo / "beside"
+        beside.mkdir()
+        subprocess.run(["git", "init", "-q", str(beside)], check=True)
+        (beside / "bad.py").write_text(
+            "def f():\n    try:\n        go()\n    except Exception:\n        pass\n", encoding="utf-8")
+        proc = self.slop("--all")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
 
     def test_first_ratchet_seeds_the_baseline(self):
         """A ratchet seeded at zero can never be satisfied and gets disabled on day one."""

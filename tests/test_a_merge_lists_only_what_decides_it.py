@@ -16,7 +16,7 @@ import unittest
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import board, delivery, evidence, mergecheck, pullrequest, store
+from claude_bestpractice import board, evidence, mergecheck, pullrequest
 
 
 class MergeCase(RepoCase):
@@ -44,14 +44,6 @@ class TestTheSuiteOnTheHeadDecidesGreen(MergeCase):
         evidence.record_red(self.ctx(), ["python3", "-c", "pass"], "1 failed")
         time.sleep(0.01)
         evidence.record_green(self.ctx(), ["pytest"])
-        self.assertEqual([], self.listed())
-
-    def test_an_unverified_finish_is_not_listed(self):
-        evidence.record_green(self.ctx(), ["pytest"])
-        store.append_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"),
-                           {"branch": "feat/x", "head": self.ctx().head, "reason": "x",
-                            "recorded_at": time.time()})
-        self.assertTrue(delivery.unverified_on(self.ctx(), "feat/x"), "precondition")
         self.assertEqual([], self.listed())
 
     def test_a_review_finding_is_not_listed(self):

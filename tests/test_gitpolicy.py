@@ -921,6 +921,27 @@ class TestGitItselfReachesIntoOtherTrees(PolicyCase):
         self.assertEqual(decision, "deny", reason)
         self.assertIn("(cd", reason, "the refusal did not name a form that works")
 
+    def test_the_step_is_refused_where_claude_code_would_leave_the_shell_there(self):
+        """Claude Code puts the shell back into the session's tree only when the new directory
+        is outside every working directory of the session, `additionalDirectories` included
+        (2.1.334). The founder's settings name the directory that holds their projects, so a
+        read in the main checkout of one of them left the shell there (#174). Decision 0167."""
+        mine = self.worktree("feat/mine")
+        (mine / ".claude").mkdir(exist_ok=True)
+        (mine / ".claude" / "settings.json").write_text(json.dumps(
+            {"permissions": {"additionalDirectories": [str(self.repo.parent)]}}), encoding="utf-8")
+        decision, reason = self.bash(mine, f"cd {self.repo} && cat package.json")
+        self.assertEqual("deny", decision, reason)
+        self.assertIn("this would leave the shell in", reason)
+
+    def test_a_write_after_the_step_is_refused(self):
+        """What the step carries is refused with it, whichever rule answers first."""
+        mine = self.worktree("feat/mine")
+        for write in ("git commit -am wip", "git add -A", "touch x", "mkdir d", "chmod +x a",
+                      "npm install", "make build"):
+            with self.subTest(write=write):
+                self.assertEqual("deny", self.bash(mine, f"cd {self.repo} && {write}")[0])
+
     def test_a_read_in_front_of_a_write_does_not_carry_it(self):
         """The exemption is for the segment it matched, never for the line."""
         mine = self.worktree("feat/mine")
@@ -1018,8 +1039,8 @@ class TestTreesTheSweepCannotClearAreNamed(PolicyCase):
     def test_the_board_says_it_and_never_discards_anything(self):
         tree = self.provisioned("dead", "a task nobody finished")
         (tree / "wip.py").write_text("x = 1\n", encoding="utf-8")
-        proc = self.run_hook("session-start", {"session_id": "fresh", "hook_event_name": "SessionStart"})
-        context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.run_hook("session-start", {"session_id": "fresh", "hook_event_name": "SessionStart"})
+        context = self.housekeeping()
         self.assertIn("ABANDONED WORKTREES", context)
         self.assertIn("Ask the founder before discarding", context)
         self.assertTrue((tree / "wip.py").exists(), "the report must never delete the work")
@@ -1161,12 +1182,12 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         from claude_bestpractice import worktree
 
         worktree.provision(self.ctx(), "abandoned", "dead-session")
-        proc = self.run_hook(
+        self.run_hook(
             "session-start",
             {"session_id": "fresh", "hook_event_name": "SessionStart", "cwd": str(self.repo)},
             cwd=self.repo,
         )
-        body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        body = self.housekeeping()
         self.assertIn("removed 1 unused worktree", body)
         self.assertIn("nothing committed is gone", body)
         # Said as it is true: the branch of this very tree was merged and went with it.

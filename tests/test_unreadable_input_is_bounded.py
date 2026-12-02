@@ -248,9 +248,6 @@ BOUNDED = {
     # Not a recursion past one level: the locked append calls the plain one.
     ("store", "append_jsonl"): "append_jsonl(path, obj, mode)",
     ("pre-tool", "_named_in"): "_DEEPEST",
-    # A static path read off a test's expression, and the blocks its bindings sit in (#455).
-    ("freeze", "_attribute_paths _called_paths _nth_parents _static_paths"): "_DEEPEST_PATH",
-    ("freeze", "_in_order"): "_DEEPEST_PATH",
     ("pre-tool", "promotes_to_production"): "_DEEPEST",
 }
 
@@ -360,8 +357,6 @@ STDLIB_RECURSION = {
     ("sqlscan", "_python_findings"),  # ast.parse
     ("sqlscan", "_spelled"),  # ast.unparse
     ("hookio", "read_event"),  # json.loads
-    ("freeze", "_parsed"),  # ast.parse
-    ("freeze", "json_of"),  # json.loads
 }
 
 

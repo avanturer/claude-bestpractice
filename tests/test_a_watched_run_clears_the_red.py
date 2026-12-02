@@ -15,6 +15,7 @@ is not the project's — its `make test` sets up what bare `pytest` does not.
 
 from __future__ import annotations
 
+import json
 import signal
 import subprocess
 import sys
@@ -22,7 +23,7 @@ import time
 
 from helpers import BIN, RepoCase, git, process_gone
 
-from claude_bestpractice import evidence, suites, vouch, witness
+from claude_bestpractice import evidence, store, suites, vouch, witness
 
 SIX = "".join(f"def test_{n}():\n    assert True\n\n\n" for n in range(6))
 # What the project's own command gives the suite and a bare `pytest` does not: here a variable,
@@ -123,9 +124,20 @@ class TestTheRefusalNamesTheRunThatClearsIt(BackendCase):
 
     def test_a_record_about_another_branch_names_where_it_is_cleared(self):
         self.on_another_branch()
-        self.assertIn("with `feat/x` checked out in this tree",
-                      evidence.red_problem(self.ctx(), "feat/x"))
+        self.assertIn("with `feat/x` checked out in this tree", evidence.red_problem(self.ctx()))
+        self.assertEqual("", evidence.red_problem(self.ctx(), self.ctx().branch),
+                         "another branch's record is not this branch's to answer")
         self.assertNotIn("claude-bp verify", evidence.red_line(self.ctx()))
+
+    def test_a_record_that_names_no_branch_is_this_branchs(self):
+        """A record written before records named their branch, or by a hand, is read as the
+        asking branch's, so the failure it holds is named and never dropped (#466 review)."""
+        self.gate_went_red(self.a_backend())
+        path = store.tier_a(self.ctx(), evidence.RED_SUITE_FILE)
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        entry.pop("branch", None)
+        path.write_text(json.dumps(entry), encoding="utf-8")
+        self.assertIn("the test suite is red", evidence.red_problem(self.ctx(), self.ctx().branch))
 
     def test_a_branch_with_no_green_is_not_sent_to_a_run_that_clears_nothing(self):
         """With nothing on record `claude-bp verify` runs nothing, so a merge waiting on a green

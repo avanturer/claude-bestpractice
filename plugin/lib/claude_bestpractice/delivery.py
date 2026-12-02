@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
-from . import hostos, store
+from . import hostos
 from .gitctx import GitContext, copy_of, quiet_env
 
 
@@ -241,49 +241,12 @@ def pr_body(ctx: GitContext, base: str) -> str:
 
 
 
-# How a blocker says a branch finished unproven. Its subject is the branch or "this branch";
-# this is the part `pullrequest.blockers` knows it by.
-UNVERIFIED = "carries an UNVERIFIED finish"
-
-
-def unverified_on(ctx: GitContext, branch: str) -> bool:
-    """Unverified finishes recorded on a named branch. See `_unverified_here`."""
-    return bool(unverified_finishes(ctx, branch))
-
-
-def unverified_finishes(ctx: GitContext, branch: str) -> list[dict]:
-    """The unverified finishes filed on `branch`, in the order they were filed.
-
-    Each carries the commit the branch was at (`head`) from 1.71.3. A row written before
-    that has none, and the readers fall back to its time.
-    """
-    return [
-        r for r in store.read_jsonl(store.tier_b(ctx, "unverified.jsonl"))
-        if isinstance(r, dict) and r.get("branch") == branch
-    ]
-
-
 def stamp(value: object) -> float:
     """A row's recorded time as a number; 0.0 for one that carries none or garbage."""
     try:
         return float(value or 0)
     except (TypeError, ValueError):
         return 0.0
-
-
-def _unverified_here(ctx: GitContext) -> bool:
-    """Unverified finishes recorded on THIS branch. Tier B is shared by every worktree.
-
-    The check read the whole file, and the file is clone-wide: one session finishing
-    without proof on `feat/a` blocked the pull request for `feat/b`, `feat/c` and every
-    branch opened afterwards, forever, since nothing removes the record. Meanwhile the
-    message said "this branch", which is how it survived being read.
-    """
-    records = store.read_jsonl(store.tier_b(ctx, "unverified.jsonl"))
-    return any(
-        isinstance(r, dict) and r.get("branch") == ctx.branch
-        for r in records
-    )
 
 
 # How many uncommitted paths a refusal names before it counts the rest.
@@ -294,9 +257,10 @@ UNCOMMITTED = "uncommitted changes"
 
 
 def ready(ctx: GitContext, base: str) -> list[str]:
-    """Reasons this branch is not ready to open a pull request. Empty when it is. A merge asks
-    `mergecheck.judge` instead, of the commit it takes (decision 0144)."""
-    from . import evidence
+    """Reasons this branch is not ready to open a pull request. Empty when it is. Of its tests,
+    only what a merge asks (`mergecheck.judge`, decisions 0144, 0163): a green on its head.
+    Neither a red record, a review nor the founder's `+merge` is asked here."""
+    from . import mergecheck
 
     problems: list[str] = []
     state = merge_state(ctx)
@@ -304,21 +268,15 @@ def ready(ctx: GitContext, base: str) -> list[str]:
         problems.append(f"a {state.kind} is unfinished")
     if not commits_since(ctx, base):
         problems.append(f"no commits on top of {base}")
-    # This branch's record only. A tree keeps the record of the branch it was on, and asked
-    # about every branch, a `pytest` that went red on `A` refused the merge of `B` checked out
-    # after it, while the run that clears it was `A`'s to make (#290).
-    said = evidence.red_problem(ctx, ctx.branch)
-    if said:
-        problems.append(said)
-    unproven = evidence.unproven(ctx)
-    if unproven:
-        problems.append(unproven)
-    if _unverified_here(ctx):
-        problems.append(f"this branch {UNVERIFIED}")
+    # Green on the commit it opens with, asked as the merge asks it, and nothing else about
+    # tests: a pull request was refused on a condition its merge does not hold (card 0104).
+    green = mergecheck.not_green_at(ctx, ctx.branch, ctx.head,
+                                   "the commit this pull request opens with")
+    if green:
+        problems.append(green)
     left = uncommitted(ctx)
     if left:
-        # Named: "there are uncommitted changes" left the reader to find out that the only one
-        # was the test report the Stop gate had asked for (#261).
+        # Named: "there are uncommitted changes" left the reader to find out which (#261).
         problems.append(f"there are {UNCOMMITTED}: {_named(left)}")
     return problems
 

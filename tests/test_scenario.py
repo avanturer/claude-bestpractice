@@ -171,25 +171,24 @@ class TestFullLifecycle(Scenario):
         blocked = self.hook(
             "evidence-gate", session_id="s1", hook_event_name="Stop", stop_hook_active=False
         )
-        self.assertEqual(blocked.returncode, 2)
-        # `npm test` is configured but vitest is not installed in the fixture, so the
-        # gate cannot witness a run and falls back to demanding an artifact. Both the
-        # unrunnable case and the no-artifact case must block, and neither may claim the
-        # tests failed — a missing runner is a setup problem, not a red suite.
-        self.assertIn("not accepted as evidence", blocked.stderr)
-        self.assertIn("vitest", blocked.stderr, "the hint must match this project's stack")
-        self.assertNotIn("The suite FAILS", blocked.stderr)
-
+        # `npm test` is configured but vitest is not installed in the fixture, so the gate
+        # cannot witness a run: the finish is unverified, never red, and no report written
+        # beside it is read as one (card 0104).
+        said = blocked.stdout + blocked.stderr
+        self.assertEqual(blocked.returncode, 0, said)
+        self.assertNotIn("The suite FAILS", said)
         self.write("junit.xml", JUNIT_FAIL)
         still = self.hook(
             "evidence-gate", session_id="s1", hook_event_name="Stop", stop_hook_active=False
         )
-        self.assertEqual(still.returncode, 2)
-        self.assertIn("4/6 passed", still.stderr)
+        self.assertNotIn("4/6 passed", still.stdout + still.stderr)
+        self.configure(test_command=[sys.executable, "-c", "raise SystemExit(1)"])
+        self.assertEqual(2, self.hook(
+            "evidence-gate", session_id="s1", hook_event_name="Stop", stop_hook_active=False
+        ).returncode, "a suite that fails refuses the finish")
 
     def phase_green_finish(self) -> None:
-        time.sleep(0.02)
-        self.write("junit.xml", JUNIT_PASS)
+        self.configure(test_command=[sys.executable, "-c", "pass"])
         allowed = self.hook(
             "evidence-gate", session_id="s1", hook_event_name="Stop", stop_hook_active=False
         )
@@ -364,7 +363,7 @@ class TestMemoryStaysHonest(Scenario):
         saved = list((self.repo / ".claude" / "claude-bestpractice" / "checkpoints").glob("*.md"))
         self.assertEqual(len(saved), 1)
         text = saved[0].read_text()
-        self.assertIn("src/billing.js @ ", text)
+        self.assertIn("- src/billing.js\n", text)
         self.assertIn("baseline_commit:", text)
 
         # And the next compaction is not stopped: one interruption is the whole budget.

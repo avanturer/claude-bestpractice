@@ -25,7 +25,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, drafts, hookio, knowledge  # noqa: E402
+from claude_bestpractice import __version__, hookio, knowledge  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve_for_cli  # noqa: E402
 
 PRODUCT_TEMPLATE = """# Product
@@ -151,7 +151,7 @@ def cmd_decision(ctx, title: str, paths: str) -> int:
     two trees writing one at once never take the same number, and the index with it. Prints its
     path."""
     try:
-        number = drafts.next_number(ctx)
+        number = knowledge.next_number(ctx)
     except GitError as unlisted:
         print(f"not written: git could not list this clone's trees to number it ({unlisted}). "
               "Run the same command again once `git worktree list` answers.", file=sys.stderr)
@@ -163,6 +163,7 @@ def cmd_decision(ctx, title: str, paths: str) -> int:
                     .replace("src/**", paths.strip() or "src/**")
                     .replace("<YYYY-MM-DD>", time.strftime("%Y-%m-%d")), encoding="utf-8")
     index = ctx.worktree_root / knowledge.RULES_DIR / knowledge.INDEX
+    index.parent.mkdir(parents=True, exist_ok=True)
     index.write_text(knowledge.build_index(ctx), encoding="utf-8")
     print(path.relative_to(ctx.worktree_root).as_posix())
     return 0

@@ -59,22 +59,13 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/pre-tool\"",
             "timeout": 15,
             "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/review-commit\"",
-            "if": "Bash(git commit:*)",
-            "timeout": 300,
-            "asyncRewake": true,
-            "rewakeMessage": "claude-bestpractice finished reviewing your commit.",
-            "statusMessage": "claude-bestpractice: reviewing"
           }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "^(TaskStop|AskUserQuestion|Edit|Write|MultiEdit|Agent|Task)$|.*((create|update|merge)_pull_request|enable_pr_auto_merge)",
+        "matcher": "^(TaskStop|AskUserQuestion|Agent|Task)$|.*((create|update|merge)_pull_request|enable_pr_auto_merge)",
         "hooks": [
           {
             "type": "command",

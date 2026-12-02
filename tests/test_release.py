@@ -350,7 +350,7 @@ class TestTranslationsStayInStep(unittest.TestCase):
 
     def test_the_gate_table_covers_the_same_gates_everywhere(self) -> None:
         gates = {
-            "setup", "session-start", "prompt-capture", "pre-tool", "review-commit",
+            "setup", "session-start", "prompt-capture", "pre-tool",
             "worktree-create", "subagent-brief", "checkpoint", "evidence-gate",
         }
         for rel in READMES:
@@ -385,7 +385,7 @@ class TestSkills(unittest.TestCase):
 
     def test_every_skill_declares_a_name_and_a_trigger(self):
         """A description that does not say WHEN to use it never gets invoked."""
-        found = [*self.SKILLS.glob("*/SKILL.md"), *(REPO_ROOT / "packs").glob("*/skills/*/SKILL.md")]
+        found = [*self.SKILLS.glob("*/SKILL.md"), *(REPO_ROOT / "extras").glob("*/skills/*/SKILL.md")]
         self.assertGreaterEqual(len(found), 3)
         for path in found:
             with self.subTest(skill=path.parent.name):
@@ -406,7 +406,7 @@ class TestSkills(unittest.TestCase):
 
     def test_they_are_specific_enough_to_act_on(self):
         """"Make it modern" is not actionable and produces the same page every time."""
-        landing = (REPO_ROOT / "packs" / "design" / "skills" / "landing-not-slop" / "SKILL.md"
+        landing = (REPO_ROOT / "extras" / "landing-not-slop" / "skills" / "landing-not-slop" / "SKILL.md"
                    ).read_text(encoding="utf-8")
         for concrete in ("gradient", "375px", "4.5:1", "prefers-reduced-motion"):
             self.assertIn(concrete, landing)
@@ -480,10 +480,10 @@ class TestThePluginHasANameTheCliAccepts(unittest.TestCase):
         plugin, market = self.manifests()
         self.assertEqual(PLUGIN, plugin["name"])
         self.assertEqual(PLUGIN, market["plugins"][0]["name"])
-        packs = sorted(path.parent.parent.name
-                       for path in (REPO_ROOT / "packs").glob("*/.claude-plugin/plugin.json"))
-        self.assertEqual(packs, sorted(entry["name"] for entry in market["plugins"][1:]),
-                         "every entry past the plugin is a pack under packs/, and every pack listed")
+        extras = sorted(path.parent.parent.name
+                        for path in (REPO_ROOT / "extras").glob("*/.claude-plugin/plugin.json"))
+        self.assertEqual(extras, sorted(entry["name"] for entry in market["plugins"][1:]),
+                         "every entry past the plugin is an optional one under extras/, and each listed")
         self.assertEqual(MARKETPLACE, market["name"])
 
     def test_the_name_is_not_one_the_cli_reserves(self):
@@ -551,14 +551,14 @@ class TestTheCliIsAskedAboutTheManifests(unittest.TestCase):
         self.assertIn("accepts all", proc.stdout)
 
     def test_every_manifest_is_asked_about_under_strict(self):
-        """The marketplace, the plugin, and each pack it lists: a pack the CLI refuses is a
-        pack nobody can install, as much as the plugin is."""
+        """The marketplace, the plugin, and each optional plugin it lists: one the CLI refuses is
+        one nobody can install, as much as the plugin is."""
         self.cli(json.dumps({"success": True}), 0)
         self.check()
         asked = self.asked.read_text(encoding="utf-8").splitlines()
         packs = {str(manifest.parent.parent)
-                 for manifest in REPO_ROOT.glob("packs/*/.claude-plugin/plugin.json")}
-        self.assertTrue(packs, "no pack to ask about")
+                 for manifest in REPO_ROOT.glob("extras/*/.claude-plugin/plugin.json")}
+        self.assertTrue(packs, "no optional plugin to ask about")
         self.assertTrue(all(line.startswith("plugin validate --strict --json ") for line in asked))
         self.assertEqual({str(REPO_ROOT / "."), str(REPO_ROOT / "plugin"), *packs},
                          {line.rsplit(" ", 1)[-1] for line in asked})
@@ -630,11 +630,11 @@ if __name__ == "__main__":
 
 
 class TestReindexKeepsWhatItCannotRebuild(RepoCase):
-    """Tier B is described as entirely derived, and four of its files record EVENTS.
+    """Tier B is described as entirely derived, and some of its files record EVENTS.
 
-    A finish that could not be proved, a suite observed failing, a decision drafted and
-    not yet accepted: no amount of rescanning the repository brings an event back. Purging
-    them was silent and permanent, and the command printed "Nothing durable was lost".
+    An item put on the board, a repair this clone has had: no amount of rescanning the
+    repository brings an event back. Purging them was silent and permanent, and the command
+    printed "Nothing durable was lost".
     """
 
     def seed(self) -> None:
@@ -644,8 +644,7 @@ class TestReindexKeepsWhatItCannotRebuild(RepoCase):
         board.add_open_item(
             ctx, item_id="u-1", text="UNVERIFIED finish on main", branch="main", session_id="s1"
         )
-        store.append_jsonl(store.tier_b(ctx, "unverified.jsonl"), {"branch": "main"})
-        store.append_jsonl(store.tier_b(ctx, "decision-inbox.jsonl"), {"title": "use postgres"})
+        store.write_json(store.tier_b(ctx, "migrations.json"), {"0001-a-repair": 1})
 
     def test_the_records_survive(self):
         from claude_bestpractice import board, store
@@ -655,8 +654,7 @@ class TestReindexKeepsWhatItCannotRebuild(RepoCase):
 
         ctx = self.ctx()
         self.assertEqual(len(board.open_items(ctx, branch="main")), 1)
-        self.assertEqual(len(store.read_jsonl(store.tier_b(ctx, "unverified.jsonl"))), 1)
-        self.assertEqual(len(store.read_jsonl(store.tier_b(ctx, "decision-inbox.jsonl"))), 1)
+        self.assertEqual({"0001-a-repair": 1}, store.read_json(store.tier_b(ctx, "migrations.json")))
 
     def test_the_genuinely_derived_state_is_still_dropped(self):
         """Otherwise this is not a rebuild, it is a no-op with extra steps."""
@@ -678,7 +676,7 @@ class TestReindexKeepsWhatItCannotRebuild(RepoCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("Kept, because nothing can rebuild them", proc.stdout)
-        self.assertIn("unverified.jsonl", proc.stdout)
+        self.assertIn("open-items.jsonl", proc.stdout)
 
 
 class TestTheFastRunnerIsUsable(unittest.TestCase):

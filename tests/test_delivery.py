@@ -267,18 +267,6 @@ class TestPullRequestReadiness(DeliveryCase):
         self.conflict()
         self.assertIn("a merge is unfinished", delivery.ready(self.ctx(), "main"))
 
-    def test_a_red_suite_blocks_it(self):
-        from claude_bestpractice import delivery, evidence
-
-        evidence.record_red(self.ctx(), ["pytest"], "1 failed")
-        problems = delivery.ready(self.ctx(), "main")
-        # The blocker now names the run it judged, so this matches on the substring: a
-        # bare "the test suite is red" is what left the founder unable to tell a real
-        # failure from a ten-day-old record (#152).
-        said = [p for p in problems if p.startswith("the test suite is red")]
-        self.assertEqual(1, len(said), problems)
-        self.assertIn("pytest", said[0])
-
     def test_uncommitted_changes_block_it(self):
         from claude_bestpractice import delivery
 
@@ -308,8 +296,8 @@ class TestPullRequestReadiness(DeliveryCase):
         request opened without them."""
         from claude_bestpractice import delivery
 
-        self.write(".claude/rules/decisions/0001-keep-the-importer.md", "decided\n")
-        self.assertIn("there are uncommitted changes: .claude/rules/",
+        self.write(".claude/decisions/0001-keep-the-importer.md", "decided\n")
+        self.assertIn("there are uncommitted changes: .claude/decisions/",
                       delivery.ready(self.ctx(), "main"))
 
     def test_an_edited_settings_file_is_uncommitted_work(self):
@@ -338,34 +326,6 @@ class TestPullRequestReadiness(DeliveryCase):
 
         self.write(".claude/commands/deploy.md", "deploy it\n")
         self.assertTrue(delivery.dirty(self.ctx()))
-
-    def unverified_on(self, branch: str) -> None:
-        from claude_bestpractice import store
-
-        store.append_jsonl(
-            store.tier_b(self.ctx(), "unverified.jsonl"),
-            {"session_id": "s1", "branch": branch, "reason": "no runner", "recorded_at": 0},
-        )
-
-    def test_an_unverified_finish_blocks_the_branch_it_happened_on(self):
-        from claude_bestpractice import delivery
-
-        self.unverified_on("main")
-        self.assertIn("this branch carries an UNVERIFIED finish", delivery.ready(self.ctx(), "main"))
-
-    def test_it_does_not_block_every_other_branch_on_the_clone(self):
-        """Tier B is shared by every worktree; the marker is not.
-
-        One session finishing without proof on one branch used to block pull requests on
-        every branch of the clone, forever, while the message claimed it was about "this
-        branch".
-        """
-        from claude_bestpractice import delivery
-
-        self.unverified_on("feat/somewhere-else")
-        self.assertNotIn(
-            "this branch carries an UNVERIFIED finish", delivery.ready(self.ctx(), "main")
-        )
 
     def test_the_body_is_written_for_someone_who_does_not_read_diffs(self):
         from claude_bestpractice import delivery, plan

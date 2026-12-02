@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -142,63 +141,36 @@ class TestVerify(RepoCase):
         return changed_files(self.ctx())
 
     def test_no_changes_needs_no_evidence(self):
-        verdict = evidence.verify(self.ctx(), ["junit.xml"], self.changed())
+        verdict = evidence.verify(self.ctx(), self.changed())
         self.assertTrue(verdict.ok)
 
-    def test_changes_without_artifact_are_refused(self):
+    def test_a_change_with_no_runner_is_unverified_and_not_refused(self):
+        """Card 0104: no runner found and no `test_command` set. Nothing is verified, one line
+        says how to make a finish verifiable, and nothing is demanded of the session."""
         self.write("feature.py", "x = 1\n")
-        verdict = evidence.verify(self.ctx(), ["junit.xml"], self.changed())
-        self.assertFalse(verdict.ok)
-        self.assertIn("not accepted as evidence", verdict.reason)
+        verdict = evidence.verify(self.ctx(), self.changed())
+        self.assertTrue(verdict.ok, verdict.reason)
+        self.assertTrue(verdict.unverified)
+        self.assertEqual(evidence.NOTHING_TO_RUN, verdict.reason)
+        self.assertIn("`test_command`", verdict.reason)
+        self.assertEqual(1, len(verdict.reason.splitlines()))
 
-    def test_the_hint_matches_the_project_stack(self):
-        """A gate that tells a Node project to run pytest is one the agent ignores."""
-        self.write("package.json", '{"scripts": {"test": "vitest run"}}')
-        self.write("feature.js", "export const x = 1\n")
-        verdict = evidence.verify(self.ctx(), ["junit.xml"], self.changed())
-        self.assertIn("vitest", verdict.reason)
-        self.assertNotIn("pytest", verdict.reason)
-
-    def test_a_go_report_counts_the_tests_that_passed(self):
-        """go-junit-report reads `go test -v`. Without `-v` a passing test prints nothing for
-        it to count, and the report the hint produced said no test had run."""
-        self.write("go.mod", "module example.com/x\n")
-        self.write("x.go", "package x\n")
-        verdict = evidence.verify(self.ctx(), ["junit.xml"], self.changed())
-        self.assertIn("go test -v ./... 2>&1 | go-junit-report -iocopy -out ", verdict.reason)
-
-    def test_the_hint_degrades_when_the_stack_is_unknown(self):
-        self.write("feature.txt", "hello\n")
-        verdict = evidence.verify(self.ctx(), ["junit.xml"], self.changed())
-        self.assertIn("JUnit XML reporter", verdict.reason)
-
-    def test_fresh_passing_artifact_is_accepted(self):
-        self.write("feature.py", "x = 1\n")
-        time.sleep(0.02)
-        self.write("junit.xml", JUNIT_PASS)
-        self.assertTrue(evidence.verify(self.ctx(), ["junit.xml"], self.changed()).ok)
-
-    def test_stale_artifact_is_refused(self):
-        self.write("junit.xml", JUNIT_PASS)
-        old = time.time() - 3600
-        os.utime(self.repo / "junit.xml", (old, old))
-        self.write("feature.py", "x = 1\n")
-        verdict = evidence.verify(self.ctx(), ["junit.xml"], self.changed())
-        self.assertFalse(verdict.ok)
-        self.assertIn("older than", verdict.reason)
-
-    def test_failing_artifact_is_refused(self):
-        self.write("feature.py", "x = 1\n")
-        time.sleep(0.02)
-        self.write("junit.xml", JUNIT_FAIL)
-        verdict = evidence.verify(self.ctx(), ["junit.xml"], self.changed())
-        self.assertFalse(verdict.ok)
-        self.assertIn("3/4 passed", verdict.reason)
+    def test_a_report_on_the_disk_is_not_read_as_a_run(self):
+        """A file saying the tests passed is prose with angle brackets, and one saying they
+        failed is no run either: neither is read where the gate ran nothing."""
+        for report in (JUNIT_PASS, JUNIT_FAIL):
+            with self.subTest(passed=report is JUNIT_PASS):
+                self.write("feature.py", "x = 1\n")
+                time.sleep(0.02)
+                self.write("junit.xml", report)
+                verdict = evidence.verify(self.ctx(), self.changed())
+                self.assertTrue(verdict.ok, verdict.reason)
+                self.assertTrue(verdict.unverified, "a report on the disk was read as a run")
 
     def test_untracked_file_counts_as_a_change(self):
         """An agent that creates a file and never stages it still changed the tree."""
         self.write("brand_new.py", "x = 1\n")
-        self.assertFalse(evidence.verify(self.ctx(), ["junit.xml"], self.changed()).ok)
+        self.assertTrue(evidence.verify(self.ctx(), self.changed()).unverified)
 
 
 class TestMaterialChanges(unittest.TestCase):
@@ -223,27 +195,6 @@ class TestMaterialChanges(unittest.TestCase):
         tests = ["tests/test_billing.py", "test/fixtures/cart.json", "spec/cart_spec.rb",
                  "__tests__/app.test.js", "backend/tests/conftest.py"]
         self.assertEqual(tests, evidence.material_changes(tests + ["docs/guide.md"], exempt))
-
-
-class TestLoopDetection(unittest.TestCase):
-    def test_detects_a_three_gram_repeated_three_times(self):
-        sigs = ["Bash:a", "Read:b", "Edit:c"] * 3
-        self.assertIsNotNone(evidence.detect_loop(sigs))
-
-    def test_ignores_varied_work(self):
-        sigs = [f"Edit:file{i}.py" for i in range(20)]
-        self.assertIsNone(evidence.detect_loop(sigs))
-
-    def test_ignores_short_history(self):
-        self.assertIsNone(evidence.detect_loop(["Bash:a", "Read:b"]))
-
-    def test_only_the_tail_matters(self):
-        """Past thrashing that stopped is not a live loop."""
-        sigs = ["Bash:x", "Bash:x", "Bash:x"] * 3 + [f"Edit:f{i}" for i in range(12)]
-        self.assertIsNone(evidence.detect_loop(sigs))
-
-    def test_detects_a_tight_single_command_loop(self):
-        self.assertIsNotNone(evidence.detect_loop(["Bash:npm test"] * 12))
 
 
 class TestAGreenRunIsStampedWithItsTree(RepoCase):

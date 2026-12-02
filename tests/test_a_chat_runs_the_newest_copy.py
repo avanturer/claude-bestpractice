@@ -173,7 +173,7 @@ class SelfUpdateCase(unittest.TestCase):
 
 
 class TestWhatAnUpdateRuns(SelfUpdateCase):
-    def test_the_catalog_first_then_every_install_this_session_can_name_then_curated(self):
+    def test_the_catalog_first_then_every_install_this_session_can_name(self):
         other = self.home / "elsewhere"
         self.install(bestpractice=[{"scope": "user"}, {"scope": "project", "projectPath": str(self.project)},
                                    {"scope": "project", "projectPath": str(other)}],
@@ -183,16 +183,18 @@ class TestWhatAnUpdateRuns(SelfUpdateCase):
             ("plugin update bestpractice@claude-bestpractice --scope user", None),
             ("plugin update bestpractice@claude-bestpractice --scope project", self.project),
             ("plugin update design@claude-bestpractice --scope user", None),
-            ("plugin install curated@claude-bestpractice --scope user", None),
         ], self.calls())
 
-    def test_curated_is_installed_once_and_never_again_once_removed(self):
-        self.install(bestpractice=[{"scope": "user"}])
-        self.assertNotIn(("plugin install curated@claude-bestpractice --scope user", None),
-                         self.calls({"curated_installed_at": 1.0}))
+    def test_curated_is_uninstalled_where_a_run_installed_it_and_never_updated(self):
+        """The packs left the marketplace with card 0105: what an earlier run installed goes."""
         self.install(bestpractice=[{"scope": "user"}], curated=[{"scope": "user"}])
-        self.assertIn(("plugin update curated@claude-bestpractice --scope user", None), self.calls())
-        self.assertNotIn("install", " ".join(call for call, _ in self.calls()))
+        ran = [call for call, _ in self.calls({"curated_installed_at": 1.0})]
+        self.assertIn("plugin uninstall curated@claude-bestpractice --scope user", ran)
+        self.assertNotIn("plugin update curated@claude-bestpractice --scope user", ran)
+        self.assertNotIn("curated", " ".join(call for call, _ in self.calls()),
+                         "one the founder installed is theirs to remove")
+        self.install(bestpractice=[{"scope": "user"}])
+        self.assertNotIn("curated", " ".join(call for call, _ in self.calls({"curated_installed_at": 1.0})))
 
 
 class TestWhenNoUpdateRuns(SelfUpdateCase):
@@ -238,18 +240,23 @@ class TestARunIsRecordedAndToldOnce(SelfUpdateCase):
         self.addCleanup(patched.stop)
         self.install(bestpractice=[{"scope": "user"}])
 
-    def test_each_call_and_its_answer_is_kept_and_curated_marked_installed(self):
+    def test_each_call_and_its_answer_is_kept(self):
         ran = selfupdate.run([self.project], self.home)
-        self.assertEqual([0, 0, 0], [r["exit"] for r in ran])
-        state = json.loads((selfupdate.data_dir(self.home) / selfupdate.STATE).read_text())
-        self.assertIn("curated_installed_at", state)
-        self.assertIn("plugin install curated@claude-bestpractice", selfupdate.summary(self.home))
+        self.assertEqual([0, 0], [r["exit"] for r in ran])
+        self.assertIn("plugin update bestpractice@claude-bestpractice", selfupdate.summary(self.home))
+
+    def test_curated_once_uninstalled_is_no_longer_marked_installed(self):
+        path = selfupdate.data_dir(self.home) / selfupdate.STATE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"curated_installed_at": 1.0}))
+        self.install(bestpractice=[{"scope": "user"}], curated=[{"scope": "user"}])
+        selfupdate.run([self.project], self.home)
+        self.assertNotIn("curated_installed_at", json.loads(path.read_text()))
 
     def test_the_board_says_what_it_brought_once(self):
         selfupdate.run([self.project], self.home)
         said = selfupdate.line(self.home)
         self.assertIn("bestpractice@claude-bestpractice", said)
-        self.assertIn("curated@claude-bestpractice", said)
         self.assertEqual("", selfupdate.line(self.home))
 
 
@@ -260,8 +267,13 @@ class TestTheNextSessionStartSaysWhatItBrought(GateCase):
         (data / selfupdate.STATE).write_text(json.dumps({"finished_at": 1.0, "told": False, "ran": [
             {"call": "plugin update bestpractice@claude-bestpractice --scope user", "exit": 0,
              "said": 'Plugin "bestpractice" updated from 2.18.0 to 2.19.0 for scope user.'}]}))
+        from claude_bestpractice import board
+
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(data)}):
-            first, second = self.start().stdout, self.start().stdout
+            self.start()
+            first = " ".join(board.housekeeping(self.ctx()))
+            self.start()
+            second = " ".join(board.housekeeping(self.ctx()))
         self.assertIn("updated itself: bestpractice@claude-bestpractice", first)
         self.assertNotIn("updated itself", second)
 

@@ -1,12 +1,13 @@
-"""A freeze reads a runner's configuration by the grammar its file is written in (card 0044).
+"""A runner's section is read by the grammar its file is written in (card 0044).
 
 The pytest section of `pyproject.toml` was read by line prefix: a `[tool]` table carrying
 `pytest.ini_options.addopts = '--deselect …'`, or the same as a dotted key at the top, hashed the
 same as the frozen section, so a rigged run went unseen; and a comment or a key moved inside the
 section read as a change. Now TOML is read with `tomllib` and INI with `configparser`, and the
 hash is of what they say. Below Python 3.11, where there is no `tomllib`, `pyproject.toml` is
-hashed whole: stricter, never looser. `vite.config.*` holds vitest's `test:` block, and is
-frozen whole as the other runner configs are.
+hashed whole: stricter, never looser. `vite.config.*` holds vitest's `test:` block, and is a
+runner's file as the other runner configs are. The merge asks a reviewer of a section that moved
+(decision 0165).
 """
 
 from __future__ import annotations
@@ -16,11 +17,7 @@ from unittest import mock
 
 from helpers import RepoCase  # noqa: F401  (puts the plugin's library on the path)
 
-import hashlib
-
-from claude_bestpractice import freeze, migrate
-
-from test_the_tests_are_frozen_before_the_code import NEW_SYMBOL, PYPROJECT, FrozenCase
+from claude_bestpractice import freeze
 
 try:
     import tomllib  # noqa: F401
@@ -29,6 +26,8 @@ except ImportError:
     HAS_TOMLLIB = False
 
 NO_PYTEST = '[project]\nname = "app"\nversion = "0.1.0"\n'
+PYPROJECT = ('[project]\nname = "app"\nversion = "0.1.0"\n\n'
+             '[tool.pytest.ini_options]\naddopts = "-q"\n\n[tool.ruff]\nline-length = 100\n')
 RUFF = "\n[tool.ruff]\nline-length = 100\n"
 
 
@@ -112,68 +111,6 @@ class TestViteConfigIsARunnersFile(unittest.TestCase):
         for name in ("vite.config.ts", "vite.config.js", "vite.config.mts", "web/vite.config.mjs"):
             self.assertTrue(freeze.frozen_by_name(name), name)
         self.assertFalse(freeze.frozen_by_name("vite-env.d.ts"))
-
-
-class TestAFreezeSeesTheRiggedFiles(FrozenCase):
-    """End to end: the freeze recorded, then the file edited by a route no gate saw."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.write("pyproject.toml", NO_PYTEST + RUFF)
-        self.write("vite.config.ts", "export default { test: { environment: 'node' } }\n")
-        self.write("tests/test_new.py", NEW_SYMBOL)
-        self.frozen("tests/test_new.py")
-
-    def test_a_vitest_block_changed_in_vite_config_is_moved(self):
-        self.assertEqual([], freeze.moved(self.ctx()))
-        self.write("vite.config.ts", "export default { test: { exclude: ['**/*'] } }\n")
-        self.assertEqual(["vite.config.ts"], freeze.moved(self.ctx()))
-
-    def test_a_dotted_key_addopts_under_a_tool_table_is_moved(self):
-        """No pytest section at the freeze; a `[tool]` table then deselects the new test."""
-        self.write("pyproject.toml", NO_PYTEST + RUFF.replace(
-            "[tool.ruff]\nline-length = 100",
-            "[tool]\nruff.line-length = 100\npytest.ini_options.addopts = '--deselect tests/test_new.py'"))
-        self.assertEqual(["pyproject.toml"], freeze.moved(self.ctx()))
-
-    @unittest.skipUnless(HAS_TOMLLIB, "below 3.11 any change to pyproject.toml moves it")
-    def test_the_rest_of_pyproject_spelled_another_way_is_not_moved(self):
-        self.write("pyproject.toml", NO_PYTEST + "\n[tool]\nruff.line-length = 100  # wider\n")
-        self.assertEqual([], freeze.moved(self.ctx()))
-
-
-
-class TestAFreezeRecordedBeforeIsStampedAgain(FrozenCase):
-    """A freeze standing at the upgrade holds stamps of the lines the prefix reader kept; read by
-    the grammar they all differ, and the Stop gate refused every run in its tree."""
-
-    OLD_STAMP = hashlib.sha1(b'[tool.pytest.ini_options]\naddopts = "-q"').hexdigest()
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.write("tests/test_new.py", NEW_SYMBOL)
-        self.frozen("tests/test_new.py")
-        record = self.record()
-        record["sections"]["pyproject.toml"] = self.OLD_STAMP
-        freeze.store.write_json(freeze.record_path(self.ctx(), self.card), record)
-
-    def test_an_untouched_section_reads_as_moved_until_the_repair(self):
-        self.assertEqual(["pyproject.toml"], freeze.moved(self.ctx()))
-        self.assertTrue(migrate._restamp_freezes_by_their_grammar(self.ctx()))
-        self.assertEqual([], freeze.moved(self.ctx()))
-        self.assertEqual("", migrate._restamp_freezes_by_their_grammar(self.ctx()))
-
-    def test_a_section_rigged_before_the_upgrade_stays_moved(self):
-        self.write("pyproject.toml", PYPROJECT.replace('"-q"', '"-q -k nothing"'))
-        migrate._restamp_freezes_by_their_grammar(self.ctx())
-        self.assertEqual(["pyproject.toml"], freeze.moved(self.ctx()))
-
-    def test_a_vite_config_already_there_is_frozen_as_it_stands(self):
-        self.write("vite.config.ts", "export default {}\n")
-        migrate._restamp_freezes_by_their_grammar(self.ctx())
-        self.assertEqual([], freeze.moved(self.ctx()))
-        self.write("vite.config.ts", "export default { test: { exclude: ['**/*'] } }\n")
-        self.assertEqual(["vite.config.ts"], freeze.moved(self.ctx()))
 
 
 if __name__ == "__main__":

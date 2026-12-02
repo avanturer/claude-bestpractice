@@ -145,12 +145,23 @@ def _parse(path: Path) -> Attempt | None:
     )
 
 
+# How the Stop gate began the body of an attempt it filed for a finish it could not prove, until
+# card 0104 stopped filing them. Committed copies stay in the founder's history and are not read.
+UNPROVEN = "Finished without proof."
+
+
+def unproven(path: Path) -> bool:
+    """Whether the attempt at `path` is one the Stop gate filed for an unproven finish."""
+    attempt = _parse(path)
+    return attempt is not None and attempt.why.startswith(UNPROVEN)
+
+
 def load_all(ctx: GitContext) -> list[Attempt]:
     directory = attempts_dir(ctx)
     if not hostos.is_dir(directory):
         return []
     out = [_parse(p) for p in sorted(directory.glob("[0-9][0-9][0-9][0-9]-*.md"))]
-    return [a for a in out if a]
+    return [a for a in out if a and not a.why.startswith(UNPROVEN)]
 
 
 def drop(ctx: GitContext, attempt_id: str) -> str:

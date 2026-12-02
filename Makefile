@@ -1,4 +1,4 @@
-.PHONY: check check-gates test-part check-fast replay checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget skills docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-gates test-part check-fast replay replay-if-gates refusals checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
@@ -6,8 +6,9 @@ help:
 	@echo "make check   - everything CI runs: lint, tests, doctor, budget"
 	@echo "make test    - unit and end-to-end tests, one process (this is the gate)"
 	@echo "make test-fast - the same tests across shards, for the edit loop only"
-	@echo "make check-fast - every cheap check plus the sharded suite (~2 min, not the gate)"
+	@echo "make check-fast - every cheap check plus the sharded suite (~3 min, ~10 when a gate parser changed and the replay runs; not the gate)"
 	@echo "make replay     - this tree's gates vs the trunk's over the machine's real calls"
+	@echo "make refusals   - each gate's refusals in two weeks of real sessions, and how many look wrong"
 	@echo "make checkup    - live sessions of this tree on throwaway repos, before a release (a login, a few dollars)"
 	@echo "make doctor  - prove each gate fires by attempting a known-bad action"
 	@echo "make lint    - syntax check and the stdlib-only constraint"
@@ -18,7 +19,6 @@ help:
 	@echo "make manifests - ask the claude CLI on this machine to validate both manifests"
 	@echo "make knowledge - validate the decided layer and refresh its index"
 	@echo "make budget  - assert the always-on context budget is not exceeded"
-	@echo "make skills  - every shipped skill says when it was last checked"
 	@echo "make payloads - recapture the hook payloads from this Claude Code (a login, a few cents)"
 	@echo "make payloads-code-mode - the same for a Code Mode script's calls, in this terminal"
 
@@ -30,7 +30,7 @@ check: check-gates test
 
 # Everything `check` holds but the suite. The release runs it as one job while the suite runs
 # as `test-part` across a matrix of runners (decision 0157).
-check-gates: lint docs slop polyglot knowledge skills shipped manifests doctor budget
+check-gates: lint docs slop polyglot knowledge shipped manifests doctor budget
 
 # One part of the suite, `PART=i/N`, sharded over this machine's CPUs: a release matrix job.
 test-part: needs-pytest
@@ -80,10 +80,17 @@ test: needs-pytest
 # way a shell names a missing program, `pytest: not found`, which is how the Stop gate tells
 # a suite that never ran from one that failed: said any other way, a missing pytest was filed
 # as a red `make test` that no later run in this repository could clear.
+#
+# pytest-xdist too: `pytest.ini` runs the suite with `-n 4`, and a pytest without xdist refuses
+# that option, so `$(PY) -m pytest tests/test_x.py` by hand would fail on an unknown argument.
 needs-pytest:
 	@$(PY) -c "import pytest" 2>/dev/null || { \
 		echo "pytest: not found — the suite needs it, because the Stop gate it tests drives \`$(PY) -m pytest\`." >&2; \
-		echo "      $(PY) -m pip install pytest" >&2; \
+		echo "      $(PY) -m pip install pytest pytest-xdist" >&2; \
+		exit 1; }
+	@$(PY) -c "import xdist" 2>/dev/null || { \
+		echo "pytest-xdist: not found — pytest.ini runs the suite with \`-n 4\`, which pytest without it refuses." >&2; \
+		echo "      $(PY) -m pip install pytest-xdist" >&2; \
 		exit 1; }
 
 # For iterating, never for deciding. One process is what lets the suite catch state
@@ -103,7 +110,7 @@ RELEASE_PY := $(shell sed -n 's/.*python-version: *"\([0-9.]*\)".*/\1/p' .github
 test-release-python:
 	@if command -v uv >/dev/null 2>&1; then \
 		echo "test-release-python: the suite on Python $(RELEASE_PY), as the release runs it"; \
-		uv run -q --python $(RELEASE_PY) --with pytest python tools/run_tests.py; \
+		uv run -q --python $(RELEASE_PY) --with pytest --with pytest-xdist python tools/run_tests.py; \
 	else \
 		echo "test-release-python: no uv here, so the suite runs on $(PY), not Python $(RELEASE_PY) as the release runs it"; \
 		$(PY) tools/run_tests.py; \
@@ -121,7 +128,7 @@ test-mod:
 
 # The edit loop's whole gate: every cheap check (2s together) plus the sharded suite, once.
 # `check` stays what decides — this is what you run twenty times before you get there.
-check-fast: lint docs slop polyglot knowledge skills shipped replay test-mod test-release-python
+check-fast: lint docs slop polyglot knowledge shipped replay-if-gates test-mod test-release-python
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
 
@@ -130,6 +137,27 @@ check-fast: lint docs slop polyglot knowledge skills shipped replay test-mod tes
 # transcripts under ~/.claude/projects and sends nothing anywhere; with none, as in CI, passes.
 replay:
 	@$(PY) tools/replay.py
+
+# The founder's measure of a stable plugin: refusals per rule over two weeks of this machine's
+# sessions, and the share where the session retried the same call or the founder had to speak.
+# Decides nothing, so it is in no check.
+refusals:
+	@$(PY) tools/refusals.py
+
+# What the replay asks: `guarded_state_named` in pre-tool and `redact.find`. pre-tool loads 25
+# library modules, so the honest boundary is the whole library: a change only to tests, docs, CI
+# or the Makefile cannot move an answer and skips it. Since card 0071 `check-fast` replays only
+# where one of these changed from origin/main: the replay reads every transcript on the machine
+# (about six minutes on 9.5 GB in December 2026, growing with them). `make replay` and the release
+# (RELEASING.md) run it whatever changed; with no origin/main it runs too.
+REPLAY_WHEN := plugin/bin/pre-tool plugin/lib/claude_bestpractice tools/replay.py \
+	tools/replay-accepted.json
+replay-if-gates:
+	@if git diff --quiet origin/main -- $(REPLAY_WHEN) 2>/dev/null; then \
+		echo "replay: no gate parser changed from origin/main, skipped ('make replay' runs it)"; \
+	else \
+		$(PY) tools/replay.py; \
+	fi
 
 # The release's end-to-end step (decision 0130): headless sessions of this tree's plugin on
 # throwaway repositories, two at a time, each judged on its stream-json log against the scenarios
@@ -150,8 +178,6 @@ budget:
 
 # A skill's dated verdicts age while its file stays the same (#365): each says when it was
 # last checked, and one past its recheck date is printed rather than failed.
-skills:
-	@$(PY) tools/check_skills.py
 
 # After a Claude Code upgrade. `tests/test_hook_payloads.py` then holds every field the gates
 # read against what this version sends. One headless session on a throwaway repository.

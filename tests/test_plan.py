@@ -1019,10 +1019,9 @@ class TestAValueStaysOnItsOwnLine(PlanCase):
         self.assertEqual("Third state: done owner: somebody", card.title)
 
     def test_the_founders_card_keeps_where_it_came_from(self):
-        """Their sentence carried the dashes, the card lost `source`, and the next message
-        filed a second card beside the orphan."""
-        plan.open_for(self.ctx(), "split the parser --- phase 2 first", "s1", "h1")
-        plan.open_for(self.ctx(), "and then the exporter", "s1", "h1")
+        """Their sentence carried the dashes, and the card lost `source`."""
+        plan.add(self.ctx(), "split the parser --- phase 2 first", source=plan.FROM_THE_FOUNDER,
+                 opened_by="s1")
 
         cards = plan.load_all(self.ctx())
         self.assertEqual(1, len(cards), [c.title for c in cards])
@@ -1136,68 +1135,47 @@ class TestWorkThatStoppedMoving(PlanCase):
         self.assertEqual(plan.DOING, plan.find(self.ctx(), task.id).state)
 
 
-class TestTheBoardLearnsTheTaskWhenItArrives(RepoCase):
-    """The demand fired at the first WRITE, so between "the founder gave a task" and "the
-    session touched a file" the board said nothing — and every sibling deciding what was
-    safe to touch read an empty board while somebody was already working.
-
-    In practice the card got filed because a gate refused, which makes it a description of
-    work already done rather than a claim on work about to happen (#165).
-    """
+class TestTheCardAppearsAtTheFirstWrite(RepoCase):
+    """Card 0104: no message opens a card. Every first message did, whatever it said, and a
+    Stop withdrew the ones no work followed (#256); the card now appears at the session's first
+    write, titled by the founder's words (`plan.claim_for`, decision 0145)."""
 
     def say(self, prompt: str, session: str = "s1"):
         return self.run_hook("prompt-capture", {
             "session_id": session, "hook_event_name": "UserPromptSubmit", "prompt": prompt,
         })
 
+    def write_file(self, name: str, session: str = "s1"):
+        return self.run_hook("pre-tool", {
+            "session_id": session, "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": str(self.repo / name), "content": "x = 1\n"}})
+
     def board(self, state):
         from claude_bestpractice import plan
 
         return plan.load_all(self.ctx(), state)
 
-    def test_a_task_reaches_the_board_before_any_file_is_touched(self):
-        self.say("перепиши импортер так, чтобы он не падал на пустом CSV")
-        titles = [t.title for t in self.board("next")]
-        self.assertEqual(1, len(titles), titles)
-        self.assertIn("импортер", titles[0])
-
-    def test_it_is_not_claimed_because_the_plan_is_not_known_yet(self):
-        """Claiming needs `done_when` and the paths, and neither is knowable before the
-        session has looked at anything. A card guessed then is worse than a late one."""
-        self.say("перепиши импортер")
+    def test_a_message_opens_no_card(self):
+        for said in ("перепиши импортер так, чтобы он не падал на пустом CSV", "статус"):
+            self.say(said)
+        self.assertEqual([], self.board("next"))
         self.assertEqual([], self.board("doing"))
 
-    def test_three_messages_about_one_task_leave_one_card(self):
-        """The ledger is only worth reading while it does not drift."""
-        for said in ("почини импортер", "и заодно посмотри логи", "начни с тестов"):
-            self.say(said)
-        self.assertEqual(1, len(self.board("next")))
-
-    def test_a_later_instruction_retitles_the_card(self):
-        """The first message is often a remark rather than the work. «потом как все задачи
-        на доске доделаю» cleared the bar and sat on the board as a task — the drift the
-        ledger exists not to have. The statement already follows the founder; the card had
-        no reason not to."""
-        self.say("потом как все задачи на доске доделаю")
-        self.say("чини 0126 — make migrate в worktree зовёт CLI из главного checkout")
-        titles = [t.title for t in self.board("next")]
-        self.assertEqual(1, len(titles), titles)
-        self.assertIn("0126", titles[0])
-
-    def test_a_claimed_card_is_never_retitled(self):
-        """Claiming means a session wrote a plan. Overwriting its title with whatever was
-        said next is clobbering work with conversation."""
-        from claude_bestpractice import plan
-
+    def test_the_first_write_opens_one_titled_by_the_founders_words(self):
         self.say("почини импортер каталога")
-        card = self.board("next")[0]
-        plan.amend(self.ctx(), card.id, paths=["importer.py"], done_when="stated")
-        plan.claim(self.ctx(), card.id, sid(self.repo, "s1"), self.ctx().branch)
-
-        self.say("а теперь совсем другое: посмотри логи деплоя")
+        proc = self.write_file("importer.py")
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
         doing = self.board("doing")
-        self.assertEqual(1, len(doing))
+        self.assertEqual(1, len(doing), [c.title for c in doing])
         self.assertIn("импортер", doing[0].title)
+        self.assertEqual([], self.board("next"))
+
+    def test_a_second_write_files_no_second_card(self):
+        self.say("почини импортер каталога")
+        self.write_file("importer.py")
+        self.say("и заодно поправь экспорт")
+        self.write_file("exporter.py")
+        self.assertEqual(1, len(self.board("doing")))
 
     def test_a_session_already_working_gets_no_second_card(self):
         from claude_bestpractice import plan
@@ -1206,88 +1184,9 @@ class TestTheBoardLearnsTheTaskWhenItArrives(RepoCase):
                         paths=["a.py"], done_when="stated")
         plan.claim(self.ctx(), task.id, sid(self.repo, "s1"), self.ctx().branch)
         self.say("а теперь ещё вот это")
+        self.write_file("a.py")
+        self.assertEqual([task.id], [card.id for card in self.board("doing")])
         self.assertEqual([], self.board("next"))
-
-    def test_a_paste_does_not_become_a_task(self):
-        """A card is read by other sessions as a claim, so the bar is higher than the task
-        statement's: a pasted deploy tail on the board is exactly the drift the ledger
-        exists not to have.
-
-        Two prompt lines, because one traceback line is deliberately NOT a paste here —
-        "this failed, look: <traceback>" is an instruction with evidence attached, and
-        `is_pasted_output` says so.
-        """
-        self.say("hedge@AVANTURER-PC:~/dev$ make deploy\n  building…\n"
-                 "hedge@AVANTURER-PC:~/dev$ echo done")
-        self.assertEqual([], self.board("next"))
-
-    def test_the_card_says_where_it_came_from(self):
-        """So `list` does not present the founder's own words as a plan somebody wrote."""
-        from claude_bestpractice import plan
-
-        self.say("почини импортер каталога")
-        self.assertEqual(plan.FROM_THE_FOUNDER, self.board("next")[0].source)
-
-    def test_a_second_session_does_not_retitle_the_first_ones_card(self):
-        """Every session starts in the main checkout on the trunk, and the BRANCH used to
-        decide whose card this was: the second session's first message retitled the first
-        session's card, and the first session's work left the board."""
-        self.say("add a CSV export to the billing report", session="s1")
-        self.say("rewrite the login form validation", session="s2")
-        titles = sorted(t.title for t in self.board("next"))
-        self.assertEqual(["add a CSV export to the billing report",
-                          "rewrite the login form validation"], titles)
-
-    def test_the_card_follows_its_own_session_into_a_worktree(self):
-        """The harness id survives the move; the composed session id does not."""
-        from claude_bestpractice import plan
-
-        self.say("почини импортер", session="s1")
-        tree = self.add_worktree("feat-importer")
-        self.run_hook("prompt-capture", {
-            "session_id": "s1", "hook_event_name": "UserPromptSubmit",
-            "prompt": "а теперь почини импортер для пустого CSV",
-        }, cwd=tree)
-        cards = self.board("next")
-        self.assertEqual(1, len(cards), [c.title for c in cards])
-        self.assertIn("пустого CSV", cards[0].title)
-        self.assertEqual(cards[0].id, plan.opened_for(self.ctx(), "s1").id)
-
-    def test_a_transition_keeps_who_opened_the_card(self):
-        from claude_bestpractice import plan
-
-        self.say("почини импортер каталога", session="s1")
-        card = self.board("next")[0]
-        moved, _ = plan.amend(self.ctx(), card.id, paths=["importer.py"], done_when="stated")
-        self.assertEqual("s1", moved.opened_by)
-        claimed, _ = plan.claim(self.ctx(), card.id, sid(self.repo, "s1"), self.ctx().branch)
-        self.assertEqual("s1", claimed.opened_by)
-        self.assertIsNone(plan.opened_for(self.ctx(), "s1"), "a claimed card is not unclaimed")
-
-    def test_the_finish_takes_the_card_instead_of_filing_another(self):
-        """Told to `add`, a real session filed a duplicate and left its own card in NEXT
-        over finished work. The finish now takes the card the message opened (decision 0144)."""
-        self.say("почини импортер каталога", session="s1")
-        card = self.board("next")[0]
-        self.write("importer.py", "x = 1\n")
-        self.run_hook("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop"})
-        self.assertEqual([], self.board("next"))
-        taken = self.board("doing")
-        self.assertEqual([card.id], [task.id for task in taken])
-        self.assertEqual(["importer.py"], taken[0].paths)
-
-    def test_the_first_write_takes_the_founders_card_and_files_no_second(self):
-        """The refusal at the first write named `add`, and a real session filed the founder's
-        instruction twice. Now the gate claims that card for the write (decision 0145)."""
-        self.say("почини импортер каталога", session="s1")
-        card = self.board("next")[0]
-        write = {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
-                 "tool_input": {"file_path": str(self.repo / "importer.py"), "content": "x = 1\n"}}
-        proc = self.run_hook("pre-tool", write)
-        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
-        self.assertIn(f"card {card.id}", proc.stdout)
-        self.assertEqual([card.id], [task.id for task in self.board("doing")])
-        self.assertEqual([], self.board("next"), "a second card was filed for the same work")
 
 
 class TestDeliveryClosesTheCard(PlanCase):
@@ -1627,13 +1526,6 @@ class TestACardIsJudgedAndWrittenUnderOneLock(PlanCase):
         super().setUp()
         self.card = plan.add(self.ctx(), "look at the login", source=plan.FROM_THE_FOUNDER,
                              opened_by="s1")
-
-    def test_a_card_claimed_before_the_finish_reads_it_is_not_withdrawn(self):
-        held, taken = self.behind_the_claim_lock(lambda ctx: plan.withdraw_unplanned(ctx, "s1"))
-
-        self.assertTrue(held)
-        self.assertEqual([], taken)
-        self.assertEqual(plan.DOING, plan.find(self.ctx(), self.card.id).state)
 
     def test_a_note_lands_on_the_card_where_it_stands_now(self):
         held, (noted, _) = self.behind_the_claim_lock(

@@ -86,7 +86,7 @@ class TestASwitchIsReadWhereAGrantIs(unittest.TestCase):
         for place, shape in PLACES.items():
             with self.subTest(place):
                 granted = founder.approvals_said(shape.format(w="+merge"))
-                switched = founder.switches_said(shape.format(w="loop_detect off"))
+                switched = founder.switches_said(shape.format(w="leases_enabled off"))
                 self.assertEqual(bool(granted), bool(switched), (granted, switched))
 
     def test_where_a_grant_is_not_read_no_switch_is(self):
@@ -104,10 +104,10 @@ class TestProseAboutASwitchIsNotTheSwitch(unittest.TestCase):
     def test_a_sentence_carrying_the_literal_sets_nothing(self):
         for said in ("I think enabled off would be bad",
                      "по-моему enabled off всё сломает",
-                     "the founder has not asked for loop_detect off.",
-                     "  Ask them, and one line back is enough: `loop_detect off`.",
-                     "If they want it off, one line from them — `loop_detect off` — is the "
-                     "whole of it, and then: claude-bp set loop_detect off",
+                     "the founder has not asked for leases_enabled off.",
+                     "  Ask them, and one line back is enough: `leases_enabled off`.",
+                     "If they want it off, one line from them — `leases_enabled off` — is the "
+                     "whole of it, and then: claude-bp set leases_enabled off",
                      "claude-bp set enabled off",
                      "I set exempt_paths and it broke everything",
                      "по-моему worktree_setup сейчас пустой"):
@@ -115,7 +115,7 @@ class TestProseAboutASwitchIsNotTheSwitch(unittest.TestCase):
                 self.assertEqual({}, founder.switches_said(said))
 
     def test_the_refusal_pasted_back_whole_sets_nothing(self):
-        for key, value in (("loop_detect", False), ("worktree_setup", ["bash", "db.sh"])):
+        for key, value in (("leases_enabled", False), ("worktree_setup", ["bash", "db.sh"])):
             advice = (f"claude-bestpractice: scope drift.\n{config.switch_advice(key, value)}")
             with self.subTest(key):
                 self.assertEqual({}, founder.switches_said(advice))
@@ -128,9 +128,9 @@ class TestEachSwitchTypedPlainlyStillRecords(unittest.TestCase):
     def test_the_lines_they_type(self):
         for said, expected in (
             ("enabled off", {"enabled": "off"}),
-            ("loop_detect off.", {"loop_detect": "off"}),
-            ("это однопользовательский репозиторий, loop_detect off",
-             {"loop_detect": "off"}),
+            ("leases_enabled off.", {"leases_enabled": "off"}),
+            ("это однопользовательский репозиторий, leases_enabled off",
+             {"leases_enabled": "off"}),
             ("require_worktree: false", {"require_worktree": "false"}),
             ("task_idle_hours = 4", {"task_idle_hours": "4"}),
             ("witness_cpus 8", {"witness_cpus": "8"}),
@@ -148,7 +148,7 @@ class TestEachSwitchTypedPlainlyStillRecords(unittest.TestCase):
                 self.assertEqual(expected, founder.switches_said(said))
 
     def test_every_line_a_refusal_asks_for_is_read_back(self):
-        for key, value in (("loop_detect", False), ("witness_cpus", 8),
+        for key, value in (("leases_enabled", False), ("witness_cpus", 8),
                            ("worktree_setup", ["bash", "infra/db.sh"]), ("exempt_paths", []),
                            ("report_defects", "auto"), ("task_idle_hours", 2.5)):
             line = config.switch_advice(key, value).split("— `")[1].split("` —")[0]
@@ -156,9 +156,9 @@ class TestEachSwitchTypedPlainlyStillRecords(unittest.TestCase):
                 self.assertIn(key, founder.switches_said(line))
 
     def test_a_line_of_theirs_under_a_pasted_refusal_records(self):
-        refusal = f"claude-bestpractice: scope drift.\n{config.switch_advice('loop_detect', False)}"
-        self.assertEqual({"loop_detect": "off"},
-                         founder.switches_said(f"{refusal}\n\nloop_detect off"))
+        refusal = f"claude-bestpractice: scope drift.\n{config.switch_advice('leases_enabled', False)}"
+        self.assertEqual({"leases_enabled": "off"},
+                         founder.switches_said(f"{refusal}\n\nleases_enabled off"))
 
     def test_the_goal_command_is_not_part_of_it(self):
         self.assertEqual({"enabled": "off"}, founder.switches_said("/goal enabled off"))

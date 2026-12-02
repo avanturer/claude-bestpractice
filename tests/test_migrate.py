@@ -344,17 +344,6 @@ class TestRepairsRunThemselvesAndRunOnce(RepoCase):
         migrate.repair(self.ctx())
         self.assertIn("paths:", task.path.read_text(encoding="utf-8"))
 
-    def test_the_compaction_demand_s_marker_is_dropped(self):
-        """The roll of sessions the old `PreCompact` block had already interrupted. That
-        block is gone — it cancelled the founder's `/compact` and reached the model never
-        — and the founder upgrades on top of the clone that ran it."""
-        stale = store.tier_b(self.ctx(), "compaction-notes-demanded.json")
-        stale.parent.mkdir(parents=True, exist_ok=True)
-        stale.write_text(json.dumps(["s1-abcd1234"]), encoding="utf-8")
-
-        migrate.repair(self.ctx())
-        self.assertFalse(stale.exists())
-
     def test_a_failing_repair_does_not_brick_the_session(self):
         """An upgrade that dies halfway leaves the repository worse than the defect."""
         with only_repair("9999-explodes", 1, lambda ctx: 1 / 0):
@@ -419,20 +408,6 @@ class TestRepairsRunThemselvesAndRunOnce(RepoCase):
 
         self.assertIn("OTHER LIVE SESSIONS", self.board())
         self.assertTrue(config.is_file(), "the repairs after the first never ran")
-
-    def test_an_inbox_an_interrupted_reindex_stranded_is_put_back(self):
-        """A reindex that raised between its purge and its put-back left the queued notes
-        in the carry directory beside Tier B, where nothing reads them."""
-        ctx = self.ctx()
-        stranded = store.tier_b(ctx).parent / f".{store.TIER_B_DIRNAME}.carry" / "inbox"
-        store.write_json(stranded / "peer.json", [{"text": "queued before the crash"}])
-
-        changed = migrate.repair(ctx)
-
-        self.assertEqual([{"text": "queued before the crash"}],
-                         store.read_json(store.tier_b(ctx, "inbox", "peer.json")))
-        self.assertTrue([line for line in changed if "claude-bp-reindex" in line], changed)
-
 
 @contextlib.contextmanager
 def only_repair(name: str, revision: int, step):
@@ -563,52 +538,6 @@ class TestOldTreesMoveWhereEnteringNeverAsks(RepoCase):
 
         migrate.repair(self.ctx())
         self.assertTrue(sibling.is_dir(), "a tree someone is standing in was moved")
-
-
-class TestTheCeilingIsTakenBackOutOnUpgrade(RepoCase):
-    """`max_tool_calls` defaulted to 2000 and `config.save` writes every key, so the number
-    is on disk in every repository that ever saved a config. A fix that only changed the
-    default would leave all of them blocked, and the founder upgrades on top of what was
-    working."""
-
-    def configured(self, value):
-        path = store.tier_a(self.ctx(), "config.json")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"max_tool_calls": value}), encoding="utf-8")
-        return path
-
-    def value(self, path):
-        return json.loads(path.read_text(encoding="utf-8"))["max_tool_calls"]
-
-    def test_the_number_this_plugin_chose_is_lifted(self):
-        path = self.configured(2000)
-        migrate.repair(self.ctx())
-        self.assertEqual(0, self.value(path))
-
-    def test_a_number_the_founder_chose_is_their_word_and_is_left_alone(self):
-        path = self.configured(5000)
-        migrate.repair(self.ctx())
-        self.assertEqual(5000, self.value(path))
-
-    def test_the_copy_every_tree_reads_is_the_one_lifted_from_any_tree(self):
-        """Revision 1 repaired whichever tree started first. Every tree reads the main
-        checkout's copy now, so a 2000 left there would bind every worktree again."""
-        from claude_bestpractice.gitctx import resolve
-
-        path = self.configured(2000)
-        store.write_json(store.tier_b(self.ctx(), migrate.LEDGER),
-                         {"0004-lift-the-tool-call-ceiling": {"revision": 1}})
-        tree = self.add_worktree("elsewhere")
-
-        migrate.repair(resolve(tree))
-        self.assertEqual(0, self.value(path))
-
-    def test_a_config_without_the_key_does_not_gain_one(self):
-        path = store.tier_a(self.ctx(), "config.json")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"require_worktree": False}), encoding="utf-8")
-        migrate.repair(self.ctx())
-        self.assertNotIn("max_tool_calls", json.loads(path.read_text(encoding="utf-8")))
 
 
 class TestAnUpgradeReconcilesRatherThanTicksOff(RepoCase):
@@ -1091,74 +1020,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestTheWitnessTimeoutIsTakenBackOut(RepoCase):
-    """The second ceiling this plugin invented, removed the way the first one was.
-
-    v1.37.0 made it configurable, which read as a fix and was not: the 300 seconds it
-    lifted sat inside a 900-second Stop hook budget, so raising it only moved the death of
-    the run from our timeout to the harness's, where there is no message at all (#158).
-    """
-
-    def config_holding(self, **values) -> Path:
-        from claude_bestpractice import config, store
-
-        path = store.tier_a(self.ctx(), config.CONFIG_NAME)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(values), encoding="utf-8")
-        return path
-
-    def test_a_config_carrying_it_is_repaired(self):
-        path = self.config_holding(witness_timeout_seconds=1800, test_command=["make", "test"])
-        changed = migrate.repair(self.ctx())
-
-        self.assertNotIn("witness_timeout_seconds", json.loads(path.read_text(encoding="utf-8")))
-        self.assertTrue([line for line in changed if "witness_timeout_seconds" in line],
-                        "a repair that writes to the founder's tree must say so")
-
-    def test_everything_else_in_the_config_is_left_alone(self):
-        path = self.config_holding(witness_timeout_seconds=1800, test_command=["make", "test"])
-        migrate.repair(self.ctx())
-        self.assertEqual(["make", "test"],
-                         json.loads(path.read_text(encoding="utf-8"))["test_command"])
-
-
-
-class TestAStatementThatWasOnlyASwitchIsForgotten(RepoCase):
-    """The founder's word, taken by the wrong reader and kept as what the session is for.
-
-    `worktree_setup ['bash', 'infra/scripts/worktree_db_init.sh']` cleared every test for
-    a statement of work — it is long, and it names a path — so it became the task, and a
-    statement is only replaced when the founder says something new. It sat on the board,
-    in the branch name, and in every scope-drift refusal (#166).
-    """
-
-    def session_saying(self, statement: str) -> str:
-        from claude_bestpractice import sessions
-
-        rec = sessions.adopt(self.ctx(), "s1")
-        sessions.touch(self.ctx(), "s1", task_statement=statement)
-        return rec.session_id
-
-    def statement_now(self) -> str:
-        from claude_bestpractice import sessions
-
-        return sessions.get(self.ctx(), "s1").task_statement
-
-    def test_a_session_carrying_one_is_repaired(self):
-        self.session_saying("worktree_setup ['bash', 'infra/scripts/worktree_db_init.sh']")
-        changed = migrate.repair(self.ctx())
-
-        self.assertEqual("", self.statement_now())
-        self.assertTrue([line for line in changed if "task statement" in line],
-                        "a repair that rewrites session state must say so")
-
-    def test_a_real_instruction_is_left_alone(self):
-        real = "почини экспорт CSV, он падает на пустом наборе"
-        self.session_saying(real)
-        migrate.repair(self.ctx())
-        self.assertEqual(real, self.statement_now())
-
-
 class TestTheGoalCommandIsTakenOffWhatItWasRecordedIn(RepoCase):
     """`/goal <condition>` was captured as typed, so a session working toward a goal carried
     "/goal довести v4 до готовности…" as its task, and the card its message opened was titled
@@ -1197,110 +1058,6 @@ class TestTheGoalCommandIsTakenOffWhatItWasRecordedIn(RepoCase):
         sessions.touch(self.ctx(), "s1", task_statement=said)
         migrate.repair(self.ctx())
         self.assertEqual(said, sessions.get(self.ctx(), "s1").task_statement)
-
-
-class TestTwoStoresThatFilledWithRepeats(RepoCase):
-    """Both were append-only logs nobody could act on: the decision inbox had sixty rows
-    carrying four sentences while `claude-bp status` pointed at it as the next action, and
-    the defect store had ninety-four rows of this plugin's own test fixture behind a
-    command whose job is to file them at GitHub."""
-
-    def inbox_holding(self, *quotes: str) -> Path:
-        from claude_bestpractice import drafts, store
-
-        path = store.tier_b(self.ctx(), drafts.INBOX_FILE)
-        for quote in quotes:
-            store.append_jsonl(path, {"marker": "constraint", "quote": quote,
-                                      "branch": "main", "session_id": "s1",
-                                      # Today: a draft past `DRAFT_TTL_DAYS` no longer waits.
-                                      "created_at": time.time(), "subject_paths": []})
-        return path
-
-    def defects_holding(self, *gates: str) -> Path:
-        from claude_bestpractice import defects, store
-
-        path = store.tier_b(self.ctx(), defects.DEFECTS_FILE)
-        for number, gate in enumerate(gates):
-            store.append_jsonl(path, {"signature": f"sig{number}", "gate": gate,
-                                      "error": "RuntimeError: kaboom", "where": "x.py:1",
-                                      "seen": 1, "sent_at": 0.0})
-        return path
-
-    def test_the_inbox_keeps_one_row_per_draft(self):
-        from claude_bestpractice import store
-
-        path = self.inbox_holding("keep the gate on", "keep the gate on", "never touch prod")
-        changed = migrate.repair(self.ctx())
-
-        quotes = [row.get("quote") for row in store.read_jsonl(path)]
-        self.assertEqual({"keep the gate on", "never touch prod"}, set(quotes))
-        self.assertEqual(2, len(quotes), "the duplicate survived the collapse")
-        self.assertTrue([line for line in changed if "decision draft" in line])
-
-    def test_a_draft_the_founder_already_handled_stays_handled(self):
-        """Resolution is recorded BY QUOTE, in the same log. A collapse that keeps only
-        the pending rows throws it away — and the extractor re-reads the same turns every
-        run, so every draft the founder discarded would be back within the hour."""
-        from claude_bestpractice import drafts
-
-        self.inbox_holding("keep the gate on", "keep the gate on")
-        drafts.resolve(self.ctx(), "keep the gate on")
-        migrate.repair(self.ctx())
-
-        # The founder says it again, which is what the extractor does on every run.
-        drafts.record(self.ctx(), [drafts.Draft("constraint", "keep the gate on", "main",
-                                                "s1", 2.0, [])])
-        self.assertEqual([], drafts.pending(self.ctx()),
-                         "a draft the founder discarded came back after the collapse")
-
-    def unverified_holding(self, *reasons: str) -> "Path":
-        from claude_bestpractice import store
-
-        path = store.tier_b(self.ctx(), "unverified.jsonl")
-        for number, reason in enumerate(reasons):
-            store.append_jsonl(path, {"session_id": f"s{number}", "branch": "feat/a",
-                                      "baseline_commit": "abc", "reason": reason,
-                                      "recorded_at": 1.0})
-        return path
-
-    def test_a_failure_marker_carrying_a_whole_base64_blob_is_trimmed(self):
-        """Append-only, clone-wide, and re-parsed by every pull-request check.
-
-        Until 1.54.0 the gate's reason was bounded at 25 lines and nothing else, so a run
-        that failed with one enormous line wrote that line here permanently.
-        """
-        from claude_bestpractice import store
-
-        path = self.unverified_holding("the suite FAILS. " + "A" * 500_000, "short one")
-        changed = migrate.repair(self.ctx())
-
-        rows = store.read_jsonl(path)
-        self.assertEqual(2, len(rows), "a row was dropped rather than trimmed")
-        self.assertLessEqual(max(len(r["reason"]) for r in rows), 2000)
-        self.assertEqual("short one", rows[1]["reason"], "a small reason was rewritten")
-        self.assertTrue([line for line in changed if "unverified-finish" in line])
-
-    def test_which_branch_finished_unverified_survives_the_trim(self):
-        """The only field any reader looks at. Losing it forgives a finish nobody proved."""
-        from claude_bestpractice import delivery
-
-        self.unverified_holding("x" * 100_000)
-        migrate.repair(self.ctx())
-        self.assertTrue(delivery.unverified_on(self.ctx(), "feat/a"))
-
-    def test_markers_already_within_the_cap_are_left_alone(self):
-        self.unverified_holding("short", "also short")
-        self.assertEqual([], [line for line in migrate.repair(self.ctx())
-                              if "unverified-finish" in line])
-
-    def test_crashes_from_things_the_plugin_does_not_ship_are_dropped(self):
-        from claude_bestpractice import store
-
-        path = self.defects_holding("__main__.py", "python3 -m unittest", "evidence-gate")
-        changed = migrate.repair(self.ctx())
-
-        self.assertEqual(["evidence-gate"], [row.get("gate") for row in store.read_jsonl(path)])
-        self.assertTrue([line for line in changed if "does not ship" in line])
 
 
 class TestCardsLeftInFlightByTheMissingClosingHalf(RepoCase):
@@ -1575,86 +1332,6 @@ class TestCarryingATaskHomeIsAMoveInTheTreeItLeft(RepoCase):
         self.assertEqual("", git(["diff", "--cached", "--name-only"], self.repo).strip())
 
 
-class TestANumberCarriedToTheNextPullRequestIsForgotten(RepoCase):
-    """`opened` filled a new obligation's number from the branch's previous record, so the
-    second pull request on a branch whose first had merged was filed as that first number.
-    The fix stops new ones; the ones already filed stay up to thirty days unless repaired."""
-
-    def filed(self, **row) -> None:
-        from claude_bestpractice import pullrequest
-
-        # Opened this week: a record past every obligation is cut from the log (repair 0043).
-        store.append_jsonl(store.tier_b(self.ctx(), pullrequest.PR_FILE), {
-            "branch": "feat/x", "base": "main", "url": "", "session_id": "s1",
-            "opened_at": OPENED, "handed_off_at": 0.0, **row,
-        })
-
-    def test_the_inherited_number_is_taken_back(self):
-        from claude_bestpractice import pullrequest
-
-        self.filed(number=41, state="open")
-        self.filed(number=41, state="merged")
-        self.filed(number=41, state="open")
-
-        changed = migrate.repair(self.ctx())
-
-        self.assertEqual(0, pullrequest._records(self.ctx())["feat/x"]["number"])
-        self.assertTrue([line for line in changed if "previous one" in line], changed)
-
-    def test_a_number_the_next_one_learned_for_itself_is_kept(self):
-        from claude_bestpractice import pullrequest
-
-        self.filed(number=41, state="merged")
-        self.filed(number=42, state="open")
-        migrate.repair(self.ctx())
-        self.assertEqual(42, pullrequest._records(self.ctx())["feat/x"]["number"])
-
-
-class TestANumberAnotherTreeOpenedIsForgotten(RepoCase):
-    """Issue #248. `cd <tree> && gh pr create` with a quoting body was filed on the branch the
-    session stood on, whose open record then learned the other pull request's number over its
-    own. Which one is the branch's is GitHub's to say, so the record forgets both."""
-
-    def filed(self, **row) -> None:
-        from claude_bestpractice import pullrequest
-
-        store.append_jsonl(store.tier_b(self.ctx(), pullrequest.PR_FILE), {
-            "branch": "feat/x", "base": "main", "url": "", "session_id": "s1",
-            "opened_at": OPENED, "handed_off_at": 0.0, "state": "open", **row,
-        })
-
-    def number(self) -> int:
-        from claude_bestpractice import pullrequest
-
-        return pullrequest._records(self.ctx())["feat/x"]["number"]
-
-    def test_a_number_written_over_another_is_taken_back(self):
-        self.filed(number=0)
-        self.filed(number=794)
-        self.filed(number=813)
-
-        changed = migrate.repair(self.ctx())
-
-        self.assertEqual(0, self.number())
-        self.assertTrue([line for line in changed if "another tree" in line], changed)
-
-    def test_a_number_learned_once_is_kept(self):
-        self.filed(number=0)
-        self.filed(number=794)
-        migrate.repair(self.ctx())
-        self.assertEqual(794, self.number())
-
-    def test_the_next_pull_request_on_the_branch_keeps_its_own(self):
-        """Its previous pull request's number, carried over and then learned past, is not a
-        second number: that is repair 0024's case, and the one learned last is right."""
-        self.filed(number=41)
-        self.filed(number=41, state="merged")
-        self.filed(number=41, opened_at=OPENED + 1)
-        self.filed(number=42, opened_at=OPENED + 1)
-        migrate.repair(self.ctx())
-        self.assertEqual(42, self.number())
-
-
 class TestARedSuiteThatNeverRanIsForgotten(RepoCase):
     """`No module named pytest` was filed as a red suite until 1.69.0 — on every board as
     "fix it before new work", and against every merge — for a run that reached no code.
@@ -1726,9 +1403,10 @@ class TestARedSuiteThePytestGuardLeftIsForgotten(RepoCase):
 class TestCredentialsAFailingSuitePrintedAreScrubbed(RepoCase):
     """Until 1.69.0 the end of a failing run's output was kept unscrubbed: in the red-suite
     record, and through an unverified finish's reason in its attempt, the unverified marker
-    and the open item. The gate scrubs before it writes now; this is what it wrote before."""
+    and the open item. The gate scrubs before it writes now; this is what it wrote before. The
+    attempt and the marker are not scrubbed but deleted, with everything card 0104 cut."""
 
-    SAID = "ConnectionError: could not reach postgres://billing:Pr0dS3cretPass99" "@db.prod.example.com/b"
+    SAID = "ConnectionError: could not reach postgres://billing:Pr0dS3cretPass99" "@db.prod.acme.io/b"
 
     def test_every_record_of_it_is_scrubbed_and_nothing_else_moves(self):
         from claude_bestpractice import attempts, board, evidence
@@ -1747,49 +1425,14 @@ class TestCredentialsAFailingSuitePrintedAreScrubbed(RepoCase):
 
         changed = migrate.repair(ctx)
 
-        written = [store.tier_a(ctx, evidence.RED_SUITE_FILE),
-                   store.tier_b(ctx, "unverified.jsonl"), store.tier_b(ctx, board.OPEN_ITEMS_FILE),
+        written = [store.tier_a(ctx, evidence.RED_SUITE_FILE), store.tier_b(ctx, board.OPEN_ITEMS_FILE),
                    *attempts.attempts_dir(ctx).glob("*.md")]
         self.assertEqual([], [p.name for p in written if "Pr0dS3cretPass99" in p.read_text()])
+        self.assertFalse(store.tier_b(ctx, "unverified.jsonl").exists())
         self.assertEqual(["make", "test"], evidence.red(ctx)["command"])
         self.assertIn("kept as the session wrote it",
                       "".join(p.read_text() for p in attempts.attempts_dir(ctx).glob("*.md")))
         self.assertTrue([line for line in changed if "scrubbed" in line])
-
-
-class TestAGreenStampedOverAChangedTrackedFileIsRunAgain(RepoCase):
-    """Until 1.69.0 a green was stamped with HEAD's tree while a tracked file whose name looked
-    like a run's leftovers was changed, and the pre-push hook skips a tree on record as green.
-    Which stamps were written that way cannot be told, so every older stamp goes."""
-
-    def test_the_stamp_goes_and_the_green_stays(self):
-        from claude_bestpractice import evidence
-
-        self.write("src/app.py", "x = 1\n")
-        self.commit("the app")
-        evidence.record_green(self.ctx(), ["pytest"])
-        self.assertTrue(evidence.green_covers_tree(self.ctx()), "precondition: stamped")
-        # As a gate from before 1.69.0 stamped it; a later gate's stamp is kept (decision 0120).
-        path = evidence._green_path(self.ctx())
-        store.write_json(path, {**store.read_json(path, default={}), "gate": "1.68.0"})
-
-        changed = migrate.repair(self.ctx())
-
-        self.assertNotIn("tree", evidence.last_green(self.ctx()))
-        self.assertEqual(["pytest"], evidence.last_green(self.ctx())["command"])
-        self.assertTrue([line for line in changed if "green record" in line])
-
-
-class TestTheSharedVerificationTokenIsTakenAway(RepoCase):
-    """Every worktree's verification run shared one token file, and the clean re-run left its
-    token in it. Each run holds its own now; the old file is read by nothing."""
-
-    def test_it_is_dropped(self):
-        path = store.tier_b(self.ctx(), "verifying.nonce")
-        store.atomic_write(path, "0" * 32)
-        changed = migrate.repair(self.ctx())
-        self.assertFalse(path.exists())
-        self.assertTrue([line for line in changed if "verification token" in line])
 
 
 class TestAStatusLineSplitAtASpaceIsQuoted(RepoCase):
@@ -1857,7 +1500,10 @@ class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
             self.assertNotIn(secret, signal.read_text(encoding="utf-8"))
         self.assertNotIn("MIIEowIBAAKCAQEAu1SU1Lf", checkpoint.read_text(encoding="utf-8"))
         self.assertIn("redis-master", signal.read_text(encoding="utf-8"), "only the secret goes")
-        self.assertIn("signal or checkpoint", proc.stdout, "a repair that rewrites files says so")
+        from claude_bestpractice import board
+
+        self.assertIn("signal or checkpoint", " ".join(board.housekeeping(self.ctx())),
+                      "a repair that rewrites files says so, in `claude-bp status`")
 
     def test_a_clean_file_is_not_touched(self):
         clean = self.write(".claude/signals/clean.md", "```text\nmessage: KeyError 'rate'\n```\n")
@@ -1890,7 +1536,7 @@ class TestARedSuiteCountedUnderTheWrongConfigurationCanClear(RepoCase):
     def verify(self):
         from claude_bestpractice import evidence
 
-        return evidence._verify_by_running(self.ctx(), [], ["make", "test"], ["backend/app.py"])
+        return evidence._verify_by_running(self.ctx(), ["make", "test"])
 
     def test_the_run_as_configured_clears_it_after_the_upgrade(self):
         from claude_bestpractice import evidence
@@ -1947,42 +1593,3 @@ class TestARedSuiteCountedUnderTheWrongConfigurationCanClear(RepoCase):
         self.assertNotIn("executed", record)
         self.assertNotIn("tree_hash", record)
 
-
-class TestANoPullRequestItemAPullRequestAnsweredIsClosed(RepoCase):
-    """The Stop gate filed "NO PULL REQUEST for finished work on X" with its demand to open one,
-    and nothing closed it once one was opened: the board said so beside "OPEN PULL REQUESTS:
-    #N on X" for the fourteen days an item is kept (#239)."""
-
-    def filed(self, branch: str) -> None:
-        from claude_bestpractice import board, pullrequest
-
-        # A branch the clone has: the board shows nothing about one that is gone.
-        git(["branch", "-f", branch], self.repo)
-        board.add_open_item(self.ctx(), item_id=f"{pullrequest.MISSING_ITEM}{branch}-1",
-                            text=f"NO PULL REQUEST for finished work on {branch}",
-                            branch=branch, session_id="s1", subject_paths=[])
-
-    def still_said(self) -> list[str]:
-        from claude_bestpractice import board
-
-        return sorted(str(item["branch"]) for item in
-                      board.open_items(self.ctx(), with_provenance=False, limit=None)
-                      if "NO PULL REQUEST" in str(item.get("text", "")))
-
-    def test_the_one_for_a_branch_whose_pull_request_is_on_record_is_closed(self):
-        import time
-
-        from claude_bestpractice import pullrequest
-
-        self.filed("feat/opened")
-        self.filed("feat/never")
-        # The record as the old code wrote it: after the item, and leaving it standing.
-        store.append_jsonl(store.tier_b(self.ctx(), pullrequest.PR_FILE), {
-            "branch": "feat/opened", "base": "main", "number": 41, "url": "",
-            "session_id": "s1", "opened_at": time.time(), "state": pullrequest.OPEN,
-            "handed_off_at": 0.0,
-        })
-        changed = migrate.repair(self.ctx())
-
-        self.assertEqual(["feat/never"], self.still_said())
-        self.assertTrue([line for line in changed if "NO PULL REQUEST" in line], changed)

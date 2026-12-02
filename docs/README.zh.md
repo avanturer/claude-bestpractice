@@ -4,7 +4,7 @@
 
 **为同时运行多个 Claude Code 会话的产品开发提供记忆、协同与强制约束。**
 
-[![version](https://img.shields.io/badge/version-2.28.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.29.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#已验证)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#已验证)
 [![python](https://img.shields.io/badge/python-3.9%2B-blue)](#运行要求)
@@ -390,7 +390,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp safetynet` | `make ci` 应带的每一项安全网（semgrep、gitleaks、401 测试、迁移往返、smoke、e2e、截图）：此处是否适用、是否已有、为它建的卡片 |
 | `claude-bp spend` | 根据会话记录统计本仓库各会话的 token 花在了哪里，以及给上下文设上限后还会剩下多少 |
 | `claude-bp verify` | 在插件看得到的地方执行能清除红色套件记录的那次运行：如果你声明了测试命令，就用你自己的 |
-| `claude-bp freeze` | 在写代码之前，于本 worktree 冻结卡片的验收测试、测试目录和运行器配置；测试必须先失败；卡片完成或撤回时冻结随之结束，在此之前只有你的 `+refreeze` 能解除 |
+| `claude-bp freeze` | 在写代码之前按 blob 冻结卡片的验收测试；测试必须先失败。之后的写入不再被拒绝：合并时由审查者阅读对冻结测试、主干已有测试或运行器配置段的任何修改，被削弱的测试会阻止合并 |
 | `claude-bp database` | 为这个 worktree 创建它自己的数据库（如果服务器上还没有；需要 `psql`，否则用 `worktree_setup`） |
 | `claude-bp rules` | 每个指令文件在每一轮中的开销（你的、`~/.claude/rules`、按加载部分计算的 MEMORY.md），以及作用范围的问题；`--since <commit>` 列出每一行消失或移动的内容，`--probe` 让无头会话验证每条限定范围的规则是否真的加载 |
 | `claude-bp set` | 修改你用自己的话要求过的 gate 开关 |
@@ -398,7 +398,6 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp statusline` | 让会话看到账号自身用量上限的桥梁 |
 | `claude-bp doctor` | 通过尝试一个已知的坏动作来证明每个 gate 有效 |
 | `claude-bp-plan` | 工作台账：`add`、`list`、`claim`、`done` |
-| `claude-bp-decide` | 采纳一条由你自己的纠正草拟出的决策 |
 | `claude-bp-ingest` | 把生产环境错误净化成智能体当作数据读取的文件（`.claude/signals/`） |
 | `claude-bp-knowledge` | 校验已决层，刷新其索引；`decision "<标题>"` 以克隆计数器给出的下一个编号写一条新记录 |
 | `claude-bp-reindex` | 丢弃并重建所有推导内容 |
@@ -418,14 +417,13 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `session-start` | SessionStart | 失败放行 | 回收死会话，注册自身，注入看板 + 计划 |
 | `prompt-capture` | UserPromptSubmit | 失败放行 | 逐字记录任务。**不注入任何东西** |
 | `pre-tool` | PreToolUse | **失败拦截**，无法启动时也拦截（`onFailure`） | 调用上限、循环打断、写入前密钥扫描、租约、迁移与部署管控、排定的提示或消息中不得有创始人的词 |
-| `review-commit` | `if: Bash(git commit:*)` | 异步唤醒 | 审查本轮的 diff；只在确实有话要说时才叫醒你 |
 | `worktree-create` | WorktreeCreate | **失败拦截**：给出路径，或以 exit 2 说明原因 | 命名、同一克隆内逐个创建、播种信任、推导私有端口与数据库 |
-| `subagent-brief` | SubagentStart | 失败放行 | 把非目标、实体和按查询偏置的代码图交给不继承任何规则的子智能体 |
+| `subagent-brief` | SubagentStart | 失败放行 | 把非目标、实体、卡片和创始人的原话交给不继承任何规则的子智能体 |
 | `checkpoint` | PreCompact | 失败放行 | 抽取式检查点，零模型调用，密钥已清洗；告诉摘要要保留什么。**从不拒绝压缩** —— 该事件上的拒绝只有创始人看得到，模型看不到（决策 0021） |
-| `evidence-gate` | Stop | **失败拦截** | 测试证据；会话写下而它自己的卡片都没有列出的文件会记到它的卡片上；顺带收割决策草稿；就只有这个上下文窗口知道的东西索要一次记录；收走已完成的 worktree；会话自己的代理还在工作时等待 |
+| `evidence-gate` | Stop | **失败拦截** | 测试证据；会话写下而它自己的卡片都没有列出的文件会记到它的卡片上；就只有这个上下文窗口知道的东西索要一次记录；收走已完成的 worktree；会话自己的代理还在工作时等待 |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`，以及运行 `gh pr` 的 `Bash` | 失败放行 | 登记刚打开的 pull request 并记下它的编号，让合并门区分自己的和别人的；通过工具关闭的会被结清；合并真正完成后才收尾 |
 
-十一个条目（`pre-tool` 与 `review-commit` 共用 PreToolUse 事件，`pr-opened` 占两个），自设上限是十二个。常驻上下文 **约 247 tokens**，上限 400 ——
+十一个条目（`pr-opened` 占三个：两个 PostToolUse 匹配器和 PostToolBatch），自设上限是十二个。常驻上下文 **约 247 tokens**，上限 400 ——
 大约是 200k 窗口的 0.1 %。
 
 ---

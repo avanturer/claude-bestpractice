@@ -568,37 +568,3 @@ class TestADecisionIsRetiredNotRewritten(RepoCase):
         self.decide(1, "release.py")
         self.decide(2, "release.py", supersedes="0001")
         self.assertEqual(["0002"], [n for n, _, _ in knowledge.covering(self.ctx(), ["release.py"])])
-
-
-class TestADecisionIsScopedToItsSubject(RepoCase):
-    """`paths:` decides which sessions a record loads in, and it was always `src/**`.
-
-    `render` read `subject_paths` as a list of dicts; `extract` stores plain strings. So
-    for every real draft the list came back empty and the record fell through to its
-    whole-source-tree default. The validator refuses a record with no `paths:` precisely
-    because that means "loads in every session" — and `src/**` is the same thing said
-    differently, so it passed while being exactly what it was meant to catch.
-    """
-
-    def test_the_files_the_draft_was_about_reach_the_record(self):
-        from claude_bestpractice import drafts
-
-        draft = drafts.extract(
-            ["запомни навсегда: релизы во все три стора идут только через CI"],
-            "main", "s1", ["release.py", "ci/publish.yml"],
-        )[0]
-        rendered = drafts.render(draft.to_dict())
-        self.assertIn("paths: release.py, ci/publish.yml", rendered)
-        self.assertNotIn("src/**", rendered)
-
-    def test_stamped_paths_are_read_too(self):
-        """`provenance.stamp` stores dicts; both shapes exist and both must be read."""
-        from claude_bestpractice import drafts
-
-        stamped = {"subject_paths": [{"path": "release.py", "blob": "abc"}, "ci/publish.yml"]}
-        self.assertEqual(["release.py", "ci/publish.yml"], drafts.subject_paths(stamped))
-
-    def test_a_draft_about_nothing_still_falls_back(self):
-        from claude_bestpractice import drafts
-
-        self.assertIn("paths: src/**", drafts.render({"quote": "x", "subject_paths": []}))

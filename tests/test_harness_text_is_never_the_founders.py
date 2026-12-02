@@ -18,7 +18,7 @@ from pathlib import Path
 
 from helpers import BIN, sid
 
-from claude_bestpractice import drafts, founder, plan, sessions, store, verbatim
+from claude_bestpractice import founder, plan, sessions, verbatim
 
 from test_gates import GateCase
 
@@ -51,7 +51,7 @@ class TestTheBlockIsTakenOffWhateverItsName(GateCase):
                                      "prompt": f"{BROWSER}\n{INSTRUCTION}"})
         record = sessions.get(self.ctx(), sid(self.repo, "s1"))
         self.assertEqual(INSTRUCTION, record.task_statement)
-        self.assertEqual([INSTRUCTION], [card.title for card in plan.load_all(self.ctx())])
+        self.assertEqual([], plan.load_all(self.ctx()), "a message opens no card (card 0104)")
 
     def test_a_block_alone_opens_no_card_and_states_no_task(self):
         self.start()
@@ -188,24 +188,6 @@ class TestTheFoundersOwnXmlIsTheirs(GateCase):
         self.assertEqual([], loose)
 
 
-class TestNoDraftIsMadeOfTheHarnesssWords(GateCase):
-    def test_a_harness_block_with_words_of_command_is_not_drafted(self):
-        blocks = (
-            BROWSER,
-            "<ide_opened_file>The user opened rules.md. You must always keep it short."
-            "</ide_opened_file>",
-            "<task-notification><result>From now on the suite runs first</result></task-notification>",
-            "<local-command-caveat>Caveat: never use these outputs unless asked.</local-command-caveat>",
-            "<command-name>/rules</command-name><command-args>must always run the suite</command-args>",
-        )
-        for block in blocks:
-            self.assertIsNone(drafts.classify(block), block)
-            self.assertIsNone(drafts.classify(f"{block}\nок"), block)
-
-    def test_the_founders_words_beside_a_block_are_still_drafted(self):
-        self.assertEqual("rejection", drafts.classify(f"{BROWSER}\nникогда не используй sqlite в проде"))
-
-
 class TestRepairTakesTheBlocksOffWhatWasStored(GateCase):
     REPAIR = "0068-take-harness-blocks-off-the-founders-words"
 
@@ -233,15 +215,9 @@ class TestRepairTakesTheBlocksOffWhatWasStored(GateCase):
         plan.hold(ctx, cards["held"].id, "someone", "feat/x")
         verbatim.keep(ctx, "chat", BROWSER, at=time.time())
         verbatim.keep(ctx, "chat", f"{BROWSER}\n{INSTRUCTION}", at=time.time())
-        inbox = store.tier_b(ctx, drafts.INBOX_FILE)
-        for quote in (" ".join(BROWSER.split()), " ".join(f"{BROWSER} ок".split()),
-                      "никогда не используй sqlite в проде, только postgres"):
-            store.append_jsonl(inbox, {"marker": "rejection", "quote": quote, "branch": "main",
-                                       "session_id": "s1", "created_at": time.time(),
-                                       "subject_paths": [], "seen": 1})
         return cards
 
-    def test_the_repair_strips_statements_cards_words_and_drafts(self):
+    def test_the_repair_strips_statements_cards_and_words(self):
         cards = self.stored()
         self.assertTrue(self.run_repair())
         ctx = self.ctx()
@@ -252,8 +228,6 @@ class TestRepairTakesTheBlocksOffWhatWasStored(GateCase):
         self.assertEqual("work on feat/x", plan.find(ctx, cards["held"].id).title)
         self.assertEqual("<config> parser rewrite", plan.find(ctx, cards["sessions"].id).title)
         self.assertEqual([INSTRUCTION], verbatim.said(ctx, "chat"))
-        self.assertEqual(["никогда не используй sqlite в проде, только postgres"],
-                         [row["quote"] for row in drafts.pending(ctx)])
 
     def test_the_repair_runs_once_to_the_same_end(self):
         self.stored()

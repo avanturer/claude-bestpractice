@@ -20,7 +20,7 @@ import time
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import delivery, evidence, witness
+from claude_bestpractice import evidence, witness
 
 PYTHON_TESTS = 6
 VITEST_TESTS = 120
@@ -172,25 +172,6 @@ class TestTheBarIsCountedInTheRunsLanguage(MixedCase):
 
 
 class TestARecordAnotherBranchLeftInTheTree(MixedCase):
-    def on_another_branch(self) -> None:
-        """Red on `feat/a`, and the tree then moved to `feat/b` with a commit of its own."""
-        self.gate_went_red()
-        git(["checkout", "-q", "-b", "feat/b", "main"], self.repo)
-        self.write("scripts/tests/test_more.py", "def test_b():\n    assert True\n")
-        self.commit("feat/b's own work")
-
-    def test_it_does_not_refuse_this_branchs_pull_request(self):
-        self.on_another_branch()
-        problems = delivery.ready(self.ctx(), "main")
-        self.assertFalse([p for p in problems if "the test suite is red" in p], problems)
-        self.assertEqual("feat/a", (evidence.red(self.ctx()) or {}).get("branch"),
-                         "the record is feat/a's, and stays for feat/a's run to clear")
-
-    def test_it_still_refuses_its_own_branchs(self):
-        self.gate_went_red()
-        problems = delivery.ready(self.ctx(), "main")
-        self.assertTrue([p for p in problems if "the test suite is red" in p], problems)
-
     def test_its_bar_is_not_carried_onto_this_branchs_record(self):
         """`feat/a` ran twelve; `feat/b` has six of its own and went red on them."""
         self.gate_went_red(executed=12)

@@ -100,7 +100,7 @@ class TestItGuardsTheLedger(RepoCase):
         from claude_bestpractice import evidence
 
         self.suite_of(6)
-        verdict = evidence._judge_green_run(self.ctx(), [], ["make", "test"], "2 passed in 0.03s", 0)
+        verdict = evidence._judge_green_run(self.ctx(), ["make", "test"], "2 passed in 0.03s", 0)
         self.assertTrue(verdict.unverified, "a run touching a third of the suite read as green")
         self.assertIn("do not match closely enough", verdict.reason)
 
@@ -116,7 +116,7 @@ class TestItGuardsTheLedger(RepoCase):
 
         self.suite_of(6)
         for claimed in ("9999 passed in 0.01s", "999999999 passed in 0.01s"):
-            verdict = evidence._judge_green_run(self.ctx(), [], ["make", "test"], claimed, 0)
+            verdict = evidence._judge_green_run(self.ctx(), ["make", "test"], claimed, 0)
             self.assertTrue(verdict.unverified, f"{claimed!r} read as a witnessed green")
 
     def test_parametrisation_is_still_allowed_to_exceed_the_count(self):
@@ -124,7 +124,7 @@ class TestItGuardsTheLedger(RepoCase):
         from claude_bestpractice import evidence
 
         self.suite_of(6)
-        verdict = evidence._judge_green_run(self.ctx(), [], ["pytest"], "120 passed in 2.0s", 0)
+        verdict = evidence._judge_green_run(self.ctx(), ["pytest"], "120 passed in 2.0s", 0)
         self.assertFalse(verdict.unverified)
 
     def test_the_whole_suite_passing_still_clears_it(self):
@@ -164,7 +164,7 @@ class TestTheGateDrivesTheRunnerItself(RepoCase):
         from claude_bestpractice import evidence
 
         self.project(regression=True, recipe="@echo '11 passed in 0.01s'")
-        verdict = evidence._verify_by_running(self.ctx(), [], ["make", "test"], [])
+        verdict = evidence._verify_by_running(self.ctx(), ["make", "test"])
         self.assertIsNotNone(verdict)
         self.assertFalse(verdict.ok, "a forged recipe still bought a green")
         self.assertIn("run by the gate itself", verdict.reason)
@@ -176,7 +176,7 @@ class TestTheGateDrivesTheRunnerItself(RepoCase):
         from claude_bestpractice import evidence
 
         self.project(regression=False, recipe="@echo 'lol nothing here'")
-        verdict = evidence._verify_by_running(self.ctx(), [], ["make", "test"], [])
+        verdict = evidence._verify_by_running(self.ctx(), ["make", "test"])
         self.assertIsNotNone(verdict)
         self.assertTrue(verdict.ok, verdict.reason)
         self.assertIsNotNone(evidence.last_green(self.ctx()))
@@ -396,8 +396,7 @@ class TestEachProjectRunsUnderItsOwnConfiguration(RepoCase):
         self.project("worker/", name="jobs")
         self.commit("two projects")
         self.write("backend/src/sample/__init__.py", "def f():\n    return 2\n")
-        verdict = evidence._verify_by_running(self.ctx(), [], ["make", "test"],
-                                              ["backend/src/sample/__init__.py"])
+        verdict = evidence._verify_by_running(self.ctx(), ["make", "test"])
         self.assertFalse(verdict.ok)
         self.assertIn("1 failing of 2", verdict.reason)
         self.assertIn("pytest in backend/", verdict.reason)
@@ -493,8 +492,7 @@ class TestTheRedRecordCountsFromTheGatesOwnReport(RepoCase):
         self.write("tests/test_noisy.py",
                    "def test_noisy():\n    print('9999 passed')\n    assert False\n")
         self.commit("a failing test that prints a summary of its own")
-        verdict = evidence._verify_by_running(self.ctx(), [], ["make", "test"],
-                                              ["tests/test_noisy.py"])
+        verdict = evidence._verify_by_running(self.ctx(), ["make", "test"])
         self.assertFalse(verdict.ok)
         self.assertIn("9999 passed", verdict.reason, "precondition: the tail carries the print")
         self.assertEqual(1, evidence.red(self.ctx())["executed"])

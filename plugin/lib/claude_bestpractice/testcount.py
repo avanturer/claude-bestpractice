@@ -225,6 +225,12 @@ def shortfall(declared: int, executed: int) -> float:
     return max(0.0, (declared - executed) / declared)
 
 
+# How much of the declared suite a run may miss before it stops counting as a witnessed
+# green. Loose on purpose: parametrisation, generated cases and language-specific
+# idioms all make the structural count approximate, and a false accusation here costs
+# the founder a finish. Half the suite going missing is not approximation.
+NARROW_RUN_SHORTFALL = 0.5
+
 # How far above the declared count a run may report before it stops looking like the same
 # suite. Parametrisation genuinely multiplies cases — one `@pytest.mark.parametrize` over
 # twenty inputs is twenty reported tests from one declaration — so the ceiling has to be
@@ -247,7 +253,7 @@ def plausible(declared: int, executed: int) -> bool:
     """
     if declared <= 0 or executed < 0:
         return True
-    if shortfall(declared, executed) >= 0.5:
+    if shortfall(declared, executed) >= NARROW_RUN_SHORTFALL:
         return False
     return executed <= declared * OVERCOUNT_CEILING
 

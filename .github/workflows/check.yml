@@ -61,8 +61,8 @@ jobs:
       - name: A test runner for the gate to drive
         run: |
           python -c "import sys; print(sys.version)"
-          python -m pip install --quiet --disable-pip-version-check pytest
-          echo "pytest is a test-environment dependency; the plugin itself imports only the stdlib"
+          python -m pip install --quiet --disable-pip-version-check pytest pytest-xdist
+          echo "pytest and pytest-xdist (pytest.ini runs -n 4) are test-environment dependencies; the plugin itself imports only the stdlib"
 
       - name: Lint
         run: make lint
@@ -111,11 +111,16 @@ jobs:
           git config --global user.name "ci"
           git config --global init.defaultBranch main
 
+      # pytest-xdist because pytest.ini runs `-n 4`, which pytest alone refuses.
       - name: A test runner
-        run: python -m pip install --quiet --disable-pip-version-check pytest
+        run: python -m pip install --quiet --disable-pip-version-check pytest pytest-xdist
 
       # Stubs (`stub_program`) run through Git for Windows' `sh`, which this runner has on PATH.
       - name: Windows-relevant tests
+        # pytest.ini's -n 4 runs the tests in xdist workers, which do not inherit -X utf8; the
+        # environment variable reaches the workers and every subprocess they start.
+        env:
+          PYTHONUTF8: "1"
         run: >-
           python -X utf8 -m pytest -q
           tests/test_hostos.py

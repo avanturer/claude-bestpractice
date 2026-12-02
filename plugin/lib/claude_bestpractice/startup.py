@@ -327,8 +327,8 @@ def day(stamp: str) -> str:
 # --- what `claude-bp rules` prints --------------------------------------------------------------
 
 def report(ctx: GitContext, home: Path | None = None) -> list[tuple[str, list[str]]]:
-    """`claude-bp rules`' sections about a session's start: the first request by part, the listed
-    skills nobody here read, and the MCP servers nobody here called. Counted, never acted on
+    """`claude-bp rules`' sections about a session's start: the first request by part, and the
+    MCP servers nobody here called. Counted, never acted on
     (decision 0080): each names the switch that is the founder's."""
     found = latest(ctx, home)
     if found is None:
@@ -337,7 +337,6 @@ def report(ctx: GitContext, home: Path | None = None) -> list[tuple[str, list[st
             "listing before the first answer): Claude Code may write one differently now"])]
     out = [(f"A SESSION'S FIRST REQUEST HERE: ~{found.total_tokens:,} tokens "
             f"({found.session[:8]}, {day(found.at)})", _parts(found))]
-    out += _unread_skills(ctx, found, home)
     out += _uncalled_servers(ctx, found, home)
     return out
 
@@ -369,73 +368,6 @@ def _short(command: str) -> str:
     """A hook as the founder knows it: its script's name, or the label a plugin's hook carries."""
     script = re.search(r"([\w.-]+\.(?:sh|py|js|ts|ps1|cmd))\b", command)
     return script.group(1) if script else command[:48]
-
-
-def _unread_skills(ctx: GitContext, found: Startup, home: Path | None) -> list[tuple[str, list[str]]]:
-    from . import skilluse
-
-    began = skilluse.since(ctx)
-    groups = _unread_groups(ctx, found, home) if began else {}
-    if not groups:
-        return []
-    lines = [_group_line(source, named)
-             for source, named in sorted(groups.items(), key=lambda group: -_bytes(group[1]))]
-    count = sum(map(len, groups.values()))
-    total = sum(_bytes(named) for named in groups.values())
-    return [(f"LISTED SKILLS NOBODY HERE READ SINCE {began}: {count}, ~{tokens(total):,} tokens "
-             "in every request", lines)]
-
-
-def _unread_groups(ctx: GitContext, found: Startup, home: Path | None) -> dict[str, list[tuple[str, int]]]:
-    """The listed skills no expansion or read was counted for, by whose they are."""
-    from . import skills, skilluse
-
-    seen = skilluse.counts(ctx)
-    kinds = {item.name: item for item in skills.inventory(ctx.worktree_root, home)}
-    groups: dict[str, list[tuple[str, int]]] = {}
-    for name, size in found.skills:
-        bare = name.partition(":")[2] if name.startswith("bestpractice:") else name
-        if not (sum(seen.get(name, (0, 0))) or sum(seen.get(bare, (0, 0)))):
-            groups.setdefault(_source(kinds.get(name)), []).append((name, size))
-    return groups
-
-
-def _group_line(source: str, named: list[tuple[str, int]]) -> str:
-    shown = ", ".join(name for name, _size in named[:8]) + (
-        f" (+{len(named) - 8} more)" if len(named) > 8 else "")
-    switch = _SWITCH.get(source.partition(":")[0], "")
-    return (f"~{tokens(_bytes(named)):>6,}  {source}, {len(named)}: {shown}."
-            + (f" {switch}." if switch else ""))
-
-
-def _bytes(named: list[tuple[str, int]]) -> int:
-    return sum(size for _name, size in named)
-
-
-def _source(item) -> str:
-    """Whose a listed skill is, by the inventory's kinds. One no source on disk lists is Claude
-    Code's own, or an MCP server's."""
-    from . import skills
-
-    if item is None:
-        return "elsewhere: not on disk here (Claude Code's own, an MCP server's, or a plugin's this does not read)"
-    if item.kind == skills.PLUGIN:
-        return "ours: this plugin's own" if item.origin.startswith("bestpractice@") else \
-            "packs: of this marketplace"
-    return {skills.PROJECT: "project: this repository's", skills.USER: "user: the founder's own",
-            skills.SYNCED: "synced: from the claude.ai account"}.get(item.kind, str(item.kind))
-
-
-_SWITCH = {
-    "project": "`disable-model-invocation: true` in its frontmatter keeps one off the list, "
-               "still typeable as /<name>",
-    "user": "`disable-model-invocation: true` in its frontmatter keeps one off the list, still "
-            "typeable as /<name>",
-    "synced": "Switched off in the claude.ai account they sync from",
-    "packs": "A pack is turned off here by `\"<pack>@claude-bestpractice\": false` in "
-             "`enabledPlugins` of .claude/settings.json (decision 0101)",
-    "ours": "Retired on its read count, which is the founder's call (decision 0080)",
-}
 
 
 def _uncalled_servers(ctx: GitContext, found: Startup, home: Path | None) -> list[tuple[str, list[str]]]:

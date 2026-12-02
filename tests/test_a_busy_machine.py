@@ -49,7 +49,7 @@ def test_writes(db):
 # The same fixture, always broken: a setup that errors for the code's sake errors again.
 BROKEN_SETUP = '''import pytest
 
-DSN = "postgres://billing:Pr0dS3cretPass99" "@db.prod.example.com/billing"
+DSN = "postgres://billing:Pr0dS3cretPass99" "@db.prod.acme.io/billing"
 
 
 @pytest.fixture
@@ -86,7 +86,7 @@ class GateRunCase(RepoCase):
             self.write("busy.flag", "")
 
     def judge(self):
-        return evidence._verify_by_running(self.ctx(), [], ["make", "test"], [])
+        return evidence._verify_by_running(self.ctx(), ["make", "test"])
 
     def kept(self) -> Path:
         return store.tier_a(self.ctx(), evidence.REPORTS_DIR, witness.KEPT_DIR)
@@ -187,8 +187,7 @@ class TestTheReportOfARedRunOutlivesIt(GateRunCase):
     def test_it_is_not_read_back_as_the_projects_report(self):
         self.project(BROKEN_SETUP, busy=False)
         self.judge()
-        self.assertEqual([], [path for path in evidence._reports(
-            self.ctx(), list(config.DEFAULT_ARTIFACT_GLOBS)) if witness.KEPT_DIR in path.parts])
+        self.assertEqual([], [path for path in evidence._reports(self.ctx()) if witness.KEPT_DIR in path.parts])
 
 
 class TestARecordedFailureGivesWayToAPassingReport(RepoCase):
@@ -207,8 +206,7 @@ class TestARecordedFailureGivesWayToAPassingReport(RepoCase):
                             evidence.tree_hash(self.ctx()))
 
     def report(self, passed: bool, age: float = 0.0) -> None:
-        path = evidence.report_path(self.ctx())
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path = self.repo / "junit.xml"
         failures = 0 if passed else 1
         path.write_text(f'<testsuite tests="1" failures="{failures}" errors="0" skipped="0">'
                         '<testcase classname="t" name="a"/></testsuite>', encoding="utf-8")
@@ -219,7 +217,7 @@ class TestARecordedFailureGivesWayToAPassingReport(RepoCase):
         self.configure(test_command=self.PASSES)
         cfg = config.load(self.ctx())
         plan = suites.for_changes(self.ctx(), cfg, ["src/app.py"])
-        return evidence.verify(self.ctx(), cfg.artifact_globs, ["src/app.py"], cfg.test_command, plan)
+        return evidence.verify(self.ctx(), ["src/app.py"], cfg.test_command, plan)
 
     def test_a_report_of_a_pass_since_runs_it_for_real(self):
         self.report(passed=True)
@@ -254,7 +252,7 @@ class TestTheGatesOwnRunKeepsItsCacheOutOfTheTree(RepoCase):
         self.write("pytest.ini", "[pytest]\n")
         self.write("tests/test_a.py", PASSING)
         self.commit("tests")
-        self.assertTrue(evidence._verify_by_running(self.ctx(), [], ["make", "test"], []).ok)
+        self.assertTrue(evidence._verify_by_running(self.ctx(), ["make", "test"]).ok)
         self.assertEqual([], list(self.repo.rglob(".pytest_cache")))
 
 

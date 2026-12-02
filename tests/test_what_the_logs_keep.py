@@ -16,7 +16,7 @@ from unittest import mock
 
 from helpers import RepoCase, git, stub_program
 
-from claude_bestpractice import board, evidence, migrate, plan, pullrequest, store
+from claude_bestpractice import board, evidence, plan, pullrequest, store
 
 DAY = 24 * 3600
 
@@ -298,21 +298,3 @@ class TestANumberNoHookHeard(LogCase):
 
         self.assertEqual(0, pullrequest.learn_missing_number(ctx, "feat/x"))
 
-
-class TestTheRepair(LogCase):
-    def test_it_settles_and_cuts_at_once(self):
-        ctx = self.ctx()
-        pullrequest.opened(ctx, "feat/x", "main", "s1")
-        pullrequest.learn_number(ctx, "feat/x", 41)
-        self.trunk_says("Add the thing (#41)")
-        store.write_json(store.tier_b(ctx, "green", "feat-gone.json"), {"command": ["x"]})
-
-        said = migrate._cut_the_logs_down_to_what_is_live(ctx)
-
-        self.assertIn("settled 1 pull request(s)", said)
-        self.assertIn("1 record(s) of branches that are gone", said)
-        self.assertEqual(1, len(self.rows(pullrequest.PR_FILE)))
-        self.assertEqual("", migrate._cut_the_logs_down_to_what_is_live(self.ctx()))
-
-    def test_it_is_a_registered_repair(self):
-        self.assertIn("0043-cut-the-logs-down-to-what-is-live", migrate._REPAIRS)
