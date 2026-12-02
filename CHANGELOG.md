@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.29.4
+
+- **`founder-defaults`, delegation** (card 0118, decision 0172): work on the same card goes on in
+  the agent that did it, through `SendMessage`; a different card gets a new agent, however
+  related. The planner runs first on a bug whose cause the card does not name, or on a path the
+  merge gate counts as risky (`mergecheck._RISKY_WORDS`, `_RISKY_NAMES`,
+  `projectfiles.is_migration_path`), not on "any card past a small, clear change". The bullet
+  that had the main session write a small change itself goes. On a card with no planner the
+  implementer writes the failing test first, then the code; `implementer.md` says so too.
+- **`founder-defaults`** (card 0116): before relying on Claude Code docs or settings, check the
+  newest released version and read that version's docs, not the installed one's.
+- **`web-researcher` lists the user-level Parallel tools** (`mcp__parallel__web_search`,
+  `mcp__parallel__web_fetch`) beside the plugin's own: where the plugin's Parallel server is
+  denied, 28 runs made 0 Parallel calls.
+
 ## v2.29.3
 
 - **A Poll right after an empty Poll is refused once** (card 0119, decision 0171): in Claude Code
