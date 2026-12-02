@@ -60,6 +60,10 @@ you. They decide your scope, whatever the prompt says about it.
 - **"Review the whole diff again after an earlier review"**: review the whole diff as above,
   for the reason the brief gives, and check the quoted findings too.
 
+A blocking finding in a change that itself fixed an earlier finding is marked `cascade`: instead of
+a patch, name what to delete, or the simpler design, with line numbers. A fix of a fix is the
+design asking to change.
+
 Your verdict covers the diff as it stands either way, so report every blocking finding you
 see, old or new.
 

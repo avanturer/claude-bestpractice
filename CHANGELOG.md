@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.29.1
+
+The independent reviewer's follow-ups to v2.29.0 (card 0110).
+
+- **A fix of a fix is a `cascade`**: `independent-reviewer` marks a blocking finding in a change
+  that itself fixed an earlier finding `cascade`, and names what to delete or the simpler design,
+  with line numbers, instead of a patch.
+- **`rm` reads its operands as the shell does** (card 0109): `rm -f '<dir>'/x` was read off the
+  text with quoted spans blanked as `/x`, and `'/tmp/x'/'y'` as `/`, refused as a parent of the
+  plugin's state. `unlink`, `shred` and `truncate` with it; `sed -i` and `mkdir` were right.
+- **Timing asserts that failed under load**: in-process bounds count process time; the redaction
+  gate's wall-clock bound goes (the scan is bounded in process); the grace test counts the gate's
+  `time.sleep` calls; the dead-holder lock test waits up to 60 s and asserts 10.
+
 ## v2.29.0
 
 Stabilization: less context, faster checks, the same gates. Each pull request of the chain adds

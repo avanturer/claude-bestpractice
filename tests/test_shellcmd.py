@@ -348,9 +348,9 @@ class TestALineIsReadOnceAndInLinearTime(unittest.TestCase):
     def test_one_long_quoted_argument_is_read_in_linear_time(self):
         """Measured where this was written: 5.1 s through the stock lexer, 0.23 s grown in place."""
         body = "x" * 600_000
-        started = time.monotonic()
+        started = time.process_time()
         parsed = shellcmd.segments(f"git commit -m '{body}'")
-        self.assertLess(time.monotonic() - started, 3.0)
+        self.assertLess(time.process_time() - started, 3.0)
         self.assertEqual([["git", "commit", "-m", body]], parsed)
 
 

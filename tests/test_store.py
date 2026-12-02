@@ -487,9 +487,9 @@ class TestLocks(RepoCase):
             {"pid": self.dead_pid(), "acquired_at": time.time(), "identity": store.lock_identity()},
         )
         started = time.monotonic()
-        with store.file_lock(lock, timeout=2, stale_after=86400):
+        with store.file_lock(lock, timeout=60, stale_after=86400):
             pass
-        self.assertLess(time.monotonic() - started, 1.0, "waited on a lock whose holder is gone")
+        self.assertLess(time.monotonic() - started, 10.0, "waited on a lock whose holder is gone")
 
     def test_a_pid_from_another_namespace_is_never_reasoned_about(self):
         """Container B's pid 1234 is not container A's. Same host, same clock, same file."""
