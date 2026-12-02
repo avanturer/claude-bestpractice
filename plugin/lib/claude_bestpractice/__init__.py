@@ -18,7 +18,41 @@ __version__ = "2.29.0"
 PLUGIN = "bestpractice"
 MARKETPLACE = "claude-bestpractice"
 
-MIN_PYTHON = (3, 9)
+# The oldest Python the hooks run on, and the oldest python.org still supports (decision 0170).
+# The floor follows python.org one release after SessionStart has told the projects below it;
+# the workflows, `install.sh` and the READMEs are held to MIN_PYTHON by
+# tests/test_an_old_python_is_told_to_upgrade.py.
+MIN_PYTHON = (3, 10)
+SUPPORTED_FROM = (3, 11)
+
+PYTHON_UPGRADE = (
+    "Upgrade this project's Python to {need} or newer where it is pinned (`mise.toml`, "
+    "`.python-version`, `requires-python` in `pyproject.toml`, the venv first on PATH), "
+    "recreate the venv, raise the project's CI matrix to match, and run the project's tests."
+)
+
+
+def _below_the_floor():
+    """Under a Python older than MIN_PYTHON, say so in one line and end the command before a
+    module that needs a newer one is imported. A hook exits 0: `pre-tool` is on `onFailure:
+    block`, so crashing on a newer syntax would refuse every call in that project. SessionStart's
+    stdout reaches the model; a command of the founder's (`claude-bp*`) exits 1. Kept to what
+    any Python 3 parses: no annotations, no f-strings."""
+    import os
+    import sys
+
+    if sys.version_info >= MIN_PYTHON:
+        return
+    name = os.path.basename(sys.argv[0]) if sys.argv else ""
+    line = ("claude-bestpractice: this project's hooks run on Python %d.%d at %s, older than the "
+            "%d.%d its gates need, so they are off. " % (sys.version_info[:2] + (sys.executable,)
+                                                        + MIN_PYTHON)
+            + PYTHON_UPGRADE.format(need="%d.%d" % SUPPORTED_FROM))
+    print(line, file=sys.stdout if name == "session-start" else sys.stderr)
+    sys.exit(1 if name.startswith("claude-bp") else 0)
+
+
+_below_the_floor()
 
 
 def _speak_utf8() -> None:

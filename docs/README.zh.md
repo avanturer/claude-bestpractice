@@ -7,7 +7,7 @@
 [![version](https://img.shields.io/badge/version-2.29.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#已验证)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#已验证)
-[![python](https://img.shields.io/badge/python-3.9%2B-blue)](#运行要求)
+[![python](https://img.shields.io/badge/python-3.10%2B-blue)](#运行要求)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#运行要求)
 [![context](https://img.shields.io/badge/常驻上下文-247%20tokens-blue)](#运行要求)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](../LICENSE)
@@ -495,11 +495,11 @@ claude plugin install bestpractice@claude-bestpractice
 
 ## 运行要求
 
-Python 3.9+ 和 git。**没有任何其他依赖，这是硬约束**——这些 hook 在每一次工具调用时
+Python 3.10+ 和 git。**没有任何其他依赖，这是硬约束**——这些 hook 在每一次工具调用时
 都会运行，所以依赖树意味着延迟、额外的失败模式，以及一个供应链攻击面，而这个组件的
 全部职责恰恰就是可信。此约束在 CI 中强制执行。
 
-已在 Python 3.9、3.11 和 3.13 上测试。`claude plugin validate --strict` 在
+已在 Python 3.10、3.11 和 3.13 上测试。`claude plugin validate --strict` 在
 Claude Code 2.1.330 上通过，并且 `make check` 每次运行都会重新询问 CLI（`tools/check_manifests.py`）。
 
 在任何较新的 Claude Code 上都能工作；有两项功能需要版本下限，而且两者都是**静默**失效的，

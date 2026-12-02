@@ -5,6 +5,12 @@
 Stabilization: less context, faster checks, the same gates. Each pull request of the chain adds
 its items below; the founder merges the chain whole.
 
+- **The Python floor is 3.10, one number** (card 0111, decision 0170): Ubuntu 26.04, now
+  `ubuntu-latest`, has no 3.9, and every release shard failed to set it up. `MIN_PYTHON` is held
+  by tests to the workflows, `install.sh` and the READMEs. Below it every hook says so in one
+  line and lets the call through, instead of `pre-tool` refusing every call on a syntax error.
+  Below `SUPPORTED_FROM` (3.11, python.org's oldest) SessionStart tells the session how to
+  raise the project's Python. The stdlib lint's own 3.9 module list goes.
 - **Decision records leave the rules Claude Code auto-loads** (card 0101, decision 0160): they live
   in `.claude/decisions/`, and every reader still reads `.claude/rules/decisions/`. Reading
   `plugin/bin/pre-tool` loaded 55 records, about 33k tokens. The index stays in the rules. The

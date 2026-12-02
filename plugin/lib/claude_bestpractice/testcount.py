@@ -403,7 +403,7 @@ def pytest_section(name: str, text: str, section: str) -> Any:
     """`section` of pytest's config file `name`, as `freeze.runner_section` reads it, and a TOML
     file below Python 3.11, which has no `tomllib`, by the plugin's own `manifests.toml`.
 
-    What a project configures pytest to do is read the same on every Python: on 3.9 its
+    What a project configures pytest to do is read the same on every Python: on 3.10 its
     `python_files` and `-n` in `pyproject.toml` went unread. A freeze's stamp still hashes such a
     file whole there (`freeze.section_hash`, decision 0135): stricter, which a stamp may be.
     Imported lazily, since `freeze` imports this module. Raises what the readers raise."""

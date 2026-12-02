@@ -7,7 +7,7 @@
 [![version](https://img.shields.io/badge/version-2.29.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#verified)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#verified)
-[![python](https://img.shields.io/badge/python-3.9%2B-blue)](#requirements)
+[![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![context](https://img.shields.io/badge/always--on%20context-247%20tokens-blue)](#context-cost)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -764,11 +764,11 @@ both off switches carry over unchanged; the in-session commands are `/bestpracti
 
 ## Requirements
 
-Python 3.9+ and git. **No other dependency, by constraint** — these hooks run on every
+Python 3.10+ and git. **No other dependency, by constraint** — these hooks run on every
 tool call, so a dependency tree is latency, an extra failure mode and a supply-chain
 surface for the component whose whole job is to be trustworthy. Enforced in CI.
 
-Tested on Python 3.9, 3.11 and 3.13. `claude plugin validate --strict` passes against
+Tested on Python 3.10, 3.11 and 3.13. `claude plugin validate --strict` passes against
 Claude Code 2.1.330, and `make check` asks the CLI again on every run (`tools/check_manifests.py`).
 
 Everything works on any recent Claude Code; two features need a floor, and both fail

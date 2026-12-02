@@ -38,7 +38,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, config, hookio, hostos  # noqa: E402
+from claude_bestpractice import MIN_PYTHON, __version__, config, hookio, hostos  # noqa: E402
 
 GREEN = "\033[32m" if sys.stdout.isatty() else ""
 RED = "\033[31m" if sys.stdout.isatty() else ""
@@ -142,8 +142,9 @@ def start_session(repo: Path, session_id: str) -> subprocess.CompletedProcess:
 
 def check_environment() -> Result:
     problems = []
-    if sys.version_info < (3, 9):
-        problems.append(f"python {sys.version_info.major}.{sys.version_info.minor} < 3.9")
+    if sys.version_info < MIN_PYTHON:
+        problems.append(f"python {sys.version_info.major}.{sys.version_info.minor} < "
+                        f"{'.'.join(map(str, MIN_PYTHON))}")
     if not shutil.which("git"):
         problems.append("git not on PATH")
     claude = shutil.which("claude")

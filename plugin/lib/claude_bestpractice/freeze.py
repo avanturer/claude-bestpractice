@@ -37,7 +37,7 @@ from typing import Any
 
 try:
     import tomllib
-except ImportError:  # Python 3.9 and 3.10 have no TOML reader: `section_hash` hashes the file whole.
+except ImportError:  # Python 3.10 has no TOML reader: `section_hash` hashes the file whole.
     tomllib = None  # type: ignore[assignment]
 
 from . import hostos, plan, projectfiles, store, testcount, witness

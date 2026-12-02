@@ -27,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import MARKETPLACE, PLUGIN, __version__, hostos
+from . import MARKETPLACE, PLUGIN, PYTHON_UPGRADE, SUPPORTED_FROM, __version__, hostos
 
 # `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`, written by the CLI. Matched
 # rather than assumed: a checkout has a parent directory too, and it is not a version.
@@ -266,6 +266,18 @@ def stale_line(root: Path | None = None, home: Path | None = None) -> str:
             "up the copy that replaced it."
         )
     return ""
+
+
+def python_line() -> str:
+    """One line for the board where the hooks run on a Python python.org no longer supports, and
+    empty everywhere else. The project's own pin chose that Python, so the session that reads
+    this is the one placed to raise it (decision 0170)."""
+    if sys.version_info >= SUPPORTED_FROM:
+        return ""
+    have = ".".join(str(part) for part in sys.version_info[:3])
+    return (f"\nthis project's hooks run on Python {have} at {sys.executable}, which python.org no "
+            "longer supports, and a coming release of claude-bestpractice stops taking it. "
+            + PYTHON_UPGRADE.format(need="%d.%d" % SUPPORTED_FROM))
 
 
 def update_command() -> str:
