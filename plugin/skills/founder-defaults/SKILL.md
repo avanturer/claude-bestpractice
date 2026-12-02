@@ -102,7 +102,9 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
 path in a tree with no tests frozen is told so once.
 
 - **Who writes what** **[advisory]**: related work goes on in the same agent through
-  `SendMessage`, not a new one, except review. Whatever goes into a branch's commit is written by
+  `SendMessage`, not a new one, except review, and except an agent idle 8 minutes or more asked for
+  one command or check: a fresh agent does that (measured: warm under 4 minutes, 0.7-5k; cold
+  past 8, 89-244k). Whatever goes into a branch's commit is written by
   that branch's `implementer`, even three lines; you write only what no commit carries (scratchpad,
   cards). The first review is a fresh `independent-reviewer`; after a fix a new one reads only what
   changed, its brief handing it the earlier findings; the same one gets only a question about the
