@@ -551,7 +551,7 @@ def cmd_verify(ctx) -> int:
 
 def cmd_freeze(ctx, args) -> int:
     """Freeze a card's acceptance tests in this tree before the code, or show every card's freeze
-    here. A change to them after waits at the merge for a reviewer's verdict (decision 0164)."""
+    here. A change to them after waits at the merge for a reviewer's verdict (decision 0165)."""
     from claude_bestpractice import freeze
 
     if args.card:

@@ -32,9 +32,9 @@ its items below; the founder merges the chain whole.
 - **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,
   «ок»). The record keeps them, and `+merge`, `+migration` and `+release` still count for the gates.
 - **Cut** (card 0105, decision 0164): the map handed to each subagent's task and its cache
-  (repair 0073); the skill packs, `curated`, `claude-bp skills` and the skill counting, about
+  (repair 0074); the skill packs, `curated`, `claude-bp skills` and the skill counting, about
   1,110 always-on tokens in every session (the plugin uninstalls `curated` where it installed it,
-  Claude Code removes the packs at the next start); `review-commit` (repair 0072 removes the
+  Claude Code removes the packs at the next start); `review-commit` (repair 0073 removes the
   reports git does not track and the board items it opened; a repair deletes nothing committed). `landing-not-slop` stays, installed on request:
   `claude plugin install landing-not-slop@claude-bestpractice`.
 - **One hook process per batch of edits, not three per edit**: the project's linter reads the
@@ -75,7 +75,7 @@ its items below; the founder merges the chain whole.
   `unverified.jsonl`, `decision-inbox.jsonl`, `unverified-*` items and `artifact_globs`. A
   committed one stays and is no longer read. Repairs 0008, 0010, 0039 and 0045 are deleted.
 - **A frozen test is judged by the review of its diff, not refused at write** (card 0106, decision
-  0164). `claude-bp freeze` still runs the tests, refuses ones that pass, and keeps each one's
+  0165). `claude-bp freeze` still runs the tests, refuses ones that pass, and keeps each one's
   blob. Gone: the write refusal, `+refreeze`, `--lift`, `--restore`, the amend window, the walk
   of helpers a test reaches, and the Stop's verdict over a moved freeze. At the merge, at any size,
   an `independent-reviewer` is needed when the diff changes or deletes a test the merge-base had,

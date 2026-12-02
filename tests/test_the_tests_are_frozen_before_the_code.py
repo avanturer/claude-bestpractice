@@ -3,7 +3,7 @@
 The founder's plan: «Тест обязан падать до кода. Падение на импорте нового символа
 засчитывается. Для рефакторинга — тесты зелёные на базовом коммите.» (decision 0121) And since
 card 0106: «Отказа при записи и слова `+refreeze` больше нет.» A change to a frozen test is
-judged by the review of the diff at the merge (decision 0164,
+judged by the review of the diff at the merge (decision 0165,
 `tests/test_a_frozen_test_is_judged_by_its_review.py`).
 """
 

@@ -1173,7 +1173,7 @@ def drop_untracked(tree: Path, paths: list[Path]) -> int:
 
     The one way a repair deletes in a working tree. A tracked file is the founder's commit:
     deleted, it sits in every tree as ` D` that no card claims, and the Stop gate refuses the
-    turn (repairs 0070, 0072). Nothing goes when git cannot say what it tracks."""
+    turn (repairs 0070, 0073). Nothing goes when git cannot say what it tracks."""
     try:
         done = subprocess.run(["git", "--literal-pathspecs", "clean", "-f", "-d", "-x", "--",
                                *(str(path) for path in paths)],

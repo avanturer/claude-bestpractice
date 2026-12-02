@@ -1671,7 +1671,7 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
 
 def _unfreeze(ctx: GitContext, task_id: str) -> None:
     """A card withdrawn ends the freeze of its tests in every tree: no pull request carries its
-    work. A card done keeps it until its branch merges, and a pause keeps it (decision 0164)."""
+    work. A card done keeps it until its branch merges, and a pause keeps it (decision 0165)."""
     from . import freeze
 
     with contextlib.suppress(OSError):

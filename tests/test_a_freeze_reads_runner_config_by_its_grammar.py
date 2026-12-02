@@ -7,7 +7,7 @@ section read as a change. Now TOML is read with `tomllib` and INI with `configpa
 hash is of what they say. Below Python 3.11, where there is no `tomllib`, `pyproject.toml` is
 hashed whole: stricter, never looser. `vite.config.*` holds vitest's `test:` block, and is a
 runner's file as the other runner configs are. The merge asks a reviewer of a section that moved
-(decision 0164).
+(decision 0165).
 """
 
 from __future__ import annotations

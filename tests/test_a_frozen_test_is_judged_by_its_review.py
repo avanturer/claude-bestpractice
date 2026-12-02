@@ -1,4 +1,4 @@
-"""A frozen test is judged by the review of its diff, not refused at write (card 0106, 0164).
+"""A frozen test is judged by the review of its diff, not refused at write (card 0106, 0165).
 
 The plan, B2: «На мерже обязательное ревью при любом размере PR, если изменён или удалён тест-файл,
 бывший на merge-base; если новый замороженный файл отличается от blob; если сдвинулась секция

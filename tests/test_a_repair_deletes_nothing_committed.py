@@ -1,6 +1,6 @@
 """No repair deletes a file the founder committed (#468 review).
 
-Repairs 0070 and 0072 removed committed files: every tree was left with a ` D` no card claims,
+Repairs 0070 and 0073 removed committed files: every tree was left with a ` D` no card claims,
 and the Stop gate refused the turn. A repository where the files of `WRITTEN`, what the repairs
 that delete in a tree take away, are committed, in the main checkout and a linked tree, runs
 every repair of `migrate._REPAIRS` and is left clean. A repair that deletes in a tree goes
@@ -23,7 +23,9 @@ from claude_bestpractice.gitctx import resolve
 A = store.TIER_A_DIRNAME
 # What earlier versions wrote into a tree, by the repair that takes it away.
 WRITTEN = {
-    f"{A}/reviews/20261130-1200.md": "# review\n",                   # 0072
+    f"{A}/reviews/20261130-1200.md": "# review\n",                   # 0073
+    # Repair 0070 moved a committed record out of the rules; it went with card 0101, and none does.
+    ".claude/rules/decisions/0001-a-decision.md": "# A decision\n",
     f"{A}/stage/reached-3.json": "{}\n",                             # 0064
     f"{A}/review-dismissed.json": "{}\n",                            # 0065
     f"{A}/checkpoints/20261130-1200.md": "# checkpoint\n",           # 0025
@@ -46,7 +48,7 @@ class TestEveryRepairLeavesACommittedTreeClean(RepoCase):
         self.assertLessEqual({"0026-forget-a-red-suite-that-never-ran",
                               "0064-take-out-what-the-cut-features-left",
                               "0065-clear-what-the-stop-refusals-left",
-                              "0072-let-go-of-the-commit-review"}, ran)
+                              "0073-let-go-of-the-commit-review"}, ran)
         for tree in (self.repo, linked):
             self.assertEqual("", git(["status", "--porcelain"], tree).strip(), tree)
             for rel in WRITTEN:

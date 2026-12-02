@@ -495,7 +495,7 @@ def _a_switch(key: str) -> bool:
 # looked at and may land — the assistant then opens, checks and merges on its own, which
 # is the whole point. `+release` says one promotion to production may happen, `+migration`
 # one destructive statement. Each is spent immediately, so none can become a standing grant.
-# A change to a frozen test needs no word: a reviewer judges it (decision 0164). `+nopr` grants
+# A change to a frozen test needs no word: a reviewer judges it (decision 0165). `+nopr` grants
 # nothing: it stands down the Stop gate's demand for a pull request on the branch the chat
 # was on when it was said, and is kept by that chat (decision 0128).
 #

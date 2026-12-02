@@ -24,7 +24,7 @@ class TestTheTaskMapLeavesNothing(RepoCase):
         self.assertIn("repomap-facts.json", migrate._let_go_of_the_task_map(ctx))
         self.assertFalse(store.tier_b(ctx, "repomap-facts.json").exists())
         self.assertEqual("", migrate._let_go_of_the_task_map(ctx))
-        self.assertIn("0073-let-go-of-the-task-map", migrate._REPAIRS)
+        self.assertIn("0074-let-go-of-the-task-map", migrate._REPAIRS)
 
     def test_a_spawn_is_handed_no_map(self):
         from claude_bestpractice import repomap
@@ -55,7 +55,7 @@ class TestTheCommitReviewLeavesNothing(RepoCase):
         self.assertEqual("", migrate._let_go_of_the_commit_review(ctx))
 
     def test_it_is_a_repair(self):
-        self.assertIn("0072-let-go-of-the-commit-review", migrate._REPAIRS)
+        self.assertIn("0073-let-go-of-the-commit-review", migrate._REPAIRS)
 
 
 class TestTheLandingSkillIsInstalledOnRequest(unittest.TestCase):

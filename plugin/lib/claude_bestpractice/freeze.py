@@ -9,7 +9,7 @@ on the baseline code, with no product file changed since the baseline.
 The record, in Tier B, one per tree AND card (`record_path`, the only place a freeze file is
 named), holds each acceptance test's git blob, written into the object store, and the branch it
 was made on. Nothing refuses a write to a frozen test, and the Stop does not read the freeze
-(decision 0164): the merge does. A pull request whose diff changes or deletes a test the
+(decision 0165): the merge does. A pull request whose diff changes or deletes a test the
 merge-base had, holds a frozen test away from its blob or not at all, touches a runner's file
 (`frozen_by_name`) or moves a runner's section (`_SECTIONS`, by `section_hash`) waits for an
 `independent-reviewer`'s verdict on it at any size (`changed_tests`, `mergecheck._route`), and

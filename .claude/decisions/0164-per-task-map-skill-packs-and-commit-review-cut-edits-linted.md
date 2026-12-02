@@ -8,11 +8,11 @@ supersedes: 0074, 0080, 0099, 0101, 0110, 0152
 ## Decision
 Cut (card 0105, founder: «кардинально удалять можно»): **the map handed to each subagent's task**
 (`for_a_task`, `generate`, its cache; `scan`/`build_graph`/`pagerank` stay for `onboard`;
-repair 0073); **the skill packs and `curated`** with `skills.py`, `skilluse.py`, the vendoring
+repair 0074); **the skill packs and `curated`** with `skills.py`, `skilluse.py`, the vendoring
 tools and skill counting (supersedes 0080, 0099, 0101 and 0100, 0110, 0152; `selfupdate`
 uninstalls `curated` where it installed it; `landing-not-slop` stays as its own plugin under
 `extras/`; the weekly job watches only gitleaks, 0142); **`review-commit`** (supersedes 0074;
-repair 0072); **`pr-opened` at PostToolUse for edits**: PostToolBatch's `tool_calls` carry each
+repair 0073); **`pr-opened` at PostToolUse for edits**: PostToolBatch's `tool_calls` carry each
 edit's `new_string` and no patch (measured on 2.1.333), so the lines are the hunks of
 `git diff -U0 HEAD` of each file it wrote; a file git does not track, or a branch with no
 commit, is the whole file. Revises 0112's mechanism, not its rule. A repair deletes in a working

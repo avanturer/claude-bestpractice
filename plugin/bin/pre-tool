@@ -2661,7 +2661,7 @@ def main() -> None:
                 )
 
         # A risky path written with nothing frozen: said once per tree, refused never (#428). A
-        # frozen test is not refused here: the merge asks a review of a change to it (decision 0164).
+        # frozen test is not refused here: the merge asks a review of a change to it (decision 0165).
         risk_noted = freeze.unplanned_risk(ctx, writing_now)
 
         protected = [rel for rel in writing_now if _protected_state(rel)]
