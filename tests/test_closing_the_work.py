@@ -733,13 +733,11 @@ class TestBranchesAndPullRequestsNothingIsMoving(TreeCase):
 
 class TestTheBoardSaysIt(TreeCase):
     def board(self) -> str:
-        import json
-
-        proc = self.run_hook("session-start", {
+        """What a session start kept for `claude-bp status`, where trees are named (card 0101)."""
+        self.run_hook("session-start", {
             "session_id": "s9", "hook_event_name": "SessionStart", "source": "startup",
         })
-        payload = json.loads(proc.stdout or "{}")
-        return payload.get("hookSpecificOutput", {}).get("additionalContext", "")
+        return self.housekeeping()
 
     def test_the_merged_tree_is_on_the_board_with_the_command(self):
         tree = self.add_worktree("left-behind")

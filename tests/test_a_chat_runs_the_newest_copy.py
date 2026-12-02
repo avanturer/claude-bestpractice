@@ -260,8 +260,13 @@ class TestTheNextSessionStartSaysWhatItBrought(GateCase):
         (data / selfupdate.STATE).write_text(json.dumps({"finished_at": 1.0, "told": False, "ran": [
             {"call": "plugin update bestpractice@claude-bestpractice --scope user", "exit": 0,
              "said": 'Plugin "bestpractice" updated from 2.18.0 to 2.19.0 for scope user.'}]}))
+        from claude_bestpractice import board
+
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(data)}):
-            first, second = self.start().stdout, self.start().stdout
+            self.start()
+            first = " ".join(board.housekeeping(self.ctx()))
+            self.start()
+            second = " ".join(board.housekeeping(self.ctx()))
         self.assertIn("updated itself: bestpractice@claude-bestpractice", first)
         self.assertNotIn("updated itself", second)
 

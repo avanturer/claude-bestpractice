@@ -308,8 +308,8 @@ class TestPullRequestReadiness(DeliveryCase):
         request opened without them."""
         from claude_bestpractice import delivery
 
-        self.write(".claude/rules/decisions/0001-keep-the-importer.md", "decided\n")
-        self.assertIn("there are uncommitted changes: .claude/rules/",
+        self.write(".claude/decisions/0001-keep-the-importer.md", "decided\n")
+        self.assertIn("there are uncommitted changes: .claude/decisions/",
                       delivery.ready(self.ctx(), "main"))
 
     def test_an_edited_settings_file_is_uncommitted_work(self):

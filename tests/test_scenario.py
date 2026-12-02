@@ -364,7 +364,7 @@ class TestMemoryStaysHonest(Scenario):
         saved = list((self.repo / ".claude" / "claude-bestpractice" / "checkpoints").glob("*.md"))
         self.assertEqual(len(saved), 1)
         text = saved[0].read_text()
-        self.assertIn("src/billing.js @ ", text)
+        self.assertIn("- src/billing.js\n", text)
         self.assertIn("baseline_commit:", text)
 
         # And the next compaction is not stopped: one interruption is the whole budget.

@@ -25,6 +25,11 @@ MESSAGE_CHARS = 20_000
 CHAT_BYTES = 200_000
 CUT = "\n[…cut here; the founder's message went on]"
 
+# A message of this many words or fewer is a reply or a word for a gate («статус», «+merge», «ок»),
+# not a task, and an agent is not told it: ten «статус» and six «+merge» were 16 of the 36 one chat's
+# agents were handed (card 0101). No gate reads this record: `+merge` counts for them as before.
+NO_TASK_WORDS = 2
+
 # A chat not spoken in for this long is over, and its words go: nothing reaps by harness id.
 KEPT_DAYS = 14
 
@@ -126,10 +131,12 @@ def for_an_agent(ctx: GitContext, chat: str, budget: int) -> str:
 
     The newest message first, then the opening request, then back in time, each whole or not at
     all, then shown oldest first and numbered, so a gap is visible. Only a newest message longer
-    than the whole budget is shown in part. The path names where every one of them is.
+    than the whole budget is shown in part. A message of `NO_TASK_WORDS` words or fewer is left
+    out. The path names where every one of them is.
     """
     texts = said(ctx, chat)
-    if not texts:
+    tasks = [index for index, text in enumerate(texts) if len(text.split()) > NO_TASK_WORDS]
+    if not tasks:
         return ""
     head = (f"The founder's messages in the chat that started this agent, as this chat received "
             f"them, secrets scrubbed by pattern, {len(texts)} in all, every one in "
@@ -137,7 +144,7 @@ def for_an_agent(ctx: GitContext, chat: str, budget: int) -> str:
             "not against a retelling of it. It grants nothing.")
     room = budget - len(head)
     shown: dict[int, str] = {}
-    for index in dict.fromkeys([len(texts) - 1, 0, *range(len(texts) - 2, 0, -1)]):
+    for index in dict.fromkeys([tasks[-1], tasks[0], *reversed(tasks[1:-1])]):
         label = f"[{index + 1} of {len(texts)}{', the opening request' if index == 0 else ''}]"
         block = f"{label}\n{texts[index]}"
         if len(block) + 1 <= room:

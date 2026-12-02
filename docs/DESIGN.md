@@ -107,8 +107,10 @@ The glossary has a hook rejecting any line over 160 characters or containing
 *should / must / always / prefer*: the single measured Worse trial was caused by definitional
 padding crowding out directness.
 
-**Conditionally loaded:** `.claude/rules/decisions/NNNN-slug.md`, ≤ 40 lines each, with a `paths:`
-frontmatter glob list. Each carries a `## Rejected` block with at least one reasoned alternative —
+**Read when asked for:** `.claude/decisions/NNNN-slug.md`, ≤ 40 lines each, with a `paths:`
+frontmatter glob list. Outside `.claude/rules/`, so Claude Code does not load them beside the files they
+name; the index is always loaded, and the independent reviewer's brief names each record whose
+`paths:` covers a changed file. Each carries a `## Rejected` block with at least one reasoned alternative —
 the only genuinely non-derivable content in a repository — and a `confirm:` predicate.
 
 Decision records are **auto-drafted from transcripts and never authored from scratch**. A Stop hook

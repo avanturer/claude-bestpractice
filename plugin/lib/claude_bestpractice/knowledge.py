@@ -20,6 +20,7 @@ dead APIs on 15 of 17 samples, where no retrieval at all produced 0 of 17.
 
 from __future__ import annotations
 
+import fnmatch
 import re
 import time
 from dataclasses import dataclass, field
@@ -30,7 +31,19 @@ from .gitctx import GitContext
 
 RULES_DIR = ".claude/rules"
 DOMAIN_DIR = ".claude/domain"
-DECISIONS_DIR = ".claude/rules/decisions"
+# Outside `.claude/rules/`, which Claude Code loads beside every file a record's `paths:` names:
+# reading `plugin/bin/pre-tool` loaded 55 records, ~33k tokens, into whoever read it (card 0101).
+# The index stays in the rules; a record is read when it is asked for, and named to a reviewer.
+DECISIONS_DIR = ".claude/decisions"
+# Where records were before. Read, never written: a branch cut before the move still adds one
+# there, and a reader that skipped it would lose it or number over it. Nothing moves them for
+# the founder: a session told at its start (`records_to_move_line`) moves them as its work.
+DECISIONS_UNDER_RULES = ".claude/rules/decisions"
+DECISIONS_DIRS = (DECISIONS_DIR, DECISIONS_UNDER_RULES)
+# The move, in the tree it is run in, and the index rebuilt from where the records then stand.
+# `git add` first: `git mv` of a glob holding one record git does not track yet moves none of them.
+MOVE_RECORDS = (f"mkdir -p {DECISIONS_DIR} && git add -- {DECISIONS_UNDER_RULES} "
+                f"&& git mv {DECISIONS_UNDER_RULES}/* {DECISIONS_DIR}/ && claude-bp-knowledge index")
 
 PRODUCT = "product.md"
 GLOSSARY = "glossary.md"
@@ -160,7 +173,7 @@ def existing_rules(ctx: GitContext) -> list[Path]:
     # that cannot be read, or is gone mid-walk (#340), is passed by: an unreadable rules
     # directory is not an empty one, and `CLAUDE.md` alone is still a layer, so what was
     # readable is reported.
-    found.extend(sorted(p for p in store.files_under(rules, {Path(DECISIONS_DIR).name})
+    found.extend(sorted(p for p in store.files_under(rules, {Path(DECISIONS_UNDER_RULES).name})
                         if p.name.endswith(".md") and p.name not in _OURS))
     return found
 
@@ -436,8 +449,13 @@ def validate(ctx: GitContext) -> list[Problem]:
 
 
 def decision_files(ctx: GitContext) -> list[Path]:
-    directory = ctx.worktree_root / DECISIONS_DIR
-    return sorted(directory.glob("[0-9][0-9][0-9][0-9]-*.md")) if hostos.is_dir(directory) else []
+    """Every record of both directories, by name; one in each under one name is the new one."""
+    found: dict[str, Path] = {}
+    for rel in reversed(DECISIONS_DIRS):
+        directory = ctx.worktree_root / rel
+        if hostos.is_dir(directory):
+            found.update((path.name, path) for path in directory.glob("[0-9][0-9][0-9][0-9]-*.md"))
+    return [found[name] for name in sorted(found)]
 
 
 def frontmatter(text: str) -> dict[str, str]:
@@ -500,7 +518,21 @@ def covering(ctx: GitContext, paths: list[str]) -> list[tuple[str, str, list[str
     founder at the moment they are already deciding.
     """
     wanted = {p for p in paths if p}
-    return [row for row in live_decisions(ctx) if wanted & set(row[2])]
+    return [row for row in live_decisions(ctx)
+            if any(path == glob or fnmatch.fnmatchcase(path, glob) for path in wanted for glob in row[2])]
+
+
+def records_to_move_line(ctx: GitContext) -> str:
+    """One line at a session's start while this tree holds a record under the rules: the exact
+    commands that move them, for the session to commit as its work. A repair rewrote these files
+    in the founder's tree; files the founder commits are never rewritten by a repair (card 0101).
+    "" once none is left."""
+    old = ctx.worktree_root / DECISIONS_UNDER_RULES
+    if not any(path.suffix == ".md" for path in store.files_under(old)):
+        return ""
+    return (f"\nDecision records are still in {DECISIONS_UNDER_RULES}/, where Claude Code loads them "
+            "into context beside every file they name. In your own worktree, not the main checkout: "
+            f"`{MOVE_RECORDS}`, then commit it in your next pull request.")
 
 
 def validate_decisions(ctx: GitContext) -> list[Problem]:
@@ -512,11 +544,14 @@ def validate_decisions(ctx: GitContext) -> list[Problem]:
 
         if _lines(text) > DECISION_MAX_LINES:
             problems.append(Problem(rel, f"over {DECISION_MAX_LINES} lines"))
+        if rel.startswith(f"{DECISIONS_UNDER_RULES}/"):
+            problems.append(Problem(rel, "under `.claude/rules/`, so Claude Code loads it beside every "
+                                         f"file its `paths:` names: `git mv` it into `{DECISIONS_DIR}/`"))
 
         globs = [g.strip() for g in meta.get("paths", "").strip("[]").split(",") if g.strip()]
         if not globs:
             problems.append(
-                Problem(rel, "no `paths:` frontmatter — without it this loads in every session")
+                Problem(rel, "no `paths:` frontmatter — without it no reviewer of its files is told of it")
             )
         else:
             for glob in globs:
@@ -560,7 +595,7 @@ def build_index(ctx: GitContext) -> str:
         number = path.name.split("-", 1)[0]
         title = meta.get("title") or path.stem.split("-", 1)[-1].replace("-", " ")
         superseded.update(retires(meta))
-        entries.append((number, title, path.name))
+        entries.append((number, title, path.relative_to(ctx.worktree_root).as_posix()))
 
     live = [e for e in entries if e[0] not in superseded]
 
@@ -574,9 +609,9 @@ def build_index(ctx: GitContext) -> str:
         shown, dropped = live[-room:], len(live) - room
 
     for number, title, filename in shown:
-        lines.append(f"- [{number}] {title} — `decisions/{filename}`")
+        lines.append(f"- [{number}] {title} — `{filename}`")
     if dropped:
-        lines.append(f"- ... {dropped} older, see `decisions/`")
+        lines.append(f"- ... {dropped} older, see `{DECISIONS_DIR}/`")
     return "\n".join(lines) + "\n"
 
 

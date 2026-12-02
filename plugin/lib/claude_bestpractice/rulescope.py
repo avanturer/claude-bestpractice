@@ -621,7 +621,7 @@ def _transcript(cwd: Path, session: str) -> Path | None:
 def _probed(rule: Rule, only: str) -> bool:
     if rule.shown.startswith("~") or not rule.paths:
         return False
-    return only in rule.shown if only else "/decisions/" not in rule.shown
+    return only in rule.shown
 
 
 def _probe_one(ctx: GitContext, rule: Rule, target: str, claude: str) -> str:
@@ -656,9 +656,7 @@ def probe(ctx: GitContext, only: str = "", claude: str = "claude") -> list[tuple
     for the rule's text having been attached: (rule, file, "loaded" / "not loaded" / why not).
 
     The one check that does not take Claude Code's loading on trust. A rule whose globs match
-    nothing tracked is named here as such, as `problems` names it. This plugin's own decision
-    records are left out unless named: there are a hundred of them, and `make knowledge`
-    holds their paths.
+    nothing tracked is named here as such, as `problems` names it.
     """
     tracked = _tracked(ctx)
     out: list[tuple[str, str, str]] = []

@@ -238,7 +238,8 @@ class TestEverySessionStartKeepsItOut(RepoCase):
         git(["reset", "-q", "HEAD", "--", LEDGER], self.repo)
         self.assertEqual(1, len(self.tracked(self.repo)), "precondition: it is back")
 
-        said = self.start().stdout
+        self.start()
+        said = self.housekeeping()
 
         self.assertEqual([], self.tracked(self.repo))
         self.assertIn("ledger file(s) taken out of git's index", said)
@@ -427,13 +428,13 @@ class TestAPullThatTookTheCardsGivesThemBack(RepoCase):
         lost = [clone / card.path.relative_to(self.repo) for card in cards]
         self.assertFalse(any(path.exists() for path in lost), "precondition: the pull took them")
 
-        proc = self.start(clone)
+        self.start(clone)
 
         for card, path in zip(cards, lost):
             self.assertEqual(card.path.read_bytes(), path.read_bytes(), path.name)
         self.assertEqual("", git(["status", "--porcelain"], clone).strip(), "not hidden from git")
         self.assertEqual("", git(["ls-files", LEDGER], clone).strip(), "put back into git")
-        self.assertIn("2 ledger card(s)", proc.stdout)
+        self.assertIn("2 ledger card(s)", self.housekeeping(clone))
 
     def test_a_card_that_moved_since_is_not_written_twice(self):
         first, second = self.cards_in_git("parse the csv", "cover it with a test")

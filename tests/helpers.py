@@ -319,6 +319,14 @@ class RepoCase(unittest.TestCase):
         git(["commit", "-qm", message], self.repo)
         return git(["rev-parse", "HEAD"], self.repo)
 
+    def housekeeping(self, where: Path | None = None) -> str:
+        """What the last session start in `where` (this repository) kept for `claude-bp status`
+        and did not inject (card 0101), one string."""
+        from claude_bestpractice import board
+        from claude_bestpractice.gitctx import resolve
+
+        return "\n".join(board.housekeeping(resolve(where or self.repo)))
+
     def claim_a_task(self, session_id: str = "s1", *paths: str):
         """Put a turn's work on the board, which the Stop gate requires it to be on.
 

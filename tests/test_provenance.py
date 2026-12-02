@@ -148,17 +148,5 @@ class TestBoardIntegration(RepoCase):
         self.assertIn("no subjects here", board.render(ctx, self.record(), [], 0))
 
 
-class TestCheckpointStamps(RepoCase):
-    def test_checkpoint_records_blob_hashes(self):
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        self.write("feature.py", "x = 1\n")
-        self.run_hook(
-            "checkpoint",
-            {"session_id": "s1", "hook_event_name": "PreCompact", "trigger": "auto"},
-        )
-        text = next((self.repo / ".claude" / "claude-bestpractice" / "checkpoints").glob("*.md")).read_text()
-        self.assertIn("feature.py @ ", text)
-
-
 if __name__ == "__main__":
     unittest.main()

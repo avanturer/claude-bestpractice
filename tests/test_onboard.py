@@ -222,8 +222,8 @@ class TestALayerInAnotherShapeIsNotAnAbsentOne(RepoCase):
 
     def test_the_board_stops_saying_there_is_none(self):
         self.theirs()
-        proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
+        context = self.housekeeping() + self.cli("status").stdout
         self.assertNotIn("no knowledge layer here yet", context)
         self.assertIn("knowledge layer: 9 instruction file(s) here", context)
 

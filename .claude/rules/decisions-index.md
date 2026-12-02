@@ -1,14 +1,14 @@
 # Decisions
 
-- [0148] A freeze is kept per tree and card, and names every file it holds — `decisions/0148-a-freeze-is-kept-per-tree-and-card-and-names-every-file-it-h.md`
-- [0149] Harness text is known by the shape of its tag, and taken off in one place — `decisions/0149-harness-text-is-known-by-the-shape-of-its-tag-and-taken-off.md`
-- [0150] A card's body is its spec, and a role is shown every call its definition names — `decisions/0150-a-card-s-body-is-its-spec-and-a-role-is-shown-every-call-its.md`
-- [0151] An edit is linted when its batch has resolved, never per call — `decisions/0151-an-edit-is-linted-when-its-batch-has-resolved-never-per-call.md`
-- [0152] A moved upstream comes in as one pull request the weekly job opens — `decisions/0152-a-moved-upstream-comes-in-as-one-pull-request-the-weekly-job.md`
-- [0153] Explore runs on Sonnet, each role compacts at its own ceiling, and the implementer runs its own suites — `decisions/0153-explore-runs-on-sonnet-each-role-compacts-at-its-own-ceiling.md`
-- [0154] After a review came back, the next one reads what changed — `decisions/0154-after-a-review-came-back-the-next-one-reads-what-changed.md`
-- [0155] A question about a path never raises, and the founder's word is waited for one way — `decisions/0155-a-question-about-a-path-never-raises-and-the-founder-s-word.md`
-- [0156] A freeze holds what its tests reach — `decisions/0156-a-freeze-holds-what-its-tests-reach.md`
-- [0157] A release is proved in parts, and the serial run goes beside it — `decisions/0157-a-release-is-proved-in-parts-and-the-serial-run-goes-beside-it.md`
-- [0159] A dirty Stop runs the card's tests, and the whole suite runs where its answer is used — `decisions/0159-a-dirty-stop-runs-the-card-s-tests-and-the-whole-suite-runs.md`
-- ... 140 older, see `decisions/`
+- [0149] Harness text is known by the shape of its tag, and taken off in one place — `.claude/decisions/0149-harness-text-is-known-by-the-shape-of-its-tag-and-taken-off.md`
+- [0150] A card's body is its spec, and a role is shown every call its definition names — `.claude/decisions/0150-a-card-s-body-is-its-spec-and-a-role-is-shown-every-call-its.md`
+- [0151] An edit is linted when its batch has resolved, never per call — `.claude/decisions/0151-an-edit-is-linted-when-its-batch-has-resolved-never-per-call.md`
+- [0152] A moved upstream comes in as one pull request the weekly job opens — `.claude/decisions/0152-a-moved-upstream-comes-in-as-one-pull-request-the-weekly-job.md`
+- [0153] Explore runs on Sonnet, each role compacts at its own ceiling, and the implementer runs its own suites — `.claude/decisions/0153-explore-runs-on-sonnet-each-role-compacts-at-its-own-ceiling.md`
+- [0154] After a review came back, the next one reads what changed — `.claude/decisions/0154-after-a-review-came-back-the-next-one-reads-what-changed.md`
+- [0155] A question about a path never raises, and the founder's word is waited for one way — `.claude/decisions/0155-a-question-about-a-path-never-raises-and-the-founder-s-word.md`
+- [0156] A freeze holds what its tests reach — `.claude/decisions/0156-a-freeze-holds-what-its-tests-reach.md`
+- [0157] A release is proved in parts, and the serial run goes beside it — `.claude/decisions/0157-a-release-is-proved-in-parts-and-the-serial-run-goes-beside-it.md`
+- [0159] A dirty Stop runs the card's tests, and the whole suite runs where its answer is used — `.claude/decisions/0159-a-dirty-stop-runs-the-card-s-tests-and-the-whole-suite-runs.md`
+- [0160] Decisions are read where they are asked for, and a start says only what changes the work — `.claude/decisions/0160-decisions-are-read-where-they-are-asked-for-and-a-start-says.md`
+- ... 141 older, see `.claude/decisions/`

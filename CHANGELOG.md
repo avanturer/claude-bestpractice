@@ -1,5 +1,30 @@
 # Changelog
 
+## v2.29.0
+
+Stabilization: less context, faster checks, the same gates. Each pull request of the chain adds
+its items below; the founder merges the chain whole.
+
+- **Decision records leave the rules Claude Code auto-loads** (card 0101, decision 0160): they live
+  in `.claude/decisions/`, and every reader still reads `.claude/rules/decisions/`. Reading
+  `plugin/bin/pre-tool` loaded 55 records, about 33k tokens. The index stays in the rules. The
+  independent reviewer's brief names the number and title of each record whose `paths:` cover a
+  changed file (`mergecheck._decisions_on`). Nothing rewrites the founder's files: while a tree
+  still holds records there, its session start names the exact move (`mkdir -p .claude/decisions
+  && git mv .claude/rules/decisions/* .claude/decisions/ && claude-bp-knowledge index`), to run in
+  the session's own tree and commit in its next pull request. `claude-bp-knowledge
+  validate` refuses a record under `.claude/rules/decisions/`, and `claude-bp rules` no longer
+  exempts the records.
+- **A session start says only what changes the work**: the board, its mode, a config or settings
+  file that does not parse, its own card back, what only the founder can settle (once per clone),
+  the tree it must work in, the reload advice, and RESTORED. Everything else (sweeps, branches
+  nobody comes back to, what an upgrade repaired, the safety net, spend) is kept for
+  `claude-bp status` under HOUSEKEEPING
+  (`board.keep_for_status`). No notices in turns, no "N left off" line.
+- **RESTORED lists paths only**, 15 at most, plus a count of the rest; no blob hashes.
+- **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,
+  «ок»). The record keeps them, and `+merge`, `+migration` and `+release` still count for the gates.
+
 ## v2.28.0
 
 - **A Stop over uncommitted work runs the card's tests, not the whole suite** (card 0067, decision

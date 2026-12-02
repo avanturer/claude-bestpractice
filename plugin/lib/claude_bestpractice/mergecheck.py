@@ -637,6 +637,8 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
         return ""
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
     brief = _review_brief(since, _hand_over_findings(ctx, ctx.branch, since))
+    decided = _decisions_on(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
+    brief = "\n\n".join(filter(None, (brief, decided)))
     began = {agent_id: {"patch": patch, "head": ctx.head}} if agent_id else {}
     try:
         with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
@@ -650,6 +652,29 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
         # a review this record would have shown, which is one more spawn and nothing worse.
         return brief
     return brief
+
+
+def _decisions_on(ctx: GitContext, record: dict[str, Any], room: int) -> str:
+    """The number and title of each decision record whose `paths:` covers a file the pull request
+    changes, within `room` characters; "" for none. The records left Claude Code's rules, which
+    loaded every one beside its files into whoever read them (card 0101): the reviewer is the one
+    a contradicted record is a finding for, so it is told which to read."""
+    from . import knowledge
+
+    trunk = _trunk(ctx, record, str(record.get("base") or "main"))
+    listed = _git(ctx, ["diff", "--name-only", f"{trunk}...HEAD"]) if trunk else None
+    rows = knowledge.covering(ctx, (listed or "").splitlines())
+    if not rows:
+        return ""
+    head = (f"Decision records whose `paths:` cover a file this diff changes, in "
+            f"`{knowledge.DECISIONS_DIR}/`: read each before you judge")
+    lines = [f"- [{number}] {title}" for number, title, _paths in rows]
+    for kept in range(len(lines), -1, -1):
+        rest = [f"- and {len(lines) - kept} more"] if kept < len(lines) else []
+        text = "\n".join([head, *lines[:kept], *rest])
+        if len(text) <= room:
+            return text
+    return ""
 
 
 def _record_here(ctx: GitContext) -> dict[str, Any]:

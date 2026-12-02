@@ -149,9 +149,10 @@ def main() -> int:
 
     knowledge_dir = ROOT / ".claude" / "rules"
     if knowledge_dir.is_dir():
-        # The same test `make knowledge` applies: a decision or rule that names its paths is
-        # handed to a session only when it works on them, as decisions are.
-        files = sorted(path for path in knowledge_dir.glob("*.md") if not path_scoped(path))
+        # Every level down: a directory of its own exempted the decision records, which loaded
+        # beside every file they named (card 0101). A rule that names its paths is the one kind
+        # counted out, `make knowledge`'s test: it loads only beside them.
+        files = sorted(path for path in knowledge_dir.rglob("*.md") if not path_scoped(path))
         total = sum(f.stat().st_size for f in files)
         if len(files) > KNOWLEDGE_FILE_CAP:
             problems.append(f"knowledge layer has {len(files)} files, cap is {KNOWLEDGE_FILE_CAP}")

@@ -13,16 +13,16 @@ from __future__ import annotations
 from .gitctx import GitContext
 
 
-def next_number(ctx: GitContext, series: str, rel_dir: str) -> int:
+def next_number(ctx: GitContext, series: str, *rel_dirs: str) -> int:
     """A number no tree of this clone, the trunk nor this counter has handed out for `series`,
-    whose records live in `rel_dir` of every tree.
+    whose records live in `rel_dirs` of every tree.
 
     Raises `GitError` when git cannot list the trees: this tree's records alone are the
     collision the counter exists to prevent (decision 0105).
     """
     from . import store
 
-    seen = highest_seen(ctx, rel_dir)
+    seen = max((highest_seen(ctx, rel_dir) for rel_dir in rel_dirs), default=0)
     with store.guarded_json(store.tier_b(ctx, f"numbers-{series}.json"), default={}) as box:
         held = box[0].get("last") if isinstance(box[0], dict) else None
         number = max(held if isinstance(held, int) else 0, seen) + 1

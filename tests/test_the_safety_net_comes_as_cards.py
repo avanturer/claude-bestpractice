@@ -176,8 +176,10 @@ class TestWhatAppliesIsReadFromTheRepository(SafetyNetCase):
 class TestTheSessionStartSaysItOnce(SafetyNetCase):
     def start(self, session_id: str) -> str:
         env = {name: value for name, value in os.environ.items() if name != safetynet.OFF_ENV}
-        return self.run_hook("session-start", {"session_id": session_id,
-                                               "hook_event_name": "SessionStart"}, env=env).stdout
+        self.run_hook("session-start", {"session_id": session_id, "hook_event_name": "SessionStart"},
+                      env=env)
+        # Kept for `claude-bp status`, never injected (card 0101).
+        return self.housekeeping()
 
     def test_the_start_that_files_them_names_them_and_the_next_is_silent(self):
         self.write("pyproject.toml", FASTAPI)
