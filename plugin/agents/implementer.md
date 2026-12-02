@@ -49,3 +49,5 @@ output is all that enters your context.
 What changed, by file; the test command and its passing output; each file outside the spec and
 why; any criterion you could not meet, and the test that says so; the LSP calls made, or the
 error that stopped them. Never "done" without the run.
+
+Commit on your branch; never push (refused). Report the branch and its head commit.
