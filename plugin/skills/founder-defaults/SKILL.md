@@ -107,7 +107,9 @@ path in a tree with no tests frozen is told so once.
   cards). The first review is a fresh `independent-reviewer`; after a fix a new one reads only what
   changed, its brief handing it the earlier findings; the same one gets only a question about the
   verdict it just gave (decision 0169). A finding blocks only with a concrete failure scenario:
-  these inputs or this action lead to a wrong result, a crash, a leak or lost data.
+  these inputs or this action lead to a wrong result, a crash, a leak or lost data. Briefs to
+  subagents and their reports are written in English; the main session answers the founder in the
+  founder's language.
 - **Pull requests in order** **[advisory]**: a pull request merges into main before work that
   depends on it starts; where it cannot before the founder's word, the dependent cards go on one
   release branch with one pull request, not a stack. A final reviewer is for a release branch

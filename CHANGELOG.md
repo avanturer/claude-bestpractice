@@ -11,6 +11,8 @@ v2.29.0 was merged and served but got no tag: `ubuntu-latest` had moved to 26.04
   line and lets the call through, instead of `pre-tool` refusing every call on a syntax error.
   Below `SUPPORTED_FROM` (3.11, python.org's oldest) SessionStart tells the session how to
   raise the project's Python. The stdlib lint's own 3.9 module list goes.
+- **`founder-defaults`**: briefs to subagents and their reports are written in English; the main
+  session answers the founder in the founder's language.
 
 ## v2.29.0
 
