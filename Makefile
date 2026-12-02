@@ -130,8 +130,11 @@ test-mod:
 # 24-thread machine) and the sharded suite, once. `check` stays what decides — this is what you run
 # twenty times before you get there. The doctor is here because nothing else before a merge runs it:
 # v2.29.1 merged with three of its checks red and cut no tag; v2.29.0, which carried the same change,
-# failed earlier at the Python 3.9 setup and never reached the doctor (card 0117).
-check-fast: lint docs slop polyglot knowledge shipped doctor replay-if-gates test-mod test-release-python
+# failed earlier at the Python 3.9 setup and never reached the doctor (card 0117). `manifests` (~5s) is
+# here because it is the only typecheck of the hooks module (`claude plugin validate --strict`) and no
+# CI job has `claude`: #476 passed check-fast with a TS2367 in plugin/hooks/bestpractice.ts (card
+# 0123). Without `claude` on PATH it says "not checked" and passes, as `test-mod` does.
+check-fast: lint docs slop polyglot knowledge shipped manifests doctor replay-if-gates test-mod test-release-python
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
 

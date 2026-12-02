@@ -21,7 +21,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# contents: write cuts the tag; issues: write lets the serial run say it went red.
+# contents: write cuts the tag; issues: write lets a red run on main say so.
 permissions:
   contents: write
   issues: write
@@ -33,7 +33,8 @@ permissions:
 # for both. `serial` runs the whole suite in one process on the same commit, the one place
 # state leaking between tests shows, and does not hold the tag: the marketplace serves the
 # default branch whether or not a tag exists, so the tag never gated what users install. A
-# red serial run opens an issue, which the next session's board carries.
+# red serial run on main opens an issue through `serial-red`, which the next session's board
+# carries; so does a red gate, part or release, through `red` (card 0122).
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -163,10 +164,14 @@ jobs:
           WHY
           exit 1
 
+  # No concurrency group here: a pending job in a group is cancelled when a newer one queues, and
+  # a serial run is never dropped (decision 0157). Its red issue is `serial-red`'s, below.
   serial:
     needs: version
     if: needs.version.outputs.release == 'no'
     runs-on: ubuntu-latest
+    outputs:
+      suite: ${{ steps.serial.outcome }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -188,12 +193,60 @@ jobs:
         env:
           CLAUDE_BESTPRACTICE_EVERY_TAG: "1"
         run: make test
-      # Only when the suite itself failed: a checkout or pip failure is no claim about tests.
+
+  # The gates, a part of the suite or the release itself went red on main, so the tag was not
+  # cut. v2.28.0, v2.29.0 and v2.29.1 failed one after another and nobody saw it for about 26
+  # hours, because only `serial` said so outside the Actions tab (card 0122). This says it the
+  # same way. No checkout: GH_REPO tells gh where the issue goes.
+  red:
+    needs: [version, gates, suite, release]
+    if: failure() && github.ref == 'refs/heads/main'
+    # Two red runs of one version take turns, so the second finds the first's issue.
+    concurrency:
+      group: release-red-issue-v${{ needs.version.outputs.version }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    steps:
       - name: Say it went red where the next session looks
-        if: failure() && steps.serial.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "v${{ needs.version.outputs.version }}: the release failed"
+          BODY: "The release workflow failed on main, so v${{ needs.version.outputs.version }} was not tagged: gates ${{ needs.gates.result }}, suite ${{ needs.suite.result }}, release ${{ needs.release.result }}. The marketplace serves the default branch regardless, so users already have this commit. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Reproduce with the command the red job ran; fix in a patch release."
         run: |
-          gh issue create \
-            --title "v${{ needs.version.outputs.version }}: the serial suite failed" \
-            --body "The whole suite in one process failed on the commit this release was cut from. Whether the tag was cut depends on the parts and gates jobs of the same run; if they passed, this is state leaking between tests, which the parts cannot see. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Reproduce with \`make test\`; fix in a patch release (decision 0157)."
+          open=$(gh issue list --state open --limit 100 --json number,title \
+                   --jq '.[] | select(.title == $ENV.TITLE) | .number' | head -n 1)
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
+
+  # The serial suite itself went red: a checkout or pip failure is no claim about tests. Only on
+  # main: a proof dispatched from another branch is no release. A job of its own so the group
+  # below orders the issue and never the suite; queue: max keeps every report of one version
+  # waiting its turn instead of cancelling the pending one.
+  serial-red:
+    needs: [version, serial]
+    if: always() && needs.serial.outputs.suite == 'failure' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: release-serial-issue-v${{ needs.version.outputs.version }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    steps:
+      - name: Say it went red where the next session looks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "v${{ needs.version.outputs.version }}: the serial suite failed"
+          BODY: "The whole suite in one process failed on the commit this release was cut from. Whether the tag was cut depends on the parts and gates jobs of the same run; if they passed, this is state leaking between tests, which the parts cannot see. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Reproduce with `make test`; fix in a patch release (decision 0157)."
+        run: |
+          open=$(gh issue list --state open --limit 100 --json number,title \
+                   --jq '.[] | select(.title == $ENV.TITLE) | .number' | head -n 1)
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi

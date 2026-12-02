@@ -1749,9 +1749,9 @@ def _without_environment(literal: str, segment: str) -> str:
     return "".join(out)
 
 
-def trunk_push(command: str, cwd: Path, ctx) -> str:
-    """The trunk a `git push` on this line writes, or "" when none does: asked of each push
-    in the tree it runs in, as its `cd`s and `-C`s place it."""
+def _pushes(command: str, cwd: Path):
+    """Each `git push` on this line: the tree it runs in, as its `cd`s and `-C`s place it, its
+    arguments, and whether a `gh repo create` before it on the line made the remote."""
     created = False
     for _segment, literal, here, _start in _segments_with_cwd(_blanked(command), cwd, command):
         for argv in _commands_in(literal):
@@ -1759,13 +1759,39 @@ def trunk_push(command: str, cwd: Path, ctx) -> str:
             # made a moment ago has no trunk for the push to write over (#423).
             created = created or _launched(argv, "gh")[1:3] == ["repo", "create"]
             pointed, verb, args = gitpolicy.split_git(_launched(argv, "git"))
-            if verb != "push":
-                continue
-            tree = _resolve(here, pointed[-1]) if pointed else here
-            written = gitpolicy.pushes_the_trunk(ctx, tree or here, args)
-            if written and not gitpolicy.founds_the_remote(tree or here, args, created):
-                return written
+            if verb == "push":
+                tree = _resolve(here, pointed[-1]) if pointed else here
+                yield tree or here, args, created
+
+
+def trunk_push(command: str, cwd: Path, ctx) -> str:
+    """The trunk a `git push` on this line writes, or "" when none does: asked of each push
+    in the tree it runs in."""
+    for tree, args, created in _pushes(command, cwd):
+        written = gitpolicy.pushes_the_trunk(ctx, tree, args)
+        if written and not gitpolicy.founds_the_remote(tree, args, created):
+            return written
     return ""
+
+
+# The role whose pushes are refused, as `agent_type` names it after its plugin's "<plugin>:".
+PUSHES_NEVER = "implementer"
+
+IMPLEMENTER_PUSH_REFUSAL = (
+    "claude-bestpractice: an implementer does not push. Commit on your branch and report the "
+    "branch and its head commit; the session that started you merges it into its own branch "
+    "and pushes once, where the pre-push hook runs the whole check on that tree."
+)
+
+
+def implementer_pushes(event: hookio.HookEvent, cwd: Path) -> bool:
+    """True when an implementer's call runs a `git push`. The pre-push hook runs the project's
+    whole check on every push, and implementers pushing after each round queued behind each
+    other for 13-28 minutes; a rule in briefs alone did not hold (card 0121)."""
+    role = str(event.raw.get("agent_type") or "").rsplit(":", 1)[-1]
+    command = str(event.tool_input.get("command") or "")
+    return (role == PUSHES_NEVER and event.tool_name == "Bash" and "push" in command
+            and next(_pushes(command, cwd), None) is not None)
 
 
 def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
@@ -2597,6 +2623,10 @@ def main() -> None:
                     "  Either one stands the whole plugin down on the next tool call, with no "
                     "restart. Do not work around this by editing the file another way."
                 )
+
+    # An implementer commits and reports; the session that started it pushes once (card 0121).
+    if implementer_pushes(event, session_cwd):
+        deny(ctx, rec, IMPLEMENTER_PUSH_REFUSAL)
 
     # A push that writes the trunk delivers work no pull request carried, so no word of the
     # founder's was asked for it and no merge was judged: `git push origin HEAD:main` went

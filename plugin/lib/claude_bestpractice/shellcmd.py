@@ -78,6 +78,37 @@ def commands(line: str) -> list[list[str]]:
     return [stripped for stripped in (_unwrap(argv) for argv in segments(line)) if stripped]
 
 
+# The reserved words bash reads where a command starts, which open a `{ }` group, an `if` or a loop:
+# `commands` hands them on as the program, `['then', 'cd', T]`.
+_OPENING_WORDS = frozenset({"{", "}", "!", "if", "then", "elif", "else", "fi", "while", "until",
+                            "do", "done"})
+
+
+def commands_in_any_shape(line: str, groups: bool = True) -> list[list[str]]:
+    """argv of every command in `line` as `commands` has them, read also where `commands` takes a
+    reserved word for the program (`{ }`, `if`, `for`, `while`), and with `groups` where it reads
+    none: inside a subshell, a `case` branch, a function body. The reserved words in front are
+    taken off. Empty for a line bash would reject, and without `groups` for one holding a
+    subshell, a `case` or a function.
+
+    For a reader that asks what a command was given: the head `gh pr create --head X` names is X
+    in any shape (card 0124). Where a later command runs is read without `groups`: a `cd` inside
+    `( )` moves nothing after it. Never for a reader that vouches (`segments`).
+    """
+    read = parse(line)
+    if not read.complete or (not groups and not read.modelled):
+        return []
+    out: list[list[str]] = []
+    for command in read.commands:
+        tokens = list(command.tokens)
+        while tokens and tokens[0] in _OPENING_WORDS and not isinstance(tokens[0], _Quoted):
+            tokens.pop(0)
+        argv = _unwrap(tokens) if tokens else []
+        if argv:
+            out.append(argv)
+    return out
+
+
 def segments(line: str) -> list[list[str]]:
     """Every command in `line` exactly as written — nothing stripped, nothing unwrapped.
 
@@ -1002,13 +1033,15 @@ def _past_wrapper_arguments(argv: list[str], valued: frozenset[str], own: int) -
     return argv[min(at + own, len(argv)):]
 
 
-def runs(line: str, program: str, *subcommand: str) -> list[list[str]]:
-    """Every command in `line` that runs `program` with `subcommand` as its first words.
+def runs(line: str, program: str, *subcommand: str, any_shape: bool = False) -> list[list[str]]:
+    """Every command in `line` that runs `program` with `subcommand` as its first words; with
+    `any_shape`, also inside a group, a subshell, an `if`, a loop or a `case`
+    (`commands_in_any_shape`).
 
     The program is compared on its basename, so `/usr/bin/gh` and `gh` are the same call.
     """
     found: list[list[str]] = []
-    for argv in commands(line):
+    for argv in (commands_in_any_shape(line) if any_shape else commands(line)):
         name = program_name(argv[0])
         if name != program:
             continue

@@ -825,8 +825,13 @@ def main() -> None:
         # never recorded: merging from the website, from another clone, or with a shell
         # line the tokeniser declined leaves the obligation OPEN forever, and the founder
         # is then told to report a pull request that was merged and deleted days ago
-        # (#205). The trunk is the authority, and settling asks nothing of the network.
+        # (#205). The trunk settles first. What it cannot see — a pull request GitHub merged
+        # through another branch's merge that names no number, its branch since moved on here —
+        # the Stop then asks GitHub about by number, at most once, one open numbered record the
+        # trunk left unsettled; only MERGED settles it (card 0124). A session start and the
+        # status line reconcile too, and never ask.
         pullrequest.reconcile(ctx, ctx.branch)
+        pullrequest.ask_github_once(ctx)
         # A pull request opened in a call Claude Code put in the background left no number for
         # the hook to read; without one the founder's word cannot name it.
         pullrequest.learn_missing_number(ctx, ctx.branch)
