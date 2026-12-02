@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import os
 import re
 import subprocess
 import time
@@ -1178,7 +1179,8 @@ def drop_untracked(tree: Path, paths: list[Path]) -> int:
         done = subprocess.run(["git", "--literal-pathspecs", "clean", "-f", "-d", "-x", "--",
                                *(str(path) for path in paths)],
                               cwd=str(tree), capture_output=True, encoding="utf-8",
-                              errors="surrogateescape", timeout=60)
+                              errors="surrogateescape", timeout=60,
+                              env={**os.environ, "LC_ALL": "C"})  # "Removing", untranslated
     except (OSError, subprocess.SubprocessError):
         return 0
     return done.stdout.count("Removing ") if done.returncode == 0 else 0

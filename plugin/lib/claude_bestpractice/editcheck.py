@@ -178,10 +178,12 @@ def lines_written(ctx: GitContext, path: Path) -> set[int] | None:
     """The lines of `path` that differ from HEAD, read off the hunks of `git diff -U0` in the
     repository of `ctx`; None for every line where git has no version of it to differ from: a
     file it does not track, or a branch with no commit yet. A hunk that only deletes marks
-    nothing. One `git diff` a file, and a `git ls-files` only when it says nothing."""
+    nothing. One `git diff` a file, and a `git ls-files` only when it says nothing. Hunks are not
+    joined across unchanged lines whatever `diff.interHunkContext` the founder set."""
     try:
         rel = hostos.resolve(path).relative_to(hostos.resolve(ctx.worktree_root)).as_posix()
-        diff = _git(ctx, ["diff", "-U0", "--no-ext-diff", "--no-color", "HEAD", "--", rel])
+        diff = _git(ctx, ["diff", "-U0", "--inter-hunk-context=0", "--no-ext-diff", "--no-color",
+                           "HEAD", "--", rel])
         if diff is None or not diff and not _git(ctx, ["ls-files", "--", rel]):
             return None
     except (ValueError, OSError, subprocess.SubprocessError):

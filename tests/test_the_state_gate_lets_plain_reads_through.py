@@ -33,7 +33,8 @@ class TestAPlainReadGoes(StateGateCase):
                         f"gsed -n p {CONFIG}",
                         f"du -sh {STATE}",
                         f"cd {STATE} && find . -maxdepth 1",
-                        f"sed -n -e '1p' {CONFIG}", f"sed -ne 1p {CONFIG}", f"sed -l 80 -n p {CONFIG}"):
+                        f"sed -n -e '1p' {CONFIG}", f"sed -ne 1p {CONFIG}", f"sed -l 80 -n p {CONFIG}",
+                        f"sed --line-length 80 -n p {CONFIG}", f"sed --expr=1p -n {CONFIG}"):
             with self.subTest(command=command):
                 self.assertEqual("", self.named(command))
 
@@ -54,13 +55,16 @@ class TestAReadThatActsIsStillRefused(StateGateCase):
 
     def test_a_sed_whose_script_writes_or_runs_is_refused(self):
         for script in ("w /tmp/out", "s/a/b/w /tmp/out", "e rm -rf x", "1e touch y"):
-            for spelled in (f"sed -n '{script}'", f"sed -ne '{script}'", f"sed -n -e '{script}'"):
+            for spelled in (f"sed -n '{script}'", f"sed -ne '{script}'", f"sed -n -e '{script}'",
+                            f"sed -n --expr '{script}'", f"sed -n --e='{script}'",
+                            f"sed --line-length 80 -n '{script}'", f"sed --line 80 -n '{script}'"):
                 with self.subTest(command=spelled):
                     self.assertNotEqual("", self.named(f"{spelled} {CONFIG}"))
 
     def test_a_sed_whose_script_is_in_a_file_is_refused(self):
         """The file may hold `w` or `e`, and the line does not show it."""
-        for flags in ("-f x.sed", "-nf x.sed", "-Ef x.sed", "--file=x.sed", "--file x.sed"):
+        for flags in ("-f x.sed", "-nf x.sed", "-Ef x.sed", "--file=x.sed", "--file x.sed",
+                      "--fil x.sed", "--fi=x.sed"):
             with self.subTest(flags=flags):
                 self.assertNotEqual("", self.named(f"sed {flags} {CONFIG}"))
 

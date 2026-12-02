@@ -282,18 +282,24 @@ def _reads_what_it_names(argv: list[str]) -> bool:
 
 def _sed_scripts(argv: list[str]) -> list[str] | None:
     """The scripts a `sed` runs: each `-e`/`--expression`, else its first operand; None for a
-    script in a file (`-f`, also inside a cluster such as `-nf`), which the line does not show."""
+    script in a file (`-f`, also inside a cluster such as `-nf`, or `--file` by any prefix),
+    which the line does not show."""
     scripts, operands, at = [], [], 1
     while at < len(argv):
         word, at = argv[at], at + 1
-        if word == "--file" or word.startswith("--file="):
+        # GNU takes any prefix of a long option that is no other's: `--fil`, `--expr`, `--line`.
+        long = word.startswith("--")
+        if long and shellcmd.is_door(word, ("--file",)):
             return None
-        if word == "--expression":
-            scripts += argv[at:at + 1]
-            at += 1
-        elif word.startswith("--expression="):
-            scripts.append(word.split("=", 1)[1])
-        elif word.startswith("-") and not word.startswith("--") and len(word) > 1:
+        if long and shellcmd.is_door(word, ("--expression",)):
+            if "=" in word:
+                scripts.append(word.split("=", 1)[1])
+            else:
+                scripts += argv[at:at + 1]
+                at += 1
+        elif long and "=" not in word and shellcmd.is_door(word, ("--line-length",)):
+            at += 1  # its number is not the script
+        elif word.startswith("-") and not long and len(word) > 1:
             found, at = _sed_cluster(word[1:], argv, at)
             if found is None:
                 return None

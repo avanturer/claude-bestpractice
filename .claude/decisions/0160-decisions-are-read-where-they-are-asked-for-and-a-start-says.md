@@ -7,7 +7,7 @@ date: 2026-12-01
 ## Decision
 **Records live in `.claude/decisions/`** (`knowledge.DECISIONS_DIR`), outside the rules Claude Code
 loads beside the files a `paths:` names. Every reader reads `.claude/rules/decisions/` too while
-branches still add there. **Nothing moves them for the founder**: while a tree holds one there, its
+branches still add there, a transition: that reading goes in the first release 30 days after v2.29.0. **Nothing moves them for the founder**: while a tree holds one there, its
 session start names the exact move (`knowledge.MOVE_RECORDS`: `git mv` and `claude-bp-knowledge
 index`), for the session to run in its own tree and commit in its next pull request. A repair that
 did it needed guards for the main checkout, other sessions, a rebase under way and the trunk.

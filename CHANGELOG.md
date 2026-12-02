@@ -50,7 +50,7 @@ its items below; the founder merges the chain whole.
   `locate`) does not refuse a marked line, as gitleaks does not; `scrub` takes its key out all
   the same, and a web search or fetch is refused whatever marks it (`search.secrets_in` calls
   `find(..., honour_mark=False)`). A URL's host ends at `?`, `#` and `\` too, so a `.localhost`
-  name in a query no longer lets a password through; a bracketed IPv6 host is read whole. #462's
+  name in a query no longer lets a password through. #462's
   list of hosts reserved for documentation is not taken: the mark covers it. Card 0103 takes this
   from #462 without that pull request's freeze. Five credential refusals the replay found, and three
   writes of `tests/test_gitpolicy.py`, are right ones, accepted in `tools/replay-accepted.json`.
@@ -62,7 +62,7 @@ its items below; the founder merges the chain whole.
   no failed run of this one: verify still answers it, and a pass here is this branch's green.
   A pass clears only this branch's red record (`clear_red`), and a rerun failing over another
   branch's record leaves that record as it was (decision 0064). A record with no branch is read as
-  the asking branch's everywhere (`_of_branch`). No repair: run records keep their shape.
+  the asking branch's everywhere (`_on_this_branch`). No repair: run records keep their shape.
 - **A message opens no card, and an unproven Stop writes nothing** (card 0104, decision 0163).
   A card appears at the first write (`claim_for`) or at the finish; nothing is withdrawn.
   No «Finished without proof» attempt, `unverified.jsonl` or `unverified-*` board item.
@@ -105,6 +105,12 @@ its items below; the founder merges the chain whole.
 - **A step into the shared checkout from a linked tree stays refused** (card 0108, decision 0167):
   Claude Code puts the shell back only when the main checkout is outside every working directory
   of the session, and `additionalDirectories` usually holds it.
+- **Release fixes** (v2.29.0, the chain's reviews): the state gate reads `sed`'s long options by
+  any prefix GNU takes (`--expr`, `--fil`) and skips the number after `--line-length`; an edit's
+  lines are the diff's hunks whatever `diff.interHunkContext` joins; `drop_untracked` counts
+  git's untranslated `Removing`; a signal that ends `claude-bp verify` while its suite is being
+  started still ends the suite. Decision 0164's number for the freeze is 0165, and the cuts'
+  repairs are 0073 and 0074.
 
 ## v2.28.0
 

@@ -635,6 +635,18 @@ class TestSlopChecker(RepoCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertNotIn("[compat_shim]", proc.stdout)
 
+    def test_a_repository_inside_that_is_not_this_ones_is_not_read(self):
+        """A tree another session is making or removing beside this one is not yet, or no
+        longer, a registered worktree, and was read by walking the directory: under a parallel
+        run the check failed on code that was not this repository's. The files are git's."""
+        beside = self.repo / "beside"
+        beside.mkdir()
+        subprocess.run(["git", "init", "-q", str(beside)], check=True)
+        (beside / "bad.py").write_text(
+            "def f():\n    try:\n        go()\n    except Exception:\n        pass\n", encoding="utf-8")
+        proc = self.slop("--all")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+
     def test_first_ratchet_seeds_the_baseline(self):
         """A ratchet seeded at zero can never be satisfied and gets disabled on day one."""
         self.write(

@@ -577,14 +577,51 @@ def run_bounded(argv: list[str], where: Path, env: dict[str, str],
     deadline = time.monotonic() + limit
     with _a_place(places, cpus, limit, deadline) as place, \
             tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        with _at_most(cpus, place):
-            proc = subprocess.Popen(argv, cwd=str(where), stdout=out, stderr=err, env=env,
-                                    start_new_session=True)
+        held: list[int] = []
+        kept = _hold_ending_signals(held)
         try:
+            with _at_most(cpus, place):
+                proc = subprocess.Popen(argv, cwd=str(where), stdout=out, stderr=err, env=env,
+                                        start_new_session=True)
+        except BaseException:
+            _let_go_of_signals(kept, held)
+            raise
+        try:
+            _let_go_of_signals(kept, held)
             _wait(proc, limit, deadline)
         finally:
             _end(proc)
         return subprocess.CompletedProcess(argv, proc.returncode, _read(out), _read(err))
+
+
+def _hold_ending_signals(held: list[int]) -> dict:
+    """Hold, while a run is started, each signal that ends this process: noted in `held`, and
+    delivered by `_let_go_of_signals` once the caller holds the run and can kill its group.
+    Raised as an interrupt inside `subprocess.Popen`, after the suite was started and before
+    its caller held it, `claude-bp verify` ended and left the suite running (a parallel run
+    under load). Only the main thread sets handlers; anywhere else nothing is held. The
+    handlers kept, to put back."""
+    import signal
+    import threading
+
+    if threading.current_thread() is not threading.main_thread():
+        return {}
+    kept = {}
+    for name in ("SIGTERM", "SIGHUP", "SIGINT"):
+        number = getattr(signal, name, None)
+        if number is not None:
+            kept[number] = signal.signal(number, lambda signum, _frame: held.append(signum))
+    return kept
+
+
+def _let_go_of_signals(kept: dict, held: list[int]) -> None:
+    """Put the handlers `_hold_ending_signals` replaced back, and deliver what it held."""
+    import signal
+
+    for number, handler in kept.items():
+        signal.signal(number, signal.SIG_DFL if handler is None else handler)
+    if held:
+        signal.raise_signal(held[0])
 
 
 def _wait(proc: subprocess.Popen, limit: float, deadline: float | None = None) -> None:

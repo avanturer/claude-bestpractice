@@ -2746,16 +2746,11 @@ def _why_nothing_clears_it(ctx: GitContext, entry: dict) -> str:
 
 def _on_this_branch(ctx: GitContext, entry: dict) -> bool:
     """Whether `entry` is about the branch this tree has checked out, so a run here is of its
-    code. A record of another branch stays in a tree that moved on: run on this branch's code,
-    its pass would have cleared a failure nobody ran again."""
-    return _of_branch(entry, ctx.branch)
-
-
-def _of_branch(entry: dict, branch: str) -> bool:
-    """Whether the red record `entry` is `branch`'s: the one reading every caller takes
-    (decision 0064). A record that names no branch is read as the branch asking, so a failure
-    it holds is named, never dropped as somebody else's."""
-    return str(entry.get("branch") or branch) == branch
+    code: the one reading every caller takes (decision 0064). A record of another branch stays in
+    a tree that moved on: run on this branch's code, its pass would have cleared a failure nobody
+    ran again. A record that names no branch is read as this branch's, so a failure it holds is
+    named, never dropped as somebody else's."""
+    return str(entry.get("branch") or ctx.branch) == ctx.branch
 
 
 def _no_red_of_this_branch(ctx: GitContext) -> bool:
@@ -2913,9 +2908,12 @@ def red_problem(ctx: GitContext, branch: str = "") -> str:
     the gate's own `pytest` in `backend/`, the session ran `pytest` there, `pytest -n auto` and
     `make test`, 10969 passed every time, and the record and the refusal stood over all of
     them (#287).
+
+    `branch` given, as every caller gives this tree's own, a record of another branch is not
+    this one's to answer and gives "" (`_on_this_branch`); one that names no branch is.
     """
     entry = red(ctx)
-    if not entry or (branch and not _of_branch(entry, branch)):
+    if not entry or (branch and not _on_this_branch(ctx, entry)):
         return ""
     ran = " ".join(entry.get("command") or ["?"])
     gates = ", the Stop gate's own run" if _witnessed(list(entry.get("command") or [])) else ""

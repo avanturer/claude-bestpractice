@@ -33,6 +33,13 @@ class TestTheLinesAreTheDiffs(RepoCase):
                                          "x = 1\ncall(timeout=60)\ny = 2\n"))
         self.assertEqual({1}, self.lines("value = compute(a)\n", "value = compute(a, b)\n"))
 
+    def test_two_changes_apart_stay_two_whatever_the_config_joins(self):
+        """`diff.interHunkContext` joins hunks across the lines between them, which this edit did
+        not write (#468 review)."""
+        git(["config", "diff.interHunkContext", "5"], self.repo)
+        self.assertEqual({1, 5}, self.lines("a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n",
+                                            "a = 0\nb = 2\nc = 3\nd = 4\ne = 0\n"))
+
     def test_a_deletion_alone_marks_nothing(self):
         self.assertEqual(set(), self.lines("a = 1\nb = 2\nc = 3\n", "a = 1\nc = 3\n"))
 

@@ -37,4 +37,6 @@ Three hook processes per edit cost about 230 ms each, for what the batch already
 
 ## Cost accepted
 Lines changed since the last commit are said again in a later batch until committed. A notice
-arrives at least 30 s after its last file, at the recipient's next call.
+arrives at least 30 s after its last file, at the recipient's next call. The red-record repairs
+0026, 0041 and 0044 delete only an untracked record: a committed one is the founder's, and stays
+until the next green run clears it.

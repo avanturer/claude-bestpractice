@@ -136,13 +136,20 @@ def python_files(paths: list[str] | None) -> list[pathlib.Path]:
     # A provisioned worktree is a second checkout of this repository sitting inside it, so
     # walking into one reports every file twice and the duplicate budget of zero can never
     # be met. Named by git rather than by directory, because the founder may put them
-    # anywhere and `.claude/worktrees/` is only the default.
+    # anywhere and `.claude/worktrees/` is only the default. The files are the ones git lists,
+    # tracked or not ignored: a walk of the directory also read a tree another session was
+    # making or removing beside it, not yet or no longer registered, and under a parallel run
+    # the whole check failed on files that were not this repository's.
     nested = _scope.nested_worktrees(ROOT)
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.py"],
+        cwd=ROOT, capture_output=True, text=True).stdout.split("\0")
     return [
         p
-        for p in ROOT.rglob("*.py")
+        for p in (ROOT / rel for rel in sorted(set(listed)) if rel)
         if not _SKIP_DIRS & set(p.relative_to(ROOT).parts)
         and not _scope.is_inside(p, nested)
+        and p.is_file()
     ]
 
 

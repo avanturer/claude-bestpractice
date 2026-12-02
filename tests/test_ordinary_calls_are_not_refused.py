@@ -163,7 +163,9 @@ class TestABraceIsNotAPathToTheState(RepoCase):
                         f"python3 - <<'EOF'\nKEYS = {sets}\nprint('claude', {blob!r})\nEOF"):
             started = time.monotonic()
             self.gate.guarded_state_named(command, self.tree, self.tier_b)
-            self.assertLess(time.monotonic() - started, 2.0, command[:60])
+            # Well inside the hook's 15 s, and loose enough for a machine running every suite at
+            # once: the bound this guards is 22 s against 15, not a second against two.
+            self.assertLess(time.monotonic() - started, 10.0, command[:60])
 
     def test_a_guarded_file_named_on_a_line_is_still_taken(self):
         """From the linked tree `.git` is a file, and `.git/…` names nothing: there each line is
