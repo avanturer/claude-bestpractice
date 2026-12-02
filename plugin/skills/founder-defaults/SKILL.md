@@ -102,11 +102,16 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
 path in a tree with no tests frozen is told so once.
 
 - **Who writes what** **[advisory]**: related work goes on in the same agent through
-  `SendMessage`, not a new one. Whatever goes into a branch's commit is written by that branch's
-  `implementer`, even three lines; you write only what no commit carries (scratchpad, cards). The
-  first review is a fresh `independent-reviewer`; after a fix the same one reads only what
-  changed. A finding blocks only with a concrete failure scenario: these inputs or this action
-  lead to a wrong result, a crash, a leak or lost data.
+  `SendMessage`, not a new one, except review. Whatever goes into a branch's commit is written by
+  that branch's `implementer`, even three lines; you write only what no commit carries (scratchpad,
+  cards). The first review is a fresh `independent-reviewer`; after a fix a new one reads only what
+  changed, its brief handing it the earlier findings; the same one gets only a question about the
+  verdict it just gave (decision 0169). A finding blocks only with a concrete failure scenario:
+  these inputs or this action lead to a wrong result, a crash, a leak or lost data.
+- **Pull requests in order** **[advisory]**: a pull request merges into main before work that
+  depends on it starts; where it cannot before the founder's word, the dependent cards go on one
+  release branch with one pull request, not a stack. A final reviewer is for a release branch
+  alone: it reads the files two or more cards changed, and each round is a new one.
 - **Search the code yourself, through LSP and Code Mode**: no agent for a lookup.
   **[advisory]**: nothing counts whether a session used LSP or grep.
 - **The roles pin their model and effort; call them with neither** **[advisory]**:
