@@ -57,7 +57,7 @@ class MovedSession(RepoCase):
         self.hook("session-start", self.repo, hook_event_name="SessionStart")
         self.hook("prompt-capture", self.repo, hook_event_name="UserPromptSubmit",
                   prompt="Validate the input to src/app.py")
-        self.cli(self.repo, "update", "0001", "--paths", "src/app.py",
+        self.cli(self.repo, "add", "Validate the input to src/app.py", "--paths", "src/app.py",
                  "--done-when", "the parser rejects empty input")
         claimed = self.cli(self.repo, "claim", "0001")
         self.assertEqual(0, claimed.returncode, f"precondition: {claimed.stderr}")
@@ -157,7 +157,7 @@ class TestItsCardComesWithIt(MovedSession):
         self.assertEqual(plan.DONE, plan.find(self.ctx(), "0001").state)
 
     def test_the_founders_next_message_files_no_second_card(self):
-        """`open_for` asked whether THIS id held a card in flight; the card was the other
+        """The message hook (before 2.29.0) asked whether THIS id held a card in flight; the card was the other
         id's, so the next message in the tree put the same work on the board again."""
         self.hook("prompt-capture", self.tree, hook_event_name="UserPromptSubmit",
                   prompt="and make the error message name the empty field")

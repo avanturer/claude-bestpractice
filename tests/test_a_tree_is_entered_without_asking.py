@@ -74,7 +74,7 @@ class HandTreeCase(RepoCase):
         self.hook("prompt-capture", self.hand, hook_event_name="UserPromptSubmit",
                   prompt="Validate the input to src/app.py")
         where = claimed_in or self.hand
-        self.cli(where, "update", "0001", "--paths", "src/app.py",
+        self.cli(where, "add", "Validate the input to src/app.py", "--paths", "src/app.py",
                  "--done-when", "the parser rejects empty input")
         claimed = self.cli(where, "claim", "0001")
         self.assertEqual(0, claimed.returncode, f"precondition: {claimed.stderr}")

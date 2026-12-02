@@ -38,18 +38,18 @@ class TestTheAuditsRun(RepoCase):
         self.assertEqual((50, 0), counts(self.SAID))
 
     def test_the_run_is_not_refused_as_a_swallowed_status(self):
-        verdict = evidence._judge_green_run(self.ctx(), [], ["make", "test"], self.SAID, 0)
+        verdict = evidence._judge_green_run(self.ctx(), ["make", "test"], self.SAID, 0)
         self.assertTrue(verdict.ok and not verdict.unverified, verdict.reason)
 
     def test_with_no_summary_the_outcome_is_unknown_and_never_green(self):
         said = "\n".join(STRAY)
         self.assertEqual((-1, 0), counts(said))
-        verdict = evidence._judge_green_run(self.ctx(), [], ["make", "test"], said, 0)
+        verdict = evidence._judge_green_run(self.ctx(), ["make", "test"], said, 0)
         self.assertTrue(verdict.ok and verdict.unverified, verdict.reason)
 
     def test_a_summary_behind_a_swallowed_status_is_still_refused(self):
         said = "INFO upstream: all good\n1 failed, 49 passed in 0.50s\n"
-        verdict = evidence._judge_green_run(self.ctx(), [], ["make", "test"], said, 0)
+        verdict = evidence._judge_green_run(self.ctx(), ["make", "test"], said, 0)
         self.assertFalse(verdict.ok)
         self.assertIn("swallowing the exit status", verdict.reason)
 

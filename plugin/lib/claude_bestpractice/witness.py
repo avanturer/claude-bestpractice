@@ -387,9 +387,9 @@ def run(ctx: GitContext, env: dict[str, str] | None = None,
         return _keep(ctx, root, Path(scratch), seen)
 
 
-# Where the reports of the gate's own run are kept once it is over, beside the report the gate
-# names for a suite (`evidence.report_path`) and out of git with it. Not `junit.xml`, which is
-# the one the gate READS: a report of its own read back as the project's would be a second
+# Where the reports of the gate's own run are kept once it is over, under `evidence.REPORTS_DIR`
+# and out of git with it. Not `junit.xml`, a name the gate reads as a project's run
+# (`evidence.RUN_REPORTS`): a report of its own read back as the project's would be a second
 # opinion from the same run.
 KEPT_DIR = "gate-run"
 

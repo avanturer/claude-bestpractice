@@ -59,25 +59,6 @@ class TestACardASiblingMoved(RepoCase):
 
 
 class TestWhatGrewWithoutLimit(RepoCase):
-    def test_the_decision_inbox_is_collapsed_past_its_size(self):
-        from claude_bestpractice import drafts
-
-        ctx = self.ctx()
-        path = store.tier_b(ctx, drafts.INBOX_FILE)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        row = {"marker": "always", "quote": "never push to main " + "x" * 200, "branch": "main",
-               "session_id": "s1", "created_at": time.time(), "subject_paths": [], "seen": 1}
-        with path.open("w", encoding="utf-8") as handle:
-            for n in range(1_400):
-                handle.write(json.dumps({**row, "seen": n + 1}) + "\n")
-            handle.write("{broken line\n")
-        self.assertGreater(path.stat().st_size, drafts.COMPACT_BYTES)
-        drafts.record(ctx, [drafts.Draft(marker="always", quote="another rule the founder gave",
-                                         branch="main", session_id="s1", created_at=time.time(),
-                                         subject_paths=[])])
-        self.assertLess(path.stat().st_size, 4_096)
-        self.assertEqual(2, len(drafts.pending(ctx)))
-
     def test_tokens_of_killed_runs_are_let_go(self):
         ctx = self.ctx()
         stale = store.tier_b(ctx, evidence.NONCE_DIR, "a" * 32)

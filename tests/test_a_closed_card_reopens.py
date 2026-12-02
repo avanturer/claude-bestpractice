@@ -53,9 +53,9 @@ class LedgerCase(RepoCase):
         """A planned card standing in `state`, put there the way the plugin puts one there."""
         ctx = self.ctx()
         if state == plan.WITHDRAWN:
-            opener = f"opener-{plan.next_id(ctx)}"
-            task = plan.add(ctx, "статус", source=plan.FROM_THE_FOUNDER, opened_by=opener)
-            self.assertEqual([task.id], [t.id for t in plan.withdraw_unplanned(ctx, opener)])
+            task = plan.add(ctx, "статус", source=plan.FROM_THE_FOUNDER)
+            taken = plan.withdraw_filed(ctx, plan.FROM_THE_FOUNDER, lambda card: card.id == task.id)
+            self.assertEqual([task.id], [t.id for t in taken])
             return plan.withdrawn(ctx, task.id)
         task = plan.add(ctx, f"work that ends {state}", paths=["src/app.py"],
                         done_when="the export writes a csv")
@@ -235,12 +235,10 @@ class TestAWithdrawnCardIsFoundAndReopened(LedgerCase):
         self.assertIn(f"  claude-bp-plan reopen {task.id}", proc.stderr)
         self.assertIn("was withdrawn", self.cli("show", task.id).stderr)
 
-    def test_reopened_it_is_not_withdrawn_again_at_the_next_stop(self):
+    def test_reopened_it_stands_in_the_queue_and_nowhere_else(self):
         ctx = self.ctx()
         task = self.card_in(plan.WITHDRAWN)
         plan.reopen(ctx, task.id)
-        opener = plan.find(ctx, task.id).opened_by
-        self.assertEqual([], plan.withdraw_unplanned(ctx, opener))
         self.assertEqual(plan.NEXT, self.state_of(task.id))
         self.assertEqual([], plan.copies(ctx, task.id, (plan.WITHDRAWN,)))
 

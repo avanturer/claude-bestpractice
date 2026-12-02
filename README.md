@@ -298,9 +298,11 @@ the pre-push hook is installed, unless the suite already passed on exactly that 
 `claude -p` whose process ends with its turn takes the check with it: its work is judged where
 it lands, by the green a merge needs.
 
-It also escalates rather than wedging: after four blocked attempts it records an
-unverified finish and lets the turn end, because a gate that blocks a founder's workflow
-forever is a gate that gets uninstalled.
+It also escalates rather than wedging: after four blocked attempts it lets the turn end
+UNVERIFIED, writing nothing down, because a gate that blocks a founder's workflow forever is
+a gate that gets uninstalled. So does a suite longer than the Stop hook lives, and a
+repository with no runner the gate can find and no `test_command`: nothing is verified, and
+the green a merge needs comes from `git push` with the pre-push hook or `claude-bp verify`.
 
 **A pause is not a finish.** Tell a session to stop before the work is done and it pauses its
 card with your words as the blocker; the turn ends there, with no suite run, nothing filed as
@@ -373,15 +375,12 @@ is *refused* — not negotiated, not repaired. That half is what makes the first
 a model asked to make a branch mergeable will make it mergeable, and the moves available
 at merge time are weakening an assertion, widening a tolerance, or reverting the change
 that surfaced the problem. All three satisfy the letter. Which is acceptable is your call,
-so the gate stops there and says so. An unverified finish is the one item no fix removes, so
-there your call is the word itself: a `+merge` you send after it was shown to you merges the
-work as it stands, at the commit it was shown on. A later commit that finishes unverified is
-shown to you again.
+so the gate stops there and says so.
 
-The check is the same one that runs before a PR is opened — unfinished merge, no commits,
-red suite, never-verified branch, unverified finish, uncommitted work — plus the review
-findings already on the board. All local: no network call, because this runs on every tool
-call. `gh pr merge` is watched alongside the structured tool, since a gate that only sees
+Before a PR is opened the check asks of its tests what the merge asks — no red record, and a
+green on its head — besides an unfinished merge, no commits and uncommitted work; neither a
+review nor your `+merge` is asked then. All local: no network call, because this runs on every
+tool call. `gh pr merge` is watched alongside the structured tool, since a gate that only sees
 one of them is one an agent walks past on its first `Bash` call.
 
 It interrupts **once** per pull request and then carries it on the board, so ignoring it,
@@ -676,7 +675,6 @@ depends on no pack, so a pack that fails to load never disables a gate.
 | `claude-bp statusline` | The bridge that lets a session see the account's own limits |
 | `claude-bp doctor` | Prove each gate by attempting a known-bad action |
 | `claude-bp-plan` | The work ledger: `add`, `list`, `claim`, `done` |
-| `claude-bp-decide` | Accept a decision drafted from your own corrections |
 | `claude-bp-ingest` | Sanitise production errors into files an agent reads as data (`.claude/signals/`) |
 | `claude-bp-knowledge` | Validate the decided layer, refresh its index; `decision "<title>"` writes a new record under the next number the clone's counter gives |
 | `claude-bp-reindex` | Drop and rebuild everything derived |
@@ -700,7 +698,7 @@ In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:r
 | `worktree-create` | WorktreeCreate | **fails closed**: a path, or exit 2 and why | Names it, makes it one at a time in a clone, seeds trust, derives a private port and database |
 | `subagent-brief` | SubagentStart | fails open | Non-goals, entities and a query-biased map to agents that inherit no rules |
 | `checkpoint` | PreCompact | fails open | Extractive checkpoint, zero model calls, secrets scrubbed; tells the summary what to keep. **Never refuses a compaction** — a refusal there reaches the founder, never the model (decision 0021) |
-| `evidence-gate` | Stop | **fails closed** | Test evidence; files a session wrote that no card of its own names go on its card; harvests decision drafts; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
+| `evidence-gate` | Stop | **fails closed** | Test evidence; files a session wrote that no card of its own names go on its card; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`, and `Bash` if it runs `gh pr` | fails open | Files the pull request just opened and learns its number, so the merge gate can tell its own from somebody else's; settles one closed through the tool; finishes a merge once it has run |
 
 Eleven entries — `pre-tool` and `review-commit` share the PreToolUse event, and `pr-opened`

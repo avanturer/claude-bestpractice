@@ -5,6 +5,8 @@ date: 2026-10-01
 ---
 
 ## Decision
+*Superseded by decision 0163: a message opens no card, and none is withdrawn at the finish.*
+
 **A founder's message opens a card only when it states work and is not a question.** A
 session's first message is still recorded as what it was told, and opens nothing on its own.
 Claude Code's plain-text idle notice is the harness speaking, not the founder.

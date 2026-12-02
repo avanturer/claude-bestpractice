@@ -326,7 +326,7 @@ class TestAReindexKeepsWhatItSaysItKeeps(RepoCase):
 
     def test_a_torn_log_comes_back_byte_for_byte_with_the_inbox(self):
         ctx = self.ctx()
-        log = store.tier_b(ctx, "unverified.jsonl")
+        log = store.tier_b(ctx, "open-items.jsonl")
         store.append_jsonl(log, {"branch": "feat", "reason": "café"})
         with log.open("ab") as fh:
             fh.write('{"branch": "fix", "reason": "caf'.encode("utf-8") + b"\xc3")

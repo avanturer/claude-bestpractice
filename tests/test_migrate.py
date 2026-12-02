@@ -1200,21 +1200,9 @@ class TestTheGoalCommandIsTakenOffWhatItWasRecordedIn(RepoCase):
 
 
 class TestTwoStoresThatFilledWithRepeats(RepoCase):
-    """Both were append-only logs nobody could act on: the decision inbox had sixty rows
-    carrying four sentences while `claude-bp status` pointed at it as the next action, and
-    the defect store had ninety-four rows of this plugin's own test fixture behind a
-    command whose job is to file them at GitHub."""
-
-    def inbox_holding(self, *quotes: str) -> Path:
-        from claude_bestpractice import drafts, store
-
-        path = store.tier_b(self.ctx(), drafts.INBOX_FILE)
-        for quote in quotes:
-            store.append_jsonl(path, {"marker": "constraint", "quote": quote,
-                                      "branch": "main", "session_id": "s1",
-                                      # Today: a draft past `DRAFT_TTL_DAYS` no longer waits.
-                                      "created_at": time.time(), "subject_paths": []})
-        return path
+    """An append-only log nobody could act on: the defect store had ninety-four rows of this
+    plugin's own test fixture behind a command whose job is to file them at GitHub. The other,
+    the decision inbox, went with the drafts in 2.29.0 (card 0104)."""
 
     def defects_holding(self, *gates: str) -> Path:
         from claude_bestpractice import defects, store
@@ -1225,73 +1213,6 @@ class TestTwoStoresThatFilledWithRepeats(RepoCase):
                                       "error": "RuntimeError: kaboom", "where": "x.py:1",
                                       "seen": 1, "sent_at": 0.0})
         return path
-
-    def test_the_inbox_keeps_one_row_per_draft(self):
-        from claude_bestpractice import store
-
-        path = self.inbox_holding("keep the gate on", "keep the gate on", "never touch prod")
-        changed = migrate.repair(self.ctx())
-
-        quotes = [row.get("quote") for row in store.read_jsonl(path)]
-        self.assertEqual({"keep the gate on", "never touch prod"}, set(quotes))
-        self.assertEqual(2, len(quotes), "the duplicate survived the collapse")
-        self.assertTrue([line for line in changed if "decision draft" in line])
-
-    def test_a_draft_the_founder_already_handled_stays_handled(self):
-        """Resolution is recorded BY QUOTE, in the same log. A collapse that keeps only
-        the pending rows throws it away — and the extractor re-reads the same turns every
-        run, so every draft the founder discarded would be back within the hour."""
-        from claude_bestpractice import drafts
-
-        self.inbox_holding("keep the gate on", "keep the gate on")
-        drafts.resolve(self.ctx(), "keep the gate on")
-        migrate.repair(self.ctx())
-
-        # The founder says it again, which is what the extractor does on every run.
-        drafts.record(self.ctx(), [drafts.Draft("constraint", "keep the gate on", "main",
-                                                "s1", 2.0, [])])
-        self.assertEqual([], drafts.pending(self.ctx()),
-                         "a draft the founder discarded came back after the collapse")
-
-    def unverified_holding(self, *reasons: str) -> "Path":
-        from claude_bestpractice import store
-
-        path = store.tier_b(self.ctx(), "unverified.jsonl")
-        for number, reason in enumerate(reasons):
-            store.append_jsonl(path, {"session_id": f"s{number}", "branch": "feat/a",
-                                      "baseline_commit": "abc", "reason": reason,
-                                      "recorded_at": 1.0})
-        return path
-
-    def test_a_failure_marker_carrying_a_whole_base64_blob_is_trimmed(self):
-        """Append-only, clone-wide, and re-parsed by every pull-request check.
-
-        Until 1.54.0 the gate's reason was bounded at 25 lines and nothing else, so a run
-        that failed with one enormous line wrote that line here permanently.
-        """
-        from claude_bestpractice import store
-
-        path = self.unverified_holding("the suite FAILS. " + "A" * 500_000, "short one")
-        changed = migrate.repair(self.ctx())
-
-        rows = store.read_jsonl(path)
-        self.assertEqual(2, len(rows), "a row was dropped rather than trimmed")
-        self.assertLessEqual(max(len(r["reason"]) for r in rows), 2000)
-        self.assertEqual("short one", rows[1]["reason"], "a small reason was rewritten")
-        self.assertTrue([line for line in changed if "unverified-finish" in line])
-
-    def test_which_branch_finished_unverified_survives_the_trim(self):
-        """The only field any reader looks at. Losing it forgives a finish nobody proved."""
-        from claude_bestpractice import delivery
-
-        self.unverified_holding("x" * 100_000)
-        migrate.repair(self.ctx())
-        self.assertTrue(delivery.unverified_on(self.ctx(), "feat/a"))
-
-    def test_markers_already_within_the_cap_are_left_alone(self):
-        self.unverified_holding("short", "also short")
-        self.assertEqual([], [line for line in migrate.repair(self.ctx())
-                              if "unverified-finish" in line])
 
     def test_crashes_from_things_the_plugin_does_not_ship_are_dropped(self):
         from claude_bestpractice import store
@@ -1726,7 +1647,8 @@ class TestARedSuiteThePytestGuardLeftIsForgotten(RepoCase):
 class TestCredentialsAFailingSuitePrintedAreScrubbed(RepoCase):
     """Until 1.69.0 the end of a failing run's output was kept unscrubbed: in the red-suite
     record, and through an unverified finish's reason in its attempt, the unverified marker
-    and the open item. The gate scrubs before it writes now; this is what it wrote before."""
+    and the open item. The gate scrubs before it writes now; this is what it wrote before. The
+    attempt and the marker are not scrubbed but deleted, with everything card 0104 cut."""
 
     SAID = "ConnectionError: could not reach postgres://billing:Pr0dS3cretPass99" "@db.prod.acme.io/b"
 
@@ -1747,10 +1669,10 @@ class TestCredentialsAFailingSuitePrintedAreScrubbed(RepoCase):
 
         changed = migrate.repair(ctx)
 
-        written = [store.tier_a(ctx, evidence.RED_SUITE_FILE),
-                   store.tier_b(ctx, "unverified.jsonl"), store.tier_b(ctx, board.OPEN_ITEMS_FILE),
+        written = [store.tier_a(ctx, evidence.RED_SUITE_FILE), store.tier_b(ctx, board.OPEN_ITEMS_FILE),
                    *attempts.attempts_dir(ctx).glob("*.md")]
         self.assertEqual([], [p.name for p in written if "Pr0dS3cretPass99" in p.read_text()])
+        self.assertFalse(store.tier_b(ctx, "unverified.jsonl").exists())
         self.assertEqual(["make", "test"], evidence.red(ctx)["command"])
         self.assertIn("kept as the session wrote it",
                       "".join(p.read_text() for p in attempts.attempts_dir(ctx).glob("*.md")))
@@ -1893,7 +1815,7 @@ class TestARedSuiteCountedUnderTheWrongConfigurationCanClear(RepoCase):
     def verify(self):
         from claude_bestpractice import evidence
 
-        return evidence._verify_by_running(self.ctx(), [], ["make", "test"], ["backend/app.py"])
+        return evidence._verify_by_running(self.ctx(), ["make", "test"])
 
     def test_the_run_as_configured_clears_it_after_the_upgrade(self):
         from claude_bestpractice import evidence

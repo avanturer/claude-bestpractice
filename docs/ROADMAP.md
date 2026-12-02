@@ -127,7 +127,7 @@ worktrees.
 centrepiece and its `code:` anchor checked against the tree, so a rename fails validation instead of
 leaving the layer describing a ghost. Non-goals and entities injected verbatim at subagent start,
 because Explore and Plan agents inherit no project rules and there is no setting that changes that.
-**Still to do:** auto-drafting records from transcript correction markers.
+Records are written with `claude-bp-knowledge decision`; auto-drafting them was built and cut (card 0104).
 
 **5. Provenance staleness.** ✅ Every claim carries `subject_paths[]` with git **blob** hashes, not
 mtimes — creating a worktree or switching branches resets every mtime in the tree, which this
@@ -178,10 +178,9 @@ Content-hash cached, never mtime — creating a worktree resets every mtime and 
 constantly. Given to subagents only once a repository exceeds forty files, because below that a
 subagent can just look.
 
-**12. Decision drafting.** ✅ The Stop gate scans the turn's user messages for correction markers — the
-moments a human overruled the agent, which is the only provably non-derivable content in a session —
-and files pre-written drafts. Accepting is one command. Nothing is auto-accepted: the layer is worth
-its tokens only if it is true.
+**12. Decision drafting.** Cut in 2.29.0 (card 0104). The Stop gate filed drafts from the founder's
+correction markers and one command promoted one; on one clone 47 waited and none was
+ever accepted, so the Stop paid for parsing the transcript every turn for nothing.
 
 ---
 

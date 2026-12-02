@@ -99,7 +99,7 @@ class TestARedRunNamesEveryFileItFailedIn(RepoCase):
             self.write(name, "def test_it():\n    assert 'written' == 'not yet'\n")
         self.commit("thirty failing files, and no pytest configuration")
         ctx = self.ctx()
-        verdict = evidence.verify(ctx, [], names, None,
+        verdict = evidence.verify(ctx, names, None,
                                   [suites.Suite("", ("python3", "-m", "pytest"), False)])
         self.assertFalse(verdict.ok, verdict.reason)
         self.assertEqual(sorted(names), sorted(evidence.failing_files(ctx, verdict)))

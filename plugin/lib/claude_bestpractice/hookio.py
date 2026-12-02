@@ -396,8 +396,8 @@ def ask(reason: str, note: str = "") -> NoReturn:
     every event accepts beside its own.
 
     `block` is the refusal: it exits 2, the harness renders a hook ERROR, and this
-    plugin's own escalation counts it — four in a streak end the turn UNVERIFIED and file
-    a permanent failed attempt. That is the right shape for a change that has not been
+    plugin's own escalation counts it — four in a streak end the turn UNVERIFIED. That is
+    the right shape for a change that has not been
     proven and the wrong one for "write down what you learned", where the work is already
     verified and the only cost of ignoring the ask is a note nobody wrote.
 

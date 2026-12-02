@@ -113,6 +113,7 @@ class TestAQuietSessionKeepsEnforcing(DisarmCase):
         self.assertTrue(self.secret_write_denied("never-started"))
 
     def test_a_quiet_session_still_has_to_prove_completion(self):
+        self.configure(test_command=[sys.executable, "-c", "raise SystemExit(1)"])
         self.write("app.py", "x = 1\n")
         self.commit()
         self.start("victim")
@@ -348,7 +349,7 @@ class TestNothingCanWedgeTheGate(RepoCase):
         self.commit()
         self.run_hook("session-start", {"session_id": "w", "hook_event_name": "SessionStart"})
         self.write("a.py", "x = 2\n")
-        for broken in ({"artifact_globs": ["/tmp/junit.xml"]}, {"artifact_globs": [""]}):
+        for broken in ({"test_command": "/tmp/run tests"}, {"exempt_paths": [""]}):
             with self.subTest(config=broken):
                 path = self.repo / ".claude" / "claude-bestpractice" / "config.json"
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -689,7 +690,6 @@ class TestCLIsOutsideARepositorySaySoPlainly(unittest.TestCase):
         "claude-bp-plan": ["list"],
         "claude-bp-knowledge": ["validate"],
         "claude-bp-reindex": [],
-        "claude-bp-decide": ["list"],
     }
 
     def run_cli(self, name: str, args: list) -> subprocess.CompletedProcess:

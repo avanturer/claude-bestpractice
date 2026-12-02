@@ -9,7 +9,7 @@ date: 2026-11-29
 by `redact` by pattern, in Tier B, one file per chat by harness id, 20,000 characters a message and
 200,000 a chat, the opening request never the one dropped; a lock held past 0.5 s drops it. The
 600-character task statement stays. **Not what the session caused** (`verbatim.the_founders`): a
-block the harness wrote, a delivery by its opening line (`drafts.a_delivery`), or a prompt under a
+block the harness wrote, a delivery by its opening line (`verbatim.a_delivery`), or a prompt under a
 CLI whose own environment has `CLAUDE_CODE_CHILD_SESSION=1` (0091; every hook has it, so never
 the hook's). A chat silent 14 days goes; a purge of Tier B keeps the rest.
 **An agent that makes or judges the work is told them**, as data granting nothing: 3,000

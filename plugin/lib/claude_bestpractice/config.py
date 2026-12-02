@@ -39,18 +39,6 @@ _TEST_RUNNERS: list[tuple[str, str, list[str]]] = [
     ("Makefile", "make", ["make", "test"]),
 ]
 
-# Where a machine-readable result lands. Checked in order; the newest match wins.
-DEFAULT_ARTIFACT_GLOBS = [
-    "junit.xml",
-    "report.xml",
-    "test-results.xml",
-    "pytest-report.json",
-    "test-results/**/*.xml",
-    "reports/**/*.xml",
-    "target/nextest/**/*.xml",
-]
-
-
 # How much the founder is in the loop. Advisory by construction — no matcher can tell
 # "asked a necessary question" from "asked because asking is easier than finding out" —
 # so this is injected as context rather than enforced, and it is labelled as such.
@@ -96,7 +84,6 @@ class Config:
     # which is what happened before suites existed. That direction is why this is not an
     # evidence key — a session has nothing to gain by asking for it.
     detect_suites: bool = True
-    artifact_globs: list[str] = field(default_factory=lambda: list(DEFAULT_ARTIFACT_GLOBS))
     # Paths the gate's own run skips. Lives HERE, not in pytest.ini: this file is refused
     # to the session by `pre-tool`, so the list is the founder's, while `addopts` in a
     # runner config is one line the gated party can write (#158).
@@ -214,7 +201,6 @@ class Config:
             "test_command": self.test_command,
             "test_commands": self.test_commands,
             "detect_suites": self.detect_suites,
-            "artifact_globs": self.artifact_globs,
             "witness_exclude": self.witness_exclude,
             "witness_cpus": self.witness_cpus,
             "compress_output": self.compress_output,
@@ -331,7 +317,6 @@ _EXPECTED: dict[str, type] = {
     "test_command": list,
     "test_commands": dict,
     "detect_suites": bool,
-    "artifact_globs": list,
     "witness_exclude": list,
     "witness_cpus": int,
     "compress_output": bool,
@@ -376,7 +361,7 @@ _BOOL_WORDS = {
 # its verbs are fixed and none of them writes config — and the claim had been copied into
 # two refusals, so a session told to make finishing verifiable was handed a command that
 # errors, by three different messages. Say what is true or say nothing.
-EVIDENCE_KEYS = {"test_command", "test_commands", "artifact_globs"}
+EVIDENCE_KEYS = {"test_command", "test_commands"}
 
 # The founder's own words, captured by the hook that reads them and stored where no
 # session can write. Tier B by decision 0001: bookkeeping about this clone, not a fact
@@ -1012,15 +997,6 @@ def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
             complaints.append(f"{complaint} — using the default {known[key]!r}")
             continue
         setattr(cfg, key, coerced)
-
-    # A glob's CONTENTS matter, not just its type. `Path.glob` raises on an absolute or
-    # empty pattern, and that exception reached a fail-closed gate: one plausible typo in
-    # a documented key blocked every tool call in the repository for every session.
-    usable = [g for g in cfg.artifact_globs if g and not g.startswith(("/", "~"))]
-    if len(usable) != len(cfg.artifact_globs):
-        dropped = [g for g in cfg.artifact_globs if g not in usable]
-        complaints.append(f"artifact_globs must be relative and non-empty; dropped {dropped}")
-        cfg.artifact_globs = usable or list(DEFAULT_ARTIFACT_GLOBS)
 
     if cfg.autonomy not in AUTONOMY:
         complaints.append(f"autonomy {cfg.autonomy!r} is not one of {', '.join(AUTONOMY)}; using vibecode")

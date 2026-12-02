@@ -724,9 +724,8 @@ _EXCLUDE_LINE = "/.claude/worktrees/"
 # `git worktree remove` still cannot take them.
 _LEDGER_EXCLUDE = "/.claude/claude-bestpractice/plan/"
 
-# The JUnit reports the Stop gate asks for where it cannot watch a suite run itself
-# (`evidence.report_path`). A report the gate asked for that git can see is uncommitted work
-# to every check that asks git, and the merge was refused over one (#261).
+# The reports of the gate's own runs (`evidence.REPORTS_DIR`). A report git can see is
+# uncommitted work to every check that asks git, and the merge was refused over one (#261).
 _REPORTS_EXCLUDE = "/.claude/claude-bestpractice/test-reports/"
 
 # The commit review's reports, read once by the session a finding woke. Visible, the next

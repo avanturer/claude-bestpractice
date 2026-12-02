@@ -17,7 +17,7 @@ import unittest
 from helpers import RepoCase, a_tree_halfway_made, gate_module, session_record_for, sid
 
 from claude_bestpractice import (
-    attempts, delivery, drafts, gitpolicy, knowledge, migrate, plan, sessions, store, worktree,
+    attempts, gitpolicy, knowledge, migrate, plan, sessions, store, worktree,
 )
 from claude_bestpractice.gitctx import GitError, resolve
 
@@ -149,10 +149,10 @@ class TestANumberKeptPerBranch(RepoCase):
         decisions = self.add_worktree("feat-d") / knowledge.DECISIONS_DIR
         decisions.mkdir(parents=True)
         (decisions / "0007-taken-on-another-branch.md").write_text("x\n")
-        self.assertEqual(8, drafts.next_number(self.ctx()))
+        self.assertEqual(8, knowledge.next_number(self.ctx()))
         a_tree_halfway_made(self.repo)
         with self.assertRaises(GitError):
-            drafts.next_number(self.ctx())
+            knowledge.next_number(self.ctx())
 
     def test_an_attempt_is_not_numbered_from_this_tree_alone(self):
         filed = self.add_worktree("feat-t") / store.TIER_A_DIRNAME / attempts.ATTEMPTS_DIR
@@ -162,14 +162,6 @@ class TestANumberKeptPerBranch(RepoCase):
         a_tree_halfway_made(self.repo)
         with self.assertRaises(GitError):
             attempts.record(self.ctx(), "a dead end", "it failed", ["src/app.py"])
-
-    def test_the_finish_is_filed_unverified_all_the_same(self):
-        """The attempt is a note for later sessions; the mark is what a merge reads."""
-        here = resolve(self.add_worktree("feat-x"))
-        a_tree_halfway_made(self.repo)
-        gate_module("evidence-gate")._give_up(
-            here, session_record_for(here, "s1"), "no run", ["src/app.py"])
-        self.assertTrue(delivery.unverified_finishes(here, "feat-x"))
 
 
 # Repairs that read every tree of the clone, by the step `_REPAIRS` runs and what it reads.

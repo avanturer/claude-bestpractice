@@ -67,7 +67,8 @@ class ChatCase(RepoCase):
         self.through(self.old, "prompt-capture", self.repo, hook_event_name="UserPromptSubmit",
                      prompt="Make src/app.py dark")
         self.bash(self.old, self.hand, "git status")
-        self.cli(self.hand, "update", "0001", "--paths", "src/app.py", "--done-when", "it is dark")
+        self.cli(self.hand, "add", "Make src/app.py dark", "--paths", "src/app.py",
+                 "--done-when", "it is dark")
         claimed = self.cli(self.hand, "claim", "0001")
         self.assertEqual(0, claimed.returncode, f"precondition: {claimed.stderr}")
         self.assertEqual(self.old.pid, self.record(self.hand).pid, "precondition: the old CLI")

@@ -5,6 +5,8 @@ date: 2026-10-08
 ---
 
 ## Decision
+*Superseded by decision 0163: no report is read in place of a run, and none is asked for.*
+
 **Where the Stop gate reads a report because it cannot witness a run, it names one command that
 writes it:** run in the suite's own directory, by the runner the gate drove when that run was
 the one stopped, writing `.claude/claude-bestpractice/test-reports/<suite path>/junit.xml`.

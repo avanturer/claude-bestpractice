@@ -1022,8 +1022,9 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
         from claude_bestpractice import sessions
 
         sessions.touch(self.ctx(), sid(self.repo, "s1"), tool_calls=99)
+        self.a_red_suite()
         proc = self.stop()
-        self.assertEqual(2, proc.returncode, "precondition: no evidence, so a refusal")
+        self.assertEqual(2, proc.returncode, "precondition: a red suite, so a refusal")
         self.assertEqual("", self.asked(proc))
 
     def test_it_fits_the_per_turn_budget(self):
@@ -1036,8 +1037,8 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
     def test_every_command_it_names_is_one_that_exists(self):
         """The version of this demand that lived in the compaction hook spent the session's
         one interruption on `claude-bp-attempt record` — not a subcommand, the verb is
-        `add` — on `claim` to write a body it cannot write, and on `claude-bp-decide`,
-        which gives a model no way to file anything at all.
+        `add` — on `claim` to write a body it cannot write, and on a decision-drafts
+        command (gone since 2.29.0), which gave a model no way to file anything at all.
 
         Asserted by invoking each command rather than by matching its text, because a
         string assertion is what let the wrong spelling live: the test that guarded this
@@ -1324,22 +1325,14 @@ class TestEvidenceGate(GateCase):
         self.start()
         self.assertEqual(self.stop().returncode, 0)
 
-    def test_blocks_a_change_with_no_evidence(self):
+    def test_blocks_a_change_its_suite_fails(self):
+        self.a_red_suite()
         self.start()
         self.write("feature.py", "x = 1\n")
         proc = self.stop()
         self.assertEqual(proc.returncode, 2)
         self.assertIn("not done yet", proc.stderr)
         self.assertIn("was not read", proc.stderr)
-
-    def test_accepts_fresh_passing_evidence(self):
-        self.start()
-        self.claim_a_task("s1", "feature.py")
-        self.write("feature.py", "x = 1\n")
-        time.sleep(0.02)
-        self.write("junit.xml", JUNIT_PASS)
-        proc = self.stop()
-        self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_a_continuation_still_verifies(self):
         """stop_hook_active bounds the loop, not the check.
@@ -1349,6 +1342,7 @@ class TestEvidenceGate(GateCase):
         durable record, and leases still held against siblings. The escalation ceiling of
         four was unreachable past one — proven in a live session.
         """
+        self.a_red_suite()
         self.start()
         self.write("app.py", "x = 2\n")
         codes = [self.stop().returncode]
@@ -1393,31 +1387,22 @@ class TestEvidenceGate(GateCase):
         self.assertIn("src/café.py", self.carded())
 
     def test_gives_up_after_the_escalation_ceiling(self):
-        """A gate that wedges the workflow forever gets uninstalled, and then enforces nothing."""
+        """A gate that wedges the workflow forever gets uninstalled, and then enforces nothing.
+        What it lets go it writes nowhere: no attempt, no record, no board item (card 0104)."""
+        self.a_red_suite()
         self.start()
         self.write("feature.py", "x = 1\n")
 
-        from claude_bestpractice import evidence
+        from claude_bestpractice import attempts, board, evidence, store
 
         codes = [self.stop().returncode for _ in range(evidence.MAX_CONSECUTIVE_BLOCKS + 1)]
         self.assertEqual(codes[: evidence.MAX_CONSECUTIVE_BLOCKS], [2] * evidence.MAX_CONSECUTIVE_BLOCKS)
         self.assertEqual(codes[-1], 0)
 
-        from claude_bestpractice import store
-
-        markers = store.read_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"))
-        self.assertEqual(len(markers), 1)
-        self.assertEqual(markers[0]["session_id"], sid(self.repo, "s1"))
-
-    def test_unverified_finish_surfaces_on_the_next_board(self):
-        self.start()
-        self.write("feature.py", "x = 1\n")
-        from claude_bestpractice import evidence
-
-        for _ in range(evidence.MAX_CONSECUTIVE_BLOCKS + 1):
-            self.stop()
-        body = json.loads(self.start("next").stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("UNVERIFIED", body)
+        self.assertFalse(store.tier_b(self.ctx(), "unverified.jsonl").exists())
+        self.assertEqual([], attempts.load_all(self.ctx()))
+        items = store.read_jsonl(store.tier_b(self.ctx(), board.OPEN_ITEMS_FILE))
+        self.assertEqual([], [row for row in items if str(row.get("id", "")).startswith("unverified-")])
 
     def test_unlisted_work_is_put_on_the_board_at_the_finish(self):
         """The board tells the truth about what the other sessions are doing: a session that
@@ -1488,8 +1473,8 @@ class TestEvidenceGate(GateCase):
         self.write("base.py", "x = 0\n")
         self.commit("shared history")
         git(["switch", "-qc", "feat/in-flight"], self.repo)
+        self.configure(manage_pull_requests=False)
         self.write("feature.py", "x = 1\n")
-        self.write("junit.xml", JUNIT_PASS)
         self.commit("work only this branch has")
 
         self.stop()
@@ -1603,12 +1588,12 @@ class TestEvidenceGate(GateCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
 
     def test_counter_resets_after_a_success(self):
+        self.a_red_suite()
         self.start()
         self.claim_a_task("s1", "feature.py")
         self.write("feature.py", "x = 1\n")
         self.assertEqual(self.stop().returncode, 2)
-        time.sleep(0.02)
-        self.write("junit.xml", JUNIT_PASS)
+        self.configure(test_command=[sys.executable, "-c", "print('1 passed')"])
         self.assertEqual(self.stop().returncode, 0)
 
         from claude_bestpractice import sessions
@@ -1657,12 +1642,13 @@ class TestATreeLetGoStaysLetGo(GateCase):
         self.stop()
         self.assertEqual(before, self.ran())
 
-    def test_it_is_not_filed_twice(self):
-        from claude_bestpractice import store
+    def test_it_is_filed_nowhere(self):
+        from claude_bestpractice import attempts, store
 
         self.let_go()
         self.stop()
-        self.assertEqual(1, len(store.read_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"))))
+        self.assertFalse(store.tier_b(self.ctx(), "unverified.jsonl").exists())
+        self.assertEqual([], attempts.load_all(self.ctx()))
 
     def test_a_changed_tree_is_judged_from_the_start(self):
         from claude_bestpractice import evidence
@@ -2511,15 +2497,16 @@ class TestTheCeilingCountsALoopNotAnAfternoon(GateCase):
 
     The commonest reason a session goes quiet mid-block is that Claude stopped answering:
     the five-hour usage limit lands in the middle of a turn and the session resumes hours
-    later with the counter exactly where it was. One more block then filed an UNVERIFIED
-    finish and a permanent `outcome: failed` attempt against work whose only fault was
-    being interrupted — the ceiling firing on a founder's lunch rather than on a loop.
+    later with the counter exactly where it was. One more block then let the work go
+    UNVERIFIED when its only fault was being interrupted — the ceiling firing on a founder's
+    lunch rather than on a loop.
     """
 
     def blocked_work(self):
-        """A committed change with no evidence, and the ceiling constant to measure against."""
+        """A committed change its suite fails, and the ceiling constant to measure against."""
         from claude_bestpractice import evidence
 
+        self.a_red_suite()
         self.start()
         self.write("feature.py", "def go():\n    return 1\n")
         self.commit("add the feature module")
@@ -2589,9 +2576,9 @@ class TestTheGateDoesNotAskWhatItForbade(GateCase):
     then refused the finish until the check passed — four times, each refusal a full run of
     the suite, on a tree nobody had touched in between.
 
-    Standing down is not evidence and is not accepted as any: the turn ends UNVERIFIED,
-    which is recorded, filed as a failed attempt and put on the board. What it stops being
-    is a question asked four times of a session this plugin had forbidden to answer it.
+    Standing down is not evidence and is not accepted as any: the turn ends UNVERIFIED, with
+    nothing written (card 0104). What it stops being is a question asked four times of a
+    session this plugin had forbidden to answer it.
     """
 
     def setUp(self) -> None:
@@ -2612,6 +2599,7 @@ class TestTheGateDoesNotAskWhatItForbade(GateCase):
         })
 
     def committed_work_with_no_evidence(self) -> None:
+        self.a_red_suite()
         self.start()
         self.write("feature.py", "def go():\n    return 1\n")
         self.claim_a_task("s1", "feature.py")
@@ -2620,34 +2608,29 @@ class TestTheGateDoesNotAskWhatItForbade(GateCase):
     def test_the_same_refusal_on_an_unchanged_tree_is_recorded_not_repeated(self):
         self.committed_work_with_no_evidence()
         self.open_a_pr()
-        # A repository with no suite has nothing to be green, so its pull request is handed off
-        # once, first (decision 0144); the finish's own evidence is asked for after it.
-        handed = self.stop()
-        self.assertIn("waiting for the founder", handed.stderr)
-
-        # A pull request blocked only by a run nobody has made is not handed to the founder: the
-        # finish goes on to ask for the evidence itself (#381).
         refused = self.stop()
         self.assertEqual(2, refused.returncode)
         self.assertIn(f"[1/{evidence_ceiling()}]", refused.stderr)
         self.assertNotIn("Report exactly this to the founder", refused.stderr)
 
+        # The second refusal is the recorded failure given back on the same tree, and the
+        # third would be that same refusal word for word.
+        self.assertEqual(2, self.stop().returncode)
         standing = self.stop()
         self.assertEqual(0, standing.returncode, "the same question was asked a third time")
         self.assertIn("UNVERIFIED", standing.stderr)
         self.assertIn("nothing has changed since", standing.stderr)
 
-    def test_it_is_filed_rather_than_forgotten(self):
-        """An allowed finish that nobody records is the hole this gate exists to close."""
+    def test_it_is_filed_nowhere(self):
+        """No merge reads a record of it (decision 0144): the red record and the missing green
+        on the head are what keep the merge back."""
         from claude_bestpractice import store
 
         self.committed_work_with_no_evidence()
         self.open_a_pr()
         for _ in range(3):
             self.stop()
-        filed = store.read_jsonl(store.tier_b(self.ctx(), "unverified.jsonl"))
-        self.assertEqual(1, len(filed), filed)
-        self.assertEqual("feat/mobile", filed[0].get("branch"))
+        self.assertFalse(store.tier_b(self.ctx(), "unverified.jsonl").exists())
 
     def test_work_in_progress_is_not_a_session_standing_still(self):
         """A dirty tree hashes to nothing, so the streak runs its full length."""

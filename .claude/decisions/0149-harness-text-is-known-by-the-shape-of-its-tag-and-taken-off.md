@@ -1,6 +1,6 @@
 ---
 title: Harness text is known by the shape of its tag, and taken off in one place
-paths: plugin/lib/claude_bestpractice/founder.py,plugin/lib/claude_bestpractice/drafts.py,plugin/lib/claude_bestpractice/statements.py,plugin/bin/prompt-capture,plugin/bin/checkpoint
+paths: plugin/lib/claude_bestpractice/founder.py,plugin/lib/claude_bestpractice/statements.py,plugin/bin/prompt-capture,plugin/bin/checkpoint
 date: 2026-11-30
 ---
 
