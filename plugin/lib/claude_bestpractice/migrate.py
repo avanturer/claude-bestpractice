@@ -909,6 +909,24 @@ def _mark_pull_requests_closed_by_a_branch_gone(ctx: GitContext) -> str:
         "named by the founder's word again" if marked else ""
 
 
+def _reopen_pull_requests_github_has_open(ctx: GitContext) -> str:
+    """Card 0124: records kept as merged whose number GitHub lists as open, open again under the
+    head GitHub has them on; the branch one was filed under by mistake gets back its own record.
+
+    #477, opened as `(cd <tree> && gh pr create --head fix/founder-defaults-delegation …)`, was
+    filed under the branch the session stood on and settled as merged there by the trunk, and
+    the founder's `+merge` never named it. One `gh pr list`; left to the next start while there is
+    no record to ask about, or no `gh` to ask, so it is never marked done without asking.
+    """
+    from . import pullrequest
+
+    reopened = pullrequest.reopen_what_github_has_open(ctx)
+    if reopened is None:
+        raise Unfinished("")
+    return f"{reopened} pull request(s) recorded as merged that GitHub has open, open again " \
+        "under the branch GitHub has them on" if reopened else ""
+
+
 def _staged_by_a_move(tree: Path) -> list[str]:
     """Card paths staged as deleted in `tree` whose card a transition moved inside it."""
     from . import plan
@@ -2203,6 +2221,7 @@ _REPAIRS = {
     "0072-take-out-what-card-0104-cut": (1, _take_out_what_card_0104_cut),
     "0073-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
     "0074-let-go-of-the-task-map": (1, _let_go_of_the_task_map),
+    "0075-open-again-what-github-has-open": (1, _reopen_pull_requests_github_has_open),
 }
 
 

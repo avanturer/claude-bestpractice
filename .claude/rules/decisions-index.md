@@ -1,6 +1,5 @@
 # Decisions
 
-- [0160] Decisions are read where they are asked for, and a start says only what changes the work — `.claude/decisions/0160-decisions-are-read-where-they-are-asked-for-and-a-start-says.md`
 - [0161] A review counts by the diff its verdict names, and the same reviewer is continued — `.claude/decisions/0161-a-review-counts-by-the-diff-its-verdict-names-and-the-same-r.md`
 - [0163] A Stop that proves nothing writes nothing, and a message opens no card — `.claude/decisions/0163-a-stop-that-proves-nothing-writes-nothing-and-a-message-open.md`
 - [0164] Per-task map, skill packs and commit review cut; edits linted from the batch alone — `.claude/decisions/0164-per-task-map-skill-packs-and-commit-review-cut-edits-linted.md`
@@ -11,4 +10,5 @@
 - [0169] A later review round is a new reviewer; the same one only answers about its verdict — `.claude/decisions/0169-a-later-review-round-is-a-new-reviewer-the-same-one-only-answ.md`
 - [0170] The Python floor follows python.org once no project pins below it, and the model raises it — `.claude/decisions/0170-the-python-floor-follows-python-org-once-no-project-pins-be.md`
 - [0171] A Poll right after an empty Poll is refused once, and the turn ends instead — `.claude/decisions/0171-a-poll-right-after-an-empty-poll-is-refused-once-and-the-tu.md`
-- ... 140 older, see `.claude/decisions/`
+- [0172] The Stop asks GitHub by number about one pull request the trunk left open, and a head is read in any shell shape — `.claude/decisions/0172-the-stop-asks-github-by-number-about-one-pull-request-the-tr.md`
+- ... 141 older, see `.claude/decisions/`

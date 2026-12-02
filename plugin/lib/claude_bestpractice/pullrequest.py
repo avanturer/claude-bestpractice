@@ -129,8 +129,9 @@ _API_FIELDS = frozenset({"-f", "-F", "--field", "--raw-field", "--input"})
 _API_MERGE_MUTATION = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge)\b")
 
 
-def _gh_subcommand(command: str, verb: str, pattern: "re.Pattern[str]"):
-    """The argv of `gh pr <verb>` in this line, or None.
+def _gh_subcommand(command: str, verb: str, pattern: "re.Pattern[str]", any_shape: bool = False):
+    """The argv of `gh pr <verb>` in this line, or None; with `any_shape`, also inside a group,
+    a subshell, an `if`, a loop or a `case` (`shellcmd.commands_in_any_shape`).
 
     Returns the regex match instead when the line cannot be tokenised — an unparseable
     line must not be a line that walks past the gate, so the old behaviour is what a
@@ -138,10 +139,10 @@ def _gh_subcommand(command: str, verb: str, pattern: "re.Pattern[str]"):
     """
     from . import shellcmd
 
-    parsed = shellcmd.commands(command)
+    parsed = shellcmd.commands_in_any_shape(command) if any_shape else shellcmd.commands(command)
     if not parsed:
         return pattern.search(command)
-    found = shellcmd.runs(command, "gh", "pr", verb)
+    found = shellcmd.runs(command, "gh", "pr", verb, any_shape=any_shape)
     return found[0] if found else None
 
 
@@ -338,7 +339,8 @@ def drafted(tool_name: str, command: str, tool_input: dict[str, Any]) -> bool:
 
     return any(
         _is_draft_flag(token)
-        for argv in shellcmd.runs(command, "gh", "pr", "create") for token in argv[3:]
+        for argv in shellcmd.runs(command, "gh", "pr", "create", any_shape=True)
+        for token in argv[3:]
     )
 
 
@@ -638,6 +640,127 @@ def closed_as_gone(ctx: GitContext) -> int:
     for row in gone:
         _write(ctx, {**row, SETTLED_BY: GONE})
     return len(gone)
+
+
+# When the Stop last asked GitHub about each number: the next it asks is the one asked longest ago.
+ASKED_FILE = "pull-requests-asked.json"
+
+
+def ask_github_once(ctx: GitContext) -> str:
+    """After `reconcile`, ask GitHub about one open numbered record the trunk left unsettled, by
+    its number, and settle it as merged where GitHub says MERGED. The branch settled, or "".
+
+    The trunk cannot see every merge: #471 was merged by GitHub when its head reached main
+    through a release branch's merge that names no number, its remote branch deleted and this
+    clone's branch on a sibling commit that never did, and the founder's `+merge` went on naming
+    it (card 0124). By number, never by head: a branch outlives its pull request, and asked by
+    the branch GitHub answers about the last one on it. One call at most, the record asked
+    longest ago, so a Stop costs one look and every record is asked in its turn. Not the record
+    of the branch the Stop stands on: that one this Stop hands off and looks for on GitHub itself
+    (`missing`), the content test answers for it, and a Stop standing anywhere else asks. Only
+    MERGED settles: closed, a failed call or no `gh` changes nothing (decision 0144: GitHub's
+    answer only corrects a record). Called by the Stop gate alone; a session start and the status line
+    never ask GitHub.
+    """
+    here = {ctx.branch} - {""}
+    live = [row for row in outstanding(ctx) if _as_number(row.get("number"))
+            and not {str(row.get("branch") or ""), local_branch(row)} & here]
+    if not live:
+        return ""
+    path = store.tier_b(ctx, ASKED_FILE)
+    asked = store.read_json(path, default={})
+    asked = asked if isinstance(asked, dict) else {}
+    numbers = {str(_as_number(row.get("number"))) for row in live}
+
+    def when(key: str) -> float:
+        try:
+            return float(asked.get(key) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    record = min(live, key=lambda row: (when(str(_as_number(row.get("number")))),
+                                        float(row.get("opened_at") or 0)))
+    number = _as_number(record.get("number"))
+    kept = {key: when(key) for key in asked if key in numbers}
+    try:
+        store.write_json(path, {**kept, str(number): time.time()})
+    except OSError:
+        pass
+    if not _github_says_merged(ctx, {"number": number}):
+        return ""
+    branch = str(record.get("branch") or "")
+    settle(ctx, branch, MERGED)
+    # Merged where no merge of this gate spent the founder's word on it: the word names it no
+    # longer, and a refusal stops saying it "still names #N".
+    spend(ctx, record, POOLED, number)
+    return branch
+
+
+def open_on_github(ctx: GitContext) -> list[dict[str, Any]] | None:
+    """Every pull request GitHub has open in this repository, as `gh pr list --json` writes them.
+    None when it could not be asked."""
+    import json
+    import shutil
+
+    gh = shutil.which("gh")
+    if not gh:
+        return None
+    try:
+        proc = subprocess.run(
+            [gh, "pr", "list", "--state", "open", "--limit", "1000",
+             "--json", "number,headRefName,baseRefName"],
+            cwd=str(ctx.worktree_root), stdin=subprocess.DEVNULL, capture_output=True,
+            encoding="utf-8", errors="surrogateescape", timeout=_GH_LOOK_SECONDS, check=False)
+        listed = json.loads(proc.stdout or "[]") if proc.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if not isinstance(listed, list):
+        return None
+    return [row for row in listed if isinstance(row, dict)]
+
+
+def reopen_what_github_has_open(ctx: GitContext) -> int | None:
+    """Every record kept as merged whose number GitHub lists as open, open again under the head
+    GitHub has it on, its session kept; filed under another branch, that branch gets back the
+    record it had before. How many: 0 also for a clone with no remote, which has nothing on GitHub.
+    None when nothing was asked, to be asked at a later start: no record kept as merged with a
+    number yet, or GitHub could not be asked.
+
+    What card 0124's defect left: #477, opened in a subshell, was filed under the branch the
+    session stood on, which the trunk already held, and settled as merged there while GitHub had
+    it open on fix/founder-defaults-delegation. The rows written under the wrong branch for that
+    number go, so what that branch had before (#463, merged) is its latest again. One question
+    to GitHub: what it has open.
+    """
+    from .gitctx import _run
+
+    if not _run(["remote"], ctx.worktree_root, check=False).split():
+        return 0
+    merged = {_as_number(row.get("number")): row for row in _records(ctx).values()
+              if row.get("state") == MERGED and _as_number(row.get("number"))}
+    if not merged:
+        return None
+    listed = open_on_github(ctx)
+    if listed is None:
+        return None
+    heads = {_as_number(row.get("number")): str(row.get("headRefName") or "") for row in listed}
+    wrong = {number: (row, heads[number]) for number, row in merged.items() if heads.get(number)}
+    misfiled = {(str(row["branch"]), number) for number, (row, head) in wrong.items()
+                if head != row["branch"]}
+    if misfiled:
+        store.compact_jsonl(store.tier_b(ctx, PR_FILE), lambda rows: [
+            row for row in rows if not (isinstance(row, dict) and (
+                str(row.get("branch") or ""), _as_number(row.get("number"))) in misfiled)])
+    records = _records(ctx)
+    for number, (row, head) in wrong.items():
+        there = records.get(head) or {}
+        if there.get("state") == OPEN and _as_number(there.get("number")) == number:
+            continue
+        reopened = {key: value for key, value in row.items()
+                    if key not in ("settled_at", SETTLED_BY, LOCAL)}
+        if row.get(LOCAL) and head == row["branch"]:
+            reopened[LOCAL] = row[LOCAL]
+        _write(ctx, {**reopened, "branch": head, "state": OPEN})
+    return len(wrong)
 
 
 def _merged_by_number(ctx: GitContext, records: list[dict[str, Any]]) -> set[int]:
@@ -1462,7 +1585,12 @@ _OPENING_SECONDS = 3600.0
 
 def note_opening(ctx: GitContext, session_id: str, command: str, cwd: str) -> None:
     """Note that this chat ran a call that opens a pull request, in the tree of this clone the
-    line runs it in, now: what `missing` reads when GitHub has a pull request no hook filed."""
+    line runs it in, now: what `missing` reads when GitHub has a pull request no hook filed.
+    Nothing on a line whose order of commands this cannot read: `(cd <tree> && gh pr create)`
+    noted in the session's own tree credited this chat with whatever GitHub then listed for that
+    tree's branch (card 0124)."""
+    if not _read_in_order(command):
+        return
     there = _tree_at(ctx, _moved_to(command, "create"), cwd)
     if there is None:
         return
@@ -1631,7 +1759,7 @@ def opened_by(ctx: GitContext, row: dict) -> str:
 def opens_a_pull_request(tool_name: str, command: str) -> bool:
     return bool(
         _OPENS_TOOL.search(tool_name)
-        or _gh_subcommand(command, "create", _OPENS_SHELL) is not None
+        or _gh_subcommand(command, "create", _OPENS_SHELL, any_shape=True) is not None
     )
 
 
@@ -2034,10 +2162,17 @@ def head_of(tool_name: str, command: str, tool_input: dict[str, Any], cwd: str =
 
 
 def _named_head(tool_name: str, command: str, tool_input: dict[str, Any]) -> str:
-    """The head a call that opens a pull request names outright: the tool's `head`, `--head`."""
-    if _OPENS_TOOL.search(tool_name):
-        return str(tool_input.get("head") or "")
-    return _create_option(command, "--head", "-H")
+    """The head a call that opens a pull request names outright: the tool's `head`, `--head`, in
+    whatever shell shape holds the `gh pr create`. `owner:branch`, a fork's spelling, is the
+    branch: git refuses a colon in a branch name.
+
+    #477 was opened with `(cd <tree> && gh pr create --head fix/founder-defaults-delegation …)`;
+    nothing was read inside the parentheses, and it was filed under the branch the session stood
+    on, which the trunk already held: settled as merged while GitHub had it open (card 0124).
+    """
+    named = str(tool_input.get("head") or "") if _OPENS_TOOL.search(tool_name) \
+        else _create_option(command, "--head", "-H")
+    return named.rpartition(":")[2]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2247,10 +2382,11 @@ def base_of(tool_name: str, command: str, tool_input: dict[str, Any]) -> str:
 
 
 def _create_option(command: str, long: str, short: str) -> str:
-    """What a `gh pr create` on this line gives an option, `--head` or `-H`; "" where none."""
+    """What a `gh pr create` on this line gives an option, `--head` or `-H`; "" where none. Read in
+    any shell shape: a subshell, a `{ }` group, an `if`, a loop, a `case` (card 0124)."""
     from . import shellcmd
 
-    for argv in shellcmd.runs(command, "gh", "pr", "create"):
+    for argv in shellcmd.runs(command, "gh", "pr", "create", any_shape=True):
         for index, token in enumerate(argv):
             if token in (long, short) and index + 1 < len(argv):
                 return argv[index + 1]
@@ -2279,10 +2415,17 @@ def opening(ctx: GitContext, tool_name: str, command: str, tool_input: dict[str,
     branch the local one is pushed as, and `git push -u origin tmp/x:fix/y` pushes `tmp/x` as
     `fix/y`: filed under `tmp/x`, the pull request read as closed once that local branch was
     deleted, with GitHub still holding it open (#325).
+
+    Named by no `--head` on a line whose order of commands this cannot read — a subshell, a
+    `case`, a function — it is filed nowhere: inside `( )` the `cd` before it was never seen, and
+    the branch the session stood on is the one certainly wrong answer (card 0124). The Stop's
+    look at GitHub (`missing`) can file it later.
     """
     named = _named_head(tool_name, command, tool_input)
     if named:
         return named, ""
+    if not _OPENS_TOOL.search(tool_name) and not _read_in_order(command):
+        return "", ""
     local = _branch_where(command, "create", cwd) or (
         "" if _elsewhere_on_the_line(command, "create", cwd) else ctx.branch)
     head = _pushed_as(ctx, local, base_of(tool_name, command, tool_input))
@@ -2398,7 +2541,7 @@ def _switched_to(command: str, verb: str, cwd: str) -> str | None:
 
     moved = ""
     switched: str | None = None
-    for argv in shellcmd.commands(command):
+    for argv in _read_in_order(command):
         if _is_the_call(argv, verb):
             return switched
         if argv[0] == "cd" and len(argv) > 1:
@@ -2484,15 +2627,23 @@ def _where(command: str, verb: str, cwd: str) -> str | None:
 def _moved_to(command: str, verb: str) -> str:
     """Where the `cd`s this line runs before `gh pr <verb>` lead, joined in order. "" when
     none comes before it: a `cd` after it moves the shell once the call is already made."""
-    from . import shellcmd
-
     moved = ""
-    for argv in shellcmd.commands(command):
+    for argv in _read_in_order(command):
         if _is_the_call(argv, verb):
             return moved
         if argv[0] == "cd" and len(argv) > 1:
             moved = os.path.join(moved, os.path.expanduser(argv[1]))
     return ""
+
+
+def _read_in_order(command: str) -> list[list[str]]:
+    """The commands of a line in the order they move the shell: also behind `{`, `then`, `do`,
+    which `shellcmd.commands` read as the program, so `if …; then cd T && gh pr create; fi` ran
+    nowhere but where the session stood (card 0124). Empty for a line holding a subshell, a
+    `case` or a function, where a `cd` may move nothing after it."""
+    from . import shellcmd
+
+    return shellcmd.commands_in_any_shape(command, groups=False)
 
 
 def _branch_of(directory: str) -> str:
