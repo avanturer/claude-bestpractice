@@ -146,10 +146,12 @@ class TestTheReleaseWaitsForEveryPart(unittest.TestCase):
         self.assertEqual(1, len(serial), "exactly one job runs the suite in one process")
         publishing = next(n for n, b in jobs.items() if "gh release create" in b)
         self.assertNotIn(serial[0], job_needs(jobs[publishing]))
-        body = jobs[serial[0]]
-        self.assertIn("if: failure()", body)
-        self.assertIn("gh issue create", body)
-        self.assertLess(body.index("make test"), body.index("gh issue create"))
+        # The issue is opened by a job after the serial run, so no concurrency group ever
+        # sits on the suite itself (card 0122).
+        reporting = [b for b in jobs.values()
+                     if serial[0] in job_needs(b) and "gh issue create" in b]
+        self.assertEqual(1, len(reporting), "one job after the serial run opens its issue")
+        self.assertIn(f"needs.{serial[0]}.outputs.suite == 'failure'", reporting[0])
         self.assertIn("issues: write", read(".github/workflows/release.yml"))
 
     def test_every_job_that_runs_tests_installs_a_runner_first(self):
