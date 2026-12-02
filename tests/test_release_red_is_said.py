@@ -104,6 +104,11 @@ class TestTheSerialRunIsSaidTheSameWay(unittest.TestCase):
         self.assertIn("always()", cond)
         self.assertIn(f"needs.{serial}.outputs.suite == 'failure'", cond)
         self.assertRegex(all_jobs[serial], r"suite: \$\{\{ steps\.serial\.outcome \}\}")
+        # The output reads the step by its id: renamed, the output is empty and nothing reports.
+        steps = re.split(r"(?m)^      - ", all_jobs[serial])
+        suite = [s for s in steps if re.search(r"(?m)^        run: make test\s*$", s)]
+        self.assertEqual(1, len(suite))
+        self.assertRegex(suite[0], r"(?m)^        id: serial\s*$")
 
     def test_the_serial_run_has_no_concurrency_group(self):
         all_jobs = jobs()
