@@ -1,5 +1,29 @@
 # Changelog
 
+## v2.29.2
+
+v2.29.1 was merged and served but got no tag: the release's `make doctor` failed three checks, and
+one suite part failed a test that git 2.56 made racy (card 0117).
+
+- **The doctor gives the Stop gate a suite to run.** Since v2.29.0 (card 0104, decision 0163) a
+  finish with no runner and no `test_command` is unverified and refuses nothing, and the doctor's
+  repositories had neither: "evidence-gate blocks an unverified finish", "rejects a stale
+  artifact" and "every refusal leaves a command that runs" provoked no refusal, on every machine.
+  Each now commits one `unittest` test and `test_command`: a failing suite is refused and a
+  passing one is accepted verified. "rejects a stale artifact" goes: no report on the disk is read
+  as a run any more, which "a fabricated test artifact is refused" already proves. Only v2.29.1
+  failed on the doctor: v2.28.0 does not contain 5dda6bd, and its release run (46658630304) and
+  v2.29.0's (46889690092) failed at the Python 3.9 setup on Ubuntu 26.04 before the doctor ran;
+  v2.29.0 would have failed on it.
+- **`make check-fast`, the pre-push gate, runs the doctor** (`make doctor`, 16 s on a 24-thread
+  machine): nothing else before a merge ran it, so v2.29.1 merged with it red.
+- **A test's half-made worktree is locked as git leaves it.** `test_a_tree_git_will_not_make_is_
+  refused_in_gits_words` built the entry without `locked`, so it was prunable, and git 2.56's
+  `git maintenance run --auto`, started in the background by the fixture's own commit, pruned it
+  on a loaded runner before the hook ran: the tree was made, exit 0. It uses
+  `a_tree_halfway_made` now. Nothing in the plugin changes; a real `git worktree add` locks its
+  entry "initializing" until it is done, which maintenance never prunes.
+
 ## v2.29.1
 
 v2.29.0 was merged and served but got no tag: `ubuntu-latest` had moved to 26.04, with no Python

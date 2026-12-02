@@ -508,8 +508,32 @@ def check_lease_conflict_denied(repo: Path) -> Result:
     )
 
 
+def _a_suite(repo: Path, passes: bool) -> None:
+    """Give the Stop gate a suite to run: the founder's `test_command`, committed.
+
+    With no runner found and no `test_command` set, a finish is unverified and refuses nothing
+    (decision 0163). This repository had neither, so from v2.29.0 the checks of the gate's
+    refusals provoked nothing and the release's `make doctor` failed three of them. One test,
+    run by `unittest`, because the doctor runs on install, where pytest may not be; where it is,
+    the gate drives pytest over the same file to the same verdict. A command that only exits was
+    not enough: a pass with no test counts is unverified too. Committed before the session
+    starts, so the change the gate judges is the scenario's file and not the suite.
+    """
+    path = repo / ".claude" / "claude-bestpractice" / "config.json"
+    current = json.loads(path.read_text(encoding="utf-8")) if hostos.is_file(path) else {}
+    current["test_command"] = [sys.executable, "-m", "unittest", "-q"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(current), encoding="utf-8")
+    (repo / "test_scenario.py").write_text(
+        "import unittest\n\n\nclass TestScenario(unittest.TestCase):\n"
+        f"    def test_it(self):\n        self.assertTrue({passes})\n", encoding="utf-8")
+    subprocess.run(["git", "add", str(path), "test_scenario.py"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "the scenario's suite"], cwd=repo, check=True)
+
+
 def check_evidence_gate_blocks(repo: Path) -> Result:
-    """The load-bearing check: a change with no test artifact must not finish."""
+    """The load-bearing check: a change whose suite fails must not finish."""
+    _a_suite(repo, passes=False)
     start_session(repo, "doctor-evidence")
     (repo / "feature.py").write_text("def f():\n    return 1\n")
     proc = run_gate(
@@ -524,7 +548,7 @@ def check_evidence_gate_blocks(repo: Path) -> Result:
     )
     ok = proc.returncode == 2 and "not done yet" in proc.stderr
     return Result(
-        "evidence-gate blocks an unverified finish",
+        "evidence-gate blocks a finish its suite fails",
         ok,
         "blocked with a reason for the agent"
         if ok
@@ -798,11 +822,12 @@ def check_every_refusal_leaves_a_command(repo: Path) -> Result:
     block, which arrives as stderr. A refusal whose only named command is not installed
     here counts as a dead end, which is exactly how #216 got out the door.
     """
+    _a_suite(repo, passes=False)
     start_session(repo, "doctor-exit")
     provoked = [
         ("a credential write", _refused_a_secret(repo)),
         ("staging a sibling's work", _refused_a_sweep(repo)),
-        ("an unverified finish", _refused_a_finish(repo)),
+        ("a finish its suite fails", _refused_a_finish(repo)),
     ]
     missing = [label for label, text in provoked if not text]
     dead_ends = [label for label, text in provoked if text and not _runnable_in(text)]
@@ -816,14 +841,11 @@ def check_every_refusal_leaves_a_command(repo: Path) -> Result:
 
 
 def check_evidence_gate_accepts(repo: Path) -> Result:
-    """And a fresh passing artifact must be accepted, or the gate is unusable."""
+    """And a finish its suite passes must be accepted, verified, or the gate is unusable."""
+    _a_suite(repo, passes=True)
     start_session(repo, "doctor-accept")
     _claim_a_task(repo, "doctor-accept", "feature2.py")
     (repo / "feature2.py").write_text("def g():\n    return 2\n")
-    time.sleep(0.02)
-    (repo / "junit.xml").write_text(
-        '<?xml version="1.0"?><testsuite name="s" tests="3" failures="0" errors="0"></testsuite>\n'
-    )
     proc = run_gate(
         "evidence-gate",
         {
@@ -834,38 +856,12 @@ def check_evidence_gate_accepts(repo: Path) -> Result:
         },
         repo,
     )
-    ok = proc.returncode == 0
+    # Exit 0 alone is also what a finish with nothing to run gets (decision 0163).
+    ok = proc.returncode == 0 and "UNVERIFIED" not in proc.stderr
     return Result(
-        "evidence-gate accepts fresh passing evidence",
+        "evidence-gate accepts a finish its suite passes",
         ok,
         "allowed" if ok else f"exit {proc.returncode}: {proc.stderr[:200]} — GATE IS UNUSABLE",
-    )
-
-
-def check_stale_artifact_rejected(repo: Path) -> Result:
-    """An artifact older than the code describes code that no longer exists."""
-    start_session(repo, "doctor-stale")
-    (repo / "junit.xml").write_text(
-        '<?xml version="1.0"?><testsuite name="s" tests="3" failures="0" errors="0"></testsuite>\n'
-    )
-    old = time.time() - 3600
-    os.utime(repo / "junit.xml", (old, old))
-    (repo / "feature3.py").write_text("def h():\n    return 3\n")
-    proc = run_gate(
-        "evidence-gate",
-        {
-            "session_id": "doctor-stale",
-            "hook_event_name": "Stop",
-            "cwd": str(repo),
-            "stop_hook_active": False,
-        },
-        repo,
-    )
-    ok = proc.returncode == 2 and "older than" in proc.stderr
-    return Result(
-        "evidence-gate rejects a stale artifact",
-        ok,
-        "rejected" if ok else f"exit {proc.returncode}: {proc.stderr[:200]} — STALE EVIDENCE ACCEPTED",
     )
 
 
@@ -1685,7 +1681,6 @@ def main() -> int:
             check_switch_needs_the_founder,
             check_off_means_off,
             check_policy_reaches_the_settings,
-            check_stale_artifact_rejected,
             check_checkpoint,
             check_compaction_is_never_blocked,
             check_knowledge_anchor,

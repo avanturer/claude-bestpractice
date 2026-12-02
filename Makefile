@@ -126,9 +126,12 @@ test-mod:
 		echo "test-mod: no claude here, so the hooks module's tests were not run"; \
 	fi
 
-# The edit loop's whole gate: every cheap check (2s together) plus the sharded suite, once.
-# `check` stays what decides — this is what you run twenty times before you get there.
-check-fast: lint docs slop polyglot knowledge shipped replay-if-gates test-mod test-release-python
+# The edit loop's whole gate: every cheap check (2s together), the doctor (`make doctor`, 16s on a
+# 24-thread machine) and the sharded suite, once. `check` stays what decides — this is what you run
+# twenty times before you get there. The doctor is here because nothing else before a merge runs it:
+# v2.29.1 merged with three of its checks red and cut no tag; v2.29.0, which carried the same change,
+# failed earlier at the Python 3.9 setup and never reached the doctor (card 0117).
+check-fast: lint docs slop polyglot knowledge shipped doctor replay-if-gates test-mod test-release-python
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
 
