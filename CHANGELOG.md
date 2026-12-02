@@ -14,6 +14,26 @@
 - **`web-researcher` lists the user-level Parallel tools** (`mcp__parallel__web_search`,
   `mcp__parallel__web_fetch`) beside the plugin's own: where the plugin's Parallel server is
   denied, 28 runs made 0 Parallel calls.
+- **An implementer never pushes** (card 0121, decision 0173): `pre-tool` refuses a `git push`
+  from a call whose `agent_type` is exactly `implementer` after its last `:` (or as a whole,
+  with no `:`), read by the trunk rule's own push reader. The implementer commits on its branch
+  and reports the branch and head; the session that started it merges that into its own branch and
+  pushes once, where the pre-push hook runs the whole check. Implementers pushing after each round
+  took 663 minutes in 44 push-only scripts and queued 13-28 minutes each.
+- **A red release on main opens or updates an issue** (card 0122): a new `red` job in
+  `release.yml` runs on a failed version, gates, suite or release job on main and opens
+  "v<version>: the release failed" with each job's result and the run link, or comments on the
+  open one of that title; the serial run reports the same way, on main only. v2.28.0-v2.29.1
+  failed for about 26 hours unseen.
+- **check-fast runs the strict manifests check** (card 0123): PR #476 passed the pre-push
+  check-fast with a type error in `plugin/hooks/bestpractice.ts`, which only
+  `claude plugin validate --strict` typechecks. Without `claude` on PATH it says "not checked".
+- **A pull request is recorded as GitHub has it** (card 0124, decision 0174): a `--head` on
+  `gh pr create` is read in any shell shape, so `(cd <tree> && gh pr create --head …)` is no
+  longer filed under the session's branch and settled merged by the trunk (#477). After
+  reconciling, the Stop asks `gh pr view <n>` about one open numbered record, the one asked
+  longest ago; only MERGED settles it. Repair 0075 reopens, under GitHub's head, a record kept as
+  merged that GitHub lists open.
 
 ## v2.29.3
 
