@@ -29,7 +29,7 @@ def model_of(path) -> str:
 
 class EveryRoleNamesItsModel(unittest.TestCase):
     # What goes into a branch, and what judges it, is written on Opus; reading the web on Sonnet
-    # (decision 0153).
+    # (decision 0118).
     MODELS = {"planner.md": "opus", "implementer.md": "opus",
               "independent-reviewer.md": "opus", "web-researcher.md": "sonnet"}
 
