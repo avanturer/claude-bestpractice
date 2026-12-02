@@ -164,9 +164,14 @@ jobs:
           WHY
           exit 1
 
+  # One version's serial runs take turns, so two of them close together cannot each find no
+  # open issue and each open one. Never cancel-in-progress: that would drop a red run.
   serial:
     needs: version
     if: needs.version.outputs.release == 'no'
+    concurrency:
+      group: release-serial-issue-v${{ needs.version.outputs.version }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -214,6 +219,10 @@ jobs:
   red:
     needs: [version, gates, suite, release]
     if: failure() && github.ref == 'refs/heads/main'
+    # Two red runs of one version take turns, so the second finds the first's issue.
+    concurrency:
+      group: release-red-issue-v${{ needs.version.outputs.version }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Say it went red where the next session looks

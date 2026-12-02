@@ -101,6 +101,18 @@ class TestOneIssuePerVersion(unittest.TestCase):
             self.assertIn("gh issue comment", body)
             self.assertLess(body.index("gh issue list"), body.index("gh issue create"))
 
+    def test_two_runs_of_one_version_take_turns(self):
+        """The look-then-create is not atomic: two red runs of one version close together can
+        each find nothing and each open an issue. A concurrency group per version makes the
+        second wait for the first; never cancel-in-progress, which would drop a red report."""
+        for body in self.bodies():
+            group = re.search(r"^    concurrency:\n      group: (.+)$", body, re.M)
+            self.assertIsNotNone(group, "a job that opens an issue has no concurrency group")
+            self.assertIn("needs.version.outputs.version", group.group(1))
+            self.assertIsNotNone(re.search(r"^      cancel-in-progress: false$", body, re.M))
+        groups = [re.search(r"^      group: (.+)$", b, re.M).group(1) for b in self.bodies()]
+        self.assertEqual(len(groups), len(set(groups)), "each title has its own group")
+
 
 if __name__ == "__main__":
     unittest.main()
