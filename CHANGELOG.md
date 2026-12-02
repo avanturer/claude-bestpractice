@@ -8,7 +8,8 @@ v2.29.0 was merged and served but got no tag: `ubuntu-latest` had moved to 26.04
 - **The Python floor is 3.10, one number** (card 0111, decision 0170): Ubuntu 26.04, now
   `ubuntu-latest`, has no 3.9, and every release shard failed to set it up. `MIN_PYTHON` is held
   by tests to the workflows, `install.sh` and the READMEs. Below it every hook says so in one
-  line and lets the call through, instead of `pre-tool` refusing every call on a syntax error.
+  line and lets the call through except `worktree-create`, which exits 2 with the reason (0104),
+  instead of `pre-tool` refusing every call on a syntax error.
   Below `SUPPORTED_FROM` (3.11, python.org's oldest) SessionStart tells the session how to
   raise the project's Python. The stdlib lint's own 3.9 module list goes.
 - **`founder-defaults`**: briefs to subagents and their reports are written in English; the main

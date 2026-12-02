@@ -11,9 +11,10 @@ date: 2026-12-02
 no project of the founder's pins it**. Fuddy's hooks run on 3.10: `mise.toml` one level above it
 (`~/dev/startups`) pins 3.10 and puts `fuddy/.venv` (uv, CPython 3.10) first on PATH; its own CI
 runs 3.15 plus a "Python 3.10 compat" job, and it declares `requires-python >=3.10`. Below the floor every command of `plugin/bin` says so in one
-line from the package's `__init__`, before any module that needs a newer Python, and a hook exits
-0: `pre-tool` is on `onFailure: block`, so a crash on newer syntax refused every call in that
-project. A command of the founder's exits 1. Nothing re-executes under another Python (card 0072).
+line from the package's `__init__`, before any module that needs a newer Python. Every hook lets
+the call through except `worktree-create`, which exits 2 with the reason (0104): `pre-tool` is on
+`onFailure: block`, so a crash on newer syntax refused every call in that project. A command of
+the founder's exits 1. Nothing re-executes under another Python (card 0072).
 
 **`SUPPORTED_FROM` is the oldest Python python.org supports**, raised at a release. Below it
 SessionStart tells the session what the hooks run on and how to raise it: the project's pin
