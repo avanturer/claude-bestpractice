@@ -25,7 +25,7 @@ class TestAClonePastItsRepairsIsReset(RepoCase):
         sessions.register(ctx, self.session_record("live"))
         for name in DERIVED + KEPT:
             store.write_json(store.tier_b(ctx, name), {"seeded": name})
-        stranded = ctx.common_dir / f".{store.TIER_B_DIRNAME}.carry-x1" / "inbox.json"
+        stranded = ctx.common_dir / f".{store.TIER_B_DIRNAME}.carry-x1" / "inbox" / "stranded.json"
         stranded.parent.mkdir(parents=True)
         stranded.write_text("{}", encoding="utf-8")
         if last_ran:
@@ -41,7 +41,8 @@ class TestAClonePastItsRepairsIsReset(RepoCase):
         self.assertTrue(any(line.startswith("reset Tier B") for line in said), said)
         self.assertEqual([], self.present(DERIVED))
         self.assertEqual(list(KEPT), self.present(KEPT))
-        self.assertFalse(list(self.ctx().common_dir.glob(".claude-bestpractice.carry*")))
+        self.assertTrue(store.tier_b(self.ctx(), "inbox", "stranded.json").exists(),
+                        "what an interrupted reindex set aside is put back, not dropped")
         self.assertIsNotNone(sessions.get(self.ctx(), "live"), "a live session is not taken")
         self.assertIn("0001-task-paths", store.read_json(store.tier_b(self.ctx(), migrate.LEDGER)))
 

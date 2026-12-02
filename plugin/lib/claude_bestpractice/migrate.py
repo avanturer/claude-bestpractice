@@ -178,8 +178,8 @@ def repair(ctx: GitContext) -> list[str]:
 RESET_BEFORE = "2026-11-12"
 # What those deleted repairs fixed in Tier B: crashes of things that are not gates (0009), the
 # compaction demand's marker (0016), the shared token and the dead runs' tokens (0028, 0042), the
-# greens stamped over a changed tracked file (0029, 0043). The reset also takes what an interrupted
-# reindex set aside beside Tier B (0018).
+# greens stamped over a changed tracked file (0029, 0043). What an interrupted reindex set aside
+# (0018) is put back, not taken: it can be the only copy of `verbatim/` and `inbox/`.
 _FIXED_BY_GONE_REPAIRS = ("defects.jsonl", "compaction-notes-demanded.json", "verifying.nonce",
                           "verifying", "green")
 
@@ -199,15 +199,16 @@ def _reset_what_the_gone_repairs_left(ctx: GitContext) -> str:
     root = store.tier_b(ctx)
     if not ran or max(ran) >= RESET_BEFORE or not hostos.is_dir(root):
         return ""
+    back = store.restore_carried(ctx)
     gone = [root / name for name in _FIXED_BY_GONE_REPAIRS if hostos.exists(root / name)]
-    gone += sorted(root.parent.glob(f".{root.name}.carry*"))
     for entry in gone:
         if hostos.is_dir(entry):
             shutil.rmtree(entry, ignore_errors=True)
         else:
             hostos.unlink(entry)
     return (f"reset Tier B, last repaired before {RESET_BEFORE}: {len(gone)} record(s) the "
-            "deleted repairs would have fixed dropped")
+            "deleted repairs would have fixed dropped"
+            + (f"; {', '.join(sorted(set(back)))} an interrupted reindex set aside put back" if back else ""))
 
 
 def _repair_pending(ctx: GitContext) -> list[str]:

@@ -540,31 +540,6 @@ class TestOldTreesMoveWhereEnteringNeverAsks(RepoCase):
         self.assertTrue(sibling.is_dir(), "a tree someone is standing in was moved")
 
 
-class TestTheCeilingThisPluginChoseIsReadAsNone(RepoCase):
-    """`max_tool_calls` defaulted to 2000 and `config.save` wrote every key, so the number is in
-    committed configs that never chose it. It is read as no ceiling, and the file is left alone."""
-
-    def configured(self, value):
-        path = store.tier_a(self.ctx(), "config.json")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"max_tool_calls": value}), encoding="utf-8")
-        return path
-
-    def test_the_number_this_plugin_chose_is_no_ceiling_and_stays_on_disk(self):
-        from claude_bestpractice import config
-
-        path = self.configured(2000)
-        migrate.repair(self.ctx())
-        self.assertEqual(0, config.load(self.ctx()).max_tool_calls)
-        self.assertEqual(2000, json.loads(path.read_text(encoding="utf-8"))["max_tool_calls"])
-
-    def test_a_number_the_founder_chose_is_their_word(self):
-        from claude_bestpractice import config
-
-        self.configured(5000)
-        self.assertEqual(5000, config.load(self.ctx()).max_tool_calls)
-
-
 class TestAnUpgradeReconcilesRatherThanTicksOff(RepoCase):
     """The founder upgrades on top of what was working, several versions at a time. A
     repair recorded as done under code that has since changed is exactly the case a

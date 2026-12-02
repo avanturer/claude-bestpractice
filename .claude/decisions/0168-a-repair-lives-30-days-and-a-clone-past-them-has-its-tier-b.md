@@ -17,9 +17,8 @@ gate read the log is lost.
 
 ## What a reset takes
 Only `migrate._FIXED_BY_GONE_REPAIRS`: `defects.jsonl` (0009), `compaction-notes-demanded.json`
-(0016), `verifying.nonce` and `verifying/` (0028, 0042), `green/` (0029, 0043), and the
-`.claude-bestpractice.carry*` an interrupted reindex left beside Tier B (0018). The rest of Tier B
-stays: it holds the founder's words (`pre-push-declined`, `switch-requests.json`), a merge's
+(0016), `verifying.nonce` and `verifying/` (0028, 0042), `green/` (0029, 0043). What an interrupted reindex
+set aside (0018) is put back by `store.restore_carried`, since it can be the only copy. The rest stays: it holds the founder's words (`pre-push-declined`, `switch-requests.json`), a merge's
 accepted patch and stack base (`pull-requests.jsonl`), sessions, leases, trees, freezes and
 reviews. What 0007, 0024, 0035 and 0036 fixed inside kept files stays: a wrong number is learned
 again and an item expires.

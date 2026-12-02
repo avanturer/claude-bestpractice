@@ -963,9 +963,6 @@ RETIRED_KEYS = frozenset({
 })
 
 
-RETIRED_CEILING = 2000
-
-
 def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
     """The config, and every complaint about it a human should be shown.
 
@@ -997,11 +994,6 @@ def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
             complaints.append(f"{complaint} — using the default {known[key]!r}")
             continue
         setattr(cfg, key, coerced)
-
-    # 2000 was this plugin's default, and `save` wrote every key, so it sits in committed configs
-    # that never chose it. The ceiling is the founder's to set, and no repair rewrites their file.
-    if cfg.max_tool_calls == RETIRED_CEILING:
-        cfg.max_tool_calls = 0
 
     if cfg.autonomy not in AUTONOMY:
         complaints.append(f"autonomy {cfg.autonomy!r} is not one of {', '.join(AUTONOMY)}; using vibecode")
@@ -1082,7 +1074,7 @@ def set_key(ctx: GitContext, key: str, value: Any) -> Path:
 
     `claude-bp set` used to `save` the whole defaulted view: their `$comment` and every key
     this version does not know were deleted, every default was pinned into a committed file
-    (`RETIRED_KEYS` and `RETIRED_CEILING` read past what it left), and the DETECTED `test_command` was
+    (`RETIRED_KEYS` reads past what it left), and the DETECTED `test_command` was
     written in as if the founder had chosen it — an evidence key no command may set. On a
     file that did not parse it wrote the defaults over it.
 
