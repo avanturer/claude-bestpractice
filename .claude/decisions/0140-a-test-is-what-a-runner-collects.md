@@ -1,6 +1,6 @@
 ---
 title: A test is what a runner collects by its default naming, asked of one classifier
-paths: plugin/lib/claude_bestpractice/testcount.py, plugin/lib/claude_bestpractice/freeze.py, plugin/lib/claude_bestpractice/reviewrules.py, plugin/lib/claude_bestpractice/safetynet.py, plugin/lib/claude_bestpractice/mergecheck.py, plugin/lib/claude_bestpractice/evidence.py, plugin/lib/claude_bestpractice/onboard.py, plugin/lib/claude_bestpractice/config.py
+paths: plugin/lib/claude_bestpractice/testcount.py, plugin/lib/claude_bestpractice/freeze.py, plugin/lib/claude_bestpractice/safetynet.py, plugin/lib/claude_bestpractice/mergecheck.py, plugin/lib/claude_bestpractice/evidence.py, plugin/lib/claude_bestpractice/onboard.py, plugin/lib/claude_bestpractice/config.py
 date: 2026-11-30
 ---
 

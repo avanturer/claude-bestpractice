@@ -27,7 +27,7 @@ from claude_bestpractice import hostos  # noqa: E402
 _upgrade.handover(Path(__file__))
 
 from claude_bestpractice import __version__, board, ci, conflicts, defects, delivery, hookio, knowledge, onboard, pullrequest  # noqa: E402
-from claude_bestpractice import config, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, skilluse, spend, startup, upgrade, vouch  # noqa: E402
+from claude_bestpractice import config, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, spend, startup, upgrade, vouch  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve, resolve_for_cli  # noqa: E402
 
 BOLD = "\033[1m" if sys.stdout.isatty() else ""
@@ -199,9 +199,6 @@ def cmd_status(ctx) -> int:
     stale = prov.get(provenance.SUSPECT, 0) + prov.get(provenance.GONE, 0)
     print(f"  {prov.get(provenance.FRESH, 0)} live claim(s), {stale} stale and suppressed")
     print(f"  {DIM}{board.health_line(ctx, len(live), 0)}{OFF}")
-    heading("SKILLS")
-    for said in skilluse.report(ctx):
-        print(f"  {said}")
     # What the cross-session channel has actually carried on this clone. Printed only
     # when it has carried something, and printed at all because the question "is this
     # worth its undocumented socket frame" deserves a number rather than an opinion.
@@ -242,17 +239,6 @@ def cmd_status(ctx) -> int:
     else:
         print("  Nothing blocking. `claude-bp-doctor` proves the gates still fire.")
     print()
-    return 0
-
-
-def cmd_skills(ctx) -> int:
-    """Every skill a session here can load, where it comes from and how it was read (#364)."""
-    heading("SKILLS")
-    for said in skilluse.report(ctx):
-        print(f"  {said}")
-    heading("EACH, WHERE IT COMES FROM AND HOW IT WAS READ")
-    for said in skilluse.inventory_lines(ctx):
-        print(f"  {said}")
     return 0
 
 
@@ -883,8 +869,6 @@ def main() -> int:
     reply.add_argument("text", help="the answer, in your own words")
     sub.add_parser(
         "database", help="create this worktree's own database if the server has not got it")
-    sub.add_parser(
-        "skills", help="every skill a session here can load, and what in them cannot be followed")
     scoping = sub.add_parser(
         "rules", help="what each instruction file costs, and whether its scoping holds")
     scoping.add_argument("--since", default="",
@@ -951,8 +935,6 @@ def main() -> int:
         return cmd_answer(ctx, args.id, args.text)
     if args.command == "database":
         return cmd_database(ctx)
-    if args.command == "skills":
-        return cmd_skills(ctx)
     if args.command == "safetynet":
         return cmd_safetynet(ctx)
     if args.command == "rules":

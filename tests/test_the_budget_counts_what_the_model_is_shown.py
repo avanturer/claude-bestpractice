@@ -44,9 +44,8 @@ class TestWhatIsCounted(unittest.TestCase):
                       self.counted("disable-model-invocation: true\n"))
 
 
-class TestWhatCuratedBringsIsCappedTogether(unittest.TestCase):
-    """`curated` brings every pack to every session of every project (decision 0101): each pack
-    under its own cap can still add up past what a session should pay for advice."""
+class TestTheKnowledgeLayerIsCapped(unittest.TestCase):
+    """What the rules load on every turn is counted against the layer's cap."""
 
     def knowledge(self, head: str) -> tuple[int, str]:
         printed = io.StringIO()
@@ -70,23 +69,3 @@ class TestWhatCuratedBringsIsCappedTogether(unittest.TestCase):
     def test_a_rule_that_names_its_paths_loads_beside_them_and_is_not_counted(self):
         code, printed = self.knowledge("---\npaths: plugin/hooks/hooks.json\n---\n")
         self.assertEqual(0, code, printed)
-
-    def test_packs_under_their_own_cap_over_the_total_are_refused(self):
-        description = " ".join(["word"] * 38)
-        printed = io.StringIO()
-        with tempfile.TemporaryDirectory() as raw:
-            root = Path(raw)
-            (root / "plugin").mkdir()
-            for pack in ("a", "b", "c"):
-                for number in range(4):
-                    folder = root / "packs" / pack / "skills" / f"s{number}"
-                    folder.mkdir(parents=True)
-                    (folder / "SKILL.md").write_text(
-                        f"---\nname: s{number}\ndescription: {description}\n---\n\nbody\n")
-            with mock.patch.object(check_budget, "PLUGIN", root / "plugin"), \
-                    mock.patch.object(check_budget, "ROOT", root), \
-                    contextlib.redirect_stdout(printed):
-                code = check_budget.main()
-        self.assertEqual(1, code)
-        self.assertIn("packs together", printed.getvalue())
-        self.assertNotIn("pack a:", printed.getvalue())

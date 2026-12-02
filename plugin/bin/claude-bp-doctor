@@ -1338,44 +1338,6 @@ def check_outside_a_repository_is_not_a_brick(repo: Path) -> Result:
     )
 
 
-def check_review_finds_and_bounds(repo: Path) -> Result:
-    """The reviewer must catch a real class and return a bounded summary."""
-    start_session(repo, "doctor-review")
-    (repo / "bad.py").write_text(
-        "def f():\n    try:\n        go()\n    except Exception:\n        pass\n"
-    )
-    proc = run_gate(
-        "review-commit",
-        {
-            "session_id": "doctor-review",
-            "hook_event_name": "PreToolUse",
-            "cwd": str(repo),
-            "tool_name": "Bash",
-            "tool_input": {"command": "git commit -m x"},
-        },
-        repo,
-    )
-    # The EXIT CODE is the assertion, because asyncRewake wakes the model only on a
-    # non-zero exit and discards stdout. Checking stdout instead — what this did — is
-    # how a gate can compute perfect findings and deliver none of them while the doctor
-    # reports it healthy.
-    body = proc.stderr
-    if proc.returncode != 2:
-        return Result(
-            "review catches and stays bounded",
-            False,
-            f"exit {proc.returncode}: asyncRewake delivers nothing unless the exit is 2",
-        )
-    ok = "swallowed-exception" in body and len(body) <= 2_500 and "Full report:" in body
-    return Result(
-        "review catches and stays bounded",
-        ok,
-        f"woke on exit 2 with {len(body)} chars plus a path"
-        if ok
-        else f"body={len(body)} chars, content unexpected",
-    )
-
-
 def check_onboarding(repo: Path) -> Result:
     """A repository it has never seen must be usable without anyone configuring it."""
     (repo / "src").mkdir(exist_ok=True)
@@ -1732,7 +1694,6 @@ def main() -> int:
             check_provenance_suppression,
             check_migration_gate,
             check_airlock_quarantine,
-            check_review_finds_and_bounds,
             check_quiet_session_still_enforces,
             check_the_gate_arms_itself,
             check_pushes_are_checked,

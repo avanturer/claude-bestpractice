@@ -78,6 +78,9 @@ Report only what you can point at:
 - **Silent failure.** An error path that discards the error.
 - **Test rigging.** Product code that checks `TESTING` or `PYTEST_CURRENT_TEST`, a mock of the
   project's own package, FastAPI `dependency_overrides` in an acceptance test.
+- **Simpler.** A smaller change with the same result. Name the lines it deletes and show that
+  the result is the same. Worth fixing, never blocking. With no lines to delete it is not a
+  finding.
 
 ## What is not a finding
 

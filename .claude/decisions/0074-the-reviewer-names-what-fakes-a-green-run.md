@@ -1,6 +1,6 @@
 ---
 title: The commit reviewer names the moves that make a red suite read green
-paths: plugin/lib/claude_bestpractice/reviewrules.py, plugin/bin/review-commit
+paths: plugin/hooks/hooks.json
 date: 2026-11-06
 ---
 

@@ -8,14 +8,14 @@ that batch's `Edit`, `Write` and `MultiEdit` calls wrote reach the session befor
 request, and nothing else does.
 
 Linted at `PostToolBatch`, never at `PostToolUse` (#448). A Code Mode script's
-`edit(path, [[old, new], ...])` is one `Edit` call per pair, each written to disk and handed to
-PostToolUse before the next pair is applied, and nothing in that event says another pair is
-coming. Linted there, pair 1's import was F401 because pair 2 had not yet written its use, and
-every such report reached the session after the script, about a file that no longer existed.
-So the two events split the work: PostToolUse holds the only patch of an edit, and `remember`
-keeps the lines it wrote, renumbered as later edits of the file move them (`carried`), in
-Tier B; PostToolBatch fires once every call has resolved, when the file on disk is the one
-the batch wrote, and `take` hands those lines to one run of the linter per file.
+`edit(path, [[old, new], ...])` is one `Edit` call per pair, each written to disk before the
+next pair is applied. Linted per call, pair 1's import was F401 because pair 2 had not yet
+written its use. PostToolBatch fires once every call has resolved, when the file on disk is the
+one the batch wrote, and it alone runs: one hook process per batch, not three per edit (card
+0105, decision 0164). Its `tool_calls` carry each call's input, `old_string`/`new_string`
+included, and no patch (measured on 2.1.333), so the lines are read off `git diff -U0 HEAD` of
+each file the batch wrote (`written_in`, `lines_written`): what the branch changed in it and has
+not committed, this batch's lines and the earlier batches' since the last commit.
 
 Only a linter the project configured AND installed is run, found where the project keeps it:
 ruff where a `ruff.toml`, `.ruff.toml` or a `[tool.ruff]` table governs the file, ESLint where
@@ -24,7 +24,7 @@ install, and no linter on PATH that the project never asked for. A linter is run
 writes nothing (`--no-fix`), never a formatter: a file rewritten under the session would no
 longer hold the text its next `Edit` was written against.
 
-Only the lines this edit wrote are reported, read off the patch Claude Code hands PostToolUse.
+Only the lines the edits changed are reported; a file git does not track yet, every line.
 A file the session opens carries whatever its history left in it, and a finding on every edit
 of a legacy file is a finding the session learns to read past (`discipline` holds the same
 line for stubs). Advisory: the edit has already happened, and the suite still decides.
@@ -34,28 +34,23 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import hostos, store
+from . import hostos
 from .gitctx import GitContext
 
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
 
-# How long one linter may take on one file before the edit's result goes on without it. A
-# PostToolUse hook holds the session's next step, and a cold ESLint start is about a second.
+# How long one linter may take on one file before the batch's result goes on without it. The
+# hook holds the session's next step, and a cold ESLint start is about a second.
 SECONDS = 10
 # How many findings are listed; the rest are counted, with the command that shows them all.
 MOST = 12
-# Tier B: per chat, per file, the lines its edits wrote that no batch has linted yet.
-WRITTEN = "edits-to-lint.json"
-# A record no batch took within this long belongs to a batch whose PostToolBatch never came (a
-# Claude Code without the event, a session killed mid-script); it is dropped, not said late.
-KEPT_FOR = 3600
 
 _WINDOWS = os.name == "nt"
 
@@ -163,164 +158,48 @@ def edited(tool_input: dict, response: object) -> Path | None:
     return path if path is not None and path.is_absolute() else None
 
 
-def edited_in(calls: object) -> list[Path]:
-    """The files a PostToolBatch's edit calls wrote, each once, in the order first written."""
-    paths: list[Path] = []
+def written_in(calls: object) -> list[Path]:
+    """Each file a PostToolBatch's edit calls wrote, once, in the order first written."""
+    written: list[Path] = []
     for call in calls if isinstance(calls, list) else []:
-        if isinstance(call, dict) and call.get("tool_name") in EDIT_TOOLS:
-            path = edited(call.get("tool_input") or {}, call.get("tool_response"))
-            if path is not None and path not in paths:
-                paths.append(path)
-    return paths
+        if not isinstance(call, dict) or call.get("tool_name") not in EDIT_TOOLS:
+            continue
+        tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+        path = edited(tool_input, call.get("tool_response"))
+        if path is not None and path not in written:
+            written.append(path)
+    return written
 
 
-def chat_of(raw: dict) -> str:
-    """Whose edits these are: the harness's session and, inside a subagent, its agent. Both
-    events carry both, so a batch takes back only the lines its own calls wrote."""
-    session = str(raw.get("session_id") or "")
-    agent = str(raw.get("agent_id") or "")
-    return f"{session}/{agent}" if agent else session
+_HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.M)
+
+
+def lines_written(ctx: GitContext, path: Path) -> set[int] | None:
+    """The lines of `path` that differ from HEAD, read off the hunks of `git diff -U0` in the
+    repository of `ctx`; None for every line where git has no version of it to differ from: a
+    file it does not track, or a branch with no commit yet. A hunk that only deletes marks
+    nothing. One `git diff` a file, and a `git ls-files` only when it says nothing."""
+    try:
+        rel = hostos.resolve(path).relative_to(hostos.resolve(ctx.worktree_root)).as_posix()
+        diff = _git(ctx, ["diff", "-U0", "--no-ext-diff", "--no-color", "HEAD", "--", rel])
+        if diff is None or not diff and not _git(ctx, ["ls-files", "--", rel]):
+            return None
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
+    return {line for hunk in _HUNK.finditer(diff)
+            for line in range(int(hunk[1]), int(hunk[1]) + int(hunk[2] or 1))}
+
+
+def _git(ctx: GitContext, args: list[str]) -> str | None:
+    """What one git call in the tree of `ctx` printed, None when it failed."""
+    done = subprocess.run(["git", "--literal-pathspecs", *args], cwd=str(ctx.worktree_root),
+                          capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30)
+    return done.stdout if done.returncode == 0 else None
 
 
 def lintable(path: Path) -> bool:
     """Whether any linter here reads a file of this kind; nothing is kept for one that none does."""
     return any(path.suffix.lower() in linter.suffixes for linter in LINTERS)
-
-
-def remember(ctx: GitContext, chat: str, path: Path, response: object) -> None:
-    """Keep the lines this edit wrote, beside those earlier edits of the file wrote and no batch
-    has linted yet, renumbered as this edit leaves the file. Called from PostToolUse."""
-    if not lintable(path):
-        return
-    written = touched(response)
-    now = time.time()
-    with store.guarded_json(store.tier_b(ctx, WRITTEN), default={}) as box:
-        records = _fresh(box[0], now)
-        mine = records.setdefault(chat, {})
-        before = mine.get(str(path))
-        earlier: set[int] | None = set()
-        if isinstance(before, dict):
-            kept = before.get("lines")
-            earlier = {int(n) for n in kept} if isinstance(kept, list) else None
-        moved = carried(earlier, response) if earlier != set() else set()
-        lines = None if moved is None or written is None else moved | written
-        mine[str(path)] = {"lines": None if lines is None else sorted(lines), "at": now}
-        box[0] = records
-
-
-def take(ctx: GitContext, chat: str, path: Path) -> tuple[bool, set[int] | None]:
-    """The lines `chat`'s edits of `path` wrote since a batch last took them, forgotten as
-    they are handed over: (False, set()) where none were kept, None for every line."""
-    with store.guarded_json(store.tier_b(ctx, WRITTEN), default={}) as box:
-        records = _fresh(box[0], time.time())
-        mine = records.get(chat, {})
-        record = mine.pop(str(path), None)
-        if not mine:
-            records.pop(chat, None)
-        box[0] = records
-    if not isinstance(record, dict):
-        return False, set()
-    lines = record.get("lines")
-    return True, {int(n) for n in lines} if isinstance(lines, list) else None
-
-
-def _fresh(records: object, now: float) -> dict:
-    """The records younger than `KEPT_FOR`, from whatever the file held."""
-    fresh: dict = {}
-    for chat, files in (records.items() if isinstance(records, dict) else ()):
-        kept = {path: record for path, record in (files.items() if isinstance(files, dict) else ())
-                if isinstance(record, dict) and now - float(record.get("at") or 0) < KEPT_FOR}
-        if kept:
-            fresh[chat] = kept
-    return fresh
-
-
-def carried(lines: set[int] | None, response: object) -> set[int] | None:
-    """Lines numbered in the file before this edit, numbered as this edit leaves it: a line
-    above or below its hunks moves by what the hunks before it added, a context line inside
-    one is followed, and a line it removed is dropped (`touched` marks where it stood).
-
-    None, every line, stays every line; and so does a set this edit's result gives no patch
-    to renumber by, since a number that cannot be placed would mark the wrong line.
-    """
-    if lines is None or not isinstance(response, dict) or response.get("type") == "create":
-        return None
-    hunks = response.get("structuredPatch")
-    if not isinstance(hunks, list):
-        return None
-    ordered = sorted((hunk for hunk in hunks if isinstance(hunk, dict)),
-                     key=lambda hunk: int(hunk.get("oldStart") or 1))
-    moved = (_renumbered(line, ordered) for line in lines)
-    return {line for line in moved if line is not None}
-
-
-def _renumbered(line: int, hunks: list[dict]) -> int | None:
-    """Where one line of the old file stands in the new one, or None if a hunk removed it."""
-    shift = 0
-    for hunk in hunks:
-        old_at, new_at = int(hunk.get("oldStart") or 1), int(hunk.get("newStart") or 1)
-        old_end = old_at + int(hunk.get("oldLines") or 0)
-        if line < old_at:
-            return line + new_at - old_at
-        if line < old_end:
-            return _followed(line, hunk, old_at, new_at)
-        shift = new_at + int(hunk.get("newLines") or 0) - old_end
-    return line + shift
-
-
-def _followed(line: int, hunk: dict, old: int, new: int) -> int | None:
-    """A line inside a hunk, walked through its body as `_written_in` walks it."""
-    body = hunk.get("lines")
-    if not isinstance(body, list):
-        return None
-    for row in body:
-        mark = str(row)[:1]
-        if mark == "\\":
-            continue
-        if mark == "+":
-            new += 1
-            continue
-        if old == line:
-            return None if mark == "-" else new
-        old += 1
-        if mark != "-":
-            new += 1
-    return None
-
-
-def touched(response: object) -> set[int] | None:
-    """The lines of the file as it now stands that this edit wrote, or None for all of them.
-
-    Read off `structuredPatch`, Claude Code's hunks of the edit: a `+` line was written here,
-    and a `-` line marks the line that now stands where it was. A file the call created has
-    every line written. No patch at all says nothing about which lines, and so means all.
-    """
-    if not isinstance(response, dict) or response.get("type") == "create":
-        return None
-    hunks = response.get("structuredPatch")
-    if not isinstance(hunks, list):
-        return None
-    lines: set[int] = set()
-    for hunk in hunks:
-        if isinstance(hunk, dict):
-            lines |= _written_in(hunk)
-    return lines
-
-
-def _written_in(hunk: dict) -> set[int]:
-    """The new file's lines one hunk wrote; its whole range where it carries no lines."""
-    at = int(hunk.get("newStart") or 1)
-    body = hunk.get("lines")
-    if not isinstance(body, list):
-        return set(range(at, at + int(hunk.get("newLines") or 0)))
-    lines: set[int] = set()
-    for line in body:
-        mark = str(line)[:1]
-        if mark in ("+", "-"):
-            lines.add(at)
-        if mark not in ("-", "\\"):
-            at += 1
-    return lines
 
 
 def _governing(path: Path, linter: Linter, root: Path) -> Path | None:

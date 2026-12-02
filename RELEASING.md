@@ -141,44 +141,13 @@ never reached, the other asserted tolerance that a lower layer was already provi
    that had it as `claude-bestpractice` before 2.0.0: the marketplace's `renames` map moves
    the key, and installs nothing (decision 0029).
 
-## A pack
+## An optional plugin
 
-A pack (`packs/<name>/`) is a plugin of its own in this marketplace, with its own version
-(decision 0101). A change under it bumps that version in its `plugin.json` and its entry in
-`.claude-plugin/marketplace.json`, and nothing else: `make shipped` refuses either half alone.
-It reaches users with the next merge to the default branch, as the plugin does; no tag.
-`curated` (`packs/curated/`) holds no skills: it depends on every pack, and is what a founder
-installs.
-
-Adding a skill to a pack:
-
-1. A gap no first-party skill and no gate here covers. Look before writing: the founder's
-   `claude-bp status` names what their sessions already load.
-2. Our own: write it, with `metadata.reviewed` and, if it rests on outside facts,
-   `metadata.recheck-after-days`. Copied: write its entry in `tools/vendored.json` (a
-   description of 40 words at most; `guard` where a step of the upstream's is one our gates
-   refuse or a project's rules forbid; `move_sections` for a SKILL.md over the 5,000-token cap;
-   `patch` for a fix to its code), clone the upstream, and run `python3 tools/vendor_skill.py
-   NAME --checkout <clone>`. It copies at the checkout's commit, from a licence in
-   `skills.REDISTRIBUTABLE` only, with the licence text and the files the skill links outside
-   its folder, and leaves images out under their captions. Read `git diff` before committing.
-   Weekly, `.github/workflows/upstream.yml` runs the same command on a newer clone of each moved
-   upstream (`tools/refresh_upstream.py`), bumps the packs and opens one pull request on
-   `upstream-refresh`: read its diff, then merge. A copy it could not rebuild (a patch that no
-   longer applies stops it) is named in the weekly issue with the command to run by hand.
-3. `make skills budget manifests` green: dated, followable, every own link present, the pack
-   under 600 always-on tokens and all packs under 1,200, accepted by the CLI under `--strict`.
-
-Adding a pack: its folder and `plugin.json`, a marketplace entry, its name in `curated`'s
-`dependencies`, and a bump of `curated`. The founder's next update installs it.
-
-Retiring a skill: delete it and bump the pack; Claude Code drops it from every install on
-update. A skill moved out of the plugin goes in `skills.MOVED`, so a repository that read it is
-told where it went. Retiring a whole pack: delete its folder, its marketplace entry and its name
-in `curated`, and bump `curated`. The marketplace's `forceRemoveDeletedPlugins` uninstalls it at
-the next session start. A pack dropped from `curated` but kept in the marketplace stays installed
-until the founder runs `claude plugin prune`, and `renames: {<name>: null}` removes nothing
-(measured on 2.1.325), so neither is a way to retire one.
+An optional plugin (`extras/<name>/`) is a plugin of its own in this marketplace, with its own
+version. A change under it bumps that version in its `plugin.json` and its entry in
+`.claude-plugin/marketplace.json`. It reaches users with the next merge to the default branch;
+no tag. Retiring one: delete its folder and its marketplace entry, and
+`forceRemoveDeletedPlugins` uninstalls it at the next session start.
 
 ## When a release turns out to be bad
 

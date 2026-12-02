@@ -27,7 +27,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, skilluse, spend, store, upgrade, worktree  # noqa: E402
+from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -482,9 +482,6 @@ def main() -> None:
 
     me = build_record(ctx, event)
     sessions.learn_names(ctx, running)
-    # From here a skill of this plugin's that nobody reads shows as read none (decision 0080).
-    with contextlib.suppress(Exception):
-        skilluse.counting(ctx)
     me = sessions.get(ctx, me.session_id) or me
 
     # Before the board is built, so what it says is in flight is true when it is read.

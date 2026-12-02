@@ -29,9 +29,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # The marketplace and the plugin, each asked about on its own. They are judged differently:
 # on 2.1.289 the root run named the reserved name in the marketplace's entry, and only the
 # `plugin/` run named it in `plugin.json`.
-# The marketplace, the plugin, and every pack the marketplace lists beside it (`packs/<name>`).
+# The marketplace, the plugin, and each optional plugin the marketplace lists beside it.
 TARGETS = (".", "plugin", *sorted(str(manifest.parent.parent.relative_to(ROOT))
-                                  for manifest in ROOT.glob("packs/*/.claude-plugin/plugin.json")))
+                                  for manifest in ROOT.glob("extras/*/.claude-plugin/plugin.json")))
 
 # Validation reads local files. A CLI that takes longer than this is not answering.
 TIMEOUT = 120

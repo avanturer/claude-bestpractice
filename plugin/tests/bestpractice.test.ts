@@ -145,20 +145,6 @@ test('a Plan or a general-purpose agent that names no model is left to Claude Co
   }
 })
 
-test('a subagent is handed the map of its own task', async ($, on) => {
-  inASession(on as On)
-  on('process.run', library({ settings: { enabled: true, subagent_min_model: 'sonnet' },
-    map: { text: '## Where things are for this task\nmobile/src/ota/check.ts: checkForUpdate' } }))
-  let prompt = ''
-  on('agent.spawn', async ($inner: unknown, e: { prompt: string }) => {
-    prompt = e.prompt
-    return { model: 'sonnet' }
-  })
-  await $.agent.spawn(spawned({ prompt: 'fix the OTA check', description: 'ota', subagentType: 'general-purpose', model: 'sonnet' }))
-  expect(prompt).toContain('fix the OTA check')
-  expect(prompt).toContain('mobile/src/ota/check.ts')
-})
-
 const SESSIONS_PANE = {
   plugin: 'bestpractice',
   component: 'Pane',
@@ -297,39 +283,3 @@ test('an older board answering after a newer one is not drawn over it', async ($
   expect(shown).toEqual([NEWER.line])
 })
 
-test('every skill\'s expansion is counted, with the plugin, source and file it came from', async ($, on) => {
-  inASession(on as On)
-  const asked: { what: string, request: Record<string, unknown> }[] = []
-  on('process.run', async ($$: unknown, e: { argv: readonly string[], init?: { stdin?: string } }) => {
-    asked.push({ what: e.argv[e.argv.length - 1] ?? '', request: JSON.parse(e.init?.stdin ?? '{}') })
-    return { value: { exitCode: 0, stdout: '{}', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-  })
-  on('skill.prompt', async (_: unknown, e: { text: string }) => ({ text: e.text }))
-  const skill = (pluginName: string, name: string) => $.skill.prompt({
-    skill: name, text: 'the skill', frontmatter: {}, source: 'plugin', pluginName,
-    path: `/cache/${pluginName}/skills/${name}/SKILL.md`,
-  } as never)
-  await skill('bestpractice', 'llm-first-code')
-  await skill('superpowers', 'brainstorming')
-  await settled(() => asked.length >= 2)
-  const counted = asked.filter((call) => call.what === 'skill').map((call) => call.request)
-  expect(counted.length).toBe(2)
-  expect(counted[1]).toMatchObject({ skill: 'brainstorming', plugin: 'superpowers', source: 'plugin',
-    path: '/cache/superpowers/skills/brainstorming/SKILL.md' })
-})
-
-test('a skill followed by reading its file is counted, and any other read is not', async ($, on) => {
-  inASession(on as On)
-  const asked: { what: string, request: Record<string, unknown> }[] = []
-  on('process.run', async ($$: unknown, e: { argv: readonly string[], init?: { stdin?: string } }) => {
-    asked.push({ what: e.argv[e.argv.length - 1] ?? '', request: JSON.parse(e.init?.stdin ?? '{}') })
-    return { value: { exitCode: 0, stdout: '{}', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-  })
-  on('tool.call', { tool: 'Read' }, async () => ({ result: { type: 'text', file: { content: 'x' } } }))
-  for (const file_path of ['/work/repo/.claude/skills/scraper/SKILL.md', '/work/repo/.claude/commands/stack.md',
-    '/work/repo/README.md']) {
-    await $.tool.call({ tool: 'Read', file_path } as never)
-  }
-  expect(asked.filter((call) => call.what === 'skill-read').map((call) => call.request.path))
-    .toEqual(['/work/repo/.claude/skills/scraper/SKILL.md', '/work/repo/.claude/commands/stack.md'])
-})

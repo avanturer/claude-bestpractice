@@ -612,55 +612,25 @@ configuration silently.
 
 ---
 
-## Skill packs
+## An optional plugin
 
-Curated skills ship beside the plugin as **packs**, plugins of their own in this marketplace.
-`curated@claude-bestpractice` brings every pack to every project on the machine, including
-projects you start later, and the plugin installs it itself at the first session start after
-2.19.0 (see [Upgrading](#upgrading)). By hand it is:
+`landing-not-slop` ships beside the plugin in this marketplace and is installed only where it is
+wanted: a landing page or interface that does not read as machine-generated.
 
 ```sh
-claude plugin install curated@claude-bestpractice
+claude plugin install landing-not-slop@claude-bestpractice
 ```
 
-| Pack | Skills |
-|---|---|
-| `design@claude-bestpractice` | `landing-not-slop`: marketing pages that do not read as generated |
-| `engineering@claude-bestpractice` | `debugging-and-error-recovery`, `security-and-hardening` (from addyosmani/agent-skills) |
-| `growth@claude-bestpractice` | `aso`: App Store and Google Play listings; `video`: clips rendered from data; `marketing-loops`: recurring jobs an agent runs; `influencer-marketing`: paid creators (all from coreyhaines31/marketingskills) |
-| `mobile@claude-bestpractice` | `expo-upgrade` (from expo/skills), `react-native-best-practices` (from callstackincubator/agent-skills) |
-| `research@claude-bestpractice` | `analytics`: numbers over matching windows; `customer-research`: what reviews and interviews support; `reverse-engineer-marketing`: a competitor's moves, dated (all from coreyhaines31/marketingskills) |
-
-`curated` contains no skills of its own. It depends on every pack, so Claude Code installs each
-one beside it at user scope. Together they add about 780 tokens to each session (measured with
-`claude plugin details` on 2.1.325). A project that wants none of a pack turns it off in its
-own settings:
-
-```json
-{"enabledPlugins": {"mobile@claude-bestpractice": false}}
-```
-
-Packs change through Claude Code's own updates, and nothing is written into your skills
-folders. A pack's new version replaces the old copy, so a skill it adds appears and a skill it
-drops is removed. When `curated` lists a new pack, the update installs it. When a pack is
-retired, it is removed from the marketplace, and the next session start uninstalls it
-(`forceRemoveDeletedPlugins`). The plugin installs `curated` and brings each update itself
-(see [Upgrading](#upgrading)), so nothing here needs a command.
-
-A pack holds skills only, never hooks or servers. Each skill in one records when it was last
-checked. A skill copied from another
-repository names its upstream, the commit it was copied at and a licence that allows the copy.
-Where a step of the upstream's would be wrong under this plugin, the copy's first section says
-so. A weekly job rebuilds a copy whose upstream moved and opens one pull request with it, for a session to review and merge (decision 0152). `landing-not-slop` was part of the plugin
-until 2.17.0, and a repository that read it is told once where it went. `bestpractice` itself
-depends on no pack, so a pack that fails to load never disables a gate.
+The skill packs and `curated`, which brought them to every session, left with 2.29.0 (decision
+0164): about 780 tokens on every turn for advice no gate enforced. The plugin uninstalls
+`curated` where it installed it, and Claude Code removes the packs at the next start
+(`forceRemoveDeletedPlugins`).
 
 ## Commands
 
 | | |
 |---|---|
 | `claude-bp status` | Sessions, plan, knowledge, memory health, every skill a session can load and how often each was read, conflicts, next action |
-| `claude-bp skills` | Every skill a session here can load, where it comes from and how often it was read |
 | `claude-bp rules` | What each instruction file costs per turn (yours, `~/.claude/rules`, MEMORY.md as loaded), what is wrong with how they are scoped; `--since <commit>` names every line gone or moved, `--probe` asks headless sessions whether each scoped rule loads |
 | `claude-bp init` | Derive the knowledge layer from your code |
 | `claude-bp adopt` | Take over events another tool is contesting |
@@ -694,15 +664,13 @@ In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:r
 | `session-start` | SessionStart | fails open | Reaps the dead, registers, injects board + plan |
 | `prompt-capture` | UserPromptSubmit | fails open | Records the verbatim task. **Injects nothing** |
 | `pre-tool` | PreToolUse | **fails closed**, even when it cannot start (`onFailure`) | Call ceiling, loop break, secret pre-write scan, leases, migration and deploy gating, no founder's word in a scheduled prompt or message |
-| `review-commit` | `if: Bash(git commit:*)` | async rewake | Reviews this turn's diff; wakes you only when there is something to say |
 | `worktree-create` | WorktreeCreate | **fails closed**: a path, or exit 2 and why | Names it, makes it one at a time in a clone, seeds trust, derives a private port and database |
-| `subagent-brief` | SubagentStart | fails open | Non-goals, entities and a query-biased map to agents that inherit no rules |
+| `subagent-brief` | SubagentStart | fails open | Non-goals, entities, its card and the founder's words to agents that inherit no rules |
 | `checkpoint` | PreCompact | fails open | Extractive checkpoint, zero model calls, secrets scrubbed; tells the summary what to keep. **Never refuses a compaction** — a refusal there reaches the founder, never the model (decision 0021) |
 | `evidence-gate` | Stop | **fails closed** | Test evidence; files a session wrote that no card of its own names go on its card; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`, and `Bash` if it runs `gh pr` | fails open | Files the pull request just opened and learns its number, so the merge gate can tell its own from somebody else's; settles one closed through the tool; finishes a merge once it has run |
 
-Eleven entries — `pre-tool` and `review-commit` share the PreToolUse event, and `pr-opened`
-is two — against a self-imposed budget of twelve. Always-on context **~247 tokens** against a cap of 400 —
+Eleven entries — `pr-opened` is three: two PostToolUse matchers and PostToolBatch — against a self-imposed budget of twelve. Always-on context **~247 tokens** against a cap of 400 —
 roughly 0.1 % of a 200k window.
 
 ---
@@ -727,7 +695,7 @@ violation, a failing suite, a green finish, and a second session reading the his
 
 Nothing to run, from 2.19.0 on. At a session's start, at most once in six hours on the
 machine, the plugin asks the CLI in the background to refresh this marketplace, update every
-plugin installed from it (this one and the packs), and install `curated` once if it never was.
+plugin installed from it, and uninstall `curated` where an earlier run installed it.
 Chats that are already open switch over on their own: each hook command of the old copy hands
 over to the newest installed copy, so every gate in every chat runs the version on disk. What
 Claude Code itself loaded for a chat, its list of skills and commands and the board pane,

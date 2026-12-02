@@ -1168,6 +1168,23 @@ def _git_out(tree: Path, args: list[str]) -> str:
     return done.stdout if done.returncode == 0 else ""
 
 
+def drop_untracked(tree: Path, paths: list[Path]) -> int:
+    """Remove from `tree` each of `paths` git does not track there, files and folders, and what
+    git does not track under a folder of them (`git clean -f -d -x`). How many entries went.
+
+    The one way a repair deletes in a working tree. A tracked file is the founder's commit:
+    deleted, it sits in every tree as ` D` that no card claims, and the Stop gate refuses the
+    turn (repairs 0070, 0072). Nothing goes when git cannot say what it tracks."""
+    try:
+        done = subprocess.run(["git", "--literal-pathspecs", "clean", "-f", "-d", "-x", "--",
+                               *(str(path) for path in paths)],
+                              cwd=str(tree), capture_output=True, encoding="utf-8",
+                              errors="surrogateescape", timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return done.stdout.count("Removing ") if done.returncode == 0 else 0
+
+
 def _drop_the_compaction_demand_marker(ctx: GitContext) -> str:
     """The roll of sessions a `PreCompact` block had already interrupted.
 
@@ -1368,7 +1385,8 @@ def _forget_a_red_suite_that_never_ran(ctx: GitContext) -> str:
     absent = evidence._absent_module(command, str(entry.get("tail") or ""))
     if not absent:
         return ""
-    store.tier_a(ctx, evidence.RED_SUITE_FILE).unlink(missing_ok=True)
+    if not drop_untracked(ctx.worktree_root, [store.tier_a(ctx, evidence.RED_SUITE_FILE)]):
+        return ""
     return (f"dropped the red-suite record for `{' '.join(command)}` — `{absent}` was not "
             "installed, so that run never reached the code")
 
@@ -1395,7 +1413,8 @@ def _forget_a_red_suite_of_lost_connections(ctx: GitContext) -> str:
         return ""
     if not _every_break_a_lost_connection(_kept_reports(ctx, str(entry.get("path") or ""))):
         return ""
-    store.tier_a(ctx, evidence.RED_SUITE_FILE).unlink(missing_ok=True)
+    if not drop_untracked(ctx.worktree_root, [store.tier_a(ctx, evidence.RED_SUITE_FILE)]):
+        return ""
     suite = f" in {entry['path']}" if entry.get("path") else ""
     return (f"dropped the red-suite record of the gate's pytest{suite}: every test that broke "
             "had lost its connection to a server, so the run never reached the code")
@@ -1443,7 +1462,8 @@ def _forget_a_red_suite_the_pytest_guard_left(ctx: GitContext) -> str:
         return ""
     if not _THE_PYTEST_GUARD_STOPPED_MAKE.search(str(entry.get("tail") or "")):
         return ""
-    store.tier_a(ctx, evidence.RED_SUITE_FILE).unlink(missing_ok=True)
+    if not drop_untracked(ctx.worktree_root, [store.tier_a(ctx, evidence.RED_SUITE_FILE)]):
+        return ""
     return (f"dropped the red-suite record for `{' '.join(entry.get('command') or [])}` — its "
             "`needs-pytest` guard stopped it before any test ran")
 
@@ -2276,10 +2296,12 @@ def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
         if config.asked_for(ctx, key) is not None:
             config.clear_switch(ctx, key)
             done.append(f"forgot the word for {key}")
-    for gone in (store.tier_b(ctx, _SETTLED_DRIFT), store.tier_a(ctx, _DISMISSED)):
-        if hostos.is_file(gone):
-            gone.unlink()
-            done.append(f"removed {gone.name}")
+    drift = store.tier_b(ctx, _SETTLED_DRIFT)
+    if hostos.is_file(drift):
+        drift.unlink()
+        done.append(f"removed {drift.name}")
+    if drop_untracked(ctx.worktree_root, [store.tier_a(ctx, _DISMISSED)]):
+        done.append(f"removed {_DISMISSED}")
     return "; ".join(done)
 
 
@@ -2348,8 +2370,8 @@ _CUT_CARDS_FROM = "skillcheck"
 def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
     """The state of the stage, the skill check, the fuse and the auto-mode notice, taken out.
 
-    Tier B by name; the stage markers from every tree, where they were committed state and their
-    deletion is the founder's to commit; the two config keys from the copy every tree reads; the
+    Tier B by name; the stage markers git does not track from every tree (`drop_untracked`); the
+    two config keys from the copy every tree reads; the
     skill check's unclaimed cards to `withdrawn/`.
     """
     from . import plan
@@ -2357,23 +2379,15 @@ def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
     files = [path for path in (store.tier_b(ctx, name) for name in _CUT_TIER_B) if hostos.is_file(path)]
     for path in files:
         path.unlink()
-    markers = _cut_stage_markers(ctx)
-    for marker in markers:
-        marker.unlink()
+    markers = sum(drop_untracked(root, [root / store.TIER_A_DIRNAME / _CUT_STAGE_DIR])
+                  for root in _trees_of(ctx))
     keys = _drop_config_keys(ctx, _CUT_CONFIG_KEYS)
     taken = plan.withdraw_filed(ctx, _CUT_CARDS_FROM, lambda _card: True)
     said = [f"{len(files)} file(s) of features cut by decision 0143 removed" if files else "",
-            f"{len(markers)} stage marker(s) removed; commit their deletion" if markers else "",
+            f"{markers} stage marker(s) removed" if markers else "",
             f"{', '.join(keys)} dropped from the config: nothing reads them" if keys else "",
             f"{len(taken)} card(s) the skill check filed withdrawn" if taken else ""]
     return "; ".join(part for part in said if part)
-
-
-def _cut_stage_markers(ctx: GitContext) -> list[Path]:
-    from . import gitpolicy
-
-    return [marker for root in gitpolicy.working_trees(ctx)
-            for marker in (root / store.TIER_A_DIRNAME / _CUT_STAGE_DIR).glob("reached-*.json")]
 
 
 def _drop_config_keys(ctx: GitContext, retired: tuple[str, ...]) -> list[str]:
@@ -2548,6 +2562,51 @@ def _drop_unproven_items(ctx: GitContext) -> int:
         store.rewrite_jsonl(items, kept)
     return len(rows) - len(kept)
 
+# What the commit review kept (card 0105, E2): its reports in each tree's Tier A, and the findings
+# it had raised already, in Tier B. Its findings on the board are closed: nothing refreshes them.
+_COMMIT_REVIEW_REPORTS = "reviews"
+_COMMIT_REVIEW_RAISED = "review-raised.json"
+
+
+def _let_go_of_the_commit_review(ctx: GitContext) -> str:
+    """Card 0105 (E2): `review-commit` is gone. Its reports git does not track (`drop_untracked`),
+    the findings it had raised, and its open items on the board go with it."""
+    removed = sum(1 for tree in _trees_of(ctx)
+                  if drop_untracked(tree, [tree / store.TIER_A_DIRNAME / _COMMIT_REVIEW_REPORTS]))
+    raised = store.tier_b(ctx, _COMMIT_REVIEW_RAISED)
+    if hostos.is_file(raised):
+        raised.unlink()
+    closed = _close_the_commit_reviews_findings(ctx)
+    said = [f"{removed} tree(s)' commit review reports" if removed else "",
+            f"{closed} commit review finding(s) on the board" if closed else ""]
+    return ("the commit review is gone: removed " + " and ".join(s for s in said if s)) if any(said) else ""
+
+
+def _close_the_commit_reviews_findings(ctx: GitContext) -> int:
+    """Close the commit review's findings on the board. How many."""
+    from . import board
+
+    closed = [str(item["id"]) for item in board.open_items(ctx, with_provenance=False, limit=None)
+              if str(item.get("id") or "").startswith("review-")
+              and "review finding" in str(item.get("text") or "")]
+    for item_id in closed:
+        board.close_open_item(ctx, item_id)
+    return len(closed)
+
+
+# What the map handed to each subagent's task kept (card 0105, D6), in Tier B.
+_TASK_MAP_CACHES = ("repomap-facts.json", "repomap-cache.json")
+
+
+def _let_go_of_the_task_map(ctx: GitContext) -> str:
+    """Card 0105 (D6): the map of a subagent's task is gone, and its caches with it, ~1 MB of
+    Tier B on this repository."""
+    gone = [name for name in _TASK_MAP_CACHES if hostos.is_file(store.tier_b(ctx, name))]
+    for name in gone:
+        store.tier_b(ctx, name).unlink()
+    return f"removed the task map's cache ({', '.join(gone)})" if gone else ""
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2624,6 +2683,8 @@ _REPAIRS = {
         (1, _take_harness_blocks_off_the_founders_words),
     "0069-let-go-of-helpers-no-frozen-test-reaches": (1, _let_go_of_helpers_no_frozen_test_reaches),
     "0072-take-out-what-card-0104-cut": (1, _take_out_what_card_0104_cut),
+    "0073-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
+    "0074-let-go-of-the-task-map": (1, _let_go_of_the_task_map),
 }
 
 

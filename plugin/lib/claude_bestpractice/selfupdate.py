@@ -1,4 +1,4 @@
-"""The plugin brings its own updates to disk, and `curated` with them (decision 0102).
+"""The plugin brings its own updates to disk (decision 0102), and takes `curated` back (0164).
 
 Claude Code updates a marketplace that is not Anthropic's only once its auto-update is turned
 on, and installs a plugin only when told to. The founder asked for neither step:
@@ -8,7 +8,9 @@ on, and installs a plugin only when told to. The founder asked for neither step:
 
 So a session's start, at most once in `INTERVAL` on this machine, sets off a detached process
 that asks the CLI to refresh this marketplace, to update every plugin installed from it at a
-scope this session can name, and to install `curated` where it never was. A chat already
+scope this session can name, and to uninstall `curated` where a run of this installed it: the
+skill packs left the marketplace with card 0105, and the marketplace's
+`forceRemoveDeletedPlugins` takes the packs it brought. A chat already
 running then gates on the new copy through `upgrade.handover`; what Claude Code loaded for it
 itself waits for a new chat.
 
@@ -16,7 +18,7 @@ Nothing runs where Claude Code's own switches turn updates off (`DISABLE_AUTOUPD
 `DISABLE_UPDATES`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` without
 `FORCE_AUTOUPDATE_PLUGINS`), where the founder set this marketplace's `autoUpdate` to false,
 where `CLAUDE_BESTPRACTICE_NO_SELF_UPDATE=1`, from a development checkout, or with no `claude`
-on the PATH. `curated` removed after it was installed here is not installed again.
+on the PATH.
 """
 
 from __future__ import annotations
@@ -86,15 +88,16 @@ def plan(projects: list[Path], state: dict, home: Path | None = None) -> list[tu
 
     A plugin installed for a project is updated only from that project, which is the one
     place `--scope project` finds it; a project this session is not in waits for a session
-    there. `curated` is installed for the user, once.
+    there. `curated`, where a run installed it for the user, is uninstalled: it is gone from the
+    marketplace, so it is not updated.
     """
     here = {str(hostos.resolve(path)) for path in projects}
     found = installed(home)
     calls = [(["plugin", "marketplace", "update", MARKETPLACE], None)]
-    calls += [call for name, entries in sorted(found.items())
+    calls += [call for name, entries in sorted(found.items()) if name != CURATED
               for entry in entries if (call := _update(name, entry, here))]
-    if CURATED not in found and not state.get("curated_installed_at"):
-        calls.append((["plugin", "install", CURATED, "--scope", "user"], None))
+    if CURATED in found and state.get("curated_installed_at"):
+        calls.append((["plugin", "uninstall", CURATED, "--scope", "user"], None))
     return calls
 
 
@@ -154,8 +157,8 @@ def run(projects: list[Path], home: Path | None = None) -> list[dict]:
     with store.file_lock(path.with_suffix(".lock")):
         state = store.read_json(path, default={})
         state = state if isinstance(state, dict) else {}
-        if any(r["exit"] == 0 and r["call"].startswith(f"plugin install {CURATED}") for r in ran):
-            state["curated_installed_at"] = time.time()
+        if any(r["exit"] == 0 and r["call"].startswith(f"plugin uninstall {CURATED}") for r in ran):
+            state.pop("curated_installed_at", None)
         store.write_json(path, {**state, "finished_at": time.time(), "ran": ran, "told": False})
     return ran
 

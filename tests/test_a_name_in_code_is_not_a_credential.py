@@ -1,7 +1,7 @@
 """A name in code is not a credential, at both places that refuse one with `redact.find`.
 
 #336, #337 and #348 were each a file a session could not write until it renamed correct code,
-and then a line the commit reviewer named on the merge: a handoff note quoting llm.py:60 in
+and then a line the commit reviewer (gone since card 0105) named on the merge: a handoff note quoting llm.py:60 in
 backticks, an attribute assigned from the parameter it is named after, a test's client handed
 a module constant one argument per line. `test_redact` holds the readings; this holds the gates.
 """
@@ -9,7 +9,7 @@ a module constant one argument per line. `test_redact` holds the readings; this 
 from __future__ import annotations
 
 # First: through `helpers` it puts the plugin's library on the path the next imports need.
-from test_a_faked_green_is_named import ReviewCase
+from test_gates import GateCase
 from test_pullrequest import PRCase
 
 from claude_bestpractice import board, evidence, pullrequest
@@ -27,7 +27,7 @@ NAMES = {"assistant/llm.py": LLM, "tests/test_client.py": CLIENT, "notes/handoff
 LITERAL = 'API_TOKEN = "' + "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U" + '"\n'
 
 
-class TestTheWriteGateWritesThem(ReviewCase):
+class TestTheWriteGateWritesThem(GateCase):
     def written(self, path: str, content: str):
         return self.gate("pre-tool", {
             "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
@@ -43,13 +43,6 @@ class TestTheWriteGateWritesThem(ReviewCase):
         self.assertEqual("deny", self.hook_decision(proc))
         self.assertIn("line 5", self.hook_reason(proc))
 
-
-class TestTheReviewerDoesNotNameThem(ReviewCase):
-    def test_a_commit_of_them_finds_nothing(self):
-        self.start()
-        for path, content in NAMES.items():
-            self.write(path, content)
-        self.assertEqual("", self.said())
 
 class TestAFindingFiledOverOneStopsBlockingTheMerge(PRCase):
     """What an older version's reviewer recorded against such a line is re-asked of the file at

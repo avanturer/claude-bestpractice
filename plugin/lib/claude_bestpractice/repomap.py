@@ -1,41 +1,28 @@
-"""A ranked map of the repository, fitted to a token budget.
+"""What the repository's files define and reference, and how central each file is.
 
-The problem this solves is the first turn of a fresh session, and the briefing of a
-subagent: which twenty of four hundred files matter for THIS task. Grep answers "where
-does this string appear"; it cannot answer "what is structurally central here", and a
-subagent that greps its way to orientation spends its whole context doing it.
+`onboard.rank_entities` reads it for the Entities block: a graph where a file points at every
+file whose symbols it references, and PageRank over it. What the rest of the codebase depends on
+is what breaks when it is misunderstood.
 
-The algorithm is the one good idea in this space, reimplemented without dependencies:
-build a graph where a file points at every file whose symbols it references, run
-PageRank over it, personalise the vector toward identifiers mentioned in the query, and
-binary-search the number of definitions that fits the budget.
+Extraction is exact for Python via `ast` and regex-based elsewhere. Regex parsing is wrong in
+the general case and right often enough for ranking, which only needs relative importance.
 
-Extraction is exact for Python via `ast` and regex-based elsewhere. Regex parsing is
-wrong in the general case and right often enough for ranking, which only needs relative
-importance rather than a correct parse. The map is a hint, never an authority — a wrong
-line here costs a slightly worse ordering, not a wrong answer.
-
-Cached by content hash, never by mtime: creating a worktree resets every mtime, and
-this workflow does that constantly.
+The map handed to each subagent's task went with card 0105 (decision 0164): it ranked by the
+identifiers in the task's text, and the founder writes prose, so it named unrelated files.
 """
 
 from __future__ import annotations
 
 import ast
-import hashlib
 import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hostos, store
+from . import hostos
 from .discipline import parse_quietly
 from .gitctx import GitContext
 
-CACHE_FILE = "repomap-cache.json"
-FACTS_FILE = "repomap-facts.json"
-CHARS_PER_TOKEN = 3.5
-DEFAULT_BUDGET_TOKENS = 1_000
 MAX_FILES = 2_000
 MAX_FILE_BYTES = 400_000
 
@@ -220,91 +207,17 @@ def pagerank(
     return rank
 
 
-def personalize(facts: list[FileFacts], query: str) -> dict[str, float]:
-    """Bias the ranking toward whatever the task is actually about."""
-    if not query:
-        return {}
-    terms = {t.lower() for t in _IDENT.findall(query)} - _STOPWORDS
-    if not terms:
-        return {}
-
-    weights: dict[str, float] = {}
-    for fact in facts:
-        score = 0.0
-        lowered = fact.path.lower()
-        for term in terms:
-            if term in lowered:
-                score += 3.0
-            if any(term == d.lower() for d in fact.defines):
-                score += 5.0
-        if score:
-            weights[fact.path] = score
-    return weights
-
-
-def render(facts: list[FileFacts], ranks: dict[str, float], budget_tokens: int) -> str:
-    """Fit the highest-ranked files into the budget by binary search on the count."""
-    by_path = {fact.path: fact for fact in facts}
-    ordered = sorted(ranks, key=lambda p: ranks[p], reverse=True)
-    budget_chars = int(budget_tokens * CHARS_PER_TOKEN)
-
-    def build(count: int) -> str:
-        lines = []
-        for path in ordered[:count]:
-            fact = by_path.get(path)
-            if not fact:
-                continue
-            symbols = sorted(fact.defines)[:8]
-            lines.append(f"{path}: {', '.join(symbols)}" if symbols else path)
-        return "\n".join(lines)
-
-    low, high, best = 0, len(ordered), ""
-    while low <= high:
-        mid = (low + high) // 2
-        candidate = build(mid)
-        if len(candidate) <= budget_chars:
-            best = candidate
-            low = mid + 1
-        else:
-            high = mid - 1
-    return best
-
-
-def _sources(ctx: GitContext) -> dict[str, str]:
-    """The tracked source files and their blobs, as `git ls-files -s` lists them, up to
-    `MAX_FILES`.
+def _sources(ctx: GitContext) -> list[str]:
+    """The source files git knows of here, tracked or new and not ignored, up to `MAX_FILES`.
 
     Not a walk of the tree: it read every file of `node_modules` and every virtualenv before it
-    could skip them, and on a founder's repository of 2,000 sources a subagent's map took
-    seventeen seconds, past the fifteen its hook is given, on every spawn.
+    could skip them, and on a founder's repository of 2,000 sources it took seventeen seconds.
     """
-    keys: dict[str, str] = {}
-    for entry in _git(ctx, ["ls-files", "-s", "-z"]).split("\0"):
-        head, _, name = entry.partition("\t")
-        fields = head.split()
-        if len(fields) >= 2:
-            keys[name] = fields[1]
-    # What the tree holds that the index does not say: a file changed in place, and a new one
-    # nothing ignores. Keyed by size and time, which is what a session's own work changes.
-    for args in (["ls-files", "-m", "-z"], ["ls-files", "-o", "--exclude-standard", "-z"]):
-        for name in filter(None, _git(ctx, args).split("\0")):
-            keys[name] = _as_it_stands(ctx.worktree_root / name)
-    out: dict[str, str] = {}
-    for name, key in keys.items():
-        if Path(name).suffix in SOURCE_SUFFIXES and not SKIP_DIRS & set(name.split("/")[:-1]):
-            out[name] = key
-            if len(out) >= MAX_FILES:
-                break
-    return out
-
-
-def _as_it_stands(path: Path) -> str:
-    """A key for a file as the tree holds it, rather than as the index does."""
-    try:
-        stat = path.stat()
-    except OSError:
-        return "gone"
-    return f"w:{stat.st_size}:{stat.st_mtime_ns}"
+    names = dict.fromkeys(filter(None, _git(ctx, ["ls-files", "-z"]).split("\0")))
+    names.update(dict.fromkeys(filter(None, _git(ctx, ["ls-files", "-o", "--exclude-standard", "-z"])
+                                      .split("\0"))))
+    return [name for name in names if Path(name).suffix in SOURCE_SUFFIXES
+            and not SKIP_DIRS & set(name.split("/")[:-1])][:MAX_FILES]
 
 
 def _git(ctx: GitContext, args: list[str]) -> str:
@@ -315,69 +228,3 @@ def _git(ctx: GitContext, args: list[str]) -> str:
     except (OSError, subprocess.SubprocessError):
         return ""
     return proc.stdout if proc.returncode == 0 else ""
-
-
-def _facts(ctx: GitContext, sources: dict[str, str]) -> list[FileFacts]:
-    """`scan`'s answer, kept per blob: a commit re-reads the files it changed, and a map asked
-    for each subagent's own task only ranks them again."""
-    path = store.tier_b(ctx, FACTS_FILE)
-    cached = store.read_json(path, default={}) or {}
-    known = cached.get("blobs", {}) if isinstance(cached, dict) else {}
-    missing = [name for name, blob in sources.items() if blob not in known]
-    read = {fact.path: fact for fact in scan(ctx, missing)} if missing else {}
-    rows = _rows(sources, read, known)
-    kept = {sources[name]: row for name, row in rows.items()}
-    facts = [FileFacts(name, set(row[0]), set(row[1])) for name, row in rows.items()
-             if row[0] or row[1]]
-    if missing:
-        store.write_json(path, {"blobs": kept})
-    return facts
-
-
-def _rows(sources: dict[str, str], read: dict[str, FileFacts], known: dict) -> dict[str, list]:
-    """Each file's defined and referenced names: what a fresh read found, else what was kept for
-    its blob."""
-    return {name: [sorted(read[name].defines), sorted(read[name].references)] if name in read
-            else known.get(blob, [[], []]) for name, blob in sources.items()}
-
-
-def generate(
-    ctx: GitContext, query: str = "", budget_tokens: int = DEFAULT_BUDGET_TOKENS
-) -> str:
-    """The map, cached by content so a fresh worktree does not force a cold rescan."""
-    sources = _sources(ctx)
-    content = hashlib.sha256("".join(f"{name}:{blob}\n" for name, blob in sorted(sources.items()))
-                             .encode("utf-8", "surrogateescape")).hexdigest()
-    key = f"{content}:{hashlib.sha256(query.encode()).hexdigest()[:12]}:{budget_tokens}"
-    cache_path = store.tier_b(ctx, CACHE_FILE)
-    cached = store.read_json(cache_path, default={}) or {}
-    if isinstance(cached, dict) and cached.get("key") == key:
-        return str(cached.get("map", ""))
-
-    facts = _facts(ctx, sources)
-    if not facts:
-        return ""
-    graph = build_graph(facts)
-    ranks = pagerank(graph, personalize(facts, query))
-    rendered = render(facts, ranks, budget_tokens)
-
-    store.write_json(cache_path, {"key": key, "map": rendered})
-    return rendered
-
-
-# A ranked map earns its place only once orientation is hard: below this many sources a subagent
-# can just look. What one costs, re-paid on every spawn.
-TASK_MAP_MIN_FILES = 40
-TASK_MAP_TOKENS = 400
-
-
-def for_a_task(ctx: GitContext, task: str) -> str:
-    """The files a subagent's task is about, ranked, under a heading; "" in a small repository.
-
-    Asked where the task is known, when the subagent is spawned: `SubagentStart` is handed
-    neither its prompt nor its description, so a map ranked there was the same for every task.
-    """
-    if len(_sources(ctx)) < TASK_MAP_MIN_FILES:
-        return ""
-    rendered = generate(ctx, query=task, budget_tokens=TASK_MAP_TOKENS)
-    return f"## Where things are for this task\n{rendered}" if rendered else ""

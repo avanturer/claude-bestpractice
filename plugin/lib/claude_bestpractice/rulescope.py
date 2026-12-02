@@ -709,8 +709,6 @@ def mcp_servers(ctx: GitContext) -> list[tuple[str, str, str]]:
     """Every MCP server a session here connects to that this machine's files name: the founder's
     (`~/.claude.json`), this project's local entry there, `.mcp.json`, and each enabled plugin's.
     Denied ones are left out; claude.ai connectors arrive at runtime and are not on disk."""
-    from . import skills
-
     data = _claude_json()
     found = _servers_in(data.get("mcpServers"), "", "user")
     project = (data.get("projects") or {}).get(str(ctx.worktree_root)) if isinstance(
@@ -719,13 +717,51 @@ def mcp_servers(ctx: GitContext) -> list[tuple[str, str, str]]:
     shared = store.read_json(ctx.worktree_root / ".mcp.json", default={})
     found += _servers_in(shared.get("mcpServers") if isinstance(shared, dict) else None, "",
                          "project")
-    for plugin_id, copy in skills.plugin_copies(ctx.worktree_root, Path.home()):
+    for plugin_id, copy in _plugin_copies(ctx.worktree_root, Path.home()):
         declared = store.read_json(copy / ".mcp.json", default={})
         name = plugin_id.partition("@")[0]
         found += _servers_in(declared.get("mcpServers") if isinstance(declared, dict) else None,
                              f"plugin:{name}:", "plugin")
     denied = _denied(ctx)
     return [server for server in found if server[0] not in denied]
+
+
+def _plugin_copies(root: Path, home: Path) -> list[tuple[str, Path]]:
+    """(`<plugin>@<marketplace>`, the copy Claude Code unpacked last) for each plugin the settings
+    enable: `<plugins>/cache/<marketplace>/<plugin>/<version>/`."""
+    cache = Path(os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or home / ".claude" / "plugins")
+    found = []
+    for plugin_id in _enabled_plugins(root, home):
+        name, _, marketplace = plugin_id.partition("@")
+        copy = _unpacked(cache / "cache" / marketplace / name)
+        if copy is not None:
+            found.append((plugin_id, copy))
+    return found
+
+
+def _enabled_plugins(root: Path, home: Path) -> list[str]:
+    """`<plugin>@<marketplace>` for each plugin `enabledPlugins` turns on: the user's settings,
+    then the project's, then the project's local file, a later one overriding an earlier."""
+    enabled: dict[str, bool] = {}
+    for settings in (home / ".claude" / "settings.json", root / ".claude" / "settings.json",
+                     root / ".claude" / "settings.local.json"):
+        data = store.read_json(settings, default={})
+        plugins = data.get("enabledPlugins") if isinstance(data, dict) else None
+        for plugin_id, on in (plugins.items() if isinstance(plugins, dict) else ()):
+            if "@" in str(plugin_id) and isinstance(on, bool):
+                enabled[str(plugin_id)] = on
+    return sorted(plugin_id for plugin_id, on in enabled.items() if on)
+
+
+def _unpacked(plugin_dir: Path) -> Path | None:
+    """The newest version directory of a plugin in the cache that the CLI has not marked as
+    superseded. Newest by time, since a version may be a commit's twelve characters."""
+    try:
+        copies = [path for path in plugin_dir.iterdir()
+                  if hostos.is_dir(path) and not hostos.exists(path / ".orphaned_at")]
+    except OSError:
+        return None
+    return max(copies, key=lambda path: path.stat().st_mtime, default=None)
 
 
 def _service(target: str) -> str:

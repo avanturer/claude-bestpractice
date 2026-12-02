@@ -1,6 +1,6 @@
 ---
 title: How often each of this plugin's skills is read is counted, and a skill nobody reads shows it
-paths: plugin/lib/claude_bestpractice/skilluse.py, plugin/hooks/bestpractice.ts, plugin/bin/claude-bp
+paths: plugin/hooks/bestpractice.ts, plugin/bin/claude-bp
 date: 2026-11-06
 ---
 
