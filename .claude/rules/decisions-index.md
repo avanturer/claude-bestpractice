@@ -12,4 +12,5 @@
 - [0171] A Poll right after an empty Poll is refused once, and the turn ends instead — `.claude/decisions/0171-a-poll-right-after-an-empty-poll-is-refused-once-and-the-tu.md`
 - [0172] One agent per card, and the planner where the merge gate sees risk or a bug has no named cause — `.claude/decisions/0172-one-agent-per-card-and-the-planner-where-the-merge-gate-sees-risk.md`
 - [0173] An implementer never pushes; the session that started it integrates and pushes once — `.claude/decisions/0173-an-implementer-never-pushes-the-session-that-started-it-int.md`
+- [0174] The Stop asks GitHub by number about one pull request the trunk left open, and a head is read in any shell shape — `.claude/decisions/0174-the-stop-asks-github-by-number-about-one-pull-request-the-tr.md`
 - ... 141 older, see `.claude/decisions/`
