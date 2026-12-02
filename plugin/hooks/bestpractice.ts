@@ -162,7 +162,7 @@ export const register: Register = (on) => {
   // Any other call of the loop forgets its empty Poll. Code Mode's own tools, Poll and REPL, reach
   // only a hook whose matcher names them, so REPL is forgotten by its own hook below.
   on('tool.call', async ($, e, next) => {
-    if (e.tool !== 'Poll' && e.tool !== 'REPL') emptyPolled.delete(loopOf(e))
+    if (e.tool !== 'Poll' && (e.tool as string) !== 'REPL') emptyPolled.delete(loopOf(e))
     return next(e)
   }).catch(async ($, e, next) => next(e))
   // Claude Code 2.1.334's table of tool names leaves REPL out, though its docs name this matcher.
