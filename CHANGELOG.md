@@ -11,10 +11,12 @@ one suite part failed a test that git 2.56 made racy (card 0117).
   artifact" and "every refusal leaves a command that runs" provoked no refusal, on every machine.
   Each now commits one `unittest` test and `test_command`: a failing suite is refused and a
   passing one is accepted verified. "rejects a stale artifact" goes: no report on the disk is read
-  as a run any more, which "a fabricated test artifact is refused" already proves. v2.28.0 and
-  v2.29.0 were never tagged for this reason too.
-- **`make check-fast`, the pre-push gate, runs the doctor** (15 s): nothing else before a merge
-  ran it, so three releases merged with it red.
+  as a run any more, which "a fabricated test artifact is refused" already proves. Only v2.29.1
+  failed on the doctor: v2.28.0 does not contain 5dda6bd, and its release run (46658630304) and
+  v2.29.0's (46889690092) failed at the Python 3.9 setup on Ubuntu 26.04 before the doctor ran;
+  v2.29.0 would have failed on it.
+- **`make check-fast`, the pre-push gate, runs the doctor** (`make doctor`, 16 s on a 24-thread
+  machine): nothing else before a merge ran it, so v2.29.1 merged with it red.
 - **A test's half-made worktree is locked as git leaves it.** `test_a_tree_git_will_not_make_is_
   refused_in_gits_words` built the entry without `locked`, so it was prunable, and git 2.56's
   `git maintenance run --auto`, started in the background by the fixture's own commit, pruned it
