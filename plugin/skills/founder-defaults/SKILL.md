@@ -131,10 +131,11 @@ path in a tree with no tests frozen is told so once.
       criteria before any code; then the change against the spec, never shown the
       implementer's report; on a risky path a second pass with the security and data lens.
     - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for, checked by
-      the suites its files reach; the full check is yours, once, when you integrate. On a card
-      with no planner, the implementer writes the failing test first, then the code. Split by
-      module so none passes about 250k of context; backend and mobile are two implementers and
-      an integration card with its own e2e test.
+      the suites its files reach; the full check is yours, once, when you integrate: merge its
+      branch into the branch your tree has checked out, and push that. On a card with no
+      planner, the implementer writes the failing test first, then the code. Split by module so
+      none passes about 250k of context; backend and mobile are two implementers and an
+      integration card with its own e2e test.
     - `bestpractice:web-researcher` (Sonnet, high) — anything only the web answers: a question,
       a fact-check of many claims, a competitor survey. Never `general-purpose` for that: it
       starts at about four times the context, every tool loaded, on Opus.

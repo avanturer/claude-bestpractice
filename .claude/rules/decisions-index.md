@@ -11,4 +11,5 @@
 - [0170] The Python floor follows python.org once no project pins below it, and the model raises it — `.claude/decisions/0170-the-python-floor-follows-python-org-once-no-project-pins-be.md`
 - [0171] A Poll right after an empty Poll is refused once, and the turn ends instead — `.claude/decisions/0171-a-poll-right-after-an-empty-poll-is-refused-once-and-the-tu.md`
 - [0172] One agent per card, and the planner where the merge gate sees risk or a bug has no named cause — `.claude/decisions/0172-one-agent-per-card-and-the-planner-where-the-merge-gate-sees-risk.md`
+- [0173] An implementer never pushes; the session that started it integrates and pushes once — `.claude/decisions/0173-an-implementer-never-pushes-the-session-that-started-it-int.md`
 - ... 141 older, see `.claude/decisions/`
