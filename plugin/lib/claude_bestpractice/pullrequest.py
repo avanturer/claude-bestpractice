@@ -644,6 +644,10 @@ def closed_as_gone(ctx: GitContext) -> int:
 
 # When the Stop last asked GitHub about each number: the next it asks is the one asked longest ago.
 ASKED_FILE = "pull-requests-asked.json"
+# A `gh` that did not answer in time: the Stop asks nothing for this long after, so a network that
+# hangs costs one deadline and not one every Stop. A call that fails at once is tried again.
+_HUNG = "hung_at"
+_HUNG_SECONDS = 15 * 60.0
 
 
 def ask_github_once(ctx: GitContext) -> str:
@@ -655,37 +659,41 @@ def ask_github_once(ctx: GitContext) -> str:
     clone's branch on a sibling commit that never did, and the founder's `+merge` went on naming
     it (card 0124). By number, never by head: a branch outlives its pull request, and asked by
     the branch GitHub answers about the last one on it. One call at most, the record asked
-    longest ago, so a Stop costs one look and every record is asked in its turn. Not the record
-    of the branch the Stop stands on: that one this Stop hands off and looks for on GitHub itself
-    (`missing`), the content test answers for it, and a Stop standing anywhere else asks. Only
-    MERGED settles: closed, a failed call or no `gh` changes nothing (decision 0144: GitHub's
-    answer only corrects a record). Called by the Stop gate alone; a session start and the status line
-    never ask GitHub.
+    longest ago, so a Stop costs one look and every record is asked in its turn. The record of
+    the branch the Stop stands on only once the remote has let go of its head
+    (`_the_remote_let_go_of`): until then this Stop hands it off and looks for it on GitHub
+    itself (`missing`), and the content test answers for it. Only MERGED settles: closed, a
+    failed call or no `gh` changes nothing (decision 0144: GitHub's answer only corrects a
+    record). Called by the Stop gate alone; a session start and the status line never ask.
     """
-    here = {ctx.branch} - {""}
-    live = [row for row in outstanding(ctx) if _as_number(row.get("number"))
-            and not {str(row.get("branch") or ""), local_branch(row)} & here]
-    if not live:
-        return ""
     path = store.tier_b(ctx, ASKED_FILE)
     asked = store.read_json(path, default={})
     asked = asked if isinstance(asked, dict) else {}
-    numbers = {str(_as_number(row.get("number"))) for row in live}
 
     def when(key: str) -> float:
         try:
             return float(asked.get(key) or 0)
         except (TypeError, ValueError):
             return 0.0
+    if 0 <= time.time() - when(_HUNG) < _HUNG_SECONDS:
+        return ""
+    live = [row for row in outstanding(ctx) if _as_number(row.get("number"))
+            and (ctx.branch not in (str(row.get("branch") or ""), local_branch(row))
+                 or _the_remote_let_go_of(ctx, row))]
+    if not live:
+        return ""
     record = min(live, key=lambda row: (when(str(_as_number(row.get("number")))),
                                         float(row.get("opened_at") or 0)))
     number = _as_number(record.get("number"))
+    numbers = {str(_as_number(row.get("number"))) for row in live}
     kept = {key: when(key) for key in asked if key in numbers}
+    said = _github_state(ctx, number)
     try:
-        store.write_json(path, {**kept, str(number): time.time()})
+        store.write_json(path, {**kept, str(number): time.time(),
+                                **({_HUNG: time.time()} if said is None else {})})
     except OSError:
         pass
-    if not _github_says_merged(ctx, {"number": number}):
+    if said != "MERGED":
         return ""
     branch = str(record.get("branch") or "")
     settle(ctx, branch, MERGED)
@@ -693,6 +701,44 @@ def ask_github_once(ctx: GitContext) -> str:
     # longer, and a refusal stops saying it "still names #N".
     spend(ctx, record, POOLED, number)
     return branch
+
+
+def _the_remote_let_go_of(ctx: GitContext, record: dict[str, Any]) -> bool:
+    """Has `origin` dropped the head this record is filed under, while it still has branches? What
+    GitHub leaves when it merges a pull request and deletes its branch: #471's shape for a
+    session that stays on the branch."""
+    from .gitctx import _status
+
+    code, listed = _status(["for-each-ref", "--format=%(refname)", "refs/remotes/origin/"],
+                           ctx.worktree_root)
+    names = set(listed.split()) - {"refs/remotes/origin/HEAD"}
+    return code == 0 and bool(names) \
+        and f"refs/remotes/origin/{record.get('branch')}" not in names
+
+
+def _github_state(ctx: GitContext, number: int) -> str | None:
+    """The state GitHub gives pull request `number` (`MERGED`, `OPEN`, `CLOSED`); "" where `gh` is
+    missing, fails or says nothing readable; None where it did not answer in time."""
+    import json
+    import shutil
+
+    gh = shutil.which("gh")
+    if not gh:
+        return ""
+    try:
+        proc = subprocess.run([gh, "pr", "view", str(number), "--json", "state"],
+                              cwd=str(ctx.worktree_root), stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=_GH_LOOK_SECONDS, check=False)
+    except subprocess.TimeoutExpired:
+        return None
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    try:
+        said = json.loads(proc.stdout or "{}") if proc.returncode == 0 else {}
+    except ValueError:
+        return ""
+    return str(said.get("state") or "") if isinstance(said, dict) else ""
 
 
 def open_on_github(ctx: GitContext) -> list[dict[str, Any]] | None:
@@ -744,12 +790,20 @@ def reopen_what_github_has_open(ctx: GitContext) -> int | None:
         return None
     heads = {_as_number(row.get("number")): str(row.get("headRefName") or "") for row in listed}
     wrong = {number: (row, heads[number]) for number, row in merged.items() if heads.get(number)}
-    misfiled = {(str(row["branch"]), number) for number, (row, head) in wrong.items()
-                if head != row["branch"]}
+    # Under the wrong branch, every row of that pull request: those carrying its number, and the
+    # opening row `pre-tool` wrote before the number was known, which shares its `opened_at`.
+    # Left, that row (number 0, open) was the branch's latest, and the trunk settled it again.
+    misfiled = {(str(row["branch"]), key) for number, (row, head) in wrong.items()
+                if head != row["branch"]
+                for key in (f"#{number}", f"@{float(row.get('opened_at') or 0):.6f}")}
+
+    def of_it(row: Any) -> bool:
+        branch = str(row.get("branch") or "")
+        return (branch, f"#{_as_number(row.get('number'))}") in misfiled \
+            or (branch, f"@{float(row.get('opened_at') or 0):.6f}") in misfiled
     if misfiled:
         store.compact_jsonl(store.tier_b(ctx, PR_FILE), lambda rows: [
-            row for row in rows if not (isinstance(row, dict) and (
-                str(row.get("branch") or ""), _as_number(row.get("number"))) in misfiled)])
+            row for row in rows if not (isinstance(row, dict) and of_it(row))])
     records = _records(ctx)
     for number, (row, head) in wrong.items():
         there = records.get(head) or {}
