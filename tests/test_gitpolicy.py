@@ -921,6 +921,27 @@ class TestGitItselfReachesIntoOtherTrees(PolicyCase):
         self.assertEqual(decision, "deny", reason)
         self.assertIn("(cd", reason, "the refusal did not name a form that works")
 
+    def test_the_step_is_refused_where_claude_code_would_leave_the_shell_there(self):
+        """Claude Code puts the shell back into the session's tree only when the new directory
+        is outside every working directory of the session, `additionalDirectories` included
+        (2.1.334). The founder's settings name the directory that holds their projects, so a
+        read in the main checkout of one of them left the shell there (#174). Decision 0167."""
+        mine = self.worktree("feat/mine")
+        (mine / ".claude").mkdir(exist_ok=True)
+        (mine / ".claude" / "settings.json").write_text(json.dumps(
+            {"permissions": {"additionalDirectories": [str(self.repo.parent)]}}), encoding="utf-8")
+        decision, reason = self.bash(mine, f"cd {self.repo} && cat package.json")
+        self.assertEqual("deny", decision, reason)
+        self.assertIn("this would leave the shell in", reason)
+
+    def test_a_write_after_the_step_is_refused(self):
+        """What the step carries is refused with it, whichever rule answers first."""
+        mine = self.worktree("feat/mine")
+        for write in ("git commit -am wip", "git add -A", "touch x", "mkdir d", "chmod +x a",
+                      "npm install", "make build"):
+            with self.subTest(write=write):
+                self.assertEqual("deny", self.bash(mine, f"cd {self.repo} && {write}")[0])
+
     def test_a_read_in_front_of_a_write_does_not_carry_it(self):
         """The exemption is for the segment it matched, never for the line."""
         mine = self.worktree("feat/mine")

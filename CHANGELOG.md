@@ -98,6 +98,13 @@ its items below; the founder merges the chain whole.
 - **A crash already filed is a `+1` on its issue** (card 0107): the issue body names the report's
   signature, and `claude-bp-report send` comments `+1, version X` on an open issue with it rather
   than filing another. A refusal a session reported is filed as before.
+- **`make refusals` counts each gate's refusals** (card 0108): over two weeks of this machine's
+  sessions, per rule, the share where the session retried the same call and the share where the
+  founder spoke next (`tools/refusals.py`, in no check). The defect reports undercount wrong
+  refusals: `loop_detect` refused 355 calls wrongly and was the subject of no issue.
+- **A step into the shared checkout from a linked tree stays refused** (card 0108, decision 0167):
+  Claude Code puts the shell back only when the main checkout is outside every working directory
+  of the session, and `additionalDirectories` usually holds it.
 
 ## v2.28.0
 

@@ -12,4 +12,5 @@
 - [0164] Per-task map, skill packs and commit review cut; edits linted from the batch alone — `.claude/decisions/0164-per-task-map-skill-packs-and-commit-review-cut-edits-linted.md`
 - [0164] A frozen test is judged by the review of its diff, not refused at write — `.claude/decisions/0164-a-frozen-test-is-judged-by-the-review-of-its-diff-not-refus.md`
 - [0166] The state gate lets plain reads through, the cycle detector goes, a crash is filed once — `.claude/decisions/0166-the-state-gate-lets-plain-reads-through-the-cycle-detector-goes.md`
-- ... 143 older, see `.claude/decisions/`
+- [0167] A step into the shared checkout stays refused, as Claude Code leaves the shell there — `.claude/decisions/0167-a-step-into-the-shared-checkout-stays-refused-claude-code-leaves-the-shell-there.md`
+- ... 144 older, see `.claude/decisions/`
