@@ -301,6 +301,12 @@ const NO_EVENTS = '(no pending events)'
 const NO_EVENTS_CLOSED = `${NO_EVENTS} No script or background task of this session is still due to report, and its input has closed, so no event can arrive.`
 const POLL_AGAIN = 'This Poll would return empty again: agent results and held messages reach you only after the turn ends. End the turn; they start the next one.'
 
+// Poll's answer as core gives it in 2.1.334: its record's `content` is the text the model reads,
+// which core also hands on as `text`.
+function pollAnswer(text: string) {
+  return { result: { content: text, eventCount: text.startsWith('<event') ? 1 : 0, remainingWakeCount: 0 }, text }
+}
+
 // Poll answered as core answers it, each call the next text of `answers` (the last one repeats);
 // the returned count is how many calls reached it.
 function polled(on: On, answers: readonly string[]): () => number {
@@ -308,7 +314,7 @@ function polled(on: On, answers: readonly string[]): () => number {
   on('tool.call', { tool: 'Poll' }, async () => {
     const text = answers[Math.min(calls, answers.length - 1)] ?? ''
     calls += 1
-    return { result: text }
+    return pollAnswer(text)
   })
   return () => calls
 }
@@ -317,7 +323,7 @@ function answeredBy(on: On, answer: () => string): () => number {
   let calls = 0
   on('tool.call', { tool: 'Poll' }, async () => {
     calls += 1
-    return { result: answer() }
+    return pollAnswer(answer())
   })
   return () => calls
 }
@@ -388,6 +394,18 @@ test('an empty Poll in one loop refuses nothing in another', async ($, on) => {
   expect(calls()).toBe(2)
 })
 
+test('a Poll that failed with the empty words is not remembered as empty', async ($, on) => {
+  inASession(on as On)
+  let calls = 0
+  on('tool.call', { tool: 'Poll' }, async () => {
+    calls += 1
+    return calls === 1 ? { isError: true, result: NO_EVENTS, text: NO_EVENTS } : pollAnswer(NO_EVENTS)
+  })
+  await $.tool.call({ tool: 'Poll' })
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBeUndefined()
+  expect(calls).toBe(2)
+})
+
 test('a new turn lets the first Poll in it through', async ($, on) => {
   inASession(on as On)
   const calls = polled(on as On, [NO_EVENTS])
@@ -404,7 +422,7 @@ test('a Poll that failed beneath goes on as it failed, and is not remembered as 
   on('tool.call', { tool: 'Poll' }, async () => {
     calls += 1
     if (calls === 1) throw new Error('the harness failed')
-    return { result: NO_EVENTS }
+    return pollAnswer(NO_EVENTS)
   })
   const first = await $.tool.call({ tool: 'Poll' }).then((answer) => answer, (error: unknown) => ({ thrown: String(error) }))
   expect(first).toHaveProperty('thrown')

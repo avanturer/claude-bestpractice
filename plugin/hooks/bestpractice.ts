@@ -154,15 +154,15 @@ export const register: Register = (on) => {
     const loop = loopOf(e)
     if (emptyPolled.delete(loop)) return { deny: POLL_AGAIN }
     const ran = await next(e)
-    const text = typeof ran.text === 'string' ? ran.text : typeof ran.result === 'string' ? ran.result : undefined
-    if (!ran.isError && text !== undefined && EMPTY_POLLS.has(text)) emptyPolled.add(loop)
+    // Core's `text` is what the model read: Poll's record carries it as `content`, beside counts.
+    if (!ran.isError && EMPTY_POLLS.has(ran.text ?? '')) emptyPolled.add(loop)
     return ran
   }).catch(async ($, e, next) => next(e))
 
-  // Any other call of the loop forgets its empty Poll. A hook with no matcher does not hear Code
-  // Mode's own tools, so REPL is named as well.
+  // Any other call of the loop forgets its empty Poll. Code Mode's own tools, Poll and REPL, reach
+  // only a hook whose matcher names them, so REPL is forgotten by its own hook below.
   on('tool.call', async ($, e, next) => {
-    if (e.tool !== 'Poll') emptyPolled.delete(loopOf(e))
+    if (e.tool !== 'Poll' && e.tool !== 'REPL') emptyPolled.delete(loopOf(e))
     return next(e)
   }).catch(async ($, e, next) => next(e))
   // Claude Code 2.1.334's table of tool names leaves REPL out, though its docs name this matcher.
