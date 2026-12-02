@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import BIN, REPO_ROOT, RepoCase
+from helpers import BIN, REPO_ROOT, RepoCase, a_tree_halfway_made
 
 from claude_bestpractice import knowledge, onboard
 
@@ -393,11 +393,14 @@ class TestWorktreeCreate(RepoCase):
     def test_a_tree_git_will_not_make_is_refused_in_gits_words(self):
         """A sibling's add caught halfway, its `commondir` made and not yet written, and git
         refuses this one for it. The hook exited 0 with nothing on stdout, and Claude Code
-        failed the agent with no reason given."""
-        halfway = self.repo / ".git" / "worktrees" / "sibling"
-        halfway.mkdir(parents=True)
-        (halfway / "gitdir").write_text(f"{self.tmp / 'sibling' / '.git'}\n")
-        (halfway / "commondir").write_text("")
+        failed the agent with no reason given.
+
+        Locked "initializing", as git leaves it (`a_tree_halfway_made`). Built here without the
+        lock, the entry was prunable — its `gitdir` names nothing and it has no index — and from
+        git 2.56 the `git maintenance run --auto --detach` that the fixture's own commit starts
+        prunes such an entry: on a loaded runner it ran after the entry was made, and the tree
+        was made with nothing to refuse it (release run 46913596053)."""
+        a_tree_halfway_made(self.repo)
 
         proc = self.hook(name="agent-x")
         self.assertEqual((2, ""), (proc.returncode, proc.stdout), proc.stderr)
