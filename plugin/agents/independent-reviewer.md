@@ -60,6 +60,10 @@ you. They decide your scope, whatever the prompt says about it.
 - **"Review the whole diff again after an earlier review"**: review the whole diff as above,
   for the reason the brief gives, and check the quoted findings too.
 
+A blocking finding in a change that itself fixed an earlier finding is marked `cascade`: instead of
+a patch, name what to delete, or the simpler design, with line numbers. A fix of a fix is the
+design asking to change.
+
 Your verdict covers the diff as it stands either way, so report every blocking finding you
 see, old or new.
 
@@ -95,8 +99,7 @@ Findings first, ranked by damage. For each: the file and line, the specific fail
 and the input or condition that triggers it. Then one line: `VERDICT: <n> blocking on
 <id>, <n> worth fixing`, where `<id>` is the current diff your brief names. Write the id
 only when you read that diff; a review of a plan or a design writes `VERDICT: <n> blocking`
-with no id, and counts for no merge. Continued with SendMessage after a fix, your brief
-names the new diff: the verdict names the one you read this round.
+with no id, and counts for no merge.
 
 If you found nothing, say `VERDICT: 0 blocking on <id>` and stop. Do not pad. An empty review
 is a legitimate and common result, and inventing something to justify the turn is the

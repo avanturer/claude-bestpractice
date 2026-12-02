@@ -1,6 +1,5 @@
 # Decisions
 
-- [0155] A question about a path never raises, and the founder's word is waited for one way — `.claude/decisions/0155-a-question-about-a-path-never-raises-and-the-founder-s-word.md`
 - [0157] A release is proved in parts, and the serial run goes beside it — `.claude/decisions/0157-a-release-is-proved-in-parts-and-the-serial-run-goes-beside-it.md`
 - [0159] A dirty Stop runs the card's tests, and the whole suite runs where its answer is used — `.claude/decisions/0159-a-dirty-stop-runs-the-card-s-tests-and-the-whole-suite-runs.md`
 - [0160] Decisions are read where they are asked for, and a start says only what changes the work — `.claude/decisions/0160-decisions-are-read-where-they-are-asked-for-and-a-start-says.md`
@@ -11,4 +10,5 @@
 - [0166] The state gate lets plain reads through, the cycle detector goes, a crash is filed once — `.claude/decisions/0166-the-state-gate-lets-plain-reads-through-the-cycle-detector-goes.md`
 - [0167] A step into the shared checkout stays refused, as Claude Code leaves the shell there — `.claude/decisions/0167-a-step-into-the-shared-checkout-stays-refused-claude-code-leaves-the-shell-there.md`
 - [0168] A repair lives 30 days, and a clone past them has its Tier B reset — `.claude/decisions/0168-a-repair-lives-30-days-and-a-clone-past-them-has-its-tier-b.md`
-- ... 137 older, see `.claude/decisions/`
+- [0169] A later review round is a new reviewer; the same one only answers about its verdict — `.claude/decisions/0169-a-later-review-round-is-a-new-reviewer-the-same-one-only-answ.md`
+- ... 138 older, see `.claude/decisions/`

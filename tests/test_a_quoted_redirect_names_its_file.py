@@ -29,6 +29,14 @@ class TestAQuotedRedirectNamesItsFile(RepoCase):
                 f" --days 14 > '{SCRATCH}'/'drill-yk'.txt 2>&1; echo rc=$?")
         self.assertNotEqual("deny", self.ask(line)[0])
 
+    def test_a_quoted_rm_operand_names_its_file(self):
+        """Card 0109: `rm` read its operands off the blanked text, so `'<dir>'/x` was `/x`."""
+        for line in ("rm -f '/tmp/x'/'y'", f"rm -rf '{SCRATCH}'/'drill-yk'"):
+            self.assertNotEqual("deny", self.ask(line)[0], line)
+        decision, reason = self.ask("rm -f '.git/claude-bestpractice'/sessions")
+        self.assertEqual("deny", decision)
+        self.assertIn(str(self.repo / ".git" / "claude-bestpractice" / "sessions"), reason)
+
     def test_the_state_is_still_refused(self):
         for line in ("rm -rf .git/claude-bestpractice/sessions",
                      "echo {} > '.git/claude-bestpractice'/'sessions/a.json'",

@@ -995,7 +995,7 @@ _RUNS = (
 #
 # Every path-shaped argument of these verbs counts, because `rm -rf a b c` names three.
 BASH_REMOVES = re.compile(
-    _RUNS + r"(?:rm|unlink|shred|truncate)\b(?P<args>(?:\s+(?:-\S+|[\w./@+~${}-]+))+)"
+    _RUNS + r"(?P<verb>rm|unlink|shred|truncate)\b(?P<args>(?:\s+(?:-\S+|[\w./@+~${}-]+))+)"
 )
 
 # `cp`, `mv`, `install` and `ln` write their LAST argument and READ the rest. Taking every
@@ -1659,8 +1659,13 @@ def _writes_by_moving(segment: str, literal: str, here: Path,
     # ...and every path a destructive verb names. `rm` is not a redirect, so none of
     # these commands produced a target at all, and every rule keyed on "what does this
     # write" was one `rm` away from irrelevant.
+    # Read off the words the shell hands it, as below: off the blanked text `rm -f '<dir>'/x`
+    # named `/x` (card 0109).
     for match in BASH_REMOVES.finditer(segment):
-        raws += [a for a in _OPERAND.findall(match.group("args")) if not a.startswith("-")]
+        words = shellcmd.segments(literal[match.start("verb"):])
+        named = shellcmd.without_redirections(words[0])[1:] if words else \
+            _OPERAND.findall(match.group("args"))
+        raws += [a for a in named if not a.startswith("-")]
 
     # Destination only, and a move's sources, which it takes away. The other sources are
     # reads, and refusing a read is how a guard stops being about safety and starts being

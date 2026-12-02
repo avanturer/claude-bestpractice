@@ -1,9 +1,9 @@
-"""A review counts by the diff its verdict names, and a continued reviewer is heard (card 0102).
+"""A review counts by the diff its verdict names, and a reviewer's reply is heard (card 0102).
 
-The founder's process: the first review is a fresh `independent-reviewer`; every later round goes
-to the SAME reviewer, continued with SendMessage, reading only what changed. The plugin broke it
-twice: a continued reviewer's verdict came back under the SendMessage call's id and was never
-recorded, and a verdict was filed under whatever branch the reviewer was started on, so a plan
+The founder's process: the first review is a fresh `independent-reviewer`; every later round is a
+new one reading only what changed (decision 0169, which revises 0161's continued reviewer). The
+plugin broke it twice: a reviewer's verdict queued under another call's id was never recorded,
+and a verdict was filed under whatever branch the reviewer was started on, so a plan
 review in #461's tree blocked #461 and a clean one would have passed as a code review.
 """
 
@@ -36,8 +36,8 @@ class ReviewCase(DiffCase):
                               "content": [{"type": "text", "text": reply}]}})
 
     def notified(self, agent: str, call: str, reply: str) -> None:
-        """A task notification as Claude Code queues one for an agent continued with SendMessage:
-        the SendMessage call's id, the agent's own as the task's."""
+        """A task notification as Claude Code queues one for an agent spawned from a script: a call
+        id no `Agent` call in the transcript has, the agent's own as the task's."""
         now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 1))
         entry = {"type": "queue-operation", "operation": "enqueue", "timestamp": now,
                  "content": f"<task-notification>\n<task-id>{agent}</task-id>\n"
@@ -47,16 +47,17 @@ class ReviewCase(DiffCase):
             handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
 
 
-class TestTheSameReviewerContinued(ReviewCase):
+class TestEachRoundIsHeard(ReviewCase):
     def test_two_blocking_then_clean_twice_on_new_commits_merges(self):
+        """Each round a new reviewer (decision 0169)."""
         self.ready({"src/big.py": BIG})
         self.came_back(BLOCKING, "a1")
         self.change("src/big.py", BIG + "fix_one = 1\n")
         self.accept()
-        self.came_back("Both fixed.\nVERDICT: 0 blocking", "a1")
+        self.came_back("Both fixed.\nVERDICT: 0 blocking", "a2")
         self.change("src/big.py", BIG + "fix_one = 1\nfix_two = 2\n")
         self.accept()
-        self.came_back("Still nothing.\nVERDICT: 0 blocking", "a1")
+        self.came_back("Still nothing.\nVERDICT: 0 blocking", "a3")
         self.assert_merges()
 
     def test_each_round_of_one_agent_is_its_own_row(self):
@@ -75,12 +76,12 @@ class TestTheSameReviewerContinued(ReviewCase):
         self.assertFalse(mergecheck.heard_a_review(self.ctx(), "a1", reply))
         self.assertEqual(1, len(self.verdicts()))
 
-    def test_a_reply_queued_under_the_sendmessage_call_is_recorded(self):
+    def test_a_reply_queued_with_no_agent_call_is_recorded(self):
         """Criterion 1: the reviewer was spawned from a script, so no Agent call is in the
         transcript; its SubagentStart named it, and the notification carries its id as the task's."""
         self.ready({"src/big.py": BIG})
         self.brief("a1")
-        self.notified("a1", "toolu_sendmessage", self.naming(BLOCKING, self.diff_id()))
+        self.notified("a1", "toolu_script", self.naming(BLOCKING, self.diff_id()))
         self.assertEqual(1, mergecheck.hear_the_reviews(self.ctx(), str(self.transcript)))
         self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
 
@@ -91,42 +92,10 @@ class TestTheSameReviewerContinued(ReviewCase):
         self.assertEqual(0, mergecheck.hear_the_reviews(self.ctx(), str(self.transcript)))
 
     def test_the_transcript_reader_takes_known_agents(self):
-        self.notified("a1", "toolu_sendmessage", "VERDICT: 0 blocking on 0123abcd")
+        self.notified("a1", "toolu_script", "VERDICT: 0 blocking on 0123abcd")
         back = subagents.came_back(str(self.transcript), mergecheck.REVIEWER, frozenset({"a1"}))
         self.assertEqual([("a1", "VERDICT: 0 blocking on 0123abcd")], [b[:2] for b in back])
         self.assertEqual([], subagents.came_back(str(self.transcript), mergecheck.REVIEWER))
-
-
-class TestTheReviewersIdComesFromItsSpawn(ReviewCase):
-    def spawned(self, call: str, agent: str) -> None:
-        """An Agent call for a reviewer sent to the background, and its result naming the agent."""
-        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
-        entries = [
-            {"type": "assistant", "timestamp": now, "message": {"content": [
-                {"type": "tool_use", "id": call, "name": "Agent",
-                 "input": {"subagent_type": f"bestpractice:{REVIEWER}", "prompt": "review"}}]}},
-            {"type": "user", "timestamp": now,
-             "toolUseResult": {"status": "async_launched", "agentId": agent},
-             "message": {"content": [{"type": "tool_result", "tool_use_id": call,
-                                      "content": "launched"}]}}]
-        with self.transcript.open("a", encoding="utf-8") as handle:
-            for entry in entries:
-                handle.write(json.dumps(entry, separators=(",", ":")) + "\n")
-
-    def test_the_agent_call_s_result_names_the_reviewer(self):
-        """#465 review: no brief named it; the transcript's own spawn does."""
-        self.spawned("toolu_spawn", "a9")
-        self.notified("a9", "toolu_sendmessage", "VERDICT: 0 blocking on 0123abcd")
-        back = subagents.came_back(str(self.transcript), mergecheck.REVIEWER)
-        self.assertEqual([("a9", "VERDICT: 0 blocking on 0123abcd")], [b[:2] for b in back])
-
-    def test_a_result_for_another_call_names_nobody(self):
-        entry = {"toolUseResult": {"agentId": "a9"},
-                 "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_other"}]}}
-        self.assertEqual(set(), subagents._agent_given(entry, {"toolu_spawn"}))
-        self.assertEqual({"a9"}, subagents._agent_given(
-            {**entry, "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_spawn"}]}},
-            {"toolu_spawn"}))
 
 
 class TestAVerdictNamesWhatItRead(ReviewCase):
@@ -169,12 +138,12 @@ class TestABlockingVerdictHoldsTheFix(ReviewCase):
         self.accept()
         self.assertIn(pullrequest.REVIEW_BLOCKING, self.refused())
 
-    def test_the_continued_reviewers_clean_verdict_on_the_fix_lets_it_through(self):
+    def test_a_new_reviewers_clean_verdict_on_the_fix_lets_it_through(self):
         self.ready()
         self.came_back(BLOCKING, "a1")
         self.change("src/app.py", "x = 2\n")
         self.accept()
-        self.came_back("Fixed.\nVERDICT: 0 blocking", "a1")
+        self.came_back("Fixed.\nVERDICT: 0 blocking", "a2")
         self.assert_merges()
 
     def test_the_founders_word_after_it_was_shown_merges_past_it(self):
@@ -229,21 +198,26 @@ class TestStartsAreKeptByDiff(ReviewCase):
             self.assertFalse(hasattr(mergecheck, name), name)
 
 
-class TestTheRefusalAsksForTheSameReviewer(ReviewCase):
-    def test_it_says_continue_the_same_one(self):
-        """Criterion 6."""
+class TestTheRefusalAsksForANewReviewer(ReviewCase):
+    def test_it_says_spawn_a_new_one(self):
+        """Decision 0169: a later round is a new reviewer on what changed."""
         self.ready({"src/big.py": BIG})
         self.came_back("VERDICT: 0 blocking", "a1")
+        since_head = self.ctx().head
         self.change("src/big.py", BIG + "late = 1\n")
         self.accept()
         said = self.refused()
-        self.assertIn("Continue the same `independent-reviewer` with SendMessage", said)
-        self.assertNotIn("not the earlier one resumed", said)
+        self.assertIn("Spawn a new `independent-reviewer` in this pull request's tree", said)
+        self.assertIn(since_head[:8] + "\"", said)
+        self.assertNotIn("{since.head", said)
+        self.assertNotIn("SendMessage", said)
 
     def test_after_a_blocking_one_too(self):
         self.ready()
         self.came_back(BLOCKING, "a1")
-        self.assertIn("continue the same `independent-reviewer` with SendMessage", self.refused())
+        said = self.refused()
+        self.assertIn("spawn a new `independent-reviewer` in this pull request's tree", said)
+        self.assertNotIn("SendMessage", said)
 
 
 class TestARecordKeptBefore(ReviewCase):

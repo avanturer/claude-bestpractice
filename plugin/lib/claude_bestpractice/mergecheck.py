@@ -11,9 +11,9 @@ founder's status line alike (`pullrequest.blockers`), read off git alone:
   merges on the founder's word, as a review finding does;
 * a diff past `FULL_PATH_LOGIC_LINES` lines of logic, or one touching a risky path, merges
   once an `independent-reviewer`'s verdict names the diff as it stands (`VERDICT: <n> blocking
-  on <id>`, the id its brief hands it; card 0102). After a review of the branch came back, the
-  same reviewer, continued, reads only what changed since (`_since_the_last_review`, card
-  0036): its SubagentStart brief hands it the delta and the earlier findings, unless the delta is
+  on <id>`, the id its brief hands it; card 0102). After a review of the branch came back, a
+  new reviewer reads only what changed since (`_since_the_last_review`, card 0036, decision
+  0169): its SubagentStart brief hands it the delta and the earlier findings, unless the delta is
   past the line itself or reaches a risky place the earlier review did not read;
 * the reviewer's last verdict about the diff as it stands, while blocking, stands in the way
   (`blocking_review`, listed by `pullrequest.blockers`), and so does one on a commit the merge
@@ -470,25 +470,24 @@ def _how_to_review(since: _Since | None, head: str, blocking: dict[str, Any] | N
         lost = _findings_lost(blocking)
         kept = f"it reads the whole diff again: {lost}" if lost else \
             "its brief hands it these findings and what changed since"
-        return ("Fix them and continue the same `independent-reviewer` with SendMessage on the "
-                f"result (a new one where it is gone): {kept}. Its `VERDICT: 0 blocking on <id>` "
+        return ("Fix them and spawn a new `independent-reviewer` in this pull request's tree on "
+                f"the result: {kept}. Its `VERDICT: 0 blocking on <id>` "
                 "naming the diff as it stands clears this; new code does not. Or show the founder "
                 "what it found: their `+merge` after seeing this merges past it")
     if since is None:
         return ("spawn the `independent-reviewer` agent in this pull request's tree on its diff, "
                 "act on what it finds, and merge. What counts is its `VERDICT: <n> blocking on "
                 "<id>` naming the diff as it stands, the id its brief hands it; a commit that "
-                "changes the code after it asks for another round of the same reviewer")
+                "changes the code after it asks for another round, by a new reviewer")
     read = f"an `independent-reviewer` read {since.head[:8]} (`VERDICT: {since.blocking} blocking`)"
     if since.whole_because:
         return (f"{read}, but what changed since takes the whole diff again: "
-                f"{since.whole_because}. Continue the same `independent-reviewer` with SendMessage "
-                "(a new one in this pull request's tree where it is gone) to read the whole diff "
-                "again; its brief hands it the earlier findings, and its verdict naming the diff as "
-                "it stands is what counts")
-    return (f"{read}; only what changed since needs reading. Continue the same "
-            "`independent-reviewer` with SendMessage (a new one in this pull request's tree where "
-            f"it is gone), prompted \"Review what changed since {since.head[:8]}\": its brief hands "
+                f"{since.whole_because}. Spawn a new `independent-reviewer` in this pull request's "
+                "tree to read the whole diff again; its brief hands it the earlier findings, and its "
+                "verdict naming the diff as it stands is what counts")
+    return (f"{read}; only what changed since needs reading. Spawn a new "
+            "`independent-reviewer` in this pull request's tree, prompted "
+            f"\"Review what changed since {since.head[:8]}\": its brief hands "
             f"it the command that shows what changed from {since.head[:8]} to {head[:8]} in the pull "
             "request's own files, and the earlier findings, and its verdict naming the diff as it "
             "stands is what counts")
@@ -643,8 +642,8 @@ def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> s
 def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     """Record that an `independent-reviewer` started in this tree on the diff its branch's pull
     request has now: under that diff's id, the branch, the head and the agent. Called at
-    SubagentStart, the one event that names the agent's kind; a reviewer continued with
-    SendMessage starts again there under the same id (measured on 2.1.333).
+    SubagentStart, the one event that names the agent's kind, a reviewer spawned from a script
+    included.
 
     Returns what its brief opens with: the id of the diff, which its verdict names when it read
     that diff (`_named_line`), and after a review of the branch came back, what that one read and
@@ -812,8 +811,7 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) 
     Only a verdict naming a diff a reviewer's brief handed out counts (card 0102): the branch is
     the one that diff was started on, wherever the reply is heard or the reviewer was started. A
     plan or design review names none, and is nothing here. Heard twice, from its result and again
-    from the transcript, it is recorded once; a continued reviewer's verdict on each new diff is
-    its own row, by agent and diff."""
+    from the transcript, it is recorded once; each verdict is its own row, by agent and diff."""
     blocking, named = _verdict_line(reply)
     if blocking is None or not named or not agent_id:
         return False
@@ -879,7 +877,7 @@ def _reviewers(ctx: GitContext) -> frozenset[str]:
 def hear_the_reviews(ctx: GitContext, transcript_path: str) -> int:
     """Record every `independent-reviewer` verdict the chat's transcript holds that no hook
     recorded, each under the branch whose diff it names: a reviewer sent to the background, or
-    continued with SendMessage, replies in a task notification, which no hook is handed."""
+    spawned from a script, replies in a task notification, which no hook is handed."""
     from . import subagents
 
     # Wherever the merge or the Stop runs: each reply is filed under the branch it reviewed.

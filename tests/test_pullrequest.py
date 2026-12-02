@@ -1650,12 +1650,24 @@ class TestTheWaitCanOnlyBeShortened(PRCase):
                 self.assertEqual(config.ACCEPTANCE_GRACE, self.grace_with(value))
 
     def test_it_reaches_the_gate(self):
-        """The suite's own speed depends on it: a refusal it provokes answers at once."""
+        """The suite's own speed depends on it: a refusal it provokes answers at once. Counted by
+        the gate's `time.sleep` calls in `within_grace`, since its wall clock under load is Python
+        starting, and a lock waited on under load sleeps too."""
         self.start()
-        began = time.monotonic()
-        proc = self.tool("Bash", {"command": "gh pr merge 501 --squash"})
+        site, slept = self.tmp / "site", self.tmp / "slept"
+        site.mkdir()
+        (site / "sitecustomize.py").write_text(
+            f"import sys, time\n_sleep = time.sleep\ndef _counted(s):\n"
+            f"    if sys._getframe(1).f_code.co_name == 'within_grace':\n"
+            f"        open({str(slept)!r}, 'a').write('.')\n    _sleep(s)\ntime.sleep = _counted\n")
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [
+            str(site), os.environ.get("PYTHONPATH", "")]))}
+        proc = self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
+                                          "tool_name": "Bash",
+                                          "tool_input": {"command": "gh pr merge 501 --squash"}},
+                             env=env)
         self.assertEqual("deny", self.decision(proc))
-        self.assertLess(time.monotonic() - began, 3.0)
+        self.assertFalse(slept.exists(), "the gate paused for the founder's word")
 
 
 class TestTheHarnessSendsTheToolsMergeToTheGate(unittest.TestCase):

@@ -26,8 +26,9 @@ its items below; the founder merges the chain whole.
   names the current diff, and its verdict ends `VERDICT: N blocking on <id>`. The merge counts a
   clean verdict only on the diff it takes; a blocking one holds a fix committed after it until a
   verdict names the fix, or the founder's `+merge`. A plan or design review names no diff and
-  counts for nothing, and a start is no longer a review. A reviewer continued with SendMessage is
-  heard by its own id, and each round is kept. Refusals ask for the same reviewer, continued.
+  counts for nothing, and a start is no longer a review. A reviewer spawned from a script is
+  heard by its own id, and each round is kept. Each round after the first is a new reviewer on
+  what changed (decision 0169); the same one answers only about the verdict it just gave.
   A record kept before is read as it stands: a branch reviewed before asks one more round.
 - **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,
   «ок»). The record keeps them, and `+merge`, `+migration` and `+release` still count for the gates.
@@ -120,6 +121,15 @@ its items below; the founder merges the chain whole.
   that changes a test any live freeze of the clone holds, to other than its blob, needs the
   review, and so does one whose commits delete or rename a frozen test; a merged branch lets
   its freeze go only where it holds the frozen tests, so a branch deleted first keeps it.
+- **A fix of a fix is a `cascade`**: `independent-reviewer` marks a blocking finding in a change
+  that itself fixed an earlier finding `cascade`, and names what to delete or the simpler design,
+  with line numbers, instead of a patch.
+- **`rm` reads its operands as the shell does** (card 0109, follow-up 0110): `rm -f '<dir>'/x` was read off the
+  text with quoted spans blanked as `/x`, and `'/tmp/x'/'y'` as `/`, refused as a parent of the
+  plugin's state. `unlink`, `shred` and `truncate` with it; `sed -i` and `mkdir` were right.
+- **Timing asserts that failed under load**: in-process bounds count process time; the redaction
+  gate's wall-clock bound goes (the scan is bounded in process); the grace test counts the gate's
+  `time.sleep` calls; the dead-holder lock test waits up to 60 s and asserts 10.
 - **A quoted redirect target is read as the shell reads it**: `> 'dir'/'f'.txt` was scanned with
   its quoted spans blanked, left `/`, and was refused as a parent of the plugin's state (2.28.0
   refused a drill whose output went to the scratchpad). The state is still refused, quoted or not.

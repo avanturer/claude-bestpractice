@@ -287,9 +287,8 @@ def came_back(transcript_path: str, kind: str,
     said, and when. A foreground spawn's is its call's `tool_result`; a background one's is
     the `<task-notification>` the harness queued when it ended, which no hook is handed.
 
-    A notification counts by its call's id or by its `<task-id>`, the agent's: one continued
-    with SendMessage is queued under the SendMessage call's id (25 of 29 measured, card 0102).
-    `agents` are ids known to be of `kind` beyond the spawns this transcript shows, as a
+    A notification counts by its call's id or by its `<task-id>`, the agent's: a reviewer spawned
+    from a script has no call here, only its `<task-id>`. `agents` are ids known to be of `kind` beyond the spawns this transcript shows, as a
     SubagentStart recorded them: a spawn made from a script is no `tool_use` here."""
     calls: set[str] = set()
     known = set(agents)
@@ -300,18 +299,9 @@ def came_back(transcript_path: str, kind: str,
         elif calls and b'"tool_result"' in raw:
             entry = _decoded(raw)
             back += _replies(entry, calls)
-            known |= _agent_given(entry, calls)
         elif (calls or known) and b'"queue-operation"' in raw and _NOTIFICATION.encode() in raw:
             back += _notified(_decoded(raw), calls, known)
     return back
-
-
-def _agent_given(entry: dict, calls: set[str]) -> set[str]:
-    """The agent's id this `tool_result` entry gives for a call of `calls`, launched or done."""
-    returned = entry.get("toolUseResult") if isinstance(entry.get("toolUseResult"), dict) else {}
-    agent = str(returned.get("agentId") or "")
-    return {agent} if agent and any(block.get("type") == "tool_result" and block.get("tool_use_id")
-                                    in calls for block in _blocks(entry)) else set()
 
 
 def _spawns_of(entry: dict, kind: str) -> set[str]:
