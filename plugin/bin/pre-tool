@@ -949,7 +949,7 @@ _QUOTED = re.compile(r"""\\.|'[^']*'|"(?:[^"\\]|\\.)*\"""", re.S)
 # The cost, stated: `--flag>out.txt` and `path/>out.txt` stop being read as writes. Both
 # are forms nobody writes, against a false target that blocked a real command.
 BASH_WRITE_TARGETS = re.compile(
-    r"(?:(?<![@<>=!~^|+:*%/-])>>?\s*|\btee\s+(?:-a\s+)?)(?P<path>[\"']?[\w./@+~${}-]+[\"']?)"
+    r"(?P<op>(?<![@<>=!~^|+:*%/-])>>?|\btee\s+(?:-a\s+)?)\s*(?P<path>[\"']?[\w./@+~${}-]+[\"']?)"
 )
 
 # `sed -i` writes its LAST argument; everything before it is the script, which looks
@@ -1635,10 +1635,21 @@ def _writes_its_words(segment: str, literal: str, here: Path,
     # /tmp the command never went near (#203).
     run = _INTERPRETER_WRITE.finditer(literal) if _runs_inline_code(literal) else ()
     coded = [_placed(here, match.group("a") or match.group("b") or "", known) for match in run]
-    raws = [m.group("path") for m in BASH_WRITE_TARGETS.finditer(segment)]
+    raws = [_target(literal, m) for m in BASH_WRITE_TARGETS.finditer(segment)]
     raws += _edited_in_place(segment, literal)
     return [path for path in coded + [_named(raw, here, known) for raw in raws]
             if path is not None]
+
+
+def _target(literal: str, match: re.Match) -> str:
+    """The word a redirect or `tee` writes. Where it opens with a quote, the scan of the blanked
+    text read what was left after the quoted span: `> 'dir'/'f'.txt` was `/`, refused as the
+    parent of the plugin's state. That word is read as the shell reads it."""
+    rest = literal[match.end("op"):].lstrip()
+    if rest[:1] not in ("'", '"'):
+        return match.group("path")
+    words = shellcmd.segments(rest)
+    return words[0][0] if words and words[0] else match.group("path")
 
 
 def _writes_by_moving(segment: str, literal: str, here: Path,

@@ -117,6 +117,9 @@ its items below; the founder merges the chain whole.
   default, reads as none; repairs 0004 and 0006 go, and 0064, 0065, 0066 and
   0072 leave the file as it is. The shared repair test commits a config holding them.
   `check_slop` fails when `git ls-files` does.
+- **A quoted redirect target is read as the shell reads it**: `> 'dir'/'f'.txt` was scanned with
+  its quoted spans blanked, left `/`, and was refused as a parent of the plugin's state (2.28.0
+  refused a drill whose output went to the scratchpad). The state is still refused, quoted or not.
 - **A repair lives 30 days** (decision 0168): then one that touches Tier B alone goes with its
   tests. Eleven went (0007, 0009, 0016, 0018, 0024, 0028, 0029, 0035, 0036, 0042, 0043), and
   `inbox.drop_unread_boxes` with them. A clone whose last repair ran before
