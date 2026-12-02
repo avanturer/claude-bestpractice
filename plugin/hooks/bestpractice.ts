@@ -6,8 +6,9 @@
 // no lower than the founder's floor (decision 0051) and an Explore or a general-purpose that names
 // no model on Sonnet,
 // and the founder sees the board beside the
-// chat, a status line and a pane the model is never sent (decision 0076). Which search a session
-// uses is the founder's own rule's to say, not this module's (decision 0145).
+// chat, a status line and a pane the model is never sent (decision 0076). A Poll right after an
+// empty one is refused once: what it waits for comes only once the turn ends (decision 0171).
+// Which search a session uses is the founder's own rule's to say, not this module's (decision 0145).
 // What any of that should be is asked of the plugin's Python library through
 // `bin/claude-bp-mod`; whatever goes wrong here leaves the call as Claude Code made it.
 import type { EngineInterface, Register, RenderElement, RenderNode, ToolCallResult } from 'claude-code'
@@ -41,6 +42,18 @@ const UNNAMED_MODEL = 'sonnet'
 // end of every turn: a session that only waits still sees a sibling's pull request come in.
 const BOARD_PANE = 'sessions'
 const BOARD_EVERY_MS = 60_000
+
+// What Poll answers when it delivered nothing, as Claude Code 2.1.334 words it, the second where
+// the session's input has closed. Whenever something is held for the end of the turn (an agent's
+// result, a message) Poll answers this at once, and every Poll after it in the turn does the same:
+// 121 in a row were seen in one session, five in six seconds at 508k of context (decision 0171).
+const NO_EVENTS = '(no pending events)'
+const EMPTY_POLLS = new Set([NO_EVENTS,
+  `${NO_EVENTS} No script or background task of this session is still due to report, and its input has closed, so no event can arrive.`])
+const POLL_AGAIN = 'This Poll would return empty again: agent results and held messages reach you only after the turn ends. End the turn; they start the next one.'
+// The loops (`loopOf`) whose last call was a Poll that delivered nothing. Any other call of the
+// loop, a new turn of it, or the one refusal takes it off, so a misfire costs one error result.
+const emptyPolled = new Set<string>()
 
 type BashRecord = {
   stdout?: string
@@ -135,6 +148,32 @@ export const register: Register = (on) => {
     delete digested.persistedOutputPath
     delete digested.persistedOutputSize
     return { result: digested }
+  }).catch(async ($, e, next) => next(e))
+
+  on('tool.call', { tool: 'Poll' }, async ($, e, next) => {
+    const loop = loopOf(e)
+    if (emptyPolled.delete(loop)) return { deny: POLL_AGAIN }
+    const ran = await next(e)
+    // Core's `text` is what the model read: Poll's record carries it as `content`, beside counts.
+    if (!ran.isError && EMPTY_POLLS.has(ran.text ?? '')) emptyPolled.add(loop)
+    return ran
+  }).catch(async ($, e, next) => next(e))
+
+  // Any other call of the loop forgets its empty Poll. Code Mode's own tools, Poll and REPL, reach
+  // only a hook whose matcher names them, so REPL is forgotten by its own hook below.
+  on('tool.call', async ($, e, next) => {
+    if (e.tool !== 'Poll' && (e.tool as string) !== 'REPL') emptyPolled.delete(loopOf(e))
+    return next(e)
+  }).catch(async ($, e, next) => next(e))
+  // Claude Code 2.1.334's table of tool names leaves REPL out, though its docs name this matcher.
+  on('tool.call', { tool: 'REPL' } as never, async ($, e, next) => {
+    emptyPolled.delete(loopOf(e))
+    return next(e)
+  }).catch(async ($, e, next) => next(e))
+
+  on('turn.start', async ($, e, next) => {
+    emptyPolled.delete(loopOf(e))
+    return next(e)
   }).catch(async ($, e, next) => next(e))
 
   on('tool.call', { tool: 'ListAgents' }, async ($, e, next) => {

@@ -294,3 +294,138 @@ test('an older board answering after a newer one is not drawn over it', async ($
   expect(shown).toEqual([NEWER.line])
 })
 
+
+// Poll as Claude Code 2.1.334 answers it when this call delivered nothing, and in the session whose
+// input has closed: the two answers that say a Poll after it is empty too.
+const NO_EVENTS = '(no pending events)'
+const NO_EVENTS_CLOSED = `${NO_EVENTS} No script or background task of this session is still due to report, and its input has closed, so no event can arrive.`
+const POLL_AGAIN = 'This Poll would return empty again: agent results and held messages reach you only after the turn ends. End the turn; they start the next one.'
+
+// Poll's answer as core gives it in 2.1.334: its record's `content` is the text the model reads,
+// which core also hands on as `text`.
+function pollAnswer(text: string) {
+  return { result: { content: text, eventCount: text.startsWith('<event') ? 1 : 0, remainingWakeCount: 0 }, text }
+}
+
+// Poll answered as core answers it, each call the next text of `answers` (the last one repeats);
+// the returned count is how many calls reached it.
+function polled(on: On, answers: readonly string[]): () => number {
+  let calls = 0
+  on('tool.call', { tool: 'Poll' }, async () => {
+    const text = answers[Math.min(calls, answers.length - 1)] ?? ''
+    calls += 1
+    return pollAnswer(text)
+  })
+  return () => calls
+}
+
+function answeredBy(on: On, answer: () => string): () => number {
+  let calls = 0
+  on('tool.call', { tool: 'Poll' }, async () => {
+    calls += 1
+    return pollAnswer(answer())
+  })
+  return () => calls
+}
+
+function refused(answer: unknown): string | undefined {
+  return (answer as { deny?: string }).deny
+}
+
+test('a Poll right after an empty one is refused with the reason, and never reaches Claude Code', async ($, on) => {
+  inASession(on as On)
+  const calls = polled(on as On, [NO_EVENTS])
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBeUndefined()
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBe(POLL_AGAIN)
+  expect(calls()).toBe(1)
+})
+
+test('the closed-input empty answer counts as empty too', async ($, on) => {
+  inASession(on as On)
+  const calls = polled(on as On, [NO_EVENTS_CLOSED])
+  await $.tool.call({ tool: 'Poll' })
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBe(POLL_AGAIN)
+  expect(calls()).toBe(1)
+})
+
+test('a Poll that delivered anything else, even the empty words with more, lets the next one through', async ($, on) => {
+  inASession(on as On)
+  let delivered = ''
+  const calls = answeredBy(on as On, () => delivered)
+  const others = [`${NO_EVENTS} `, `${NO_EVENTS}\n<event kind="repl-eval">done</event>`, '<event kind="repl-eval">done</event>', '']
+  for (const other of others) {
+    delivered = other
+    await $.tool.call({ tool: 'Poll' })
+    expect(refused(await $.tool.call({ tool: 'Poll' }))).toBeUndefined()
+  }
+  expect(calls()).toBe(2 * others.length)
+})
+
+test('the refusal comes once in a row: the Poll after it reaches Claude Code', async ($, on) => {
+  inASession(on as On)
+  const calls = polled(on as On, [NO_EVENTS])
+  await $.tool.call({ tool: 'Poll' })
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBe(POLL_AGAIN)
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBeUndefined()
+  expect(calls()).toBe(2)
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBe(POLL_AGAIN)
+  expect(calls()).toBe(2)
+})
+
+test('any other tool call between two Polls lets the second through', async ($, on) => {
+  inASession(on as On)
+  const calls = polled(on as On, [NO_EVENTS])
+  on('tool.call', { tool: 'Read' }, async () => ({ result: { file: 'README.md' } }))
+  ;(on as On)('tool.call', { tool: 'REPL' }, async () => ({ result: '(dispatched #7)' }))
+  await $.tool.call({ tool: 'Poll' })
+  for (const between of [{ tool: 'Read', file_path: '/work/repo/README.md' }, { tool: 'REPL', code: '1 + 1' }]) {
+    await $.tool.call(between as never)
+    expect(refused(await $.tool.call({ tool: 'Poll' }))).toBeUndefined()
+  }
+  expect(calls()).toBe(3)
+})
+
+test('an empty Poll in one loop refuses nothing in another', async ($, on) => {
+  inASession(on as On)
+  const calls = polled(on as On, [NO_EVENTS])
+  await $.tool.call({ tool: 'Poll' })
+  expect(refused(await $.tool.call({ tool: 'Poll', agentId: 'a4d2c8f1e0b3a297' } as never))).toBeUndefined()
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBe(POLL_AGAIN)
+  expect(calls()).toBe(2)
+})
+
+test('a Poll that failed with the empty words is not remembered as empty', async ($, on) => {
+  inASession(on as On)
+  let calls = 0
+  on('tool.call', { tool: 'Poll' }, async () => {
+    calls += 1
+    return calls === 1 ? { isError: true, result: NO_EVENTS, text: NO_EVENTS } : pollAnswer(NO_EVENTS)
+  })
+  await $.tool.call({ tool: 'Poll' })
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBeUndefined()
+  expect(calls).toBe(2)
+})
+
+test('a new turn lets the first Poll in it through', async ($, on) => {
+  inASession(on as On)
+  const calls = polled(on as On, [NO_EVENTS])
+  on('turn.start', async ($: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
+  await $.tool.call({ tool: 'Poll' })
+  await $.turn.start({ text: 'what is the status?', turnId: 'turn-2' })
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBeUndefined()
+  expect(calls()).toBe(2)
+})
+
+test('a Poll that failed beneath goes on as it failed, and is not remembered as empty', async ($, on) => {
+  inASession(on as On)
+  let calls = 0
+  on('tool.call', { tool: 'Poll' }, async () => {
+    calls += 1
+    if (calls === 1) throw new Error('the harness failed')
+    return pollAnswer(NO_EVENTS)
+  })
+  const first = await $.tool.call({ tool: 'Poll' }).then((answer) => answer, (error: unknown) => ({ thrown: String(error) }))
+  expect(first).toHaveProperty('thrown')
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBeUndefined()
+  expect(calls).toBe(2)
+})
