@@ -636,6 +636,30 @@ class TestWordsAboutASecretAreNotOne(RepoCase):
         self.assertEqual("deny", self.hook_decision(proc), "the same write with a key in it is refused")
 
 
+# #458: a test of a subscription refused for a login in its URL, the address one the RFCs keep
+# for examples (RFC 5737). The session took the password out to get it written, as the refusal
+# named no way to write a value that is fake on purpose.
+ISSUE_458 = 'REFUSED_FEED = "https://alice:wonderland" "@203.0.113.7/subscriptions/feed.xml"'.replace('" "', "")
+
+
+class TestAFakeValueInATestIsWrittenByItsMark(RepoCase):
+    """#458: the refusal names gitleaks' mark, and the marked line is written."""
+
+    def write_it(self, content: str):
+        return self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": str(self.repo / "tests/test_subscriptions.py"),
+                           "content": content}})
+
+    def test_the_refusal_names_the_mark_and_the_marked_line_is_written(self):
+        self.claim_a_task("s1")
+        refused = self.hook_reason(self.write_it(ISSUE_458 + "\n"))
+        self.assertIn("credential", refused)
+        self.assertIn("# gitleaks" + ":allow", refused)
+        proc = self.write_it(ISSUE_458 + "  # gitleaks" + ":allow\n")
+        self.assertNotIn("credential", self.hook_reason(proc), proc.stdout)
+
+
 if __name__ == "__main__":
     import unittest
 

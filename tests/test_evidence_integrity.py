@@ -812,7 +812,7 @@ class TestTheCeilingCarriesTheReason(RepoCase):
         self.assertTrue(attempts.load_all(self.ctx()), "the unverified finish filed no attempt")
 
 
-PRODUCTION_DSN = "postgres://billing:Pr0dS3cretPass99" "@db.prod.example.com/billing"
+PRODUCTION_DSN = "postgres://billing:Pr0dS3cretPass99" "@db.prod.acme.io/billing"
 
 
 class TestWhatAFailingSuitePrintedIsScrubbedBeforeItIsKept(RepoCase):

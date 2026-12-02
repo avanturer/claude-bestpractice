@@ -32,6 +32,25 @@ its items below; the founder merges the chain whole.
 - **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,
   «ок»). The record keeps them, and `+merge`, `+migration` and `+release` still count for the gates.
 
+- **A fake value in a test is written by marking its line `# gitleaks:allow`** (#458, cards 0063
+  and 0069, decision 0142), and the credential refusal says so. The write gate (`find`,
+  `locate`) does not refuse a marked line, as gitleaks does not; `scrub` takes its key out all
+  the same, and a web search or fetch is refused whatever marks it (`search.secrets_in` calls
+  `find(..., honour_mark=False)`). A URL's host ends at `?`, `#` and `\` too, so a `.localhost`
+  name in a query no longer lets a password through; a bracketed IPv6 host is read whole. #462's
+  list of hosts reserved for documentation is not taken: the mark covers it. Card 0103 takes this
+  from #462 without that pull request's freeze. Five credential refusals the replay found, and three
+  writes of `tests/test_gitpolicy.py`, are right ones, accepted in `tools/replay-accepted.json`.
+- **`claude-bp verify` answers a failed pre-push run** (#459, card 0064, decision 0063): with no red
+  record, a run that failed on this branch with nothing passed since (`evidence.failed_run`) is
+  made again, and its pass answers it. Verify exits 1 while that run still stands. The FAILED
+  sentence of `unproven` names `claude-bp verify`, then the next Stop and `git push`, and says a
+  run in the session's own shell is not one. A red record another branch left in the tree hides
+  no failed run of this one: verify still answers it, and a pass here is this branch's green.
+  A pass clears only this branch's red record (`clear_red`), and a rerun failing over another
+  branch's record leaves that record as it was (decision 0064). A record with no branch is read as
+  the asking branch's everywhere (`_of_branch`). No repair: run records keep their shape.
+
 ## v2.28.0
 
 - **A Stop over uncommitted work runs the card's tests, not the whole suite** (card 0067, decision

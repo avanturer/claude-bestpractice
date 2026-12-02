@@ -177,7 +177,7 @@ class TestTheScanTakesTimeInProportionToTheText(RepoCase):
         for text, secret in ((f"postgres://admin:s3cretpw{AT}db.internal:5432/app", "s3cretpw"),
                              (f"DATABASE_URL=mysql+pymysql://root:hunter2hunter2{AT}db/app",
                               "hunter2hunter2"),
-                             (f"cloned https://deploy:t0kenvalue{AT}git.example.com/r.git",
+                             (f"cloned https://deploy:t0kenvalue{AT}git.acme.io/r.git",
                               "t0kenvalue"),
                              (f'{{"url": "amqp://guest:rabbitpass{AT}mq:5672"}}', "rabbitpass"),
                              (f"a.b.c.git+ssh://git:s3cretpw{AT}host/repo", "s3cretpw")):
@@ -415,6 +415,28 @@ class TestWhatAPasteKeepsForTwoWeeks(unittest.TestCase):
         for text in self.PROSE:
             with self.subTest(text=text):
                 self.assertEqual(text, redact.scrub(text))
+
+
+
+class TestTheHostEndsWhereTheURLSays(unittest.TestCase):
+    """#466 review: read past `?` and `#`, the host of a password to `api.prod.io` was a
+    `.localhost` name in its query or fragment, and the loopback rule let it through."""
+
+    AT = "@"
+
+    def test_a_localhost_name_after_a_query_or_fragment_hides_no_password(self):
+        for host in ("api.prod.io?next=app.localhost", "api.prod.io#app.localhost",
+                     "prod.corp.net?x=a.localhost", "api.prod.io\\.localhost"):
+            with self.subTest(host=host):
+                text = f"https://deploy:s3cretpw{self.AT}{host}/r.git"
+                self.assertEqual(["url-credentials"], redact.find(text))
+                self.assertNotIn("s3cretpw", redact.scrub(text))
+
+    def test_a_localhost_name_that_is_the_host_still_passes(self):
+        for host in ("app.localhost", "app.localhost:8080", "localhost?db=x"):
+            with self.subTest(host=host):
+                text = f"https://deploy:s3cretpw{self.AT}{host}/r.git"
+                self.assertEqual([], redact.find(text))
 
 
 if __name__ == "__main__":
