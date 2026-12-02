@@ -101,8 +101,9 @@ trunk had, a frozen test or a runner's section needs an
 until a clean one, new code, or the founder's `+merge`. Advisory, and refused nowhere: the planner before code. A first write to a risky
 path in a tree with no tests frozen is told so once.
 
-- **Who writes what** **[advisory]**: related work goes on in the same agent through
-  `SendMessage`, not a new one, except review. Whatever goes into a branch's commit is written by
+- **Who writes what** **[advisory]**: work on the same card goes on in the agent that did it,
+  through `SendMessage`; a different card gets a new agent, however related. Review is the
+  exception below (decision 0169). Whatever goes into a branch's commit is written by
   that branch's `implementer`, even three lines; you write only what no commit carries (scratchpad,
   cards). The first review is a fresh `independent-reviewer`; after a fix a new one reads only what
   changed, its brief handing it the earlier findings; the same one gets only a question about the
@@ -116,23 +117,27 @@ path in a tree with no tests frozen is told so once.
   alone: it reads the files two or more cards changed, and each round is a new one.
 - **Search the code yourself, through LSP and Code Mode**: no agent for a lookup.
   **[advisory]**: nothing counts whether a session used LSP or grep.
+- **Claude Code's docs for its newest release**: before relying on Claude Code docs or settings,
+  check the newest released version (`npm view @anthropic-ai/claude-code version` or the
+  changelog) and read the docs for that version, not for the installed one.
 - **The roles pin their model and effort; call them with neither** **[advisory]**:
-    - `bestpractice:planner` (Opus, xhigh) **[advisory]** — before code on any card past a
-      small, clear change and on every risky path (auth, routes, migrations, payments, SQL, env): the
-      spec from the founder's words, the criteria, the failing acceptance tests; for a bug
-      with no known cause, the cause and the test that reproduces it.
+    - `bestpractice:planner` (Opus, xhigh) **[advisory]** runs first on a card that is a bug
+      whose cause the card does not name, or that touches a path the merge gate counts as risky
+      (auth, routes, migrations, payments, SQL, env; auth, routes and payments by any word of the
+      path, such as `session`, `url`, `billing`): the spec from the founder's words, the
+      criteria, the failing acceptance tests; for a bug with no known cause, the cause and the
+      test that reproduces it.
     - `bestpractice:independent-reviewer` (Opus, high) — the planner's tests against the
       criteria before any code; then the change against the spec, never shown the
       implementer's report; on a risky path a second pass with the security and data lens.
     - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for, checked by
-      the suites its files reach; the full check is yours, once, when you integrate. Split by
-      module so none passes about 250k of context; backend and mobile are two implementers
-      and an integration card with its own e2e test.
+      the suites its files reach; the full check is yours, once, when you integrate. On a card
+      with no planner, the implementer writes the failing test first, then the code. Split by
+      module so none passes about 250k of context; backend and mobile are two implementers and
+      an integration card with its own e2e test.
     - `bestpractice:web-researcher` (Sonnet, high) — anything only the web answers: a question,
       a fact-check of many claims, a competitor survey. Never `general-purpose` for that: it
       starts at about four times the context, every tool loaded, on Opus.
-- **A small, clear change outside the risky paths** is yours: the failing test, the code,
-  then the reviewer.
 - **Solo when the founder says so** ("сам", "без агентов"): the planner's and implementer's
   steps are yours, the failing test still first. The merge check still asks for the
   independent reviewer on a large or risky diff: an author misses their own mistakes.
