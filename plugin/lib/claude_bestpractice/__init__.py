@@ -36,8 +36,9 @@ def _below_the_floor():
     """Under a Python older than MIN_PYTHON, say so in one line and end the command before a
     module that needs a newer one is imported. A hook exits 0: `pre-tool` is on `onFailure:
     block`, so crashing on a newer syntax would refuse every call in that project. SessionStart's
-    stdout reaches the model; a command of the founder's (`claude-bp*`) exits 1. Kept to what
-    any Python 3 parses: no annotations, no f-strings."""
+    stdout reaches the model; a command of the founder's (`claude-bp*`) exits 1; `worktree-create`
+    exits 2, as a tree it cannot make does (decision 0104): at 0 with no path Claude Code fails the
+    tree and shows no reason. Kept to what any Python 3 parses: no annotations, no f-strings."""
     import os
     import sys
 
@@ -49,7 +50,7 @@ def _below_the_floor():
                                                         + MIN_PYTHON)
             + PYTHON_UPGRADE.format(need="%d.%d" % SUPPORTED_FROM))
     print(line, file=sys.stdout if name == "session-start" else sys.stderr)
-    sys.exit(1 if name.startswith("claude-bp") else 0)
+    sys.exit(2 if name == "worktree-create" else 1 if name.startswith("claude-bp") else 0)
 
 
 _below_the_floor()

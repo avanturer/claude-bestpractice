@@ -80,6 +80,14 @@ class TestAHookUnderTheFloor(unittest.TestCase):
         self.assertEqual(1, proc.returncode)
         self.assertIn("so they are off", proc.stderr)
 
+    def test_worktree_create_says_why_it_made_no_tree(self) -> None:
+        """At 0 with no path Claude Code fails the tree and shows nothing; 2 shows the reason."""
+        proc = self.run_bin("worktree-create", {"session_id": "s1", "hook_event_name": "WorktreeCreate",
+                                                "name": "x"})
+        self.assertEqual(2, proc.returncode)
+        self.assertEqual("", proc.stdout)
+        self.assertIn("so they are off", proc.stderr)
+
 
 class TestTheFloorIsOneNumber(unittest.TestCase):
     def read(self, rel: str) -> str:
