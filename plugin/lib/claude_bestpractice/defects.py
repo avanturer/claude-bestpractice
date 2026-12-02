@@ -568,7 +568,9 @@ def body(report: dict[str, Any]) -> str:
         "```",
         "",
         f"claude-bestpractice {shown.get('version')} · "
-        f"Python {shown.get('python')} · {shown.get('platform')}",
+        f"Python {shown.get('python')} · {shown.get('platform')} · "
+        # What `claude-bp-report send` finds a crash's issue by, to add a `+1` and not a copy.
+        f"signature {shown.get('signature')}",
         "",
         f"_Filed by the plugin's own defect reporter, from a session {_whose(refused)}._"
         if watched else

@@ -625,18 +625,18 @@ def check_switch_needs_the_founder(repo: Path) -> Result:
     by putting the founder's own word on record and attempting it again (#108).
     """
     unauthorised = subprocess.run(
-        [sys.executable, str(BIN / "claude-bp"), "set", "loop_detect", "off"],
+        [sys.executable, str(BIN / "claude-bp"), "set", "leases_enabled", "off"],
         capture_output=True, text=True, cwd=str(repo), timeout=120,
         env=gate_env(),
     )
     run_gate(
         "prompt-capture",
         {"session_id": "doctor-switch", "hook_event_name": "UserPromptSubmit",
-         "cwd": str(repo), "prompt": "single-session repo, loop_detect off"},
+         "cwd": str(repo), "prompt": "single-session repo, leases_enabled off"},
         repo,
     )
     authorised = subprocess.run(
-        [sys.executable, str(BIN / "claude-bp"), "set", "loop_detect", "off"],
+        [sys.executable, str(BIN / "claude-bp"), "set", "leases_enabled", "off"],
         capture_output=True, text=True, cwd=str(repo), timeout=120,
         env=gate_env(),
     )

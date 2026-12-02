@@ -21,7 +21,8 @@ that cannot be read, and one named by branch are still refused (supersedes the m
 Another tree is somebody's only while a CLI still runs its occupant's conversation in Claude
 Code's registry (`sessions.works_now`). A removal that does more besides runs as written unless it
 leaves this shell in the tree. Kept: the founder's words, the trunk push, the shared checkout,
-the state gate, `ci_forged`, the Stop gate's run, the cycle detector (`loop_detect`).
+the state gate, `ci_forged`, the Stop gate's run. The cycle detector (`loop_detect`) went later
+(decision 0166).
 
 ## Why
 > Гейты с нулём настоящих срабатываний: выключить по умолчанию или удалить. Тут сам подумай как улчше всего

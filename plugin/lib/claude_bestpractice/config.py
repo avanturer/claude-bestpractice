@@ -112,14 +112,12 @@ class Config:
     # migrations create it on first use. Cannot be guessed: `createdb` is Postgres, and a
     # plugin that hardcodes it breaks on the first repository that is not.
     worktree_setup: list[str] = field(default_factory=list)
-    loop_detect: bool = True
     leases_enabled: bool = True
     lease_ttl_seconds: float = 1800.0
-    # Off. A ceiling on tool calls catches DURATION, and a runaway is a SHAPE — the two
-    # detector that reads shape, `loop_detect`, is what actually
-    # stops one. By count alone an eleven-hour measuring session is indistinguishable
-    # from a loop, so the ceiling only ever fired on the wrong one, and when it fired it
-    # refused everything including the read that would have shown the result.
+    # Off. A ceiling on tool calls catches DURATION, and a runaway is a SHAPE. By count alone an
+    # eleven-hour measuring session is indistinguishable from a loop, so the ceiling only ever
+    # fired on the wrong one, and when it fired it refused everything including the read that
+    # would have shown the result.
     #
     # Kept as a key rather than deleted: somebody may want a ceiling, and a number they
     # chose is a different thing from a number this plugin invented. Any value above zero
@@ -208,7 +206,6 @@ class Config:
             "subagent_min_model": self.subagent_min_model,
             "isolate_databases": self.isolate_databases,
             "worktree_setup": self.worktree_setup,
-            "loop_detect": self.loop_detect,
             "leases_enabled": self.leases_enabled,
             "lease_ttl_seconds": self.lease_ttl_seconds,
             "max_tool_calls": self.max_tool_calls,
@@ -324,7 +321,6 @@ _EXPECTED: dict[str, type] = {
     "subagent_min_model": str,
     "isolate_databases": bool,
     "worktree_setup": list,
-    "loop_detect": bool,
     "leases_enabled": bool,
     "lease_ttl_seconds": float,
     "max_tool_calls": int,
@@ -378,7 +374,7 @@ PUSH_GATE = "pre_push"
 # stops every apply after it (decision 0117), so only `global_defaults off` from them opens it.
 GLOBAL_DEFAULTS = "global_defaults"
 
-# `loop_detect off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
+# `leases_enabled off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
 # narrow: the key is a literal this plugin printed for them to repeat, so there is no
 # prose to interpret and no way for an agent to phrase its way into a match.
 _SWITCH = re.compile(
@@ -953,6 +949,13 @@ def is_set(ctx: GitContext, key: str) -> bool:
     return isinstance(raw, dict) and key in raw
 
 
+# Keys of a feature that is gone, read past in silence: an old config.json still holds them, and
+# the file is the founder's, committed, so no repair rewrites it. `loop_detect` went with the
+# cycle detector, which refused paced polls and fresh edits and caught no loop the replay held
+# (card 0107).
+RETIRED_KEYS = frozenset({"loop_detect"})
+
+
 def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
     """The config, and every complaint about it a human should be shown.
 
@@ -970,6 +973,8 @@ def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
     known = cfg.to_dict()
     for key, value in raw.items():
         if key not in known:
+            if key in RETIRED_KEYS:
+                continue
             # `$comment` and its kind are notes: JSON has no comments, and this plugin's
             # own hooks.json uses the same convention. Theirs to keep, not to hear about.
             if not key.startswith("$"):

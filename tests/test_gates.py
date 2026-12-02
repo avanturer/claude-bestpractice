@@ -2192,30 +2192,30 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         })
 
     def test_the_session_cannot_turn_a_gate_off_on_its_own(self):
-        proc = self.cli("set", "loop_detect", "off")
+        proc = self.cli("set", "leases_enabled", "off")
         self.assertEqual(1, proc.returncode)
         self.assertIn("the founder has not asked", proc.stderr)
 
     def test_the_founders_own_word_is_the_key(self):
         self.start()
-        self.founder_says("это однопользовательский репозиторий, loop_detect off")
-        proc = self.cli("set", "loop_detect", "off")
+        self.founder_says("это однопользовательский репозиторий, leases_enabled off")
+        proc = self.cli("set", "leases_enabled", "off")
         self.assertEqual(0, proc.returncode, proc.stderr)
         from claude_bestpractice import config
 
-        self.assertFalse(config.load(self.ctx()).loop_detect)
+        self.assertFalse(config.load(self.ctx()).leases_enabled)
 
     def test_one_word_authorises_one_change(self):
         """Consumed on use, so a sentence from last month cannot be spent again."""
         self.start()
-        self.founder_says("loop_detect off")
-        self.assertEqual(0, self.cli("set", "loop_detect", "off").returncode)
-        self.assertEqual(1, self.cli("set", "loop_detect", "on").returncode)
+        self.founder_says("leases_enabled off")
+        self.assertEqual(0, self.cli("set", "leases_enabled", "off").returncode)
+        self.assertEqual(1, self.cli("set", "leases_enabled", "on").returncode)
 
     def test_the_word_has_to_match_what_is_being_set(self):
         self.start()
         self.founder_says("require_worktree off")
-        self.assertEqual(1, self.cli("set", "loop_detect", "off").returncode)
+        self.assertEqual(1, self.cli("set", "leases_enabled", "off").returncode)
 
     def test_the_test_command_is_not_settable_here_at_all(self):
         """Pointing it at `true` buys a green finish and erases the record of the real
@@ -2238,8 +2238,8 @@ class TestTheGateNamesADoorThatOpens(GateCase):
     def test_the_scope_drift_refusal_names_the_door_and_not_the_file(self):
         from claude_bestpractice import config
 
-        advice = config.switch_advice("loop_detect", False)
-        self.assertIn("claude-bp set loop_detect off", advice)
+        advice = config.switch_advice("leases_enabled", False)
+        self.assertIn("claude-bp set leases_enabled off", advice)
         self.assertNotIn("config.json", advice)
 
     def test_the_line_the_refusal_prints_is_a_line_the_reader_can_read(self):
@@ -2284,19 +2284,19 @@ class TestTheGateNamesADoorThatOpens(GateCase):
     def test_our_own_refusal_quoted_back_authorises_nothing(self):
         """Every sentence in it carries the literal it is asking for, so a refusal read
         naively is a gate printing its own key: `the founder has not asked for
-        loop_detect off` granted loop_detect off. The most quotable thing on
+        leases_enabled off` granted leases_enabled off. The most quotable thing on
         their screen was the one thing that must not count as them saying it."""
         self.start()
-        refused = self.cli("set", "loop_detect", "off")
+        refused = self.cli("set", "leases_enabled", "off")
         self.founder_says(refused.stderr)
-        self.assertEqual(1, self.cli("set", "loop_detect", "off").returncode)
+        self.assertEqual(1, self.cli("set", "leases_enabled", "off").returncode)
 
     def test_the_line_they_were_asked_to_copy_still_counts_when_it_is_theirs(self):
         """The strike-out is per line. The literal alone is what they were asked for."""
         self.start()
-        refused = self.cli("set", "loop_detect", "off")
+        refused = self.cli("set", "leases_enabled", "off")
         self.founder_says(refused.stderr.split("one line back is enough: `")[1].split("`")[0])
-        self.assertEqual(0, self.cli("set", "loop_detect", "off").returncode)
+        self.assertEqual(0, self.cli("set", "leases_enabled", "off").returncode)
 
     def test_a_sentence_about_a_key_is_not_a_value_for_it(self):
         """A list value has no closed set of words to recognise — it is whatever the
@@ -2327,10 +2327,10 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         path = self.founders_config(json.dumps(self.FOUNDERS))
         self.write("Makefile", "test:\n\techo ok\n")
         self.start()
-        self.founder_says("loop_detect off")
-        proc = self.cli("set", "loop_detect", "off")
+        self.founder_says("leases_enabled off")
+        proc = self.cli("set", "leases_enabled", "off")
         self.assertEqual(0, proc.returncode, proc.stderr)
-        self.assertEqual({**self.FOUNDERS, "loop_detect": False},
+        self.assertEqual({**self.FOUNDERS, "leases_enabled": False},
                          json.loads(path.read_text(encoding="utf-8")))
 
     def test_set_will_not_write_over_a_file_it_cannot_read(self):
@@ -2340,12 +2340,12 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         text = '{"enabled": true, "require_worktree": false,}'
         path = self.founders_config(text)
         self.start()
-        self.founder_says("loop_detect off")
-        proc = self.cli("set", "loop_detect", "off")
+        self.founder_says("leases_enabled off")
+        proc = self.cli("set", "leases_enabled", "off")
         self.assertEqual(1, proc.returncode)
         self.assertIn("does not parse", proc.stderr)
         self.assertEqual(text, path.read_text(encoding="utf-8"))
-        self.assertEqual("off", config.asked_for(self.ctx(), "loop_detect"),
+        self.assertEqual("off", config.asked_for(self.ctx(), "leases_enabled"),
                          "a word the write never happened for was spent anyway")
 
     def test_no_gate_advertises_the_file_the_write_hook_refuses(self):
@@ -2480,7 +2480,7 @@ class TestANodIsNotATaskStatement(GateCase):
     def test_an_instruction_carrying_a_switch_is_still_an_instruction(self):
         """Struck out only when it is the whole message. Every English sentence begins
         with a word and continues with others, which is the shape of a switch line."""
-        both = "turn loop_detect off while we rewrite the merge resolver"
+        both = "turn leases_enabled off while we rewrite the merge resolver"
         self.assertEqual(both, self.statement_after(self.REAL, both))
 
     def test_the_branch_is_no_longer_named_after_a_nod(self):
@@ -2654,52 +2654,6 @@ def evidence_ceiling() -> int:
     from claude_bestpractice import evidence
 
     return evidence.MAX_CONSECUTIVE_BLOCKS
-
-
-class TestProgressIsNotARepeat(RepoCase):
-    """Issue #95. Five sequential edits to five different parts of one module are ordinary
-    work, and they shared a signature — so the fifth was refused as "run 4 times in a row
-    with nothing in between".
-
-    The detector wanted to tell a retry from progress and was not drawing that line: it
-    keyed on tool and path, and left out the ANCHOR that says which region an edit names.
-    """
-
-    def edit(self, path: str, old: str, new: str) -> str:
-        proc = self.run_hook(
-            "pre-tool",
-            {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Edit",
-             "tool_input": {"file_path": str(self.repo / path), "old_string": old,
-                            "new_string": new}},
-        )
-        try:
-            return json.loads(proc.stdout)["hookSpecificOutput"].get("permissionDecision", "allow")
-        except (json.JSONDecodeError, KeyError, TypeError):
-            return "allow"
-
-    def test_five_distinct_edits_to_one_file_are_not_a_loop(self):
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        for n in range(6):
-            decision = self.edit("module.py", f"def step_{n}():", f"def step_{n}(arg):")
-            self.assertNotEqual("deny", decision, f"edit {n} of six distinct regions was refused")
-
-
-    def test_two_heredocs_writing_different_files_are_not_a_loop(self):
-        """Truncating at 160 characters made them identical, because the boilerplate that
-        opens a heredoc is — so probing for the cause of one block was itself blocked."""
-        self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
-        preamble = "python3 - <<'PY'\nimport sys\n" + ("# padding\n" * 30)
-        for n in range(6):
-            proc = self.run_hook(
-                "pre-tool",
-                {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-                 "tool_input": {"command": f"{preamble}open('/tmp/probe{n}.py','w')\nPY"}},
-            )
-            try:
-                decision = json.loads(proc.stdout)["hookSpecificOutput"].get("permissionDecision", "allow")
-            except (json.JSONDecodeError, KeyError, TypeError):
-                decision = "allow"
-            self.assertNotEqual("deny", decision, f"probe {n} was refused as a repeat")
 
 
 class TestARefusalSaysWhereToLook(RepoCase):

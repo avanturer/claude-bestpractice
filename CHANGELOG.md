@@ -87,6 +87,17 @@ its items below; the founder merges the chain whole.
   `protect_trunk`. A freeze lives until its pull request is settled merged, here or on GitHub's
   page (`pullrequest.settle`); withdrawing its card ends it. Cost: before the merge, the Stop counts green on a weakened test. No repair: a
   lifted freeze is skipped where it is read. Repairs 0060, 0063, 0067 and 0069 are deleted.
+- **The state gate lets a plain read through** (card 0107, decision 0166): `du`, `find` with no
+  `-delete`, `-exec*`, `-ok*`, `-fprint*` or `-fls`, and `sed` with no `-i` (`-ni`, `-i.bak` and
+  `--in-place` and its prefixes `--in`, `--i` included) and no `w` or `e` in its script, nor a
+  script file (`-f`, `-nf`). The replay's state-gate refusals go from 12 to the 4 that run
+  `python3` or a `for` over the state.
+- **The cycle detector is gone** (card 0107): `loop_detect`, `evidence.detect_loop` and the call
+  history `pre-tool` kept for it. An old config.json holding `loop_detect` loads with no complaint
+  and is left as it is.
+- **A crash already filed is a `+1` on its issue** (card 0107): the issue body names the report's
+  signature, and `claude-bp-report send` comments `+1, version X` on an open issue with it rather
+  than filing another. A refusal a session reported is filed as before.
 
 ## v2.28.0
 

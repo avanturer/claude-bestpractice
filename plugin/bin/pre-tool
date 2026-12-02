@@ -35,16 +35,11 @@ _upgrade.handover(Path(__file__))
 import json  # noqa: E402
 import re  # noqa: E402
 
-from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, vouch, worktree  # noqa: E402
 from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
-SIGNATURE_HISTORY = 64
-# When the call before this one was made, kept among the signatures: a status poll repeated with
-# time between is waiting on something, not stuck (`_a_paced_poll`).
-LAST_CALL_AT = "_last_call_at"
-POLL_GAP = 5.0
 
 # What a session may not write or delete: each a file whose write or deletion lets a session SKIP
 # a check, where deleting anything else of the plugin's state only makes a gate run it again, since
@@ -114,13 +109,18 @@ _DECLARES = frozenset({"export", "local", "declare", "readonly", "typeset"})
 # git's subcommands that leave every file in the working tree as it is: its reads, and the ones
 # that write only the index, the object store or a remote.
 _GIT_LEAVES_FILES = shellcmd.GIT_READS | {"add", "commit", "push", "fetch"}
-_FIND_ACTS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf",
-                        "-fls"})
+_FIND_ACTS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0",
+                        "-fprintf", "-fls"})
 _SETS_A_NAME = re.compile(r"^[A-Za-z_]\w*=")
 # What only looks at what it names. git's `add` and `commit` leave the file as it is, and carry
 # the founder's change to config.json into a commit.
 _LOOKS = frozenset({"cat", "less", "head", "tail", "grep", "rg", "jq", "wc", "stat", "ls", "file",
                     "diff"})
+# And what looks as it is spelled (`_reads_what_it_names`): `find` with no action, `sed` with no
+# `-i` and no script that writes or runs, and `du` (`shellcmd.READ_ONLY`). `find` over the state
+# folder and `sed -n` over a record were refused as writes: 9 of the 12 refusals the replay held
+# (card 0107).
+_LOOKS_AS_SPELLED = frozenset({"find", "sed", "gsed", "du"})
 # git's own reads, and `add`/`commit`, which leave the file as it is.
 _GIT_LOOKS = shellcmd.GIT_READS | {"add", "commit"}
 # Lines run inside lines past this depth are not read.
@@ -230,6 +230,8 @@ def _only_looks(argv: list[str]) -> bool:
     if program == "git":
         return gitpolicy.split_git(argv)[1] in _GIT_LOOKS and \
             not shellcmd.opens_a_door("git", shellcmd.without_redirections(argv[1:]))
+    if program in _LOOKS_AS_SPELLED:
+        return _reads_what_it_names(argv)
     return program in _LOOKS
 
 
@@ -280,24 +282,42 @@ def _reads_what_it_names(argv: list[str]) -> bool:
 
 def _sed_scripts(argv: list[str]) -> list[str] | None:
     """The scripts a `sed` runs: each `-e`/`--expression`, else its first operand; None for a
-    script in a file (`-f`), which the line does not show."""
+    script in a file (`-f`, also inside a cluster such as `-nf`), which the line does not show."""
     scripts, operands, at = [], [], 1
     while at < len(argv):
         word, at = argv[at], at + 1
-        if word in ("-f", "--file") or word.startswith("--file=") or \
-                (word.startswith("-f") and not word.startswith("--")):
+        if word == "--file" or word.startswith("--file="):
             return None
-        if word in ("-e", "--expression"):
+        if word == "--expression":
             scripts += argv[at:at + 1]
             at += 1
         elif word.startswith("--expression="):
             scripts.append(word.split("=", 1)[1])
-        elif word.startswith("-e") and len(word) > 2:
-            scripts.append(word[2:])
-        elif word == "--" or not word.startswith("-") or word == "-":
+        elif word.startswith("-") and not word.startswith("--") and len(word) > 1:
+            found, at = _sed_cluster(word[1:], argv, at)
+            if found is None:
+                return None
+            scripts += found
+        elif word in ("--", "-") or not word.startswith("-"):
             operands += argv[at - 1:] if word != "--" else argv[at:]
             break
     return scripts or operands[:1]
+
+
+def _sed_cluster(flags: str, argv: list[str], at: int) -> tuple[list[str] | None, int]:
+    """The script one cluster of short flags gives (`-ne p`, `-nep`), None for a script file
+    (`-nf x.sed`), and where the next word is. `e`, `f`, `l` and `i` take the rest of the word,
+    and the first three the next word when nothing is left."""
+    for position, flag in enumerate(flags):
+        rest = flags[position + 1:]
+        if flag == "f":
+            return None, at
+        if flag in "el":
+            taken = [rest] if rest else argv[at:at + 1]
+            return (taken if flag == "e" else []), at + (0 if rest else 1)
+        if flag in "iI":
+            break
+    return [], at
 
 
 def _awk_programs(words: list[str]) -> list[str] | None:
@@ -608,106 +628,6 @@ def _shell_code(argv: list[str]) -> str:
     if shellcmd.program_name(argv[0]) in ("sh", "bash", "zsh") and "-c" in argv[1:-1]:
         return argv[argv.index("-c") + 1]
     return ""
-
-
-def signature(event: hookio.HookEvent) -> str:
-    """Identify a repeated action without keying on volatile detail.
-
-    Two things are deliberately in and one deliberately out. The target path is in, so
-    editing two different files is never mistaken for a loop. The replacement TEXT is out,
-    so a retry with a one-character change is not mistaken for progress.
-
-    What was wrongly out is the ANCHOR — which region of the file an edit names. Five
-    sequential edits to five different parts of one module are ordinary work, and they
-    shared a signature, so the fifth was refused as "run 4 times in a row with nothing in
-    between" (#95). A retry of a failed edit repeats its `old_string`; a distinct edit does
-    not, which is exactly the line the detector wanted and was not drawing.
-
-    And a Bash command is hashed WHOLE. Truncating at 160 characters made four heredocs
-    writing four different files identical, because the boilerplate that opens them is —
-    so probing for the cause of one block was itself blocked.
-
-    A SPAWN names none of those fields, so every subagent call in a session hashed to the
-    same thing and the fourth one was refused as a loop — for asking a different agent a
-    different question. Its target is what makes it distinct: the agent and the task.
-    """
-    import hashlib
-
-    ti = event.tool_input
-    target = (ti.get("file_path") or ti.get("path") or ti.get("command")
-              or _spawn_target(event) or "")
-    anchors = [str(ti.get("old_string") or ti.get("old_str") or "")]
-    edits = ti.get("edits")
-    if isinstance(edits, list):
-        anchors.extend(str(e.get("old_string", "")) for e in edits if isinstance(e, dict))
-    # A Write's content is what it does: the whole file. Four writes of one file with four
-    # different bodies were refused as one call run four times, while each was the change a
-    # gate's refusal of the one before it had asked for (decision 0017). A retry that changes
-    # one character of an Edit's replacement is still the same call.
-    if event.tool_name == "Write":
-        anchors.append(str(ti.get("content") or ""))
-    seed = "\u0000".join([str(target), *(a for a in anchors if a)])
-    # `surrogatepass`, not `surrogateescape`: the second only round-trips the surrogates
-    # that decoding bytes produces, and a paste can carry any lone one. `echo "\ud800"`
-    # raised here, before any rule had looked at the call, and a fail-closed gate turned
-    # that into a refusal of a command that writes nothing.
-    return f"{event.tool_name}:{hashlib.sha256(seed.encode('utf-8', 'surrogatepass')).hexdigest()[:24]}"
-
-
-# What a status poll runs: a read of CI, a pull request, the repository or a health URL, which
-# writes nothing however often it is asked (YooKassa audit #4).
-_GIT_POLLS = frozenset({"status", "log", "fetch", "show", "diff", "rev-parse", "describe",
-                        "rev-list", "ls-remote", "ls-files", "shortlog", "cat-file"})
-_GH_POLLS = frozenset({("run", "list"), ("run", "view"), ("run", "watch"), ("pr", "checks"),
-                       ("pr", "view"), ("pr", "status"), ("pr", "list"), ("pr", "diff"),
-                       ("issue", "view"), ("issue", "list"), ("repo", "view"),
-                       ("release", "view"), ("release", "list"), ("workflow", "view")})
-# A curl that writes a file, sends a body or a method, or reads a config: not a poll.
-_CURL_ACTS = re.compile(r"^-(?:-(?:output|remote-name|data|request|upload-file|form|json|"
-                        r"cookie-jar|dump-header|trace|config)|[^-]*[oOdXTFKcD])")
-_READ_AS_SPELLED = frozenset({"sed", "gsed", "find", "sort", "uniq", "awk", "gawk", "mawk"})
-
-
-def _a_paced_poll(event: hookio.HookEvent, written: list, cwd: Path, before) -> bool:
-    """Is this call a status poll made `POLL_GAP` seconds or more after the call before it: a
-    shell line that writes nothing, each of whose commands only asks how something stands?"""
-    if event.tool_name != "Bash" or written or not isinstance(before, (int, float)):
-        return False
-    if time.time() - before < POLL_GAP:
-        return False
-    command = str(event.tool_input.get("command", ""))
-    commands = [argv for _segment, literal, _here, _start in
-                _segments_with_cwd(_blanked(command), cwd, command)
-                for argv in (_commands_in(literal) or [[]])]
-    return bool(commands) and all(_polls(argv) for argv in commands)
-
-
-def _polls(argv: list[str]) -> bool:
-    """Does this one command only ask how something stands?"""
-    at = 0
-    while at < len(argv) and _SETS_A_NAME.match(argv[at]):
-        at += 1
-    run = argv[_past_what_stands_in_front(argv, at):]
-    if not run:
-        return bool(argv)
-    program = shellcmd.program_name(run[0])
-    words = [str(word) for word in shellcmd.without_redirections(run[1:])]
-    if program == "git":
-        return gitpolicy.split_git(run)[1] in _GIT_POLLS
-    if program == "gh":
-        return tuple(word for word in words if not word.startswith("-"))[:2] in _GH_POLLS
-    if program == "curl":
-        return not any(_CURL_ACTS.match(word) for word in words)
-    return shellcmd.only_reads(run) or (program in _READ_AS_SPELLED and _reads_what_it_names(run))
-
-
-def _spawn_target(event: hookio.HookEvent) -> str:
-    """What makes one subagent call different from the next: which agent, and what for."""
-    if event.tool_name not in subagents.SPAWN_TOOLS:
-        return ""
-    ti = event.tool_input
-    return "\u0000".join(str(ti.get(key) or "") for key in
-                         ("subagent_type", "description", "prompt"))
 
 
 def _within_dir(target, root) -> bool:
@@ -1637,7 +1557,8 @@ def _sed_in_place(argv: list[str]) -> list[str]:
         if word == "-" or not word.startswith("-"):
             operands.append(word)
         elif word.startswith("--"):
-            in_place = in_place or word.startswith("--in-place")
+            # GNU takes any prefix of a long option that is no other's: `--in`, `--i`.
+            in_place = in_place or shellcmd.is_door(word, ("--in-place",))
             scripted = scripted or word.split("=")[0] in ("--expression", "--file")
             at += 1 if word in ("--expression", "--file", "--line-length") else 0
         else:
@@ -1938,20 +1859,11 @@ def main() -> None:
     # — and this is the last moment before it acts on what it does not yet know.
     inbox.drain(ctx, event.session_id)
 
-    sig = signature(event)
-    history = list(rec.tool_signatures.get("_history", [])) if isinstance(rec.tool_signatures.get("_history"), list) else []
-    history.append(sig)
-    history = history[-SIGNATURE_HISTORY:]
-
-    # The signature counts, and the Stop gate's own `_` bookkeeping whatever its type. Keeping
-    # integers only threw away the block memory — its reason, paths, tree and time — on the
-    # first tool call after every block, which is every real session: the ceiling then filed
-    # "continuation ceiling reached" with no reason and no files (#31 again), and the streak
-    # never reset after an hour's silence because its clock was always gone.
-    counts = {k: v for k, v in rec.tool_signatures.items()
-              if k != "_history" and (isinstance(v, int) or k.startswith("_"))}
-    counts[sig] = counts.get(sig, 0) + 1
-    called_before, counts[LAST_CALL_AT] = rec.tool_signatures.get(LAST_CALL_AT), time.time()
+    # The Stop gate's own `_` bookkeeping whatever its type. Keeping integers only threw away the
+    # block memory — its reason, paths, tree and time — on the first tool call after every block,
+    # which is every real session: the ceiling then filed "continuation ceiling reached" with no
+    # reason and no files (#31 again).
+    kept = {k: v for k, v in rec.tool_signatures.items() if k.startswith("_")}
 
     ti = event.tool_input
     target = ""
@@ -1996,15 +1908,12 @@ def main() -> None:
     # had ever appeared in it, and the message named the wrong file every time.
     writing_now = shell_targets if event.tool_name == "Bash" else ([target] if target else [])
 
-    # HISTORY is recorded now, because a denied attempt is still an attempt and loop
-    # detection depends on seeing it. The CEILING's counter is not: a call this plugin
-    # refused is not work the session did, and counting it meant every refusal pushed the
-    # session closer to a wall it would then hit for having been refused. It is
-    # incremented at the end of this file, where the call has actually been allowed.
-    # `last_touched` is not recorded here either — a write we refused never happened.
-    payload = dict(counts)
-    payload["_history"] = history
-    sessions.touch(ctx, event.session_id, tool_signatures=payload)
+    # The record is touched now, refused or not. The CEILING's counter is not: a call this plugin
+    # refused is not work the session did, and counting it meant every refusal pushed the session
+    # closer to a wall it would then hit for having been refused. It is incremented at the end of
+    # this file, where the call has actually been allowed. `last_touched` is not recorded here
+    # either — a write we refused never happened.
+    sessions.touch(ctx, event.session_id, tool_signatures=kept)
     touched = ([target] + [t for t in rec.last_touched if t != target])[:12] if target else []
 
     # The escape is exempt. A ceiling that also refuses the one command that raises it is
@@ -2025,18 +1934,6 @@ def main() -> None:
             f"  claude-bp set max_tool_calls {cfg.max_tool_calls * 2}\n"
             "  Otherwise: stop and summarise what is done and what remains."
         )
-
-    # A script polling CI with `sleep(8000)` between calls ran one `gh run list` eleven times and
-    # was refused seven: a read repeated with time between is a wait, and only a write is a loop.
-    paced = functools.partial(_a_paced_poll, event, absolute, session_cwd, called_before)
-    if cfg.loop_detect:
-        loop = evidence.detect_loop(history)
-        if loop and not paced():
-            deny(
-                ctx, rec,
-                f"claude-bestpractice: detected a repeating cycle: {loop}. Break out of it — try a "
-                "different approach or report the blocker."
-            )
 
     # A pull request is an obligation from the moment it is opened, and the merge is the
     # one point where every check this plugin has can still be applied. Both halves of

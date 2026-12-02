@@ -142,7 +142,7 @@ class TestTheRepairTakesItOut(RepoCase):
         for name in ("stage-signals.json", "fuse.json", "skill-findings.json",
                      "skill-notices.json", "auto-mode-denials.json"):
             store.write_json(store.tier_b(self.ctx(), name), {})
-        self.configure(stage_override="traction", clean_rerun=False, loop_detect=True)
+        self.configure(stage_override="traction", clean_rerun=False, leases_enabled=True)
         card = plan.add(self.ctx(), "Skill x: a step cannot be followed", source="skillcheck")
 
         said = migrate._REPAIRS["0064-take-out-what-the-cut-features-left"][1](self.ctx())
@@ -153,7 +153,7 @@ class TestTheRepairTakesItOut(RepoCase):
         self.assertEqual([], [name for name in migrate._CUT_TIER_B
                               if store.tier_b(self.ctx(), name).exists()])
         config = json.loads((self.repo / store.TIER_A_DIRNAME / "config.json").read_text())
-        self.assertEqual({"loop_detect"}, set(config) - {"require_worktree", "protect_trunk"})
+        self.assertEqual({"leases_enabled"}, set(config) - {"require_worktree", "protect_trunk"})
         self.assertIsNotNone(plan.withdrawn(self.ctx(), card.id))
         self.assertEqual("", migrate._REPAIRS["0064-take-out-what-the-cut-features-left"][1](self.ctx()))
 
