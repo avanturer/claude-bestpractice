@@ -17,8 +17,6 @@ Each test names what must stay as it is beside what the card changes, and lists 
 
 from __future__ import annotations
 
-import json
-
 from test_gates import GateCase
 
 STATE = ".claude/claude-bestpractice"
@@ -36,11 +34,7 @@ class StateGateCase(GateCase):
     def judge(self, command: str) -> tuple[str, str]:
         proc = self.gate("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
                                       "tool_name": "Bash", "tool_input": {"command": command}})
-        try:
-            said = json.loads(proc.stdout).get("hookSpecificOutput", {})
-        except json.JSONDecodeError:
-            said = {}
-        return said.get("permissionDecision", ""), said.get("permissionDecisionReason", "")
+        return self.hook_decision(proc) or "", self.hook_reason(proc)
 
     def wrong(self, refused: tuple[str, ...], let_through: tuple[str, ...]) -> list[str]:
         """Each command the gate answers otherwise than named, with what it said. One list, not

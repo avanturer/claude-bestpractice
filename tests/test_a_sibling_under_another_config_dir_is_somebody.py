@@ -15,21 +15,18 @@ import os
 import unittest
 from pathlib import Path
 
-from helpers import RepoCase
+from test_a_gate_refuses_only_what_it_rightly_refuses import IsolatedCase
 
 from claude_bestpractice import claude_process
 
 
 @unittest.skipUnless(Path("/proc/self/stat").is_file(), "processes are read through /proc")
-class TestASiblingUnderAnotherConfigDir(RepoCase):
-    # The rules about another session's tree are gated on `require_worktree`, so this keeps it on.
-    relax_git_policy = False
+class TestASiblingUnderAnotherConfigDir(IsolatedCase):
+    """`IsolatedCase` keeps `require_worktree` on, which the rules about another session's tree
+    are gated on, and gives this session its tree, `self.mine`."""
 
     def setUp(self) -> None:
         super().setUp()
-        self.write("seed.py", "x = 0\n")
-        self.commit("seed a history")
-        self.mine = self.add_worktree("repo-mine")
         self.theirs = self.add_worktree("repo-theirs")
         # This session's Claude Code keeps a registry, as every current one does.
         self.own = self.tmp / "claude-own"
