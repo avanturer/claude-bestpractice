@@ -37,10 +37,17 @@ def proving_jobs(all_jobs: dict) -> list:
 
 
 def saying_job(all_jobs: dict) -> str:
-    """The one job, outside those three, that opens an issue."""
+    """The one job, outside those three, that opens an issue when one of them fails."""
     proving = proving_jobs(all_jobs)
     found = [n for n, b in all_jobs.items()
-             if n not in proving and "gh issue create" in b and "run: make test" not in b]
+             if n not in proving and "gh issue create" in b
+             and set(proving) <= set(job_needs(b))]
+    assert len(found) == 1, found
+    return found[0]
+
+
+def serial_job(all_jobs: dict) -> str:
+    found = [n for n, b in all_jobs.items() if re.search(r"run: make test\s*$", b, re.M)]
     assert len(found) == 1, found
     return found[0]
 
@@ -75,16 +82,32 @@ class TestARedReleaseOpensAnIssue(unittest.TestCase):
 
 
 class TestTheSerialRunIsSaidTheSameWay(unittest.TestCase):
+    """The serial run's issue is a job of its own after it: a concurrency group on the serial
+    job itself would cancel a pending serial run when a newer one queues (decision 0157)."""
 
-    def serial(self) -> str:
-        found = [b for b in jobs().values() if re.search(r"run: make test\s*$", b, re.M)]
-        self.assertEqual(1, len(found))
+    def reporting(self) -> str:
+        all_jobs = jobs()
+        serial = serial_job(all_jobs)
+        found = [b for n, b in all_jobs.items()
+                 if serial in job_needs(b) and "gh issue create" in b]
+        self.assertEqual(1, len(found), "one job after the serial run opens its issue")
         return found[0]
 
     def test_only_on_main(self):
-        body = self.serial()
-        step = body[body.rindex("- name:", 0, body.index("gh issue create")):]
-        self.assertIn(MAIN_ONLY, step)
+        self.assertIn(MAIN_ONLY, job_if(self.reporting()))
+
+    def test_only_when_the_suite_itself_failed(self):
+        """A checkout or pip failure is no claim about tests."""
+        all_jobs = jobs()
+        serial = serial_job(all_jobs)
+        cond = job_if(self.reporting())
+        self.assertIn("always()", cond)
+        self.assertIn(f"needs.{serial}.outputs.suite == 'failure'", cond)
+        self.assertRegex(all_jobs[serial], r"suite: \$\{\{ steps\.serial\.outcome \}\}")
+
+    def test_the_serial_run_has_no_concurrency_group(self):
+        all_jobs = jobs()
+        self.assertNotRegex(all_jobs[serial_job(all_jobs)], r"(?m)^    concurrency:")
 
 
 class TestOneIssuePerVersion(unittest.TestCase):
@@ -95,7 +118,7 @@ class TestOneIssuePerVersion(unittest.TestCase):
 
     def test_every_issue_step_looks_for_an_open_one_first(self):
         bodies = self.bodies()
-        self.assertEqual(2, len(bodies), "the serial job and the one after the release")
+        self.assertEqual(2, len(bodies), "one after the serial run, one after the release")
         for body in bodies:
             self.assertIn("gh issue list", body)
             self.assertIn("gh issue comment", body)
@@ -104,12 +127,15 @@ class TestOneIssuePerVersion(unittest.TestCase):
     def test_two_runs_of_one_version_take_turns(self):
         """The look-then-create is not atomic: two red runs of one version close together can
         each find nothing and each open an issue. A concurrency group per version makes the
-        second wait for the first; never cancel-in-progress, which would drop a red report."""
+        second wait for the first; never cancel-in-progress, which would drop a red report. The group orders the reports
+        only, never a suite run."""
         for body in self.bodies():
             group = re.search(r"^    concurrency:\n      group: (.+)$", body, re.M)
             self.assertIsNotNone(group, "a job that opens an issue has no concurrency group")
             self.assertIn("needs.version.outputs.version", group.group(1))
             self.assertIsNotNone(re.search(r"^      cancel-in-progress: false$", body, re.M))
+            # queue: max: a third run of one version waits rather than cancelling the second.
+            self.assertIsNotNone(re.search(r"^      queue: max$", body, re.M))
         groups = [re.search(r"^      group: (.+)$", b, re.M).group(1) for b in self.bodies()]
         self.assertEqual(len(groups), len(set(groups)), "each title has its own group")
 
