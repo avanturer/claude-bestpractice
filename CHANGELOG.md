@@ -22,6 +22,13 @@ its items below; the founder merges the chain whole.
   `claude-bp status` under HOUSEKEEPING
   (`board.keep_for_status`). No notices in turns, no "N left off" line.
 - **RESTORED lists paths only**, 15 at most, plus a count of the rest; no blob hashes.
+- **A review counts by the diff its verdict names** (card 0102, decision 0161): the reviewer's brief
+  names the current diff, and its verdict ends `VERDICT: N blocking on <id>`. The merge counts a
+  clean verdict only on the diff it takes; a blocking one holds a fix committed after it until a
+  verdict names the fix, or the founder's `+merge`. A plan or design review names no diff and
+  counts for nothing, and a start is no longer a review. A reviewer continued with SendMessage is
+  heard by its own id, and each round is kept. Refusals ask for the same reviewer, continued.
+  A record kept before is read as it stands: a branch reviewed before asks one more round.
 - **An agent's brief leaves out the founder's messages of two words or fewer** («статус», «+merge»,
   «ок»). The record keeps them, and `+merge`, `+migration` and `+release` still count for the gates.
 
