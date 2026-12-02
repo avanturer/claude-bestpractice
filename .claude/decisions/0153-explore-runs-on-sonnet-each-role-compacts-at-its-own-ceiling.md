@@ -19,8 +19,9 @@ one unfenced line on when and to whom to delegate** (`DELEGATION`), inside `BRIE
 ## Why
 Measured on two chats of this machine (prices from the Claude API's list): a payments chat spent
 $283, 54% of it in 62 agents. Seven nested Explore ran on Opus, inheriting it from the
-general-purpose agents that started them; `CLAUDE_CODE_SUBAGENT_MODEL` does not move a built-in
-Explore (code.claude.com sub-agents docs, and measured). One implementer ran 714 turns up to 563k of
+general-purpose agents that started them. `CLAUDE_CODE_SUBAGENT_MODEL` decides an unnamed general-purpose
+agent (re-measured 02.12, card 0114), not Explore or Plan, which keep the parent's model (sub-agents
+docs); since 2.1.251 a model the call names outranks it, so the hook's `sonnet` holds for both. One implementer ran 714 turns up to 563k of
 context, about 14% of all agent spend, under the session's 600k ceiling. A subagent's cache lives five
 minutes, and a 6-minute full suite in each of seven implementers gave the same answer seven times.
 The skill already said all of this; nested agents never read it. Measured live on 2.1.333: the

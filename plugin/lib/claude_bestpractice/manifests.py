@@ -19,7 +19,7 @@ from . import hostos
 
 try:
     import tomllib
-except ModuleNotFoundError:  # Python 3.9 and 3.10, the floor this plugin runs on
+except ModuleNotFoundError:  # Python 3.10, the floor this plugin runs on
     tomllib = None  # type: ignore[assignment]
 
 # A manifest is read up to this much: one of megabytes is somebody's data, not a manifest.

@@ -15,22 +15,6 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# Enough of the 3.9 standard library for this codebase; the check is "did someone add a
-# dependency", not "is this a complete stdlib inventory".
-_STDLIB_39 = {
-    "abc", "argparse", "ast", "base64", "calendar", "codecs", "collections", "concurrent",
-    "configparser", "contextlib", "copy", "csv", "ctypes", "dataclasses", "datetime", "difflib", "enum", "errno",
-    "fcntl", "filecmp", "fnmatch", "functools", "glob", "hashlib", "heapq", "hmac", "html", "http",
-    "importlib", "inspect", "io", "itertools", "json", "locale", "logging", "math", "os",
-    "pathlib", "pickle", "platform", "posixpath", "pprint", "queue", "random", "re", "resource", "runpy", "secrets",
-    "select", "shlex", "shutil", "signal", "socket", "sqlite3", "stat", "statistics",
-    "string", "subprocess", "sys", "tempfile", "textwrap", "threading", "time", "token",
-    "tokenize", "traceback", "types", "typing", "unicodedata", "unittest", "urllib",
-    "uuid", "warnings", "xml", "zipfile", "zlib", "__future__",
-    # 3.11's, imported only where it is there (`freeze.section_hash` hashes whole without it).
-    "tomllib",
-}
-
 # Standard library from a later Python, imported only under a `ModuleNotFoundError` guard whose
 # fallback the tests hold to it: `tomllib` (3.11), read below it by `manifests._Toml`.
 _STDLIB_LATER = {"tomllib"}
@@ -47,10 +31,7 @@ def python_files() -> list[pathlib.Path]:
 
 
 def main() -> int:
-    # `sys.stdlib_module_names` is 3.10+, and 3.9 is this project's declared floor — so
-    # the very first step of `make check` died on the oldest Python it claims to support.
-    # Nothing caught it because the hosted matrix is opt-in and switched off.
-    allowed = set(getattr(sys, "stdlib_module_names", ())) | _STDLIB_39 | _STDLIB_LATER | LOCAL
+    allowed = set(sys.stdlib_module_names) | _STDLIB_LATER | LOCAL
     problems: list[str] = []
 
     for path in python_files():

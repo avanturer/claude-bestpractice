@@ -1,12 +1,12 @@
 """Card 0067, parts E and F and this repository: the planner writes tests that cost what they
-answer, the decision is on record, and `make check-fast` runs the suite once, on Python 3.9.
+answer, the decision is on record, and `make check-fast` runs the suite once, on the floor.
 
 The planner's step 4 asks for a card's tests at the cheapest level where the criterion shows, at
 most one through the outer boundary on the main path, in a new file of their own (the freeze
 holds files), never by mocking the project's own modules. The decision record narrows 0004 and
 0013 to "the whole suite runs where its answer is used" and names 0012, 0034 and 0063. The
 repository's own suite ran twice in `check-fast` (`test-fast` on 3.13, `test-release-python`
-on the release's Python); it runs once, on 3.9, the floor the README declares, which the
+on the release's Python); it runs once, on `MIN_PYTHON`, the floor the README declares, which the
 release workflow runs too.
 """
 
@@ -17,6 +17,8 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+
+from claude_bestpractice import MIN_PYTHON
 
 REPO = Path(__file__).resolve().parent.parent
 DECISIONS = REPO / ".claude" / "decisions"
@@ -62,13 +64,13 @@ class TestTheDecisionIsOnRecord(unittest.TestCase):
 
 class TestCheckFastRunsTheSuiteOnce(unittest.TestCase):
 
-    def test_the_release_workflow_runs_python_3_9(self):
+    def test_the_release_workflow_runs_the_floor(self):
         versions = re.findall(r'python-version:\s*"([0-9.]+)"', read(".github/workflows/release.yml"))
         self.assertTrue(versions)
-        self.assertEqual({"3.9"}, set(versions))
+        self.assertEqual({".".join(map(str, MIN_PYTHON))}, set(versions))
 
     @unittest.skipIf(shutil.which("make") is None, "no make here")
-    def test_one_prerequisite_of_check_fast_runs_the_suite_and_on_3_9(self):
+    def test_one_prerequisite_of_check_fast_runs_the_suite_and_on_the_floor(self):
         prerequisites = re.search(r"^check-fast:(.*)$", read("Makefile"), re.M).group(1).split()
         running = {}
         for target in prerequisites:
@@ -77,7 +79,7 @@ class TestCheckFastRunsTheSuiteOnce(unittest.TestCase):
             if "tools/run_tests.py" in said:
                 running[target] = said
         self.assertEqual(1, len(running), f"the suite runs in {sorted(running)}")
-        self.assertRegex(next(iter(running.values())), r"--python[ =]3\.9\b")
+        self.assertRegex(next(iter(running.values())), r"--python[ =]" + re.escape(".".join(map(str, MIN_PYTHON))) + r"\b")
 
 
 if __name__ == "__main__":

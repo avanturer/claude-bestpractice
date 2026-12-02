@@ -557,6 +557,8 @@ def main() -> None:
     # Empty on every session that is running what is installed, which is all of them
     # except the ones started before an update that no new chat or `/reload-plugins` followed.
     body += upgrade.stale_line()
+    # Empty on a Python python.org still supports (decision 0170).
+    body += upgrade.python_line()
 
     # The repository's housekeeping: what this start did and what holds until somebody acts on
     # it. Kept for `claude-bp status` and never injected: none of it changes this session's work,

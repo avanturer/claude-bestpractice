@@ -1,6 +1,5 @@
 # Decisions
 
-- [0157] A release is proved in parts, and the serial run goes beside it — `.claude/decisions/0157-a-release-is-proved-in-parts-and-the-serial-run-goes-beside-it.md`
 - [0159] A dirty Stop runs the card's tests, and the whole suite runs where its answer is used — `.claude/decisions/0159-a-dirty-stop-runs-the-card-s-tests-and-the-whole-suite-runs.md`
 - [0160] Decisions are read where they are asked for, and a start says only what changes the work — `.claude/decisions/0160-decisions-are-read-where-they-are-asked-for-and-a-start-says.md`
 - [0161] A review counts by the diff its verdict names, and the same reviewer is continued — `.claude/decisions/0161-a-review-counts-by-the-diff-its-verdict-names-and-the-same-r.md`
@@ -11,4 +10,5 @@
 - [0167] A step into the shared checkout stays refused, as Claude Code leaves the shell there — `.claude/decisions/0167-a-step-into-the-shared-checkout-stays-refused-claude-code-leaves-the-shell-there.md`
 - [0168] A repair lives 30 days, and a clone past them has its Tier B reset — `.claude/decisions/0168-a-repair-lives-30-days-and-a-clone-past-them-has-its-tier-b.md`
 - [0169] A later review round is a new reviewer; the same one only answers about its verdict — `.claude/decisions/0169-a-later-review-round-is-a-new-reviewer-the-same-one-only-answ.md`
-- ... 138 older, see `.claude/decisions/`
+- [0170] The Python floor follows python.org once no project pins below it, and the model raises it — `.claude/decisions/0170-the-python-floor-follows-python-org-once-no-project-pins-be.md`
+- ... 139 older, see `.claude/decisions/`

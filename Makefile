@@ -99,7 +99,7 @@ needs-pytest:
 test-fast: needs-pytest
 	@$(PY) tools/run_tests.py
 
-# The sharded suite, once, under the Python the release workflow runs, read off release.yml: 3.9,
+# The sharded suite, once, under the Python the release workflow runs, read off release.yml: 3.10,
 # the floor the README declares, so what passes here passes where the tag is cut and on the oldest
 # Python a founder runs. v2.24.0 and v2.25.0 cut no tag: argparse below 3.12 refused
 # `freeze <card> --refactor <test>`, and Python's parser below 3.12 could not read a deep

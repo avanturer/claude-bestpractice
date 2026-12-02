@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.29.1
+
+v2.29.0 was merged and served but got no tag: `ubuntu-latest` had moved to 26.04, with no Python
+3.9 for the release workflow to set up.
+
+- **The Python floor is 3.10, one number** (card 0111, decision 0170): Ubuntu 26.04, now
+  `ubuntu-latest`, has no 3.9, and every release shard failed to set it up. `MIN_PYTHON` is held
+  by tests to the workflows, `install.sh` and the READMEs. Below it every hook says so in one
+  line and lets the call through except `worktree-create`, which exits 2 with the reason (0104),
+  instead of `pre-tool` refusing every call on a syntax error.
+  Below `SUPPORTED_FROM` (3.11, python.org's oldest) SessionStart tells the session how to
+  raise the project's Python. The stdlib lint's own 3.9 module list goes.
+- **`founder-defaults`**: briefs to subagents and their reports are written in English; the main
+  session answers the founder in the founder's language.
+- **A comment corrected** (card 0114): the hooks module said `CLAUDE_CODE_SUBAGENT_MODEL` does not
+  move an unnamed built-in agent. It moves a general-purpose one; Explore and Plan stay on the
+  parent's model. A model the call names outranks both, and the hooks module names one.
+
 ## v2.29.0
 
 Stabilization: less context, faster checks, the same gates. Each pull request of the chain adds

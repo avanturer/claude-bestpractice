@@ -29,9 +29,12 @@ command -v claude >/dev/null 2>&1 || die "the claude CLI is required — see htt
 # python3 only. Every executable in plugin/bin/ carries `#!/usr/bin/env python3`, so a
 # machine where only `python` exists would pass this check and then have every single
 # gate fail to launch — installed, reported working, enforcing nothing.
+# MIN_PYTHON in plugin/lib/claude_bestpractice/__init__.py, written out because this runs before
+# the clone; tests/test_an_old_python_is_told_to_upgrade.py holds the two together.
+FLOOR="3.10"
 PY=""
 if command -v python3 >/dev/null 2>&1 &&
-   python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null; then
+   python3 -c "import sys; sys.exit(0 if sys.version_info >= tuple(map(int, '$FLOOR'.split('.'))) else 1)" 2>/dev/null; then
   PY=python3
 fi
 if [ -z "$PY" ]; then
@@ -40,7 +43,7 @@ if [ -z "$PY" ]; then
   # the old python3 is still the first one `env` finds.
   if command -v python3 >/dev/null 2>&1; then
     die "the first python3 on PATH is $(python3 --version 2>&1) at $(command -v python3), and
-  3.9 or newer is required. Every gate here is launched by \`env python3\`, so that is the
+  $FLOOR or newer is required. Every gate here is launched by \`env python3\`, so that is the
   one that has to be new enough: put a newer python3 ahead of it on PATH, then run this again."
   fi
   if command -v python >/dev/null 2>&1; then
@@ -48,7 +51,7 @@ if [ -z "$PY" ]; then
   so they would install and then never run. Install python3, or symlink it:
     ln -s \"\$(command -v python)\" ~/.local/bin/python3"
   fi
-  die "python 3.9 or newer is required (no other dependency is)"
+  die "python $FLOOR or newer is required (no other dependency is)"
 fi
 
 bold "claude-bestpractice"

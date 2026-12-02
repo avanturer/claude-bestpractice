@@ -4,10 +4,10 @@
 
 **Память, координация и принуждение для разработки продукта в нескольких параллельных сессиях Claude Code.**
 
-[![version](https://img.shields.io/badge/version-2.29.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.29.1-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#проверено)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#проверено)
-[![python](https://img.shields.io/badge/python-3.9%2B-blue)](#требования)
+[![python](https://img.shields.io/badge/python-3.10%2B-blue)](#требования)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#требования)
 [![context](https://img.shields.io/badge/постоянный%20контекст-247%20токенов-blue)](#требования)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](../LICENSE)
@@ -666,12 +666,12 @@ claude plugin install bestpractice@claude-bestpractice
 
 ## Требования
 
-Python 3.9+ и git. **Никаких других зависимостей, по конструкции** — эти хуки бегут на
+Python 3.10+ и git. **Никаких других зависимостей, по конструкции** — эти хуки бегут на
 каждом вызове инструмента, поэтому дерево зависимостей — это латентность, лишний режим
 отказа и supply-chain поверхность для компонента, вся работа которого — быть достойным
 доверия. Проверяется в CI.
 
-Протестировано на Python 3.9, 3.11 и 3.13. `claude plugin validate --strict` проходит
+Протестировано на Python 3.10, 3.11 и 3.13. `claude plugin validate --strict` проходит
 на Claude Code 2.1.330, и `make check` спрашивает CLI заново при каждом запуске
 (`tools/check_manifests.py`).
 
