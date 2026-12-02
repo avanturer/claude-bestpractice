@@ -8,8 +8,9 @@ date: 2026-12-02
 **`MIN_PYTHON` is the floor, and the one number**: the release and check workflows run it on
 `ubuntu-latest`, `install.sh` and the READMEs say it, and tests hold them to it. It is 3.10.
 **It rises only when `ubuntu-latest` has no build of it in setup-python's versions manifest and
-no project of the founder's pins it** (fuddy pins 3.10 in `mise.toml`, and its venv is first on
-PATH, so its hooks run on 3.10). Below the floor every command of `plugin/bin` says so in one
+no project of the founder's pins it**. Fuddy's hooks run on 3.10: `mise.toml` one level above it
+(`~/dev/startups`) pins 3.10 and puts `fuddy/.venv` (uv, CPython 3.10) first on PATH; its own CI
+runs 3.15 plus a "Python 3.10 compat" job, and it declares `requires-python >=3.10`. Below the floor every command of `plugin/bin` says so in one
 line from the package's `__init__`, before any module that needs a newer Python, and a hook exits
 0: `pre-tool` is on `onFailure: block`, so a crash on newer syntax refused every call in that
 project. A command of the founder's exits 1. Nothing re-executes under another Python (card 0072).
@@ -23,7 +24,7 @@ has been shown.
 ## Why
 `ubuntu-latest` became 26.04, which has no 3.9: release run 46889690092 failed on every shard and
 v2.29.0 got no tag. Raising the floor to 3.11, python.org's oldest, would have turned off every
-gate in fuddy, which runs its hooks on 3.10.
+gate in fuddy, whose hooks run on 3.10.
 
 ## Rejected
 - **Pinning `runs-on: ubuntu-24.04`.** It defers the same failure to that image's retirement.

@@ -11,9 +11,6 @@ v2.29.0 was merged and served but got no tag: `ubuntu-latest` had moved to 26.04
   line and lets the call through, instead of `pre-tool` refusing every call on a syntax error.
   Below `SUPPORTED_FROM` (3.11, python.org's oldest) SessionStart tells the session how to
   raise the project's Python. The stdlib lint's own 3.9 module list goes.
-- **`founder-defaults`**: an agent idle 8 minutes or more is not continued for one command or
-  check; a fresh one does it (a continuation cold after 8 minutes wrote 89-244k, warm under 4,
-  0.7-5k).
 
 ## v2.29.0
 

@@ -1,7 +1,7 @@
 """The Python floor is one number, and a project below it is told what to do (card 0111).
 
 Ubuntu 26.04 has no build of 3.9, the floor until v2.29.0, so every release shard failed to set it
-up. The floor is now `MIN_PYTHON`, 3.10, which fuddy pins through `mise.toml`; `SUPPORTED_FROM`
+up. The floor is now `MIN_PYTHON`, 3.10, which fuddy's hooks run on (a `mise.toml` above it pins it); `SUPPORTED_FROM`
 is the oldest python.org supports. A hook under the floor says so and lets the call through:
 `pre-tool` is on `onFailure: block`, so a crash on newer syntax refused every call. Between the
 two, SessionStart hands the session the steps that raise the project's Python (decision 0170).
