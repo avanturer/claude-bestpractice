@@ -11,8 +11,8 @@ one's blob kept in Tier B per tree and card. It refuses on a detached HEAD, and 
 `protect_trunk`: no merge would read it. **Nothing is refused at write; `+refreeze` is gone**,
 with `--lift`, `--restore`, the amend window, `reached`/`_Walk` and the Stop's moved-freeze
 verdict. **The merge asks an `independent-reviewer` at any size** (`freeze.changed_tests`) when
-the diff changes or deletes a test the merge-base had, holds a test frozen on its branch other
-than by its blob or not at all, touches a runner's file by name (`frozen_by_name`), or moves a
+the diff changes or deletes a test the merge-base had, changes a test frozen on any branch of
+the clone to other than its blob, holds one frozen on its own branch not at all, touches a runner's file by name (`frozen_by_name`), or moves a
 runner's section (`section_hash`: `pyproject.toml`, `setup.cfg`; `package.json` jest, mocha,
 `test*` scripts). What `decides_green` names needs the founder's word besides. The brief carries
 the command that shows the changes, not their text, and asks whether a test is weakened (assert,
@@ -34,5 +34,4 @@ model: an independent reviewer judges, and the merge gate blocks on its finding.
 - The diff text in the brief: it can run past the budget; the command is always short.
 
 ## Cost accepted
-Before the merge, the Stop counts green on a weakened test. A branch renamed after its freeze
-leaves the freeze unread: its frozen tests are then read only as the merge-base reads them.
+Before the merge, the Stop counts green on a weakened test.

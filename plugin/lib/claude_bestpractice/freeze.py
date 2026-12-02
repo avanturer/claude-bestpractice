@@ -152,11 +152,16 @@ def applying(ctx: GitContext) -> list[dict[str, Any]]:
 
 
 def of_branch(ctx: GitContext, branch: str) -> list[dict[str, Any]]:
-    """Every freeze of this clone made on `branch`, in whichever tree: what its pull request's
-    merge reads, as `pullrequest.local_branch` names the branch."""
-    found = (store.read_json(path, default=None) for path in kept_files(ctx)) if branch else ()
+    """Every freeze of this clone made on `branch`, in whichever tree, as
+    `pullrequest.local_branch` names the branch."""
+    return [record for record in _all_live(ctx) if branch and record.get("branch") == branch]
+
+
+def _all_live(ctx: GitContext) -> list[dict[str, Any]]:
+    """Every freeze of this clone not lifted, of every tree, branch and card."""
+    found = (store.read_json(path, default=None) for path in kept_files(ctx))
     return [record for record in found if isinstance(record, dict) and record.get("card")
-            and record.get("branch") == branch and not record.get("lifted")]
+            and not record.get("lifted")]
 
 
 def ended(ctx: GitContext, card_id: str) -> list[str]:
@@ -167,9 +172,14 @@ def ended(ctx: GitContext, card_id: str) -> list[str]:
 
 
 def merged(ctx: GitContext, branch: str) -> list[str]:
-    """Remove every freeze made on `branch`, whose pull request has merged: its tests are the
-    trunk's now, and a change to them is measured from the merge-base."""
-    return _removed(ctx, lambda record: bool(branch) and record.get("branch") == branch)
+    """Remove every freeze made on `branch`, whose pull request has merged, where `branch` holds
+    its tests: they are the trunk's now, and a change to them is measured from the merge-base. One
+    whose tests went on with another branch of its tree stays until that one merges. Where git no
+    longer knows `branch`, its freezes go."""
+    known = _git(ctx, ["rev-parse", "--verify", "-q", f"{branch}^{{commit}}"])[0] == 0
+    return _removed(ctx, lambda record: bool(branch) and record.get("branch") == branch and (
+        not known or len(_blobs_at(ctx, branch, list(record.get("paths") or {})))
+        == len(record.get("paths") or {})))
 
 
 def _removed(ctx: GitContext, which) -> list[str]:
@@ -377,18 +387,24 @@ def changed_tests(ctx: GitContext, branch: str, left: str, head: str,
     found.update({rel: (left, True) for rel in changed if frozen_by_name(rel)})
     found.update({rel: (left, True) for rel in changed if PurePosixPath(rel).name in _SECTIONS
                   and _section_at(ctx, left, rel) != _section_at(ctx, head, rel)})
-    found.update({rel: off for rel, off in _off_their_blobs(ctx, branch, head).items()
+    found.update({rel: off for rel, off in _off_their_blobs(ctx, branch, head, changed).items()
                   if rel not in found})
     return dict(sorted(found.items()))
 
 
-def _off_their_blobs(ctx: GitContext, branch: str, head: str) -> dict[str, tuple[str, bool]]:
-    """Each test frozen on `branch` that `head` holds other than its frozen blob or not at all,
-    with that blob and whether `head` holds it."""
-    held = {rel: sha for record in of_branch(ctx, branch)
-            for rel, sha in (record.get("paths") or {}).items()}
+def _off_their_blobs(ctx: GitContext, branch: str, head: str,
+                     changed: list[str]) -> dict[str, tuple[str, bool]]:
+    """Each frozen test `head` holds other than every blob a freeze keeps for it, with one of those
+    blobs and whether `head` holds it. Any branch's freeze, since a tree changes branch after one
+    (frozen on `feat/live-ready`, edited and merged on `feat/12-intake`): one of another branch
+    where this diff changes it, one of `branch` also where `head` lacks it (deleted, renamed)."""
+    held: dict[str, set[str]] = {}
+    for record in _all_live(ctx):
+        for rel, sha in (record.get("paths") or {}).items():
+            if record.get("branch") == branch or rel in changed:
+                held.setdefault(rel, set()).add(str(sha))
     now = _blobs_at(ctx, head, list(held)) if held else {}
-    return {rel: (sha, rel in now) for rel, sha in held.items() if now.get(rel) != sha}
+    return {rel: (min(shas), rel in now) for rel, shas in held.items() if now.get(rel) not in shas}
 
 
 def changes_command(changes: dict[str, tuple[str, bool]], left: str) -> str:

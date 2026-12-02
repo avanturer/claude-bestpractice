@@ -197,6 +197,39 @@ class TestAMergeSettledEndsTheFreeze(TestsCase):
         self.assertEqual([], freeze.of_branch(self.ctx(), "feat/x"))
 
 
+class TestAFreezeHoldsWhicheverBranchTheTreeMovesTo(TestsCase):
+    """YooKassa, card 0023: frozen on `feat/live-ready`, its tests edited and merged from another
+    branch in the same tree. The merge read only the freezes of its own branch."""
+
+    def frozen_on(self, branch: str, rel: str = "tests/test_new.py") -> None:
+        card = plan.add(self.ctx(), "the new test", done_when="it passes").id
+        store.write_json(freeze.record_path(self.ctx(), card), {
+            "card": card, "tree": freeze._tree_id(self.ctx()), "branch": branch,
+            "acceptance": [rel], "paths": {rel: git(["hash-object", rel], self.repo)}})
+
+    def test_a_test_frozen_on_another_branch_edited_here_needs_a_review(self):
+        self.ready({"tests/test_new.py": NEW})
+        self.frozen_on("feat/live-ready")
+        self.change("tests/test_new.py", "def test_new():\n    pass\n")
+        self.accept()
+        self.assertIn("tests/test_new.py", self.needs_a_review())
+
+    def test_a_pull_request_that_leaves_another_branchs_frozen_test_merges_unreviewed(self):
+        self.write("tests/test_new.py", NEW)
+        self.frozen_on("feat/live-ready")
+        (self.repo / "tests" / "test_new.py").unlink()
+        self.ready({"src/app.py": "x = 1\n"})
+        self.assert_merges()
+
+    def test_a_merged_branch_that_does_not_hold_the_frozen_tests_keeps_the_freeze(self):
+        self.write("tests/test_new.py", NEW)
+        self.frozen_on("feat/x")
+        self.assertEqual([], freeze.merged(self.ctx(), "feat/x"))
+        self.assertEqual(1, len(freeze.of_branch(self.ctx(), "feat/x")))
+        self.commit("the frozen test, on the branch")
+        self.assertEqual(1, len(freeze.merged(self.ctx(), "feat/x")))
+
+
 class TestAnExistingTestRenamed(TestsCase):
     def test_renamed_and_weakened_is_read_as_the_merge_bases_test(self):
         """The second review's P3."""
