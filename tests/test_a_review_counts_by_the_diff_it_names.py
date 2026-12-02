@@ -203,10 +203,13 @@ class TestTheRefusalAsksForANewReviewer(ReviewCase):
         """Decision 0169: a later round is a new reviewer on what changed."""
         self.ready({"src/big.py": BIG})
         self.came_back("VERDICT: 0 blocking", "a1")
+        since_head = self.ctx().head
         self.change("src/big.py", BIG + "late = 1\n")
         self.accept()
         said = self.refused()
         self.assertIn("Spawn a new `independent-reviewer` in this pull request's tree", said)
+        self.assertIn(since_head[:8] + "\"", said)
+        self.assertNotIn("{since.head", said)
         self.assertNotIn("SendMessage", said)
 
     def test_after_a_blocking_one_too(self):

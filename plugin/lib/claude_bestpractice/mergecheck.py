@@ -483,10 +483,11 @@ def _how_to_review(since: _Since | None, head: str, blocking: dict[str, Any] | N
     if since.whole_because:
         return (f"{read}, but what changed since takes the whole diff again: "
                 f"{since.whole_because}. Spawn a new `independent-reviewer` in this pull request's "
-                "tree to read the whole diff again; its brief hands it the earlier findings, and its verdict naming the diff as "
-                "it stands is what counts")
+                "tree to read the whole diff again; its brief hands it the earlier findings, and its "
+                "verdict naming the diff as it stands is what counts")
     return (f"{read}; only what changed since needs reading. Spawn a new "
-            "`independent-reviewer` in this pull request's tree, prompted \"Review what changed since {since.head[:8]}\": its brief hands "
+            "`independent-reviewer` in this pull request's tree, prompted "
+            f"\"Review what changed since {since.head[:8]}\": its brief hands "
             f"it the command that shows what changed from {since.head[:8]} to {head[:8]} in the pull "
             "request's own files, and the earlier findings, and its verdict naming the diff as it "
             "stands is what counts")
