@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import calendar
 import json
-import os
 import re
 import subprocess
 import time
@@ -514,35 +513,6 @@ def _lift_the_tool_call_ceiling(ctx: GitContext) -> str:
     raw["max_tool_calls"] = 0
     store.write_json(path, raw, mode=0o644)
     return "the 2000-call ceiling this plugin set is off; set it yourself to bring it back"
-
-
-def _drop_the_witness_timeout(ctx: GitContext) -> str:
-    """The second ceiling this plugin invented, taken back out the same way.
-
-    v1.37.0 made the witness timeout configurable, which read as a fix and was not: the
-    300 seconds it lifted sat inside a 900-second Stop hook budget, so a repository that
-    raised it only moved the death of its run from our timeout to the harness's, where
-    there is no message at all. The setting could not deliver what it promised.
-
-    `config.save` writes every key, so the number is on disk in every repository that
-    saved a config while it existed — and leaving it there leaves a knob that does
-    nothing, which is worse than no knob. The ceiling comes from the hook budget now.
-    In the main checkout's copy, for the reason the step above gives.
-    """
-    from . import config
-
-    path = config.config_path(ctx)
-    raw = store.read_json(path, default=None)
-    # The key check is belt over braces and said so rather than dressed up as a rule:
-    # `repair` swallows what a step raises, so without it a config lacking the key would
-    # fail on `pop` and change nothing either way. No mutation can tell this line from its
-    # absence, which is why the test asserting it was deleted rather than kept.
-    if not isinstance(raw, dict) or "witness_timeout_seconds" not in raw:
-        return ""
-    raw.pop("witness_timeout_seconds")
-    store.write_json(path, raw, mode=0o644)
-    return ("`witness_timeout_seconds` is gone — it could not grant time the Stop hook "
-            "does not have; the ceiling now comes from the hook's own budget")
 
 
 def _carry_this_worktrees_tasks_home(ctx: GitContext) -> str:
@@ -1161,16 +1131,15 @@ def drop_untracked(tree: Path, paths: list[Path]) -> int:
 
     The one way a repair deletes in a working tree. A tracked file is the founder's commit:
     deleted, it sits in every tree as ` D` that no card claims, and the Stop gate refuses the
-    turn (repairs 0070, 0073). Nothing goes when git cannot say what it tracks."""
+    turn (repair 0073). Nothing goes when git cannot say what it tracks."""
     try:
         done = subprocess.run(["git", "--literal-pathspecs", "clean", "-f", "-d", "-x", "--",
                                *(str(path) for path in paths)],
                               cwd=str(tree), capture_output=True, encoding="utf-8",
-                              errors="surrogateescape", timeout=60,
-                              env={**os.environ, "LC_ALL": "C"})  # "Removing", untranslated
+                              errors="surrogateescape", timeout=60)
     except (OSError, subprocess.SubprocessError):
         return 0
-    return done.stdout.count("Removing ") if done.returncode == 0 else 0
+    return len(done.stdout.splitlines()) if done.returncode == 0 else 0
 
 
 def _put_back_a_config_set_aside(ctx: GitContext) -> str:
@@ -1964,9 +1933,6 @@ def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
     from . import config
 
     done = []
-    dropped = _drop_config_keys(ctx, _RETIRED_KEYS)
-    if dropped:
-        done.append(f"dropped {', '.join(dropped)} from {config.CONFIG_NAME}")
     for key in _RETIRED_KEYS:
         if config.asked_for(ctx, key) is not None:
             config.clear_switch(ctx, key)
@@ -1985,7 +1951,6 @@ def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
 # markers and the cards the skill check filed. Nothing reads any of them now.
 _CUT_TIER_B = ("stage-signals.json", "skill-findings.json", "skill-notices.json", "fuse.json",
                "auto-mode-denials.json")
-_CUT_CONFIG_KEYS = ("stage_override", "clean_rerun")
 _CUT_STAGE_DIR = "stage"
 _CUT_CARDS_FROM = "skillcheck"
 
@@ -1994,8 +1959,7 @@ def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
     """The state of the stage, the skill check, the fuse and the auto-mode notice, taken out.
 
     Tier B by name; the stage markers git does not track from every tree (`drop_untracked`); the
-    two config keys from the copy every tree reads; the
-    skill check's unclaimed cards to `withdrawn/`.
+    skill check's unclaimed cards to `withdrawn/`. Its two config keys are `config.RETIRED_KEYS`.
     """
     from . import plan
 
@@ -2004,32 +1968,17 @@ def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
         path.unlink()
     markers = sum(drop_untracked(root, [root / store.TIER_A_DIRNAME / _CUT_STAGE_DIR])
                   for root in _trees_of(ctx))
-    keys = _drop_config_keys(ctx, _CUT_CONFIG_KEYS)
     taken = plan.withdraw_filed(ctx, _CUT_CARDS_FROM, lambda _card: True)
     said = [f"{len(files)} file(s) of features cut by decision 0143 removed" if files else "",
             f"{markers} stage marker(s) removed" if markers else "",
-            f"{', '.join(keys)} dropped from the config: nothing reads them" if keys else "",
             f"{len(taken)} card(s) the skill check filed withdrawn" if taken else ""]
     return "; ".join(part for part in said if part)
 
 
-def _drop_config_keys(ctx: GitContext, retired: tuple[str, ...]) -> list[str]:
-    """The keys of `retired` the founder's `config.json` held, taken out of it, every other key
-    kept as they wrote it. One that does not parse is left alone."""
-    from . import config
-
-    path = config.config_path(ctx)
-    raw = store.read_json(path, default=None)
-    keys = [key for key in retired if isinstance(raw, dict) and key in raw]
-    if keys:
-        store.write_json(path, {key: value for key, value in raw.items() if key not in keys}, mode=0o644)
-    return keys
-
-
 def _let_go_of_the_cut_gates(ctx: GitContext) -> str:
     """What the gates decision 0145 deleted left behind: each loop's record of the scoped rules it
-    had loaded (`rules-in-context/`), which nothing reads now, and their switches in the main
-    checkout's `config.json`, which every session start named as unknown keys."""
+    had loaded (`rules-in-context/`), which nothing reads now. Their switches in `config.json`
+    are `config.RETIRED_KEYS`."""
     import shutil
 
     said = []
@@ -2037,9 +1986,6 @@ def _let_go_of_the_cut_gates(ctx: GitContext) -> str:
     if hostos.is_dir(loaded):
         shutil.rmtree(loaded, ignore_errors=True)
         said.append("dropped the record of which scoped rules each loop had loaded")
-    cut = _drop_config_keys(ctx, _CUT_KEYS)
-    if cut:
-        said.append(f"took {', '.join(cut)} out of config.json: their gates are gone")
     return "; ".join(said)
 
 
@@ -2126,26 +2072,19 @@ def _strip_kept_words(path: Path) -> int:
     return 1
 
 
-# The switches of the gates decision 0145 deleted.
-_CUT_KEYS = ("rules_in_context", "route_search", "commit_conventions", "max_repeat_signature",
-             "subagent_fanout", "research_fanout")
-
-
 def _take_out_what_card_0104_cut(ctx: GitContext) -> str:
     """Card 0104: a Stop that proves nothing writes nothing, no report on the disk is read as a
     run, and no decision is drafted from the founder's corrections. What each wrote goes: the
     attempts the Stop gate filed for a finish it could not prove, where no commit holds them (a
     committed one stays, and `attempts.load_all` no longer reads it); `unverified.jsonl` and the
-    board's `unverified-*` items, which no merge reads (decision 0144); the drafts' inbox;
-    `artifact_globs` from the config."""
+    board's `unverified-*` items, which no merge reads (decision 0144); the drafts' inbox.
+    `artifact_globs` is `config.RETIRED_KEYS`."""
     attempts = _remove_unproven_attempts(ctx)
     gone = _remove_tier_b(ctx, ("unverified.jsonl", "decision-inbox.jsonl", "decision-inbox.jsonl.lock"))
     dropped = _drop_unproven_items(ctx)
-    keys = _drop_config_keys(ctx, ("artifact_globs",))
     said = [f"{attempts} uncommitted unproven-finish attempt(s) removed" if attempts else "",
             f"removed {', '.join(gone)}" if gone else "",
-            f"{dropped} unverified board item(s) dropped" if dropped else "",
-            f"{', '.join(keys)} dropped from the config: nothing reads it" if keys else ""]
+            f"{dropped} unverified board item(s) dropped" if dropped else ""]
     return "; ".join(part for part in said if part)
 
 
@@ -2236,7 +2175,6 @@ _REPAIRS = {
     "0003-absorb-scratch-todos": (1, _absorb_scratch_todos),
     "0004-lift-the-tool-call-ceiling": (2, _lift_the_tool_call_ceiling),
     "0005-trees-into-the-no-prompt-zone": (3, _move_trees_into_the_no_prompt_zone),
-    "0006-drop-the-witness-timeout": (2, _drop_the_witness_timeout),
     "0011-close-shipped-cards": (1, _close_cards_whose_work_shipped),
     "0012-carry-worktree-tasks-home": (1, _carry_this_worktrees_tasks_home),
     "0013-restage-ledger-moves": (1, _restage_ledger_moves_git_lost),

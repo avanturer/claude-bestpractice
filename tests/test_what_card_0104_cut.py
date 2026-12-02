@@ -92,7 +92,7 @@ class TestTheRepairClearsWhatTheCutLeft(RepoCase):
         self.assertEqual(["review-s1-1"], ids)
         config = json.loads((self.repo / ".claude" / "claude-bestpractice" / "config.json")
                             .read_text(encoding="utf-8"))
-        self.assertNotIn("artifact_globs", config)
+        self.assertEqual(["junit.xml"], config["artifact_globs"], "the founder's file is not rewritten")
         self.assertEqual(["make", "test"], config["test_command"])
         self.assertIn("2 uncommitted", said)
 

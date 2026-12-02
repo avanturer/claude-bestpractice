@@ -108,9 +108,14 @@ its items below; the founder merges the chain whole.
 - **Release fixes** (v2.29.0, the chain's reviews): the state gate reads `sed`'s long options by
   any prefix GNU takes (`--expr`, `--fil`) and skips the number after `--line-length`; an edit's
   lines are the diff's hunks whatever `diff.interHunkContext` joins; `drop_untracked` counts
-  git's untranslated `Removing`; a signal that ends `claude-bp verify` while its suite is being
+  the lines git prints; a signal that ends `claude-bp verify` while its suite is being
   started still ends the suite. Decision 0164's number for the freeze is 0165, and the cuts'
   repairs are 0073 and 0074.
+- **No repair rewrites the founder's `config.json` to drop a key** (final review): the keys of
+  cut features (`artifact_globs`, `witness_timeout_seconds`, the switches of decisions 0143–0145)
+  are `config.RETIRED_KEYS`, read past in silence; repair 0006 goes, and 0064, 0065, 0066 and
+  0072 leave the file as it is. The shared repair test commits a config holding them.
+  `check_slop` fails when `git ls-files` does.
 - **A repair lives 30 days** (decision 0168): then one that touches Tier B alone goes with its
   tests. Eleven went (0007, 0009, 0016, 0018, 0024, 0028, 0029, 0035, 0036, 0042, 0043), and
   `inbox.drop_unread_boxes` with them. A clone whose last repair ran before

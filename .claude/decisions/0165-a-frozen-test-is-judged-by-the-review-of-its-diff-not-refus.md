@@ -26,8 +26,8 @@ Repairs 0060, 0063, 0067 and 0069 are deleted.
 The refusal guarded tests by the paths a write named, so it had to know every file a test could
 reach, every shell spelling of a write, and when the founder's word lifted it: 2374 lines of
 `freeze.py`, a repair per shape, and a word given mid-turn. The merge already needs a verdict
-naming its diff (0161); a changed test is one more fact on that route. 0158 rejected "Leaving it
-to the model": here an independent reviewer judges, and the merge gate blocks on its finding.
+naming its diff (0161); a changed test is one more fact on that route. It is not left to the
+model: an independent reviewer judges, and the merge gate blocks on its finding.
 
 ## Rejected
 - The write refusal beside the review: two guards of one thing, the larger one misfiring.

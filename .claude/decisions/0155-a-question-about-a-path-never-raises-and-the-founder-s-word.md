@@ -14,8 +14,7 @@ where a message sent mid-turn lands as a `queued_command` of `origin: human`. Th
 list, `config.APPROVAL_WORDS`. Text in a user entry beside a `tool_result`, a subagent's entry or a
 task notification is never the founder's word. **Only a hook reads a transcript, and only the
 `transcript_path` of its own event.** A command the session runs (`claude-bp freeze`) reads the
-record alone; `pre-tool` catches the words up on the Bash call that runs it
-(`founder.before_a_command`, `WAITING_COMMANDS`). Sweeps in `test_every_founder_word_is_read_one_way.py`
+record alone. Sweeps in `test_every_founder_word_is_read_one_way.py`
 fail on a transcript path made up rather than handed down, and on a CLI that names one.
 
 ## Why

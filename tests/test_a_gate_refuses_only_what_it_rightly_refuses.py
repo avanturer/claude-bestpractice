@@ -96,10 +96,12 @@ class TestWhatTheCutGatesLeft(RepoCase):
         said = migrate._let_go_of_the_cut_gates(self.ctx())
         self.assertFalse(loaded.exists())
         kept = json.loads(config_text(self.ctx()))
-        self.assertNotIn("route_search", kept)
-        self.assertNotIn("subagent_fanout", kept)
+        # The founder's committed file is not rewritten: their keys are read past in silence.
+        self.assertEqual((False, 2), (kept["route_search"], kept["subagent_fanout"]))
         self.assertFalse(kept["lint_on_edit"])
-        self.assertIn("route_search", said)
+        self.assertIn("scoped rules", said)
+        from claude_bestpractice import config
+        self.assertEqual([], config.load_checked(self.ctx())[1])
         self.assertEqual("", migrate._let_go_of_the_cut_gates(self.ctx()), "it runs once")
 
 

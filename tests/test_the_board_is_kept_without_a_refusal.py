@@ -85,8 +85,7 @@ class TestTheUpgradeClearsWhatTheyLeft(StopCase):
         said = migrate._REPAIRS["0065-clear-what-the-stop-refusals-left"][1](self.ctx())
 
         kept = json.loads(config.config_path(self.ctx()).read_text(encoding="utf-8"))
-        self.assertNotIn("scope_drift_block", kept)
-        self.assertNotIn("compare_dependencies", kept)
+        self.assertEqual((False, True), (kept["scope_drift_block"], kept["compare_dependencies"]))
         self.assertEqual(False, kept["leases_enabled"])
         self.assertIsNone(config.asked_for(self.ctx(), "scope_drift_block"))
         self.assertFalse(store.tier_b(self.ctx(), "settled-drift.json").exists())

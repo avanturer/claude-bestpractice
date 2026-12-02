@@ -950,10 +950,17 @@ def is_set(ctx: GitContext, key: str) -> bool:
 
 
 # Keys of a feature that is gone, read past in silence: an old config.json still holds them, and
-# the file is the founder's, committed, so no repair rewrites it. `loop_detect` went with the
-# cycle detector, which refused paced polls and fresh edits and caught no loop the replay held
-# (card 0107).
-RETIRED_KEYS = frozenset({"loop_detect"})
+# the file is the founder's, committed, so no repair rewrites it (a rewrite left it ` M` in every
+# tree). `loop_detect` went with the cycle detector (card 0107), `artifact_globs` with reports
+# read as runs (card 0104), `witness_timeout_seconds` with the configurable ceiling (#158), the
+# Stop refusals' switches with decision 0144, the stage's with 0143, the cut gates' with 0145.
+RETIRED_KEYS = frozenset({
+    "loop_detect", "artifact_globs", "witness_timeout_seconds",
+    "compare_dependencies", "scope_drift_block",
+    "stage_override", "clean_rerun",
+    "rules_in_context", "route_search", "commit_conventions", "max_repeat_signature",
+    "subagent_fanout", "research_fanout",
+})
 
 
 def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:

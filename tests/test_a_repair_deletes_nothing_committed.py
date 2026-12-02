@@ -1,7 +1,8 @@
 """No repair deletes a file the founder committed (#468 review).
 
-Repairs 0070 and 0073 removed committed files: every tree was left with a ` D` no card claims,
-and the Stop gate refused the turn. A repository where the files of `WRITTEN`, what the repairs
+Repair 0073 and one in card 0101 that never shipped removed committed files: every tree was left
+with a ` D` no card claims, and the Stop gate refused the turn. Repair 0072 rewrote the committed
+`config.json` to drop a retired key and left it ` M`: a retired key is `config.RETIRED_KEYS`. A repository where the files of `WRITTEN`, what the repairs
 that delete in a tree take away, are committed, in the main checkout and a linked tree, runs
 every repair of `migrate._REPAIRS` and is left clean. A repair that deletes in a tree goes
 through `migrate.drop_untracked`; a file it deletes is added to `WRITTEN` with it. A repair
@@ -24,13 +25,16 @@ A = store.TIER_A_DIRNAME
 # What earlier versions wrote into a tree, by the repair that takes it away.
 WRITTEN = {
     f"{A}/reviews/20261130-1200.md": "# review\n",                   # 0073
-    # Repair 0070 moved a committed record out of the rules; it went with card 0101, and none does.
+    # A repair in card 0101, never shipped, moved a committed record out of the rules; none does.
     ".claude/rules/decisions/0001-a-decision.md": "# A decision\n",
     f"{A}/stage/reached-3.json": "{}\n",                             # 0064
     f"{A}/review-dismissed.json": "{}\n",                            # 0065
     f"{A}/checkpoints/20261130-1200.md": "# checkpoint\n",           # 0025
     f"{A}/attempts/0001-tried.md": "# tried\n",                      # 0046
     # 0026: a red record of a run that never reached the code (0041 and 0044 drop it the same way).
+    # 0064, 0065, 0066, 0072: a key of a cut feature in the founder's committed config.
+    f"{A}/config.json": json.dumps({"artifact_globs": ["junit.xml"], "stage_override": "traction",
+                                    "route_search": False, "scope_drift_block": False}),
     f"{A}/failing-suite.json": json.dumps({"command": ["python3", "-m", "pytest"],
                                            "tail": "No module named pytest", "executed": 0}),
 }

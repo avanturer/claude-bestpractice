@@ -143,7 +143,7 @@ def python_files(paths: list[str] | None) -> list[pathlib.Path]:
     nested = _scope.nested_worktrees(ROOT)
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.py"],
-        cwd=ROOT, capture_output=True, text=True).stdout.split("\0")
+        cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\0")
     return [
         p
         for p in (ROOT / rel for rel in sorted(set(listed)) if rel)
