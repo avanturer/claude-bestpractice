@@ -28,7 +28,6 @@ command.
 from __future__ import annotations
 
 import calendar
-import hashlib
 import json
 import re
 import subprocess
@@ -2161,114 +2160,6 @@ def _stamp_the_diff_each_merge_word_named(ctx: GitContext) -> str:
         if stamped else ""
 
 
-def _restamp_freezes_by_their_grammar(ctx: GitContext) -> str:
-    """Freezes recorded before a runner's config was read by its file's grammar (card 0044).
-
-    Their section stamps hash the lines a prefix reader kept, which `freeze.section_hash` no longer
-    makes, so a standing freeze over a `pyproject.toml`, `setup.cfg` or `tox.ini` read as moved
-    and the Stop gate refused its tree's every run. A stamp the old reader still agrees with is
-    stamped again by the new one; one it does not agree with was moved before the upgrade, and
-    stays moved. A `vite.config.*`, a runner's file from now on, is frozen as it stands: whether
-    it changed since the freeze cannot be known.
-    """
-    restamped = 0
-    for path, record, tree in _standing_freezes(ctx):
-        fresh = _stamped_by_grammar(tree, record)
-        if fresh != record:
-            store.write_json(path, fresh)
-            restamped += 1
-    return f"re-stamped {restamped} test freeze(s) by their config files' grammar" if restamped else ""
-
-
-def _standing_freezes(ctx: GitContext):
-    """(file, record, tree) of each freeze not lifted whose tree is still there."""
-    from . import freeze
-    from .gitctx import GitError, resolve
-
-    for path in freeze.kept_files(ctx):
-        record = store.read_json(path, default=None)
-        if not isinstance(record, dict) or record.get("lifted") or not record.get("worktree"):
-            continue
-        try:
-            tree = resolve(str(record["worktree"]))
-        except GitError:
-            continue
-        yield path, record, tree
-
-
-def _take_tests_out_of_a_freezes_product(ctx: GitContext) -> str:
-    """Freezes recorded before one classifier said what a test is (card 0047, decision 0140).
-
-    Their `product` snapshot (decision 0126) holds a changed file only the runners' rules call a
-    test (`app/tests.py`, `src/FooTest.java`, `spec/models/user_spec.rb`) as product code, which
-    the freeze now leaves out: the snapshot never matched again, and the card's tests could not be
-    amended without `+refreeze`. Each such file is taken out of it; every other entry stands, so a
-    product file changed since the freeze still ends the amending.
-    """
-    from . import freeze
-
-    mended = 0
-    for path, record, tree in _standing_freezes(ctx):
-        then = record.get("product")
-        if not isinstance(then, dict):
-            continue
-        product = {rel: blob for rel, blob in then.items() if not freeze._test_side(tree, rel)}
-        if product != then:
-            store.write_json(path, {**record, "product": product})
-            mended += 1
-    return f"took tests out of {mended} test freeze(s)' product snapshot" if mended else ""
-
-
-def _a_freeze_per_card(ctx: GitContext) -> str:
-    """Freezes kept one per tree, `freezes/<tree>.json`, before a freeze was kept per tree and card
-    (#438, #445): nothing reads that name now, so each is moved to its card's, lifted ones too,
-    for `freeze._lifted_for` reads the founder's word given for that card. Where the card's file
-    is already there it is the newer, and the old one goes. A session still on the old code reads
-    only the old name, and sees no freeze until it upgrades; what it freezes there afterwards is
-    read by this code too (`freeze._tree_file`)."""
-    from . import freeze
-
-    moved = 0
-    for path in freeze.kept_files(ctx):
-        record = store.read_json(path, default=None) if re.fullmatch(r"[0-9a-f]{12}", path.stem) \
-            else None
-        card = str(record.get("card") or "") if isinstance(record, dict) else ""
-        if not card:
-            continue
-        target = path.with_name(freeze.file_name(path.stem, card))
-        if hostos.exists(target):
-            hostos.unlink(path)
-        else:
-            hostos.replace(path, target)
-        moved += 1
-    return f"kept {moved} test freeze(s) by their tree and card" if moved else ""
-
-
-def _let_go_of_helpers_no_frozen_test_reaches(ctx: GitContext) -> str:
-    """Freezes made before 2.27.2 held every helper in a test directory changed since the
-    baseline, another planner's and a closed card's among them, and refused writes to those as
-    frozen for their card until it closed (#455). Each standing freeze lets go of what its
-    acceptance tests do not reach now (`freeze._frozen_set`); it gains nothing, so nothing the
-    implementer may have changed is stamped. A freeze with any held file moved is left as it
-    stands: what its tests reach cannot be read off files that are no longer what was frozen."""
-    from . import freeze
-
-    narrowed = 0
-    for path, record, tree in _standing_freezes(ctx):
-        held = record.get("paths")
-        acceptance = record.get("acceptance")
-        if not isinstance(held, dict) or not isinstance(acceptance, list) or not acceptance \
-                or freeze.blob_hashes(tree, list(held)) != held:
-            continue
-        keep = set(freeze._frozen_set(tree, [str(rel) for rel in acceptance], freeze._listed(tree)))
-        paths = {rel: blob for rel, blob in held.items() if rel in keep}
-        if paths != held:
-            store.write_json(path, {**record, "paths": paths})
-            narrowed += 1
-    return (f"let go of the helpers no frozen test reaches in {narrowed} test freeze(s)"
-            if narrowed else "")
-
-
 # The switches of refusals decision 0144 deleted, and the state they kept: the drift the Stop gate
 # had given up on, by session.
 _RETIRED_KEYS = ("compare_dependencies", "scope_drift_block")
@@ -2303,58 +2194,6 @@ def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
     if drop_untracked(ctx.worktree_root, [store.tier_a(ctx, _DISMISSED)]):
         done.append(f"removed {_DISMISSED}")
     return "; ".join(done)
-
-
-_VITE_CONFIG = re.compile(r"^vite\.config\.[cm]?[jt]s$")
-
-
-def _stamped_by_grammar(tree: GitContext, record: dict) -> dict:
-    """`record` with each section stamp the old reader still agrees with made by the new one, and
-    each `vite.config.*` of `tree` frozen by its bytes now."""
-    from . import freeze
-
-    sections = dict(record.get("sections") or {})
-    for rel, stamp in sections.items():
-        try:
-            text = (tree.worktree_root / rel).read_text(encoding="utf-8", errors="surrogateescape")
-        except OSError:
-            continue
-        if _stamp_before_0044(rel, text) == stamp:
-            sections[rel] = freeze.section_hash(rel, text)
-    paths = dict(record.get("paths") or {})
-    vite = [rel for rel in freeze._listed(tree)
-            if _VITE_CONFIG.match(PurePosixPath(rel).name) and rel not in paths]
-    paths.update(freeze.blob_hashes(tree, vite, write=True))
-    return {**record, "sections": sections, "paths": paths}
-
-
-# The section headers the reader before card 0044 kept lines under, by line prefix.
-_PREFIXES_BEFORE_0044 = {"pyproject.toml": "[tool.pytest", "setup.cfg": "[tool:pytest]",
-                         "tox.ini": "[pytest]"}
-_HEADER_BEFORE_0044 = re.compile(r"^\s*\[\[?[^\[\]=\"']+\]\]?\s*(?:#.*)?$")
-
-
-def _stamp_before_0044(rel: str, text: str) -> str:
-    """A section's stamp as `freeze.section_hash` made it before card 0044. Only here, to tell
-    whether a stamp it made still holds: `package.json` was read as JSON then as now, and a file
-    that was not JSON stamped "unreadable"."""
-    prefix = _PREFIXES_BEFORE_0044.get(PurePosixPath(rel).name)
-    if prefix is None:
-        from . import freeze
-
-        try:
-            json.loads(text)
-        except ValueError:
-            return "unreadable"
-        return freeze.section_hash(rel, text)
-    kept: list[str] = []
-    inside = False
-    for line in text.splitlines():
-        if _HEADER_BEFORE_0044.match(line):
-            inside = line.strip().startswith(prefix)
-        if inside and line.strip():
-            kept.append(line.rstrip())
-    return hashlib.sha1("\n".join(kept).encode("utf-8", "surrogateescape")).hexdigest()
 
 
 # What decision 0143 cut left behind: the files only the stage probe, the skill check, the fuse and
@@ -2672,16 +2511,12 @@ _REPAIRS = {
     "0057-stamp-the-diff-each-merge-word-named": (2, _stamp_the_diff_each_merge_word_named),
     "0058-close-settled-hand-offs": (1, _close_hand_offs_a_settled_pull_request_left),
     "0059-forget-switches-a-second-reader-recorded": (1, _forget_switches_a_second_reader_recorded),
-    "0060-restamp-freezes-by-their-grammar": (1, _restamp_freezes_by_their_grammar),
     "0062-scrub-the-founders-kept-words-again": (2, _scrub_the_founders_kept_words),
-    "0063-take-tests-out-of-a-freezes-product": (1, _take_tests_out_of_a_freezes_product),
     "0064-take-out-what-the-cut-features-left": (1, _take_out_what_the_cut_features_left),
     "0065-clear-what-the-stop-refusals-left": (1, _clear_what_the_stop_refusals_left),
     "0066-let-go-of-the-cut-gates": (1, _let_go_of_the_cut_gates),
-    "0067-a-freeze-per-card": (1, _a_freeze_per_card),
     "0068-take-harness-blocks-off-the-founders-words":
         (1, _take_harness_blocks_off_the_founders_words),
-    "0069-let-go-of-helpers-no-frozen-test-reaches": (1, _let_go_of_helpers_no_frozen_test_reaches),
     "0072-take-out-what-card-0104-cut": (1, _take_out_what_card_0104_cut),
     "0073-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
     "0074-let-go-of-the-task-map": (1, _let_go_of_the_task_map),

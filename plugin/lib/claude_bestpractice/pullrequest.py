@@ -454,12 +454,18 @@ def _number_unheard(record: dict[str, Any]) -> bool:
 
 def settle(ctx: GitContext, branch: str, state: str, by: str = "") -> None:
     """Discharge the obligation — merged, or closed without merging. `by` says how, where that
-    is not GitHub's word or the trunk's (`GONE`). Its hand-off leaves the board with it."""
+    is not GitHub's word or the trunk's (`GONE`). Its hand-off leaves the board with it, and
+    merged, the freezes of its branch (`freeze.merged`): by this gate, on GitHub's page or by
+    `--auto`."""
+    from . import freeze
+
     record = _record_of(ctx, branch)
     if record and record.get("state") == OPEN:
         _write(ctx, {**record, "state": state, "settled_at": time.time(),
                      **({SETTLED_BY: by} if by else {})})
         _close_hand_offs(ctx, {branch, local_branch(record)})
+        if state == MERGED:
+            freeze.merged(ctx, local_branch(record))
 
 
 # How the board item the Stop gate files at a hand-off begins, the branch after it.

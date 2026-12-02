@@ -19,7 +19,7 @@ from pathlib import Path
 
 from helpers import RepoCase, add_origin, git
 
-from claude_bestpractice import delivery, freeze, gitctx, gitpolicy, options, sessions, worktree
+from claude_bestpractice import delivery, gitctx, gitpolicy, options, sessions, worktree
 
 
 class _Trunks(RepoCase):
@@ -37,7 +37,7 @@ class _Trunks(RepoCase):
         """What every reader of the trunk says, side by side."""
         ctx = self.ctx()
         found = gitctx.trunk(ctx)
-        return {"name": found.name, "ref": found.ref, "freeze": freeze._trunk(ctx),
+        return {"name": found.name, "ref": found.ref,
                 "worktree": worktree._trunk_of(self.repo).ref,
                 "on_trunk": str(gitpolicy.on_trunk(ctx))}
 
@@ -49,7 +49,7 @@ class TestTheTrunkIsTheOneGitNames(_Trunks):
         self.assertTrue(origin.exists())
         tip = self.on_a_branch()
         said = self.readers()
-        self.assertEqual({"name": "develop", "ref": "origin/develop", "freeze": "origin/develop",
+        self.assertEqual({"name": "develop", "ref": "origin/develop",
                           "worktree": "origin/develop", "on_trunk": "False"}, said)
         self.assertEqual(tip, sessions.branch_point(self.ctx()))
         self.assertEqual(tip, gitctx.fork_point(self.ctx()))
@@ -60,7 +60,7 @@ class TestTheTrunkIsTheOneGitNames(_Trunks):
         git(["branch", "-m", "main", "develop"], self.repo)
         git(["config", "init.defaultBranch", "develop"], self.repo)
         tip = self.on_a_branch()
-        self.assertEqual({"name": "develop", "ref": "develop", "freeze": "develop",
+        self.assertEqual({"name": "develop", "ref": "develop",
                           "worktree": "develop", "on_trunk": "False"}, self.readers())
         ctx = self.ctx()
         self.assertEqual(tip, sessions.branch_point(ctx))
@@ -72,13 +72,13 @@ class TestTheTrunkIsTheOneGitNames(_Trunks):
         git(["branch", "-m", "main", "develop"], self.repo)
         add_origin_named(self.repo, self.tmp, "develop")
         git(["update-ref", "-d", "refs/remotes/origin/HEAD"], self.repo)
-        self.assertEqual({"name": "", "ref": "", "freeze": "", "worktree": "",
+        self.assertEqual({"name": "", "ref": "", "worktree": "",
                           "on_trunk": "False"}, self.readers())
 
     def test_a_clone_whose_remote_head_is_main(self):
         add_origin(self.repo, self.tmp)
         tip = self.on_a_branch()
-        self.assertEqual({"name": "main", "ref": "origin/main", "freeze": "origin/main",
+        self.assertEqual({"name": "main", "ref": "origin/main",
                           "worktree": "origin/main", "on_trunk": "False"}, self.readers())
         self.assertEqual(tip, sessions.branch_point(self.ctx()))
 
@@ -89,7 +89,7 @@ class TestTheTrunkIsTheOneGitNames(_Trunks):
         self.assertEqual("trunk-of-ours", gitctx.trunk(self.ctx()).name)
 
     def test_a_repository_with_no_remote_is_on_its_trunk(self):
-        self.assertEqual({"name": "main", "ref": "main", "freeze": "",
+        self.assertEqual({"name": "main", "ref": "main",
                           "worktree": "main", "on_trunk": "True"}, self.readers())
 
     def test_no_remote_and_a_branch_that_tracks_a_local_one(self):

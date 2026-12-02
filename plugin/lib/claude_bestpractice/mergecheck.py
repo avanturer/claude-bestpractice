@@ -441,15 +441,21 @@ def _risky_kinds(path: str) -> list[str]:
 
 def _route(ctx: GitContext, record: dict[str, Any], diff: _Diff, branch: str, patch: str,
            judged: Judged) -> None:
-    """A diff past the short path needs a reviewer's verdict naming it as it stands: after a
-    review of the branch came back, one of what changed since (`_since_the_last_review`)."""
+    """A diff past the short path, or one that changes a test (`freeze.changed_tests`), needs a
+    reviewer's verdict naming it as it stands: after a review of the branch came back, one of what
+    changed since (`_since_the_last_review`)."""
+    if patch and patch in _named(ctx, branch):
+        return
     lines = logic_lines(ctx, diff)
     places = risky_places(diff.changed, ctx)
-    if (lines <= FULL_PATH_LOGIC_LINES and not places) or (patch and patch in _named(ctx, branch)):
+    tests = _tests_changed(ctx, branch, diff.trunk, diff.head, diff.changed)[0]
+    if lines <= FULL_PATH_LOGIC_LINES and not places and not tests:
         return
     why = [f"it changes {lines} lines of logic (the short path ends at "
            f"{FULL_PATH_LOGIC_LINES})"] if lines > FULL_PATH_LOGIC_LINES else []
     why += [f"it touches {kind} ({', '.join(paths[:3])})" for kind, paths in places.items()]
+    why += [f"it changes tests, which a reviewer reads at any size ({', '.join(list(tests)[:3])})"] \
+        if tests else []
     since = _since_the_last_review(ctx, record, branch, diff.head, patch)
     judged.problems.append(f"{UNREVIEWED}: {'; '.join(why)}. Such a change takes the full path: "
                            + _how_to_review(since, diff.head))
@@ -653,6 +659,8 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
     brief = "\n\n".join(filter(None, (_named_line(patch), _review_brief(
         since, _hand_over_findings(ctx, ctx.branch, since)))))
+    tests = _tests_line(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
+    brief = "\n\n".join(filter(None, (brief, tests)))
     decided = _decisions_on(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
     brief = "\n\n".join(filter(None, (brief, decided)))
     try:
@@ -676,6 +684,42 @@ def _named_line(patch: str) -> str:
     return (f"The current diff of this tree: `{patch[:8]}`. End with `VERDICT: <n> blocking on "
             f"{patch[:8]}` only where you read that diff; a review of a plan or a design names no "
             "id, and counts for no merge.")
+
+
+def _tests_line(ctx: GitContext, record: dict[str, Any], room: int) -> str:
+    """What a reviewer's brief says of the tests the diff at this tree's HEAD changes
+    (`freeze.changed_tests`), within `room`: the question each change answers and the command
+    that shows them, never their text. "" for none."""
+    from . import freeze
+
+    trunk = _trunk(ctx, record, str(record.get("base") or "main"))
+    changed = _numstat(ctx, [f"{trunk}...HEAD"]) if trunk else {}
+    changes, left = _tests_changed(ctx, ctx.branch, trunk, "HEAD", changed) if changed else ({}, "")
+    if not changes:
+        return ""
+    head = (f"This diff changes {len(changes)} test file(s) or runner section(s). Of each change "
+            "ask: is a test weakened — an assert loosened or gone, its parameters narrowed, a skip "
+            "or xfail added, the project's own package mocked, a branch on `TESTING` or "
+            "`PYTEST_CURRENT_TEST`? A weakened test is a blocking finding. The changes")
+    items = list(changes.items())
+    for kept in range(len(items), 0, -1):
+        rest = f"; {len(items) - kept} more are among `git diff {left[:12]} HEAD`" \
+            if kept < len(items) else ""
+        text = f"{head}: `{freeze.changes_command(dict(items[:kept]), left)}`{rest}."
+        if len(text) <= room:
+            return text
+    text = f"{head} are among `git diff {left[:12]} HEAD`."
+    return text if len(text) <= room else ""
+
+
+def _tests_changed(ctx: GitContext, branch: str, trunk: str, head: str,
+                   changed: dict[str, int]) -> tuple[dict[str, tuple[str, bool]], str]:
+    """(`freeze.changed_tests` of the diff from `trunk` to `head`, the merge-base it is read
+    from); ({}, "") where git names no merge-base."""
+    from . import freeze
+
+    left = (_git(ctx, ["merge-base", trunk, head]) or "").strip() if trunk and head else ""
+    return (freeze.changed_tests(ctx, branch, left, head, sorted(changed)) if left else {}), left
 
 
 def _decisions_on(ctx: GitContext, record: dict[str, Any], room: int) -> str:

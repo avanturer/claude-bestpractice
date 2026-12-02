@@ -551,15 +551,10 @@ def cmd_verify(ctx) -> int:
 
 def cmd_freeze(ctx, args) -> int:
     """Freeze a card's acceptance tests in this tree before the code, or show every card's freeze
-    here, lift one or restore them. Once the code has begun, lifting and replacing a card's freeze
-    are the founder's: `+refreeze` (decision 0121)."""
+    here. A change to them after waits at the merge for a reviewer's verdict (decision 0164)."""
     from claude_bestpractice import freeze
 
-    if args.lift:
-        code, lines = freeze.lift(ctx, args.card, hookio.current_session_id(os.getcwd()))
-    elif args.restore:
-        code, lines = freeze.restore(ctx)
-    elif args.card:
+    if args.card:
         code, lines = freeze.freeze(ctx, args.card, args.tests, args.refactor,
                                     hookio.current_session_id(os.getcwd()))
     else:
@@ -843,18 +838,12 @@ def main() -> int:
                        "tree's red suite record; it takes as long as that suite does")
     frozen = sub.add_parser(
         "freeze", help="freeze a card's acceptance tests in this tree before the code, one freeze "
-                       "per card; once the code has begun, lifted or replaced only on the "
-                       "founder's `+refreeze`")
+                       "per card; a change to them after waits at the merge for a reviewer")
     frozen.add_argument("card", nargs="?", default="", help="the card whose tests these are")
     frozen.add_argument("tests", nargs="*",
                         help="the acceptance test files (default: tests changed since the baseline)")
     frozen.add_argument("--refactor", action="store_true",
                         help="tests of behaviour that stays: green now, on the baseline's code")
-    frozen.add_argument("--lift", action="store_true",
-                        help="take the card's freeze away (`+refreeze`); the card is needed where "
-                             "several cards' freezes stand")
-    frozen.add_argument("--restore", action="store_true",
-                        help="put back each frozen file changed since, as it was frozen")
     rules = sub.add_parser(
         "policy", help="keep auto mode told what this repository is, and name dead rules")
     rules.add_argument("--apply", action="store_true", help="write it, rather than showing it")

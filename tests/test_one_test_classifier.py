@@ -13,7 +13,6 @@ unittest and `node --test` themselves on generated names.
 
 from __future__ import annotations
 
-import json
 import os
 import random
 import re
@@ -26,9 +25,7 @@ from pathlib import Path
 
 from helpers import RepoCase  # noqa: F401  (puts the plugin's library on the path)
 
-from claude_bestpractice import (evidence, freeze, migrate, onboard, safetynet, testcount)
-
-from test_the_tests_are_frozen_before_the_code import NEW_SYMBOL, FrozenCase
+from claude_bestpractice import evidence, freeze, onboard, safetynet, testcount
 
 TEST_BODY = "def test_a():\n    pass\n"
 CASE_BODY = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n"
@@ -253,31 +250,6 @@ class TestNodeItselfAgrees(_Tree):
             self.put(rel, _REPORT)
         said = {rel for rel in names if "node" in testcount.runners_of(rel)}
         self.assertEqual(_node_runs(self.root), said)
-
-
-class TestAFreezeRecordedBeforeKeepsItsWindow(FrozenCase):
-    """A freeze standing at the upgrade took `app/tests.py` (Django's, unittest's) for product
-    code; the freeze now leaves it out, so its snapshot never matched and its card's tests could
-    not be amended. Repair 0063 takes it out of the snapshot, and nothing else."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.write("tests/test_new.py", NEW_SYMBOL)
-        self.frozen("tests/test_new.py")
-        record = self.record()
-        record["product"] = {**record["product"], "app/tests.py": "0" * 40}
-        freeze.store.write_json(freeze.record_path(self.ctx(), self.card), record)
-
-    def test_the_window_opens_again_after_the_repair(self):
-        self.assertFalse(freeze.amendable(self.ctx(), self.record()))
-        self.assertTrue(migrate._take_tests_out_of_a_freezes_product(self.ctx()))
-        self.assertTrue(freeze.amendable(self.ctx(), self.record()))
-        self.assertEqual("", migrate._take_tests_out_of_a_freezes_product(self.ctx()))
-
-    def test_product_code_changed_before_the_upgrade_still_closes_it(self):
-        self.write("app/core.py", "def old():\n    return 2\n")
-        migrate._take_tests_out_of_a_freezes_product(self.ctx())
-        self.assertFalse(freeze.amendable(self.ctx(), self.record()))
 
 
 if __name__ == "__main__":

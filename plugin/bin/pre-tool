@@ -59,10 +59,10 @@ GUARDED_TIER_A = {
 PROTECTED_STATE = tuple(GUARDED_TIER_A)
 # And in Tier B, by name under it:
 GUARDED_TIER_B = {
-    config.SWITCH_REQUESTS: "the founder's grants: gate switches and the merge, release, migration, "
-                            "refreeze and nopr words",
+    config.SWITCH_REQUESTS: "the founder's grants: gate switches and the merge, release, migration "
+                            "and nopr words",
     founder.WORDS: "the founder's recorded words",
-    freeze.DIRNAME: "a card's frozen tests: deleted, they may be edited",
+    freeze.DIRNAME: "a card's frozen tests: deleted, a change to one merges unreviewed",
     evidence.GREEN_DIR: "a branch's passing run, which the merge gate takes as evidence",
     evidence.RUN_FILE: "that a suite ran on a branch",
     mergecheck.REVIEWS_DIR: "the reviews a merge needs",
@@ -1923,13 +1923,6 @@ def main() -> None:
         if carried:
             hookio.deny_tool(founder.written_for_a_turn_refusal("shell line's `claude`", carried)
                              + REFUSAL_IS_YOURS)
-    # A command that waits for the founder's word reads only the record, never a transcript: what
-    # would name one to it is its environment, the session's to set (decision 0155). So a word
-    # sent mid-turn is read back here, from the transcript the harness named, before it runs.
-    if event.tool_name == "Bash":
-        founder.before_a_command(ctx, event.session_id, event.transcript_path,
-                                 str(event.tool_input.get("command", "")))
-
     # No record means SessionStart never ran, or something deleted it: re-registered, and
     # enforcing goes on. Allowing here — the previous behaviour — made every gate in this
     # file switch off for any session whose record went missing, so the secret scan and the
@@ -2770,17 +2763,8 @@ def main() -> None:
                     "own and run the rest without naming it."
                 )
 
-        # The cards' acceptance tests, each card's frozen in this tree before its code: the code
-        # makes them pass, an edit to them does not. A small Tier B read per card frozen here;
-        # only a section file being written is hashed (decision 0121). What the founder's word
-        # lifted is told to the session.
-        held, lifted = freeze.refusal(ctx, writing_now, event.tool_name, ti, event.session_id,
-                                      event.transcript_path)
-        if held:
-            deny(ctx, rec, held)
-        if lifted:
-            noted.append(lifted)
-        # And a risky path written with nothing frozen: said once per tree, refused never (#428).
+        # A risky path written with nothing frozen: said once per tree, refused never (#428). A
+        # frozen test is not refused here: the merge asks a review of a change to it (decision 0164).
         risk_noted = freeze.unplanned_risk(ctx, writing_now)
 
         protected = [rel for rel in writing_now if _protected_state(rel)]

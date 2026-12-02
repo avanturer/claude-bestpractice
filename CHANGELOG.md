@@ -74,6 +74,19 @@ its items below; the founder merges the chain whole.
 - **Repair 0072** deletes the uncommitted «Finished without proof» attempts in every tree,
   `unverified.jsonl`, `decision-inbox.jsonl`, `unverified-*` items and `artifact_globs`. A
   committed one stays and is no longer read. Repairs 0008, 0010, 0039 and 0045 are deleted.
+- **A frozen test is judged by the review of its diff, not refused at write** (card 0106, decision
+  0164). `claude-bp freeze` still runs the tests, refuses ones that pass, and keeps each one's
+  blob. Gone: the write refusal, `+refreeze`, `--lift`, `--restore`, the amend window, the walk
+  of helpers a test reaches, and the Stop's verdict over a moved freeze. At the merge, at any size,
+  an `independent-reviewer` is needed when the diff changes or deletes a test the merge-base had,
+  holds a frozen test other than by its blob or not at all (deleted, renamed), touches a runner's
+  file by its name (`conftest.py`, `pytest.toml`, `vite.config.*`, `.mocharc*`, …), or moves a
+  runner's section (`pyproject.toml`, `setup.cfg`; `package.json` jest, mocha and `test*` scripts). Its brief carries the
+  command that shows those changes and asks whether a test is weakened; a weakened test is a
+  blocking finding. `claude-bp freeze` refuses on a detached HEAD, and on the trunk under
+  `protect_trunk`. A freeze lives until its pull request is settled merged, here or on GitHub's
+  page (`pullrequest.settle`); withdrawing its card ends it. Cost: before the merge, the Stop counts green on a weakened test. No repair: a
+  lifted freeze is skipped where it is read. Repairs 0060, 0063, 0067 and 0069 are deleted.
 
 ## v2.28.0
 

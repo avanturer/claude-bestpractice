@@ -1652,7 +1652,6 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
         landed, refused = _close_every_copy(ctx, task_id, session_id)
     if landed is None:
         return None, refused
-    _unfreeze(ctx, landed.id)
 
     # Whoever was waiting on this is waiting right now, in a session that will not be
     # restarted for hours. `startable` already answers "what can begin"; nobody reads it
@@ -1671,8 +1670,8 @@ def complete(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task 
 
 
 def _unfreeze(ctx: GitContext, task_id: str) -> None:
-    """A card done or withdrawn ends the freeze of its tests in every tree: the work it guarded
-    is finished, and no word of the founder's is owed for that (decision 0121). A pause keeps it."""
+    """A card withdrawn ends the freeze of its tests in every tree: no pull request carries its
+    work. A card done keeps it until its branch merges, and a pause keeps it (decision 0164)."""
     from . import freeze
 
     with contextlib.suppress(OSError):

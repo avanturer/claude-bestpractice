@@ -543,11 +543,6 @@ def verify(ctx: GitContext, changed: list[str], command: list[str] | None = None
     """
     if not changed:
         return Verdict(True, "no changes to verify")
-    # A run over acceptance tests changed since they were frozen proves what the edit made them
-    # say, not the code (decision 0121).
-    shifted = freeze.moved(ctx)
-    if shifted:
-        return Verdict(False, freeze.not_evidence(ctx, shifted))
 
     wide = list(command or ())
     if plan:
@@ -2756,9 +2751,6 @@ def _why_nothing_clears_it(ctx: GitContext, entry: dict) -> str:
     path = str(entry.get("path") or "")
     if path and not hostos.is_dir(ctx.worktree_root / path):
         return f"{path} is no longer in this tree"
-    shifted = freeze.moved(ctx)
-    if shifted:
-        return f"the frozen tests {', '.join(shifted[:8])} differ from what was frozen"
     shed = _shed_tests(ctx, entry)
     if shed is None:
         return ""

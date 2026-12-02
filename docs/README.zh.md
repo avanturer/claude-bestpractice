@@ -390,7 +390,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp safetynet` | `make ci` 应带的每一项安全网（semgrep、gitleaks、401 测试、迁移往返、smoke、e2e、截图）：此处是否适用、是否已有、为它建的卡片 |
 | `claude-bp spend` | 根据会话记录统计本仓库各会话的 token 花在了哪里，以及给上下文设上限后还会剩下多少 |
 | `claude-bp verify` | 在插件看得到的地方执行能清除红色套件记录的那次运行：如果你声明了测试命令，就用你自己的 |
-| `claude-bp freeze` | 在写代码之前，于本 worktree 冻结卡片的验收测试、测试目录和运行器配置；测试必须先失败；卡片完成或撤回时冻结随之结束，在此之前只有你的 `+refreeze` 能解除 |
+| `claude-bp freeze` | 在写代码之前按 blob 冻结卡片的验收测试；测试必须先失败。之后的写入不再被拒绝：合并时由审查者阅读对冻结测试、主干已有测试或运行器配置段的任何修改，被削弱的测试会阻止合并 |
 | `claude-bp database` | 为这个 worktree 创建它自己的数据库（如果服务器上还没有；需要 `psql`，否则用 `worktree_setup`） |
 | `claude-bp rules` | 每个指令文件在每一轮中的开销（你的、`~/.claude/rules`、按加载部分计算的 MEMORY.md），以及作用范围的问题；`--since <commit>` 列出每一行消失或移动的内容，`--probe` 让无头会话验证每条限定范围的规则是否真的加载 |
 | `claude-bp set` | 修改你用自己的话要求过的 gate 开关 |
