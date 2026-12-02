@@ -117,9 +117,9 @@ path in a tree with no tests frozen is told so once.
   alone: it reads the files two or more cards changed, and each round is a new one.
 - **Search the code yourself, through LSP and Code Mode**: no agent for a lookup.
   **[advisory]**: nothing counts whether a session used LSP or grep.
-- **Claude Code's docs for its newest release**: before relying on Claude Code docs or settings,
-  check the newest released version (`npm view @anthropic-ai/claude-code version` or the
-  changelog) and read the docs for that version, not for the installed one.
+- **Claude Code's docs for its newest release** **[advisory]**: before relying on Claude Code
+  docs or settings, check the newest released version (`npm view @anthropic-ai/claude-code
+  version` or the changelog) and read the docs for that version, not for the installed one.
 - **The roles pin their model and effort; call them with neither** **[advisory]**:
     - `bestpractice:planner` (Opus, xhigh) **[advisory]** runs first on a card that is a bug
       whose cause the card does not name, or that touches a path the merge gate counts as risky

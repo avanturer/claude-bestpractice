@@ -31,7 +31,8 @@ output is all that enters your context.
 
 ## Method
 
-1. **Run the acceptance tests first** and read why each fails.
+1. **Run the acceptance tests first** and read why each fails. On a card with no planner there are
+   none yet: write the failing test first, then run it and read why it fails.
 2. **Re-check every symbol you change with `LSP` `findReferences`.** A rename or a changed signature
    misses callers held in strings: routes, i18n keys, JSON fields, column names.
 3. **Write the least code that meets the criteria**, inside the files the spec names. A file
