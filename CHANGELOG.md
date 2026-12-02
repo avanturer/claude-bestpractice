@@ -15,8 +15,8 @@ v2.29.0 was merged and served but got no tag: `ubuntu-latest` had moved to 26.04
 - **`founder-defaults`**: briefs to subagents and their reports are written in English; the main
   session answers the founder in the founder's language.
 - **A comment corrected** (card 0114): the hooks module said `CLAUDE_CODE_SUBAGENT_MODEL` does not
-  move an unnamed built-in agent. It does; the model a call names outranks it, and the hooks
-  module names one.
+  move an unnamed built-in agent. It moves a general-purpose one; Explore and Plan stay on the
+  parent's model. A model the call names outranks both, and the hooks module names one.
 
 ## v2.29.0
 

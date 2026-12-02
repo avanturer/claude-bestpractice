@@ -24,10 +24,11 @@ const NOT_FOUND = new Set([127, 9009])
 // The tiers a subagent can name, cheapest first, as `spend.MODEL_TIERS` in the library has them.
 const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
 // The built-in agents that run on Sonnet when the call names no model, as Claude Code names them in
-// `subagentType` and `provider`. Unnamed, Claude Code runs them on `CLAUDE_CODE_SUBAGENT_MODEL`
-// where it is set, else on the session's own model: under the founder's `opus` a general-purpose
-// from a Sonnet chat ran on Opus (card 0114). A model the call names outranks that variable
-// (2.1.251+), so the one set here holds under it. Explore reads excerpts to
+// `subagentType` and `provider`. Unnamed, Explore and Plan run on the parent's model, which
+// `CLAUDE_CODE_SUBAGENT_MODEL` alone does not change (sub-agents docs); a general-purpose runs on
+// that variable where it is set: under the founder's `opus` one from a Sonnet chat ran on Opus
+// (card 0114). A model the call names outranks both (2.1.251+), so the one set here holds for
+// either. Explore reads excerpts to
 // locate code, and Sonnet finds what Opus finds; general-purpose runs errands, and what goes into a
 // branch is written by the `implementer`, on Opus (decision 0153). A model the call names is kept;
 // the founder's floor still applies. One the founder defined in .claude/agents comes as `provider`
