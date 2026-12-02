@@ -111,6 +111,19 @@ its items below; the founder merges the chain whole.
   git's untranslated `Removing`; a signal that ends `claude-bp verify` while its suite is being
   started still ends the suite. Decision 0164's number for the freeze is 0165, and the cuts'
   repairs are 0073 and 0074.
+- **A repair lives 30 days** (decision 0168): then one that touches Tier B alone goes with its
+  tests. Eleven went (0007, 0009, 0016, 0018, 0024, 0028, 0029, 0035, 0036, 0042, 0043), and
+  `inbox.drop_unread_boxes` with them. A clone whose last repair ran before
+  `migrate.RESET_BEFORE` has its Tier B reset at its next start, which keeps sessions, leases,
+  the trees the plugin made, freezes, reviews, the founder's words and every lock.
+  `test_upgrade_compat` dates an old tag's repairs to its release and expects the reset.
+- **A general-purpose agent that names no model runs on Sonnet**, as Explore does (decision
+  0153). `founder-defaults` says who writes what: related work goes on in the same agent, a
+  branch's commits are its implementer's, the first review is fresh and the next ones read only
+  what changed, and a finding blocks only with a concrete failure scenario.
+- **The pull-request hand-off is one instruction** (card 0081): clear the items that are the
+  session's, then report the rest to the founder and stop. `NARROW_RUN_SHORTFALL` lives in
+  `testcount`, read by both checks (card 0077), and `make help` gives check-fast's real time.
 
 ## v2.28.0
 

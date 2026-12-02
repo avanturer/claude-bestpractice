@@ -172,6 +172,44 @@ def repair(ctx: GitContext) -> list[str]:
         return []
 
 
+# The release of the oldest repair kept that touches Tier B alone: 0048, v2.15.0. A repair
+# lives 30 days from its release, and then one that touches Tier B alone goes, with its tests
+# (decision 0168). A clone whose last repair ran before this date missed some of those, and its
+# Tier B is reset in their place. Moved forward whenever such a repair goes.
+RESET_BEFORE = "2026-11-12"
+
+
+def _reset_what_the_gone_repairs_left(ctx: GitContext) -> str:
+    """Tier B emptied of all but what nothing rebuilds and what live sessions hold.
+
+    Kept: what `store.purge_tier_b` keeps; every session's record and leases, since sessions
+    register only when they start and this runs in one session's start beside its siblings';
+    the trees this plugin made, which only it removes; the tests each card holds frozen; the
+    review verdicts a merge reads; the founder's words heard; every lock, one of them this run's.
+    The rest is derived, and what a gone repair would have fixed in it goes with it. A ledger
+    with no run on record is a clone that never ran an older version.
+    """
+    import shutil
+
+    from . import founder, freeze, mergecheck, plan, sessions
+
+    ran = [str(entry.get("at") or "") for entry in _done(ctx).values() if isinstance(entry, dict)]
+    root = store.tier_b(ctx)
+    if not ran or max(ran) >= RESET_BEFORE or not hostos.is_dir(root):
+        return ""
+    kept = {*store.carried_files(ctx), *store.CARRIED_DIRS, sessions.SESSIONS_DIR,
+            sessions.LEASES_FILE, "worktrees", freeze.DIRNAME, mergecheck.REVIEWS_DIR,
+            founder.WORDS, plan.RELEASED_FILE, *(lock.name for lock in root.glob("*.lock"))}
+    gone = [entry for entry in sorted(root.iterdir()) if entry.name not in kept]
+    for entry in gone:
+        if hostos.is_dir(entry):
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            hostos.unlink(entry)
+    return (f"reset Tier B, last repaired before {RESET_BEFORE}: {len(gone)} derived record(s) "
+            "dropped, sessions, trees, freezes, reviews and the founder's words kept")
+
+
 def _repair_pending(ctx: GitContext) -> list[str]:
     """Every repair this clone has not had at its current revision. Callers hold the lock.
 
@@ -186,7 +224,8 @@ def _repair_pending(ctx: GitContext) -> list[str]:
         gitpolicy.working_trees(ctx)
     except GitError:
         return []
-    changed: list[str] = []
+    reset = _reset_what_the_gone_repairs_left(ctx)
+    changed: list[str] = [reset] if reset else []
     for name, (revision, step) in _REPAIRS.items():
         if _ran_at(ctx, name) >= revision:
             continue
@@ -293,7 +332,6 @@ def _absorb_scratch_todos(ctx: GitContext) -> str:
             continue
         adopted.append(f"{path.relative_to(ctx.worktree_root).as_posix()} -> {task_id}")
     return "; ".join(adopted)
-
 
 
 def _our_trees(records: list) -> dict:
@@ -505,57 +543,6 @@ def _drop_the_witness_timeout(ctx: GitContext) -> str:
     store.write_json(path, raw, mode=0o644)
     return ("`witness_timeout_seconds` is gone — it could not grant time the Stop hook "
             "does not have; the ceiling now comes from the hook's own budget")
-
-
-def _forget_a_statement_that_was_only_a_switch(ctx: GitContext) -> str:
-    """The founder's word, taken by the wrong reader and kept as what the session is for.
-
-    A line like `worktree_setup ['bash', 'infra/scripts/worktree_db_init.sh']` is a key
-    and a value. Until this release it also cleared every test for a statement of work —
-    it is long, and it names a path — so it became the session's task, and stayed there:
-    on the board, in the branch name, and quoted back by every scope-drift refusal (#166).
-
-    The fix stops it happening. This takes it out of the sessions it already happened to,
-    because the founder upgrades on top of what was working and a statement is only
-    replaced when they say something new.
-    """
-    from . import config, sessions
-
-    cleared = 0
-    for rec in sessions.load_all(ctx):
-        if rec.task_statement and config.is_only_a_switch(rec.task_statement):
-            sessions.touch(ctx, rec.session_id, task_statement="")
-            cleared += 1
-    if not cleared:
-        return ""
-    return (f"{cleared} session(s) had a config line as their task statement; cleared, and "
-            "the next thing the founder says will fill it")
-
-
-def _drop_defects_from_things_that_are_not_gates(ctx: GitContext) -> str:
-    """Crashes captured from programs this plugin does not ship.
-
-    `guard` is reached by importing the library, so anything that imports it and raises
-    was recorded — ninety-four rows of this plugin's own test fixture, `RuntimeError:
-    kaboom`, sitting behind a command whose whole job is to file them at GitHub.
-    """
-    from . import defects
-
-    path = store.tier_b(ctx, defects.DEFECTS_FILE)
-    rows = [row for row in store.read_jsonl(path) if isinstance(row, dict)]
-    if not rows:
-        return ""
-    try:
-        ours = {entry.name for entry in (Path(__file__).resolve().parents[2] / "bin").iterdir()}
-    except OSError:
-        return ""
-    keep = [row for row in rows if str(row.get("gate", "")) in ours]
-    if len(keep) == len(rows):
-        return ""
-    dropped = len(rows) - len(keep)
-    store.rewrite_jsonl(path, keep)
-    return (f"{dropped} captured crash(es) came from something this plugin does not ship; "
-            "dropped, because `claude-bp-report send` would have filed them")
 
 
 def _carry_this_worktrees_tasks_home(ctx: GitContext) -> str:
@@ -1186,38 +1173,6 @@ def drop_untracked(tree: Path, paths: list[Path]) -> int:
     return done.stdout.count("Removing ") if done.returncode == 0 else 0
 
 
-def _drop_the_compaction_demand_marker(ctx: GitContext) -> str:
-    """The roll of sessions a `PreCompact` block had already interrupted.
-
-    That block is gone. It could not be answered — the event refuses a compaction without
-    ever calling the model, so the instruction reached the founder alone and cancelled the
-    `/compact` they had just typed. The file it kept is now read by nothing, and state
-    nothing reads is state the next reader has to work out the meaning of.
-
-    The founder upgrades on top of a clone that ran the old hook, so the file is sitting
-    in every one of them.
-    """
-    path = store.tier_b(ctx, "compaction-notes-demanded.json")
-    if not hostos.exists(path):
-        return ""
-    path.unlink()
-    return "dropped the compaction demand's marker; a manual /compact is no longer blocked"
-
-
-def _put_back_what_a_reindex_stranded(ctx: GitContext) -> str:
-    """The inbox an interrupted `claude-bp-reindex` left beside Tier B.
-
-    Until this release one log torn inside a multibyte character made the purge raise
-    after its `rmtree` and before its put-back, so the queued notes it had set aside stayed
-    in `.claude-bestpractice.carry/`, read by nothing, until the next reindex deleted them.
-    """
-    back = store.restore_carried(ctx)
-    if not back:
-        return ""
-    return (f"{', '.join(sorted(set(back)))} set aside by an interrupted `claude-bp-reindex` "
-            "is back where sessions read it")
-
-
 def _put_back_a_config_set_aside(ctx: GitContext) -> str:
     """The founder's `config.json`, moved aside by repair 0002 when it did not parse.
 
@@ -1336,34 +1291,6 @@ def _drop_stray_hook(tree: Path, hook: Path) -> bool:
     return True
 
 
-def _forget_numbers_carried_to_the_next_pull_request(ctx: GitContext) -> str:
-    """Open obligations filed under the number of their branch's previous pull request.
-
-    Until this release `opened` filled a new obligation's number from the branch's last
-    record whenever the call carried none — every `gh pr create` — so the second pull
-    request on a branch whose first had merged went on the board as the first one's number,
-    and a merge of the real one was matched against a number nothing open carries. The fix
-    stops new ones; a record already filed that way stays until it is settled, up to thirty
-    days, so it is told it does not know its number, which is the truth.
-    """
-    from . import pullrequest
-
-    path = store.tier_b(ctx, pullrequest.PR_FILE)
-    rows = [row for row in store.read_jsonl(path) if isinstance(row, dict) and row.get("branch")]
-    # (branch, number) of every pull request that was merged or closed, and each branch's
-    # latest record — the file is append-only, so a later row supersedes.
-    spent = {(str(row["branch"]), str(row.get("number"))) for row in rows
-             if row.get("state") != pullrequest.OPEN}
-    latest = {str(row["branch"]): row for row in rows}
-    carried = [row for branch, row in latest.items()
-               if row.get("state") == pullrequest.OPEN and row.get("number")
-               and (branch, str(row["number"])) in spent]
-    for row in carried:
-        store.append_jsonl(path, {**row, "number": 0})
-    return (f"{len(carried)} open pull request(s) had the number of the branch's previous one; "
-            "forgotten until the real one is learned") if carried else ""
-
-
 def _forget_a_red_suite_that_never_ran(ctx: GitContext) -> str:
     """A red-suite record written for a run that never reached the code.
 
@@ -1469,43 +1396,6 @@ def _forget_a_red_suite_the_pytest_guard_left(ctx: GitContext) -> str:
             "`needs-pytest` guard stopped it before any test ran")
 
 
-def _let_go_of_what_dead_runs_left(ctx: GitContext) -> str:
-    """Tokens of verification runs that were killed, and inboxes of sessions that are gone.
-
-    A run retires its token when it ends; one killed with the Stop hook, which is how a run the
-    founder interrupts ends since decision 0046, never did: 170 empty files on one machine. An
-    inbox is read by its session's next tool call, and a session that never made one left its
-    box behind: 362 files of 120 sessions, none of them live.
-    """
-    from . import evidence, inbox
-
-    tokens = evidence.retire_stale_nonces(ctx)
-    boxes = inbox.drop_unread_boxes(ctx)
-    if not tokens and not boxes:
-        return ""
-    return f"let go of {tokens} token(s) of killed runs and {boxes} inbox(es) of gone sessions"
-
-
-def _cut_the_logs_down_to_what_is_live(ctx: GitContext) -> str:
-    """Pull requests merged long ago still recorded open, and logs grown without a limit.
-
-    A squash leaves no ancestor and the branch stays checked out, so sixteen of one clone's
-    eighteen open records were pull requests GitHub had merged; the pull-request log held 1,016
-    rows for 281 branches, the open items 1,298 for 848, and 256 of 290 green records were about
-    branches deleted after their merge. Each log now compacts itself past a size; this does the
-    first cut at once, after settling what the trunk's history says was merged.
-    """
-    from . import board, evidence, pullrequest
-
-    settled = len(pullrequest.reconcile(ctx))
-    rows = pullrequest.compact(ctx) + board.compact_items(ctx)
-    records = evidence.forget_gone_branches(ctx)
-    if not (settled or rows or records):
-        return ""
-    return (f"settled {settled} pull request(s) the trunk already has, dropped {rows} log row(s) "
-            f"nothing reads and {records} record(s) of branches that are gone")
-
-
 def _scrub_what_a_failing_suite_printed(ctx: GitContext) -> str:
     """Credentials a failing suite printed, already written where the gate records failures.
 
@@ -1544,51 +1434,6 @@ def _scrub_field(path: Path, field: str) -> int:
         return 0
     store.rewrite_jsonl(path, clean)
     return 1
-
-
-def _unstamp_greens_a_changed_tracked_file_could_hide(ctx: GitContext) -> str:
-    """Green records stamped by a tree hash that let a changed tracked file through.
-
-    Until 1.69.0 `tree_hash` read a modified TRACKED file as clean when its name matched an
-    artifact glob or it sat under a byproduct directory, so a green observed with such a file
-    changed was stamped with HEAD's tree — and the pre-push hook skips its run for a tree on
-    record as green. Which stamps were written that way cannot be told from the stamp, so
-    every stamp written before goes. The cost is one push-time run per branch, which is the
-    direction the stamp is allowed to be wrong in.
-
-    Not a stamp a gate of 1.69.0 or later wrote, as its `gate` says: it cannot carry the
-    defect, and since decision 0120 the stamp is what tells a merge its head passed. Taken off
-    a green recorded in the minutes before the first session start, a correct pass of the very
-    commit being merged stood for nothing.
-    """
-    from .upgrade import version_key
-
-    unstamped = 0
-    for path in sorted(store.tier_b(ctx, "green").glob("*.json")):
-        record = store.read_json(path, default=None)
-        if not isinstance(record, dict) or \
-                version_key(str(record.get("gate") or "0")) >= version_key("1.69.0"):
-            continue
-        if record.get("tree") or record.get("passed_trees"):
-            store.write_json(path, {k: v for k, v in record.items()
-                                    if k not in ("tree", "passed_trees")}, mode=0o644)
-            unstamped += 1
-    if not unstamped:
-        return ""
-    return f"{unstamped} green record(s) will be run once more before they excuse a push"
-
-
-def _drop_the_shared_verification_token(ctx: GitContext) -> str:
-    """The one token file every worktree's verification run used to share.
-
-    Nothing reads it now: each run holds a token of its own under `verifying/`. The file on
-    disk is the last clean re-run's, which never deleted it.
-    """
-    path = store.tier_b(ctx, "verifying.nonce")
-    if not hostos.exists(path):
-        return ""
-    path.unlink()
-    return "dropped the verification token every worktree shared; each run now has its own"
 
 
 def _scrub_what_was_captured_with_a_secret_in_it(ctx: GitContext) -> str:
@@ -1843,22 +1688,6 @@ def _take_the_goal_command_off_a_statement(ctx: GitContext) -> str:
     return f"{fixed} task statement(s) or card(s) carried the `/goal` command; took it off"
 
 
-def _close_no_pull_request_items_a_pull_request_answered(ctx: GitContext) -> str:
-    """"NO PULL REQUEST" items on the board for a branch whose pull request is on record.
-
-    The Stop gate files one with its demand to open a pull request, and nothing closed it
-    once the session did: the board went on saying "NO PULL REQUEST for finished work on X"
-    beside "OPEN PULL REQUESTS: #N on X" for the fourteen days an item is kept (#239). Now
-    recording the pull request closes it; this closes the ones already on the board.
-    """
-    from . import pullrequest
-
-    closed = pullrequest.close_answered(ctx)
-    if not closed:
-        return ""
-    return f"{closed} \"NO PULL REQUEST\" item(s) named a branch whose pull request is on record; closed"
-
-
 def _close_hand_offs_a_settled_pull_request_left(ctx: GitContext) -> str:
     """"PULL REQUEST open on X" items on the board for a branch with no open pull request.
 
@@ -1896,53 +1725,6 @@ def _forget_switches_a_second_reader_recorded(ctx: GitContext) -> str:
         return ""
     return (f"forgot {len(dropped)} gate switch(es) a looser reader recorded, unspent: "
             f"{', '.join(dropped)}; the founder says one again to throw it")
-
-
-def _forget_a_number_another_tree_opened(ctx: GitContext) -> str:
-    """Open obligations stamped with the number of a pull request opened from another tree.
-
-    Until this release a `gh pr create` whose body quoted anything was not read, and neither
-    was the `cd <tree>` or `--head` in front of it, so the pull request went on record for the
-    branch the session stood on. That branch's record was open already, and the number it
-    learned was written over its own: #794's record said #813 (#248). The fix stops new ones.
-    Which of the two is the branch's cannot be told here without asking GitHub, so the record
-    is told it does not know its number, which is the truth, and a merge from its tree finds
-    it by the branch.
-    """
-    from . import pullrequest
-
-    path = store.tier_b(ctx, pullrequest.PR_FILE)
-    rows = [row for row in store.read_jsonl(path) if isinstance(row, dict) and row.get("branch")]
-    stamped = _numbers_stamped_while_open(rows)
-    latest = {str(row["branch"]): row for row in rows}
-    overwritten = [row for branch, row in latest.items()
-                   if row.get("state") == pullrequest.OPEN and row.get("number")
-                   and len(stamped.get((branch, str(row.get("opened_at"))), ())) > 1]
-    for row in overwritten:
-        store.append_jsonl(path, {**row, "number": 0})
-    return (f"{len(overwritten)} open pull request(s) carried the number of one opened from "
-            "another tree; forgotten until the real one is learned") if overwritten else ""
-
-
-def _numbers_stamped_while_open(rows: list[dict]) -> dict[tuple[str, str], set[str]]:
-    """Each number one opening of a branch learned while it stayed open.
-
-    An opening is its branch and the time it was opened, which every later row of it carries.
-    A number the branch settled a pull request with is left out, which is also every number a
-    row that is not open carries: one the branch's previous pull request settled with is the
-    number `opened` used to carry over, which repair 0024 takes back, not a second one.
-    """
-    from . import pullrequest
-
-    spent = {(str(row["branch"]), str(row.get("number"))) for row in rows
-             if row.get("state") != pullrequest.OPEN}
-    stamped: dict[tuple[str, str], set[str]] = {}
-    for row in rows:
-        mark = (str(row["branch"]), str(row.get("number")))
-        if row.get("number") and mark not in spent:
-            stamped.setdefault((mark[0], str(row.get("opened_at"))), set()).add(mark[1])
-    return stamped
-
 
 
 def _begin_the_log_of_the_founders_words(ctx: GitContext) -> str:
@@ -2455,46 +2237,32 @@ _REPAIRS = {
     "0004-lift-the-tool-call-ceiling": (2, _lift_the_tool_call_ceiling),
     "0005-trees-into-the-no-prompt-zone": (3, _move_trees_into_the_no_prompt_zone),
     "0006-drop-the-witness-timeout": (2, _drop_the_witness_timeout),
-    "0007-forget-a-switch-taken-as-a-task": (1, _forget_a_statement_that_was_only_a_switch),
-    "0009-drop-defects-that-are-not-ours": (1, _drop_defects_from_things_that_are_not_gates),
     "0011-close-shipped-cards": (1, _close_cards_whose_work_shipped),
     "0012-carry-worktree-tasks-home": (1, _carry_this_worktrees_tasks_home),
     "0013-restage-ledger-moves": (1, _restage_ledger_moves_git_lost),
     "0014-reconcile-ledger-copies": (1, _reconcile_scattered_ledger_copies),
     "0015-untrack-the-ledger": (2, _untrack_the_ledger),
-    "0016-drop-the-compaction-marker": (1, _drop_the_compaction_demand_marker),
     "0017-finish-removals-done-by-hand": (1, _finish_removals_done_by_hand),
-    "0018-put-back-what-reindex-stranded": (1, _put_back_what_a_reindex_stranded),
     "0019-put-back-a-config-set-aside": (1, _put_back_a_config_set_aside),
     "0020-push-gate-out-of-shared-hooks": (1, _take_the_push_gate_out_of_shared_hooks),
     "0021-drop-the-hook-under-a-literal-tilde": (1, _drop_the_hook_under_a_literal_tilde),
     "0022-unchain-a-hook-that-calls-itself": (1, _unchain_a_hook_that_calls_itself),
     "0023-drop-an-empty-quarantine-block": (1, _drop_an_empty_quarantine_block),
-    "0024-forget-a-number-carried-to-the-next-pull-request":
-        (1, _forget_numbers_carried_to_the_next_pull_request),
     "0025-carry-checkpoints-out-of-trees": (1, _carry_checkpoints_out_of_trees),
     "0026-forget-a-red-suite-that-never-ran": (1, _forget_a_red_suite_that_never_ran),
     # Revision 3 of 0027 and 0030, 2 of 0062: run again with the known formats vendored from
     # gitleaks (decision 0142), which take keys the old list of ten formats let through:
     # `glpat-`, `npm_`, `hf_`, `dop_v1_`, `SG.`, `xoxe-`, a webhook URL and the rest.
     "0027-scrub-what-a-failing-suite-printed": (3, _scrub_what_a_failing_suite_printed),
-    "0028-drop-the-shared-verification-token": (1, _drop_the_shared_verification_token),
-    "0029-unstamp-greens-a-changed-tracked-file-could-hide":
-        (1, _unstamp_greens_a_changed_tracked_file_could_hide),
     "0030-scrub-captured-secrets": (3, _scrub_what_was_captured_with_a_secret_in_it),
     "0031-quote-the-status-line": (1, _quote_the_status_line),
     "0032-restore-cards-a-pull-took": (1, _restore_cards_a_pull_took),
     "0033-let-a-run-as-configured-clear-a-red-suite": (1, _let_a_run_as_configured_clear_a_red_suite),
     "0034-take-the-goal-command-off-a-statement": (1, _take_the_goal_command_off_a_statement),
-    "0035-close-no-pull-request-items-a-pull-request-answered":
-        (1, _close_no_pull_request_items_a_pull_request_answered),
-    "0036-forget-a-number-another-tree-opened": (1, _forget_a_number_another_tree_opened),
     "0037-begin-the-log-of-the-founders-words": (1, _begin_the_log_of_the_founders_words),
     "0038-unstage-what-another-tree-staged": (1, _unstage_what_another_tree_staged),
     "0040-name-who-paused-a-card": (1, _name_who_paused_a_card),
     "0041-forget-a-red-suite-the-pytest-guard-left": (1, _forget_a_red_suite_the_pytest_guard_left),
-    "0042-let-go-of-what-dead-runs-and-sessions-left": (1, _let_go_of_what_dead_runs_left),
-    "0043-cut-the-logs-down-to-what-is-live": (1, _cut_the_logs_down_to_what_is_live),
     "0044-forget-a-red-suite-of-lost-connections": (2, _forget_a_red_suite_of_lost_connections),
     "0046-carry-attempts-out-of-trees": (1, _carry_attempts_out_of_trees),
     "0047-clear-blockers-off-cards-not-paused": (1, _clear_blockers_off_cards_not_paused),

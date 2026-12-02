@@ -2,7 +2,7 @@
 name: founder-defaults
 description: "This repository's standing engineering defaults — style, structure, testing, security, dependencies. Use at the start of any implementation task."
 metadata:
-  reviewed: "2026-11-14"
+  reviewed: "2026-12-02"
 ---
 
 # Standing defaults
@@ -101,6 +101,12 @@ trunk had, a frozen test or a runner's section needs an
 until a clean one, new code, or the founder's `+merge`. Advisory, and refused nowhere: the planner before code. A first write to a risky
 path in a tree with no tests frozen is told so once.
 
+- **Who writes what** **[advisory]**: related work goes on in the same agent through
+  `SendMessage`, not a new one. Whatever goes into a branch's commit is written by that branch's
+  `implementer`, even three lines; you write only what no commit carries (scratchpad, cards). The
+  first review is a fresh `independent-reviewer`; after a fix the same one reads only what
+  changed. A finding blocks only with a concrete failure scenario: these inputs or this action
+  lead to a wrong result, a crash, a leak or lost data.
 - **Search the code yourself, through LSP and Code Mode**: no agent for a lookup.
   **[advisory]**: nothing counts whether a session used LSP or grep.
 - **The roles pin their model and effort; call them with neither** **[advisory]**:
@@ -123,8 +129,8 @@ path in a tree with no tests frozen is told so once.
 - **Solo when the founder says so** ("сам", "без агентов"): the planner's and implementer's
   steps are yours, the failing test still first. The merge check still asks for the
   independent reviewer on a large or risky diff: an author misses their own mistakes.
-- **Explore runs on Sonnet when the call names no model** **[enforced]**: the hooks module
-  sets it, under any chat model. A built-in that can write gets `opus` on the call; nothing
+- **Explore and general-purpose run on Sonnet when the call names no model** **[enforced]**:
+  the hooks module sets it, under any chat model. A built-in that can write gets `opus` on the call; nothing
   that only reads runs at `max`.
 - **A fan-out needs a reason beyond speed.** Each agent pays for its own context of this
   repository before it reads a line of the answer, and three searching the same tree

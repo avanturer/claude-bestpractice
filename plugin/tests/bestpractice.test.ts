@@ -135,11 +135,22 @@ test('an Explore that names no model still runs no lower than the founder\'s flo
   expect(started()).toBe('opus')
 })
 
-test('a Plan or a general-purpose agent that names no model is left to Claude Code', async ($, on) => {
+test('a general-purpose agent that names no model runs on Sonnet, like an Explore', async ($, on) => {
+  inASession(on as On)
+  on('process.run', library({ settings: { enabled: true, subagent_min_model: 'haiku' } }))
+  const started = spawnedOn(on as On)
+  await $.agent.spawn({ ...spawned({ prompt: 'survey it', description: 'survey', subagentType: 'general-purpose' }),
+    parentModel: 'claude-opus-5' })
+  expect(started()).toBe('sonnet')
+  await $.agent.spawn(spawned({ prompt: 'survey it', description: 'survey', subagentType: 'general-purpose', model: 'opus' }))
+  expect(started()).toBe('opus')
+})
+
+test('a Plan or another plugin\'s agent that names no model is left to Claude Code', async ($, on) => {
   inASession(on as On)
   on('process.run', library({ settings: { enabled: true, subagent_min_model: 'sonnet' } }))
   const started = spawnedOn(on as On)
-  for (const subagentType of ['Plan', 'general-purpose', 'someplugin:Explore']) {
+  for (const subagentType of ['Plan', 'someplugin:Explore', 'someplugin:general-purpose']) {
     await $.agent.spawn(spawned({ prompt: 'design it', description: 'design', subagentType }))
     expect(started()).toBe('')
   }

@@ -23,9 +23,12 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 from helpers import REPO_ROOT
+
+from claude_bestpractice.store import TIER_B_DIRNAME as TIER_B
 
 
 def git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -161,6 +164,23 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
             cwd=str(repo), timeout=180,
         )
 
+    def _last_ran_when_released(self, tag: str, repo: Path) -> bool:
+        """Date the repairs that release recorded to its own release, and answer whether the
+        current one resets on them. A release before the ledger recorded none: no reset."""
+        from claude_bestpractice import migrate
+
+        ledger = repo / ".git" / TIER_B / migrate.LEDGER
+        if not ledger.is_file():
+            return False
+        stamp = git(["log", "-1", "--format=%cI", tag], REPO_ROOT).stdout.strip()
+        when = datetime.fromisoformat(stamp).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        record = json.loads(ledger.read_text(encoding="utf-8"))
+        for entry in record.values():
+            if isinstance(entry, dict):
+                entry["at"] = when
+        ledger.write_text(json.dumps(record), encoding="utf-8")
+        return any(isinstance(entry, dict) for entry in record.values()) and when < migrate.RESET_BEFORE
+
     def test_every_release_hands_over_to_the_current_one(self):
         for tag in walked(self.tags, os.environ):
             with self.subTest(tag=tag), tempfile.TemporaryDirectory() as tmp:
@@ -178,6 +198,14 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
                     proc = self._run(old, hook, event, repo)
                     self.assertEqual(proc.returncode, 0, f"{tag} {hook}: {proc.stderr[:300]}")
 
+                # As if that release last ran then, not today: a clone whose last repair ran
+                # before the oldest Tier B repair kept has its Tier B reset (decision 0168).
+                reset = self._last_ran_when_released(tag, repo)
+                tier_b = repo / ".git" / TIER_B
+                probe = tier_b / "a-record-nothing-keeps.json"
+                probe.write_text("{}", encoding="utf-8")
+                held = sorted(os.listdir(tier_b / "sessions")) if (tier_b / "sessions").is_dir() else []
+
                 # Now the version that is here, on top of it.
                 current = REPO_ROOT / "plugin"
                 started = self._run(
@@ -188,6 +216,9 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
                 self.assertEqual(started.returncode, 0, f"{tag} -> current: {started.stderr[:400]}")
                 body = json.loads(started.stdout)["hookSpecificOutput"]["additionalContext"]
                 self.assertIn("health:", body, f"{tag} -> current: board did not render")
+                self.assertEqual(not reset, probe.exists(), f"{tag} -> current: reset is {reset}")
+                for name in held:
+                    self.assertTrue((tier_b / "sessions" / name).exists(), f"{tag}: {name} taken")
 
                 # And a gate, because rendering a board is a lower bar than enforcing.
                 denied = self._run(

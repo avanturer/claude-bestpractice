@@ -910,25 +910,6 @@ class TestAMigrationsWholeDiffIsRead(DiffCase):
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
 
 
-class TestTheStampsThisGateWroteOutliveTheOldRepair(DiffCase):
-    """Repair 0029 took every green's tree away, including those a gate past the defect it
-    repairs had written: a pass of the very commit being merged, recorded before the clone's
-    first session start, then stood for no commit at all."""
-
-    def test_a_stamp_of_this_gate_is_kept_and_one_from_before_1_69_is_taken(self):
-        from claude_bestpractice import migrate
-
-        ctx = self.ctx()
-        self.write("src/app.py", "x = 1\n")
-        self.commit("the work")
-        self.green()
-        old = store.tier_b(ctx, evidence.GREEN_DIR, "feat-old.json")
-        store.write_json(old, {"command": ["pytest"], "tree": "abc", "gate": "1.60.0"})
-        migrate._unstamp_greens_a_changed_tracked_file_could_hide(ctx)
-        self.assertTrue(evidence.last_green(ctx)["tree"], "this gate's stamp was taken")
-        self.assertNotIn("tree", store.read_json(old, default={}))
-
-
 class TestTheRepairStampsWhatAnEarlierWordWasSaidAbout(DiffCase):
     def test_a_record_with_an_accepted_commit_and_no_diff_gets_its_diff(self):
         self.ready()

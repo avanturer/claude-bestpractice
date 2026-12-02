@@ -5,8 +5,8 @@ date: 2026-12-01
 ---
 
 ## Decision
-**A built-in Explore spawn that names no model runs on Sonnet**, set by the hooks module's
-`agent.spawn` (`EXPLORE_MODEL`), nested ones included; a model named on the call is kept, and the
+**A built-in Explore or general-purpose spawn that names no model runs on Sonnet** (general-purpose
+since v2.29.0), set by the hooks module's `agent.spawn` (`ON_SONNET`), nested ones included; a model named on the call is kept, and the
 founder's `subagent_min_model` floor still lifts it. Their own `.claude/agents` Explore keeps its
 definition's model (`provider` is `engine` only for the built-in, 2.1.333). Others unchanged.
 **Each role compacts at its own ceiling**: planner, implementer and independent-reviewer carry
@@ -39,4 +39,4 @@ the brief reaches agents three deep.
 
 ## Cost accepted
 A compacted role loses detail of what it read and may read it again. An Explore the session asks
-for on Opus by name still runs on Opus. General-purpose agents still run on the env's Opus.
+for on Opus by name still runs on Opus, and so does a general-purpose.

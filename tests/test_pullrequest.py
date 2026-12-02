@@ -940,7 +940,7 @@ class TestAPullRequestIsNeverLeftHanging(PRCase):
 
         proc = self.stop()
         self.assertEqual(2, proc.returncode)
-        self.assertIn("Report exactly this to the founder", proc.stderr)
+        self.assertIn("report the rest to the founder exactly as listed, and stop", proc.stderr)
         self.assertIn("Do NOT push changes", proc.stderr)
 
     def test_it_interrupts_exactly_once(self):
@@ -3689,6 +3689,8 @@ class TestWhatTheHandOffCallsReadyIsWhatTheMergeLetsThrough(HandOffCase):
         self.assertIn(mergecheck.UNREVIEWED, proc.stderr)
         self.assertIn(pullrequest.DECIDES_GREEN, proc.stderr)
         self.assertIn("1 of them is yours to clear", proc.stderr)
+        self.assertIn("then report the rest to the founder", proc.stderr)
+        self.assertNotIn("Report exactly this to the founder and stop", proc.stderr)
 
     def test_a_small_ordinary_diff_is_still_waiting_for_the_founder_alone(self):
         self.opened_on({"src/app.py": "x = 1\n"})

@@ -49,12 +49,6 @@ from .gitctx import GitContext, quiet_env
 # The platform overrides the hook after 8, so escalating past that just burns turns.
 MAX_CONSECUTIVE_BLOCKS = 4
 
-# How much of the declared suite a run may miss before it stops counting as a witnessed
-# green. Loose on purpose: parametrisation, generated cases and language-specific
-# idioms all make the structural count approximate, and a false accusation here costs
-# the founder a finish. Half the suite going missing is not approximation.
-NARROW_RUN_SHORTFALL = 0.5
-
 
 @dataclass
 class Artifact:
@@ -1324,7 +1318,7 @@ def _the_cards_tests_judged(ctx: GitContext, seen: witness.Witnessed, only: list
     and in a file or two that is no forgery but the ordinary case, the count being the gate's own
     report's. Records nothing."""
     declared = testcount.declared_in([ctx.worktree_root / rel for rel in only])
-    if declared and testcount.shortfall(declared, seen.executed) >= NARROW_RUN_SHORTFALL:
+    if declared and testcount.shortfall(declared, seen.executed) >= testcount.NARROW_RUN_SHORTFALL:
         return Verdict(
             True,
             f"{seen.runner} passed {seen.executed} test(s) of the card's tests, but "

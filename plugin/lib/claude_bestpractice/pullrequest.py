@@ -1333,26 +1333,27 @@ def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = Tr
     return (
         f"claude-bestpractice: pull request {named} is open and cannot be merged — the final "
         f"check found {len(problems)} thing(s):\n{listed}\n"
-        "Report exactly this to the founder and stop. Do NOT push changes to make the check "
-        "pass — how to resolve these is their decision, because the fixes that make a branch "
-        "green at merge time are often ones nobody wanted.\n"
+        f"{_what_to_do_with(problems)} Do NOT push changes to make the check "
+        "pass — how to resolve the founder's is their decision, because the fixes that make a "
+        "branch green at merge time are often ones nobody wanted.\n"
         "This will not be raised again; it is now on the board until the pull request is "
         f"merged or closed."
-        f"{_how_findings_are_decided(problems)}{_what_is_the_sessions(problems)}"
+        f"{_how_findings_are_decided(problems)}"
     )
 
 
-def _what_is_the_sessions(problems: list[str]) -> str:
-    """How many items of a list put to the founder the session clears itself: a review it
-    starts, a rebase, a run. "" where none is."""
+def _what_to_do_with(problems: list[str]) -> str:
+    """One instruction for a list put to the founder: clear the session's own items first (a
+    review it starts, a rebase, a run), then report the rest and stop. Said as two separate
+    orders, "report and stop" and "do what each says" read as a contradiction (card 0081)."""
     from . import mergecheck
 
     yours = [problem for problem in problems if mergecheck.the_sessions(problem)]
     if not yours:
-        return ""
-    return (f"\n{len(yours)} of them {'is' if len(yours) == 1 else 'are'} yours to clear, not "
-            "theirs: do what each says (an `independent-reviewer` started on the diff, a rebase, "
-            "a run) and tell them it is done.")
+        return "Report exactly this to the founder and stop."
+    return (f"{len(yours)} of them {'is' if len(yours) == 1 else 'are'} yours to clear, not "
+            "theirs: first do what each says (an `independent-reviewer` started on the diff, a "
+            "rebase, a run), then report the rest to the founder exactly as listed, and stop.")
 
 
 # Raised once per branch, and the marker is per clone rather than per session: a founder

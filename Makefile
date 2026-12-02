@@ -6,7 +6,7 @@ help:
 	@echo "make check   - everything CI runs: lint, tests, doctor, budget"
 	@echo "make test    - unit and end-to-end tests, one process (this is the gate)"
 	@echo "make test-fast - the same tests across shards, for the edit loop only"
-	@echo "make check-fast - every cheap check plus the sharded suite (~2 min, not the gate)"
+	@echo "make check-fast - every cheap check plus the sharded suite (~3 min, ~10 when a gate parser changed and the replay runs; not the gate)"
 	@echo "make replay     - this tree's gates vs the trunk's over the machine's real calls"
 	@echo "make refusals   - each gate's refusals in two weeks of real sessions, and how many look wrong"
 	@echo "make checkup    - live sessions of this tree on throwaway repos, before a release (a login, a few dollars)"
