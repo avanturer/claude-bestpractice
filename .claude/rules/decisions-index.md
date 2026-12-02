@@ -10,5 +10,5 @@
 - [0160] Decisions are read where they are asked for, and a start says only what changes the work — `.claude/decisions/0160-decisions-are-read-where-they-are-asked-for-and-a-start-says.md`
 - [0161] A review counts by the diff its verdict names, and the same reviewer is continued — `.claude/decisions/0161-a-review-counts-by-the-diff-its-verdict-names-and-the-same-r.md`
 - [0166] The state gate lets plain reads through, the cycle detector goes, a crash is filed once — `.claude/decisions/0166-the-state-gate-lets-plain-reads-through-the-cycle-detector-goes.md`
-- [0167] A step into the shared checkout is not refused, as Claude Code puts the shell back — `.claude/decisions/0167-a-step-into-the-shared-checkout-is-not-refused-claude-code-puts-the-shell-back.md`
+- [0167] A step into the shared checkout stays refused, as Claude Code leaves the shell there — `.claude/decisions/0167-a-step-into-the-shared-checkout-stays-refused-claude-code-leaves-the-shell-there.md`
 - ... 144 older, see `.claude/decisions/`

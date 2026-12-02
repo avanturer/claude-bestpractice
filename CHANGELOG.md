@@ -65,9 +65,9 @@ its items below; the founder merges the chain whole.
   sessions, per rule, the share where the session retried the same call and the share where the
   founder spoke next (`tools/refusals.py`, in no check). The defect reports undercount wrong
   refusals: `loop_detect` refused 355 calls wrongly and was the subject of no issue.
-- **A step into the shared checkout from a linked tree is no longer refused** (card 0108, decision
-  0167). Claude Code 2.1.333 puts the shell back after the call and refuses `cd <main> && git …`
-  itself, so "this would leave the shell in …" guarded nothing: 49 refusals in two weeks.
+- **A step into the shared checkout from a linked tree stays refused** (card 0108, decision 0167):
+  Claude Code puts the shell back only when the main checkout is outside every working directory
+  of the session, and `additionalDirectories` usually holds it.
 
 ## v2.28.0
 

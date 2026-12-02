@@ -10,6 +10,10 @@ taken out. Two signs of a wrong one are counted for each rule:
   - same next: the session's next call is the refused call again, as written;
   - founder next: the founder spoke before the session's next call.
 
+A refusal is a failed result that starts with the hook's words, or a Stop message that does; the
+same words anywhere else are a quote. In Code Mode each call a script makes is recorded on its own,
+so each refusal inside one script is counted, and compared with the next call the script makes.
+
 It reads the transcripts `tools/replay.py` reads (`replay.transcripts`) and prints one table.
 Nothing is run and nothing leaves the machine. Not part of `check-fast`: it decides nothing.
 """
@@ -27,9 +31,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from replay import transcripts  # noqa: E402
 
 MARK = "claude-bestpractice: "
-# The event a refusal came from, as Claude Code words it in the result the session reads.
-_TOOL_REFUSAL = re.compile(r"(PreToolUse|PostToolUse|PermissionRequest):\w+ hook error: claude-bestpractice: ")
-_STOP_REFUSAL = "Stop hook feedback"
+# The event a refusal came from, as Claude Code words it at the START of the failed result the
+# session reads. Anywhere else it is a quote: a Read of a transcript, a grep, a REPL script's output.
+_TOOL_REFUSAL = re.compile(r"(?:Permission denied for \w+: )?"
+                           r"(PreToolUse|PostToolUse|PermissionRequest):\w+ hook error: claude-bestpractice: ")
+# A Stop refusal is a user message of its own, plain or (since 2.1.3xx) as a task notification.
+_STOP_REFUSAL = re.compile(r"(?:<task-notification>\s*<summary>)?Stop hook feedback")
+# Code Mode's tools: the calls a script makes are recorded on their own (`isVirtual`), and each
+# of those is the call a refusal and a retry are about, not the script that holds it.
+_HOLDERS = frozenset({"REPL", "Poll"})
 _NOISE = re.compile(r"`[^`]*`|'[^'\n]*'|\"[^\"\n]*\"|\S*[/\\@=<>]\S*|#?\d[\w.:-]*|[`\"]|\s—\s")
 WORDS = 6
 
@@ -80,19 +90,19 @@ def _read(record: dict):
         return
     blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
     yield from filter(None, map(_of_block, blocks))
-    said = _text(content)
-    if record.get("type") == "user" and _STOP_REFUSAL in said and MARK in said:
-        yield ("refused", record.get("uuid"), "Stop", said.split(MARK, 1)[1])
+    if record.get("type") == "user" and isinstance(content, str) and \
+            _STOP_REFUSAL.match(content) and MARK in content:
+        yield ("refused", record.get("uuid"), "Stop", content.split(MARK, 1)[1])
 
 
 def _of_block(block: dict) -> tuple | None:
     """A call, or a refusal of one, or None for any other block."""
     if block.get("type") == "tool_use":
-        return ("call", block.get("id"), json.dumps([block.get("name"), block.get("input")],
-                                                    sort_keys=True))
-    said = _text(block.get("content")) if block.get("type") == "tool_result" else ""
-    found = _TOOL_REFUSAL.search(said)
-    return ("refused", block.get("tool_use_id"), found.group(1), said[found.end():]) if found else None
+        return None if block.get("name") in _HOLDERS else (
+            "call", block.get("id"), json.dumps([block.get("name"), block.get("input")], sort_keys=True))
+    failed = block.get("type") == "tool_result" and block.get("is_error") is True
+    found = _TOOL_REFUSAL.match(_text(block.get("content"))) if failed else None
+    return ("refused", block.get("tool_use_id"), found.group(1), found.string[found.end():]) if found else None
 
 
 def tally(files: list[Path]) -> dict[tuple[str, str], list[int]]:
