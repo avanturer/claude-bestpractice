@@ -667,32 +667,23 @@ def ask_github_once(ctx: GitContext) -> str:
     record). Called by the Stop gate alone; a session start and the status line never ask.
     """
     path = store.tier_b(ctx, ASKED_FILE)
-    asked = store.read_json(path, default={})
-    asked = asked if isinstance(asked, dict) else {}
-
-    def when(key: str) -> float:
-        try:
-            return float(asked.get(key) or 0)
-        except (TypeError, ValueError):
-            return 0.0
-    if 0 <= time.time() - when(_HUNG) < _HUNG_SECONDS:
+    asked = _asked_at(path)
+    if 0 <= time.time() - asked.get(_HUNG, 0.0) < _HUNG_SECONDS:
         return ""
-    live = [row for row in outstanding(ctx) if _as_number(row.get("number"))
-            and (ctx.branch not in (str(row.get("branch") or ""), local_branch(row))
-                 or _the_remote_let_go_of(ctx, row))]
+    live = _to_ask(ctx)
     if not live:
         return ""
-    record = min(live, key=lambda row: (when(str(_as_number(row.get("number")))),
+    record = min(live, key=lambda row: (asked.get(str(_as_number(row.get("number"))), 0.0),
                                         float(row.get("opened_at") or 0)))
     number = _as_number(record.get("number"))
     numbers = {str(_as_number(row.get("number"))) for row in live}
-    kept = {key: when(key) for key in asked if key in numbers}
+    kept = {key: at for key, at in asked.items() if key in numbers}
+    # Noted before the call: a Stop that cannot note what it asked would ask the same one forever.
+    if not _note_asked(path, {**kept, str(number): time.time()}):
+        return ""
     said = _github_state(ctx, number)
-    try:
-        store.write_json(path, {**kept, str(number): time.time(),
-                                **({_HUNG: time.time()} if said is None else {})})
-    except OSError:
-        pass
+    if said is None:
+        _note_asked(path, {**kept, str(number): time.time(), _HUNG: time.time()})
     if said != "MERGED":
         return ""
     branch = str(record.get("branch") or "")
@@ -701,6 +692,36 @@ def ask_github_once(ctx: GitContext) -> str:
     # longer, and a refusal stops saying it "still names #N".
     spend(ctx, record, POOLED, number)
     return branch
+
+
+def _asked_at(path: Path) -> dict[str, float]:
+    """When each number was last asked about, and when `gh` last hung, as `ASKED_FILE` keeps
+    them."""
+    kept = store.read_json(path, default={})
+    out: dict[str, float] = {}
+    for key, value in (kept.items() if isinstance(kept, dict) else ()):
+        try:
+            out[str(key)] = float(value or 0)
+        except (TypeError, ValueError):
+            out[str(key)] = 0.0
+    return out
+
+
+def _note_asked(path: Path, asked: dict[str, float]) -> bool:
+    """Write what the Stop asked and when. False where Tier B cannot be written."""
+    try:
+        store.write_json(path, asked)
+    except OSError:
+        return False
+    return True
+
+
+def _to_ask(ctx: GitContext) -> list[dict[str, Any]]:
+    """The open numbered records the Stop may ask GitHub about: every one but that of the branch
+    it stands on, which only once the remote let go of its head."""
+    return [row for row in outstanding(ctx) if _as_number(row.get("number"))
+            and (ctx.branch not in (str(row.get("branch") or ""), local_branch(row))
+                 or _the_remote_let_go_of(ctx, row))]
 
 
 def _the_remote_let_go_of(ctx: GitContext, record: dict[str, Any]) -> bool:
@@ -719,49 +740,46 @@ def _the_remote_let_go_of(ctx: GitContext, record: dict[str, Any]) -> bool:
 def _github_state(ctx: GitContext, number: int) -> str | None:
     """The state GitHub gives pull request `number` (`MERGED`, `OPEN`, `CLOSED`); "" where `gh` is
     missing, fails or says nothing readable; None where it did not answer in time."""
+    said, hung = _gh_json(ctx, ["pr", "view", str(number), "--json", "state"])
+    if hung:
+        return None
+    return str(said.get("state") or "") if isinstance(said, dict) else ""
+
+
+def _gh_json(ctx: GitContext, args: list[str], empty: str = "null") -> tuple[Any, bool]:
+    """What `gh <args>` printed, read as JSON (`empty` where it printed nothing), and whether it
+    ran out of time: (None, False) where there is no `gh`, it failed or printed no JSON. With a
+    deadline: a `gh` that hung once held `claude-bp status` for a minute."""
     import json
     import shutil
 
     gh = shutil.which("gh")
     if not gh:
-        return ""
+        return None, False
     try:
-        proc = subprocess.run([gh, "pr", "view", str(number), "--json", "state"],
-                              cwd=str(ctx.worktree_root), stdin=subprocess.DEVNULL,
-                              capture_output=True, encoding="utf-8", errors="replace",
+        proc = subprocess.run([gh, *args], cwd=str(ctx.worktree_root), stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="surrogateescape",
                               timeout=_GH_LOOK_SECONDS, check=False)
+        return (json.loads(proc.stdout or empty) if proc.returncode == 0 else None), False
     except subprocess.TimeoutExpired:
+        return None, True
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None, False
+
+
+def _gh_rows(ctx: GitContext, args: list[str]) -> list[dict[str, Any]] | None:
+    """The rows a `gh … --json` list printed; None when it could not be asked."""
+    listed, _ = _gh_json(ctx, args, empty="[]")
+    if not isinstance(listed, list):
         return None
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    try:
-        said = json.loads(proc.stdout or "{}") if proc.returncode == 0 else {}
-    except ValueError:
-        return ""
-    return str(said.get("state") or "") if isinstance(said, dict) else ""
+    return [row for row in listed if isinstance(row, dict)]
 
 
 def open_on_github(ctx: GitContext) -> list[dict[str, Any]] | None:
     """Every pull request GitHub has open in this repository, as `gh pr list --json` writes them.
     None when it could not be asked."""
-    import json
-    import shutil
-
-    gh = shutil.which("gh")
-    if not gh:
-        return None
-    try:
-        proc = subprocess.run(
-            [gh, "pr", "list", "--state", "open", "--limit", "1000",
-             "--json", "number,headRefName,baseRefName"],
-            cwd=str(ctx.worktree_root), stdin=subprocess.DEVNULL, capture_output=True,
-            encoding="utf-8", errors="surrogateescape", timeout=_GH_LOOK_SECONDS, check=False)
-        listed = json.loads(proc.stdout or "[]") if proc.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None
-    if not isinstance(listed, list):
-        return None
-    return [row for row in listed if isinstance(row, dict)]
+    return _gh_rows(ctx, ["pr", "list", "--state", "open", "--limit", "1000",
+                          "--json", "number,headRefName,baseRefName"])
 
 
 def reopen_what_github_has_open(ctx: GitContext) -> int | None:
@@ -790,20 +808,35 @@ def reopen_what_github_has_open(ctx: GitContext) -> int | None:
         return None
     heads = {_as_number(row.get("number")): str(row.get("headRefName") or "") for row in listed}
     wrong = {number: (row, heads[number]) for number, row in merged.items() if heads.get(number)}
-    # Under the wrong branch, every row of that pull request: those carrying its number, and the
-    # opening row `pre-tool` wrote before the number was known, which shares its `opened_at`.
-    # Left, that row (number 0, open) was the branch's latest, and the trunk settled it again.
+    _drop_misfiled(ctx, wrong)
+    _reopen(ctx, wrong)
+    return len(wrong)
+
+
+def _drop_misfiled(ctx: GitContext, wrong: dict[int, tuple[dict[str, Any], str]]) -> None:
+    """Under the wrong branch, every row of each pull request filed there: those carrying its
+    number, and the opening row `pre-tool` wrote before the number was known, which shares its
+    `opened_at`. Left, that row (number 0, open) was the branch's latest, and the trunk settled it
+    again."""
     misfiled = {(str(row["branch"]), key) for number, (row, head) in wrong.items()
                 if head != row["branch"]
                 for key in (f"#{number}", f"@{float(row.get('opened_at') or 0):.6f}")}
+    if not misfiled:
+        return
 
     def of_it(row: Any) -> bool:
+        if not isinstance(row, dict):
+            return False
         branch = str(row.get("branch") or "")
         return (branch, f"#{_as_number(row.get('number'))}") in misfiled \
             or (branch, f"@{float(row.get('opened_at') or 0):.6f}") in misfiled
-    if misfiled:
-        store.compact_jsonl(store.tier_b(ctx, PR_FILE), lambda rows: [
-            row for row in rows if not (isinstance(row, dict) and of_it(row))])
+    store.compact_jsonl(store.tier_b(ctx, PR_FILE),
+                        lambda rows: [row for row in rows if not of_it(row)])
+
+
+def _reopen(ctx: GitContext, wrong: dict[int, tuple[dict[str, Any], str]]) -> None:
+    """Each pull request of `wrong` open again under the head GitHub has it on, its session and
+    what the founder's word stamped on it kept; not where it is open there already."""
     records = _records(ctx)
     for number, (row, head) in wrong.items():
         there = records.get(head) or {}
@@ -814,7 +847,6 @@ def reopen_what_github_has_open(ctx: GitContext) -> int | None:
         if row.get(LOCAL) and head == row["branch"]:
             reopened[LOCAL] = row[LOCAL]
         _write(ctx, {**reopened, "branch": head, "state": OPEN})
-    return len(wrong)
 
 
 def _merged_by_number(ctx: GitContext, records: list[dict[str, Any]]) -> set[int]:
@@ -1694,26 +1726,8 @@ def on_github(ctx: GitContext, branch: str) -> list[dict[str, Any]] | None:
     that hung once held `claude-bp status` for a minute. Unknown is an answer, and the
     caller says so rather than guessing either way.
     """
-    import json
-    import shutil
-    import subprocess
-
-    gh = shutil.which("gh")
-    if not gh:
-        return None
-    try:
-        proc = subprocess.run(
-            [gh, "pr", "list", "--head", branch, "--state", "open",
-             "--json", "number,url,isDraft,baseRefName,createdAt"],
-            cwd=str(ctx.worktree_root), stdin=subprocess.DEVNULL, capture_output=True,
-            encoding="utf-8", errors="surrogateescape", timeout=_GH_LOOK_SECONDS,
-        )
-        listed = json.loads(proc.stdout or "[]") if proc.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None
-    if not isinstance(listed, list):
-        return None
-    return [row for row in listed if isinstance(row, dict)]
+    return _gh_rows(ctx, ["pr", "list", "--head", branch, "--state", "open",
+                          "--json", "number,url,isDraft,baseRefName,createdAt"])
 
 
 def decline(ctx: GitContext, chat: str) -> None:

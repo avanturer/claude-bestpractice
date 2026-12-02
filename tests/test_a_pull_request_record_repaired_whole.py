@@ -27,19 +27,19 @@ class TestTheOpeningRowGoesWithIt(RecordsCase):
         self.a_tree_pushed("founder-defaults", DEFAULTS)
         self.github([pull_request(477, DEFAULTS), pull_request(463, SESSION, state="MERGED")])
         ctx = self.ctx()
-        chat = sid(self.repo, "s1")
         opened = time.time() - 1800
-        earlier = {"branch": SESSION, "base": "main", "number": 463, "url": "",
-                   "session_id": chat, "opened_at": opened - 86400, "draft": False,
-                   "handed_off_at": 0.0, "into": "main"}
-        pullrequest._write(ctx, {**earlier, "state": pullrequest.OPEN})
-        pullrequest._write(ctx, {**earlier, "state": pullrequest.MERGED,
-                                 "settled_at": opened - 3600})
-        left = {**earlier, "opened_at": opened}
-        pullrequest._write(ctx, {**left, "number": 0, "state": pullrequest.OPEN})
-        pullrequest._write(ctx, {**left, "number": 477, "state": pullrequest.OPEN})
-        pullrequest._write(ctx, {**left, "number": 477, "state": pullrequest.MERGED,
-                                 "settled_at": opened + 1200})
+        # As the founder's Tier B has them: #463 opened and merged a day before; then #477's
+        # opening row with no number, the row its number was stamped on, and the trunk's merge.
+        for number, state, at, settled in ((463, "open", opened - 86400, None),
+                                           (463, "merged", opened - 86400, opened - 3600),
+                                           (0, "open", opened, None),
+                                           (477, "open", opened, None),
+                                           (477, "merged", opened, opened + 1200)):
+            pullrequest._write(ctx, {
+                "branch": SESSION, "base": "main", "into": "main", "number": number,
+                "state": state, "opened_at": at, "session_id": sid(self.repo, "s1"), "url": "",
+                "draft": False, "handed_off_at": 0.0,
+                **({"settled_at": settled} if settled else {})})
         migrate.repair(ctx)
         record = pullrequest._records(ctx)[SESSION]
         self.assertEqual((463, pullrequest.MERGED), (record["number"], record["state"]))
