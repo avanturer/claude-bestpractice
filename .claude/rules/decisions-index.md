@@ -1,6 +1,5 @@
 # Decisions
 
-- [0164] Per-task map, skill packs and commit review cut; edits linted from the batch alone — `.claude/decisions/0164-per-task-map-skill-packs-and-commit-review-cut-edits-linted.md`
 - [0165] A frozen test is judged by the review of its diff, not refused at write — `.claude/decisions/0165-a-frozen-test-is-judged-by-the-review-of-its-diff-not-refus.md`
 - [0166] The state gate lets plain reads through, the cycle detector goes, a crash is filed once — `.claude/decisions/0166-the-state-gate-lets-plain-reads-through-the-cycle-detector-goes.md`
 - [0167] A step into the shared checkout stays refused, as Claude Code leaves the shell there — `.claude/decisions/0167-a-step-into-the-shared-checkout-stays-refused-claude-code-leaves-the-shell-there.md`
@@ -11,4 +10,5 @@
 - [0172] One agent per card, and the planner where the merge gate sees risk or a bug has no named cause — `.claude/decisions/0172-one-agent-per-card-and-the-planner-where-the-merge-gate-sees-risk.md`
 - [0173] An implementer never pushes; the session that started it integrates and pushes once — `.claude/decisions/0173-an-implementer-never-pushes-the-session-that-started-it-int.md`
 - [0174] The Stop asks GitHub by number about one pull request the trunk left open, and a head is read in any shell shape — `.claude/decisions/0174-the-stop-asks-github-by-number-about-one-pull-request-the-tr.md`
-- ... 143 older, see `.claude/decisions/`
+- [0175] The state gate reads each word where it acts, and a sibling is read in its own config dir's registry — `.claude/decisions/0175-the-state-gate-reads-each-word-where-it-acts-and-a-sibling-i.md`
+- ... 144 older, see `.claude/decisions/`

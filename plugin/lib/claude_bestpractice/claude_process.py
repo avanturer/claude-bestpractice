@@ -40,9 +40,10 @@ def config_dir() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
-def registry_dir() -> Path:
-    """Where Claude Code keeps one file per running CLI."""
-    return config_dir() / REGISTRY
+def registry_dir(under: Path | None = None) -> Path:
+    """Where Claude Code keeps one file per running CLI: under the config dir `under`, which a
+    CLI started with another `CLAUDE_CONFIG_DIR` lists itself in, else under this process's."""
+    return (under or config_dir()) / REGISTRY
 
 
 def _stat_fields(pid: int) -> list[bytes]:
@@ -97,14 +98,15 @@ def pid_domain() -> str:
     return f"linux:{machine}:{hostos.pid_namespace()}"
 
 
-def registered(pid: int) -> dict[str, Any] | None:
-    """Claude Code's registry entry for the CLI running as `pid`, or None: no entry, one that
-    cannot be read, one left by a process that no longer holds the pid (its `procStart` is
-    another start time), or one whose pid is a number in another pid namespace."""
+def registered(pid: int, under: Path | None = None) -> dict[str, Any] | None:
+    """Claude Code's registry entry for the CLI running as `pid`, in the registry of the config
+    dir `under` (this process's where None), or None: no entry, one that cannot be read, one
+    left by a process that no longer holds the pid (its `procStart` is another start time), or
+    one whose pid is a number in another pid namespace."""
     if pid <= 0:
         return None
     try:
-        entry = json.loads((registry_dir() / f"{pid}.json").read_text(encoding="utf-8"))
+        entry = json.loads((registry_dir(under) / f"{pid}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(entry, dict):
@@ -118,10 +120,11 @@ def registered(pid: int) -> dict[str, Any] | None:
     return entry
 
 
-def keeps_a_registry() -> bool:
-    """Does the Claude Code of this machine list its CLIs? An older one, or a config directory
-    it never ran in, has no registry, and then no pid's absence from it says anything."""
-    return hostos.is_dir(registry_dir())
+def keeps_a_registry(under: Path | None = None) -> bool:
+    """Does the Claude Code of this machine list its CLIs (under the config dir `under`, this
+    process's where None)? An older one, or a config directory it never ran in, has no
+    registry, and then no pid's absence from it says anything."""
+    return hostos.is_dir(registry_dir(under))
 
 
 def cli_of_this_process() -> int:

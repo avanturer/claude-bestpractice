@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.29.5
+
+- **The state gate reads each word where it acts** (card 0050, decision 0175): a guarded file
+  glued to a long option (`git diff --output=.claude/claude-bestpractice/config.json`,
+  `sort --output=…`) is refused as the spaced spelling is. A redirection on a `git -C <dir>` line
+  is resolved from where the shell stands, so `git -C sub log > ../.claude/claude-bestpractice/config.json`
+  goes. An `O` inside a value stuck to its option (`git log -SOME`, `-GOME`,
+  `git commit -m'Our change'`) is no longer git's `-O` door (`shellcmd.STUCK_VALUES`);
+  `git grep -Otouch` and `-nO` still are. `git -C .claude fetch` and `push` go; `pull`, `clean`
+  and `checkout` from there stay refused.
+- **A sibling under another `CLAUDE_CONFIG_DIR` is somebody** (card 0050): a session record keeps
+  the config dir its hook ran with (`config_dir`), and its CLI is looked up in that dir's
+  registry. Its tree is refused as "another session's worktree" while that registry lists its CLI
+  under its conversation. A record from 2.29.4 or older is read as before, in the reader's own.
+
 ## v2.29.4
 
 - **`founder-defaults`, delegation** (card 0118, decision 0172): work on the same card goes on in

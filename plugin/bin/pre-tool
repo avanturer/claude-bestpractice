@@ -190,17 +190,32 @@ def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth
             here = _moved(here, run[1:])
             continue
         moves, where = _git_moves(here, run)
+        # The shell opens a redirection before git moves, so from where the shell stands.
         for found in command.redirections:
-            if found.writes() and _is_guarded(found.target, where, guarded):
+            if found.writes() and _is_guarded(found.target, here, guarded):
                 return found.target.value
-        if not run or _only_looks([word.value for word in run]):
+        argv = [word.value for word in run]
+        if not run or _only_looks(argv):
             continue
-        # A `-C` directory is resolved from where git starts, the rest from where it moves to.
-        named = next((word.value for word, at in moves if _is_guarded(word, at, guarded)), "") or \
-            next((word.value for word in run[1 + 2 * len(moves):] if _is_guarded(word, where, guarded)), "")
+        # A `-C` directory is resolved from where git starts, the rest from where it moves to. A
+        # `-C` is no act on its directory for a subcommand that leaves every file as it is.
+        acts_on = [] if moves and _reads_what_it_names(argv) else moves
+        named = next((word.value for word, at in acts_on if _is_guarded(word, at, guarded)), "") or \
+            next((said.value for word in run[1 + 2 * len(moves):] for said in _as_said(word)
+                  if _is_guarded(said, where, guarded)), "")
         if named:
             return named
     return ""
+
+
+def _as_said(word) -> list:
+    """The word, and the value glued to a long option by "=" (`--output=<file>`) as a word of
+    its own: written spaced, that value is the next word."""
+    value = word.value
+    if not value.startswith("--") or "=" not in value:
+        return [word]
+    glued = value.split("=", 1)[1]
+    return [word, shellcmd.Word(glued, glued, word.quoted, word.expands, word.nested)]
 
 
 def _moved(here: str | None, words: list) -> str | None:

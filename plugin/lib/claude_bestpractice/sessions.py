@@ -110,6 +110,10 @@ class SessionRecord:
     # record written before these existed, which reads as it always did.
     pid_identity: str = ""
     boot_id: str = ""
+    # The `CLAUDE_CONFIG_DIR` the hook that stamped the pid ran with: the registry that CLI is
+    # listed in (card 0050). Empty in a record written before 2.29.5, read against the reading
+    # hook's own, as it always was.
+    config_dir: str = ""
     task_statement: str = ""
     task_paths: list[str] = field(default_factory=list)
     model: str = ""
@@ -397,7 +401,7 @@ def superseded(rec: SessionRecord) -> bool:
         return False
     if rec.pid_identity and rec.pid_identity != store.lock_identity():
         return False
-    entry = claude_process.registered(rec.pid)
+    entry = claude_process.registered(rec.pid, _config_dir(rec))
     if entry is None or str(entry.get("procStart")) != rec.pid_fingerprint:
         return False
     written = entry.get("updatedAt")
@@ -505,6 +509,14 @@ def _stamp(rec: SessionRecord) -> None:
     # Where that pid was read, for the same reason: it is this process that resolved it.
     rec.pid_identity = store.lock_identity()
     rec.boot_id = current_boot()
+    # And the registry it is listed in: a sibling started under another config dir is not in
+    # this one's, and read against it, its tree was nobody's while it ran.
+    rec.config_dir = str(claude_process.config_dir())
+
+
+def _config_dir(rec: SessionRecord) -> Path | None:
+    """The config dir whose registry lists `rec`'s CLI; None for the reading hook's own."""
+    return Path(rec.config_dir) if rec.config_dir else None
 
 
 def restamped(ctx: GitContext, rec: SessionRecord) -> SessionRecord:
@@ -557,7 +569,8 @@ def _its_cli_holds_it(rec: SessionRecord) -> bool:
     alive is all a pid can say, as it was before the registry was read."""
     if rec.pid_trust != PID_TRUST_OWNER or _pid_says_dead(rec) or superseded(rec):
         return False
-    return claude_process.registered(rec.pid) is not None or not claude_process.keeps_a_registry()
+    return claude_process.registered(rec.pid, _config_dir(rec)) is not None or \
+        not claude_process.keeps_a_registry(_config_dir(rec))
 
 
 def works_now(rec: SessionRecord) -> bool:
@@ -591,6 +604,7 @@ def taken_back_from_the_past(ctx: GitContext) -> int:
             record.pid, record.pid_trust, record.pid_fingerprint = chat.pid, chat.pid_trust, \
                 chat.pid_fingerprint
             record.pid_identity, record.boot_id = chat.pid_identity, chat.boot_id
+            record.config_dir = chat.config_dir
 
         moved += _rewrite(ctx, rec.session_id, stamp) is not None
     return moved
