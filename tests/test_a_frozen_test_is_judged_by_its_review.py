@@ -229,6 +229,21 @@ class TestAFreezeHoldsWhicheverBranchTheTreeMovesTo(TestsCase):
         self.commit("the frozen test, on the branch")
         self.assertEqual(1, len(freeze.merged(self.ctx(), "feat/x")))
 
+    def test_a_branch_deleted_before_its_merge_is_settled_keeps_the_freeze(self):
+        self.write("tests/test_new.py", NEW)
+        self.commit("the frozen test")
+        self.frozen_on("feat/live-ready")
+        self.assertEqual([], freeze.merged(self.ctx(), "feat/live-ready"), "--delete-branch")
+        self.assertEqual(1, len(freeze.of_branch(self.ctx(), "feat/live-ready")))
+
+    def test_a_test_frozen_on_another_branch_of_this_tree_renamed_here_needs_a_review(self):
+        self.ready({"tests/test_new.py": NEW})
+        self.frozen_on("feat/live-ready")
+        git(["mv", "tests/test_new.py", "tests/test_feature.py"], self.repo)
+        self.change("tests/test_feature.py", NEW)
+        self.accept()
+        self.assertIn("tests/test_new.py", self.needs_a_review())
+
 
 class TestAnExistingTestRenamed(TestsCase):
     def test_renamed_and_weakened_is_read_as_the_merge_bases_test(self):

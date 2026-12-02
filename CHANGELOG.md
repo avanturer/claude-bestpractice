@@ -118,7 +118,8 @@ its items below; the founder merges the chain whole.
   `check_slop` fails when `git ls-files` does.
 - **A frozen test is held whichever branch its tree moves to** (YooKassa, card 0023): a merge
   that changes a test any live freeze of the clone holds, to other than its blob, needs the
-  review; a merged branch lets its freeze go only where it holds the frozen tests.
+  review, and so does one whose commits delete or rename a frozen test; a merged branch lets
+  its freeze go only where it holds the frozen tests, so a branch deleted first keeps it.
 - **A quoted redirect target is read as the shell reads it**: `> 'dir'/'f'.txt` was scanned with
   its quoted spans blanked, left `/`, and was refused as a parent of the plugin's state (2.28.0
   refused a drill whose output went to the scratchpad). The state is still refused, quoted or not.
