@@ -229,6 +229,15 @@ class TestAFreezeHoldsWhicheverBranchTheTreeMovesTo(TestsCase):
         self.commit("the frozen test, on the branch")
         self.assertEqual(1, len(freeze.merged(self.ctx(), "feat/x")))
 
+    def test_a_frozen_test_with_a_name_git_would_quote_renamed_here_needs_a_review(self):
+        rel = "tests/test_заказ.py"
+        self.ready({rel: NEW})
+        self.frozen_on("feat/live-ready", rel)
+        git(["mv", rel, "tests/test_order.py"], self.repo)
+        self.change("tests/test_order.py", NEW)
+        self.accept()
+        self.assertIn(rel, self.needs_a_review())
+
     def test_a_branch_deleted_before_its_merge_is_settled_keeps_the_freeze(self):
         self.write("tests/test_new.py", NEW)
         self.commit("the frozen test")

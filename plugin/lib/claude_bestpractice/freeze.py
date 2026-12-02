@@ -386,7 +386,8 @@ def changed_tests(ctx: GitContext, branch: str, left: str, head: str,
     found.update({rel: (left, True) for rel in changed if PurePosixPath(rel).name in _SECTIONS
                   and _section_at(ctx, left, rel) != _section_at(ctx, head, rel)})
     # And each path a commit of the diff deleted, which a rename leaves out of the diff's own files.
-    taken = _git(ctx, ["log", "--no-renames", "--diff-filter=D", "--name-only", "--format=",
+    taken = _git(ctx, ["-c", "core.quotePath=false", "log", "--no-renames", "--diff-filter=D",
+                       "--name-only", "--format=",
                        f"{left}..{head}"])[1].splitlines()
     found.update({rel: off for rel, off in _off_their_blobs(ctx, branch, head, [*changed, *taken]).items()
                   if rel not in found})

@@ -34,4 +34,5 @@ model: an independent reviewer judges, and the merge gate blocks on its finding.
 - The diff text in the brief: it can run past the budget; the command is always short.
 
 ## Cost accepted
-Before the merge, the Stop counts green on a weakened test.
+Before the merge, the Stop counts green on a weakened test. A frozen test never committed and then
+renamed or deleted is not seen by the merge; the Stop still runs the tests its card holds.
