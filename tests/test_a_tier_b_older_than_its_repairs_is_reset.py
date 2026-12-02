@@ -2,7 +2,7 @@
 
 A repair lives 30 days from its release, and one that touches Tier B alone is then deleted
 (decision 0168). A clone that skipped those releases never ran it, so its Tier B is emptied in
-its place, down to what nothing rebuilds and what live sessions hold.
+its place: what those repairs fixed goes, and the founder's words and the sessions' records stay.
 """
 
 from __future__ import annotations
@@ -11,8 +11,10 @@ from helpers import RepoCase
 
 from claude_bestpractice import migrate, sessions, store
 
-DERIVED = ("defects.jsonl", "pull-requests.jsonl", "green/main.json", "verifying/token")
-KEPT = ("open-items.jsonl", "inbox/peer.json", "verbatim/w.json", "numbers-decisions.json",
+DERIVED = ("defects.jsonl", "compaction-notes-demanded.json", "verifying.nonce",
+           "green/main.json", "verifying/token")
+# The founder's word on the push gate, an unspent `+merge`, a merge's accepted patch.
+KEPT = ("pre-push-declined", "switch-requests.json", "pull-requests.jsonl", "open-items.jsonl", "inbox/peer.json", "verbatim/w.json", "numbers-decisions.json",
         "worktrees/tree.json", "freezes/0001.json", "reviews/r.json", "founder-words.jsonl",
         "released-claims.json", "leases.json", "released-claims.json.lock")
 
@@ -23,6 +25,9 @@ class TestAClonePastItsRepairsIsReset(RepoCase):
         sessions.register(ctx, self.session_record("live"))
         for name in DERIVED + KEPT:
             store.write_json(store.tier_b(ctx, name), {"seeded": name})
+        stranded = ctx.common_dir / f".{store.TIER_B_DIRNAME}.carry-x1" / "inbox.json"
+        stranded.parent.mkdir(parents=True)
+        stranded.write_text("{}", encoding="utf-8")
         if last_ran:
             store.write_json(store.tier_b(ctx, migrate.LEDGER),
                              {"0001-task-paths": {"at": last_ran, "revision": 1, "detail": ""}})
@@ -30,12 +35,13 @@ class TestAClonePastItsRepairsIsReset(RepoCase):
     def present(self, names) -> list[str]:
         return [name for name in names if store.tier_b(self.ctx(), name).exists()]
 
-    def test_a_clone_last_repaired_before_the_line_keeps_only_what_nothing_rebuilds(self):
+    def test_a_clone_last_repaired_before_the_line_loses_only_what_the_gone_repairs_fixed(self):
         self.seed("2026-10-01T00:00:00Z")
         said = migrate.repair(self.ctx())
         self.assertTrue(any(line.startswith("reset Tier B") for line in said), said)
         self.assertEqual([], self.present(DERIVED))
         self.assertEqual(list(KEPT), self.present(KEPT))
+        self.assertFalse(list(self.ctx().common_dir.glob(".claude-bestpractice.carry*")))
         self.assertIsNotNone(sessions.get(self.ctx(), "live"), "a live session is not taken")
         self.assertIn("0001-task-paths", store.read_json(store.tier_b(self.ctx(), migrate.LEDGER)))
 

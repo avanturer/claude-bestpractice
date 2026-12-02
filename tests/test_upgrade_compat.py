@@ -202,7 +202,7 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
                 # before the oldest Tier B repair kept has its Tier B reset (decision 0168).
                 reset = self._last_ran_when_released(tag, repo)
                 tier_b = repo / ".git" / TIER_B
-                probe = tier_b / "a-record-nothing-keeps.json"
+                probe = tier_b / "compaction-notes-demanded.json"  # a gone repair's, read by nothing
                 probe.write_text("{}", encoding="utf-8")
                 held = sorted(os.listdir(tier_b / "sessions")) if (tier_b / "sessions").is_dir() else []
 

@@ -176,37 +176,38 @@ def repair(ctx: GitContext) -> list[str]:
 # (decision 0168). A clone whose last repair ran before this date missed some of those, and its
 # Tier B is reset in their place. Moved forward whenever such a repair goes.
 RESET_BEFORE = "2026-11-12"
+# What those deleted repairs fixed in Tier B: crashes of things that are not gates (0009), the
+# compaction demand's marker (0016), the shared token and the dead runs' tokens (0028, 0042), the
+# greens stamped over a changed tracked file (0029, 0043). The reset also takes what an interrupted
+# reindex set aside beside Tier B (0018).
+_FIXED_BY_GONE_REPAIRS = ("defects.jsonl", "compaction-notes-demanded.json", "verifying.nonce",
+                          "verifying", "green")
 
 
 def _reset_what_the_gone_repairs_left(ctx: GitContext) -> str:
-    """Tier B emptied of all but what nothing rebuilds and what live sessions hold.
+    """What the deleted repairs fixed, dropped in a clone that never ran them (decision 0168).
 
-    Kept: what `store.purge_tier_b` keeps; every session's record and leases, since sessions
-    register only when they start and this runs in one session's start beside its siblings';
-    the trees this plugin made, which only it removes; the tests each card holds frozen; the
-    review verdicts a merge reads; the founder's words heard; every lock, one of them this run's.
-    The rest is derived, and what a gone repair would have fixed in it goes with it. A ledger
+    Only that: everything else in Tier B is a session's or the founder's word (a declined push
+    gate, an unspent `+merge`, a merge's accepted patch) and stays. The pull-request log, the
+    open items and the inboxes those repairs also tidied are kept: a wrong number is learned
+    again and an item expires, while the same file holds records nothing rebuilds. A ledger
     with no run on record is a clone that never ran an older version.
     """
     import shutil
-
-    from . import founder, freeze, mergecheck, plan, sessions
 
     ran = [str(entry.get("at") or "") for entry in _done(ctx).values() if isinstance(entry, dict)]
     root = store.tier_b(ctx)
     if not ran or max(ran) >= RESET_BEFORE or not hostos.is_dir(root):
         return ""
-    kept = {*store.carried_files(ctx), *store.CARRIED_DIRS, sessions.SESSIONS_DIR,
-            sessions.LEASES_FILE, "worktrees", freeze.DIRNAME, mergecheck.REVIEWS_DIR,
-            founder.WORDS, plan.RELEASED_FILE, *(lock.name for lock in root.glob("*.lock"))}
-    gone = [entry for entry in sorted(root.iterdir()) if entry.name not in kept]
+    gone = [root / name for name in _FIXED_BY_GONE_REPAIRS if hostos.exists(root / name)]
+    gone += sorted(root.parent.glob(f".{root.name}.carry*"))
     for entry in gone:
         if hostos.is_dir(entry):
             shutil.rmtree(entry, ignore_errors=True)
         else:
             hostos.unlink(entry)
-    return (f"reset Tier B, last repaired before {RESET_BEFORE}: {len(gone)} derived record(s) "
-            "dropped, sessions, trees, freezes, reviews and the founder's words kept")
+    return (f"reset Tier B, last repaired before {RESET_BEFORE}: {len(gone)} record(s) the "
+            "deleted repairs would have fixed dropped")
 
 
 def _repair_pending(ctx: GitContext) -> list[str]:
@@ -488,31 +489,6 @@ def _worktree_repair_note(moved: list, theirs: list) -> str:
             "worktree move <path> <repo>/.claude/worktrees/<name>` moves it"
         )
     return "; ".join(said)
-
-
-def _lift_the_tool_call_ceiling(ctx: GitContext) -> str:
-    """The ceiling this plugin invented, taken back out of repositories that kept it.
-
-    `max_tool_calls` defaulted to 2000 and `config.save` writes every key, so the number is
-    on disk in every repository that ever saved a config — and a fix that only changes the
-    default leaves all of them blocked. The founder upgrades on top of what was working.
-
-    Only the value this plugin chose. A number the founder set themselves is their word on
-    the subject and is left exactly as it is.
-
-    The copy every tree reads, which is the main checkout's (`config.founders_tree`).
-    Revision 1 repaired whichever tree happened to start first, and once every tree read the
-    main checkout's copy, a 2000 left there would have come back into force everywhere.
-    """
-    from . import config
-
-    path = config.config_path(ctx)
-    raw = store.read_json(path, default=None)
-    if not isinstance(raw, dict) or raw.get("max_tool_calls") != 2000:
-        return ""
-    raw["max_tool_calls"] = 0
-    store.write_json(path, raw, mode=0o644)
-    return "the 2000-call ceiling this plugin set is off; set it yourself to bring it back"
 
 
 def _carry_this_worktrees_tasks_home(ctx: GitContext) -> str:
@@ -1915,7 +1891,6 @@ def _stamp_the_diff_each_merge_word_named(ctx: GitContext) -> str:
 
 # The switches of refusals decision 0144 deleted, and the state they kept: the drift the Stop gate
 # had given up on, by session.
-_RETIRED_KEYS = ("compare_dependencies", "scope_drift_block")
 _SETTLED_DRIFT = "settled-drift.json"
 # The review findings the founder ruled false, read only by a merge that no longer lists them.
 _DISMISSED = "review-dismissed.json"
@@ -1933,7 +1908,7 @@ def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
     from . import config
 
     done = []
-    for key in _RETIRED_KEYS:
+    for key in sorted(config.RETIRED_KEYS):
         if config.asked_for(ctx, key) is not None:
             config.clear_switch(ctx, key)
             done.append(f"forgot the word for {key}")
@@ -2173,7 +2148,6 @@ _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
     "0003-absorb-scratch-todos": (1, _absorb_scratch_todos),
-    "0004-lift-the-tool-call-ceiling": (2, _lift_the_tool_call_ceiling),
     "0005-trees-into-the-no-prompt-zone": (3, _move_trees_into_the_no_prompt_zone),
     "0011-close-shipped-cards": (1, _close_cards_whose_work_shipped),
     "0012-carry-worktree-tasks-home": (1, _carry_this_worktrees_tasks_home),

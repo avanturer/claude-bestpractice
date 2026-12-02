@@ -34,7 +34,8 @@ WRITTEN = {
     # 0026: a red record of a run that never reached the code (0041 and 0044 drop it the same way).
     # 0064, 0065, 0066, 0072: a key of a cut feature in the founder's committed config.
     f"{A}/config.json": json.dumps({"artifact_globs": ["junit.xml"], "stage_override": "traction",
-                                    "route_search": False, "scope_drift_block": False}),
+                                    "route_search": False, "scope_drift_block": False,
+                                    "max_tool_calls": 2000}),
     f"{A}/failing-suite.json": json.dumps({"command": ["python3", "-m", "pytest"],
                                            "tail": "No module named pytest", "executed": 0}),
 }
