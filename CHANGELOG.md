@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.29.3
+
+- **A Poll right after an empty Poll is refused once** (card 0119, decision 0171): in Claude Code
+  2.1.334 a Poll answers `(no pending events)` at once while anything is held for the end of the
+  turn, and every Poll after it does the same; one session called it 121 times in a row, five in
+  six seconds at 508k of context. The hooks module now answers the second with an error saying
+  the turn must end, without calling Claude Code. Any other tool call of that loop, a new turn,
+  or the refusal itself lets the next Poll through.
+
 ## v2.29.2
 
 v2.29.1 was merged and served but got no tag: the release's `make doctor` failed three checks, and
