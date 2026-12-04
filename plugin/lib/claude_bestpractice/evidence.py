@@ -1300,7 +1300,9 @@ def _red_of(ctx: GitContext, seen: witness.Witnessed, suite, tree: str,
         return None
     if only is None:
         record_red(ctx, [seen.runner], seen.tail, suite, tree, executed=seen.executed)
-    what = "The run of the card's tests FAILS" if only is not None else "The suite FAILS"
+    # What ran, by name: these are the tests changed here as well as a card's, and a chat that
+    # held no card was told its card's tests failed (card 0141).
+    what = f"The run of {_named(only)} FAILS" if only is not None else "The suite FAILS"
     root = _root_of(ctx, suite)
     return Verdict(
         False,
@@ -1312,6 +1314,12 @@ def _red_of(ctx: GitContext, seen: witness.Witnessed, suite, tree: str,
                           failures=seen.failures),
     )
 
+
+
+def _named(files: list[str]) -> str:
+    """Test files as a refusal names them: the first three, and how many more."""
+    more = f" and {len(files) - 3} more" if len(files) > 3 else ""
+    return ", ".join(files[:3]) + more
 
 
 def _the_cards_tests_judged(ctx: GitContext, seen: witness.Witnessed, only: list[str]) -> Verdict:

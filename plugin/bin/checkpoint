@@ -41,7 +41,6 @@ fails if it is refused.
 from __future__ import annotations
 
 import os
-import re
 import sys
 import time
 from pathlib import Path
@@ -96,25 +95,6 @@ def read_user_turns(transcript_path: str) -> list[str]:
 # How much of the transcript's end is read for the founder's words: the checkpoint keeps a few.
 TRANSCRIPT_TAIL_BYTES = 8 * 1024 * 1024
 
-# A slash command as the harness files it in the transcript: three elements, the name, the
-# command's own label and what was typed after it.
-_COMMAND_NAME = re.compile(
-    rf"<{founder.COMMAND_NAME}>\s*/?([^<\s]+)\s*</{founder.COMMAND_NAME}>")
-_COMMAND_ARGS = re.compile(rf"<{founder.COMMAND_ARGS}>(.*?)</{founder.COMMAND_ARGS}>", re.S)
-
-
-def as_typed(text: str) -> str:
-    """A message as the founder typed it. A slash command comes back as `/name args`: filed as
-    elements, it was quoted raw as the opening request, and stripping the elements whole would
-    leave nothing of a `/goal` the session was started with (#424). The rest of what the
-    harness wraps around a message goes, as it does for every reader of the founder's word."""
-    command = _COMMAND_NAME.search(text)
-    if command is None:
-        return founder.strip_envelopes(text)
-    args = _COMMAND_ARGS.search(text)
-    return f"/{command.group(1)} {args.group(1).strip() if args else ''}".strip()
-
-
 def opening_request(ctx, event, rec, turns: list) -> str:
     """The session's first request, from the founder's words kept whole since it was sent.
 
@@ -131,7 +111,7 @@ def opening_request(ctx, event, rec, turns: list) -> str:
     except Exception:  # noqa: BLE001 - the record is enrichment, as the transcript is
         kept = []
     for text in kept[:1] + turns[:1]:
-        typed = as_typed(text)
+        typed = founder.as_typed(text)
         if typed:
             return typed
     return rec.task_statement if rec else ""
@@ -275,7 +255,7 @@ def main() -> None:
     rec = sessions.get(ctx, event.session_id)
     rec = sessions.follow_the_branch(ctx, rec) if rec else None
 
-    turns = [typed for typed in map(as_typed, read_user_turns(event.transcript_path)) if typed]
+    turns = [typed for typed in map(founder.as_typed, read_user_turns(event.transcript_path)) if typed]
     opening = opening_request(ctx, event, rec, turns)
     recent = turns[-MAX_TURNS:] if turns else []
 

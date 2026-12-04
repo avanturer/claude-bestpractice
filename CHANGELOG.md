@@ -2,6 +2,17 @@
 
 ## v2.29.7
 
+- **The restore after a compaction is the chat as it is when the window restarts** (card 0141):
+  a chat that began outside the repository and entered it later had its founder's words kept
+  there from a later aside on, so the restore and every agent's brief named that aside as the
+  opening request; the record (`verbatim.keep`) now opens with the chat's first message, read
+  off the head of its transcript (`founder.first_message`), and a record that began late is
+  mended at the founder's next message. A precomputed compaction fires PreCompact when its
+  summary begins and restarts the window minutes later, and that early checkpoint was restored
+  as current; session-start now writes it again at the restart, with the same command. After a
+  compaction the worktree line goes only to a chat with a tree to go back to, not to one that
+  only read the main checkout. A failed run of the changed tests names the files it ran instead
+  of "the card's tests", which a chat holding no card was told.
 - **A chat that enters another repository only to read there no longer gets a card filed for
   files it never wrote** (card 0135): a hook that finds no record of the chat in a tree adopts
   it (`sessions.adopt`) with the branch point for a baseline, a bare commit recording nothing of
