@@ -400,8 +400,9 @@ def brought_in(ctx: GitContext, since: str, branches: set[str]) -> set[str]:
     - a merge commit brings everything it changed against its first parent, a conflict the
       session resolved in it included: git's "differs from every parent" (`diff-tree -c`) also
       names a file it joined cleanly from two merged branches, as every card's CHANGELOG.md;
-    - a fast-forward leaves the tip of `branches` (the branches the cards name; never the one
-      checked out) on the chain, and every commit up to it is that branch's;
+    - every commit up to the last one on the chain a branch of `branches` points at (the
+      branches the cards name; never the one checked out) is that branch's, as a fast-forward
+      onto it leaves it;
     - a commit is picked when another local branch holds a commit of a DIFFERENT sha with the
       same patch id: a backup branch at the session's own commit holds the same sha.
 
@@ -409,10 +410,13 @@ def brought_in(ctx: GitContext, since: str, branches: set[str]) -> set[str]:
     path it wrote is never in the answer. Empty when git cannot say, which leaves every path
     the session's, as before.
 
-    Two limits the graph sets, each losing only what the session committed with no Stop in
-    between, as a Stop before files it: a commit of the session's that an implementer's branch
-    was cut from and then fast-forwarded onto reads as that branch's; after a rebase, a backup
-    branch holding the old commits makes the rebased ones read as picked.
+    Two limits the graph sets. A card's branch cut from the chain with no commit of its own yet,
+    an implementer's cut at the session's HEAD, points at a chain commit as a fast-forward does,
+    so the session's commits up to that one read as the branch's, with no fast-forward, until it
+    commits (its tip leaves the chain) or is deleted. After a rebase, a backup branch holding the
+    old commits makes the rebased ones read as picked. Either way a commit is lost from the board
+    only when no Stop came between it and the cut or the rebase: a Stop files what it finds, and
+    filing is never undone.
     """
     if not since or not ctx.head:
         return set()

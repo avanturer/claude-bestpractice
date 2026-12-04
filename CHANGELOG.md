@@ -6,15 +6,18 @@
   a card the session holds** (card 0133): after `git merge --no-ff` of an implementer's branch
   the Stop put every file it carried on the session's first card and said "now names what this
   session wrote" (card 0129 got card 0130's tools and tests). `gitctx.brought_in` reads HEAD's
-  first-parent chain since the floor, not the reflog: what a merge commit changed against its
-  first parent, but a conflict it resolved; every commit up to where a branch a card names
-  points, a fast-forward; a commit another local branch holds under another sha with the same
-  patch id, a pick. Those files go on no card and nothing is said of them, a conflict the
-  session resolved in a merge included; a commit the session makes after the merge and a merged
-  file it edits are still filed, and the suite still runs on a merge. Two limits: a commit of
-  the session's that an implementer's branch was cut from and then fast-forwarded onto, and
-  after a rebase the rebased commits while a backup branch holds the old ones, are not filed;
-  each is lost only when committed with no Stop in between. No repair: a card's paths do not
+  first-parent chain since the floor, not the reflog: everything a merge commit changed against
+  its first parent, a conflict the session resolved in it included; every commit up to the last
+  one a branch a card names (not the one checked out) points at, as a fast-forward leaves it; a
+  commit another local branch holds under another sha with the same patch id, a pick. Those
+  files go on no card and nothing is said of them; a commit the session makes after the merge
+  and a merged file it edits are still filed, and the suite still runs on a merge. Two limits:
+  a branch a card names that was cut from the session's chain and has no commit of its own yet
+  (an implementer's, cut at the session's HEAD) makes the session's commits up to where it was
+  cut read as that branch's until it commits or is deleted, fast-forward or not; after a rebase,
+  a backup branch holding the old commits makes the rebased ones read as picked. Either way a
+  commit is lost from the board only when no Stop came between it and the cut or the rebase: a
+  Stop files what it finds and filing is never undone. No repair: a card's paths do not
   record which a merge put there. A card that gained them is put right with
   `claude-bp-plan update <card> --paths`.
 - **`claude-bp adopt` no longer suggests `claudeMdExcludes` at all** (card 0132): it called the
