@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.29.9
+
+- **A pull request the plugin merges keeps its commits reachable, so agent worktrees go away**
+  (card 0148): Claude Code removes an isolated agent's worktree only when its commits are
+  reachable from elsewhere, and release pull requests were squash-merged, so no agent commit ever
+  reached main and every agent tree and branch stayed (54 trees, 83 branches in four days here).
+  `stack.merge_flag` now names `--merge` wherever the repository allows merge commits, then
+  `--squash`, then `--rebase`; the founder defaults and RELEASING.md say the same for a merge
+  the session runs itself.
+
 ## v2.29.8
 
 - **The restore after a compaction lists the founder's recent messages in a long chat** (card

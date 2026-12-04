@@ -90,17 +90,21 @@ def _state_of(ctx: GitContext, number: int) -> str:
 
 
 def merge_flag(ctx: GitContext) -> str:
-    """How this repository merges: `--squash` where it allows it, else `--merge`, else `--rebase`."""
+    """How this repository merges: `--merge` where it allows it, else `--squash`, else `--rebase`.
+
+    A merge commit keeps the merged commits reachable from the trunk, and Claude Code removes an
+    isolated agent's worktree only when its commits are; a squash left every one kept (card 0148).
+    """
     out = _gh(ctx, "repo", "view", "--json", "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed")
     try:
         allowed = json.loads(out) if out else {}
     except ValueError:
         allowed = {}
-    for key, flag in (("squashMergeAllowed", "--squash"), ("mergeCommitAllowed", "--merge"),
+    for key, flag in (("mergeCommitAllowed", "--merge"), ("squashMergeAllowed", "--squash"),
                       ("rebaseMergeAllowed", "--rebase")):
         if allowed.get(key):
             return flag
-    return "--squash"
+    return "--merge"
 
 
 def _plans(ctx: GitContext) -> dict[str, dict]:
