@@ -2337,12 +2337,18 @@ def _porcelain_path(line: str) -> str:
     return found["path"].split(" -> ")[-1].strip().strip('"')
 
 
-def green_covers_tree(ctx: GitContext, branch: str = "") -> bool:
+def green_covers_tree(ctx: GitContext, branch: str = "",
+                      command: list[str] | None = None) -> bool:
     """Was the suite observed green on exactly the tree that is here now?
 
     False whenever anything is uncertain — no record, no stamp, a dirty tree, a different
     tree. The only thing this can do is skip work already done; it can never accept work
     that was not.
+
+    `command` is the run a skip stands in for, and the green must be of it: compared on the
+    tree alone, a Stop's `pytest` green let the pre-push hook skip its `make check`, in fuddy
+    the mobile checks and the secrets scan with it (card 0159). Empty, nothing runs and nothing
+    is covered. None asks of the tree alone.
     """
     here = tree_hash(ctx)
     if not here:
@@ -2352,6 +2358,8 @@ def green_covers_tree(ctx: GitContext, branch: str = "") -> bool:
         # A scoped suite. It covered its own files and says nothing about the rest, so the
         # push runs the wide suite anyway — the direction this whole function is allowed to
         # be wrong in is "one more run than strictly needed".
+        return False
+    if command is not None and list(record.get("command") or []) != list(command):
         return False
     return str(record.get("tree") or "") == here and _counted_by_this_gate(record)
 
