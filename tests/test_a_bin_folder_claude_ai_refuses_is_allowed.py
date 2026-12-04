@@ -4,8 +4,8 @@ Claude Code 2.1.336 added a `claude plugin validate` warning for every plugin wi
 `bin/`: claude.ai's catalog refuses such a plugin, though Claude Code loads it. `--strict` turns
 it into a failure, so `make manifests`, check-fast, check and the pre-push failed on every branch.
 This plugin is not published to claude.ai, and `bin/` is how Claude Code puts its commands on
-PATH, so it stays (decision 0177). The warning carries `"code": null`, so it is matched by its
-path and the opening of its message, as the CLI prints it: `bin: claude.ai refuses ...`.
+PATH, so it stays (decision 0177). The warning carries `"code": null`, so it is matched whole,
+path and message, as the CLI prints it: `bin: claude.ai refuses ... run them by path.`.
 """
 from __future__ import annotations
 
@@ -51,15 +51,18 @@ class TestABinFolderClaudeAiRefusesIsAllowed(unittest.TestCase):
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)], check=False))
         (self.tmp / "bin").mkdir()
 
-    def check(self, answer: str, code: int, lenient: int = 0) -> subprocess.CompletedProcess:
+    def check(self, answer: str, code: int, lenient: int = 0,
+              gone_after_strict: bool = False) -> subprocess.CompletedProcess:
         """The tool, against a `claude` that answers every validate with `answer`: exiting `code`
-        under --strict, and `lenient` without it."""
+        under --strict, and `lenient` without it; or, `gone_after_strict`, not there any more
+        once it has answered --strict."""
         stub = self.tmp / "bin" / "claude"
+        vanish = 'rm -f -- "$0"; ' if gone_after_strict else ""
         stub.write_text(
             "#!/bin/sh\n"
             'if [ "$1" = --version ]; then echo "2.1.336 (Claude Code)"; exit 0; fi\n'
             f"cat <<'ANSWER'\n{answer}\nANSWER\n"
-            f'case " $* " in *" --strict "*) exit {code};; esac\n'
+            f'case " $* " in *" --strict "*) {vanish}exit {code};; esac\n'
             f"exit {lenient}\n"
         )
         stub.chmod(0o755)
@@ -67,13 +70,21 @@ class TestABinFolderClaudeAiRefusesIsAllowed(unittest.TestCase):
         return subprocess.run([sys.executable, str(TOOL)], capture_output=True, text=True,
                               timeout=120, env={**os.environ, "PATH": path})
 
-    def refused_beside_the_bin_warning(self, **extra: object) -> subprocess.CompletedProcess:
-        """A report with only the bin/ warning in the places the check reads, and `extra` beside
-        it, which the CLI also fails without --strict."""
+    def beside_the_bin_warning(self, lenient: int, **extra: object) -> subprocess.CompletedProcess:
+        """A report with the bin/ warning, and `extra` beside it; the CLI exits `lenient` without
+        --strict."""
         answer = json.loads(report([BIN_WARNING]))
         for key, value in extra.items():
             answer[key] = value if key != "manifest" else {**answer["manifest"], **value}
-        return self.check(json.dumps(answer), 1, lenient=1)
+        return self.check(json.dumps(answer), 1, lenient=lenient)
+
+    def refused_beside_the_bin_warning(self, **extra: object) -> subprocess.CompletedProcess:
+        """`extra` beside the bin/ warning, which the CLI also fails without --strict."""
+        return self.beside_the_bin_warning(1, **extra)
+
+    def warned_beside_the_bin_warning(self, **extra: object) -> subprocess.CompletedProcess:
+        """`extra` beside the bin/ warning, a warning: the CLI accepts it without --strict."""
+        return self.beside_the_bin_warning(0, **extra)
 
     def test_the_bin_warning_alone_passes_and_the_pass_line_says_why(self):
         proc = self.check(report([BIN_WARNING]), 1)
@@ -128,13 +139,32 @@ class TestABinFolderClaudeAiRefusesIsAllowed(unittest.TestCase):
         self.assertEqual(1, proc.returncode, proc.stdout)
         self.assertIn("rejects", proc.stderr)
 
-    def test_a_blocking_directory_finding_beside_it_still_fails(self):
-        proc = self.refused_beside_the_bin_warning(directory={
-            "findings": [{"code": "X", "severity": "error", "blocking": True,
-                          "message": "refused"}],
-            "failure": "blocked"})
+    def test_a_warning_given_as_a_bare_string_beside_it_still_fails(self):
+        """--strict fails on it alone, and without --strict the CLI accepts the target."""
+        proc = self.warned_beside_the_bin_warning(
+            manifest={"warnings": ["description: No description provided"]})
         self.assertEqual(1, proc.returncode, proc.stdout)
-        self.assertIn("rejects", proc.stderr)
+        self.assertIn("description: No description provided", proc.stderr)
+
+    def test_a_top_level_warnings_list_beside_it_still_fails(self):
+        proc = self.warned_beside_the_bin_warning(
+            warnings=["description: No description provided"])
+        self.assertEqual(1, proc.returncode, proc.stdout)
+        self.assertIn("description: No description provided", proc.stderr)
+
+    def test_a_bare_string_warning_in_the_same_part_still_fails(self):
+        answer = report([BIN_WARNING, "bin/setup is not executable"])
+        proc = self.check(answer, 1, lenient=0)
+        self.assertEqual(1, proc.returncode, proc.stdout)
+        self.assertIn("bin/setup is not executable", proc.stderr)
+
+    def test_the_run_without_strict_that_cannot_run_fails(self):
+        """The CLI answered --strict about the first target, the marketplace, with the bin/ warning
+        alone, then was gone: nothing accepted that target, so it fails there, saying why. Every
+        later target fails at its --strict run, so the line has to name the first one."""
+        proc = self.check(report([BIN_WARNING]), 1, gone_after_strict=True)
+        self.assertEqual(1, proc.returncode, proc.stdout)
+        self.assertIn("manifests: .: `claude plugin validate` could not run", proc.stderr)
 
     def test_the_bin_warning_alone_fails_when_the_cli_fails_it_without_strict_too(self):
         """Whatever else made it fail, read or not: --strict only adds the warnings."""

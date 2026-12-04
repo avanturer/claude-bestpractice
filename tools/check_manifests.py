@@ -62,14 +62,21 @@ def _complaints(report: object) -> tuple[list[str], bool]:
 
 
 def _issues(report: object) -> list[tuple[str, str]]:
-    """Each error and warning in the report, as `("errors" | "warnings", "path: message")`."""
+    """Each error and warning in the report, its top level included, as
+    `("errors" | "warnings", "path: message")`; one that is not an object, as the CLI gave it."""
     if not isinstance(report, dict):
         return []
-    manifests = [m for m in [report.get("manifest"), *(report.get("contents") or [])]
+    manifests = [m for m in [report, report.get("manifest"), *(report.get("contents") or [])]
                  if isinstance(m, dict)]
-    return [(kind, f"{issue.get('path') or '(manifest)'}: {issue.get('message', '')}")
-            for manifest in manifests for kind in ("errors", "warnings")
-            for issue in manifest.get(kind) or [] if isinstance(issue, dict)]
+    return [(kind, _said(issue)) for manifest in manifests for kind in ("errors", "warnings")
+            for issue in manifest.get(kind) or []]
+
+
+def _said(issue: object) -> str:
+    """One issue as `path: message`, or as it came when it is not an object."""
+    if not isinstance(issue, dict):
+        return str(issue)
+    return f"{issue.get('path') or '(manifest)'}: {issue.get('message', '')}"
 
 
 def _validate(claude: str, target: pathlib.Path, *flags: str) -> subprocess.CompletedProcess | str:
