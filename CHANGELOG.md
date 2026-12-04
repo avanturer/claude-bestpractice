@@ -58,8 +58,8 @@
   refused from both places.
 - **A file inside the git directory is no working tree's** (card 0131): a new one there (`cp
   .git/info/exclude .git/info/exclude.bak`, a Write of it) was refused as the main checkout's from
-  the main checkout and from a worktree, with remedies git cannot carry out. Tier B and the pre-push
-  hook stay refused from every tree.
+  the main checkout and from a worktree, with remedies git cannot carry out. All of Tier B, the hooks
+  directory, and the trees of a bare clone that sit inside its git directory stay refused as before.
 - **A `.claude/` kept out of git as a whole is not asked to open** (card 0131): where a rule hides
   `.claude/` itself (Polyplastic_HR_AI: `/.claude/` beside `/AGENTS.md` and `/CLAUDE.md`, a shared
   origin), no start, status or `park` asks anyone to change it.

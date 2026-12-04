@@ -445,10 +445,31 @@ def in_git_dir(ctx: GitContext, target: Path) -> bool:
     with "redo this write" in a worktree, and from a worktree as the main checkout's file, though
     git never tracks a path inside its own directory and every tree shares it, so neither remedy
     exists (card 0131, decision 0179). `ignored_by_git` could not see it: it answers False for a
-    path not there yet. A linked tree's own git directory lies under the common one. The plugin's
-    own state there, Tier B and the pre-push hook, is guarded by name in pre-tool, not by tree.
+    path not there yet. A linked tree's own git directory lies under the common one.
+
+    Three things under it stay a tree's to judge, so the exemption opens nothing it did not mean
+    to (card 0131 review): Tier B as a whole, whose registry `foreign_tree` reads to tell an occupied
+    tree and of which pre-tool guards only some names; the hooks directory, whose files every tree
+    runs; and a working tree that lies inside the git directory, as a bare clone's trees do
+    (`git clone --bare … proj && git -C proj worktree add proj/main`). A clone whose trees git
+    cannot list is answered False, so the tree rules decide, as they did before.
     """
-    return _within(target, ctx.common_dir)
+    from . import ci, store
+    from .gitctx import GitError
+
+    if not _within(target, ctx.common_dir):
+        return False
+    if _within(target, store.tier_b(ctx)) or _within(target, ci.hooks_dir(ctx)) \
+            or _within(target, ctx.common_dir / "hooks"):
+        return False
+    try:
+        trees = working_trees(ctx)
+    except GitError:
+        return False
+    # A bare clone lists itself first, as a tree with no files: the git directory, not a tree in it.
+    home = hostos.resolve(ctx.common_dir)
+    return not any(_within(target, tree) for tree in trees
+                   if hostos.resolve(tree) != home and _within(tree, home))
 
 
 def owned_by_session(ctx: GitContext, target: Path) -> bool:
