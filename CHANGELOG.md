@@ -26,6 +26,13 @@
   `claude-bp-doctor-*` directories in the temp directory untouched for an hour and, on Windows,
   in HKCU only, each PEP 514 Python and Installed-apps entry whose path names one, and the
   Start-menu shortcuts into one.
+- **`make manifests` passes on Claude Code 2.1.336 with `bin/` kept** (card 0127, decision 0177):
+  2.1.336's `claude plugin validate` warns "bin: claude.ai refuses a plugin with files in its
+  bin/ folder", and `--strict` failed check-fast, check and the pre-push on every branch.
+  `tools/check_manifests.py` lets exactly that warning through (`ALLOWED_WARNING`, the whole
+  `path: message` the CLI prints; its code is null), only when the target also passes
+  `claude plugin validate` without `--strict`, and names it on the pass line. The same words as
+  an error, a reworded warning, and any other warning still fail.
 
 ## v2.29.4
 
