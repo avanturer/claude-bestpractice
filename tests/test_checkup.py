@@ -22,6 +22,8 @@ from pathlib import Path
 
 from helpers import REPO_ROOT
 
+from claude_bestpractice import hostos
+
 _SPEC = importlib.util.spec_from_file_location("checkup", REPO_ROOT / "tools" / "checkup.py")
 checkup = importlib.util.module_from_spec(_SPEC)
 sys.modules["checkup"] = checkup  # its dataclasses look their module up by name
@@ -311,6 +313,7 @@ class TestAStoppedCheckupStartsNothing(unittest.TestCase):
         from types import SimpleNamespace
 
         where = Path(tempfile.mkdtemp())
+        self.addCleanup(hostos.remove_tree, where)
         run = checkup.Run(logs=where, work=where, env={}, slots=None,
                           args=argparse.Namespace(memory_mb=64, timeout=5))
         checkup.stop_all(run)

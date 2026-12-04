@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import tempfile
 import time
 import unittest
@@ -11,13 +10,13 @@ from pathlib import Path
 
 from helpers import queued, stamped, turn
 
-from claude_bestpractice import config, founder
+from claude_bestpractice import config, founder, hostos
 
 
 class TranscriptCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="founder-"))
-        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.transcript = self.tmp / "projects" / "slug" / "session.jsonl"
         self.transcript.parent.mkdir(parents=True)
 

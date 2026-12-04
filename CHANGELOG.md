@@ -26,6 +26,15 @@
   `claude-bp-doctor-*` directories in the temp directory untouched for an hour and, on Windows,
   in HKCU only, each PEP 514 Python and Installed-apps entry whose path names one, and the
   Start-menu shortcuts into one.
+- **A test run leaves no temp directory** (card 0126): every tree a test removes goes through
+  `hostos.remove_tree`, and a `rmtree` anywhere in `tests/` but card 0113's own test fails the
+  suite; the sandbox home `tests/helpers.py` makes per process goes when the process ends, and
+  the tests that never removed theirs (`under_a_cli`, the listener and runner tests, the inbox's
+  socket directory) do. The founder's %TEMP% held 22,613 `claude-bestpractice-test-*`, 182
+  `-home-*` and 20 `-installer-*` from 28-29.11; measured on Linux, one sharded run left 51
+  directories and now leaves at most one, a detached `claude-bp-report send` writing after its
+  test. Repair `0076-take-out-what-the-doctor-left` (revision 2), on Windows, also removes the
+  directories the tests made there untouched for an hour, by each `mkdtemp` prefix of 2.29.4.
 - **`make manifests` passes on Claude Code 2.1.336 with `bin/` kept** (card 0127, decision 0177):
   2.1.336's `claude plugin validate` warns "bin: claude.ai refuses a plugin with files in its
   bin/ folder", and `--strict` failed check-fast, check and the pre-push on every branch.

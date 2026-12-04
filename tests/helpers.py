@@ -19,8 +19,13 @@ _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abs
                                   "plugin", "lib"))
 from claude_bestpractice import hostos as _hostos  # noqa: E402
 
+# Removed when the process that made it ends; one handed down by a parent process is the parent's.
+# Never removed until 2.29.5: one directory per test process, 182 in the founder's %TEMP% (card 0126).
 if not _os.environ.get("CLAUDE_BP_TEST_HOME"):
+    import atexit as _atexit
+
     _os.environ["CLAUDE_BP_TEST_HOME"] = _tempfile.mkdtemp(prefix="claude-bestpractice-home-")
+    _atexit.register(_hostos.remove_tree, _os.environ["CLAUDE_BP_TEST_HOME"])
 
 # Every home a program reads, on every system (`hostos.sandbox_env`, the doctor's sandbox too):
 # HOME, and Windows' USERPROFILE, APPDATA and LOCALAPPDATA, where gh keeps its config.
@@ -263,16 +268,16 @@ class RepoCase(unittest.TestCase):
         super().setUpClass()
         if cls.tree_kept:
             cls.kept = Path(tempfile.mkdtemp(prefix="claude-bestpractice-kept-"))
-            cls.addClassCleanup(shutil.rmtree, cls.kept, ignore_errors=True)
+            cls.addClassCleanup(_hostos.remove_tree, cls.kept)
 
     def setUp(self) -> None:
         if self.tree_kept:
             self.tmp = self.kept / "case"
-            shutil.rmtree(self.tmp, ignore_errors=True)
+            _hostos.remove_tree(self.tmp)
             self.tmp.mkdir()
         else:
             self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.addCleanup(_hostos.remove_tree, self.tmp)
         self.repo = make_repo(self.tmp, relax_git_policy=self.relax_git_policy)
 
     def keep(self, key: str) -> None:
@@ -284,7 +289,7 @@ class RepoCase(unittest.TestCase):
         saved = self.kept / key
         if not saved.is_dir():
             return False
-        shutil.rmtree(self.tmp)
+        _hostos.remove_tree(self.tmp, ignore_errors=False)
         shutil.copytree(saved, self.tmp, symlinks=True)
         return True
 
@@ -561,7 +566,7 @@ def gone_as_it_is_walked(name: str = "gone"):
 
     def scandir(path="."):
         if str(path).endswith(name):
-            shutil.rmtree(path, ignore_errors=True)
+            _hostos.remove_tree(path)
         return real(path)
 
     return mock.patch("os.scandir", scandir)

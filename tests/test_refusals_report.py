@@ -17,7 +17,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
+import helpers  # noqa: E402,F401  (puts the plugin's library on the path)
 import refusals  # noqa: E402
+
+from claude_bestpractice import hostos  # noqa: E402
 
 DENIED = "Permission denied for Bash: PreToolUse:Bash hook error: claude-bestpractice: "
 
@@ -41,7 +44,7 @@ class Transcripts(unittest.TestCase):
 
     def write(self, lines: list[dict]) -> None:
         self.home = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.home)], check=False))
+        self.addCleanup(hostos.remove_tree, self.home)
         project = self.home / "projects" / "p"
         project.mkdir(parents=True)
         body = "\n".join(json.dumps(line) for line in lines) + "\n"

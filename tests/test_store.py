@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import multiprocessing
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -605,7 +604,7 @@ class TestAWriteDoesNotEatTheFoundersSymlink(unittest.TestCase):
 
     def setUp(self):
         self.home = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.home, True)
+        self.addCleanup(hostos.remove_tree, self.home)
         self.target = self.home / "dotfiles" / "settings.json"
         self.target.parent.mkdir(parents=True)
         self.target.write_text('{"managed": true}\n')

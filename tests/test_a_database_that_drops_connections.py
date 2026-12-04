@@ -17,7 +17,7 @@ from unittest import mock
 from helpers import RepoCase
 from test_a_busy_machine import BROKEN_SETUP, PASSING, GateRunCase
 
-from claude_bestpractice import evidence, migrate, store, witness
+from claude_bestpractice import evidence, hostos, migrate, store, witness
 
 # A fixture whose server drops the connection every time it is asked, as libpq says it.
 DROPPED = '''import pytest
@@ -219,7 +219,7 @@ class TestWhatCountsAsADroppedConnection(unittest.TestCase):
         from xml.sax.saxutils import escape, quoteattr
 
         home = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, home)
         path = home / "report.xml"
         errors, failures = (1, 0) if tag == "error" else (0, 1)
         path.write_text(

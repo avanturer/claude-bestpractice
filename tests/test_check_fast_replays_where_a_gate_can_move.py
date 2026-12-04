@@ -13,6 +13,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import helpers  # noqa: F401  (puts the plugin's library on the path)
+
+from claude_bestpractice import hostos
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -25,7 +29,7 @@ class TestReplayIfGates(unittest.TestCase):
         if shutil.which("make") is None:
             self.skipTest("no make")
         self.repo = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.repo, True)
+        self.addCleanup(hostos.remove_tree, self.repo)
         shutil.copy(ROOT / "Makefile", self.repo / "Makefile")
         for rel in ("plugin/bin/pre-tool", "plugin/lib/claude_bestpractice/hostos.py",
                     "tests/test_x.py", "README.md"):

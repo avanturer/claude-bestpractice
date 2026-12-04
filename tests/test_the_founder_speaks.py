@@ -13,7 +13,7 @@ from pathlib import Path
 
 from helpers import RepoCase
 
-from claude_bestpractice import delivery, evidence, founder, mergecheck, witness
+from claude_bestpractice import delivery, evidence, founder, hostos, mergecheck, witness
 
 
 def enqueued(text: str) -> str:
@@ -58,6 +58,7 @@ def appended(path: Path, text: str, after: float) -> threading.Timer:
 class TestTheListenerHearsOnlyTheFounder(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.transcript = self.tmp / "transcript.jsonl"
         self.transcript.write_text(json.dumps({"type": "user", "message": {"content": "go"}})
                                    + "\n", encoding="utf-8")
@@ -106,6 +107,7 @@ class TestTheListenerHearsOnlyTheFounder(unittest.TestCase):
 class TestARunStopsForTheFounder(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.addCleanup(hostos.remove_tree, self.tmp)
 
     def test_the_run_is_stopped_and_what_it_started_with_it(self):
         pid_file = self.tmp / "child.pid"

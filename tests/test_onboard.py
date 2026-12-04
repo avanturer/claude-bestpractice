@@ -11,7 +11,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, a_tree_halfway_made
 
-from claude_bestpractice import knowledge, onboard
+from claude_bestpractice import hostos, knowledge, onboard
 
 SLOP = REPO_ROOT / "tools" / "check_slop.py"
 
@@ -529,7 +529,7 @@ class TestTheMachineWideCommandsRunAnywhere(unittest.TestCase):
         from pathlib import Path
 
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-anywhere-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.home = self.tmp / "home"
         self.nowhere = self.tmp / "not-a-repository"
         self.home.mkdir()

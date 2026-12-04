@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 
 from helpers import RepoCase, session_record_for
 
-from claude_bestpractice import claude_process, migrate, sessions, store
+from claude_bestpractice import claude_process, hostos, migrate, sessions, store
 from claude_bestpractice.gitctx import resolve
 
 
@@ -66,7 +65,7 @@ class TestAnotherTree(IsolatedCase):
         registry = claude_process.registry_dir()
         if not registry.is_dir():
             registry.mkdir(parents=True)
-            self.addCleanup(shutil.rmtree, registry, True)
+            self.addCleanup(hostos.remove_tree, registry)
 
     def write_there(self, rel: str = "app.py"):
         return self.run_hook("pre-tool", {

@@ -6,12 +6,11 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 
 from helpers import RepoCase
 from test_pullrequest import PRCase
 
-from claude_bestpractice import evidence, pullrequest, store
+from claude_bestpractice import evidence, hostos, pullrequest, store
 
 MERGE = {"owner": "o", "repo": "r", "pullNumber": 7}
 
@@ -62,7 +61,7 @@ class TestACallIsJudgedWhereItActs(RepoCase):
         """`Write` makes the directories it needs. Taken as it was, a parent that did not exist
         yet named no repository, and the write went through unjudged."""
         state = self.repo / ".claude" / "claude-bestpractice"
-        shutil.rmtree(state, ignore_errors=True)
+        hostos.remove_tree(state)
         proc = self.from_outside("Write", {"file_path": str(state / "config.json"), "content": "{}"})
         self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
 

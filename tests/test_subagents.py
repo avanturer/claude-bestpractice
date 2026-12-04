@@ -7,7 +7,6 @@ sends the spawn to a PreToolUse hook only where the matcher carries `Agent`.
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,7 +17,7 @@ from pathlib import Path
 from helpers import (BIN, RepoCase, a_transcript, harness_matches, reported, sid, spawn_result,
                      spawned)
 
-from claude_bestpractice import sessions, subagents
+from claude_bestpractice import hostos, sessions, subagents
 
 
 class SpawnCase(RepoCase):
@@ -93,7 +92,7 @@ class HowASpawnStandsIsReadOffTheTranscript(unittest.TestCase):
 
     def setUp(self):
         self.where = Path(tempfile.mkdtemp(prefix="claude-bestpractice-spawns-"))
-        self.addCleanup(shutil.rmtree, self.where, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.where)
         self.now = time.time()
 
     def read(self, *entries: dict, since: float = 0.0) -> dict:

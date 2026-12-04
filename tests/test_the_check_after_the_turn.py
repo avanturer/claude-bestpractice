@@ -17,7 +17,7 @@ from pathlib import Path
 from helpers import BIN, RepoCase
 from test_the_founder_speaks import a_session_over_a_slow_suite, appended
 
-from claude_bestpractice import evidence, founder
+from claude_bestpractice import evidence, founder, hostos
 
 LIB = BIN.parent / "lib"
 SAID = {"type": "assistant", "message": {"content": [{"type": "text", "text": "On it."}]}}
@@ -62,6 +62,7 @@ class TestClaudeCodeRunsItAfterTheTurn(unittest.TestCase):
 class TestAfterTheTurnTheSessionCounts(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.transcript = self.tmp / "transcript.jsonl"
         self.transcript.write_text("", encoding="utf-8")
 

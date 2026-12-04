@@ -19,6 +19,8 @@ from pathlib import Path
 
 from helpers import REPO_ROOT
 
+from claude_bestpractice import hostos
+
 RUNNER = REPO_ROOT / "tools" / "run_tests.py"
 
 
@@ -162,6 +164,7 @@ class TestWhatARunLeavesBehind(unittest.TestCase):
         import signal
 
         log = Path(tempfile.mkdtemp()) / "shard.log"
+        self.addCleanup(hostos.remove_tree, log.parent)
         said = runner().failure([f"m.C{i}" for i in range(8)], -signal.SIGKILL, log)
         self.assertIn("killed by SIGKILL", said)
         self.assertIn("m.C0", said)
@@ -173,6 +176,7 @@ class TestWhatARunLeavesBehind(unittest.TestCase):
 
     def test_times_that_cannot_be_written_are_not_a_failure(self):
         where = Path(tempfile.mkdtemp())
+        self.addCleanup(hostos.remove_tree, where)
         where.chmod(0o500)
         self.addCleanup(where.chmod, 0o700)
         if os.access(where, os.W_OK):

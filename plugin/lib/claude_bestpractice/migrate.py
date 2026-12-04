@@ -2167,6 +2167,17 @@ def _let_go_of_the_task_map(ctx: GitContext) -> str:
 
 # A directory younger than this may be a doctor running now; a Windows run took about 3 minutes.
 _DOCTOR_LEFT_AFTER = 3600
+# Card 0126: this repository's own test runs up to 2.29.4 left theirs there on Windows the same way
+# (`shutil.rmtree(..., ignore_errors=True)` in tests/), and the sandbox home `tests/helpers.py`
+# makes per process was never removed: 22,613 `-test-`, 182 `-home-` and 20 `-installer-` in
+# the founder's %TEMP% on 03.12. Each prefix a test gave `tempfile.mkdtemp` directly in the temp
+# directory at 2.29.4 (grep), with the eight characters mkdtemp adds. Not `founder-` nor
+# `one-classifier-`: names another program may use.
+_TEST_RUNS_PREFIXES = tuple(
+    [f"claude-bestpractice-{made}-" for made in (
+        "test", "home", "kept", "anywhere", "outcome", "cli", "installer", "hostos", "lock", "doctor-home",
+        "psql", "nopsql", "release", "spawns", "manifests", "origin", "gh")]
+    + [f"claude-bp-{made}-" for made in ("pyproject", "cli")])
 # A path the doctor's run made: one of its directories is `claude-bp-doctor-<random>`.
 _A_DOCTORS_PATH = re.compile(r"(?:^|[\\/])claude-bp-doctor-[^\\/]+", re.IGNORECASE)
 _PEP514 = r"Software\Python"
@@ -2178,13 +2189,15 @@ def _take_out_what_the_doctor_left(_ctx: GitContext) -> str:
     upgrade runs it. Every `claude-bp-doctor-*` directory directly in the temp directory untouched
     for an hour; on Windows, in HKCU only, each Python whose PEP 514 `InstallPath` and each
     Installed-apps entry whose `InstallLocation` or `DisplayIcon` names such a directory, and
-    the Start-menu shortcuts into one. Nothing else: every other Python, app and shortcut stays."""
+    the Start-menu shortcuts into one. Nothing else: every other Python, app and shortcut stays.
+    Card 0126: on Windows, the directories this repository's test runs left there too."""
     said = []
-    left = _the_doctors_temp_dirs()
+    left = _aged_temp_dirs(("claude-bp-doctor-*",))
     if left:
         said.append(f"removed {left} temp director{'y' if left == 1 else 'ies'} earlier doctor runs left")
     if not hostos.windows():
         return "; ".join(said)
+    said.extend(_the_test_runs_temp_dirs())
     try:
         import winreg
     except ImportError:
@@ -2201,14 +2214,21 @@ def _take_out_what_the_doctor_left(_ctx: GitContext) -> str:
     return "; ".join(said)
 
 
-def _the_doctors_temp_dirs() -> int:
-    """How many `claude-bp-doctor-*` directories directly in the temp directory, untouched for
-    `_DOCTOR_LEFT_AFTER`, were removed."""
+def _the_test_runs_temp_dirs() -> list[str]:
+    """Card 0126: what this repository's test runs left directly in the temp directory, said."""
+    left = _aged_temp_dirs(tuple(f"{prefix}{'?' * 8}" for prefix in _TEST_RUNS_PREFIXES))
+    return [f"removed {left} temp director{'y' if left == 1 else 'ies'} earlier test runs left"] if left else []
+
+
+def _aged_temp_dirs(patterns: tuple[str, ...]) -> int:
+    """How many directories directly in the temp directory named by one of `patterns`, untouched
+    for `_DOCTOR_LEFT_AFTER`, were removed."""
     import os
     import tempfile
 
     gone = 0
-    for entry in sorted(Path(tempfile.gettempdir()).glob("claude-bp-doctor-*")):
+    temp = Path(tempfile.gettempdir())
+    for entry in sorted({entry for pattern in patterns for entry in temp.glob(pattern)}):
         if hostos.is_symlink(entry) or not hostos.is_dir(entry):
             continue
         try:
@@ -2403,7 +2423,7 @@ _REPAIRS = {
     "0073-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
     "0074-let-go-of-the-task-map": (1, _let_go_of_the_task_map),
     "0075-open-again-what-github-has-open": (1, _reopen_pull_requests_github_has_open),
-    "0076-take-out-what-the-doctor-left": (1, _take_out_what_the_doctor_left),
+    "0076-take-out-what-the-doctor-left": (2, _take_out_what_the_doctor_left),
 }
 
 

@@ -20,7 +20,7 @@ import unittest
 
 from helpers import BIN, RepoCase, git, session_record_for, sid
 
-from claude_bestpractice import plan, pullrequest, worktree
+from claude_bestpractice import hostos, plan, pullrequest, worktree
 from claude_bestpractice.gitctx import resolve
 
 
@@ -762,7 +762,7 @@ class TestTheBoardSaysIt(TreeCase):
         import subprocess
 
         tree = self.add_worktree("deleted-by-hand")
-        shutil.rmtree(tree)
+        hostos.remove_tree(tree, ignore_errors=False)
 
         body = self.board()
 

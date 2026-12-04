@@ -10,7 +10,6 @@ before 2.19.3; the rest hold a reader to what it did then, now that the listing 
 
 from __future__ import annotations
 
-import shutil
 import types
 import unittest
 
@@ -20,6 +19,7 @@ from claude_bestpractice import (
     attempts, gitpolicy, knowledge, migrate, plan, sessions, store, worktree,
 )
 from claude_bestpractice.gitctx import GitError, resolve
+from claude_bestpractice import hostos
 
 
 class TestTheMainCheckoutIsKnownWithoutTheListing(RepoCase):
@@ -116,7 +116,7 @@ class TestTheTreeASessionIsJudgedIn(RepoCase):
 
     def test_a_tree_git_no_longer_has_is_still_not_followed(self):
         self.a_session_with_a_tree()
-        shutil.rmtree(self.repo / ".git" / "worktrees" / "work")
+        hostos.remove_tree(self.repo / ".git" / "worktrees" / "work", ignore_errors=False)
         a_tree_halfway_made(self.repo)
         self.assertEqual(self.repo.resolve(),
                          worktree.working_context(self.ctx(), "s1").worktree_root)
@@ -183,7 +183,7 @@ class TestARepairWaitsForTheTrees(RepoCase):
         halfway = a_tree_halfway_made(self.repo)
         self.assertEqual([], migrate.repair(self.ctx()))
         self.assertEqual(before, migrate.pending(self.ctx()))
-        shutil.rmtree(halfway)
+        hostos.remove_tree(halfway, ignore_errors=False)
         migrate.repair(self.ctx())
         self.assertLess(len(migrate.pending(self.ctx())), len(before))
 
