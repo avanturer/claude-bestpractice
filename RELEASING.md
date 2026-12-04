@@ -52,9 +52,9 @@ share. The suite holds the inputs filed so far; the replay holds the ones nobody
 The release workflow proves a merge in parts (decision 0157): `make check-gates` in one job,
 the suite as eight `make test-part PART=i/8` jobs, and the tag waits for both, a few minutes.
 The serial suite, one process, which is what catches state leaking between tests, runs beside
-it on the same commit and opens an issue when red; that issue is fixed in a patch release.
-Run `make check` here only where the workflow cannot run, or to chase a failure that shows
-only in one process.
+it on the same commit (`make test-serial`) and opens an issue when red; that issue is fixed in a
+patch release. `make test` and `make check` run the suite sharded (card 0142); run
+`make test-serial` here to chase a failure that shows only in one process.
 
 ## Proving a new test proves something
 

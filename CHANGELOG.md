@@ -2,6 +2,12 @@
 
 ## v2.29.7
 
+- **`make test` runs the suite across shards** (card 0142): it was `unittest discover` in one
+  process, about twenty minutes (and `make check` with it), while `tools/run_tests.py` ran the
+  same classes in about two; `make test` and `make check` now run it, and still record a pass on
+  a clean tree for check-fast to skip. The one-process run, where state leaking between tests
+  shows, is `make test-serial`, which the release's `serial` job runs; `make test-fast` is gone,
+  being what `make test` now is.
 - **The restore after a compaction is the chat as it is when the window restarts** (card 0141):
   a chat that began outside the repository and entered it later had its founder's words kept
   there from a later aside on, so the restore and every agent's brief named that aside as the

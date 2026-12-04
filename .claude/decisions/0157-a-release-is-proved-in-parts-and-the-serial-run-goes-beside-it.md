@@ -5,6 +5,8 @@ date: 2026-12-01
 ---
 
 ## Decision
+*"`make check` stays the local serial gate" is superseded by decision 0180: `make test` runs sharded, the serial run is `make test-serial`.*
+
 **The release workflow tags after `gates` (`make check-gates`: every check but the suite) and
 `suite` (8 matrix jobs of `make test-part PART=i/8`) pass.** `tools/run_tests.py --part i/N`
 splits by test count alone, so every runner computes the same split; each part is then sharded

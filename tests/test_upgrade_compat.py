@@ -105,7 +105,7 @@ class TestTheEverydayWalkIsASample(unittest.TestCase):
                          serial.group(1), re.M | re.S)
         self.assertIsNotNone(step, "the serial job has no whole-suite step")
         self.assertRegex(step.group(1), rf'{EVERY_TAG_ENV}: "?1"?')
-        self.assertRegex(step.group(1), re.compile(r"^\s*run: make test\s*$", re.M))
+        self.assertRegex(step.group(1), re.compile(r"^\s*run: make test-serial\s*$", re.M))
 
 
 class TestStateFromEveryReleaseStillLoads(unittest.TestCase):

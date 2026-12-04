@@ -142,7 +142,7 @@ class TestTheReleaseWaitsForEveryPart(unittest.TestCase):
         """One process is what catches state leaking between tests, which the parts hide.
         It runs beside the release rather than before it, and a red one opens an issue."""
         jobs = workflow_jobs(read(".github/workflows/release.yml"))
-        serial = [n for n, b in jobs.items() if re.search(r"run: make test\s*$", b, re.M)]
+        serial = [n for n, b in jobs.items() if re.search(r"run: make test-serial\s*$", b, re.M)]
         self.assertEqual(1, len(serial), "exactly one job runs the suite in one process")
         publishing = next(n for n, b in jobs.items() if "gh release create" in b)
         self.assertNotIn(serial[0], job_needs(jobs[publishing]))
@@ -159,9 +159,9 @@ class TestTheReleaseWaitsForEveryPart(unittest.TestCase):
         never mention pytest."""
         seen = set()
         for name, body in workflow_jobs(read(".github/workflows/release.yml")).items():
-            for target in ("make test-part", "make check-gates", "run: make test"):
+            for target in ("make test-part", "make check-gates", "run: make test-serial"):
                 if target in body:
                     seen.add(target)
                     self.assertIn("pip install", body, f"release job {name} has no pytest")
                     self.assertLess(body.index("pip install"), body.index(target), name)
-        self.assertEqual({"make test-part", "make check-gates", "run: make test"}, seen)
+        self.assertEqual({"make test-part", "make check-gates", "run: make test-serial"}, seen)

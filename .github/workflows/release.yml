@@ -192,7 +192,7 @@ jobs:
         id: serial
         env:
           CLAUDE_BESTPRACTICE_EVERY_TAG: "1"
-        run: make test
+        run: make test-serial
 
   # The gates, a part of the suite or the release itself went red on main, so the tag was not
   # cut. v2.28.0, v2.29.0 and v2.29.1 failed one after another and nobody saw it for about 26
@@ -241,7 +241,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TITLE: "v${{ needs.version.outputs.version }}: the serial suite failed"
-          BODY: "The whole suite in one process failed on the commit this release was cut from. Whether the tag was cut depends on the parts and gates jobs of the same run; if they passed, this is state leaking between tests, which the parts cannot see. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Reproduce with `make test`; fix in a patch release (decision 0157)."
+          BODY: "The whole suite in one process failed on the commit this release was cut from. Whether the tag was cut depends on the parts and gates jobs of the same run; if they passed, this is state leaking between tests, which the parts cannot see. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Reproduce with `make test-serial`; fix in a patch release (decision 0157)."
         run: |
           open=$(gh issue list --state open --limit 100 --json number,title \
                    --jq '.[] | select(.title == $ENV.TITLE) | .number' | head -n 1)

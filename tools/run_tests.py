@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Run the test suite across processes: the edit loop, and the release's parts.
+"""Run the test suite across processes: `make test`, `make check` and the release's parts.
 
-`make check` keeps the serial run on purpose: this suite spawns real subprocesses against
-real git repositories, and running every module in one process is what lets it catch
-state leaking between tests — which is the class of defect this whole project is written about.
-Splitting across processes hides exactly that. The release workflow waits on
-`--part i/N` over N runners and runs the serial suite beside it, on the same commit, opening
-an issue when that one is red (decision 0157); locally the serial run decides.
+This suite spawns real subprocesses against real git repositories, and running every module in
+one process is what lets it catch state leaking between tests — the class of defect this whole
+project is written about. Splitting across processes hides exactly that, so the one-process run
+stays as `make test-serial`: the release workflow waits on `--part i/N` over N runners and runs
+it beside them, on the same commit, opening an issue when that one is red (decision 0157).
+Locally `make test` runs here since card 0142: one process took twenty minutes, this two.
 
 The unit of work is one TestCase class, not one module: by module, the heaviest module
 bounded the wall clock however many shards ran. Each class weighs what it took last time,
@@ -387,10 +387,9 @@ def main() -> int:
         for output in failed:
             print(output)
         print(f"\n{len(failed)} of {len(running)} shard(s) failed in {elapsed:.0f}s", file=sys.stderr)
-        # Say it here rather than let a green `make check` be the discovery. A shard that
-        # passes alone and fails in the serial run is state leaking between tests, which is
-        # the one thing this runner cannot see.
-        print("`make test` runs the same tests in one process — the gate is that one.", file=sys.stderr)
+        # Name the one-process run: a test that fails here and passes there, or the other
+        # way round, is state leaking between tests, the one thing this runner cannot see.
+        print("`make test-serial` runs the same tests in one process.", file=sys.stderr)
         return 1
 
     print(f"{len(counts)} class(es) across {len(running)} shard(s) ({why}): OK in {elapsed:.0f}s"
