@@ -279,6 +279,26 @@ def strip_envelopes(text: str, *, stored: bool = False) -> str:
     return "".join(kept).strip()
 
 
+# A paste and what it holds, to its closing tag or, where nothing closes it, to the end.
+_A_PASTE = re.compile(rf"<{PASTED}\b[^>]*>(.*?)(?:</{PASTED}\b[^>]*>|\Z)", re.S | re.I)
+_PASTE_TAG = re.compile(rf"</?{PASTED}\b[^>]*>", re.I)
+
+
+def holds_a_paste(text: str) -> bool:
+    """Whether what the founder typed (`strip_envelopes`) holds a paste with anything in it.
+
+    A paste is theirs, and a message can be one and nothing else: an 11k-character spec pasted
+    as a chat's first prompt was taken for the harness's markup, and the chat's agents were told
+    a later side question as its opening request (card 0150). One inside a harness block is the
+    harness's, and goes with it."""
+    return any(found.group(1).strip() for found in _A_PASTE.finditer(strip_envelopes(text)))
+
+
+def unwrapped(text: str) -> str:
+    """`text` with the paste markers taken off, each to a line break, and what they held kept."""
+    return _PASTE_TAG.sub("\n", text)
+
+
 def _harness_blocks(text: str, stored: bool) -> list[tuple[int, int, bool, bool]]:
     """(start, end, known, leading) of each harness-shaped element outside a paste, outermost
     only, in order. `leading`: only whitespace and such elements stand before it."""
