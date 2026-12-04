@@ -29,7 +29,6 @@ class TestJsonToolThatReadsGoes(ModuleRunCase):
         for command in (f"python3 -m json.tool {REVIEW}",
                         f"python -m json.tool {REVIEW}",
                         f"/usr/bin/python3.13 -m json.tool {REVIEW}",
-                        f"python3 -I -m json.tool {REVIEW}",
                         f"python3 -mjson.tool {REVIEW}",
                         f"python3 -m json.tool --sort-keys --indent 2 {REVIEW}",
                         f"python3 -m json.tool --indent=2 {CONFIG}",
@@ -54,5 +53,15 @@ class TestAModuleRunThatWritesIsStillRefused(ModuleRunCase):
                         f"python3 -c 'import os' {REVIEW}",
                         f"python3 script.py {REVIEW}",
                         f"python3 -X dev -m zipfile -c out.zip {REVIEW}"):
+            with self.subTest(command=command):
+                self.assertNotEqual("", self.named(command))
+
+    def test_a_flag_before_the_module_is_refused(self):
+        """`-i` runs what stdin holds once json.tool returns; so no flag of Python's is taken."""
+        for command in (f"python3 -i -m json.tool {REVIEW} < /tmp/evil.py",
+                        f"python3 -i -m json.tool {REVIEW} <<'EOF'\nimport os\nEOF",
+                        f"python3 -im json.tool {REVIEW}",
+                        f"python3 -I -m json.tool {REVIEW}",
+                        f"python3 -X dev -m json.tool {REVIEW}"):
             with self.subTest(command=command):
                 self.assertNotEqual("", self.named(command))
