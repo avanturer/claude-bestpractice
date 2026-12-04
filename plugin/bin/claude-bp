@@ -667,9 +667,9 @@ def cmd_statusline(install: bool) -> int:
     """
     from claude_bestpractice import limits
 
-    # Run through a shell, as a hook is: unquoted, an install path with a space in it
-    # split the command and the status line showed nothing.
-    command = shlex.quote(str(BIN / "claude-bp-statusline"))
+    # Run through a shell, as a hook is: quoted, and naming no version directory, which the
+    # next update's cleanup deletes (issue #492).
+    command = limits.command(BIN / limits.SCRIPT)
     heading("STATUS LINE")
     current = limits.installed()
     if not install:
