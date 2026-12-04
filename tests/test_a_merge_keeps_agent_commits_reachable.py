@@ -45,18 +45,33 @@ class MergeFlag(unittest.TestCase):
 
 
 
-class LinearHistory(unittest.TestCase):
-    """A branch rule requiring linear history refuses a merge commit while the repository still
-    says `mergeCommitAllowed`, so every merge the plugin names says what to type there."""
+NO_MERGE_COMMIT = ("Where the repository allows no merge commit, or the trunk requires linear history, "
+                   "`--squash` (or `--rebase` where only that is allowed) instead.")
 
-    def test_the_stack_step_says_squash_where_the_trunk_requires_linear_history(self):
+
+class WhereNoMergeCommit(unittest.TestCase):
+    """A repository may allow no merge commit, or a branch rule requiring linear history may
+    refuse one while the repository still says `mergeCommitAllowed`; a named `--merge` says what
+    to type there, and a named `--squash` or `--rebase` says nothing more."""
+
+    def step(self, flag: str) -> stack.Step:
         landing = stack._Landing(1, "feat/a", "main", "abc", [], {})
-        with mock.patch.object(stack, "merge_flag", return_value="--merge"), \
+        with mock.patch.object(stack, "merge_flag", return_value=flag), \
                 mock.patch.object(stack, "_keep"), mock.patch.object(stack, "_trees", return_value={}):
-            step = stack._before_the_merge(mock.sentinel.ctx, landing,
+            return stack._before_the_merge(mock.sentinel.ctx, landing,
                                            stack.Pull(1, "feat/a", "main", "abc"), {})
+
+    def test_a_named_merge_commit_says_what_to_type_where_none_is_taken(self):
+        step = self.step("--merge")
         self.assertEqual("gh pr merge 1 --merge --delete-branch", step.run)
-        self.assertIn("linear history, `--squash`", step.said)
+        self.assertIn(NO_MERGE_COMMIT, step.said)
+
+    def test_a_named_squash_or_rebase_is_told_nothing_more(self):
+        for flag in ("--squash", "--rebase"):
+            with self.subTest(flag):
+                step = self.step(flag)
+                self.assertEqual(f"gh pr merge 1 {flag} --delete-branch", step.run)
+                self.assertNotIn("instead", step.said)
 
 
 class TheGateNamesAMergeCommit(unittest.TestCase):
@@ -70,12 +85,12 @@ class TheGateNamesAMergeCommit(unittest.TestCase):
             "unplaceable": pullrequest.unplaceable("cd $TREE && gh pr merge"),
         }
 
-    def test_each_refusal_names_a_merge_commit_and_squash_only_for_linear_history(self):
+    def test_each_refusal_names_a_merge_commit_and_what_to_type_where_none_is_taken(self):
         for name, said in self.refusals().items():
             with self.subTest(name):
                 self.assertIn("gh pr merge <number> --merge\n", said)
                 self.assertNotIn("--squash\n", said)
-                self.assertIn("linear history, `--squash`", said)
+                self.assertIn(NO_MERGE_COMMIT, said)
 
 
 if __name__ == "__main__":

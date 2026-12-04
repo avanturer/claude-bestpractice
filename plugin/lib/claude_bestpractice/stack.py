@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import ci, config, store
-from .pullrequest import LINEAR_HISTORY
+from .pullrequest import NO_MERGE_COMMIT
 from .gitctx import GitContext, GitError, _run
 
 STATE = "stack-landing.json"
@@ -252,9 +252,11 @@ def _before_the_merge(ctx: GitContext, landing: _Landing, pull: Pull, plan: dict
     _keep(ctx, number, {**plan, "oid": pull.oid})
     tree = _trees(ctx).get(branch)
     where = f"cd {shlex.quote(str(tree))} && " if tree is not None else ""
+    flag = merge_flag(ctx)
+    instead = f" {NO_MERGE_COMMIT}" if flag == "--merge" else ""
     return Step(f"every pull request above #{number} is on `{into}`; merge #{number}, from its "
-                f"own tree so its checks are the ones judged. {LINEAR_HISTORY}",
-                f"{where}gh pr merge {number} {merge_flag(ctx)} --delete-branch")
+                f"own tree so its checks are the ones judged.{instead}",
+                f"{where}gh pr merge {number} {flag} --delete-branch")
 
 
 def _rebase_owed(ctx: GitContext, landing: _Landing) -> Step | None:

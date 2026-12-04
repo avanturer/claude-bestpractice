@@ -6,12 +6,6 @@
   (card 0147): checkpoint ran on a subagent's PreCompact as the chat's, so it rewrote the chat's
   checkpoint and handed the researcher's summary the chat's KEEP text and its "In play: card"
   lines; a PreCompact carrying `agent_id` now returns at once, as session-start does since 0146.
-- **A project whose CLAUDE.md does not import its AGENTS.md is told at a session's start** (card
-  0149): Claude Code loads AGENTS.md only where a project has no CLAUDE.md, so mtc_media_direct's
-  9.9 KB of rules for every agent reached no Claude session and nobody was told. Session-start now
-  says so in one line with the edit (`@AGENTS.md` in CLAUDE.md) for the session to ship, unless a
-  CLAUDE.md imports it or the founder's, project or local settings set `instructionFiles` (or the
-  older `projectInstructions`) of `cc-plugin-agents-md@builtin` (`startup.agents_md_line`).
 - **A pull request the plugin merges keeps its commits reachable, so agent worktrees go away**
   (card 0148): Claude Code removes an isolated agent's worktree only when its commits are
   reachable from elsewhere, and release pull requests were squash-merged, so no agent commit ever
@@ -19,8 +13,9 @@
   `stack.merge_flag` now names `--merge` wherever the repository allows merge commits, then
   `--squash`, then `--rebase`; the founder defaults and RELEASING.md say the same for a merge
   the session runs itself, and the merge gate's refusals name `--merge` in the command they hand
-  back. Each says `--squash` where the trunk requires linear history, which a branch rule enforces
-  while the repository still reports merge commits allowed.
+  back. Each `--merge` named says `--squash` (or `--rebase`) instead where the repository allows
+  no merge commit or the trunk requires linear history, which a branch rule enforces while the
+  repository still reports merge commits allowed.
 
 ## v2.29.8
 

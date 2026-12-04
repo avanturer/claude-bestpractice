@@ -167,8 +167,8 @@ improved on it. Everything is superseded eventually; that is not a defect.
 A release pull request merges with a merge commit: `gh pr merge <n> --merge`, never
 `--squash` while the repository allows merge commits (card 0148, and what `stack.merge_flag`
 names). Where the trunk requires linear history, a branch rule refuses a merge commit while the
-repository still reports it allowed: `--squash` there. A squash rewrites the commits, so neither the branch tip nor the agents' commits merged
-into it become reachable from `main`. Claude Code removes an isolated agent's worktree only when
+repository still reports it allowed: `--squash` there. A squash rewrites the commits, so neither
+the branch tip nor the agents' commits merged into it become reachable from `main`. Claude Code removes an isolated agent's worktree only when
 its commits are reachable from elsewhere, so every squash-merged release kept all its agent
 worktrees and branches (54 trees and 83 branches in four days); the merge-committed v2.29.6
 lost all of its on its own.

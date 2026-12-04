@@ -2129,10 +2129,11 @@ def _api_field(word: str) -> bool:
 
 
 # A merge commit keeps the commits it merges reachable from the trunk, and Claude Code removes an
-# agent's worktree only when its commits are; a squash kept every one (card 0148). A branch rule
-# requiring linear history refuses a merge commit while `gh repo view` still says it is allowed,
-# so every merge this plugin names says what to type there instead.
-LINEAR_HISTORY = "Where the trunk requires linear history, `--squash` instead."
+# agent's worktree only when its commits are; a squash kept every one (card 0148). A repository may
+# allow no merge commit, or a branch rule requiring linear history may refuse one while `gh repo
+# view` still says it is allowed, so every `--merge` this plugin names says what to type there.
+NO_MERGE_COMMIT = ("Where the repository allows no merge commit, or the trunk requires linear "
+                   "history, `--squash` (or `--rebase` where only that is allowed) instead.")
 
 
 _UNREADABLE_MERGE = (
@@ -2143,7 +2144,7 @@ _UNREADABLE_MERGE = (
     "checks before it runs, and finished on its own result after, so it has to be a command "
     "of its own, one pull request per call:\n"
     "  gh pr merge <number> --merge\n"
-    f"{LINEAR_HISTORY}\n"
+    f"{NO_MERGE_COMMIT}\n"
     "A `+merge` that covers several pull requests covers each of them this way."
 )
 
@@ -2176,7 +2177,7 @@ def _nameless_merge(argv: list[str], selector: str) -> str:
     return (
         f"claude-bestpractice: `{_as_a_call(argv)}` names its pull request {name}"
         "  gh pr merge <number> --merge\n"
-        f"{LINEAR_HISTORY}\n"
+        f"{NO_MERGE_COMMIT}\n"
         "This gate knows a pull request by its number, or by the branch checked out where the "
         "merge runs when it names none."
     )
@@ -2580,7 +2581,7 @@ def unplaceable(command: str) -> str:
         "Name the pull request, or write its tree's path out:\n"
         "  gh pr merge <number> --merge\n"
         "  cd <path of its tree> && gh pr merge --merge\n"
-        f"{LINEAR_HISTORY}"
+        f"{NO_MERGE_COMMIT}"
     )
 
 
@@ -3321,7 +3322,7 @@ def unplaced(ctx: GitContext, number: int, session_id: str) -> str:
         f"If #{number} is it, merge it without the number, from the tree that has its branch "
         "checked out, where it is matched by the branch:\n"
         "  gh pr merge --merge\n"
-        f"{LINEAR_HISTORY}\n"
+        f"{NO_MERGE_COMMIT}\n"
         "Do not ask the founder for `+merge` again: their word is already on record."
     )
 
