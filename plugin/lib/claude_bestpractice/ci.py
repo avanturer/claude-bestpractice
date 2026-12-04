@@ -117,8 +117,11 @@ def forged_refusal(verb: str, test_command: list[str]) -> str:
         "called once the hook has watched this project's checks run. From a session it "
         "records a run nobody observed — and a green on record is what lets that hook skip "
         "the suite on the next push.\n"
-        "  A run counts when this plugin watched it: the Stop gate runs the suite when this "
-        "turn ends, and a push runs it in the hook.\n"
+        "  A run counts when this plugin watched it: `claude-bp-ci run` runs, now, the check "
+        "`git push` runs here and records it, so the push of that commit runs it no more; the "
+        "Stop gate runs the suite when this turn ends, and a push runs it in the hook. A run by "
+        "hand (`make ci`, `make check` in the shell) is not on record, so the push runs it "
+        "again.\n"
         + (f"  {run}\n" if run else "")
         + "  git push"
     )
@@ -136,6 +139,20 @@ OFF_REFUSAL = (
     "claude-bp-ci off\n"
     "  `claude-bp-ci status` says what runs where, and needs nobody's word."
 )
+
+# What git exports to every hook and the hook unsets before its checks, and `run` before its
+# own: each one RETARGETS git (#151).
+GIT_RETARGETING = (
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "GIT_QUARANTINE_PATH",
+    "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
+)
+_UNSET = " ".join(GIT_RETARGETING)
+
+# The Makefile targets the push's check runs, the first one the Makefile names: `check-fast`,
+# the same checks with the suite across processes, before the serial `check` (#383). The hook's
+# shell and `push_check` both read them here.
+PUSH_TARGETS = ("check-fast", "check")
 
 # `make check` when the project has one, because that is the command the founder already
 # maintains and the one CI runs. The doctor otherwise, which needs no project setup at
@@ -159,9 +176,7 @@ set -e
 # directory, exactly as they do when a human runs them.
 # Only the ones that RETARGET git. `GIT_EXEC_PATH` is deliberately left alone: it tells
 # git where its own helpers live, and clearing it breaks git rather than protecting it.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
-unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_NAMESPACE GIT_QUARANTINE_PATH
-unset GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM
+unset {_UNSET}
 
 # The checks run in their OWN process group, so that killing this hook kills them.
 # Measured rather than assumed: a SIGTERM to the hook takes the hook and `make` with it
@@ -263,9 +278,9 @@ fi
 # The project's own fast gate where its Makefile names one, `check-fast`: the same checks with
 # the suite across processes. Its serial `make check` is for the release to run once, and run
 # on every push it held each one for twenty to thirty minutes (#383).
-_cbp_target=check
-if [ -f Makefile ] && grep -q '^check-fast:' Makefile; then
-    _cbp_target=check-fast
+_cbp_target={PUSH_TARGETS[1]}
+if [ -f Makefile ] && grep -q '^{PUSH_TARGETS[0]}:' Makefile; then
+    _cbp_target={PUSH_TARGETS[0]}
 fi
 if [ -f Makefile ] && grep -q "^$_cbp_target:" Makefile; then
     _status=0
@@ -461,11 +476,17 @@ ONE_AT_A_TIME = "one-at-a-time"
 def _one_at_a_time() -> str:
     """The command the hook puts in front of its checks, absolute as `_recorder` is. Run with
     nothing after its `--`, it holds nothing and exits 0: the hook's probe that it can run."""
-    import sys
     from shlex import quote
 
+    return " ".join(quote(part) for part in _one_at_a_time_argv())
+
+
+def _one_at_a_time_argv() -> list[str]:
+    """`_one_at_a_time` as an argument list, for a run this program starts itself."""
+    import sys
+
     runner = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
-    return f"{quote(sys.executable)} {quote(str(runner))} {ONE_AT_A_TIME} --"
+    return [sys.executable, str(runner), ONE_AT_A_TIME, "--"]
 
 
 def heavy_lock() -> Path:
@@ -578,6 +599,112 @@ def _module_run(command: list[str]) -> str:
     or "" when it runs none."""
     python = "python" in Path(command[0]).name
     return command[2] if python and len(command) > 2 and command[1] == "-m" else ""
+
+
+def push_check(ctx: GitContext) -> list[str]:
+    """The check `git push` runs in this tree, as the hook picks it: the first of
+    `PUSH_TARGETS` the Makefile names, else the founder's test command the hook bakes in. []
+    when the hook would run nothing."""
+    from . import config
+
+    try:
+        makefile = (ctx.worktree_root / "Makefile").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        makefile = ""
+    for target in PUSH_TARGETS:
+        if re.search(rf"^{re.escape(target)}:", makefile, re.M):
+            return ["make", target]
+    return list(config.load(ctx).test_command or [])
+
+
+def run(ctx: GitContext) -> int:
+    """`claude-bp-ci run`: the push's check, run now as the hook runs it, and recorded as the
+    hook records it, so the push of this commit skips its run (card 0156).
+
+    A run a session makes in its own shell is no evidence (decision 0063): its output is the
+    gated party's to write. This one the plugin starts and reads the exit code of, as the hook
+    does, so it is the hook's standard. Only on a committed tree, stamped with the tree read as it
+    began (`ran_on`): a pass over work no commit holds, or over a tree that moved while it ran,
+    spares no push.
+    """
+    import sys
+
+    from . import evidence
+
+    ran_on = evidence.tree_hash(ctx)
+    if not ran_on:
+        print("claude-bestpractice: this tree has uncommitted work, and a pass over it could spare "
+              "no push: a push carries commits. Commit it, then `claude-bp-ci run`.",
+              file=sys.stderr)
+        return 1
+    command = push_check(ctx)
+    if not command:
+        print("claude-bestpractice: nothing to run: no `make check` target and no test_command "
+              "here, and the push runs nothing either.")
+        return 0
+    missing = _missing_runner(command, ctx.worktree_root)
+    if missing:
+        print(f"claude-bestpractice: {missing}, so the push's check cannot run here. Nothing is "
+              "recorded; the push refuses for the same reason.", file=sys.stderr)
+        return 1
+    spelled = " ".join(command)
+    print(f"claude-bestpractice: running `{spelled}`, the check `git push` runs here", flush=True)
+    code = _in_its_own_group([*_one_at_a_time_argv(), *command], ctx.worktree_root)
+    if code != 0:
+        evidence.record_run(ctx, command, passed=False)
+        print(f"claude-bestpractice: `{spelled}` FAILED (exit {code}); recorded as a failed run "
+              "of this branch, and the push runs it again", file=sys.stderr)
+        return code
+    evidence.record_green(ctx, command, ran_on=ran_on)
+    if evidence.green_covers_tree(ctx):
+        print(f"claude-bestpractice: `{spelled}` passed and is on record for this commit: its "
+              "push runs it no more")
+    else:
+        print(f"claude-bestpractice: `{spelled}` passed, but the tree moved while it ran, so "
+              "it spares no push: `claude-bp-ci run` again on the commit to push")
+    return 0
+
+
+def _missing_runner(command: list[str], root: Path) -> str:
+    """Why the founder's test command cannot start here, as the hook's baked tier refuses it, or
+    "". A runner that is not there is not a red check, and is never recorded as one."""
+    if command[0] == "make" and len(command) == 2 and command[1] in PUSH_TARGETS:
+        return "" if shutil.which("make") else "make is not on PATH"
+    if not shutil.which(command[0]):
+        return f"{command[0]} is not on PATH"
+    module = _module_run(command)
+    if module and subprocess.run([command[0], "-c", f"import {module}"], cwd=str(root),
+                                 capture_output=True, timeout=60).returncode != 0:
+        return f"{command[0]} cannot import {module}"
+    return ""
+
+
+def _in_its_own_group(argv: list[str], cwd: Path) -> int:
+    """Run `argv` in its own process group, as the hook's `_cbp_run` does, and return its exit
+    status. Stopped by SIGTERM, SIGINT or SIGHUP, it stops the whole group and exits as the hook's
+    trap does: killing the child alone leaves the suite running, reparented to init (#198)."""
+    import signal
+
+    env = {key: value for key, value in os.environ.items() if key not in GIT_RETARGETING}
+    grouped = hasattr(os, "killpg")
+    child: subprocess.Popen | None = None
+
+    def stop(signum: int, _frame: object) -> None:
+        if child is not None and grouped:
+            with contextlib.suppress(OSError):
+                os.killpg(child.pid, signal.SIGTERM)
+        raise SystemExit(128 + signum)
+
+    caught = [getattr(signal, name) for name in ("SIGTERM", "SIGINT", "SIGHUP")
+              if hasattr(signal, name)]
+    before = {signum: signal.signal(signum, stop) for signum in caught}
+    try:
+        child = subprocess.Popen(argv, cwd=str(cwd), env=env, start_new_session=grouped)
+        code = child.wait()
+    finally:
+        for signum, handler in before.items():
+            signal.signal(signum, handler)
+    return code if code >= 0 else 128 - code
 
 
 def stamped_version(ctx: GitContext) -> str:
