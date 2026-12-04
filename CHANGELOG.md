@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.29.5
+
+- **`make manifests` passes on Claude Code 2.1.336 with `bin/` kept** (card 0127, decision 0177):
+  2.1.336's `claude plugin validate` warns "bin: claude.ai refuses a plugin with files in its
+  bin/ folder", and `--strict` failed check-fast, check and the pre-push on every branch.
+  `tools/check_manifests.py` lets exactly that warning through (`ALLOWED_WARNING`, matched by
+  the `path: message` the CLI prints; its code is null) and names it on the pass line; the same
+  words as an error, and any other warning, still fail.
+
 ## v2.29.4
 
 - **`founder-defaults`, delegation** (card 0118, decision 0172): work on the same card goes on in

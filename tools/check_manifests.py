@@ -36,43 +36,61 @@ TARGETS = (".", "plugin", *sorted(str(manifest.parent.parent.relative_to(ROOT))
 # Validation reads local files. A CLI that takes longer than this is not answering.
 TIMEOUT = 120
 
+# The one warning let through under --strict, as the CLI prints it (`path: message`), matched by
+# its opening: 2.1.336 gives it `"code": null`, so there is no code to match. claude.ai's catalog
+# refuses a plugin with files in bin/; this plugin is not published there, and bin/ is how Claude
+# Code puts its commands on PATH (decision 0177). Only as a warning: as an error it still fails.
+ALLOWED_WARNING = "bin: claude.ai refuses a plugin with files in its bin/ folder"
+ALLOWED_WHY = ("allowed: this plugin is not published on claude.ai, and bin/ is how Claude Code "
+               "puts its commands on PATH (decision 0177)")
 
-def _complaints(report: object) -> list[str]:
-    """Every error and warning in `claude plugin validate --json` output, as `path: message`."""
+
+def _complaints(report: object) -> tuple[list[str], bool]:
+    """Every error and warning in `claude plugin validate --json` output, as `path: message`,
+    but ALLOWED_WARNING; and whether that warning was among them."""
     found: list[str] = []
+    allowed = False
+    for kind, said in _issues(report):
+        if kind == "warnings" and said.startswith(ALLOWED_WARNING):
+            allowed = True
+        else:
+            found.append(said)
+    return found, allowed
+
+
+def _issues(report: object) -> list[tuple[str, str]]:
+    """Each error and warning in the report, as `("errors" | "warnings", "path: message")`."""
     if not isinstance(report, dict):
-        return found
-    manifests = [report.get("manifest"), *(report.get("contents") or [])]
-    for manifest in manifests:
-        if not isinstance(manifest, dict):
-            continue
-        for issue in [*(manifest.get("errors") or []), *(manifest.get("warnings") or [])]:
-            if isinstance(issue, dict):
-                found.append(f"{issue.get('path') or '(manifest)'}: {issue.get('message', '')}")
-    return found
+        return []
+    manifests = [m for m in [report.get("manifest"), *(report.get("contents") or [])]
+                 if isinstance(m, dict)]
+    return [(kind, f"{issue.get('path') or '(manifest)'}: {issue.get('message', '')}")
+            for manifest in manifests for kind in ("errors", "warnings")
+            for issue in manifest.get(kind) or [] if isinstance(issue, dict)]
 
 
-def ask(claude: str, target: pathlib.Path) -> list[str]:
-    """What the CLI holds against `target`, under `--strict`; empty when it accepts it."""
+def ask(claude: str, target: pathlib.Path) -> tuple[list[str], bool]:
+    """What the CLI holds against `target`, under `--strict`, empty when it accepts it; and
+    whether it was accepted only by letting ALLOWED_WARNING through."""
     try:
         proc = subprocess.run(
             [claude, "plugin", "validate", "--strict", "--json", str(target)],
             capture_output=True, text=True, timeout=TIMEOUT,
         )
     except subprocess.TimeoutExpired:
-        return [f"`claude plugin validate` did not answer within {TIMEOUT}s"]
+        return [f"`claude plugin validate` did not answer within {TIMEOUT}s"], False
     except OSError as exc:
-        return [f"`claude plugin validate` could not run: {exc}"]
+        return [f"`claude plugin validate` could not run: {exc}"], False
     if proc.returncode == 0:
-        return []
+        return [], False
     try:
-        complaints = _complaints(json.loads(proc.stdout))
+        complaints, allowed = _complaints(json.loads(proc.stdout))
     except ValueError:
-        complaints = []
-    if complaints:
-        return complaints
+        complaints, allowed = [], False
+    if complaints or allowed:
+        return complaints, allowed
     said = (proc.stdout.strip() or proc.stderr.strip()).splitlines()
-    return [said[-1] if said else f"`claude plugin validate` exited {proc.returncode}"]
+    return [said[-1] if said else f"`claude plugin validate` exited {proc.returncode}"], False
 
 
 def main() -> int:
@@ -89,17 +107,22 @@ def main() -> int:
         version = "an unknown version"
 
     failed = False
+    let_through: list[str] = []
     for rel in TARGETS:
-        complaints = ask(claude, ROOT / rel)
+        complaints, allowed = ask(claude, ROOT / rel)
         for complaint in complaints:
             print(f"manifests: {rel}: {complaint}", file=sys.stderr)
         failed = failed or bool(complaints)
+        if allowed:
+            let_through.append(rel)
 
     if failed:
         print(f"manifests: claude {version} rejects this plugin's manifests (above).",
               file=sys.stderr)
         return 1
-    print(f"manifests: claude {version} accepts all {len(TARGETS)}, under --strict")
+    seen = (f"; warned on {', '.join(let_through)} \"{ALLOWED_WARNING} ...\", {ALLOWED_WHY}"
+            if let_through else "")
+    print(f"manifests: claude {version} accepts all {len(TARGETS)}, under --strict{seen}")
     return 0
 
 
