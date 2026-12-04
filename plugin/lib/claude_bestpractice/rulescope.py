@@ -659,10 +659,14 @@ def _session_of(stdout: str) -> str:
 
 def _read_denied(ctx: GitContext) -> list[re.Pattern[str]]:
     """What the founder's and the project's `permissions.deny` keep `Read` from, each as a glob
-    over an absolute path without its leading slash. As Claude Code reads a pattern: `//p` from
-    the filesystem root, `~/p` from home, `/p` from the project root, `p` or `./p` from the
-    directory the session starts in (the root here), at any depth when it has no slash, as
-    gitignore has it; a bare `Read` is every file. A folder named covers what is under it."""
+    over an absolute path without its leading slash (code.claude.com/docs/en/permissions.md,
+    "How path patterns match"): `//p` from the filesystem root, `~/p` from home, `/p` from the
+    settings source (the project root for project and local settings; this reads it from the
+    root for user settings too), `p` or `./p` from the current directory, the root here. Depth
+    ("How deep a pattern matches"): a bare name matches at any depth (`.env` is `**/.env`), and
+    in a deny rule one folder then `/**` does too (`src/**` blocks `vendor/pkg/src/lib.js`);
+    every other shape matches only where it is anchored. A bare `Read` is every file, and a
+    folder named covers what is under it."""
     root = hostos.resolve(ctx.worktree_root).as_posix().rstrip("/")
     home = hostos.resolve(Path.home()).as_posix().rstrip("/")
     globs: list[re.Pattern[str]] = []
@@ -688,7 +692,9 @@ def _absolute_glob(pattern: str, root: str, home: str) -> str:
     if pattern.startswith("/"):
         return root + pattern
     relative = pattern.removeprefix("./")
-    return f"{root}/{relative}" if "/" in relative.rstrip("/") else f"{root}/**/{relative}"
+    if "/" not in relative.rstrip("/") or re.fullmatch(r"[^/]+/\*\*", relative):
+        return f"{root}/**/{relative}"
+    return f"{root}/{relative}"
 
 
 def _planned(rule: Rule, tracked: list[str], denied: list[re.Pattern[str]],
