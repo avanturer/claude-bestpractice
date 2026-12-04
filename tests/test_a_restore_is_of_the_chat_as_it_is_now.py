@@ -84,6 +84,42 @@ class TestTheOpeningRequestIsTheChatsFirst(RestoreCase):
         self.entered_late()
         self.assertEqual([FIRST, ASIDE], verbatim.said(self.ctx(), "s1"))
 
+    def test_a_first_message_past_the_cap_is_kept_once(self):
+        """The hook's copy is cut and marked; the transcript's must be held the same way."""
+        long = "длинное первое сообщение " * 1_000
+        self.start()
+        self.tell(long, "2026-12-04T14:13:50.000Z")
+        self.tell(LATER, "2026-12-04T14:20:00.000Z")
+        kept = verbatim.said(self.ctx(), "s1")
+        self.assertEqual(2, len(kept), [text[:40] for text in kept])
+        self.assertTrue(kept[0].endswith(verbatim.CUT))
+
+    def test_a_first_message_ending_in_a_newline_is_kept_once(self):
+        self.start()
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(said(FIRST + "\n", "2026-12-04T14:13:50.000Z")) + "\n")
+        for text in (FIRST + "\n", LATER):
+            verbatim.keep(self.ctx(), "s1", text, at=0.0, transcript_path=str(self.transcript))
+        self.assertEqual([FIRST, LATER], verbatim.said(self.ctx(), "s1"))
+
+    def test_with_nothing_kept_the_restore_reads_the_transcripts_head(self):
+        """No record of the chat's words here, and a transcript past the 8 MB its tail is read
+        from, ending in `/compact`: that command was restored as the opening request."""
+        self.start()
+        filler = {"type": "assistant", "timestamp": "2026-12-04T14:20:00.000Z",
+                  "message": {"role": "assistant", "content": "x" * 100_000}}
+        compact = said("<command-name>/compact</command-name>\n"
+                       "<command-message>compact</command-message>\n"
+                       "<command-args></command-args>", "2026-12-04T15:47:00.000Z")
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(said(FIRST, "2026-12-04T14:13:50.000Z")) + "\n")
+            handle.write((json.dumps(filler) + "\n") * 90)
+            handle.write(json.dumps(compact) + "\n")
+        self.precompact()
+        opening = self.restored().split("## Opening request", 1)[1].split("## Recent turns", 1)[0]
+        self.assertIn(FIRST, opening)
+        self.assertNotIn("/compact", opening)
+
     def test_a_chat_heard_from_its_first_message_is_kept_once(self):
         self.start()
         self.tell(FIRST, "2026-12-04T14:13:50.000Z")
