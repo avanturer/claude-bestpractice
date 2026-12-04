@@ -13,12 +13,14 @@
   makes after the merge and a merged file it edits are still filed, and the suite still runs on
   a merge. No repair: a card's paths do not record which a merge put there. A card that gained
   them is put right with `claude-bp-plan update <card> --paths`.
-- **`claude-bp adopt` no longer offers to exclude the project's AGENTS.md or your
-  ~/.claude/CLAUDE.md** (card 0132): it called them rival files "concatenated into every session"
-  and printed `claudeMdExcludes` for them, and for a project CLAUDE.md it had told to trim.
-  Claude Code loads AGENTS.md as the project's instructions since 2.1.277 and the exclude drops
-  it: in a repository whose CLAUDE.md is `@AGENTS.md` it removed every rule. `claude-bp status`
-  stops listing them under CONFLICTS. Nothing to repair: the plugin only printed the advice.
+- **`claude-bp adopt` no longer suggests `claudeMdExcludes` at all** (card 0132): it called the
+  project's AGENTS.md, your ~/.claude/CLAUDE.md, `.cursorrules` and `.windsurfrules` rival files
+  "concatenated into every session" and offered them, and a project CLAUDE.md it had told to trim,
+  for exclusion. Claude Code loads AGENTS.md as the project's instructions since 2.1.277 and the
+  exclude drops it: in a repository whose CLAUDE.md is `@AGENTS.md` it removed every rule.
+  Claude Code 2.1.336 never loads `.cursorrules` or `.windsurfrules` on its own, so their
+  exclude did nothing, or removed rules where an instruction file imported one. `claude-bp
+  status` stops listing them under CONFLICTS. Nothing to repair: the plugin only printed advice.
 - **The planner and the implementer run in a worktree of their own by their definition** (card
   0129, decision 0178): `isolation: worktree` in their frontmatter, which Claude Code 2.1.336 reads
   from a plugin agent and a call cannot turn off. Twelve writer agents sent without it on 02-03.12
@@ -48,6 +50,23 @@
   `claude-bp` subcommand (status, rules, spend, doctor --help, policy, settings, safetynet,
   freeze, statusline, adopt --dry-run) on a repository whose home holds a session's start, and
   fails on a traceback or a non-zero exit; no test had run status or rules on one.
+- **The "GIT CANNOT SEE" item names the command that fixes it** (card 0131, decision 0179): where
+  the rule hiding `.claude/claude-bestpractice/` is in the clone's `.git/info/exclude`, the item
+  (session start once, `claude-bp status` until done) gives one `sed -i.bak` line that deletes that
+  rule's line alone, by the file's absolute path, runnable from the main checkout and every worktree.
+  fuddy's session was told only "fix the rule", wrote its own `cp … exclude.bak && sed …`, and was
+  refused from both places.
+- **A file inside the git directory is no working tree's** (card 0131): a new one there (`cp
+  .git/info/exclude .git/info/exclude.bak`, a Write of it) was refused as the main checkout's from
+  the main checkout and from a worktree, with remedies git cannot carry out. Tier B and the pre-push
+  hook stay refused from every tree.
+- **A `.claude/` kept out of git as a whole is not asked to open** (card 0131): where a rule hides
+  `.claude/` itself (Polyplastic_HR_AI: `/.claude/` beside `/AGENTS.md` and `/CLAUDE.md`, a shared
+  origin), no start, status or `park` asks anyone to change it.
+- **The compaction checkpoints are out of `git status`** (card 0131): `worktree.hide` writes
+  `/.claude/claude-bestpractice/checkpoints/`, and repair 0077 adds it to an existing clone's
+  `.git/info/exclude` (a git-dir file, nothing committed changes). Written to the main checkout and
+  committed by nothing, they showed as untracked work, one `git add -A` from the founder's history.
 
 ## v2.29.5
 

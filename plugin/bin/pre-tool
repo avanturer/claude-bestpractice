@@ -2608,6 +2608,7 @@ def main() -> None:
     ours = [
         p for p in absolute
         if gitpolicy.owned_by_session(ctx, p)
+        and not gitpolicy.in_git_dir(ctx, p)
         and not gitpolicy.ignored_by_git(ctx.worktree_root, p)
     ]
     if writing and ours and (cfg.require_worktree or cfg.protect_trunk):
