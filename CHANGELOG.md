@@ -60,12 +60,11 @@
   rule's line alone, by the file's absolute path, runnable from the main checkout and every worktree.
   fuddy's session was told only "fix the rule", wrote its own `cp … exclude.bak && sed …`, and was
   refused from both places.
-- **A file inside the git directory is no working tree's** (card 0131): a new one there (`cp
-  .git/info/exclude .git/info/exclude.bak`, a Write of it) was refused as the main checkout's from
-  the main checkout and from a worktree, with remedies git cannot carry out. All of Tier B, every
-  tree's hooks directory (a relative `core.hooksPath` read from each tree's top), another tree's
-  private git directory (`worktrees/<B>/`), and the trees of a bare clone that sit inside its git
-  directory stay refused as before, in any case of their names.
+- **The exclude file and its copy are no working tree's** (card 0131): a new
+  `.git/info/exclude.bak` (`cp .git/info/exclude .git/info/exclude.bak`, a Write of it, the `.bak`
+  the named `sed` leaves) was refused as the main checkout's from the main checkout and from a
+  worktree, with remedies git cannot carry out. Only `info/exclude` and `info/exclude.*` are exempt;
+  everything else in the git directory is refused as in 2.29.5.
 - **A `.claude/` kept out of git as a whole is not asked to open** (card 0131): where a rule hides
   `.claude/` itself (Polyplastic_HR_AI: `/.claude/` beside `/AGENTS.md` and `/CLAUDE.md`, a shared
   origin), no start, status or `park` asks anyone to change it.
