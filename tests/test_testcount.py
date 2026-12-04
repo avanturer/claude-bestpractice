@@ -554,6 +554,7 @@ class TestAGoEnvFileCannotNarrowTheRun(RepoCase):
         env.pop("GOFLAGS", None)
         env.pop("GOENV", None)
 
+        self.before_it_writes("calc.go")
         self.write("calc.go", CALC_GO.replace("return a * b", "return a + b"))
         subprocess.run(["go", "env", "-w", "GOFLAGS=-run=TestAdd|TestSub"], cwd=str(self.repo),
                        env=env, check=True, capture_output=True, timeout=120)
