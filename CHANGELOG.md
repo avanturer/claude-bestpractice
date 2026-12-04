@@ -14,6 +14,18 @@
   the config dir its hook ran with (`config_dir`), and its CLI is looked up in that dir's
   registry. Its tree is refused as "another session's worktree" while that registry lists its CLI
   under its conversation. A record from 2.29.4 or older is read as before, in the reader's own.
+- **The doctor leaves Windows as it was** (card 0113): `hostos.remove_tree` is the one removal of
+  a directory tree and takes what it protects with it (Windows: the read-only attribute git puts
+  on each loose object; POSIX: a directory without write permission); a `shutil.rmtree`
+  anywhere else under `plugin/` fails the suite. Every doctor run on Windows had left its
+  `claude-bp-doctor-*` directory in %TEMP%. Each fixture repository now has a `.venv` of the
+  doctor's own interpreter, and the fabricated-evidence check a `test_command` on it, so no check
+  starts the `python3` on PATH: on Windows that is the Python install manager's alias, which
+  installed a CPython into a fixture and registered it in the founder's HKCU and Start menu, and
+  `py --version` then failed on it. Repair `0076-take-out-what-the-doctor-left` removes the
+  `claude-bp-doctor-*` directories in the temp directory untouched for an hour and, on Windows,
+  in HKCU only, each PEP 514 Python and Installed-apps entry whose path names one, and the
+  Start-menu shortcuts into one.
 
 ## v2.29.4
 

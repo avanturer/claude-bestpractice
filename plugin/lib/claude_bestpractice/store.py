@@ -736,7 +736,7 @@ def purge_tier_b(ctx: GitContext) -> None:
             shutil.move(str(root / name), str(carry / name))
 
     try:
-        shutil.rmtree(root)
+        hostos.remove_tree(root, ignore_errors=False)
     finally:
         ensure_dir(root)
         for name, blob in kept.items():

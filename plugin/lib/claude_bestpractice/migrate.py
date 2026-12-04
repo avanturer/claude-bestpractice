@@ -193,8 +193,6 @@ def _reset_what_the_gone_repairs_left(ctx: GitContext) -> str:
     again and an item expires, while the same file holds records nothing rebuilds. A ledger
     with no run on record is a clone that never ran an older version.
     """
-    import shutil
-
     ran = [str(entry.get("at") or "") for entry in _done(ctx).values() if isinstance(entry, dict)]
     root = store.tier_b(ctx)
     if not ran or max(ran) >= RESET_BEFORE or not hostos.is_dir(root):
@@ -203,7 +201,7 @@ def _reset_what_the_gone_repairs_left(ctx: GitContext) -> str:
     gone = [root / name for name in _FIXED_BY_GONE_REPAIRS if hostos.exists(root / name)]
     for entry in gone:
         if hostos.is_dir(entry):
-            shutil.rmtree(entry, ignore_errors=True)
+            hostos.remove_tree(entry)
         else:
             hostos.unlink(entry)
     return (f"reset Tier B, last repaired before {RESET_BEFORE}: {len(gone)} record(s) the "
@@ -1732,8 +1730,6 @@ def _drop_our_state_from_a_git_dir_that_is_no_repository(ctx: GitContext) -> str
     repository and wrote its own `info/exclude` into it. Ours is removed; the `.git` with it
     only where what is left is that file, holding nothing but Claude Code's runtime patterns.
     """
-    import shutil
-
     from .hookio import is_a_git_dir
 
     said = []
@@ -1742,7 +1738,7 @@ def _drop_our_state_from_a_git_dir_that_is_no_repository(ctx: GitContext) -> str
         ours = dot_git / store.TIER_B_DIRNAME
         if not hostos.is_dir(dot_git) or is_a_git_dir(dot_git) or not hostos.is_dir(ours):
             continue
-        shutil.rmtree(ours, ignore_errors=True)
+        hostos.remove_tree(ours)
         if _only_runtime_left(dot_git):
             (dot_git / "info" / "exclude").unlink(missing_ok=True)
             for empty in (dot_git / "info", dot_git):
@@ -1973,12 +1969,10 @@ def _let_go_of_the_cut_gates(ctx: GitContext) -> str:
     """What the gates decision 0145 deleted left behind: each loop's record of the scoped rules it
     had loaded (`rules-in-context/`), which nothing reads now. Their switches in `config.json`
     are `config.RETIRED_KEYS`."""
-    import shutil
-
     said = []
     loaded = store.tier_b(ctx, "rules-in-context")
     if hostos.is_dir(loaded):
-        shutil.rmtree(loaded, ignore_errors=True)
+        hostos.remove_tree(loaded)
         said.append("dropped the record of which scoped rules each loop had loaded")
     return "; ".join(said)
 
@@ -2163,6 +2157,193 @@ def _let_go_of_the_task_map(ctx: GitContext) -> str:
     return f"removed the task map's cache ({', '.join(gone)})" if gone else ""
 
 
+# --------------------------------------------------------------------------- card 0113
+# Up to 2.29.4 a doctor run on Windows left its `claude-bp-doctor-*` directory in %TEMP% (git's
+# read-only loose objects refused `shutil.rmtree`), and four of its checks started the `python3`
+# on PATH: the Python install manager's alias there, which installed a CPython into the fixture and
+# registered it in the founder's real HKCU and Start menu. The files went with the fixture, the
+# registrations stayed, and `py --version` failed on the newest one. Machine state, not Tier B:
+# found by name and age, so once one repository's upgrade has taken them the rest find nothing.
+
+# A directory younger than this may be a doctor running now; a Windows run took about 3 minutes.
+_DOCTOR_LEFT_AFTER = 3600
+# A path the doctor's run made: one of its directories is `claude-bp-doctor-<random>`.
+_A_DOCTORS_PATH = re.compile(r"(?:^|[\\/])claude-bp-doctor-[^\\/]+", re.IGNORECASE)
+_PEP514 = r"Software\Python"
+_UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+
+
+def _take_out_what_the_doctor_left(_ctx: GitContext) -> str:
+    """Card 0113: what doctor runs up to 2.29.4 left on this machine, whichever repository's
+    upgrade runs it. Every `claude-bp-doctor-*` directory directly in the temp directory untouched
+    for an hour; on Windows, in HKCU only, each Python whose PEP 514 `InstallPath` and each
+    Installed-apps entry whose `InstallLocation` or `DisplayIcon` names such a directory, and
+    the Start-menu shortcuts into one. Nothing else: every other Python, app and shortcut stays."""
+    said = []
+    left = _the_doctors_temp_dirs()
+    if left:
+        said.append(f"removed {left} temp director{'y' if left == 1 else 'ies'} earlier doctor runs left")
+    if not hostos.windows():
+        return "; ".join(said)
+    try:
+        import winreg
+    except ImportError:
+        winreg = None
+    pythons = _unregister(winreg, _pep514_tags, ("", "ExecutablePath", "WindowedExecutablePath"))
+    if pythons:
+        said.append(f"unregistered Python {', '.join(pythons)} a doctor run installed (py --list)")
+    apps = _unregister(winreg, _uninstall_entries, ("InstallLocation", "DisplayIcon"))
+    if apps:
+        said.append(f"took {', '.join(apps)} out of Installed apps")
+    shortcuts = _the_doctors_shortcuts()
+    if shortcuts:
+        said.append(f"removed {shortcuts} Start-menu shortcut(s) into a doctor's directory")
+    return "; ".join(said)
+
+
+def _the_doctors_temp_dirs() -> int:
+    """How many `claude-bp-doctor-*` directories directly in the temp directory, untouched for
+    `_DOCTOR_LEFT_AFTER`, were removed."""
+    import os
+    import tempfile
+
+    gone = 0
+    for entry in sorted(Path(tempfile.gettempdir()).glob("claude-bp-doctor-*")):
+        if hostos.is_symlink(entry) or not hostos.is_dir(entry):
+            continue
+        try:
+            touched = max([entry.stat().st_mtime,
+                           *(os.lstat(child).st_mtime for child in os.scandir(entry))])
+        except OSError:
+            continue
+        if time.time() - touched < _DOCTOR_LEFT_AFTER:
+            continue
+        hostos.remove_tree(entry)
+        gone += 0 if os.path.lexists(entry) else 1
+    return gone
+
+
+def _pep514_tags(winreg) -> list[tuple[str, str, str]]:
+    """Each Python registered under HKCU (PEP 514): its key, where its paths are read, its tag."""
+    found = []
+    for company in _subkeys(winreg, _PEP514):
+        for tag in _subkeys(winreg, rf"{_PEP514}\{company}"):
+            key = rf"{_PEP514}\{company}\{tag}"
+            found.append((key, rf"{key}\InstallPath", tag))
+    return found
+
+
+def _uninstall_entries(winreg) -> list[tuple[str, str, str]]:
+    """Each Installed-apps entry under HKCU: its key, which holds its paths too, and its name."""
+    return [(rf"{_UNINSTALL}\{app}", rf"{_UNINSTALL}\{app}", app) for app in _subkeys(winreg, _UNINSTALL)]
+
+
+def _unregister(winreg, entries, names: tuple[str, ...]) -> list[str]:
+    """Each HKCU key `entries` lists whose values `names` name a doctor's directory, deleted
+    with its subkeys: the name of each that went. `winreg` is imported by the caller at the
+    call, never at module level: a test stands its own in, and nothing reads the registry off
+    Windows."""
+    if winreg is None:
+        return []
+    gone = []
+    for key, holder, name in entries(winreg):
+        named = _values(winreg, holder, names)
+        if any(_A_DOCTORS_PATH.search(value) for value in named) and _delete_tree(winreg, key):
+            gone.append(name)
+    return gone
+
+
+def _subkeys(winreg, path: str) -> list[str]:
+    """The names of the subkeys of HKCU's `path`; none where it cannot be read."""
+    names: list[str] = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            while True:
+                try:
+                    names.append(winreg.EnumKey(key, len(names)))
+                except OSError:
+                    return names
+    except OSError:
+        return names
+
+
+def _values(winreg, path: str, names: tuple[str, ...]) -> list[str]:
+    """The string values `names` of HKCU's `path` that are there ("" is the default value)."""
+    found = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            for name in names:
+                try:
+                    value = winreg.QueryValueEx(key, name)[0]
+                except OSError:
+                    continue
+                found += [value] if isinstance(value, str) else []
+    except OSError:
+        return found
+    return found
+
+
+def _delete_tree(winreg, path: str) -> bool:
+    """HKCU's `path` and every key under it, children first: `DeleteKey` refuses a key that
+    has subkeys. Whether it is gone. Walked, not recursed: each key is listed after its parent."""
+    keys, waiting = [], [path]
+    while waiting:
+        key = waiting.pop()
+        keys.append(key)
+        waiting.extend(rf"{key}\{child}" for child in _subkeys(winreg, key))
+    for key in reversed(keys):
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return False
+    return True
+
+
+def _the_doctors_shortcuts() -> int:
+    """The shortcuts under the Start menu's `Python` folder into a doctor's directory, removed,
+    and `Python` itself when that emptied it."""
+    import os
+
+    appdata = os.environ.get("APPDATA", "")
+    python = Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Python"
+    if not appdata or not hostos.is_dir(python):
+        return 0
+    gone = _shortcuts_out_of(python, whole=False)
+    for folder in sorted(p for p in python.iterdir() if hostos.is_dir(p)):
+        gone += _shortcuts_out_of(folder, whole=True)
+    if gone and not any(python.iterdir()):
+        python.rmdir()
+    return gone
+
+
+def _shortcuts_out_of(folder: Path, whole: bool) -> int:
+    """The `.lnk` files in `folder` into a doctor's directory, removed: a `.lnk` holds its target
+    in ANSI and again in UTF-16-LE, so both are searched. `whole`: a folder that lost one and
+    holds no shortcut to a program after it (only a documentation link and the install
+    manager's `pymanager.ini`) goes whole."""
+    taken = 0
+    for shortcut in sorted(folder.glob("*.lnk")):
+        if _A_DOCTORS_PATH.search(_shortcut_text(shortcut)):
+            hostos.unlink(shortcut)
+            taken += 1
+    if taken and whole and not any(".exe" in _shortcut_text(left).lower() for left in folder.glob("*.lnk")):
+        hostos.remove_tree(folder)
+    return taken
+
+
+def _shortcut_text(path: Path) -> str:
+    """What a `.lnk` says, its ANSI and its UTF-16-LE strings both, as one text to search. A
+    UTF-16 string may start at an odd offset, so it is decoded from both."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return ""
+    return "\n".join((raw.decode("latin-1"), raw.decode("utf-16-le", errors="replace"),
+                      raw[1:].decode("utf-16-le", errors="replace")))
+
+
 _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
@@ -2222,6 +2403,7 @@ _REPAIRS = {
     "0073-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
     "0074-let-go-of-the-task-map": (1, _let_go_of_the_task_map),
     "0075-open-again-what-github-has-open": (1, _reopen_pull_requests_github_has_open),
+    "0076-take-out-what-the-doctor-left": (1, _take_out_what_the_doctor_left),
 }
 
 

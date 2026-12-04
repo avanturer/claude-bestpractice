@@ -408,7 +408,7 @@ def _keep(ctx: GitContext, root: Path, scratch: Path, seen: Witnessed | None) ->
 
     rel = root.relative_to(ctx.worktree_root).parts if ctx.worktree_root in root.parents else ()
     home = store.tier_a(ctx, evidence.REPORTS_DIR, *rel, KEPT_DIR)
-    shutil.rmtree(home, ignore_errors=True)
+    hostos.remove_tree(home)
     reports = sorted(scratch.glob("*.xml"))
     if seen is None or seen.passed or seen.ran_nothing or not reports:
         return seen

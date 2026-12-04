@@ -129,3 +129,4 @@ jobs:
           tests/test_defects.py
           tests/test_defects_seen_on_this_version.py
           tests/test_a_report_publishes_no_path.py
+          tests/test_the_doctor_leaves_windows_as_it_was.py
