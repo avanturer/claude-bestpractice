@@ -2867,7 +2867,7 @@ class TestAPullRequestOpenedInAShellIsMergedByItsNumber(PRCase):
         self.assertIn(f"#{PRCase.PR_NUMBER} is not a pull request this clone knows by number",
                       said)
         self.assertIn("on feat/x", said)
-        self.assertIn("gh pr merge --squash", said)
+        self.assertIn("gh pr merge --merge", said)
         self.assertNotIn("no `+merge` from the founder is on record", said)
         self.assertIn("A GATE refused this, not the founder", said,
                       "a refusal the session can resolve is the session's (decision 0014)")
@@ -3226,7 +3226,7 @@ class TestAPullRequestIsFiledOnTheBranchItIsFor(PRCase):
             with self.subTest(place=place):
                 proc = self.bash(f"cd {place} && gh pr merge --admin --squash")
                 self.assertEqual("deny", self.decision(proc))
-                self.assertIn("gh pr merge <number> --squash", self.reason(proc))
+                self.assertIn("gh pr merge <number> --merge", self.reason(proc))
         self.assertEqual({"feat/a": 794, "feat/b": 813}, self.numbers())
         proc = self.bash("cd $TREE && gh pr merge 813 --admin --squash")
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))

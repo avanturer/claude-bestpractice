@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import ci, config, store
+from .pullrequest import NO_MERGE_COMMIT
 from .gitctx import GitContext, GitError, _run
 
 STATE = "stack-landing.json"
@@ -90,17 +91,21 @@ def _state_of(ctx: GitContext, number: int) -> str:
 
 
 def merge_flag(ctx: GitContext) -> str:
-    """How this repository merges: `--squash` where it allows it, else `--merge`, else `--rebase`."""
+    """How this repository merges: `--merge` where it allows it, else `--squash`, else `--rebase`.
+
+    A merge commit keeps the merged commits reachable from the trunk, and Claude Code removes an
+    isolated agent's worktree only when its commits are; a squash left every one kept (card 0148).
+    """
     out = _gh(ctx, "repo", "view", "--json", "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed")
     try:
         allowed = json.loads(out) if out else {}
     except ValueError:
         allowed = {}
-    for key, flag in (("squashMergeAllowed", "--squash"), ("mergeCommitAllowed", "--merge"),
+    for key, flag in (("mergeCommitAllowed", "--merge"), ("squashMergeAllowed", "--squash"),
                       ("rebaseMergeAllowed", "--rebase")):
         if allowed.get(key):
             return flag
-    return "--squash"
+    return "--merge"
 
 
 def _plans(ctx: GitContext) -> dict[str, dict]:
@@ -247,9 +252,11 @@ def _before_the_merge(ctx: GitContext, landing: _Landing, pull: Pull, plan: dict
     _keep(ctx, number, {**plan, "oid": pull.oid})
     tree = _trees(ctx).get(branch)
     where = f"cd {shlex.quote(str(tree))} && " if tree is not None else ""
+    flag = merge_flag(ctx)
+    instead = f" {NO_MERGE_COMMIT}" if flag == "--merge" else ""
     return Step(f"every pull request above #{number} is on `{into}`; merge #{number}, from its "
-                "own tree so its checks are the ones judged.",
-                f"{where}gh pr merge {number} {merge_flag(ctx)} --delete-branch")
+                f"own tree so its checks are the ones judged.{instead}",
+                f"{where}gh pr merge {number} {flag} --delete-branch")
 
 
 def _rebase_owed(ctx: GitContext, landing: _Landing) -> Step | None:

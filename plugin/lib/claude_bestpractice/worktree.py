@@ -1580,7 +1580,7 @@ def _delete_branch(where: Path, branch: str, trunk: str) -> bool:
     trunk: its tip is an ancestor of the trunk, or every file it delivers is already
     identical there, which is what a squash merge leaves (decision 0019). Then `-D`, which
     asks nothing further — what it removes is a label over content that is in, exactly what
-    `gh pr merge --squash --delete-branch` removes on the remote.
+    `gh pr merge --delete-branch` removes on the remote.
 
     `git branch -d` was the first half of this, and it answers a different question:
     merged into the branch's UPSTREAM when it has one, into HEAD when it does not. So a

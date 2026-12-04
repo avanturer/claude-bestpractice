@@ -1,6 +1,6 @@
 {
   "name": "bestpractice",
-  "version": "2.29.8",
+  "version": "2.29.9",
   "description": "Enforcement, memory and parallel-session coordination for solo founders running several Claude Code sessions on one repository.",
   "author": {
     "name": "avanturer"

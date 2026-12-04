@@ -164,15 +164,21 @@ improved on it. Everything is superseded eventually; that is not a defect.
 
 ## Branches
 
-One branch, squash-merged, and that combination is what produced the merge dance in this
-repository's history: squashing rewrites the commit, so the branch tip stops being an
-ancestor of `main`, and the next push is rejected as non-fast-forward.
+A release pull request merges with a merge commit: `gh pr merge <n> --merge`, never
+`--squash` while the repository allows merge commits (card 0148, and what `stack.merge_flag`
+names). Where the trunk requires linear history, a branch rule refuses a merge commit while the
+repository still reports it allowed: `--squash` there. A squash rewrites the commits, so neither
+the branch tip nor the agents' commits merged into it become reachable from `main`. Claude Code removes an isolated agent's worktree only when
+its commits are reachable from elsewhere, so every squash-merged release kept all its agent
+worktrees and branches (54 trees and 83 branches in four days); the merge-committed v2.29.6
+lost all of its on its own.
 
-The fix is a repository setting, not a technique: **Settings → General → "Automatically
-delete head branches"**. With it on, the branch disappears when the pull request merges,
-the next push recreates it from `main`, and every push is a plain fast-forward.
+Squash also produced the merge dance in this repository's history: the branch tip stops being
+an ancestor of `main`, and the next push is rejected as non-fast-forward. **Settings → General
+→ "Automatically delete head branches"** removes the branch when the pull request merges, so the
+next push recreates it from `main`.
 
-Until then, the sequence that works without a force-push:
+For a branch squash-merged before, the sequence that works without a force-push:
 
 ```
 git fetch origin main

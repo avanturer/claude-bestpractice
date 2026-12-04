@@ -117,7 +117,10 @@ path in a tree with no tests frozen is told so once.
 - **Pull requests in order** **[advisory]**: a pull request merges into main before work that
   depends on it starts; where it cannot before the founder's word, the dependent cards go on one
   release branch with one pull request, not a stack. A final reviewer is for a release branch
-  alone: it reads the files two or more cards changed, and each round is a new one.
+  alone: it reads the files two or more cards changed, and each round is a new one. It merges with
+  `gh pr merge --merge` where the repository allows merge commits, squash only where it does not:
+  a squash leaves the agents' commits unreachable from main, and Claude Code then keeps every
+  agent's worktree and branch. Where the trunk requires linear history, `--squash`.
 - **Search the code yourself, through LSP and Code Mode**: no agent for a lookup.
   **[advisory]**: nothing counts whether a session used LSP or grep.
 - **Claude Code's docs for its newest release** **[advisory]**: before relying on Claude Code
