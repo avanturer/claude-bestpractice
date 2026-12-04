@@ -663,8 +663,8 @@ def _read_denied(ctx: GitContext) -> list[re.Pattern[str]]:
     the filesystem root, `~/p` from home, `/p` from the project root, `p` or `./p` from the
     directory the session starts in (the root here), at any depth when it has no slash, as
     gitignore has it; a bare `Read` is every file. A folder named covers what is under it."""
-    root = ctx.worktree_root.resolve().as_posix().rstrip("/")
-    home = Path.home().resolve().as_posix().rstrip("/")
+    root = hostos.resolve(ctx.worktree_root).as_posix().rstrip("/")
+    home = hostos.resolve(Path.home()).as_posix().rstrip("/")
     globs: list[re.Pattern[str]] = []
     for settings in (_config_dir() / "settings.json", ctx.worktree_root / ".claude" / "settings.json",
                      ctx.worktree_root / ".claude" / "settings.local.json"):
@@ -716,7 +716,7 @@ def probe(ctx: GitContext, only: str = "", claude: str = "claude") -> list[tuple
     """
     tracked = _tracked(ctx)
     denied = _read_denied(ctx)
-    root = ctx.worktree_root.resolve().as_posix().strip("/")
+    root = hostos.resolve(ctx.worktree_root).as_posix().strip("/")
     planned = [(rule, *_planned(rule, tracked, denied, root))
                for rule in rules(ctx) if _probed(rule, only)]
     with ThreadPoolExecutor(max_workers=PROBES_AT_ONCE) as pool:
