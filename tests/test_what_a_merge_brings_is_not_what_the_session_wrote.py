@@ -19,9 +19,11 @@ command through `pre-tool` as Claude Code sends it and then run, and the Stop ga
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
+from unittest import mock
 
 from helpers import add_origin, git, sid
 
@@ -165,8 +167,13 @@ class TestACherryPickIsNotFiledUnderTheSessionsCard(MergeCase):
     def test_picked_commits_go_on_no_card_when_no_card_names_their_branch(self):
         a = self.holds("card A: the release notes", "release/v1", ITS_OWN)
         picked = git(["rev-list", "--reverse", "main..fix/c"], self.repo).split()
+        # A minute after the commits it copies: a pick in their second, onto their parent, writes
+        # those very commits, the same shas, and is then a fast-forward onto fix/c rather than a pick.
+        later = int(git(["log", "-1", "--format=%ct", picked[-1]], self.repo)) + 60
 
-        self.in_the_session("git", "cherry-pick", f"{picked[0]}^..{picked[-1]}")
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"{later} +0000"}):
+            self.in_the_session("git", "cherry-pick", f"{picked[0]}^..{picked[-1]}")
+        self.assertFalse(set(picked) & set(git(["rev-list", "main..HEAD"], self.repo).split()))
         proc = self.finished()
 
         self.assertEqual({ITS_OWN}, self.paths_of(a), proc.stderr)
