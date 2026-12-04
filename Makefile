@@ -1,11 +1,11 @@
-.PHONY: check check-gates test-part check-fast replay replay-if-gates refusals checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-gates test-part check-fast replay replay-if-gates refusals checkup test test-serial test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
 help:
 	@echo "make check   - everything CI runs: lint, tests, doctor, budget"
-	@echo "make test    - unit and end-to-end tests, one process (this is the gate)"
-	@echo "make test-fast - the same tests across shards, for the edit loop only"
+	@echo "make test    - unit and end-to-end tests, across shards (tools/run_tests.py)"
+	@echo "make test-serial - the same tests in one process, where state leaking between tests shows"
 	@echo "make check-fast - every cheap check plus the sharded suite (~3 min, ~10 when a gate parser changed and the replay runs; not the gate)"
 	@echo "make replay     - this tree's gates vs the trunk's over the machine's real calls"
 	@echo "make refusals   - each gate's refusals in two weeks of real sessions, and how many look wrong"
@@ -70,7 +70,15 @@ knowledge:
 	@$(PY) plugin/bin/claude-bp-knowledge index >/dev/null
 	@$(PY) plugin/bin/claude-bp-knowledge validate
 
+# The suite across shards, one per CPU (tools/run_tests.py): about two minutes on 24 threads where
+# one process took twenty (card 0142). A failing shard prints its unittest log, which names the test
+# and its error, and the exit is 1.
 test: needs-pytest
+	@tree="$$($(CLEAN_TREE))"; $(PY) -X utf8 tools/run_tests.py && $(SUITE_PASSED_ON)
+
+# The suite in one process, the only run in which state leaking between tests shows. The release's
+# `serial` job runs it beside the tag (decision 0157); here, to chase a failure only it shows.
+test-serial: needs-pytest
 	@tree="$$($(CLEAN_TREE))"; $(PY) -X utf8 -m unittest discover -s tests -t tests && $(SUITE_PASSED_ON)
 
 # The suite once per tree (card 0138). A whole-suite run that passes on a tree with nothing
@@ -80,7 +88,7 @@ test: needs-pytest
 # content, so one edit, an uncommitted or untracked file, or a commit landing while it ran, and it
 # runs again. A pass on any Python covers check-fast's run on the release's: the release workflow
 # runs the suite on that Python before it cuts a tag (decision 0157), and the card asks that a
-# green `make check` be enough to push. `make test` is the gate: it records and never skips.
+# green `make check` be enough to push. `make test` and `make test-serial` record and never skip.
 # Not the plugin's green record: that is what the plugin watched, and a pass a session reports is
 # never written there (decision 0013); this is the project's own, read by its own check.
 CLEAN_TREE = git status --porcelain 2>/dev/null | grep -q . || git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null
@@ -108,12 +116,6 @@ needs-pytest:
 		echo "pytest-xdist: not found — pytest.ini runs the suite with \`-n 4\`, which pytest without it refuses." >&2; \
 		echo "      $(PY) -m pip install pytest-xdist" >&2; \
 		exit 1; }
-
-# For iterating, never for deciding. One process is what lets the suite catch state
-# leaking between tests, and sharding is precisely what hides it — so `check` keeps
-# the serial run and this exists to shorten the loop before you get there.
-test-fast: needs-pytest
-	@tree="$$($(CLEAN_TREE))"; $(PY) tools/run_tests.py && $(SUITE_PASSED_ON)
 
 # The sharded suite, once, under the Python the release workflow runs, read off release.yml: 3.10,
 # the floor the README declares, so what passes here passes where the tag is cut and on the oldest
