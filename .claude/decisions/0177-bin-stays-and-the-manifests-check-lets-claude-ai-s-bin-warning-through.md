@@ -7,9 +7,13 @@ date: 2026-12-04
 ## Decision
 **The plugin keeps its executables in `plugin/bin/`.** `tools/check_manifests.py` lets exactly
 one `claude plugin validate --strict` warning through, `ALLOWED_WARNING`: path `bin`, message
-opening "claude.ai refuses a plugin with files in its bin/ folder". It is matched against the
-`path: message` line the CLI prints, only among warnings; the same words as an error, another
-warning about `bin`, or any other warning still fail. The pass line names the target it was
+"claude.ai refuses a plugin with files in its bin/ folder, though Claude Code loads it. To publish
+there, move the files to another folder and run them by path." It is matched whole against the
+`path: message` line the CLI prints, only among warnings; the same words as an error, a reworded
+warning, another warning about `bin`, or any other warning still fail. When it is the only
+complaint read, the target must also pass `claude plugin validate --json` without `--strict`:
+the report has places the check does not read (a bare-string issue, a top-level `error`,
+`directory.findings`), and `--strict` adds only warnings. The pass line names the target it was
 seen on and why it is allowed.
 
 ## Why
@@ -27,5 +31,6 @@ hooks run from it, and `claude-bp-*` and every `!` line of the commands find it 
   refusal (2.1.289's reserved name) reached this repository the day it shipped.
 
 ## Cost accepted
-A reworded warning fails the check again until the match is updated. Publishing on claude.ai
+A reworded warning fails the check again until the match is updated. A target carrying the
+warning is validated twice, about 5s more on `make manifests`. Publishing on claude.ai
 would need `bin/` emptied first, and this check would not say so.

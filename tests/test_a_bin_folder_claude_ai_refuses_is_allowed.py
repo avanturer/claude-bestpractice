@@ -51,19 +51,29 @@ class TestABinFolderClaudeAiRefusesIsAllowed(unittest.TestCase):
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)], check=False))
         (self.tmp / "bin").mkdir()
 
-    def check(self, answer: str, code: int) -> subprocess.CompletedProcess:
-        """The tool, against a `claude` that answers every validate with `answer`."""
+    def check(self, answer: str, code: int, lenient: int = 0) -> subprocess.CompletedProcess:
+        """The tool, against a `claude` that answers every validate with `answer`: exiting `code`
+        under --strict, and `lenient` without it."""
         stub = self.tmp / "bin" / "claude"
         stub.write_text(
             "#!/bin/sh\n"
             'if [ "$1" = --version ]; then echo "2.1.336 (Claude Code)"; exit 0; fi\n'
             f"cat <<'ANSWER'\n{answer}\nANSWER\n"
-            f"exit {code}\n"
+            f'case " $* " in *" --strict "*) exit {code};; esac\n'
+            f"exit {lenient}\n"
         )
         stub.chmod(0o755)
         path = os.pathsep.join((str(self.tmp / "bin"), "/usr/bin", "/bin"))
         return subprocess.run([sys.executable, str(TOOL)], capture_output=True, text=True,
                               timeout=120, env={**os.environ, "PATH": path})
+
+    def refused_beside_the_bin_warning(self, **extra: object) -> subprocess.CompletedProcess:
+        """A report with only the bin/ warning in the places the check reads, and `extra` beside
+        it, which the CLI also fails without --strict."""
+        answer = json.loads(report([BIN_WARNING]))
+        for key, value in extra.items():
+            answer[key] = value if key != "manifest" else {**answer["manifest"], **value}
+        return self.check(json.dumps(answer), 1, lenient=1)
 
     def test_the_bin_warning_alone_passes_and_the_pass_line_says_why(self):
         proc = self.check(report([BIN_WARNING]), 1)
@@ -97,6 +107,40 @@ class TestABinFolderClaudeAiRefusesIsAllowed(unittest.TestCase):
         moved = {**BIN_WARNING, "path": "scripts"}
         proc = self.check(report([moved]), 1)
         self.assertEqual(1, proc.returncode, proc.stdout)
+
+
+    def test_a_reworded_bin_warning_still_fails(self):
+        """The day Claude Code stops loading bin/, the words change and the check says so."""
+        reworded = {**BIN_WARNING, "message": BIN_MESSAGE.replace(
+            "though Claude Code loads it.", "and Claude Code no longer loads it.")}
+        proc = self.check(report([reworded]), 1)
+        self.assertEqual(1, proc.returncode, proc.stdout)
+        self.assertIn("no longer loads it", proc.stderr)
+
+    def test_an_error_given_as_a_bare_string_beside_it_still_fails(self):
+        proc = self.refused_beside_the_bin_warning(
+            manifest={"errors": ['name "claude-x" is reserved']})
+        self.assertEqual(1, proc.returncode, proc.stdout)
+        self.assertIn("rejects", proc.stderr)
+
+    def test_a_top_level_error_beside_it_still_fails(self):
+        proc = self.refused_beside_the_bin_warning(error="plugin name is reserved")
+        self.assertEqual(1, proc.returncode, proc.stdout)
+        self.assertIn("rejects", proc.stderr)
+
+    def test_a_blocking_directory_finding_beside_it_still_fails(self):
+        proc = self.refused_beside_the_bin_warning(directory={
+            "findings": [{"code": "X", "severity": "error", "blocking": True,
+                          "message": "refused"}],
+            "failure": "blocked"})
+        self.assertEqual(1, proc.returncode, proc.stdout)
+        self.assertIn("rejects", proc.stderr)
+
+    def test_the_bin_warning_alone_fails_when_the_cli_fails_it_without_strict_too(self):
+        """Whatever else made it fail, read or not: --strict only adds the warnings."""
+        proc = self.check(report([BIN_WARNING]), 1, lenient=1)
+        self.assertEqual(1, proc.returncode, proc.stdout)
+        self.assertIn("rejects", proc.stderr)
 
 
 if __name__ == "__main__":

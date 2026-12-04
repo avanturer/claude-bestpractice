@@ -36,11 +36,14 @@ TARGETS = (".", "plugin", *sorted(str(manifest.parent.parent.relative_to(ROOT))
 # Validation reads local files. A CLI that takes longer than this is not answering.
 TIMEOUT = 120
 
-# The one warning let through under --strict, as the CLI prints it (`path: message`), matched by
-# its opening: 2.1.336 gives it `"code": null`, so there is no code to match. claude.ai's catalog
-# refuses a plugin with files in bin/; this plugin is not published there, and bin/ is how Claude
-# Code puts its commands on PATH (decision 0177). Only as a warning: as an error it still fails.
-ALLOWED_WARNING = "bin: claude.ai refuses a plugin with files in its bin/ folder"
+# The one warning let through under --strict, as the CLI prints it (`path: message`), matched
+# whole: 2.1.336 gives it `"code": null`, so there is no code to match, and a reworded one (say,
+# that Claude Code no longer loads it) fails. claude.ai's catalog refuses a plugin with files in
+# bin/; this plugin is not published there, and bin/ is how Claude Code puts its commands on PATH
+# (decision 0177). Only as a warning, and only when the CLI accepts the target without --strict.
+ALLOWED_WARNING = ("bin: claude.ai refuses a plugin with files in its bin/ folder, though Claude "
+                   "Code loads it. To publish there, move the files to another folder and run "
+                   "them by path.")
 ALLOWED_WHY = ("allowed: this plugin is not published on claude.ai, and bin/ is how Claude Code "
                "puts its commands on PATH (decision 0177)")
 
@@ -51,7 +54,7 @@ def _complaints(report: object) -> tuple[list[str], bool]:
     found: list[str] = []
     allowed = False
     for kind, said in _issues(report):
-        if kind == "warnings" and said.startswith(ALLOWED_WARNING):
+        if kind == "warnings" and said == ALLOWED_WARNING:
             allowed = True
         else:
             found.append(said)
@@ -69,26 +72,45 @@ def _issues(report: object) -> list[tuple[str, str]]:
             for issue in manifest.get(kind) or [] if isinstance(issue, dict)]
 
 
-def ask(claude: str, target: pathlib.Path) -> tuple[list[str], bool]:
-    """What the CLI holds against `target`, under `--strict`, empty when it accepts it; and
-    whether it was accepted only by letting ALLOWED_WARNING through."""
+def _validate(claude: str, target: pathlib.Path, *flags: str) -> subprocess.CompletedProcess | str:
+    """`claude plugin validate --json` on `target`; what went wrong instead, when it did not run."""
     try:
-        proc = subprocess.run(
-            [claude, "plugin", "validate", "--strict", "--json", str(target)],
+        return subprocess.run(
+            [claude, "plugin", "validate", *flags, "--json", str(target)],
             capture_output=True, text=True, timeout=TIMEOUT,
         )
     except subprocess.TimeoutExpired:
-        return [f"`claude plugin validate` did not answer within {TIMEOUT}s"], False
+        return f"`claude plugin validate` did not answer within {TIMEOUT}s"
     except OSError as exc:
-        return [f"`claude plugin validate` could not run: {exc}"], False
+        return f"`claude plugin validate` could not run: {exc}"
+
+
+def ask(claude: str, target: pathlib.Path) -> tuple[list[str], bool]:
+    """What the CLI holds against `target`, under `--strict`, empty when it accepts it; and
+    whether it was accepted only by letting ALLOWED_WARNING through.
+
+    The report has places this check does not read (a bare-string issue, a top-level `error`,
+    `directory.findings`), so ALLOWED_WARNING alone is let through only when the CLI also accepts
+    the target without `--strict`: what `--strict` adds is the warnings, all of them read here."""
+    proc = _validate(claude, target, "--strict")
+    if isinstance(proc, str):
+        return [proc], False
     if proc.returncode == 0:
         return [], False
     try:
         complaints, allowed = _complaints(json.loads(proc.stdout))
     except ValueError:
         complaints, allowed = [], False
-    if complaints or allowed:
-        return complaints, allowed
+    if complaints:
+        return complaints, False
+    if allowed:
+        lenient = _validate(claude, target)
+        if isinstance(lenient, str):
+            return [lenient], False
+        if lenient.returncode == 0:
+            return [], True
+        return [f"`claude plugin validate` exits {lenient.returncode} without --strict too, for a "
+                "reason that is not among the errors and warnings this check reads"], False
     said = (proc.stdout.strip() or proc.stderr.strip()).splitlines()
     return [said[-1] if said else f"`claude plugin validate` exited {proc.returncode}"], False
 
@@ -120,7 +142,7 @@ def main() -> int:
         print(f"manifests: claude {version} rejects this plugin's manifests (above).",
               file=sys.stderr)
         return 1
-    seen = (f"; warned on {', '.join(let_through)} \"{ALLOWED_WARNING} ...\", {ALLOWED_WHY}"
+    seen = (f"; warned on {', '.join(let_through)} \"{ALLOWED_WARNING}\", {ALLOWED_WHY}"
             if let_through else "")
     print(f"manifests: claude {version} accepts all {len(TARGETS)}, under --strict{seen}")
     return 0
