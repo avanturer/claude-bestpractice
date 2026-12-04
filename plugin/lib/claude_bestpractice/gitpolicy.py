@@ -438,76 +438,31 @@ def git_ignores(tree: Path, relative: str) -> bool:
 
 
 def in_git_dir(ctx: GitContext, target: Path) -> bool:
-    """Is `target` inside the repository's git directory, which no working tree holds?
+    """Is `target` this clone's `info/exclude`, or a copy of it beside it, which no working tree
+    holds and every tree shares?
 
     The main checkout CONTAINS `.git`, so by path alone a new file there — a session's
-    `cp .git/info/exclude .git/info/exclude.bak` — was the main checkout's: refused from it
-    with "redo this write" in a worktree, and from a worktree as the main checkout's file, though
-    git never tracks a path inside its own directory and every tree shares it, so neither remedy
-    exists (card 0131, decision 0179). `ignored_by_git` could not see it: it answers False for a
-    path not there yet. A linked tree's own git directory lies under the common one.
+    `cp .git/info/exclude .git/info/exclude.bak`, or the `.bak` `board.unhide_command`'s `sed`
+    leaves — was the main checkout's: refused from it with "redo this write" in a worktree, and
+    from a worktree as the main checkout's file, though git never tracks it and every tree shares
+    it, so neither remedy exists (card 0131, decision 0179). `ignored_by_git` could not see it: it
+    answers False for a path not there yet.
 
-    What under it stays a tree's to judge, so the exemption opens nothing it did not mean to (card
-    0131 reviews): Tier B as a whole, whose registry `foreign_tree` reads to tell an occupied tree
-    and of which pre-tool guards only some names; every tree's hooks directory as git finds it from
-    that tree (a relative `core.hooksPath` is read from each tree's top), whose files git runs;
-    another tree's private git directory (`worktrees/<B>/`: a `MERGE_HEAD` there makes B's next
-    commit a merge, a `locked` locks it); and a working tree inside the git directory, as a bare
-    clone's trees are. Those are compared without case, as a macOS or Windows file system reads a
-    name. A clone whose trees git cannot list is answered False, so the tree rules decide.
+    Only that, and nothing else in the git directory. Three review rounds found each wider
+    reading opened what 2.29.5 refused: Tier B (the registry `foreign_tree` reads), every tree's
+    hooks, another tree's private git directory, a bare clone's trees, and, from a linked tree, the
+    MAIN checkout's private state at the top of the common directory (`MERGE_HEAD` made the
+    founder's next commit a merge), `refs/heads/*` written past git, and `info/attributes`, which
+    acts on every checkout. The name is compared without case, as macOS and Windows read it;
+    nothing reads an `EXCLUDE.bak` where case counts, so that costs nothing.
     """
-    from .gitctx import GitError
-
-    if not _within(target, ctx.common_dir):
-        return False
     try:
-        trees = working_trees(ctx)
-    except GitError:
-        return False
-    home = hostos.resolve(ctx.common_dir)
-    if any(_within_folded(target, kept) for kept in _kept_in_git_dir(ctx, home, trees)):
-        return False
-    own = _git_dir_of(ctx.worktree_root)
-    if _within_folded(target, home / "worktrees") and not (own and _within(target, own)):
-        return False
-    # A bare clone lists itself first, as a tree with no files: the git directory, not a tree in it.
-    return not any(_within(target, tree) for tree in trees
-                   if hostos.resolve(tree) != home and _within(tree, home))
-
-
-def _kept_in_git_dir(ctx: GitContext, home: Path, trees: list[Path]) -> list[Path]:
-    """Tier B and every hooks directory git reads, for any tree of the clone."""
-    from . import ci, store
-    from .gitctx import _run
-
-    kept = [store.tier_b(ctx), home / "hooks", ci.hooks_dir(ctx)]
-    for tree in (tree for tree in trees if hostos.is_dir(tree)):
-        # `--git-path hooks` answers relative to the tree's top where the setting is relative,
-        # since that is where git runs the hooks from (measured, git 2.53).
-        found = _run(["rev-parse", "--git-path", "hooks"], tree, check=False).strip()
-        if found:
-            kept.append(Path(found) if Path(found).is_absolute() else tree / found)
-    return kept
-
-
-def _git_dir_of(tree: Path) -> Path | None:
-    """The tree's own git directory, `<common>/worktrees/<name>` for a linked tree; None where
-    git does not say."""
-    from .gitctx import _run
-
-    found = _run(["rev-parse", "--absolute-git-dir"], tree, check=False).strip()
-    return Path(found) if found else None
-
-
-def _within_folded(target: Path, root: Path) -> bool:
-    """`_within`, with case folded: `.git/HOOKS` is `.git/hooks` where the file system folds case,
-    and refusing it where it does not costs nothing (pre-tool's `_protected_state` reads alike)."""
-    try:
-        inner = hostos.resolve(target).as_posix().casefold()
-        outer = hostos.resolve(root).as_posix().casefold().rstrip("/")
+        folder = hostos.resolve(target.parent).as_posix().casefold()
+        info = hostos.resolve(ctx.common_dir / "info").as_posix().casefold()
     except OSError:
         return False
-    return inner == outer or inner.startswith(outer + "/")
+    name = target.name.casefold()
+    return folder == info and (name == "exclude" or name.startswith("exclude."))
 
 
 def owned_by_session(ctx: GitContext, target: Path) -> bool:

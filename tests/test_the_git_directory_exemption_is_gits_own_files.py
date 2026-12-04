@@ -125,9 +125,51 @@ class TestTheExemptionIsReadAsGitAndTheFileSystemReadIt(GateCase):
             with self.subTest(name=name):
                 self.assertFalse(gitpolicy.in_git_dir(resolve(tree), private / name))
                 self.assertTrue(self.write_denied(private / name, cwd=tree))
+        # Not even a tree's own private state: the exemption is the exclude file and its copies.
         own = Path(git(["rev-parse", "--absolute-git-dir"], tree))
-        self.assertTrue(gitpolicy.in_git_dir(resolve(tree), own / "scratch"))
-        self.assertTrue(gitpolicy.in_git_dir(theirs, private / "scratch"))
+        self.assertFalse(gitpolicy.in_git_dir(resolve(tree), own / "MERGE_HEAD"))
+        self.assertFalse(gitpolicy.in_git_dir(theirs, private / "MERGE_HEAD"))
+
+
+class TestOnlyTheExcludeFileAndItsCopiesAreExempt(GateCase):
+    """Round 3 of the review: from a linked tree the top of the common directory is the MAIN
+    checkout's private state (`MERGE_HEAD` there makes the founder's next commit a merge), and
+    `refs/` and `info/attributes` act on every tree. All were refused in 2.29.5 and stay so; what
+    the advice writes, `info/exclude` and the copy beside it, goes from both places."""
+
+    PROBES = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "rebase-merge/head-name", "sequencer/todo",
+              "info/attributes", "refs/heads/forged")
+
+    def setUp(self) -> None:
+        super().setUp()
+        exclude = self.ctx().common_dir / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a", encoding="utf-8") as handle:
+            handle.write(RULE + "\n")
+        self.exclude = exclude
+
+    def tree(self):
+        refused = self.pre_tool("Write", {"file_path": str(self.repo / "README.md"),
+                                          "content": "changed\n"})
+        self.assertEqual("deny", self.hook_decision(refused), "precondition: main checkout refused")
+        return next(path for path in (self.repo / ".claude" / "worktrees").iterdir() if path.is_dir())
+
+    def test_the_main_checkouts_state_is_refused_from_a_linked_tree(self):
+        tree = self.tree()
+        for rel in self.PROBES:
+            with self.subTest(rel=rel):
+                self.assertTrue(self.write_denied(self.ctx().common_dir / rel, cwd=tree))
+
+    def test_what_the_advice_writes_goes_from_both_places(self):
+        tree = self.tree()
+        backup = self.exclude.with_name("exclude.bak")
+        for cwd in (None, tree):
+            with self.subTest(cwd=str(cwd)):
+                self.assertFalse(self.write_denied(backup, cwd=cwd))
+                line = board.unhide_command(resolve(cwd or self.repo))
+                self.assertTrue(line, "precondition: a command is named")
+                proc = self.pre_tool("Bash", {"command": line}, cwd=cwd)
+                self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
 
 
 class UnhideCase(RepoCase):
