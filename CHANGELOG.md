@@ -11,8 +11,11 @@
   older than the chat's first transcript entry (the branch point where no transcript says), so
   the chat's own commits stay its work. Records say so (`SessionRecord.snapshot`); one an
   older version wrote is re-snapshotted once at its next hook, and what that chat wrote in that
-  tree before it is not verified that once. Cards already filed in another repository stay
-  (Tier A); withdraw them there.
+  tree before it is not verified that once. A line that starts with `cd <tree>` from outside
+  every repository is placed in that tree (`hookio.placed`), so the chat is adopted there before
+  the line writes; a script that writes into a repository by absolute path, never cd'ing in,
+  still has its first write there read as what the tree held. Cards already filed in another
+  repository stay (Tier A); withdraw them there.
 
 - **Two cards merged into one release branch no longer conflict in CHANGELOG.md or the decisions
   index** (card 0139): every card adds a bullet under the same heading, and every decision
