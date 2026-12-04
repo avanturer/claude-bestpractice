@@ -79,6 +79,19 @@ class TestAFileItMayRead(ProbeCase):
         self.assertNotEqual("not loaded", verdict)
         self.assertEqual([], self.tried)
 
+    def test_one_folder_then_stars_is_denied_at_any_depth(self) -> None:
+        """The documentation's own case: in a deny rule `src/**` matches `vendor/pkg/src/lib.js`."""
+        self.write("infra/certs/ca.pem", "pem\n")
+        self.commit("certs")
+        self.deny(self.repo / ".claude/settings.json", "Read(./**/.env.*)", "Read(certs/**)")
+        self.assertEqual("infra/main.tf", self.probe()[0][1])
+
+    def test_two_folders_then_stars_stay_where_they_are_anchored(self) -> None:
+        self.write("infra/certs/ca.pem", "pem\n")
+        self.commit("certs")
+        self.deny(self.repo / ".claude/settings.json", "Read(./**/.env.*)", "Read(ops/certs/**)")
+        self.assertEqual("infra/certs/ca.pem", self.probe()[0][1])
+
     def test_a_deny_on_another_tool_keeps_the_file(self) -> None:
         self.deny(self.repo / ".claude/settings.json", "Edit(./**/.env.*)", "Bash(cat .env*)")
         self.assertEqual("infra/.env.example", self.probe()[0][1])
