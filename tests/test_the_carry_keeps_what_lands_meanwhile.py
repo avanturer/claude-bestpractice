@@ -40,6 +40,27 @@ class TestAnAsideABrokenRunLeft(MainAndTree):
         self.assertIn("commit them in your next pull request", "\n".join(migrate.carry_report(done)))
 
 
+class TestLeaveAloneDecisionsThatDoNotRead(MainAndTree):
+    """Review of card 0155: `read_json`'s default read a trailing comma as no decisions, and the
+    founder's untracked file was deleted with nothing joined."""
+
+    def test_an_unreadable_file_stays_in_the_main_checkout_and_is_named(self):
+        bad = '{"docs/a.md": {"why": "curated by hand"},}\n'
+        self.write(IGNORED, bad)
+        done = migrate.carry(resolve(self.tree))
+        self.assertEqual(bad, (self.repo / IGNORED).read_text(encoding="utf-8"))
+        self.assertFalse((self.tree / IGNORED).exists())
+        self.assertIn(migrate.IGNORED, "\n".join(migrate.carry_report(done)))
+        self.assertEqual("", migrate.carry_line(resolve(self.tree)))
+
+    def test_the_copy_the_quarantine_set_aside_is_no_record_to_carry(self):
+        """Matched by `adoption-ignored.json*`, it named the command at every start for good."""
+        self.write(f"{IGNORED}.broken", "{oops\n")
+        self.assertEqual("", migrate.carry_line(resolve(self.tree)))
+        migrate.carry(resolve(self.tree))
+        self.assertTrue((self.repo / f"{IGNORED}.broken").exists())
+
+
 class TestASetLandingMeanwhile(MainAndTree):
     def test_the_config_is_not_put_back_over_bytes_changed_since_judged(self):
         judged = json.dumps({"protect_trunk": False}).encode()

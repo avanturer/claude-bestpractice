@@ -1161,6 +1161,7 @@ class Carried:
         self.left: list[str] = []
         self.config = ""
         self.unstaged: list[str] = []
+        self.unreadable: list[str] = []
 
 
 def _main_records(main: Path) -> tuple[list[str], bool]:
@@ -1170,14 +1171,15 @@ def _main_records(main: Path) -> tuple[list[str], bool]:
     from . import config
 
     base = store.TIER_A_DIRNAME
-    # `adoption-ignored.json*`: the file and an aside a broken carry left beside it, one record.
-    asked = [f"{base}/{kind}" for kind in _CARRY_KINDS] + [f"{base}/{IGNORED}*",
-                                                          f"{base}/{config.CONFIG_NAME}"]
+    # The leave-alone file and an aside a broken carry left beside it, one record; not the
+    # `.broken` copy `_quarantine_unreadable_state` set aside, which no carry takes.
+    asked = [f"{base}/{kind}" for kind in _CARRY_KINDS] + [
+        f"{base}/{IGNORED}", f"{base}/{IGNORED}.carry-*", f"{base}/{config.CONFIG_NAME}"]
     out = _git_out(main, ["-c", "core.quotepath=off", "status", "--porcelain", "-z",
                           "--untracked-files=all", "--", *asked])
     untracked, config_changed = [], False
     for entry in out.split("\0"):
-        if entry.startswith(f"?? {base}/{IGNORED}"):
+        if entry == f"?? {base}/{IGNORED}" or entry.startswith(f"?? {base}/{IGNORED}.carry-"):
             untracked.append(f"{base}/{IGNORED}")
         elif entry.startswith("?? "):
             untracked.append(entry[3:])
@@ -1255,6 +1257,37 @@ def _move(source: Path, target: Path) -> bool:
     return True
 
 
+def _decisions_in(path: Path) -> dict | None:
+    """A leave-alone file as it parses, or None where it is not a JSON object: `read_json`'s
+    default would read a trailing comma as no decisions, and the file would be deleted."""
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _ignore_decisions_carriable(main: Path, tree: Path) -> bool:
+    """Whether a carry would join anything of the main checkout's leave-alone decisions: some
+    copy there reads, and this tree's own file, where it has one, reads too."""
+    folder, own = main / store.TIER_A_DIRNAME, tree / store.TIER_A_DIRNAME / IGNORED
+    if hostos.exists(own) and _decisions_in(own) is None:
+        return False
+    copies = [folder / IGNORED, *folder.glob(f"{IGNORED}.carry-*")]
+    return any(_decisions_in(path) is not None for path in copies if hostos.exists(path))
+
+
+def _leave_unreadable(main: Path, path: Path, done: Carried) -> None:
+    """An aside that does not read stays in the main checkout, back under its own name where
+    nothing has taken it since, and is named: the founder's to fix by hand."""
+    home = main / store.TIER_A_DIRNAME / IGNORED
+    if not hostos.exists(home):
+        with contextlib.suppress(OSError):  # left under the aside name, which is named instead
+            hostos.replace(path, home)
+            path = home
+    done.unreadable.append(path.relative_to(main).as_posix())
+
+
 def _set_aside_ignore_decisions(main: Path) -> list[Path]:
     """The main checkout's `adoption-ignored.json`, renamed to a name of its own beside it, and
     every aside a broken carry left: a `--ignore` landing meanwhile writes a fresh file the next
@@ -1265,25 +1298,38 @@ def _set_aside_ignore_decisions(main: Path) -> list[Path]:
     return sorted(folder.glob(f"{IGNORED}.carry-*"))
 
 
+def _joined(own: dict, records: list[dict], done: Carried) -> dict:
+    """`own` with each entry of `records` it lacks; an entry it has keeps its value."""
+    known = {_key(key) for key in own if isinstance(key, str)}
+    for record in records:
+        fresh = {_key(key): value for key, value in record.items()
+                 if isinstance(key, str) and _key(key) not in known}
+        own.update(fresh)
+        known.update(fresh)
+        done.ignored_joined += len(fresh)
+    return own
+
+
 def _carry_ignore_decisions(main: Path, tree: Path, done: Carried) -> str:
     """The main checkout's leave-alone decisions joined into this tree's own file: an entry the
     tree already has keeps the tree's value. The path to stage, or "" when there was none."""
-    asides = _set_aside_ignore_decisions(main)
-    if not asides:
-        return ""
     rel = f"{store.TIER_A_DIRNAME}/{IGNORED}"
-    own = store.read_json(tree / rel, default={})
-    own = own if isinstance(own, dict) else {}
-    known = {_key(key) for key in own if isinstance(key, str)}
-    for path in asides:
-        record = store.read_json(path, default={})
-        for key, value in (record.items() if isinstance(record, dict) else ()):
-            if isinstance(key, str) and _key(key) not in known:
-                own[_key(key)] = value
-                known.add(_key(key))
-                done.ignored_joined += 1
-    store.write_json(tree / rel, own, mode=0o644)
-    for path in asides:
+    own = _decisions_in(tree / rel) if hostos.exists(tree / rel) else {}
+    if own is None:
+        done.unreadable.append(rel)
+        return ""
+    read = []
+    for path in _set_aside_ignore_decisions(main):
+        record = _decisions_in(path)
+        if record is None:
+            _leave_unreadable(main, path, done)
+        else:
+            read.append((path, record))
+    if not read:
+        return ""
+    store.write_json(tree / rel, _joined(own, [record for _path, record in read], done),
+                     mode=0o644)
+    for path, _record in read:
         hostos.unlink(path)
     done.ignored_file = rel
     return rel
@@ -1387,6 +1433,9 @@ def _left_lines(done: Carried) -> list[str]:
     if done.left:
         lines.append("left in the main checkout, this tree's own rules keep them out of git: "
                      + ", ".join(PurePosixPath(p).name for p in done.left))
+    if done.unreadable:
+        lines.append(f"left as it is, it does not read as a JSON object: {', '.join(done.unreadable)}; "
+                     "fix it by hand, then run `claude-bp carry` again")
     if done.unstaged:
         lines.append("moved but not staged, `git add` refused: " + ", ".join(done.unstaged))
     if done.config == "put back":
@@ -1421,7 +1470,9 @@ def carry_line(ctx: GitContext) -> str:
     if main == tree:
         return ""
     records, config_changed = _main_records(main)
-    movable = [rel for rel in records if rel not in _tree_ignores(tree, records)]
+    skipped = _tree_ignores(tree, records)
+    movable = [rel for rel in records if rel not in skipped and (
+        PurePosixPath(rel).name != IGNORED or _ignore_decisions_carriable(main, tree))]
     if not movable and not (config_changed and _config_put_back(main)[1] is not None):
         return ""
     return ("\nThe main checkout holds records of this plugin's no commit has, which refuse its "
