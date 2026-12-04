@@ -7,8 +7,8 @@ date: 2026-12-04
 ## Decision
 **A path inside the repository's git directory (`ctx.common_dir`, a linked tree's own git dir under
 it) belongs to no working tree** (`gitpolicy.in_git_dir`): neither the main-checkout rule nor the
-cross-tree rule refuses a write there. Tier B and the pre-push hook stay refused from every tree by
-pre-tool's own guard, which names them. **The "GIT CANNOT SEE" item names the one command that
+cross-tree rule refuses a write there. Not exempt, so judged by the tree rules as before: all of
+Tier B, the hooks directory, and a working tree inside the git directory (a bare clone's trees). **The "GIT CANNOT SEE" item names the one command that
 removes the deciding rule** where that rule is in this clone's `.git/info/exclude`
 (`board.unhide_command`: `sed -i.bak` on the absolute path, by the line's text, no `cd`).
 **A rule that hides `.claude/` itself** (`store.claude_kept_out`) is the founder's choice and is
@@ -26,6 +26,9 @@ nothing (decision 0018 names config, the stage ratchet and attempts as the commi
 ## Rejected
 - **A `.git` path component anywhere is exempt.** It also frees a sibling worktree's `.git` file,
   whose loss breaks that tree.
+- **The whole git directory, trusting pre-tool's Tier B guard.** That guard names 8 files; the
+  registry `foreign_tree` reads (`worktrees/*.json`), a new hook, and a bare clone's trees went
+  through (review of 5bc1655).
 - **The plugin removes the founder's rule itself.** It did not write it (issue #66).
 - **Deleting by line number.** A line added above it between the start and the run shifts it.
 - **Telling a whole-`.claude/` clone one informational line.** It is settled; a line every start is
