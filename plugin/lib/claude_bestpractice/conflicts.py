@@ -14,8 +14,10 @@ What can actually be done, and what cannot:
 * Loose hooks written directly into project settings by other installers are not
   plugins, are invisible to plugin listings, and will double-fire alongside ours.
   Those we can quarantine, because they live in a file we may edit.
-* A rival tool's instruction file can be excluded by path. A file Claude Code loads as the
-  project's or the founder's instructions (CLAUDE.md, AGENTS.md, rules) never is (card 0132).
+* No instruction file is offered for `claudeMdExcludes` (card 0132). What Claude Code 2.1.336
+  loads is the project's or the founder's own (CLAUDE.md, AGENTS.md, rules, what they import),
+  and it never loads a rival tool's `.cursorrules` or `.windsurfrules` on its own: an exclude
+  for one did nothing, or, where an instruction file imported it, removed those rules.
 * Everything else is reported, never silently altered. Deleting another tool's
   configuration without asking is how a plugin gets uninstalled in anger.
 
@@ -136,18 +138,14 @@ PROJECT_INSTRUCTIONS_MAX_BYTES = 8_000
 
 
 def competing_instructions(ctx: GitContext) -> list[Conflict]:
-    """Instruction files that will be concatenated with ours and may contradict them."""
+    """The project's CLAUDE.md where it is over the size a turn should carry: advice to trim.
+
+    `.cursorrules`, `.windsurfrules`, AGENTS.md and ~/.claude/CLAUDE.md were listed here, marked
+    "exclude", until card 0132: Claude Code loads AGENTS.md as the project's instructions since
+    2.1.277 and `claudeMdExcludes` drops it (a CLAUDE.md that is `@AGENTS.md` lost every rule),
+    ~/.claude/CLAUDE.md is the founder's own, and a rival tool's file loads only when an
+    instruction file imports it, where excluding it removes those rules."""
     out: list[Conflict] = []
-    # Only a rival tool's files. AGENTS.md and ~/.claude/CLAUDE.md were here, marked
-    # "exclude": Claude Code loads AGENTS.md as the project's instructions since 2.1.277
-    # (alone, beside CLAUDE.md under "Project instructions", or through `@AGENTS.md`), and
-    # `claudeMdExcludes` drops it — following adopt removed every rule of a repository whose
-    # CLAUDE.md is `@AGENTS.md` (card 0132). The founder's own ~/.claude/CLAUDE.md is theirs,
-    # not a competitor; what it costs per turn is `claude-bp rules`.
-    candidates = [
-        ctx.worktree_root / ".cursorrules",
-        ctx.worktree_root / ".windsurfrules",
-    ]
     # The project's OWN CLAUDE.md was missing from this list, which is the one file here
     # that is always legitimate and most likely to grow: the plugin watched the global one
     # and every rival tool's, and not the one sitting next to it. Reported indirectly by
@@ -173,23 +171,6 @@ def competing_instructions(ctx: GitContext) -> list[Conflict]:
                 )
             )
 
-    for path in candidates:
-        if not hostos.is_file(path):
-            continue
-        try:
-            size = path.stat().st_size
-        except OSError:
-            continue
-        if size < 200:
-            continue
-        out.append(
-            Conflict(
-                "instruction-file",
-                str(path),
-                f"{size} bytes concatenated into every session; contradictions resolve arbitrarily",
-                "exclude",
-            )
-        )
     return out
 
 
@@ -351,10 +332,9 @@ def restore_quarantined(ctx: GitContext) -> int:
 
 
 def exclusion_settings(conflicts: list[Conflict]) -> dict:
-    """The settings block that stops competing instruction files being concatenated.
-
-    Only what is marked "exclude": it took every instruction file, so the project's own
-    CLAUDE.md over the trim line was offered for exclusion beside its advice to trim."""
+    """The `claudeMdExcludes` block for instruction files marked "exclude": none since card 0132,
+    so `adopt` prints none. It took every instruction file once, and offered the project's own
+    CLAUDE.md for exclusion beside the advice to trim it."""
     excludes = [c.where for c in conflicts if c.kind == "instruction-file" and c.action == "exclude"]
     return {"claudeMdExcludes": excludes} if excludes else {}
 

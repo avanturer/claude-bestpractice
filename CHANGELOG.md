@@ -2,12 +2,14 @@
 
 ## v2.29.6
 
-- **`claude-bp adopt` no longer offers to exclude the project's AGENTS.md or your
-  ~/.claude/CLAUDE.md** (card 0132): it called them rival files "concatenated into every session"
-  and printed `claudeMdExcludes` for them, and for a project CLAUDE.md it had told to trim.
-  Claude Code loads AGENTS.md as the project's instructions since 2.1.277 and the exclude drops
-  it: in a repository whose CLAUDE.md is `@AGENTS.md` it removed every rule. `claude-bp status`
-  stops listing them under CONFLICTS. Nothing to repair: the plugin only printed the advice.
+- **`claude-bp adopt` no longer suggests `claudeMdExcludes` at all** (card 0132): it called the
+  project's AGENTS.md, your ~/.claude/CLAUDE.md, `.cursorrules` and `.windsurfrules` rival files
+  "concatenated into every session" and offered them, and a project CLAUDE.md it had told to trim,
+  for exclusion. Claude Code loads AGENTS.md as the project's instructions since 2.1.277 and the
+  exclude drops it: in a repository whose CLAUDE.md is `@AGENTS.md` it removed every rule.
+  Claude Code 2.1.336 never loads `.cursorrules` or `.windsurfrules` on its own, so their
+  exclude did nothing, or removed rules where an instruction file imported one. `claude-bp
+  status` stops listing them under CONFLICTS. Nothing to repair: the plugin only printed advice.
 - **The planner and the implementer run in a worktree of their own by their definition** (card
   0129, decision 0178): `isolation: worktree` in their frontmatter, which Claude Code 2.1.336 reads
   from a plugin agent and a call cannot turn off. Twelve writer agents sent without it on 02-03.12
