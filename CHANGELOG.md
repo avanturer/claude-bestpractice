@@ -1,5 +1,81 @@
 # Changelog
 
+## v2.29.6
+
+- **A merge or a cherry-pick into the session's tree no longer files the merged branch's files on
+  a card the session holds** (card 0133): after `git merge --no-ff` of an implementer's branch
+  the Stop put every file it carried on the session's first card and said "now names what this
+  session wrote" (card 0129 got card 0130's tools and tests). `gitctx.brought_in` reads HEAD's
+  first-parent chain since the floor, not the reflog: everything a merge commit changed against
+  its first parent, a conflict the session resolved in it included; every commit up to the last
+  one a branch a card names (not the one checked out) points at, as a fast-forward leaves it; a
+  commit another local branch holds under another sha with the same patch id, a pick. Those
+  files go on no card and nothing is said of them; a commit the session makes after the merge
+  and a merged file it edits are still filed, and the suite still runs on a merge. Two limits:
+  a branch a card names that was cut from the session's chain and has no commit of its own yet
+  (an implementer's, cut at the session's HEAD) makes the session's commits up to where it was
+  cut read as that branch's until it commits or is deleted, fast-forward or not; after a rebase,
+  a backup branch holding the old commits makes the rebased ones read as picked. Either way a
+  commit is lost from the board only when no Stop came between it and the cut or the rebase: a
+  Stop files what it finds and filing is never undone. No repair: a card's paths do not
+  record which a merge put there. A card that gained them is put right with
+  `claude-bp-plan update <card> --paths`.
+- **`claude-bp adopt` no longer suggests `claudeMdExcludes` at all** (card 0132): it called the
+  project's AGENTS.md, your ~/.claude/CLAUDE.md, `.cursorrules` and `.windsurfrules` rival files
+  "concatenated into every session" and offered them, and a project CLAUDE.md it had told to trim,
+  for exclusion. Claude Code loads AGENTS.md as the project's instructions since 2.1.277 and the
+  exclude drops it: in a repository whose CLAUDE.md is `@AGENTS.md` it removed every rule.
+  Claude Code 2.1.336 never loads `.cursorrules` or `.windsurfrules` on its own, so their
+  exclude did nothing, or removed rules where an instruction file imported one. `claude-bp
+  status` stops listing them under CONFLICTS. Nothing to repair: the plugin only printed advice.
+- **The planner and the implementer run in a worktree of their own by their definition** (card
+  0129, decision 0178): `isolation: worktree` in their frontmatter, which Claude Code 2.1.336 reads
+  from a plugin agent and a call cannot turn off. Twelve writer agents sent without it on 02-03.12
+  were pinned to the session's tree; one could not commit, one lost its work to a reboot.
+- **The session integrates before the next role** (card 0129): the planner commits its tests and
+  reports its branch and head; `founder-defaults` has the session merge the planner's branch as
+  soon as it reports, before the review of its tests and the implementer, and the implementer's
+  before sending the reviewer, and never pass these roles `cwd`.
+- **A freeze follows its card across trees** (card 0129, decision 0178): `claude-bp freeze` and the
+  Stop's card tests read this tree's freezes and, from any tree, those of the cards the session
+  holds (`freeze.applying(ctx, session_id)`); the implementer's tree had shown "nothing is frozen
+  in this tree". A freeze also ends when a merged branch holds its branch's tip and its tests
+  (`freeze.merged`): a planner's branch never has a pull request of its own.
+- **`planner.md`**: each `claude-bp-plan` write is a command of its own, or reads its body from a
+  file (`--note - < <file>`): Claude Code refuses a line that chains git after the write or steps
+  into another tree, and the write never ran. A frozen test's failure is read to be the criterion's assertion, not the
+  test's own driver, fixture or path (card 0113's argv bug).
+- **`independent-reviewer.md`**: runs the test files of each module the diff touches and those
+  that import it, mutations where useful; the whole suite only on a release's final review. 12 of
+  68 reviewers ran it, delta reviews included.
+- **`implementer.md`**: before handing back, fix rounds included, it also runs the non-test checks
+  the project's instructions name. This repository names `make lint slop shipped`
+  (`.claude/rules/implementer-checks.md`).
+- **`claude-bp status` and `claude-bp rules` print in full again** (card 0130, #480): card 0105
+  removed `startup._bytes` and left two callers, so both ended in NameError wherever a session's
+  start was in a transcript, from v2.29.0 on. The helper is back. A test now runs every read-only
+  `claude-bp` subcommand (status, rules, spend, doctor --help, policy, settings, safetynet,
+  freeze, statusline, adopt --dry-run) on a repository whose home holds a session's start, and
+  fails on a traceback or a non-zero exit; no test had run status or rules on one.
+- **The "GIT CANNOT SEE" item names the command that fixes it** (card 0131, decision 0179): where
+  the rule hiding `.claude/claude-bestpractice/` is in the clone's `.git/info/exclude`, the item
+  (session start once, `claude-bp status` until done) gives one `sed -i.bak` line that deletes that
+  rule's line alone, by the file's absolute path, runnable from the main checkout and every worktree.
+  fuddy's session was told only "fix the rule", wrote its own `cp … exclude.bak && sed …`, and was
+  refused from both places.
+- **The exclude file and its copy are no working tree's** (card 0131): a new
+  `.git/info/exclude.bak` (`cp .git/info/exclude .git/info/exclude.bak`, a Write of it, the `.bak`
+  the named `sed` leaves) was refused as the main checkout's from the main checkout and from a
+  worktree, with remedies git cannot carry out. Only `info/exclude` and `info/exclude.*` are exempt;
+  everything else in the git directory is refused as in 2.29.5.
+- **A `.claude/` kept out of git as a whole is not asked to open** (card 0131): where a rule hides
+  `.claude/` itself (Polyplastic_HR_AI: `/.claude/` beside `/AGENTS.md` and `/CLAUDE.md`, a shared
+  origin), no start, status or `park` asks anyone to change it.
+- **The compaction checkpoints are out of `git status`** (card 0131): `worktree.hide` writes
+  `/.claude/claude-bestpractice/checkpoints/`, and repair 0077 adds it to an existing clone's
+  `.git/info/exclude` (a git-dir file, nothing committed changes). Written to the main checkout and
+  committed by nothing, they showed as untracked work, one `git add -A` from the founder's history.
+
 ## v2.29.5
 
 - **The state gate reads each word where it acts** (card 0050, decision 0175): a guarded file

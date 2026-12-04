@@ -280,7 +280,7 @@ def foreign_tree(ctx: GitContext, target: Path, session_id: str = "") -> Path | 
     or a `reset --hard` into a live sibling's tree went through (decision 0105). The callers
     refuse with `unlisted_refusal`.
     """
-    if _ours(ctx, target):
+    if _ours(ctx, target) or in_git_dir(ctx, target):
         return None
     for tree in sorted(working_trees(ctx), key=lambda tree: len(tree.parts), reverse=True):
         if tree == hostos.resolve(ctx.worktree_root) or not _within(target, tree):
@@ -435,6 +435,34 @@ def git_ignores(tree: Path, relative: str) -> bool:
     if not hostos.exists(tree / relative):
         asked.append(relative.rstrip("/") + "/")
     return bool(_run(["check-ignore", "--", *asked], tree, check=False).strip())
+
+
+def in_git_dir(ctx: GitContext, target: Path) -> bool:
+    """Is `target` this clone's `info/exclude`, or a copy of it beside it, which no working tree
+    holds and every tree shares?
+
+    The main checkout CONTAINS `.git`, so by path alone a new file there — a session's
+    `cp .git/info/exclude .git/info/exclude.bak`, or the `.bak` `board.unhide_command`'s `sed`
+    leaves — was the main checkout's: refused from it with "redo this write" in a worktree, and
+    from a worktree as the main checkout's file, though git never tracks it and every tree shares
+    it, so neither remedy exists (card 0131, decision 0179). `ignored_by_git` could not see it: it
+    answers False for a path not there yet.
+
+    Only that, and nothing else in the git directory. Three review rounds found each wider
+    reading opened what 2.29.5 refused: Tier B (the registry `foreign_tree` reads), every tree's
+    hooks, another tree's private git directory, a bare clone's trees, and, from a linked tree, the
+    MAIN checkout's private state at the top of the common directory (`MERGE_HEAD` made the
+    founder's next commit a merge), `refs/heads/*` written past git, and `info/attributes`, which
+    acts on every checkout. The name is compared without case, as macOS and Windows read it;
+    nothing reads an `EXCLUDE.bak` where case counts, so that costs nothing.
+    """
+    try:
+        folder = hostos.resolve(target.parent).as_posix().casefold()
+        info = hostos.resolve(ctx.common_dir / "info").as_posix().casefold()
+    except OSError:
+        return False
+    name = target.name.casefold()
+    return folder == info and (name == "exclude" or name.startswith("exclude."))
 
 
 def owned_by_session(ctx: GitContext, target: Path) -> bool:

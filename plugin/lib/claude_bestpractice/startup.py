@@ -370,6 +370,11 @@ def _short(command: str) -> str:
     return script.group(1) if script else command[:48]
 
 
+def _bytes(named: list[tuple[str, int]]) -> int:
+    """The summed size of named parts: hooks, servers."""
+    return sum(size for _name, size in named)
+
+
 def _uncalled_servers(ctx: GitContext, found: Startup, home: Path | None) -> list[tuple[str, list[str]]]:
     if not found.servers or not spend.transcripts(ctx, days=USED_WITHIN_DAYS, home=home):
         return []

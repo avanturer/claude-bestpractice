@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-2.29.5-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.29.6-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#verified)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#verified)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
@@ -608,7 +608,9 @@ Each is a switch you say: `compress_output off`, `subagent_min_model off`, `lint
 `claude-bp adopt` finds other tools contesting the events this owns, quarantines their
 hook entries into a labelled block with a backup, and tells you exactly which competing
 plugins to disable. Reversible with `--restore`. It never deletes another tool's
-configuration silently.
+configuration silently. It suggests no `claudeMdExcludes`: every file Claude Code loads as
+instructions (CLAUDE.md, AGENTS.md, rules, what they import) is yours or the project's, and it
+loads a `.cursorrules` or `.windsurfrules` only where one of them imports it.
 
 ---
 

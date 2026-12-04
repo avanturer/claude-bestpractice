@@ -157,6 +157,18 @@ def harness_matches(matcher: str, value: str) -> bool:
     return re.search(matcher, value) is not None
 
 
+# The card the hidden-ledger tests park, with a note long enough for `park` to take.
+IMPORTER_NOTE = ("The CSV reader lands rows but the date column stays a string; "
+                 "tried strptime in the reader and it belongs in the mapper instead.")
+
+
+def park_the_importer(repo: Path) -> subprocess.CompletedProcess:
+    """`claude-bp-plan park` of one card with a note, run from `repo` as a session runs it."""
+    argv = [sys.executable, str(BIN / "claude-bp-plan"), "park", "Finish the importer",
+            "--paths", "a.py", "--note", IMPORTER_NOTE]
+    return subprocess.run(argv, cwd=str(repo), capture_output=True, text=True, timeout=60)
+
+
 def git(args: list[str], cwd: Path) -> str:
     proc = subprocess.run(
         ["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=60

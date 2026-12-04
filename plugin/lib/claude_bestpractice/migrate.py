@@ -2213,6 +2213,27 @@ def _take_out_what_the_doctor_left(_ctx: GitContext) -> str:
     return "; ".join(said)
 
 
+def _hide_the_checkpoints(ctx: GitContext) -> str:
+    """Card 0131: the rule that keeps the compaction checkpoints out of `git status`, written into
+    this clone's `.git/info/exclude` as `worktree.hide` writes it for a new clone. A git-dir
+    file of this clone's, never a committed one; nothing else in it changes."""
+    from . import worktree
+
+    exclude = ctx.common_dir / "info" / "exclude"
+    rule = worktree.CHECKPOINTS_EXCLUDE
+
+    def held() -> bool:
+        try:
+            body = exclude.read_text(encoding="utf-8") if hostos.exists(exclude) else ""
+        except (OSError, UnicodeDecodeError):
+            return False
+        return rule in {line.strip() for line in body.splitlines()}
+
+    if held() or not worktree.hide(ctx) or not held():
+        return ""
+    return f"the compaction checkpoints are kept out of git status ({rule} in .git/info/exclude)"
+
+
 def _the_doctors_registrations() -> list[str]:
     """Card 0113, on Windows: the Python, Installed-apps entries and Start-menu shortcuts a doctor
     run's Python install left in HKCU and the Start menu, taken out, said."""
@@ -2453,6 +2474,7 @@ _REPAIRS = {
     "0074-let-go-of-the-task-map": (1, _let_go_of_the_task_map),
     "0075-open-again-what-github-has-open": (1, _reopen_pull_requests_github_has_open),
     "0076-take-out-what-the-doctor-left": (2, _take_out_what_the_doctor_left),
+    "0077-hide-the-checkpoints": (1, _hide_the_checkpoints),
 }
 
 

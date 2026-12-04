@@ -32,7 +32,7 @@ from claude_bestpractice import hostos  # noqa: E402
 _upgrade.handover(Path(__file__))
 
 from claude_bestpractice import __version__, attempts, board, config, discipline, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, safetynet, sessions, subagents, suites, witness, worktree  # noqa: E402
-from claude_bestpractice.gitctx import authored_floor, changed_files  # noqa: E402
+from claude_bestpractice.gitctx import authored_floor, brought_in, changed_files  # noqa: E402
 
 BLOCK_COUNTER = "_consecutive_blocks"
 
@@ -448,6 +448,12 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
     landed = set(evidence.landed(ctx, changed))
     loose = [rel for rel in changed if rel not in landed
              and not any(plan.covers(named, rel) for card in mine for named in card.paths)]
+    if loose:
+        # What a merge or a cherry-pick brought is the work of the branch that carried it, not
+        # this session's: on no card of its own, and nothing said of it (card 0133). Asked only
+        # here, as it costs a third of a second in a clone of a hundred branches.
+        brought = brought_in(ctx, rec.baseline_commit, {card.branch for card in plan.load_all(ctx)})
+        loose = [rel for rel in loose if rel not in brought]
     if not loose:
         return ""
     card = held[0] if held else paused
@@ -1000,7 +1006,7 @@ def main() -> None:
         clean = bool(evidence.tree_hash(ctx))
         if not clean and not handing_off:
             with contextlib.suppress(Exception):
-                only = evidence.the_cards_tests(ctx, changed, must_pass)
+                only = evidence.the_cards_tests(ctx, changed, must_pass, rec.session_id)
         spent_before = hostos.children_cpu_seconds() if clean else None
         try:
             with witness.until_spoken(listening.heard):
