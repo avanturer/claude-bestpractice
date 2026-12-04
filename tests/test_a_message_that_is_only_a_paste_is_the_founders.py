@@ -116,6 +116,50 @@ class TestACardFiledFromItIsTitledByThePaste(GateCase):
         self.assertTrue(held[0].title.startswith("Сделай MCP-сервер для ЮKassa"), held[0].title)
 
 
+class TestTheFirstWriteNamesItsWorkByThePaste(GateCase):
+    """Review of round 2: the first write goes through `pre-tool`, which files the card from the
+    statement (`plan.claim_for`) before any Stop runs, and names the branch and the tree the trunk
+    and main-checkout refusals offer after its first words (`gitpolicy.violations`)."""
+
+    def told_the_paste(self):
+        self.write("src/app.py", "x = 1\n")
+        self.commit("a project to work on")
+        self.start()
+        self.gate("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+                                     "prompt": PASTE})
+        return sessions.get(self.ctx(), sid(self.repo, "s1")).task_statement
+
+    def test_the_card_the_first_write_files_is_titled_by_the_paste(self):
+        self.told_the_paste()
+        from claude_bestpractice import config
+
+        config.set_key(self.ctx(), "require_worktree", False)
+        config.set_key(self.ctx(), "protect_trunk", False)
+        proc = self.gate("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": str(self.repo / "src/app.py"), "content": "x = 2\n"}})
+        held = plan.held_by(self.ctx(), sid(self.repo, "s1"))
+        self.assertEqual(1, len(held), proc.stdout + proc.stderr)
+        self.assertTrue(held[0].title.startswith("Сделай MCP-сервер для ЮKassa"), held[0].title)
+        self.assertNotIn(founder.PASTED, held[0].title + held[0].done_when)
+        self.assertIn("is on card", proc.stdout)
+        self.assertNotIn(founder.PASTED, proc.stdout)
+
+    def test_the_refusals_name_the_branch_and_the_tree_by_the_paste(self):
+        from claude_bestpractice import gitpolicy
+
+        said = "\n".join(gitpolicy.violations(self.ctx(), self.told_the_paste(), sid(self.repo, "s1")))
+        self.assertIn("feat/сделай-mcp-сервер-для", said)
+        self.assertNotIn("pasted", said)
+        self.assertEqual("Сделай MCP-сервер", founder.words_of(PASTE)[:17])
+
+    def test_typed_words_beside_a_paste_name_it(self):
+        typed = f"{TERMINAL}\nпочини деплой, он падает на миграциях"
+        self.assertEqual("почини деплой, он падает на миграциях", founder.words_of(typed))
+        self.assertEqual(ASK, founder.words_of(f'<pasted_content id="1">\n{ASK}'))
+        self.assertEqual(ASK, founder.words_of(ASK))
+
+
 class TestHarnessMarkupAloneIsStillNotTheirs(GateCase):
     """#118 and the shapes it grew into: none of these is the founder's, paste or no paste."""
 

@@ -489,11 +489,10 @@ def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
         # message; a question or a remark titles nothing (#256). Read through the one reader of
         # their words: a statement an older version kept can still hold a harness block (#441),
         # and be cut inside it.
-        # Its first line of words: a message that is a paste and nothing else opens on the
-        # paste's marker, which names nothing (card 0150).
+        # Its first line of words, never a paste's marker (`founder.words_of`, card 0150).
         said = founder.strip_envelopes(rec.task_statement or "", stored=True)
-        lines = [line.strip() for line in founder.unwrapped(said).splitlines() if line.strip()]
-        title = lines[0] if lines and opens_a_card(said, rec.task_paths) \
+        words = founder.words_of(said)
+        title = words.splitlines()[0] if words and opens_a_card(said, rec.task_paths) \
             else f"work on {ctx.branch or 'this branch'}"
         card = plan.add(ctx, title[:plan.MAX_TITLE_CHARS], branch=ctx.branch,
                         source=plan.FROM_THE_FOUNDER, opened_by=opener or rec.session_id)

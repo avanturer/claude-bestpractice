@@ -121,7 +121,10 @@ def violations(ctx: GitContext, task: str = "", session_id: str = "") -> list[st
     """
     if not has_history(ctx):
         return []
+    from .founder import words_of
 
+    # The tree's and the branch's names are the statement's first words, never a paste's marker.
+    task = words_of(task)
     out: list[str] = []
     if not ctx.is_worktree:
         out.append(worktree_refusal(ctx, task, session_id))
