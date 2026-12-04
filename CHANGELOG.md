@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.29.7
+
+- **The Stop no longer refuses a turn as unfinished work over a file a merge brought in, or over
+  a method with only a docstring or `pass` that a class in the same file overrides** (card 0134):
+  on 04.12 it refused six turns with "empty-function — before_the_rules() has no body" on a test
+  file another card's planner wrote, which a `git merge` brought into the session's tree; the
+  method is a hook a subclass beside it fills in. What `gitctx.brought_in` finds (card 0133) is
+  now taken out once, before both checks that judge the session's own writing, the board and the
+  unfinished work; the suite still runs over every changed file. `discipline.python_stubs` skips a
+  method that a class in the same module overrides, down any line of subclasses, as it skips a
+  `Protocol`'s methods; the overriding method and a method nothing overrides are still checked.
+  No repair: nothing is stored.
+
 ## v2.29.6
 
 - **A merge or a cherry-pick into the session's tree no longer files the merged branch's files on
