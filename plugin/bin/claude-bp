@@ -824,6 +824,26 @@ def cmd_database(ctx) -> int:
     return 0 if done else 1
 
 
+def cmd_carry(ctx) -> int:
+    """Move the records the main checkout holds and no commit has into this worktree, staged
+    (card 0155, decision 0181). In the main checkout itself nothing it commits reaches `origin`."""
+    from claude_bestpractice import migrate, store
+
+    try:
+        done = migrate.carry(ctx)
+    except ValueError:
+        print("claude-bp carry moves the main checkout's records into a worktree, where they reach "
+              "a commit: run it in a worktree of yours, not the main checkout. Nothing was moved.",
+              file=sys.stderr)
+        return 1
+    except store.LockTimeout:
+        print("another session is carrying the main checkout's records now: run it again in a "
+              "moment. Nothing was moved.", file=sys.stderr)
+        return 1
+    print("\n".join(migrate.carry_report(done)))
+    return 0
+
+
 def cmd_safetynet(ctx) -> int:
     """Each safety-net piece: whether it applies here, whether `make ci` has it, its card. Files
     nothing: a session start does that (decisions 0122, 0143)."""
@@ -895,6 +915,9 @@ def main() -> int:
     sub.add_parser(
         "diff-id", help="the id of this tree's diff that a reviewer's verdict names, not a commit sha")
     sub.add_parser(
+        "carry", help="move the records the main checkout holds and no commit has into this "
+                      "worktree, staged for its next commit")
+    sub.add_parser(
         "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")
@@ -944,6 +967,8 @@ def main() -> int:
         return cmd_database(ctx)
     if args.command == "safetynet":
         return cmd_safetynet(ctx)
+    if args.command == "carry":
+        return cmd_carry(ctx)
     if args.command == "diff-id":
         return cmd_diff_id(ctx)
     if args.command == "rules":
