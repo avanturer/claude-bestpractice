@@ -27,6 +27,10 @@ GREEN = f"{TIER_A}/last-green.json"
 DEAD_END = ("---\ntitle: Resolve a freeze by the whole tree\noutcome: failed\npaths: src/app.py\n"
             "branch: main\nsession: \nrecorded_at: 1796098660\n---\n\nit held every fixture\n")
 OTHER_DEAD_END = DEAD_END.replace("it held every fixture", "it read the imports twice")
+THIRD_DEAD_END = DEAD_END.replace("it held every fixture", "it ran the suite once per file")
+# Where repair 0046 put a different dead end of the same name: the stem and the main checkout's
+# directory name (`RepoCase` names it "repo").
+SUFFIXED = f"{TIER_A}/attempts/0003-resolve-a-freeze-by-the-whole-tree-repo.md"
 # The founder's committed config, with keys of features since cut (`config.RETIRED_KEYS`), as
 # fuddy's was before repairs 0004 and 0006 took them out of the main checkout's copy.
 COMMITTED = {"require_worktree": False, "protect_trunk": False, "clean_rerun": None,
@@ -66,6 +70,18 @@ class MainCheckoutRecords(RepoCase):
 
     def staged_in_tree(self) -> list[str]:
         return git(["diff", "--cached", "--name-only"], self.tree).splitlines()
+
+    def dead_ends_in_tree(self) -> dict[str, str]:
+        """Each `*.md` in the worktree's `attempts/`, by file name."""
+        return {path.name: path.read_text(encoding="utf-8")
+                for path in (self.tree / TIER_A / "attempts").glob("*.md")}
+
+    def start(self, session_id: str) -> str:
+        """The context a session starting in the worktree is given."""
+        proc = self.run_hook("session-start", {"session_id": session_id,
+                                               "hook_event_name": "SessionStart",
+                                               "source": "startup"}, cwd=self.tree)
+        return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
 
     def merge_into_main(self) -> subprocess.CompletedProcess:
         """Commit what the worktree staged and fast-forward the main checkout to it, as the trunk
@@ -117,7 +133,9 @@ class TestACarriedRecordReachesTheTrunk(MainCheckoutRecords):
         """Criterion 3: git refuses `merge --ff-only` over an untracked copy, identical or not."""
         self.in_tree(ATTEMPT, DEAD_END, "the dead end, committed on the branch")
         self.write(ATTEMPT, DEAD_END)
-        self.carry()
+        ran = self.carry()
+        self.assertEqual([], self.in_main_status(), ran.stdout + ran.stderr)
+        self.assertEqual({ATTEMPT.rsplit("/", 1)[1]: DEAD_END}, self.dead_ends_in_tree())
         merged = self.merge_into_main()
         self.assertEqual(0, merged.returncode, merged.stderr)
         self.assertEqual([], self.in_main_status())
@@ -131,6 +149,23 @@ class TestACarriedRecordReachesTheTrunk(MainCheckoutRecords):
         held = sorted(path.read_text(encoding="utf-8")
                       for path in (self.tree / TIER_A / "attempts").glob("*.md"))
         self.assertEqual(sorted([DEAD_END, OTHER_DEAD_END]), held)
+        merged = self.merge_into_main()
+        self.assertEqual(0, merged.returncode, merged.stderr)
+
+    def test_a_name_and_its_suffixed_name_both_taken_overwrite_nothing(self):
+        """Criterion 3: `migrate._carry_attempts_of` would replace the suffixed file."""
+        self.in_tree(ATTEMPT, OTHER_DEAD_END, "a dead end on the branch")
+        self.in_tree(SUFFIXED, THIRD_DEAD_END, "another under that name, carried by repair 0046")
+        self.write(ATTEMPT, DEAD_END)
+        ran = self.carry()
+        self.assertEqual([], self.in_main_status(), ran.stdout + ran.stderr)
+        self.assertEqual(OTHER_DEAD_END, (self.tree / ATTEMPT).read_text(encoding="utf-8"))
+        self.assertEqual(THIRD_DEAD_END, (self.tree / SUFFIXED).read_text(encoding="utf-8"))
+        held = self.dead_ends_in_tree()
+        self.assertEqual(sorted([DEAD_END, OTHER_DEAD_END, THIRD_DEAD_END]), sorted(held.values()))
+        carried = [name for name, text in held.items() if text == DEAD_END][0]
+        self.assertTrue(carried.startswith("0003-resolve-a-freeze-by-the-whole-tree-"), carried)
+        self.assertIn(f"{TIER_A}/attempts/{carried}", self.staged_in_tree())
         merged = self.merge_into_main()
         self.assertEqual(0, merged.returncode, merged.stderr)
 
@@ -152,6 +187,7 @@ class TestTheConfigTheGoneRepairsRewrote(MainCheckoutRecords):
         self.assertIn("config.json", ran.stdout + ran.stderr)
         self.assertEqual(live, json.loads((self.repo / CONFIG).read_text(encoding="utf-8")))
         self.assertNotIn(CONFIG, self.staged_in_tree())
+        self.assertNotIn("claude-bp carry", self.start("s1"))
 
 
 class TestTheCarryIsRunInAWorktree(MainCheckoutRecords):
@@ -160,24 +196,49 @@ class TestTheCarryIsRunInAWorktree(MainCheckoutRecords):
         self.write(ATTEMPT, DEAD_END)
         ran = self.carry(self.repo)
         said = ran.stdout + ran.stderr
-        self.assertIn("worktree", said.lower())
+        self.assertIn("run it in a worktree", said.lower())
+        self.assertNotIn("Traceback", said)
         self.assertNotEqual(0, ran.returncode, said)
         self.assertEqual(DEAD_END, (self.repo / ATTEMPT).read_text(encoding="utf-8"))
 
+class TestWhatTheTreeIgnoresStays(MainCheckoutRecords):
+    def test_a_record_the_trees_own_rules_ignore_stays_in_the_main_checkout_and_is_named(self):
+        """Criterion 8: moved there, `git add` refuses it and the tree's removal deletes it."""
+        self.in_tree(".gitignore", f"{TIER_A}/attempts/\n", "the tree keeps its dead ends out of git")
+        self.write(ATTEMPT, DEAD_END)
+        ran = self.carry()
+        said = ran.stdout + ran.stderr
+        self.assertTrue((self.repo / ATTEMPT).exists(), said)
+        self.assertEqual(DEAD_END, (self.repo / ATTEMPT).read_text(encoding="utf-8"), said)
+        self.assertFalse((self.tree / ATTEMPT).exists(), said)
+        self.assertIn(ATTEMPT.rsplit("/", 1)[1], said)
+        self.assertNotIn("Traceback", said)
+        self.assertNotIn("claude-bp carry", self.start("s1"))
+
 
 class TestTheStartNamesTheCarry(MainCheckoutRecords):
-    def start(self, session_id: str) -> str:
-        proc = self.run_hook("session-start", {"session_id": session_id,
-                                               "hook_event_name": "SessionStart",
-                                               "source": "startup"}, cwd=self.tree)
-        return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
     def test_a_start_in_a_worktree_names_it_until_nothing_is_left(self):
-        """Criterion 6."""
+        """Criterion 6: every start while a dead end is left, not the first alone."""
         self.write(ATTEMPT, DEAD_END)
         self.assertIn("claude-bp carry", self.start("s1"))
-        self.carry()
-        self.assertNotIn("claude-bp carry", self.start("s2"))
+        self.assertIn("claude-bp carry", self.start("s2"))
+        ran = self.carry()
+        self.assertNotIn("claude-bp carry", self.start("s3"), ran.stdout + ran.stderr)
+
+    def test_a_config_changed_only_in_retired_keys_is_named_until_put_back(self):
+        """Criterion 6."""
+        self.write(CONFIG, json.dumps(WITHOUT_RETIRED, indent=2) + "\n")
+        self.assertIn("claude-bp carry", self.start("s1"))
+        ran = self.carry()
+        self.assertNotIn("claude-bp carry", self.start("s2"), ran.stdout + ran.stderr)
+
+    def test_leave_alone_decisions_alone_are_named_until_carried(self):
+        """Criterion 6."""
+        self.write(IGNORED, json.dumps({"docs/a.md": {"at": "2026-08-06T22:03:25Z",
+                                                      "why": "curated by hand"}}) + "\n")
+        self.assertIn("claude-bp carry", self.start("s1"))
+        ran = self.carry()
+        self.assertNotIn("claude-bp carry", self.start("s2"), ran.stdout + ran.stderr)
 
 
 class TestTheOldGreenRecordGoes(MainCheckoutRecords):
