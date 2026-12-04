@@ -112,50 +112,20 @@ class TestAnOverriddenHookIsNotAStub(unittest.TestCase):
         self.assertEqual({("stub", "hook() is `pass`")}, self.kinds(source))
 
 
-class TestAMarkerInAStringIsData(unittest.TestCase):
-    """The 04.12 refusal: "not-implemented" on a line where a test writes
-    `'def f():\\n    raise NotImplementedError\\n'` into a fixture file. In a .py file a marker
-    inside a string token is data; Python's tokenizer says which it is."""
+class TestAPlaceholderReturnIsUnfinished(unittest.TestCase):
+    """An empty literal returned under a comment that calls it a placeholder is unfinished work.
+    Pinned after a tokenizer-based reading of Python lines stopped matching all four empty
+    literals while `return None` still matched (card 0134, reverted)."""
 
-    @staticmethod
-    def found(source: str) -> set[tuple[str, int]]:
-        with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "a.py").write_text(source, encoding="utf-8")
-            return {(f.kind, f.line) for f in discipline.scan(Path(folder), ["a.py"])}
-
-    def test_the_incident_a_fixture_written_from_a_string(self):
-        source = (
-            "def test_it(tmp):\n"
-            "    (tmp / 'x.py').write_text('def f():\\n    raise NotImplementedError\\n',\n"
-            '                              encoding="utf-8")\n'
-        )
-        self.assertEqual(set(), self.found(source))
-
-    def test_triple_quoted_and_f_strings_are_data_too(self):
-        source = (
-            'FIXTURE = """\n'
-            "def f():\n"
-            "    raise NotImplementedError\n"
-            '"""\n'
-            "NAME = 'f'\n"
-            "OTHER = f\"def {NAME}():\\n    raise NotImplementedError\"\n"
-            "SAID = '# TODO: in a string'  # a comment that names nobody's work\n"
-        )
-        self.assertEqual(set(), self.found(source))
-
-    def test_a_raise_in_code_is_still_unfinished(self):
-        source = (
-            "def f():\n"
-            "    raise NotImplementedError\n\n\n"
-            "def g():\n"
-            "    raise NotImplementedError('later')  # TODO\n"
-        )
-        self.assertEqual({("not-implemented", 2), ("not-implemented", 6), ("bare-todo", 6)},
-                         self.found(source))
-
-    def test_a_file_that_does_not_tokenize_is_read_as_text(self):
-        source = "x = '''\nraise NotImplementedError\n"
-        self.assertEqual({("not-implemented", 2)}, self.found(source))
+    def test_each_empty_literal_returned_as_a_placeholder_is_flagged(self):
+        for returned in ("{}", "[]", '""', "''"):
+            for said in ("placeholder", "stub", "for now"):
+                with self.subTest(returned=returned, said=said), \
+                        tempfile.TemporaryDirectory() as folder:
+                    (Path(folder) / "a.py").write_text(
+                        f"def f():\n    return {returned}  # {said}\n", encoding="utf-8")
+                    found = {(f.kind, f.line) for f in discipline.scan(Path(folder), ["a.py"])}
+                    self.assertIn(("placeholder-return", 2), found)
 
 
 if __name__ == "__main__":
