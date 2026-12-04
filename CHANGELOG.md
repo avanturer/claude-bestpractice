@@ -9,10 +9,14 @@
   first-parent chain since the floor, not the reflog: what a merge commit changed against its
   first parent, but a conflict it resolved; every commit up to where a branch a card names
   points, a fast-forward; a commit another local branch holds under another sha with the same
-  patch id, a pick. Those files go on no card and nothing is said of them; a commit the session
-  makes after the merge and a merged file it edits are still filed, and the suite still runs on
-  a merge. No repair: a card's paths do not record which a merge put there. A card that gained
-  them is put right with `claude-bp-plan update <card> --paths`.
+  patch id, a pick. Those files go on no card and nothing is said of them, a conflict the
+  session resolved in a merge included; a commit the session makes after the merge and a merged
+  file it edits are still filed, and the suite still runs on a merge. Two limits: a commit of
+  the session's that an implementer's branch was cut from and then fast-forwarded onto, and
+  after a rebase the rebased commits while a backup branch holds the old ones, are not filed;
+  each is lost only when committed with no Stop in between. No repair: a card's paths do not
+  record which a merge put there. A card that gained them is put right with
+  `claude-bp-plan update <card> --paths`.
 - **`claude-bp adopt` no longer suggests `claudeMdExcludes` at all** (card 0132): it called the
   project's AGENTS.md, your ~/.claude/CLAUDE.md, `.cursorrules` and `.windsurfrules` rival files
   "concatenated into every session" and offered them, and a project CLAUDE.md it had told to trim,
