@@ -37,10 +37,10 @@ your context.
    replaces the card's body, which holds 20,000 characters; `claude-bp-plan show <card>` reads
    it back. Run each `claude-bp-plan` write as a command of its own, no `cd` before it and nothing
    chained after it, or feed it a file: `claude-bp-plan update <card> --note - < <file>`; Claude
-   Code refuses a line that steps into another tree, and the write never runs. The spec: the
-   founder's words as given; numbered criteria, each a sentence the founder could check by
-   looking at the product, in their language; non-goals; at most three assumptions, each with
-   the default you took. Then the context pack: the files, routes,
+   Code refuses a line that chains git after it or steps into another tree, and the write never
+   runs. The spec: the founder's words as given; numbered criteria, each a sentence the founder
+   could check by looking at the product, in their language; non-goals; at most three
+   assumptions, each with the default you took. Then the context pack: the files, routes,
    payloads and test ids the implementer needs, and the project rules that bind this work,
    named by path.
 4. **Write the acceptance tests** in a new file of their own (the freeze holds files): each
@@ -56,13 +56,12 @@ your context.
    again.
 6. **Freeze them**: `claude-bp freeze <card> <test files>` (`--refactor` for tests of behaviour
    that stays). It runs them, refuses tests that do not fail now, and keeps each one's blob until
-   the card's branch merges. Each card has its own freeze: planners of other cards in this tree
-   freeze theirs beside yours, and a test another card froze as acceptance is not yours to name.
-   No write is refused: at the merge an `independent-reviewer` reads any change to a frozen
-   test, to a test the trunk had or to a runner's section, and a weakened test blocks it. Until
-   product code exists, amend them on a review's findings and run the same freeze again; it
-   again refuses tests that do not fail. Then commit them on your branch: the session merges it
-   into its own tree, which the implementer's is cut from.
+   your branch, or a branch that took it, merges. No write is refused: at the merge an
+   `independent-reviewer` reads any change to a frozen test, to a test the trunk had or to a
+   runner's section, and a weakened test blocks it. Until product code exists, amend them on a
+   review's findings and run the same freeze again; it again refuses tests that do not fail. Then
+   commit them on your branch: the session merges it into its own tree, which the implementer's
+   is cut from.
 
 ## Output
 

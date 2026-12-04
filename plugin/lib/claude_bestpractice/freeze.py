@@ -15,7 +15,9 @@ merge-base had, holds a frozen test away from its blob or not at all, touches a 
 `independent-reviewer`'s verdict on it at any size (`changed_tests`, `mergecheck._route`), and
 the reviewer's brief hands it the command that shows those changes (`changes_command`).
 
-A freeze lives until its branch merges (`merged`) or its card is withdrawn (`ended`). Only pytest
+A freeze lives until its branch, or a branch that took it, merges (`merged`), or its card is
+withdrawn (`ended`). A session reads its own tree's freezes and, from any tree, those of the cards
+it holds (`applying`): a planner freezes in a tree of its own, and the implementer works in another. Only pytest
 and go tests are run here; other runners' tests are kept by blob and answered for by the
 repository's own `make ci`.
 """
@@ -41,7 +43,7 @@ except ImportError:  # Python 3.10 has no TOML reader: `section_hash` hashes the
     tomllib = None  # type: ignore[assignment]
 
 from . import hostos, plan, projectfiles, store, testcount, witness
-from .gitctx import GitContext, changed_files, quiet_env
+from .gitctx import GitContext, changed_files, quiet_env, trunk
 
 DIRNAME = "freezes"
 
@@ -140,11 +142,22 @@ def _kept(ctx: GitContext, path: Path) -> dict[str, Any] | None:
     return record
 
 
-def applying(ctx: GitContext) -> list[dict[str, Any]]:
-    """`records`, those whose card is still open: next, doing or paused. Reads the ledger, so it
-    is asked at the Stop and by the command, never on the write path."""
+def applying(ctx: GitContext, session_id: str = "") -> list[dict[str, Any]]:
+    """`records`, and the newest freeze of each card `session_id` holds made in another tree, those
+    whose card is still open: next, doing or paused. A planner freezes in its own tree and the
+    implementer works in another, so a card's freeze is found by its card (card 0129). Reads the
+    ledger, so it is asked at the Stop and by the command, never on the write path."""
+    found = records(ctx)
+    if session_id:
+        held = {task.id for task in plan.held_by(ctx, session_id)}
+        here = {str(record["card"]) for record in found}
+        for record in sorted(_all_live(ctx), key=lambda kept: float(kept.get("at") or 0),
+                             reverse=True):
+            if str(record["card"]) in held - here:
+                found.append(record)
+                here.add(str(record["card"]))
     standing = []
-    for record in records(ctx):
+    for record in found:
         card = plan.find(ctx, str(record["card"]))
         if card is not None and card.state != plan.DONE:
             standing.append(record)
@@ -172,12 +185,24 @@ def ended(ctx: GitContext, card_id: str) -> list[str]:
 
 
 def merged(ctx: GitContext, branch: str) -> list[str]:
-    """Remove every freeze made on `branch`, whose pull request has merged, where `branch` holds
-    its tests: they are the trunk's now, and a change to them is measured from the merge-base. One
-    whose tests went on with another branch of its tree stays until that one merges, and so does
-    one whose branch is gone (`--delete-branch`): it lives until its card is withdrawn."""
-    return _removed(ctx, lambda record: bool(branch) and record.get("branch") == branch and len(
+    """Remove every freeze made on `branch`, whose pull request has merged, or on a branch `branch`
+    took, where `branch` holds its tests: they are the trunk's now, and a change to them is
+    measured from the merge-base. A planner's branch never has a pull request: the session merges
+    it into its own and pushes that (card 0129). One whose tests went on with another branch of its
+    tree stays until that one merges, and so does one whose branch is gone (`--delete-branch`)
+    before a branch that took it merged: it lives until its card is withdrawn."""
+    return _removed(ctx, lambda record: bool(branch) and _taken_by(
+        ctx, str(record.get("branch") or ""), branch) and len(
         _blobs_at(ctx, branch, list(record.get("paths") or {}))) == len(record.get("paths") or {}))
+
+
+def _taken_by(ctx: GitContext, made_on: str, branch: str) -> bool:
+    """Whether `branch` is the branch a freeze was `made_on`, or holds that branch's tip. Never the
+    trunk's: every branch holds it."""
+    if made_on == branch:
+        return True
+    return bool(made_on) and made_on != trunk(ctx).name and _git(
+        ctx, ["merge-base", "--is-ancestor", f"refs/heads/{made_on}", branch])[0] == 0
 
 
 def _removed(ctx: GitContext, which) -> list[str]:
@@ -444,11 +469,12 @@ def _section_at(ctx: GitContext, commit: str, rel: str) -> str:
 # The command: `claude-bp freeze`.
 
 
-def show(ctx: GitContext) -> tuple[int, list[str]]:
-    """Every card's freeze in this tree whose card is open, each with the tests it holds."""
-    standing = applying(ctx)
+def show(ctx: GitContext, session_id: str = "") -> tuple[int, list[str]]:
+    """Every card's freeze in this tree, and in any tree of a card `session_id` holds, whose card
+    is open, each with the tests it holds."""
+    standing = applying(ctx, session_id)
     if not standing:
-        return 0, ["nothing is frozen in this tree"]
+        return 0, ["nothing is frozen in this tree, nor for a card this session holds"]
     lines: list[str] = []
     for record in standing:
         lines.append(f"frozen for card {record.get('card')} since "

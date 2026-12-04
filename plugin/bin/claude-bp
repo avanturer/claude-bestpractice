@@ -558,7 +558,7 @@ def cmd_freeze(ctx, args) -> int:
         code, lines = freeze.freeze(ctx, args.card, args.tests, args.refactor,
                                     hookio.current_session_id(os.getcwd()))
     else:
-        code, lines = freeze.show(ctx)
+        code, lines = freeze.show(ctx, hookio.current_session_id(os.getcwd()))
     print("\n".join(lines), file=sys.stdout if code == 0 else sys.stderr)
     return code
 

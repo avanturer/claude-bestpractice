@@ -576,12 +576,14 @@ class CardsTestsStopped(witness.FounderSpoke):
     to raises `witness.FounderSpoke` itself, and is recorded as cut short (decision 0044)."""
 
 
-def the_cards_tests(ctx: GitContext, changed: list[str], plan: list) -> list[str]:
+def the_cards_tests(ctx: GitContext, changed: list[str], plan: list,
+                    session_id: str = "") -> list[str]:
     """The files a Stop over uncommitted work runs in place of the whole suite, from the top of
     the tree and sorted; [] where the whole suite is owed (decision 0159).
 
-    The card's tests: the acceptance tests frozen for any card of this tree (`freeze.applying`)
-    and the test files changed since the baseline, that are still on disk, that the gate's
+    The card's tests: the acceptance tests frozen for any card of this tree, and in any tree for a
+    card `session_id` holds (`freeze.applying`), and the test files changed since the baseline,
+    that are still on disk, that the gate's
     pytest runs (`witness.SUFFIX`), that a suite of `plan` covers and does not leave out
     (`witness.left_out`: a path named to pytest is run past every `--ignore`). Only over a dirty
     tree, with no red record of this branch, every suite of `plan` driven by the gate's own
@@ -591,7 +593,7 @@ def the_cards_tests(ctx: GitContext, changed: list[str], plan: list) -> list[str
     """
     if _owes_the_whole_suite(ctx, changed, plan):
         return []
-    candidates = _tests_of_the_card(ctx, changed)
+    candidates = _tests_of_the_card(ctx, changed, session_id)
     if not candidates:
         return []
     left_out = [witness.left_out(ctx, suite.root(ctx)) for suite in plan]
@@ -635,10 +637,11 @@ def _bends_every_test(ctx: GitContext, rel: str) -> bool:
     return bool(support or freeze.frozen_by_name(rel) or name in LOCKFILES or name in SHARED_CONFIGS)
 
 
-def _tests_of_the_card(ctx: GitContext, changed: list[str]) -> set[str]:
-    """The acceptance tests frozen for any card of this tree and the test files changed, that
-    the gate's pytest runs and that are still on disk."""
-    frozen = [str(rel) for record in freeze.applying(ctx) for rel in record.get("acceptance") or []]
+def _tests_of_the_card(ctx: GitContext, changed: list[str], session_id: str) -> set[str]:
+    """The acceptance tests frozen for any card of this tree or held by `session_id`, and the test
+    files changed, that the gate's pytest runs and that are still on disk."""
+    frozen = [str(rel) for record in freeze.applying(ctx, session_id)
+              for rel in record.get("acceptance") or []]
     tests = [rel for rel in changed if testcount.a_test_path(rel, ctx, support=False)]
     return {rel for rel in [*frozen, *tests] if rel.endswith(witness.SUFFIX["pytest"])
             and hostos.is_file(ctx.worktree_root / rel)}
