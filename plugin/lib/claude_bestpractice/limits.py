@@ -110,6 +110,41 @@ def line(ctx: GitContext, now: float | None = None) -> str:
 
 # `~/.claude/settings.json`, the only place a status line can be configured.
 SETTING = "statusLine"
+SCRIPT = "claude-bp-statusline"
+
+
+def command(script: Path) -> str:
+    """The command `statusline --install` writes for `script`, run through a shell as written.
+
+    A copy the CLI unpacked sits in a version directory that the next update leaves behind and
+    the CLI's cleanup deletes; a command naming it then showed nothing, silently (issue #492). So
+    for such a copy the command names the plugin's directory and runs, at each call, the
+    last copy there the CLI has not left behind (`.orphaned_at`, which a downgrade writes on
+    the newer one); that copy hands over to the newest (`upgrade.handover`), because a shell
+    glob sorts `2.29.10` before `2.29.9`. A checkout's path is written quoted, as it is.
+    """
+    plugin_dir = _pinned_to(script)
+    if plugin_dir is None:
+        return shlex.quote(str(script))
+    from .upgrade import ORPHAN_MARKER
+
+    found = f"bin/{SCRIPT}"
+    return (f"s=; for d in {shlex.quote(str(plugin_dir))}/*/; do "
+            f'[ -e "${{d}}{ORPHAN_MARKER}" ] || [ ! -f "${{d}}{found}" ] || s="${{d}}{found}"; done; '
+            f'exec "$s"')
+
+
+def _pinned_to(script: Path) -> Path | None:
+    """The plugin's directory, when `script` is our status line inside one of the version
+    directories the CLI unpacks (`.../bestpractice/<version>/bin/claude-bp-statusline`); None
+    otherwise, as for a checkout's `plugin/bin/`.
+    Read off the path alone: the directory may be gone already."""
+    from .upgrade import _VERSION_DIR
+
+    parents = script.parents
+    if script.name != SCRIPT or len(parents) < 3 or parents[0].name != "bin":
+        return None
+    return parents[2] if _VERSION_DIR.match(parents[1].name) else None
 
 
 def installed(home=None) -> str:
@@ -168,4 +203,26 @@ def requote(home=None) -> str:
     if not hostos.is_file(Path(current)):
         return ""
     ok, found = install(shlex.quote(current), home)
+    return found if ok else ""
+
+
+def unpin(home=None) -> str:
+    """Ours, written by an earlier version as the path into its version directory: rewritten to
+    the command `command` writes, which no update breaks. The directory may be gone already,
+    which is when the founder's status line went blank. Only that shape, quoted or not; the
+    founder's own status line is never touched. The command
+    now installed, or "" when there was nothing of ours to fix.
+    """
+    current = installed(home)
+    if SCRIPT not in current:
+        return ""
+    try:
+        words = shlex.split(current)
+    except ValueError:
+        words = []
+    # Unquoted from a path with a space in it, a shell split it: then the whole is the path.
+    path = Path(words[0]) if len(words) == 1 else Path(current.strip())
+    if _pinned_to(path) is None:
+        return ""
+    ok, found = install(command(path), home)
     return found if ok else ""

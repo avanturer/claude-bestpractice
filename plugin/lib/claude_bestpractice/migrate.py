@@ -1455,6 +1455,21 @@ def _quote_the_status_line(_ctx: GitContext) -> str:
     return f"quoted the path of the status line, which a space in it split: {quoted}" if quoted else ""
 
 
+def _unpin_the_status_line(_ctx: GitContext) -> str:
+    """The status line of ours an earlier version wrote as the path into its version directory.
+
+    Nothing rewrote it when an update came, and once the CLI's cleanup deleted that directory the
+    status line showed nothing (issue #492). Rewritten in `~/.claude/settings.json` to the
+    command `limits.command` writes, which runs the newest copy at each call; the founder's own
+    status line is never touched. Like 0031 it belongs to no repository, so whichever clone
+    starts first after the upgrade repairs it.
+    """
+    from . import limits
+
+    unpinned = limits.unpin()
+    return f"the status line now runs whichever version is installed: {unpinned}" if unpinned else ""
+
+
 _CARD_NAME = re.compile(r"^\d{4,}-[^/]*\.md$")
 # HEAD's reflog subject for a commit, which records the disk as it is. Every other move of HEAD
 # (pull, merge, checkout, reset, rebase, and the commit that concludes a merge) may write out
@@ -2475,6 +2490,7 @@ _REPAIRS = {
     "0075-open-again-what-github-has-open": (1, _reopen_pull_requests_github_has_open),
     "0076-take-out-what-the-doctor-left": (2, _take_out_what_the_doctor_left),
     "0077-hide-the-checkpoints": (1, _hide_the_checkpoints),
+    "0078-unpin-the-status-line": (1, _unpin_the_status_line),
 }
 
 
