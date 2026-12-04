@@ -108,8 +108,7 @@ def keep(ctx: GitContext, chat: str, text: str, *, at: float, ident: str = "",
     (card 0141). A record that began so is mended by the next message."""
     if not chat or not text.strip():
         return
-    if len(text) > MESSAGE_CHARS:
-        text = text[:MESSAGE_CHARS] + CUT
+    text = _as_kept(text)
     path = _path(ctx, chat)
     opening = _opening(transcript_path)
     with store.file_lock(store._log_lock(path), timeout=LOCK_SECONDS):
@@ -128,8 +127,15 @@ def _opening(transcript_path: str) -> dict[str, Any] | None:
     found = founder.first_message(transcript_path) if transcript_path else None
     if found is None:
         return None
-    text = redact.scrub(redact.strip_control(found[0]))[:MESSAGE_CHARS]
+    text = _as_kept(redact.scrub(redact.strip_control(found[0])))
     return {"at": found[1], "id": "transcript", "text": text} if the_founders(text) else None
+
+
+def _as_kept(text: str) -> str:
+    """A message as this record holds it, whichever way it came: the hook's copy and the
+    transcript's are compared in this form, or the opening is kept twice."""
+    text = text.strip()
+    return text[:MESSAGE_CHARS] + CUT if len(text) > MESSAGE_CHARS else text
 
 
 def _size(row: Any) -> int:

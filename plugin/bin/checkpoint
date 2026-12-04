@@ -101,8 +101,9 @@ def opening_request(ctx, event, rec, turns: list) -> str:
     Not the transcript's first: only its last `TRANSCRIPT_TAIL_BYTES` are read, and a session
     long enough to be compacted is far longer, so the first message read there was a later
     chat question, restored as what the session was for (#424). `verbatim` keeps the opening
-    message through every cap (decision 0119). The transcript is read where nothing was kept,
-    and the task statement where neither holds anything.
+    message through every cap (decision 0119). Where nothing was kept, the transcript's head
+    (`founder.first_message`, a bare command skipped: one restore named `/compact`), then its
+    tail, then the task statement.
     """
     from claude_bestpractice import verbatim
 
@@ -110,7 +111,8 @@ def opening_request(ctx, event, rec, turns: list) -> str:
         kept = verbatim.said(ctx, str(event.raw.get("session_id") or ""))
     except Exception:  # noqa: BLE001 - the record is enrichment, as the transcript is
         kept = []
-    for text in kept[:1] + turns[:1]:
+    first = founder.first_message(event.transcript_path)
+    for text in kept[:1] + ([first[0]] if first else []) + turns[:1]:
         typed = founder.as_typed(text)
         if typed:
             return typed
