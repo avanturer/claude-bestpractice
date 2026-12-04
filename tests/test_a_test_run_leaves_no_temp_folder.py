@@ -23,6 +23,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import helpers
 from helpers import REPO_ROOT, RepoCase
 from test_the_doctor_leaves_windows_as_it_was import (AS_ROOT, ROOT_REMOVES_ANYTHING, TempDirCase,
                                                       force_remove, protect)
@@ -112,8 +113,10 @@ class TestTheSuitesHomeGoesWithIt(unittest.TestCase):
     def test_a_running_suites_home_stays_fresh(self):
         """Every fixture's session start runs the repair against the real temp directory, which
         removes a `-home-` untouched for an hour: a test process living past one lost its home
-        to another's fixture. Each `RepoCase` test keeps its process's home fresh."""
-        home = Path(os.environ["CLAUDE_BP_TEST_HOME"])
+        to another's fixture. Each `RepoCase` test keeps its process's home fresh. A home of this
+        test's own stands in: the real one is every xdist worker's, and aged it is the repair's."""
+        home = self.temp / "home"
+        (home / ".claude").mkdir(parents=True)
         quiet_for(home, 2 * 3600)
         self.assertTrue(migrate._left_an_hour_ago(home), "the stand-in for an hour's quiet did not hold")
 
@@ -122,7 +125,8 @@ class TestTheSuitesHomeGoesWithIt(unittest.TestCase):
                 self.assertTrue(self.repo.is_dir())
 
         result = unittest.TestResult()
-        unittest.TestSuite([Case("test_it")]).run(result)
+        with mock.patch.object(helpers, "_HOME", str(home)):
+            unittest.TestSuite([Case("test_it")]).run(result)
 
         self.assertEqual([], result.errors + result.failures)
         self.assertFalse(migrate._left_an_hour_ago(home), "a live run's home reads as left an hour ago")
