@@ -242,6 +242,28 @@ class TestTheQueue(RepoCase):
         self.assertEqual([], inbox.pending(ctx, sid(self.repo, "a")))
         self.assertEqual(1, len(inbox.pending(ctx, sid(self.repo, "b"))))
 
+    def test_a_broadcast_skips_the_sender_under_its_other_identity(self):
+        """Card 0152. A session that claimed its card in the main checkout and went on in its
+        tree is registered twice, one process. Its own merge told it, from the tree identity to
+        the main-checkout one, that its baseline was behind (fuddy, 05.12). A sibling — another
+        process — is still told."""
+        ctx = self.ctx()
+        tree = self.add_worktree("its-tree")
+        sessions.register(ctx, session_record_for(ctx, sid(self.repo, "a")))
+        sessions.register(ctx, session_record_for(self.ctx_at(tree), sid(tree, "a")))
+        sessions.register(ctx, session_record_for(ctx, sid(self.repo, "b"), pid=1))
+        told = inbox.broadcast(ctx, sid(tree, "a"), "main moved")
+        self.assertEqual([], inbox.pending(ctx, sid(self.repo, "a")),
+                         "the sender was told about its own merge under its other identity")
+        self.assertEqual([], inbox.pending(ctx, sid(tree, "a")))
+        self.assertEqual(1, len(inbox.pending(ctx, sid(self.repo, "b"))))
+        self.assertEqual(1, told)
+
+    def ctx_at(self, tree):
+        from claude_bestpractice.gitctx import resolve
+
+        return resolve(tree)
+
 
 class TestItNeverCostsTheFounderATurn(RepoCase):
     """`drain` is called from a gate that fails CLOSED. Every failure here has to be
