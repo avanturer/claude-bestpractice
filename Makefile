@@ -178,6 +178,7 @@ doctor:
 lint:
 	@$(PY) -m compileall -q plugin/lib plugin/bin tests tools
 	@$(PY) tools/check_stdlib_only.py
+	@$(PY) tools/check_undefined_globals.py
 
 budget:
 	@$(PY) tools/check_budget.py

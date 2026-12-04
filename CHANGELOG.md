@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.29.6
+
+- **`claude-bp status` and `claude-bp rules` print in full again** (card 0130, #480): card 0105
+  removed `startup._bytes` and left two callers, so both ended in NameError wherever a session's
+  start was in a transcript, from v2.29.0 on. The helper is back, and `make lint` now runs
+  `tools/check_undefined_globals.py`: a global a module under `plugin/` reads and never binds
+  (no assignment, def, import, or `global` assignment, and no builtin) fails it, file, line and
+  scope named. It reads with `symtable` alone, about a second over 83 files; over the 233
+  first-parent commits to v2.29.5 it finds this and `witness.TIMEOUT` (#160), nothing else.
+
 ## v2.29.5
 
 - **The state gate reads each word where it acts** (card 0050, decision 0175): a guarded file
