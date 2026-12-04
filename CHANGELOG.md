@@ -2,6 +2,17 @@
 
 ## v2.29.6
 
+- **A merge or a cherry-pick into the session's tree no longer files the merged branch's files on
+  a card the session holds** (card 0133): after `git merge --no-ff` of an implementer's branch
+  the Stop put every file it carried on the session's first card and said "now names what this
+  session wrote" (card 0129 got card 0130's tools and tests). `gitctx.brought_in` reads HEAD's
+  first-parent chain since the floor, not the reflog: what a merge commit changed against its
+  first parent, but a conflict it resolved; every commit up to where a branch a card names
+  points, a fast-forward; a commit another local branch holds under another sha with the same
+  patch id, a pick. Those files go on no card and nothing is said of them; a commit the session
+  makes after the merge and a merged file it edits are still filed, and the suite still runs on
+  a merge. No repair: a card's paths do not record which a merge put there. A card that gained
+  them is put right with `claude-bp-plan update <card> --paths`.
 - **`claude-bp adopt` no longer suggests `claudeMdExcludes` at all** (card 0132): it called the
   project's AGENTS.md, your ~/.claude/CLAUDE.md, `.cursorrules` and `.windsurfrules` rival files
   "concatenated into every session" and offered them, and a project CLAUDE.md it had told to trim,
