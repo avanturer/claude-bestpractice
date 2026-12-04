@@ -144,7 +144,9 @@ path in a tree with no tests frozen is told so once.
       tree's diff. Its verdict names the diff id, never a commit sha: `claude-bp diff-id` prints it.
     - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for, checked by
       the suites its files reach; the full check is yours, once, when you integrate: merge its
-      branch into the branch your tree has checked out, and push that. On a card with no
+      branch into the branch your tree has checked out, `claude-bp-ci run` there, and push that.
+      Its pass is on record, so the push runs the check no more; a run by hand (`make ci`, `make
+      check` in the shell) is not on record, and the push runs it again. On a card with no
       planner, the implementer writes the failing test first, then the code. Split by module so
       none passes about 250k of context; backend and mobile are two implementers and an
       integration card with its own e2e test.

@@ -3,8 +3,9 @@
 Card 0151 keeps another chat's waiting cards from the gate. What stays: a chat's planner files the
 package's card from its own tree, on its own branch, naming the test it wrote (0036 was filed so),
 and the chat's implementer, writing a file that card names from a tree of its own, is put on that
-card rather than on one titled from the founder's message; and a card the chat's lead filed naming a
-folder takes a new file its agent writes there.
+card rather than on one titled from the founder's message; a card the chat's lead filed naming a
+folder takes a new file its agent writes there; and a card the chat set down takes its agents' writes
+again, whoever filed it.
 """
 
 from __future__ import annotations
@@ -16,17 +17,6 @@ from claude_bestpractice import plan
 
 
 class TestTheChatsOwnWaitingCardIsTaken(AnotherChatsCard):
-    def filed_by_this_chat(self, where, *paths: str) -> plan.Task:
-        added = self.cli(where, "S", "add", "A3c facts as a card", "--paths", ",".join(paths),
-                         "--done-when", "the customer sees the facts in a card built by code")
-        self.assertEqual(0, added.returncode, added.stderr)
-        return plan.find(self.ctx(), added.stdout.split()[0])
-
-    def assert_claimed(self, card: plan.Task, proc) -> None:
-        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
-        self.assertIn(f"card {card.id}", proc.stdout)
-        self.assertEqual(plan.DOING, plan.find(self.ctx(), card.id).state)
-
     def test_the_card_its_planner_filed_in_its_tree_takes_the_implementers_write(self):
         planner = self.agents_tree("agent-planner")
         card = self.filed_by_this_chat(planner, "src/agent/cards.py", NEW_TEST)
@@ -37,6 +27,14 @@ class TestTheChatsOwnWaitingCardIsTaken(AnotherChatsCard):
     def test_the_card_its_lead_filed_naming_a_folder_takes_a_new_file_there(self):
         card = self.filed_by_this_chat(self.repo, "tests")
         self.assert_claimed(card, self.agent_writes(self.agents_tree(), NEW_TEST))
+
+    def test_a_card_the_chat_paused_takes_its_agents_write_whoever_filed_it(self):
+        """Another chat filed it; this chat claimed it and set it down, so it is this chat's to take
+        up again (assumption 3)."""
+        card = self.filed_by_another_chat(self.intake_tree(), "docs", "tests")
+        tree = self.agents_tree()
+        card = self.set_down_by("S", self.repo, card)
+        self.assert_claimed(card, self.agent_writes(tree, "docs/facts.md"))
 
     def test_claim_still_hands_another_chats_waiting_card_to_whoever_asks(self):
         """Only the gate's choice narrows: a chat asking for the card by its number gets it."""

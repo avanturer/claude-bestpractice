@@ -6,6 +6,8 @@
     claude-bp-ci github     switch the hosted workflow on
     claude-bp-ci github --off
     claude-bp-ci off        remove the pre-push hook
+    claude-bp-ci run        run now the check `git push` runs here, on record as the push's:
+                            the push of that commit runs it no more
     claude-bp-ci one-at-a-time -- <command>
                             run it as the machine's one heavy run, waiting for the one before
 
@@ -45,7 +47,7 @@ def main() -> int:
     parser.add_argument(
         "command", nargs="?", default="status",
         choices=["status", "local", "github", "off", "record-green", "record-run",
-                 "green-covers-tree"],
+                 "green-covers-tree", "run"],
     )
     parser.add_argument(
         "ran", nargs="?", default="", help="with `record-green`, the command that passed"
@@ -123,6 +125,9 @@ def main() -> int:
         print("covered: this tree was observed green" if covered
               else "not covered: the suite must run again on this tree")
         return 0 if covered else 1
+
+    if args.command == "run":
+        return ci.run(ctx)
 
     if args.print_test_command:
         # The hook needs the SAME command the Stop gate resolves, or the two disagree

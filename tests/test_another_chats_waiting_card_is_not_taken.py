@@ -55,15 +55,33 @@ class AnotherChatsCard(RepoCase):
         git(["worktree", "add", "-q", "-b", "feat/12-intake", str(tree)], self.repo)
         return tree
 
-    def filed_by_another_chat(self, where, *paths: str) -> plan.Task:
-        """Chat O files a planned card from `where` and leaves it waiting in `next`."""
-        self.hook("session-start", where, "O", hook_event_name="SessionStart")
-        added = self.cli(where, "O", "add", "Intake API and outgoing events", "--paths", ",".join(paths),
-                         "--done-when", "an order comes in by API and its events go out")
+    def filed(self, session, where, title, paths) -> plan.Task:
+        """A planned card `session` files from `where` with `claude-bp-plan add`, waiting in `next`."""
+        added = self.cli(where, session, "add", title, "--paths", ",".join(paths),
+                         "--done-when", "what the card says is done")
         self.assertEqual(0, added.returncode, added.stderr)
         card = plan.find(self.ctx(), added.stdout.split()[0])
         self.assertIsNotNone(card)
         self.assertEqual((plan.NEXT, ""), (card.state, card.owner))
+        return card
+
+    def filed_by_another_chat(self, where, *paths: str) -> plan.Task:
+        """Chat O files a planned card from `where` and leaves it waiting in `next`."""
+        self.hook("session-start", where, "O", hook_event_name="SessionStart")
+        return self.filed("O", where, "Intake API and outgoing events", paths)
+
+    def filed_by_this_chat(self, where, *paths: str) -> plan.Task:
+        """Chat S files the package's card from `where`: its planner's tree, or the main checkout."""
+        return self.filed("S", where, "A3c facts as a card", paths)
+
+    def set_down_by(self, session, where, card: plan.Task) -> plan.Task:
+        """`session` claims the card from `where` and pauses it: it waits in `paused`, nobody's."""
+        claimed = self.cli(where, session, "claim", card.id)
+        self.assertEqual(0, claimed.returncode, claimed.stderr)
+        paused = self.cli(where, session, "pause", card.id, "--blocker", "the founder's go-ahead")
+        self.assertEqual(0, paused.returncode, paused.stderr)
+        card = plan.find(self.ctx(), card.id)
+        self.assertEqual((plan.PAUSED, ""), (card.state, card.owner))
         return card
 
     def agents_tree(self, name: str = "agent-planner"):
@@ -83,6 +101,12 @@ class AnotherChatsCard(RepoCase):
         return self.hook("pre-tool", tree, "S", hook_event_name="PreToolUse", tool_name="Write",
                          tool_input={"file_path": str(tree / rel), "content": "x = 1\n"},
                          agent_id="a6d5ae18d9e4e5dce", agent_type="bestpractice:planner")
+
+    def assert_claimed(self, card: plan.Task, proc) -> None:
+        """The write went, on this card, and the card is in `doing`."""
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertIn(f"card {card.id}", proc.stdout)
+        self.assertEqual(plan.DOING, plan.find(self.ctx(), card.id).state)
 
     def assert_left_as_it_was(self, before: plan.Task, proc) -> None:
         """The write went, and the other chat's card is as it was filed: in its state, nobody's,
@@ -108,19 +132,38 @@ class TestAWaitingCardOfAnotherChatIsNotTaken(AnotherChatsCard):
         self.assert_left_as_it_was(card, self.agent_writes(self.agents_tree(), NEW_TEST))
 
     def test_a_card_naming_the_file_itself_is_not_claimed(self):
-        """0023 named `src/dovodchik/store.py` too, which the package's implementer wrote next."""
-        card = self.filed_by_another_chat(self.intake_tree(), "src/web/app.py", "tests")
+        """0023 named `src/dovodchik/store.py` too, which the package's implementer wrote next. Not a
+        matter of folders: this card names the one file and no folder at all."""
+        card = self.filed_by_another_chat(self.intake_tree(), "src/web/app.py")
         self.assert_left_as_it_was(card, self.agent_writes(self.agents_tree(), "src/web/app.py"))
 
     def test_a_card_another_chat_paused_is_not_claimed(self):
         intake = self.intake_tree()
-        card = self.filed_by_another_chat(intake, "docs", "tests")
-        self.assertEqual(0, self.cli(intake, "O", "claim", card.id).returncode)
-        paused = self.cli(intake, "O", "pause", card.id, "--blocker", "the founder's go-ahead")
-        self.assertEqual(0, paused.returncode, paused.stderr)
-        card = plan.find(self.ctx(), card.id)
-        self.assertEqual(plan.PAUSED, card.state)
+        card = self.set_down_by("O", intake, self.filed_by_another_chat(intake, "docs", "tests"))
         self.assert_left_as_it_was(card, self.agent_writes(self.agents_tree(), "docs/facts.md"))
+
+    def test_a_card_the_chat_filed_and_another_chat_paused_is_not_taken_from_it(self):
+        """Who set a paused card down is whose it is, not who filed it (assumption 3)."""
+        tree = self.agents_tree()
+        intake = self.intake_tree()
+        self.hook("session-start", intake, "O", hook_event_name="SessionStart")
+        card = self.set_down_by("O", intake, self.filed_by_this_chat(self.repo, "docs", "tests"))
+        self.assert_left_as_it_was(card, self.agent_writes(tree, "docs/facts.md"))
+
+    def test_a_card_with_no_record_of_who_filed_it_is_not_claimed_by_any_chat(self):
+        """The you_kassa_mcp cards 0024 and 0026 to 0028: filed before any filer was recorded,
+        naming `tests` (assumption 1). Neither chat's write takes it."""
+        card = plan.add(self.ctx(), "PostgreSQL as the working database", branch="feat/live-ready",
+                        paths=["src/web", "tests", "docs"], done_when="stated")
+        self.assertEqual("", card.opened_by)
+        self.assert_left_as_it_was(card, self.agent_writes(self.agents_tree(), NEW_TEST))
+        intake = self.intake_tree()
+        self.hook("session-start", intake, "O", hook_event_name="SessionStart")
+        self.hook("prompt-capture", intake, "O", hook_event_name="UserPromptSubmit",
+                  prompt="add the intake tests")
+        proc = self.hook("pre-tool", intake, "O", hook_event_name="PreToolUse", tool_name="Write",
+                         tool_input={"file_path": str(intake / "tests/test_intake_api.py"), "content": ""})
+        self.assert_left_as_it_was(card, proc)
 
 
 class TestTheWriteGoesOnACardOfTheChatsOwn(AnotherChatsCard):
@@ -134,6 +177,17 @@ class TestTheWriteGoesOnACardOfTheChatsOwn(AnotherChatsCard):
         self.assertTrue(held, "the write is on no card of the chat's")
         self.assertIn(f"card {held[0].id}", proc.stdout)
         self.assertTrue(any(NEW_TEST in card.paths or NEW_TEST in card.also_wrote for card in held))
+
+    def test_the_chats_own_card_naming_the_file_takes_it_over_another_chats_lower_card(self):
+        """Both cover the write: another chat's card numbered first, naming `tests`, and the card the
+        chat's planner filed naming the test itself, as 0023 and 0036 did. The write is on 0036."""
+        other = self.filed_by_another_chat(self.intake_tree(), "src/web", "tests", "docs")
+        planner = self.agents_tree()
+        own = self.filed_by_this_chat(planner, "src/agent/cards.py", NEW_TEST)
+        self.assertLess(other.id, own.id)
+        proc = self.agent_writes(planner, NEW_TEST)
+        self.assert_left_as_it_was(other, proc)
+        self.assert_claimed(own, proc)
 
     def test_an_agent_the_chat_starts_next_is_not_briefed_under_the_other_card(self):
         """Both reviewers the chat started after the write were told "works under card 0023"."""
