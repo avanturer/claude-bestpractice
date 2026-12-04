@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.29.7
+
+- **The push after a green check no longer runs the suite or the replay again** (card 0138): the
+  v2.29.5 push started 16 s after a green `make check` on the same HEAD and paid ten more minutes,
+  and in the v2.29.6 push `replay-if-gates` alone ran about ten. A whole-suite run (`make test`,
+  `test-fast`, check-fast's) that passes on a tree with nothing uncommitted writes `HEAD^{tree}` to
+  `suite-passed` in the git common dir, and check-fast's suite skips a tree written there;
+  `tools/replay.py --sources` remembers a pass by the content of the gate sources here and on
+  origin/main, and `replay-if-gates` (`--once`) skips a set already passed. Keyed by content, never
+  by time: one edit, an uncommitted file or a moved trunk runs it again. Repository tooling only;
+  nothing under `plugin/` changed.
+
 ## v2.29.6
 
 - **A merge or a cherry-pick into the session's tree no longer files the merged branch's files on
