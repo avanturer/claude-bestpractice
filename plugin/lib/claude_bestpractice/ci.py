@@ -686,20 +686,20 @@ def _in_its_own_group(argv: list[str], cwd: Path) -> int:
     import signal
 
     env = {key: value for key, value in os.environ.items() if key not in GIT_RETARGETING}
-    grouped = hasattr(os, "killpg")
     child: subprocess.Popen | None = None
 
     def stop(signum: int, _frame: object) -> None:
-        if child is not None and grouped:
+        # Where there are no process groups (Windows) the child is ended alone.
+        if child is not None and not hostos.kill_group(child.pid, force=False):
             with contextlib.suppress(OSError):
-                os.killpg(child.pid, signal.SIGTERM)
+                child.terminate()
         raise SystemExit(128 + signum)
 
     caught = [getattr(signal, name) for name in ("SIGTERM", "SIGINT", "SIGHUP")
               if hasattr(signal, name)]
     before = {signum: signal.signal(signum, stop) for signum in caught}
     try:
-        child = subprocess.Popen(argv, cwd=str(cwd), env=env, start_new_session=grouped)
+        child = subprocess.Popen(argv, cwd=str(cwd), env=env, start_new_session=True)
         code = child.wait()
     finally:
         for signum, handler in before.items():
