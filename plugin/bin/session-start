@@ -28,7 +28,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, startup, store, upgrade, worktree  # noqa: E402
+from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -571,8 +571,6 @@ def main() -> None:
         body += board.founders_todo_line(ctx)
     # Records Claude Code still loads from the rules: the exact move, for this session to ship.
     body += knowledge.records_to_move_line(ctx)
-    # The project's AGENTS.md, where its CLAUDE.md keeps Claude Code from loading it: the edit (card 0149).
-    body += startup.agents_md_line(ctx)
     # Brought up to date here rather than named as a command, because the command was
     # refused by the classifier it exists to inform (#116). Writes nothing when nothing
     # moved, which is every session after the first.
