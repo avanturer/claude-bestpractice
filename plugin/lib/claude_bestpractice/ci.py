@@ -405,7 +405,9 @@ def _recorder() -> str:
     recorder = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
     # The tree the hook read before its check ran (`_tree_reader`): stamped with the tree read
     # after, a commit that landed during the run was recorded green unchecked (card 0159).
-    return f'{quote(sys.executable)} {quote(str(recorder))} record-green "--ran-on=$_cbp_ran_on"'
+    # Before the verb: argparse before 3.12 takes `record-green` and an empty `ran` ahead of a
+    # flag between them, then refuses the command after it, and the hook recorded no green.
+    return f'{quote(sys.executable)} {quote(str(recorder))} "--ran-on=$_cbp_ran_on" record-green'
 
 
 def _run_recorder() -> str:
