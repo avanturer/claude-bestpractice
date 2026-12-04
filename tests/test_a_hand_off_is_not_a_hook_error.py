@@ -16,7 +16,7 @@ from pathlib import Path
 from helpers import BIN
 from test_pullrequest import PRCase
 
-from claude_bestpractice import evidence, hookio
+from claude_bestpractice import evidence, hookio, hostos
 
 LIB = BIN.parent / "lib"
 
@@ -33,8 +33,11 @@ def under_a_cli(flags: list[str], program: list[str], stdin: str = "",
     cli.write_text(f'#!/bin/sh\nshift {len(flags)}\nCLAUDE_PID=$$ "$@"\nstatus=$?\nexit $status\n',
                    encoding="utf-8")
     cli.chmod(0o755)
-    return subprocess.run([str(cli), *flags, *program], input=stdin, capture_output=True,
-                          text=True, timeout=180, env=env, cwd=cwd)
+    try:
+        return subprocess.run([str(cli), *flags, *program], input=stdin, capture_output=True,
+                              text=True, timeout=180, env=env, cwd=cwd)
+    finally:
+        hostos.remove_tree(where)
 
 
 def told(flags: list[str], call: str) -> subprocess.CompletedProcess:

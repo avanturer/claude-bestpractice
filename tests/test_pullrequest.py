@@ -16,6 +16,7 @@ from helpers import (BIN, RepoCase, a_gate_underway, add_origin, another_clone, 
                      sid, stub_program)
 
 from claude_bestpractice import board, config, delivery, evidence, mergecheck, pullrequest, store
+from claude_bestpractice import hostos
 
 # Code that genuinely trips `sql-interpolation`. Findings are re-asked of the file before
 # they are counted, so a fixture asserting on a clean file asserts on nothing.
@@ -3328,7 +3329,7 @@ class TestTheWordIsReadWhereTheHarnessWroteIt(TranscriptCase):
         """Every pull request, word and log of this clone gone, for the next subtest."""
         import shutil
 
-        shutil.rmtree(store.tier_b(self.ctx()), ignore_errors=True)
+        hostos.remove_tree(store.tier_b(self.ctx()))
         self.transcript.unlink()
 
     def test_a_pull_request_opened_after_the_word_is_not_among_them(self):

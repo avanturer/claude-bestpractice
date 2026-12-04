@@ -26,7 +26,7 @@ from unittest import mock
 
 from helpers import LIB, RepoCase, session_record_for, sid
 
-from claude_bestpractice import claude_process, sessions, worktree
+from claude_bestpractice import claude_process, hostos, sessions, worktree
 
 # A Claude Code CLI as far as a hook can tell: it lists itself in the registry under the
 # conversation it is given ("" lists nothing), and runs the command it is given the way it
@@ -74,7 +74,7 @@ class ProcessCase(unittest.TestCase):
         import tempfile
 
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bp-cli-"))
-        self.addCleanup(__import__("shutil").rmtree, self.tmp, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.config = self.tmp / "config"
         (self.tmp / "stands_in.py").write_text(STANDS_IN, encoding="utf-8")
         (self.tmp / "wraps.py").write_text(WRAPS, encoding="utf-8")

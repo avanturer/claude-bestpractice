@@ -25,7 +25,7 @@ from pathlib import Path
 
 from helpers import RepoCase  # noqa: F401  (puts the plugin's library on the path)
 
-from claude_bestpractice import evidence, freeze, onboard, safetynet, testcount
+from claude_bestpractice import evidence, freeze, hostos, onboard, safetynet, testcount
 
 TEST_BODY = "def test_a():\n    pass\n"
 CASE_BODY = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n"
@@ -34,7 +34,7 @@ CASE_BODY = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(se
 class _Tree(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp(prefix="one-classifier-"))
-        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(hostos.remove_tree, self.root)
 
     def put(self, rel: str, text: str = "") -> Path:
         path = self.root / rel
@@ -87,7 +87,7 @@ class TestTheProjectsOwnConfigurationDecides(_Tree):
                    "pyproject.toml": '[tool.pytest.ini_options]\npython_files = ["check_*.py"]\n'}
         for name, text in configs.items():
             with self.subTest(config=name):
-                shutil.rmtree(self.root, True)
+                hostos.remove_tree(self.root)
                 self.put(name, text)
                 self.assertFalse(testcount.a_test_path("app/check_web.py"))
                 self.assertIn("pytest", testcount.runners_of("app/check_web.py", self.root))
@@ -173,7 +173,7 @@ class TestPytestItselfAgrees(_Tree):
         for python_files in _PYTHON_FILES:
             names = sorted({_py_name(rng) for _ in range(80)})
             with self.subTest(python_files=python_files):
-                shutil.rmtree(self.root, True)
+                hostos.remove_tree(self.root)
                 self.put("pytest.ini", "[pytest]\n" + (f"python_files = {python_files}\n"
                                                        if python_files else ""))
                 for rel in names:

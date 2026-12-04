@@ -23,7 +23,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase
 
-from claude_bestpractice import __version__, defects
+from claude_bestpractice import __version__, defects, hostos
 
 # The founder's own names, which no report may carry.
 PRIVATE = ("alice", "алиса", "acme", "clients", "billing", "fileserver", "Проекты", "My Project")
@@ -154,7 +154,7 @@ class TestACrashNamesTheFrameAFixTouches(unittest.TestCase):
         """A RecursionError's deepest frame is wherever the limit happened to land; the frame
         that repeats is the loop."""
         tmp = Path(__import__("tempfile").mkdtemp(prefix="claude-bestpractice-origin-"))
-        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        self.addCleanup(hostos.remove_tree, tmp)
         module = tmp / "claude_bestpractice" / "loop.py"
         module.parent.mkdir()
         module.write_text(textwrap.dedent("""\

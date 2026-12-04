@@ -12,7 +12,6 @@ in process stand one in; `test_a_report_publishes_no_path.py` holds the checkout
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,7 +22,7 @@ from unittest import mock
 from helpers import an_installed_copy, stub_program
 from test_defects_seen_on_this_version import SeenOnVersionsCase
 
-from claude_bestpractice import defects
+from claude_bestpractice import defects, hostos
 
 OWNER = defects.REPORT_REPO.split("/", 1)[0]
 
@@ -45,7 +44,7 @@ class FiledAsTheyComeCase(SeenOnVersionsCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         where = Path(tempfile.mkdtemp(prefix="claude-bestpractice-release-"))
-        cls.addClassCleanup(shutil.rmtree, where, True)
+        cls.addClassCleanup(hostos.remove_tree, where)
         root = an_installed_copy(where)
         cls.plugin_bin, cls.plugin_lib = root / "bin", root / "lib"
 

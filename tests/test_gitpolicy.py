@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +19,7 @@ from pathlib import Path
 from helpers import BIN, RepoCase, add_origin, git, make_repo, sid
 
 from claude_bestpractice.gitctx import worktree_paths
+from claude_bestpractice import hostos
 
 
 def _verdict(proc) -> tuple[str, str]:
@@ -2381,7 +2381,7 @@ class TestOneDatabasePerSession(RepoCase):
         import os
 
         home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-psql-"))
-        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, home)
         log = home / "asked.txt"
         script = home / "psql"
         script.write_text(
@@ -2491,7 +2491,7 @@ class TestOneDatabasePerSession(RepoCase):
         from claude_bestpractice import worktree
 
         empty = Path(tempfile.mkdtemp(prefix="claude-bestpractice-nopsql-"))
-        self.addCleanup(shutil.rmtree, empty, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, empty)
         was = os.environ["PATH"]
         os.environ["PATH"] = str(empty)
         self.addCleanup(os.environ.__setitem__, "PATH", was)
