@@ -13,8 +13,9 @@ method is a hook with only a docstring that a subclass in the same file override
 
 from __future__ import annotations
 
-import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from claude_bestpractice import discipline
 
@@ -109,6 +110,22 @@ class TestAnOverriddenHookIsNotAStub(unittest.TestCase):
             "        pass\n"
         )
         self.assertEqual({("stub", "hook() is `pass`")}, self.kinds(source))
+
+
+class TestAPlaceholderReturnIsUnfinished(unittest.TestCase):
+    """An empty literal returned under a comment that calls it a placeholder is unfinished work.
+    Pinned after a tokenizer-based reading of Python lines stopped matching all four empty
+    literals while `return None` still matched (card 0134, reverted)."""
+
+    def test_each_empty_literal_returned_as_a_placeholder_is_flagged(self):
+        for returned in ("{}", "[]", '""', "''"):
+            for said in ("placeholder", "stub", "for now"):
+                with self.subTest(returned=returned, said=said), \
+                        tempfile.TemporaryDirectory() as folder:
+                    (Path(folder) / "a.py").write_text(
+                        f"def f():\n    return {returned}  # {said}\n", encoding="utf-8")
+                    found = {(f.kind, f.line) for f in discipline.scan(Path(folder), ["a.py"])}
+                    self.assertIn(("placeholder-return", 2), found)
 
 
 if __name__ == "__main__":
