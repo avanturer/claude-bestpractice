@@ -733,11 +733,16 @@ class TestBranchesAndPullRequestsNothingIsMoving(TreeCase):
 
 class TestTheBoardSaysIt(TreeCase):
     def board(self) -> str:
-        """What a session start kept for `claude-bp status`, where trees are named (card 0101)."""
+        """What `claude-bp status` says after a session start, where trees are named (card 0101):
+        read there and not off what the start kept, so a line the start no longer works out is
+        still asked about where the founder reads it (card 0158)."""
         self.run_hook("session-start", {
             "session_id": "s9", "hook_event_name": "SessionStart", "source": "startup",
         })
-        return self.housekeeping()
+        ran = subprocess.run([sys.executable, str(self.plugin_bin / "claude-bp"), "status"],
+                             cwd=str(self.repo), capture_output=True, text=True, timeout=180)
+        self.assertEqual(0, ran.returncode, ran.stderr)
+        return ran.stdout
 
     def test_the_merged_tree_is_on_the_board_with_the_command(self):
         tree = self.add_worktree("left-behind")
