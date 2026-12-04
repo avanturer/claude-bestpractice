@@ -26,6 +26,15 @@
   `python -m <module>` as the module runs it, and `pre-tool` reads json.tool (and `json`, its 3.14
   name) by its grammar, `[infile [outfile]]`: one operand passes, a second one (the output file) is
   still refused, as is any other module, `-c` or a script. No repair: nothing stored changes.
+- **`claude-bp diff-id` prints the id of this tree's diff that a reviewer's verdict names**, read
+  by `mergecheck.patch_of` as the merge gate reads it (card 0137): a reviewer named a commit sha,
+  the gate refused its verdict, and the session rebuilt the id from `git patch-id` by reading the
+  module. The founder-defaults skill now sends other repositories' code to a `general-purpose`
+  agent with `gh` rather than web-researcher (which has no shell), no longer calls
+  `general-purpose` Opus, and says: one agent searches GitHub one call at a time (a
+  `Promise.all` of `gh search` hit HTTP 403), an agent that runs the app gets `isolation:
+  "worktree"`, a summary names what nobody read, and a push and `gh pr create` are awaited in
+  their script. Nothing to repair: a new command and advisory text.
 
 ## v2.29.6
 
