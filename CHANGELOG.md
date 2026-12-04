@@ -20,6 +20,12 @@
   method that a class in the same module overrides, down any line of subclasses, as it skips a
   `Protocol`'s methods; the overriding method and a method nothing overrides are still checked.
   No repair: nothing is stored.
+- **The state gate lets `python3 -m json.tool <file>` read a state file** (card 0140): it took every
+  Python run for a writer of each word it named and refused `python3 -m json.tool
+  .git/claude-bestpractice/reviews/<branch>.json`, which only reads. `shellcmd.module_run` reads
+  `python -m <module>` as the module runs it, and `pre-tool` reads json.tool (and `json`, its 3.14
+  name) by its grammar, `[infile [outfile]]`: one operand passes, a second one (the output file) is
+  still refused, as is any other module, `-c` or a script. No repair: nothing stored changes.
 
 ## v2.29.6
 

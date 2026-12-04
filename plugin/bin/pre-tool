@@ -121,6 +121,9 @@ _LOOKS = frozenset({"cat", "less", "head", "tail", "grep", "rg", "jq", "wc", "st
 # folder and `sed -n` over a record were refused as writes: 9 of the 12 refusals the replay held
 # (card 0107).
 _LOOKS_AS_SPELLED = frozenset({"find", "sed", "gsed", "du"})
+# The Python modules that look as they are spelled (`shellcmd.module_run`): json.tool, and `json`,
+# its name since 3.14, write only to a second operand (card 0140).
+_MODULES_AS_SPELLED = frozenset({"json", "json.tool"})
 # git's own reads, and `add`/`commit`, which leave the file as it is.
 _GIT_LOOKS = shellcmd.GIT_READS | {"add", "commit"}
 # Lines run inside lines past this depth are not read.
@@ -241,6 +244,9 @@ def _git_moves(here: str | None, run: list) -> tuple[list, str | None]:
 
 
 def _only_looks(argv: list[str]) -> bool:
+    module = shellcmd.module_run(argv)
+    if module is not None:
+        return module[0] in _MODULES_AS_SPELLED and _reads_what_it_names(module)
     program = shellcmd.program_name(argv[0])
     if program == "git":
         return gitpolicy.split_git(argv)[1] in _GIT_LOOKS and \
@@ -292,7 +298,24 @@ def _reads_what_it_names(argv: list[str]) -> bool:
     if program in ("awk", "gawk", "mawk"):
         programs = _awk_programs(words)
         return programs is not None and not any(map(shellcmd.awk_program_acts, programs))
+    if program in _MODULES_AS_SPELLED:
+        return len(_json_tool_operands(words)) < 2
     return vouch.own_command(shlex.join(argv))
+
+
+def _json_tool_operands(words: list[str]) -> list[str]:
+    """json.tool's operands, `[infile [outfile]]`: its flags out, and `--indent`'s value with it
+    (argparse takes any unambiguous prefix, `--ind 2`)."""
+    operands, at = [], 0
+    while at < len(words):
+        word, at = words[at], at + 1
+        if word == "--":
+            return operands + words[at:]
+        if word.startswith("--") and "=" not in word and shellcmd.is_door(word, ("--indent",)):
+            at += 1
+        elif not word.startswith("-") or word == "-":
+            operands.append(word)
+    return operands
 
 
 def _sed_scripts(argv: list[str]) -> list[str] | None:
