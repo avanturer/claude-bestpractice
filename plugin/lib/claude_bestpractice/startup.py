@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import rulescope, spend, store
+from . import claude_process, hostos, knowledge, rulescope, spend, store
 from .gitctx import GitContext
 
 # The rows before a session's first answer are a few dozen; one further in is not a start.
@@ -398,3 +398,54 @@ def status_line(ctx: GitContext, home: Path | None = None) -> str:
     hooks = _bytes(found.hooks)
     return (f"a session's first request here: ~{found.total_tokens:,} tokens, ~{tokens(hooks):,} "
             "of them SessionStart hook output; `claude-bp rules` says what each part costs")
+
+
+# --- what a session here loads ------------------------------------------------------------------
+
+# Claude Code's built-in plugin that loads AGENTS.md, its option, and the option's default: AGENTS.md
+# "loaded where the project has no CLAUDE.md". The older `projectInstructions` is honoured while
+# `instructionFiles` is at that default (2.1.336's own mapping of its values below).
+AGENTS_MD_PLUGIN = "cc-plugin-agents-md@builtin"
+AGENTS_MD_FALLBACK = "claude-md-or-agents-md"
+_INSTRUCTION_FILES = ("claude-md", AGENTS_MD_FALLBACK, "claude-md-and-agents-md", "managed-only")
+_PROJECT_INSTRUCTIONS = {"none": "managed-only", "claude": "claude-md",
+                         "agents-fallback": AGENTS_MD_FALLBACK, "both": "claude-md-and-agents-md"}
+# The names whose presence makes Claude Code take a project as having a CLAUDE.md.
+_CLAUDE_MDS = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
+
+
+def agents_md_mode(ctx: GitContext) -> str:
+    """`instructionFiles` as Claude Code reads it here: the founder's settings, then the project's,
+    then the local ones, a later file's option over an earlier one's."""
+    chosen: dict = {}
+    root = ctx.worktree_root
+    for settings in (claude_process.config_dir() / "settings.json", root / ".claude" / "settings.json",
+                     root / ".claude" / "settings.local.json"):
+        data = store.read_json(settings, default={})
+        configs = data.get("pluginConfigs") if isinstance(data, dict) else None
+        plugin = configs.get(AGENTS_MD_PLUGIN) if isinstance(configs, dict) else None
+        given = plugin.get("options") if isinstance(plugin, dict) else None
+        chosen.update(given if isinstance(given, dict) else {})
+    mode = next((m for m in _INSTRUCTION_FILES if m == chosen.get("instructionFiles")), AGENTS_MD_FALLBACK)
+    older = chosen.get("projectInstructions")
+    if mode == AGENTS_MD_FALLBACK and older is not None:
+        return _PROJECT_INSTRUCTIONS.get(older, "claude-md") if isinstance(older, str) else "claude-md"
+    return mode
+
+
+def agents_md_line(ctx: GitContext) -> str:
+    """One line at a session's start while the root's AGENTS.md reaches no session: a CLAUDE.md is
+    there, it does not import AGENTS.md, and nobody set `instructionFiles`. The exact edit, for the
+    session to ship; the file is the founder's and never rewritten here (card 0149). "" otherwise."""
+    root = ctx.worktree_root
+    agents = root / "AGENTS.md"
+    claude = [root / name for name in _CLAUDE_MDS if hostos.is_file(root / name)]
+    if not hostos.is_file(agents) or not claude or agents_md_mode(ctx) != AGENTS_MD_FALLBACK:
+        return ""
+    if hostos.realpath(agents) in {hostos.realpath(found) for path in claude for found in knowledge.imports(path)}:
+        return ""
+    return (f"\nAGENTS.md here ({agents.stat().st_size:,} bytes of rules) reaches no session: Claude Code "
+            "loads it only where there is no CLAUDE.md, and no CLAUDE.md imports it. In your own worktree, "
+            "add the line `@AGENTS.md` to CLAUDE.md and commit it in your next pull request; tell the "
+            f"founder, who can say it stays out with `instructionFiles` \"claude-md\" under "
+            f"`pluginConfigs.{AGENTS_MD_PLUGIN}.options` in .claude/settings.json.")

@@ -6,6 +6,12 @@
   (card 0147): checkpoint ran on a subagent's PreCompact as the chat's, so it rewrote the chat's
   checkpoint and handed the researcher's summary the chat's KEEP text and its "In play: card"
   lines; a PreCompact carrying `agent_id` now returns at once, as session-start does since 0146.
+- **A project whose CLAUDE.md does not import its AGENTS.md is told at a session's start** (card
+  0149): Claude Code loads AGENTS.md only where a project has no CLAUDE.md, so mtc_media_direct's
+  9.9 KB of rules for every agent reached no Claude session and nobody was told. Session-start now
+  says so in one line with the edit (`@AGENTS.md` in CLAUDE.md) for the session to ship, unless a
+  CLAUDE.md imports it or the founder's, project or local settings set `instructionFiles` (or the
+  older `projectInstructions`) of `cc-plugin-agents-md@builtin` (`startup.agents_md_line`).
 
 ## v2.29.8
 
