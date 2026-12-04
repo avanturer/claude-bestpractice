@@ -63,11 +63,8 @@ class PushCheckCase(RepoCase):
         return subprocess.run(["git", "push", "origin", "main"], capture_output=True, text=True,
                               cwd=str(self.repo), timeout=180)
 
-
-class TestARunBeforeThePushSparesIt(PushCheckCase):
-    def test_a_pass_before_the_push_spares_the_push_its_run(self):
-        """Criterion 1, through the boundary the founder waits at: `git push` and its hook."""
-        self.makefile("check:\n" + self.counts("check"))
+    def assert_the_run_spares_the_push(self) -> None:
+        """`claude-bp-ci run` passes, its check ran once, and the push of this tree runs it no more."""
         ran = self.cli("run")
         self.assertEqual(0, ran.returncode, ran.stdout + ran.stderr)
         self.assertEqual(["check"], self.counted(), "the check did not run")
@@ -75,6 +72,13 @@ class TestARunBeforeThePushSparesIt(PushCheckCase):
         self.assertEqual(0, pushed.returncode, pushed.stdout + pushed.stderr)
         self.assertEqual(["check"], self.counted(),
                          "the push ran the check again over the tree it had just passed on")
+
+
+class TestARunBeforeThePushSparesIt(PushCheckCase):
+    def test_a_pass_before_the_push_spares_the_push_its_run(self):
+        """Criterion 1, through the boundary the founder waits at: `git push` and its hook."""
+        self.makefile("check:\n" + self.counts("check"))
+        self.assert_the_run_spares_the_push()
 
     def test_a_failed_run_spares_nothing_and_is_on_record(self):
         """Criterion 2: its output is shown, it exits non-zero, the failure is on record as a
@@ -152,13 +156,7 @@ class TestOnlyTheTreeItRanOnIsSpared(PushCheckCase):
         untracked under `.claude/` in every live tree: read as work, it refuses every call there."""
         self.makefile("check:\n" + self.counts("check"))
         self.write(".claude/notes.md", "the plugin's own state, untracked\n")
-        ran = self.cli("run")
-        self.assertEqual(0, ran.returncode, ran.stdout + ran.stderr)
-        self.assertEqual(["check"], self.counted(), "the check did not run")
-        pushed = self.push()
-        self.assertEqual(0, pushed.returncode, pushed.stdout + pushed.stderr)
-        self.assertEqual(["check"], self.counted(),
-                         "the push ran the check again over the tree it had just passed on")
+        self.assert_the_run_spares_the_push()
 
 
 class TestItIsTheMachinesOneHeavyRun(PushCheckCase):
