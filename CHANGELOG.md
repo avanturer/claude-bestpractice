@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.29.8
+
+- **The restore after a compaction lists the founder's recent messages in a long chat** (card
+  0145): its Recent turns were read from the transcript's last 8 MiB, and a 68 MB transcript of
+  request blobs held none there, so the restore said the transcript was unavailable while the
+  record of the founder's words held all 29; messages sent just before a compaction were
+  missed too. The checkpoint now takes the opening request and the recent turns alike from
+  that record (`verbatim.said`), and reads the transcript only for its head where nothing
+  was kept.
+- **A subagent's own compaction is handed nothing of the chat that started it** (card 0146): Claude
+  Code runs SessionStart `compact` when a subagent compacts, and session-start answered it as the
+  chat's own, so a web-researcher got the chat's board, its mode, its worktree advice and its
+  restore ("keep working from it"); a SessionStart carrying `agent_id`, which Claude Code sets only
+  inside a subagent, now says nothing and touches no record or checkpoint.
+
 ## v2.29.7
 
 - **`make test` runs the suite across shards** (card 0142): it was `unittest discover` in one

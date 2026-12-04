@@ -82,37 +82,33 @@ MAX_CARDS_TOLD = 3
 MAX_CARD_CHARS = 240
 
 
-def read_user_turns(transcript_path: str) -> list[str]:
-    """The founder's recent messages, read from the end of the transcript. Never raises.
+def founders_words(ctx, event) -> list[str]:
+    """The founder's messages in this chat, oldest first, as typed: the record `verbatim` keeps
+    of every one `prompt-capture` heard. Never raises.
 
-    Every `user` entry used to count, so a tool's result, a task's notification and this
-    plugin's own refusals were checkpointed as what the founder had asked; and the whole file
-    was read to find them, which on one machine was 1.1 GB at a compaction.
-    """
-    return founder.messages(transcript_path, TRANSCRIPT_TAIL_BYTES)
-
-
-# How much of the transcript's end is read for the founder's words: the checkpoint keeps a few.
-TRANSCRIPT_TAIL_BYTES = 8 * 1024 * 1024
-
-def opening_request(ctx, event, rec, turns: list) -> str:
-    """The session's first request, from the founder's words kept whole since it was sent.
-
-    Not the transcript's first: only its last `TRANSCRIPT_TAIL_BYTES` are read, and a session
-    long enough to be compacted is far longer, so the first message read there was a later
-    chat question, restored as what the session was for (#424). `verbatim` keeps the opening
-    message through every cap (decision 0119). Where nothing was kept, the transcript's head
-    (`founder.first_message`, a bare command skipped: one restore named `/compact`), then its
-    tail, then the task statement.
+    Not the transcript's tail. Only its last 8 MiB were read, and one chat's 68 MB transcript
+    held no typed message there, so its restore said the transcript was unavailable while the
+    record held all 29; at its first compaction the three sent just before it were missing
+    (card 0145). The first message of a chat that entered the repository late is mended into the
+    record from the transcript's head (card 0141).
     """
     from claude_bestpractice import verbatim
 
     try:
         kept = verbatim.said(ctx, str(event.raw.get("session_id") or ""))
     except Exception:  # noqa: BLE001 - the record is enrichment, as the transcript is
-        kept = []
+        return []
+    return [typed for typed in map(founder.as_typed, kept) if typed]
+
+
+def opening_request(event, rec, turns: list) -> str:
+    """The session's first request: the first of the founder's words kept (decision 0119),
+    which every cap keeps. Where nothing was kept, the transcript's head
+    (`founder.first_message`, a bare command skipped: one restore named `/compact`), then the
+    task statement.
+    """
     first = founder.first_message(event.transcript_path)
-    for text in kept[:1] + ([first[0]] if first else []) + turns[:1]:
+    for text in turns[:1] + ([first[0]] if first else []):
         typed = founder.as_typed(text)
         if typed:
             return typed
@@ -257,8 +253,8 @@ def main() -> None:
     rec = sessions.get(ctx, event.session_id)
     rec = sessions.follow_the_branch(ctx, rec) if rec else None
 
-    turns = [typed for typed in map(founder.as_typed, read_user_turns(event.transcript_path)) if typed]
-    opening = opening_request(ctx, event, rec, turns)
+    turns = founders_words(ctx, event)
+    opening = opening_request(event, rec, turns)
     recent = turns[-MAX_TURNS:] if turns else []
 
     changed = changed_files(ctx, rec.baseline_commit if rec else None)
@@ -287,7 +283,7 @@ def main() -> None:
         for turn in recent:
             lines.append(f"- {redact.scrub(redact.strip_control(turn))[:MAX_TURN_CHARS]}")
     else:
-        lines.append("- (transcript unavailable or in an unrecognised format)")
+        lines.append("- (no message of the founder's kept for this chat)")
 
     # Before the file list, never after it. The file list is the one unbounded section
     # here, and the restore that reads this back is sliced from the head — so whatever
