@@ -1,4 +1,4 @@
-"""Card 0135: what a tree held before the chat started is not the chat's work.
+"""Card 0135: what a tree held when the chat first stood in it is not the chat's work.
 
 On 04.12 at 17:58 MSK a you_kassa_mcp chat, started in a folder that is no git repository, ran a
 grep and a JSON read with its shell in the dovodchik repository. Its Stop filed card 0035 "work on
@@ -10,14 +10,16 @@ since 01.12.
 The cause: a hook that finds no record of the session in a tree (`sessions.own_record`) registers
 it there (`sessions.adopt`) with the branch point for a baseline (`sessions.branch_point`), a plain
 commit. `gitctx.changed_files` subtracts the untracked files a baseline recorded (`_untracked_at`,
-the baseline's third parent), and that baseline records none, so every untracked file in the tree
-reads as the session's, and on a branch every commit since it left the trunk as well. The Stop then
-files them (`_put_on_the_board`, `_a_card_taken`) and runs the suite over them.
+the baseline's third parent), and that baseline records none and no edit either, so every untracked
+or edited file in the tree reads as the session's, and on a branch every commit since it left the
+trunk as well. The Stop then files them (`_put_on_the_board`, `_a_card_taken`) and runs the suite
+over them.
 
-What the tree held before the chat started is no work of the chat's. What the chat writes there
-itself, before or after its record is made or lost, is still its own: on its card, and verified.
-Every scenario runs the real hooks as Claude Code sends them, with the transcript the chat has kept
-since it started an hour ago in a folder outside every repository.
+What the tree held when the chat first stood in it, written that morning or days ago, is no work of
+the chat's; nor are the commits made before the chat started. What the chat writes there itself,
+before or after its record is made or lost, is still its own: on its card, and verified. Every
+scenario runs the real hooks as Claude Code sends them, with the transcript the chat has kept since
+it started an hour ago in a folder outside every repository.
 """
 
 from __future__ import annotations
@@ -42,11 +44,19 @@ DAY = 86400.0
 LEFT_UNDER_CLAUDE = ".claude/claude-bestpractice/amend0002/test_chat_limits.py"
 LEFT_IN_THE_PROJECT = "scratch/pay_test_card.py"
 LEFT = (LEFT_UNDER_CLAUDE, LEFT_IN_THE_PROJECT)
+# Written half an hour ago by the tree's own session: after the chat started, before it came.
+LEFT_TODAY = "scratch/written_this_afternoon.py"
+# A committed file somebody edited days ago and never committed again.
+EDITED_BEFORE = "src/settings.py"
+BEFORE_THE_CHAT_CAME = (*LEFT, LEFT_TODAY, EDITED_BEFORE)
 
-# What the feat/12-intake worktree held: tests left untracked since 01.12, and a commit of the
-# branch's own made before the chat started.
+# What the feat/12-intake worktree held: tests left untracked since 01.12, one written this
+# afternoon, a file of the branch edited and not committed, and a commit of the branch's own made
+# before the chat started.
 LEFT_IN_THE_SIBLINGS_TREE = ("tests/test_intake_api.py", "tests/intake_stand.py")
+LEFT_TODAY_IN_THE_SIBLINGS_TREE = "tests/test_intake_today.py"
 COMMITTED_BEFORE = "src/intake.py"
+EDITED_IN_THE_SIBLINGS_TREE = "src/intake_settings.py"
 
 SAYS_WROTE = "now names what this session wrote"
 
@@ -57,21 +67,35 @@ def _dated(path: Path, text: str, at: float) -> None:
     os.utime(path, (at, at))
 
 
+def _commit_dated(where: Path, message: str, at: float) -> None:
+    """Everything in `where` committed with author and committer dated `at`."""
+    stamp = f"@{int(at)} +0000"
+    subprocess.run(["git", "add", "-A"], cwd=str(where), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", message], cwd=str(where), check=True,
+                   capture_output=True,
+                   env={**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp})
+
+
 class EnteredCase(GateCase):
-    """A project on main with an origin, holding untracked files from four days ago, and a chat
-    that started an hour ago elsewhere and has not been in it yet."""
+    """A project on main with an origin, committed four days ago, holding an edit and untracked
+    files from four days ago and one written half an hour ago, and a chat that started an hour ago
+    elsewhere and has not been in it yet."""
 
     def setUp(self) -> None:
         super().setUp()
         self.runs = self.tmp / "runs.txt"
         self.configure(test_command=[sys.executable, "-c",
                                      f"open({str(self.runs)!r}, 'a').write('x')"])
-        self.write("src/app.py", "VERSION = 1\n")
-        self.commit("a project to work on")
-        add_origin(self.repo, self.tmp)
         self.long_ago = time.time() - 4 * DAY
+        self.write("src/app.py", "VERSION = 1\n")
+        self.write(EDITED_BEFORE, "DEBUG = False\n")
+        _commit_dated(self.repo, "a project to work on", self.long_ago)
+        add_origin(self.repo, self.tmp)
+        _dated(self.repo / EDITED_BEFORE, "DEBUG = True\n", self.long_ago)
         for rel in LEFT:
             _dated(self.repo / rel, f"# {rel}, left here days ago\n", self.long_ago)
+        _dated(self.repo / LEFT_TODAY, "# written by the tree's own session\n",
+               time.time() - 1800)
         self.elsewhere = self.tmp / "you_kassa_mcp"
         self.elsewhere.mkdir()
         self.transcript = a_transcript(
@@ -130,7 +154,8 @@ class EnteredCase(GateCase):
 class TestARepositoryEnteredOnlyToRead(EnteredCase):
     def test_a_chat_that_only_reads_in_a_repository_it_entered_files_no_card_there(self):
         """The 04.12 17:58 case: the chat cd's into the project, greps and reads a file, ends its
-        turn. The ledger there stays as it was, the chat is told nothing, and no suite runs."""
+        turn. Nothing the tree held then, from days ago or from this afternoon, untracked or
+        edited, goes on a card; the chat is told nothing, and no suite runs."""
         self.reads_in(self.repo, "grep", "-rn", "VERSION", "src")
         self.reads_in(self.repo, sys.executable, "-c", "print(open('src/app.py').read())")
         proc = self.stops_in(self.repo)
@@ -141,13 +166,17 @@ class TestARepositoryEnteredOnlyToRead(EnteredCase):
                                            "account over files it never wrote")
 
     def test_a_record_an_older_version_adopted_files_nothing_either(self):
-        """The record the incident left: made by a hook of the old code when the chat first
-        stood in the tree, its baseline the branch point and nothing recorded of what the tree
-        held. No session ever starts in that repository, so nothing at a session start reaches
-        it: the next Stop judges it as it judges a new one."""
+        """The record the incident left in dovodchik, which no Stop or start there removes while
+        its chat goes on: made by a hook of the old code when the chat first stood in the tree ten
+        minutes ago, its baseline the branch point and nothing recorded of what the tree held. The
+        tree is as dovodchik's was, untracked files only. No session ever starts in that
+        repository, so nothing at a session start reaches the record: the next Stop leaves every
+        untracked file older than the record to nobody."""
+        git(["checkout", "-q", "--", EDITED_BEFORE], self.repo)
         ctx = self.ctx()
         rec = session_record_for(ctx, sid(self.repo, "s1"))
         rec.baseline_commit = sessions.branch_point(ctx)
+        rec.started_at = time.time() - 600
         sessions.register(ctx, rec)
 
         proc = self.stops_in(self.repo)
@@ -160,7 +189,7 @@ class TestARepositoryEnteredOnlyToRead(EnteredCase):
 class TestWhatTheChatWritesWhereItEnteredStaysItsOwn(EnteredCase):
     def test_what_it_writes_after_entering_is_on_its_card_and_nothing_older_is(self):
         """It enters, reads, writes a new file and rewrites one of the old ones: those two are on
-        its card and verified; the one it left alone is on no card."""
+        its card and verified; what it left alone is on no card."""
         self.reads_in(self.repo, "grep", "-rn", "VERSION", "src")
         self.write("src/feature.py", "FEATURE = 1\n")
         self.write(LEFT_IN_THE_PROJECT, "# rewritten by this chat\n")
@@ -168,18 +197,20 @@ class TestWhatTheChatWritesWhereItEnteredStaysItsOwn(EnteredCase):
 
         self.assertLessEqual({"src/feature.py", LEFT_IN_THE_PROJECT}, self.carded(self.repo),
                              proc.stderr)
-        self.assertEqual([], self.on_a_card(LEFT_UNDER_CLAUDE, self.repo), proc.stderr)
+        for rel in (LEFT_UNDER_CLAUDE, LEFT_TODAY, EDITED_BEFORE):
+            self.assertEqual([], self.on_a_card(rel, self.repo), f"{rel}: {proc.stderr}")
         self.assertTrue(self.suite_ran(), "what the chat wrote went unverified")
 
     def test_a_chat_whose_record_is_lost_keeps_its_own_commit_and_nothing_older(self):
         """The chat started in this tree and committed on its branch; then its record went (a
         sibling's reap, an `rm`). The Stop still files and verifies its commit, and still leaves
-        the files the tree held before the chat started to nobody."""
+        what the tree held when the chat came to nobody."""
         git(["switch", "-q", "-c", "feat/own"], self.repo)
         self.gate("session-start", self.event(self.repo, hook_event_name="SessionStart",
                                               source="startup"))
         self.write("src/own.py", "OWN = 1\n")
-        self.commit("the chat's own work")
+        git(["add", "src/own.py"], self.repo)
+        git(["commit", "-qm", "the chat's own work"], self.repo)
         ctx = self.ctx()
         record = store.tier_b(ctx, sessions.SESSIONS_DIR) / \
             f"{sessions.safe_id(sid(self.repo, 's1'))}.json"
@@ -190,30 +221,32 @@ class TestWhatTheChatWritesWhereItEnteredStaysItsOwn(EnteredCase):
 
         self.assertIn("src/own.py", self.carded(self.repo), proc.stderr)
         self.assertTrue(self.suite_ran(), "the chat's own commit went unverified")
-        for rel in LEFT:
-            self.assertEqual([], self.on_a_card(rel, self.repo), rel)
+        for rel in BEFORE_THE_CHAT_CAME:
+            self.assertEqual([], self.on_a_card(rel, self.repo), f"{rel}: {proc.stderr}")
 
 
 class TestASiblingsTreeEnteredOnlyToRead(EnteredCase):
     def test_a_chat_that_only_reads_in_a_siblings_tree_files_none_of_its_work(self):
         """Cards 0032-0034: the worktree of a branch another chat made, its own commit from four
-        days ago and its untracked tests beside it. The chat cd's in, reads, ends its turn: no
-        card names any of it, and no suite runs."""
+        days ago, a file of it edited since, its untracked tests beside it from days ago and from
+        this afternoon. The chat cd's in, reads, ends its turn: no card names any of it, and no
+        suite runs."""
         tree = self.tmp / "intake"
         git(["worktree", "add", "-q", "-b", "feat/intake", str(tree), "main"], self.repo)
-        stamp = f"@{int(self.long_ago)} +0000"
         _dated(tree / COMMITTED_BEFORE, "INTAKE = 1\n", self.long_ago)
-        subprocess.run(["git", "add", "-A"], cwd=str(tree), check=True, capture_output=True)
-        subprocess.run(["git", "commit", "-qm", "intake: the sibling's work"], cwd=str(tree),
-                       check=True, capture_output=True,
-                       env={**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp})
+        _dated(tree / EDITED_IN_THE_SIBLINGS_TREE, "LIMIT = 10\n", self.long_ago)
+        _commit_dated(tree, "intake: the sibling's work", self.long_ago)
+        _dated(tree / EDITED_IN_THE_SIBLINGS_TREE, "LIMIT = 20\n", self.long_ago)
         for rel in LEFT_IN_THE_SIBLINGS_TREE:
             _dated(tree / rel, f"# {rel}, left here days ago\n", self.long_ago)
+        _dated(tree / LEFT_TODAY_IN_THE_SIBLINGS_TREE, "# written by the sibling this afternoon\n",
+               time.time() - 1800)
 
         self.reads_in(tree, "grep", "-rn", "INTAKE", "src")
         proc = self.stops_in(tree)
 
-        for rel in (COMMITTED_BEFORE, *LEFT_IN_THE_SIBLINGS_TREE):
+        for rel in (COMMITTED_BEFORE, EDITED_IN_THE_SIBLINGS_TREE, *LEFT_IN_THE_SIBLINGS_TREE,
+                    LEFT_TODAY_IN_THE_SIBLINGS_TREE):
             self.assertEqual([], self.on_a_card(rel, self.repo, tree), f"{rel}: {proc.stderr}")
         self.assertEqual([], self.told_wrote(tree), proc.stderr)
         self.assertFalse(self.suite_ran(), proc.stderr)
