@@ -28,7 +28,9 @@ command.
 from __future__ import annotations
 
 import calendar
+import contextlib
 import json
+import os
 import re
 import subprocess
 import time
@@ -1133,6 +1135,312 @@ def drop_untracked(tree: Path, paths: list[Path]) -> int:
     except (OSError, subprocess.SubprocessError):
         return 0
     return len(done.stdout.splitlines()) if done.returncode == 0 else 0
+
+
+# What `claude-bp carry` takes out of the main checkout (card 0155, decision 0181). Nothing a
+# session commits there reaches `origin` (the trunk is not vouched, its push is refused), and a
+# copy left there refuses the checkout's fast-forward once the trunk holds the same path, byte
+# for byte or not: so a record has to MOVE into a worktree, staged, and reach a commit there.
+# `config.json` is never moved: one that differs from its commit only in retired keys (what the
+# gone repairs 0004 and 0006 left) is put back; any other difference is the founder's word.
+CARRY_LOCK = "carry.lock"
+_CARRY_KINDS = {"attempts": "dead end(s)", "options": "options comparison(s)",
+                ADOPTED: "adopted note(s)"}
+CARRY_COMMAND = "claude-bp carry"
+
+
+class Carried:
+    """What one carry did, and what it would only name."""
+
+    def __init__(self) -> None:
+        self.moved: dict[str, list[str]] = {kind: [] for kind in _CARRY_KINDS}
+        self.renamed: list[tuple[str, str]] = []
+        self.held: list[str] = []
+        self.ignored_joined = 0
+        self.ignored_file = ""
+        self.left: list[str] = []
+        self.config = ""
+        self.unstaged: list[str] = []
+
+
+def _main_records(main: Path) -> tuple[list[str], bool]:
+    """The records of this plugin's that the main checkout holds and git neither tracks nor
+    ignores there, as paths from its root, and whether its `config.json` differs from the index.
+    One `git status`: a session start asks it."""
+    from . import config
+
+    base = store.TIER_A_DIRNAME
+    # `adoption-ignored.json*`: the file and an aside a broken carry left beside it, one record.
+    asked = [f"{base}/{kind}" for kind in _CARRY_KINDS] + [f"{base}/{IGNORED}*",
+                                                          f"{base}/{config.CONFIG_NAME}"]
+    out = _git_out(main, ["-c", "core.quotepath=off", "status", "--porcelain", "-z",
+                          "--untracked-files=all", "--", *asked])
+    untracked, config_changed = [], False
+    for entry in out.split("\0"):
+        if entry.startswith(f"?? {base}/{IGNORED}"):
+            untracked.append(f"{base}/{IGNORED}")
+        elif entry.startswith("?? "):
+            untracked.append(entry[3:])
+        elif len(entry) > 3 and entry[3:] == f"{base}/{config.CONFIG_NAME}" and entry[1] == "M":
+            config_changed = True
+    return sorted(set(untracked)), config_changed
+
+
+def _tree_ignores(tree: Path, paths: list[str]) -> set[str]:
+    """Which of `paths` this tree's own rules keep out of git: moved there, `git add` refuses
+    them and the tree's removal deletes them."""
+    if not paths:
+        return set()
+    from .gitctx import _run
+
+    ignored = set(_run(["-c", "core.quotepath=off", "check-ignore", "--", *paths], tree,
+                       check=False).splitlines())
+    return {path for path in paths if path in ignored}
+
+
+def _config_put_back(main: Path) -> tuple[bytes | None, bytes | None]:
+    """(the main checkout's `config.json` bytes as judged, its committed bytes) where the two
+    differ only in `config.RETIRED_KEYS`; (judged, None) where they differ otherwise."""
+    from . import config
+
+    rel = f"{store.TIER_A_DIRNAME}/{config.CONFIG_NAME}"
+    try:
+        now = (main / rel).read_bytes()
+    except OSError:
+        return None, None
+    committed = _git_bytes(main, ["show", f"HEAD:{rel}"])
+    if committed is None or committed == now:
+        return None, None
+
+    def without_retired(raw: bytes) -> dict | None:
+        try:
+            parsed = json.loads(raw.decode("utf-8-sig"))
+        except ValueError:
+            return None
+        if not isinstance(parsed, dict):
+            return None
+        return {key: value for key, value in parsed.items() if key not in config.RETIRED_KEYS}
+
+    ours, theirs = without_retired(now), without_retired(committed)
+    if ours is None or ours != theirs:
+        return now, None
+    return now, committed
+
+
+def _free_name(tree: Path, rel: str, main_name: str) -> str:
+    """The first of `<stem>-<main>`, `<stem>-<main>-2`, … beside `rel` that this tree neither
+    holds on disk nor tracks: no file of the tree is ever overwritten."""
+    path = PurePosixPath(rel)
+    tracked = set(_git_out(tree, ["ls-files", "-z", "--", str(path.parent)]).split("\0"))
+    count = 1
+    while True:
+        tail = f"-{main_name}" if count == 1 else f"-{main_name}-{count}"
+        candidate = str(path.with_name(f"{path.stem}{tail}{path.suffix}"))
+        if candidate not in tracked and not hostos.exists(tree / candidate):
+            return candidate
+        count += 1
+
+
+def _move(source: Path, target: Path) -> bool:
+    """Move one file, across filesystems too, onto a name nothing holds."""
+    import shutil
+
+    try:
+        store.ensure_dir(target.parent)
+        if hostos.exists(target):
+            return False
+        shutil.move(str(source), str(target))
+    except OSError:
+        return False
+    return True
+
+
+def _set_aside_ignore_decisions(main: Path) -> list[Path]:
+    """The main checkout's `adoption-ignored.json`, renamed to a name of its own beside it, and
+    every aside a broken carry left: a `--ignore` landing meanwhile writes a fresh file the next
+    carry takes, and no entry is lost."""
+    folder = main / store.TIER_A_DIRNAME
+    with contextlib.suppress(OSError):  # gone already: another carry took it, or none was there
+        hostos.replace(folder / IGNORED, folder / f"{IGNORED}.carry-{os.getpid()}")
+    return sorted(folder.glob(f"{IGNORED}.carry-*"))
+
+
+def _carry_ignore_decisions(main: Path, tree: Path, done: Carried) -> str:
+    """The main checkout's leave-alone decisions joined into this tree's own file: an entry the
+    tree already has keeps the tree's value. The path to stage, or "" when there was none."""
+    asides = _set_aside_ignore_decisions(main)
+    if not asides:
+        return ""
+    rel = f"{store.TIER_A_DIRNAME}/{IGNORED}"
+    own = store.read_json(tree / rel, default={})
+    own = own if isinstance(own, dict) else {}
+    known = {_key(key) for key in own if isinstance(key, str)}
+    for path in asides:
+        record = store.read_json(path, default={})
+        for key, value in (record.items() if isinstance(record, dict) else ()):
+            if isinstance(key, str) and _key(key) not in known:
+                own[_key(key)] = value
+                known.add(_key(key))
+                done.ignored_joined += 1
+    store.write_json(tree / rel, own, mode=0o644)
+    for path in asides:
+        hostos.unlink(path)
+    done.ignored_file = rel
+    return rel
+
+
+def _carry_record(main: Path, tree: Path, rel: str, done: Carried) -> str:
+    """One record from the main checkout into the same path of this tree, or beside a different
+    file of that name; removed only, where the tree holds it byte for byte. The path to stage."""
+    kind = PurePosixPath(rel).parts[2] if len(PurePosixPath(rel).parts) > 3 else ""
+    if kind not in _CARRY_KINDS:
+        return ""
+    source, target = main / rel, tree / rel
+    if hostos.exists(target):
+        try:
+            same = source.read_bytes() == target.read_bytes()
+        except OSError:
+            return ""
+        if same:
+            hostos.unlink(source)
+            done.held.append(rel)
+            return ""
+        target = tree / _free_name(tree, rel, main.name)
+    if not _move(source, target):
+        return ""
+    moved = target.relative_to(tree).as_posix()
+    if moved != rel:
+        done.renamed.append((rel, moved))
+    done.moved[kind].append(moved)
+    return moved
+
+
+def carry(ctx: GitContext) -> Carried:
+    """Move the records the main checkout holds and no commit has into this worktree, staged.
+
+    Raises `ValueError` in the main checkout itself, where nothing committed reaches `origin`,
+    and `store.LockTimeout` while another session carries. Callers print, never trace."""
+    from . import worktree
+
+    main = hostos.resolve(worktree.main_checkout(ctx))
+    tree = hostos.resolve(ctx.worktree_root)
+    if not ctx.is_worktree or main == tree:
+        raise ValueError("the main checkout")
+    done = Carried()
+    with store.file_lock(store.tier_b(ctx, CARRY_LOCK)):
+        records, config_changed = _main_records(main)
+        skipped = _tree_ignores(tree, records)
+        done.left = sorted(skipped)
+        staged = [(_carry_ignore_decisions(main, tree, done) if PurePosixPath(rel).name == IGNORED
+                   else _carry_record(main, tree, rel, done))
+                  for rel in records if rel not in skipped]
+        staged = [rel for rel in staged if rel]
+        if staged and subprocess.run(["git", "add", "--", *staged], cwd=str(tree),
+                                     capture_output=True, timeout=120).returncode != 0:
+            done.unstaged = staged
+        if config_changed:
+            done.config = _put_back_config(main)
+    return done
+
+
+def _put_back_config(main: Path) -> str:
+    """"put back" or "founder's", or "" when it matches its commit after all. Read again right
+    before it is written, and written only over the bytes judged, so a `claude-bp set` landing
+    meanwhile stays."""
+    from . import config
+
+    judged, committed = _config_put_back(main)
+    if judged is None:
+        return ""
+    if committed is None:
+        return "founder's"
+    path = main / store.TIER_A_DIRNAME / config.CONFIG_NAME
+    try:
+        if path.read_bytes() != judged:
+            return "founder's"
+        store.atomic_write(path, committed, mode=path.stat().st_mode & 0o777)
+    except OSError:
+        return "founder's"
+    return "put back"
+
+
+def _carried_lines(done: Carried) -> list[str]:
+    """What the carry moved, per kind, and where it put a record under a new name."""
+    lines = [f"moved {len(paths)} {_CARRY_KINDS[kind]} into this worktree, staged"
+             for kind, paths in done.moved.items() if paths]
+    lines += [f"  {old} is another record under a name this tree holds: carried as {new}"
+              for old, new in done.renamed]
+    if done.ignored_file:
+        lines.append(f"joined {done.ignored_joined} leave-alone decision(s) into this tree's "
+                     f"{IGNORED}, staged; the main checkout's copy removed")
+    if done.held:
+        lines.append(f"{len(done.held)} record(s) this tree already holds byte for byte: removed "
+                     "from the main checkout")
+    return lines
+
+
+def _left_lines(done: Carried) -> list[str]:
+    """What the carry left, and why."""
+    from . import config
+
+    lines = []
+    if done.left:
+        lines.append("left in the main checkout, this tree's own rules keep them out of git: "
+                     + ", ".join(PurePosixPath(p).name for p in done.left))
+    if done.unstaged:
+        lines.append("moved but not staged, `git add` refused: " + ", ".join(done.unstaged))
+    if done.config == "put back":
+        lines.append(f"{config.CONFIG_NAME} in the main checkout put back to its commit: it "
+                     "differed only in keys of features since cut")
+    elif done.config:
+        lines.append(f"{config.CONFIG_NAME} in the main checkout differs from its commit in the "
+                     "founder's own switches: left as it is, not staged")
+    return lines
+
+
+def carry_report(done: Carried) -> list[str]:
+    """What `claude-bp carry` says it did, per kind, and what it left and why."""
+    lines = _carried_lines(done) + _left_lines(done)
+    if not lines:
+        return ["nothing to carry: the main checkout holds no record of this plugin's that no "
+                "commit has"]
+    moved = any(done.moved.values()) or done.ignored_file
+    return lines + (["commit them in your next pull request"] if moved else [])
+
+
+def carry_line(ctx: GitContext) -> str:
+    """One line at the start of a session in a linked worktree while the main checkout holds
+    anything `claude-bp carry` would move or put back; said at every such start, since they
+    stay until carried. "" once nothing is left, or only what it would name and leave."""
+    if not ctx.is_worktree:
+        return ""
+    from . import worktree
+
+    main = hostos.resolve(worktree.main_checkout(ctx))
+    tree = hostos.resolve(ctx.worktree_root)
+    if main == tree:
+        return ""
+    records, config_changed = _main_records(main)
+    movable = [rel for rel in records if rel not in _tree_ignores(tree, records)]
+    if not movable and not (config_changed and _config_put_back(main)[1] is not None):
+        return ""
+    return ("\nThe main checkout holds records of this plugin's no commit has, which refuse its "
+            f"fast-forward: in your own worktree run `{CARRY_COMMAND}`, then commit them in your "
+            "next pull request.")
+
+
+def _drop_the_green_record_from_before_1_5(ctx: GitContext) -> str:
+    """`last-green.json`, the green record before 1.5, untracked in any tree: no writer is
+    left, so it sat in `git status` for good. Not carried: a green record is evidence of one
+    clone, not history. A committed one is the founder's and stays (`drop_untracked`)."""
+    from . import evidence
+
+    dropped = 0
+    for tree in _trees_of(ctx):
+        path = tree / store.TIER_A_DIRNAME / evidence.GREEN_FILE
+        if hostos.exists(path):
+            dropped += drop_untracked(tree, [path])
+    return f"{dropped} green record(s) from before 1.5 no commit held, dropped" if dropped else ""
 
 
 def _put_back_a_config_set_aside(ctx: GitContext) -> str:
@@ -2491,6 +2799,7 @@ _REPAIRS = {
     "0076-take-out-what-the-doctor-left": (2, _take_out_what_the_doctor_left),
     "0077-hide-the-checkpoints": (1, _hide_the_checkpoints),
     "0078-unpin-the-status-line": (1, _unpin_the_status_line),
+    "0079-drop-the-green-record-from-before-1-5": (1, _drop_the_green_record_from_before_1_5),
 }
 
 

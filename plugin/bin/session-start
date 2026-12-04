@@ -571,6 +571,10 @@ def main() -> None:
         body += board.founders_todo_line(ctx)
     # Records Claude Code still loads from the rules: the exact move, for this session to ship.
     body += knowledge.records_to_move_line(ctx)
+    # The plugin's own records the main checkout holds and no commit has: the command that moves
+    # them into this worktree, at every start while one is left (card 0155).
+    with contextlib.suppress(Exception):
+        body += migrate.carry_line(ctx)
     # Brought up to date here rather than named as a command, because the command was
     # refused by the classifier it exists to inform (#116). Writes nothing when nothing
     # moved, which is every session after the first.
