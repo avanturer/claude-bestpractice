@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.29.8
+
+- **The restore after a compaction lists the founder's recent messages in a long chat** (card
+  0145): its Recent turns were read from the transcript's last 8 MiB, and a 68 MB transcript of
+  request blobs held none there, so the restore said the transcript was unavailable while the
+  record of the founder's words held all 29; messages sent just before a compaction were
+  missed too. The checkpoint now takes the opening request and the recent turns alike from
+  that record (`verbatim.said`), and reads the transcript only for its head where nothing
+  was kept.
+
 ## v2.29.7
 
 - **`make test` runs the suite across shards** (card 0142): it was `unittest discover` in one
