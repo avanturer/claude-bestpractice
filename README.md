@@ -608,7 +608,8 @@ Each is a switch you say: `compress_output off`, `subagent_min_model off`, `lint
 `claude-bp adopt` finds other tools contesting the events this owns, quarantines their
 hook entries into a labelled block with a backup, and tells you exactly which competing
 plugins to disable. Reversible with `--restore`. It never deletes another tool's
-configuration silently.
+configuration silently, and never offers to exclude a file Claude Code loads as instructions:
+CLAUDE.md, AGENTS.md, rules, yours or the project's.
 
 ---
 
