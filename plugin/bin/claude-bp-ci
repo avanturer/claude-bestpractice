@@ -33,6 +33,15 @@ from claude_bestpractice import __version__, ci, config, hookio  # noqa: E402
 from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
 
 
+def _argv(ran: str) -> list[str]:
+    """The command the hook hands over as one string, back as the list it ran: the baked tier
+    shell-quotes it, and split on spaces a quoted argument came apart into a command nobody runs."""
+    try:
+        return shlex.split(ran)
+    except ValueError:
+        return ran.split()
+
+
 def main() -> int:
     # `claude-bp-ci one-at-a-time -- <command>`: the pre-push hook's checks, run as the machine's
     # one heavy run (decision 0120). Read before argparse, which would take the command's own
@@ -47,10 +56,14 @@ def main() -> int:
     parser.add_argument(
         "command", nargs="?", default="status",
         choices=["status", "local", "github", "off", "record-green", "record-run",
-                 "green-covers-tree", "run"],
+                 "green-covers-tree", "tree-hash", "run"],
     )
     parser.add_argument(
         "ran", nargs="?", default="", help="with `record-green`, the command that passed"
+    )
+    parser.add_argument(
+        "--ran-on", default=None,
+        help="with `record-green`, the tree hash the hook read as its run began (`tree-hash`)",
     )
     parser.add_argument("--off", action="store_true", help="with `github`, switch it back off")
     parser.add_argument(
@@ -79,8 +92,11 @@ def main() -> int:
         # can see and says nothing is indistinguishable from a failing one — which is
         # exactly how it was reported: "whether record-green is broken or whether I am
         # calling it wrong; that ambiguity is itself the report" (#152).
-        ran = args.ran.split() or ["pre-push"]
-        cleared = evidence.record_green(ctx, ran)
+        ran = _argv(args.ran) or ["pre-push"]
+        # Stamped with the tree the hook read before its run: read now, a commit that landed
+        # during the run was recorded green unchecked. A hook body that names no start (one
+        # from before card 0159) stamps no tree, and its green spares no push.
+        cleared = evidence.record_green(ctx, ran, ran_on=args.ran_on or "")
         where = evidence._green_path(ctx)
         print(f"recorded green: {' '.join(ran)} on {ctx.branch}")
         print(f"  {where}")
@@ -105,7 +121,7 @@ def main() -> int:
         # push removes the one later hook run that might have.
         from claude_bestpractice import evidence
 
-        ran = args.ran.split() or ["pre-push"]
+        ran = _argv(args.ran) or ["pre-push"]
         evidence.record_run(ctx, ran, passed=False)
         print(f"recorded a FAILED run: {' '.join(ran)} on {ctx.branch}")
         print(f"  {evidence._run_path(ctx)}")
@@ -121,10 +137,22 @@ def main() -> int:
         # Says which way it went. The exit code alone reads as success in both directions
         # to anyone checking `echo $?` — 0 means covered, and 0 is also what a command
         # that did nothing returns.
-        covered = evidence.green_covers_tree(ctx)
-        print("covered: this tree was observed green" if covered
-              else "not covered: the suite must run again on this tree")
+        # Green of the push's OWN check (card 0159): a Stop's `pytest` green of this tree let
+        # the hook skip its `make check`.
+        check = ci.push_check(ctx)
+        covered = evidence.green_covers_tree(ctx, command=check)
+        spelled = shlex.join(check) or "the push's check"
+        print(f"covered: `{spelled}` was observed green on this tree" if covered
+              else f"not covered: `{spelled}` must run again on this tree")
         return 0 if covered else 1
+
+    if args.command == "tree-hash":
+        # The tree a green of the hook's run is stamped with, read before the run starts; nothing
+        # when uncommitted work is in it.
+        from claude_bestpractice import evidence
+
+        print(evidence.tree_hash(ctx))
+        return 0
 
     if args.command == "run":
         return ci.run(ctx)

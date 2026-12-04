@@ -267,13 +267,18 @@ if [ -n "$_cbp_seen" ] && [ -z "$_cbp_code" ]; then
     exit 0
 fi
 
-# Already proven on THIS EXACT TREE, so running it again cannot change the answer. The
-# stamp is the tree hash, not a timestamp: a dirty tree stamps to nothing and a single
-# edit changes it, so the only thing this can skip is work already done. Five minutes a
-# push, for an answer that could not differ.
+# Already proven on THIS EXACT TREE by the check below, so running it again cannot change the
+# answer. The stamp is the tree hash, not a timestamp: a dirty tree stamps to nothing and a
+# single edit changes it, and a green of another command, a Stop's pytest, covers nothing
+# here, so the only thing this can skip is work already done. Five minutes a push, for an
+# answer that could not differ.
 if __GREEN_COVERS__ >/dev/null 2>&1; then
     exit 0
 fi
+
+# The tree as the check starts, which is the one its green is stamped with: read after the run,
+# a commit that landed while it ran was recorded green and its push skipped (card 0159).
+_cbp_ran_on="$(__TREE_HASH__ 2>/dev/null || true)"
 
 # The project's own fast gate where its Makefile names one, `check-fast`: the same checks with
 # the suite across processes. Its serial `make check` is for the release to run once, and run
@@ -398,7 +403,9 @@ def _recorder() -> str:
     from shlex import quote
 
     recorder = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
-    return f"{quote(sys.executable)} {quote(str(recorder))} record-green"
+    # The tree the hook read before its check ran (`_tree_reader`): stamped with the tree read
+    # after, a commit that landed during the run was recorded green unchecked (card 0159).
+    return f'{quote(sys.executable)} {quote(str(recorder))} record-green "--ran-on=$_cbp_ran_on"'
 
 
 def _run_recorder() -> str:
@@ -427,6 +434,17 @@ def _green_check() -> str:
 
     checker = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
     return f"{quote(sys.executable)} {quote(str(checker))} green-covers-tree"
+
+
+def _tree_reader() -> str:
+    """The command that prints the tree a green of this run is stamped with, read before the
+    check starts, as `run` reads `ran_on`. Absolute as `_recorder` is; its failure prints
+    nothing, and a green stamped with no tree spares no push."""
+    import sys
+    from shlex import quote
+
+    reader = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
+    return f"{quote(sys.executable)} {quote(str(reader))} tree-hash"
 
 
 def hook_body(ctx: GitContext | None = None) -> str:
@@ -465,6 +483,7 @@ def hook_body(ctx: GitContext | None = None) -> str:
     body = body.replace("__RECORD_GREEN__", _recorder())
     body = body.replace("__RECORD_RUN__", _run_recorder())
     body = body.replace("__GREEN_COVERS__", _green_check())
+    body = body.replace("__TREE_HASH__", _tree_reader())
     body = body.replace("__ONE_AT_A_TIME__", _one_at_a_time())
     return body.replace("__VERSION__", __version__)
 
@@ -656,7 +675,7 @@ def run(ctx: GitContext) -> int:
               "of this branch, and the push runs it again", file=sys.stderr)
         return code
     evidence.record_green(ctx, command, ran_on=ran_on)
-    if evidence.green_covers_tree(ctx):
+    if evidence.green_covers_tree(ctx, command=command):
         print(f"claude-bestpractice: `{spelled}` passed and is on record for this commit: its "
               "push runs it no more")
     else:
