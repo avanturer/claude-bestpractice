@@ -1139,8 +1139,8 @@ def drop_untracked(tree: Path, paths: list[Path]) -> int:
 
 # What `claude-bp carry` takes out of the main checkout (card 0155, decision 0181). Nothing a
 # session commits there reaches `origin` (the trunk is not vouched, its push is refused), and a
-# copy left there refuses the checkout's fast-forward once the trunk holds the same path, byte
-# for byte or not: so a record has to MOVE into a worktree, staged, and reach a commit there.
+# copy left there refuses the checkout's fast-forward once the trunk holds the same path, even
+# an identical one. That is why a record has to MOVE into a worktree, staged, to reach a commit.
 # `config.json` is never moved: one that differs from its commit only in retired keys (what the
 # gone repairs 0004 and 0006 left) is put back; any other difference is the founder's word.
 CARRY_LOCK = "carry.lock"
