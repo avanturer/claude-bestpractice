@@ -30,6 +30,7 @@ class TestTheRunnersOwnWordsOutrankItsExitCode(RepoCase):
         self.write("tests/test_x.py", "def test_broken():\n    assert False\n")
         self.write("Makefile", "test:\n\t-python3 -m pytest -q\n")
         self.commit("suite")
+        self.before_it_writes("src.py")
         self.write("src.py", "x = 1\n")
 
     def test_it_is_refused(self):
@@ -143,6 +144,7 @@ class TestATurnThatOnlyTouchesTestsIsStillJudged(RepoCase):
 
     def test_a_new_failing_test_is_run_and_refused(self):
         self.a_passing_suite()
+        self.before_it_writes("tests/test_more.py")
         self.write("tests/test_more.py",
                    "from app import add\n\n\ndef test_negative():\n    assert add(-1, -1) == -3\n")
         proc = self.stop()
@@ -151,6 +153,7 @@ class TestATurnThatOnlyTouchesTestsIsStillJudged(RepoCase):
 
     def test_breaking_an_existing_test_is_run_and_refused(self):
         self.a_passing_suite()
+        self.before_it_writes("tests/test_app.py")
         self.write("tests/test_app.py",
                    "from app import add\n\n\ndef test_add():\n    assert add(1, 2) == 4\n")
         proc = self.stop()
@@ -341,6 +344,7 @@ class TestARedRecordIsClearedByItsOwnSuite(RepoCase):
         self.commit("a suite that fails")
         evidence.record_red(self.ctx(), ["python3", "-m", "pytest", "-q"],
                             "F\nFAILED tests/test_calc.py::test_add\n1 failed in 0.05s")
+        self.before_it_writes("calc.py")
         self.write("calc.py", "def add(a, b):\n    return a + b\n")
 
         proc = subprocess.run(
@@ -609,6 +613,7 @@ class TestTheGatesOwnRunImportsThisTree(RepoCase):
         elsewhere = self.tmp / "elsewhere"
         (elsewhere / "mypkg").mkdir(parents=True)
         (elsewhere / "mypkg" / "__init__.py").write_text(f"def value():\n    return {there}\n")
+        self.before_it_writes("src/mypkg/__init__.py")
         self.write("src/mypkg/__init__.py", f"def value():\n    return {here}  # changed\n")
         return {**os.environ, "PYTHONPATH": str(elsewhere)}
 
@@ -705,6 +710,7 @@ class TestWhatAFailingSuitePrintedIsScrubbedBeforeItIsKept(RepoCase):
             "import os\n\nfrom db import connect\n\n\ndef test_connects():\n"
             f"    assert connect(os.environ.get('DATABASE_URL', '{PRODUCTION_DSN}'))\n"))
         self.commit("a suite that connects")
+        self.before_it_writes("db.py")
         self.write("db.py", "def connect(url):\n    raise ConnectionError(f'no {url}')\n")
         for attempt in range(evidence.MAX_CONSECUTIVE_BLOCKS + 1):
             self.run_hook("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop",
@@ -798,6 +804,7 @@ class TestAMissingRunnerIsNotACodeFailure(RepoCase):
         self.commit("a project whose pytest lives in its own virtualenv")
         watcher = sid(self.repo, "watching")
         sessions.register(self.ctx(), session_record_for(self.ctx(), watcher))
+        self.before_it_writes("calc.py")
         self.write("calc.py", 'def add(a, b):\n    """Sum."""\n    return a + b\n')
 
         env = dict(os.environ)
@@ -1129,6 +1136,7 @@ class TestARedRunInASharedTreeIsNotEverybodysProblemYet(RepoCase):
         tree = self.add_worktree("hand-made")
         self.env(self.repo, "fuddy")
         self.env(tree, database)
+        self.before_it_writes("src.py", "runner", cwd=tree)
         (tree / "src.py").write_text("x = 1\n", encoding="utf-8")
         return tree
 
