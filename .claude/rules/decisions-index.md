@@ -10,5 +10,5 @@
 - [0175] The state gate reads each word where it acts, and a sibling is read in its own config dir's registry — `.claude/decisions/0175-the-state-gate-reads-each-word-where-it-acts-and-a-sibling-i.md`
 - [0177] bin/ stays, and the manifests check lets claude.ai's bin/ warning through — `.claude/decisions/0177-bin-stays-and-the-manifests-check-lets-claude-ai-s-bin-warning-through.md`
 - [0178] Writer roles are isolated by their definition; the session integrates before the next role — `.claude/decisions/0178-writer-roles-are-isolated-by-their-definition-the-session-integrates-before-the-next-role.md`
-- [0179] A file in the git directory is no working tree's, and a .claude/ kept out of git is nobody's to open — `.claude/decisions/0179-a-file-in-the-git-directory-is-no-working-trees.md`
+- [0179] This clone's exclude file and its copies are no working tree's, and a .claude/ kept out of git is nobody's to open — `.claude/decisions/0179-this-clone-s-exclude-file-and-its-copies-are-no-working-tree.md`
 - ... 147 older, see `.claude/decisions/`
