@@ -10,6 +10,7 @@ every tree runs.
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 from unittest import mock
 
 from helpers import RepoCase, git
@@ -83,6 +84,50 @@ class TestTheGitDirectoryExemptionStopsAtThePluginsState(GateCase):
         backup = self.ctx().common_dir / "info" / "exclude.bak"
         self.assertFalse(self.write_denied(backup))
         self.assertFalse(self.write_denied(backup, cwd=self.tree()))
+
+
+class TestTheExemptionIsReadAsGitAndTheFileSystemReadIt(GateCase):
+    """Round 2 of the review: a hooks directory git finds from another tree, a name in another
+    case where the file system folds it, and another tree's private git directory."""
+
+    def tree(self):
+        refused = self.pre_tool("Write", {"file_path": str(self.repo / "README.md"),
+                                          "content": "changed\n"})
+        self.assertEqual("deny", self.hook_decision(refused), "precondition: main checkout refused")
+        return next(path for path in (self.repo / ".claude" / "worktrees").iterdir() if path.is_dir())
+
+    def test_a_relative_hooks_path_is_the_main_checkouts_hooks_from_a_tree(self):
+        """`core.hooksPath .git/myhooks`: git runs it from each tree's top, so for the main
+        checkout's commits it is `<main>/.git/myhooks`, inside the git directory."""
+        git(["config", "core.hooksPath", ".git/myhooks"], self.repo)
+        tree = self.tree()
+        hook = self.ctx().common_dir / "myhooks" / "pre-commit"
+        self.assertFalse(gitpolicy.in_git_dir(resolve(tree), hook))
+        self.assertTrue(self.write_denied(hook, cwd=tree))
+
+    def test_a_name_in_another_case_is_the_same_directory(self):
+        """macOS and Windows fold case by default: `.git/HOOKS` is `.git/hooks` there."""
+        common = self.ctx().common_dir
+        for path in (common / "HOOKS" / "pre-commit",
+                     common / "Claude-BestPractice" / "worktrees" / "forged.json"):
+            with self.subTest(path=str(path)):
+                self.assertFalse(gitpolicy.in_git_dir(self.ctx(), path))
+                self.assertTrue(self.write_denied(path))
+
+    def test_another_trees_private_git_directory_is_that_trees(self):
+        """`<common>/worktrees/<B>/MERGE_HEAD` makes B's next commit a merge; `locked` locks it."""
+        tree = self.tree()
+        other = self.repo / ".claude" / "worktrees" / "other"
+        git(["worktree", "add", "-q", "-b", "other", str(other)], self.repo)
+        theirs = resolve(other)
+        private = Path(git(["rev-parse", "--absolute-git-dir"], other))
+        for name in ("MERGE_HEAD", "locked"):
+            with self.subTest(name=name):
+                self.assertFalse(gitpolicy.in_git_dir(resolve(tree), private / name))
+                self.assertTrue(self.write_denied(private / name, cwd=tree))
+        own = Path(git(["rev-parse", "--absolute-git-dir"], tree))
+        self.assertTrue(gitpolicy.in_git_dir(resolve(tree), own / "scratch"))
+        self.assertTrue(gitpolicy.in_git_dir(theirs, private / "scratch"))
 
 
 class UnhideCase(RepoCase):

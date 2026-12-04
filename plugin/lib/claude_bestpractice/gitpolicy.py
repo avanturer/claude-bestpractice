@@ -447,29 +447,67 @@ def in_git_dir(ctx: GitContext, target: Path) -> bool:
     exists (card 0131, decision 0179). `ignored_by_git` could not see it: it answers False for a
     path not there yet. A linked tree's own git directory lies under the common one.
 
-    Three things under it stay a tree's to judge, so the exemption opens nothing it did not mean
-    to (card 0131 review): Tier B as a whole, whose registry `foreign_tree` reads to tell an occupied
-    tree and of which pre-tool guards only some names; the hooks directory, whose files every tree
-    runs; and a working tree that lies inside the git directory, as a bare clone's trees do
-    (`git clone --bare … proj && git -C proj worktree add proj/main`). A clone whose trees git
-    cannot list is answered False, so the tree rules decide, as they did before.
+    What under it stays a tree's to judge, so the exemption opens nothing it did not mean to (card
+    0131 reviews): Tier B as a whole, whose registry `foreign_tree` reads to tell an occupied tree
+    and of which pre-tool guards only some names; every tree's hooks directory as git finds it from
+    that tree (a relative `core.hooksPath` is read from each tree's top), whose files git runs;
+    another tree's private git directory (`worktrees/<B>/`: a `MERGE_HEAD` there makes B's next
+    commit a merge, a `locked` locks it); and a working tree inside the git directory, as a bare
+    clone's trees are. Those are compared without case, as a macOS or Windows file system reads a
+    name. A clone whose trees git cannot list is answered False, so the tree rules decide.
     """
-    from . import ci, store
     from .gitctx import GitError
 
     if not _within(target, ctx.common_dir):
-        return False
-    if _within(target, store.tier_b(ctx)) or _within(target, ci.hooks_dir(ctx)) \
-            or _within(target, ctx.common_dir / "hooks"):
         return False
     try:
         trees = working_trees(ctx)
     except GitError:
         return False
-    # A bare clone lists itself first, as a tree with no files: the git directory, not a tree in it.
     home = hostos.resolve(ctx.common_dir)
+    if any(_within_folded(target, kept) for kept in _kept_in_git_dir(ctx, home, trees)):
+        return False
+    own = _git_dir_of(ctx.worktree_root)
+    if _within_folded(target, home / "worktrees") and not (own and _within(target, own)):
+        return False
+    # A bare clone lists itself first, as a tree with no files: the git directory, not a tree in it.
     return not any(_within(target, tree) for tree in trees
                    if hostos.resolve(tree) != home and _within(tree, home))
+
+
+def _kept_in_git_dir(ctx: GitContext, home: Path, trees: list[Path]) -> list[Path]:
+    """Tier B and every hooks directory git reads, for any tree of the clone."""
+    from . import ci, store
+    from .gitctx import _run
+
+    kept = [store.tier_b(ctx), home / "hooks", ci.hooks_dir(ctx)]
+    for tree in (tree for tree in trees if hostos.is_dir(tree)):
+        # `--git-path hooks` answers relative to the tree's top where the setting is relative,
+        # since that is where git runs the hooks from (measured, git 2.53).
+        found = _run(["rev-parse", "--git-path", "hooks"], tree, check=False).strip()
+        if found:
+            kept.append(Path(found) if Path(found).is_absolute() else tree / found)
+    return kept
+
+
+def _git_dir_of(tree: Path) -> Path | None:
+    """The tree's own git directory, `<common>/worktrees/<name>` for a linked tree; None where
+    git does not say."""
+    from .gitctx import _run
+
+    found = _run(["rev-parse", "--absolute-git-dir"], tree, check=False).strip()
+    return Path(found) if found else None
+
+
+def _within_folded(target: Path, root: Path) -> bool:
+    """`_within`, with case folded: `.git/HOOKS` is `.git/hooks` where the file system folds case,
+    and refusing it where it does not costs nothing (pre-tool's `_protected_state` reads alike)."""
+    try:
+        inner = hostos.resolve(target).as_posix().casefold()
+        outer = hostos.resolve(root).as_posix().casefold().rstrip("/")
+    except OSError:
+        return False
+    return inner == outer or inner.startswith(outer + "/")
 
 
 def owned_by_session(ctx: GitContext, target: Path) -> bool:

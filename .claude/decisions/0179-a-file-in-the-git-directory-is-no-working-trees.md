@@ -7,9 +7,10 @@ date: 2026-12-04
 ## Decision
 **A path inside the repository's git directory (`ctx.common_dir`, a linked tree's own git dir under
 it) belongs to no working tree** (`gitpolicy.in_git_dir`): neither the main-checkout rule nor the
-cross-tree rule refuses a write there. Not exempt, so judged by the tree rules as before: all of
-Tier B, the hooks directory, and a working tree inside the git directory (a bare clone's trees). **The "GIT CANNOT SEE" item names the one command that
-removes the deciding rule** where that rule is in this clone's `.git/info/exclude`
+cross-tree rule refuses a write there. Judged by the tree rules as before, compared without case:
+all of Tier B, every tree's hooks directory as git finds it from that tree, another tree's private
+git dir (`worktrees/<B>/`), and a working tree inside the git directory (a bare clone's trees).
+**The "GIT CANNOT SEE" item names the one command that removes the deciding rule** where that rule is in this clone's `.git/info/exclude`
 (`board.unhide_command`: `sed -i.bak` on the absolute path, by the line's text, no `cd`).
 **A rule that hides `.claude/` itself** (`store.claude_kept_out`) is the founder's choice and is
 reported nowhere. **The compaction checkpoints are hidden by `worktree.hide`**, repair 0077.
