@@ -288,14 +288,14 @@ class TestTheRepairTakesOutTheDirectoriesEarlierRunsLeft(TempDirCase):
                 self.leftover("claude-bp-doctor-j0c1vk3h", 4 * DAY)]
         running = self.temp / "claude-bp-doctor-l4mz20nz"
         (running / "claude-bestpractice-case-ay6cnuhg" / "repo").mkdir(parents=True)
-        theirs = self.leftover("claude-bestpractice-test-0008gxmg", 2 * DAY)
+        theirs = self.leftover("someone-elses-0008gxmg", 2 * DAY)
         name, _ = repair_step()
 
         said = migrate.repair(self.ctx())
 
         self.assertEqual([], [p.name for p in left if os.path.lexists(p)], "a leftover was kept")
         self.assertTrue(running.is_dir(), "a doctor running now lost its directory")
-        self.assertTrue(theirs.is_dir(), "a directory that is not the doctor's was taken")
+        self.assertTrue(theirs.is_dir(), "a directory nothing in this repository makes was taken")
         self.assertTrue([line for line in said if line.startswith(f"{name}: ")],
                         f"the upgrade did not say what it removed: {said}")
 
