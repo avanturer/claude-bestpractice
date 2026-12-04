@@ -127,11 +127,12 @@ def cmd_status(ctx) -> int:
         for item in mine:
             print(f"  [{str(item.get('id', ''))[:8]}] {str(item.get('text', ''))[:200]}")
 
-    # The repository's housekeeping as the last session start here found it: kept here, never
-    # injected into a session (card 0101).
+    # The repository's housekeeping, never injected into a session (card 0101): what the last
+    # session start here found, and the trees nobody is in and a session's scratch TODO file,
+    # worked out now (decision 0182).
     kept = board.housekeeping(ctx)
     if kept:
-        heading("HOUSEKEEPING, AS THE LAST SESSION START HERE FOUND IT")
+        heading("HOUSEKEEPING")
         for note in kept:
             print(f"  {note}")
 

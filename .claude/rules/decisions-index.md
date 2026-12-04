@@ -11,4 +11,5 @@
 - [0179] This clone's exclude file and its copies are no working tree's, and a .claude/ kept out of git is nobody's to open — `.claude/decisions/0179-this-clone-s-exclude-file-and-its-copies-are-no-working-tree.md`
 - [0180] make test runs the suite in shards; the serial run is make test-serial, beside the release — `.claude/decisions/0180-make-test-runs-the-suite-in-shards-the-serial-run-is-make-te.md`
 - [0181] A record the main checkout holds and no commit has is moved into a worktree by claude-bp carry — `.claude/decisions/0181-a-record-the-main-checkout-holds-and-no-commit-has-is-moved.md`
+- [0182] What a start keeps only for status is worked out when status reads it — `.claude/decisions/0182-what-a-start-keeps-only-for-status-is-worked-out-when-status.md`
 - ... 149 older, see `.claude/decisions/`
