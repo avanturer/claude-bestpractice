@@ -526,11 +526,12 @@ def landed(ctx: GitContext, record: dict[str, Any], by_content: bool = True) -> 
     request that was merged and whose branch was deleted, told to report a merge that had
     already happened (#205).
 
-    Two answers, and the second is the one that matters. An ANCESTOR test settles an
-    ordinary merge exactly. A SQUASH rewrites the commits, so the branch tip is an
-    ancestor of nothing — and squash is what `gh pr merge --squash --delete-branch` does,
-    which is the line in the report. For that, the question is asked of the CONTENT: every
-    file this branch delivers is byte-identical to what the trunk holds.
+    Two answers. An ANCESTOR test settles an ordinary merge exactly, which is what the merge
+    the plugin names does (`--merge`, card 0148). A SQUASH rewrites the commits, so the branch
+    tip is an ancestor of nothing — and squash is what a repository whose trunk requires linear
+    history, or one merged on the website or from another clone, does. For that, the question
+    is asked of the CONTENT: every file this branch delivers is byte-identical to what the
+    trunk holds.
 
     Deliberately conservative in three ways, because settling an obligation that is really
     open costs the founder the one reminder they get. The content test is only asked of
@@ -2127,6 +2128,13 @@ def _api_field(word: str) -> bool:
             or (len(word) > 2 and word[:2] in ("-f", "-F")))
 
 
+# A merge commit keeps the commits it merges reachable from the trunk, and Claude Code removes an
+# agent's worktree only when its commits are; a squash kept every one (card 0148). A branch rule
+# requiring linear history refuses a merge commit while `gh repo view` still says it is allowed,
+# so every merge this plugin names says what to type there instead.
+LINEAR_HISTORY = "Where the trunk requires linear history, `--squash` instead."
+
+
 _UNREADABLE_MERGE = (
     "claude-bestpractice: this line merges where this gate cannot read which pull request it "
     "merges, or whether it merged: in a loop, a condition or a group, through `xargs`, `eval`, "
@@ -2134,7 +2142,8 @@ _UNREADABLE_MERGE = (
     "`$(…)`, or through `gh api`. A merge is judged against the founder's word and its own "
     "checks before it runs, and finished on its own result after, so it has to be a command "
     "of its own, one pull request per call:\n"
-    "  gh pr merge <number> --squash\n"
+    "  gh pr merge <number> --merge\n"
+    f"{LINEAR_HISTORY}\n"
     "A `+merge` that covers several pull requests covers each of them this way."
 )
 
@@ -2166,7 +2175,8 @@ def _nameless_merge(argv: list[str], selector: str) -> str:
                 f"  gh pr view {shlex.quote(selector)} --json number --jq .number\n")
     return (
         f"claude-bestpractice: `{_as_a_call(argv)}` names its pull request {name}"
-        "  gh pr merge <number> --squash\n"
+        "  gh pr merge <number> --merge\n"
+        f"{LINEAR_HISTORY}\n"
         "This gate knows a pull request by its number, or by the branch checked out where the "
         "merge runs when it names none."
     )
@@ -2568,8 +2578,9 @@ def unplaceable(command: str) -> str:
         "out where it runs, so which one this is, whether the founder's `+merge` covers it and "
         "what to check before it are all unknown here.\n"
         "Name the pull request, or write its tree's path out:\n"
-        "  gh pr merge <number> --squash\n"
-        "  cd <path of its tree> && gh pr merge --squash"
+        "  gh pr merge <number> --merge\n"
+        "  cd <path of its tree> && gh pr merge --merge\n"
+        f"{LINEAR_HISTORY}"
     )
 
 
@@ -3309,7 +3320,8 @@ def unplaced(ctx: GitContext, number: int, session_id: str) -> str:
         "and that one's number was never learned here.\n"
         f"If #{number} is it, merge it without the number, from the tree that has its branch "
         "checked out, where it is matched by the branch:\n"
-        "  gh pr merge --squash\n"
+        "  gh pr merge --merge\n"
+        f"{LINEAR_HISTORY}\n"
         "Do not ask the founder for `+merge` again: their word is already on record."
     )
 

@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import ci, config, store
+from .pullrequest import LINEAR_HISTORY
 from .gitctx import GitContext, GitError, _run
 
 STATE = "stack-landing.json"
@@ -252,7 +253,7 @@ def _before_the_merge(ctx: GitContext, landing: _Landing, pull: Pull, plan: dict
     tree = _trees(ctx).get(branch)
     where = f"cd {shlex.quote(str(tree))} && " if tree is not None else ""
     return Step(f"every pull request above #{number} is on `{into}`; merge #{number}, from its "
-                "own tree so its checks are the ones judged.",
+                f"own tree so its checks are the ones judged. {LINEAR_HISTORY}",
                 f"{where}gh pr merge {number} {merge_flag(ctx)} --delete-branch")
 
 

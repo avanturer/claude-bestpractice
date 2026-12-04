@@ -18,7 +18,9 @@
   reached main and every agent tree and branch stayed (54 trees, 83 branches in four days here).
   `stack.merge_flag` now names `--merge` wherever the repository allows merge commits, then
   `--squash`, then `--rebase`; the founder defaults and RELEASING.md say the same for a merge
-  the session runs itself.
+  the session runs itself, and the merge gate's refusals name `--merge` in the command they hand
+  back. Each says `--squash` where the trunk requires linear history, which a branch rule enforces
+  while the repository still reports merge commits allowed.
 
 ## v2.29.8
 

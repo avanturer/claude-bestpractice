@@ -120,7 +120,7 @@ path in a tree with no tests frozen is told so once.
   alone: it reads the files two or more cards changed, and each round is a new one. It merges with
   `gh pr merge --merge` where the repository allows merge commits, squash only where it does not:
   a squash leaves the agents' commits unreachable from main, and Claude Code then keeps every
-  agent's worktree and branch.
+  agent's worktree and branch. Where the trunk requires linear history, `--squash`.
 - **Search the code yourself, through LSP and Code Mode**: no agent for a lookup.
   **[advisory]**: nothing counts whether a session used LSP or grep.
 - **Claude Code's docs for its newest release** **[advisory]**: before relying on Claude Code
