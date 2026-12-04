@@ -17,14 +17,16 @@ over them.
 
 What the tree held when the chat first stood in it, written that morning or days ago, is no work of
 the chat's; nor are the commits made before the chat started. What the chat writes there itself,
-before or after its record is made or lost, is still its own: on its card, and verified. Every
-scenario runs the real hooks as Claude Code sends them, with the transcript the chat has kept since
-it started an hour ago in a folder outside every repository.
+before or after its record is made or lost, and a file it brings in with an old date, is still its
+own: on its card, and verified. Every scenario runs the real hooks as Claude Code sends them, with
+the transcript each chat has kept since it started an hour ago.
 """
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -58,6 +60,19 @@ LEFT_TODAY_IN_THE_SIBLINGS_TREE = "tests/test_intake_today.py"
 COMMITTED_BEFORE = "src/intake.py"
 EDITED_IN_THE_SIBLINGS_TREE = "src/intake_settings.py"
 
+# A file a chat moves in from outside the tree, keeping the date it was written days ago, as
+# `mv`, `cp -p` and `tar x` keep it.
+BROUGHT_IN = "src/vendored_client.py"
+
+# Every key a session record held up to 2.29.7: a record an older version wrote has these and
+# no other.
+AN_OLDER_VERSIONS_KEYS = (
+    "session_id", "pid", "worktree", "branch", "baseline_commit", "started_at", "heartbeat_at",
+    "pid_fingerprint", "pid_trust", "pid_identity", "boot_id", "config_dir", "task_statement",
+    "task_paths", "model", "effort", "last_touched", "tool_calls", "tool_signatures", "refusal",
+    "refusals", "name", "resumed_at",
+)
+
 SAYS_WROTE = "now names what this session wrote"
 
 
@@ -78,8 +93,10 @@ def _commit_dated(where: Path, message: str, at: float) -> None:
 
 class EnteredCase(GateCase):
     """A project on main with an origin, committed four days ago, holding an edit and untracked
-    files from four days ago and one written half an hour ago, and a chat that started an hour ago
-    elsewhere and has not been in it yet."""
+    files from four days ago and one written half an hour ago (none where `CLEAN`), and a chat
+    that started an hour ago elsewhere and has not been in it yet."""
+
+    CLEAN = False
 
     def setUp(self) -> None:
         super().setUp()
@@ -91,11 +108,12 @@ class EnteredCase(GateCase):
         self.write(EDITED_BEFORE, "DEBUG = False\n")
         _commit_dated(self.repo, "a project to work on", self.long_ago)
         add_origin(self.repo, self.tmp)
-        _dated(self.repo / EDITED_BEFORE, "DEBUG = True\n", self.long_ago)
-        for rel in LEFT:
-            _dated(self.repo / rel, f"# {rel}, left here days ago\n", self.long_ago)
-        _dated(self.repo / LEFT_TODAY, "# written by the tree's own session\n",
-               time.time() - 1800)
+        if not self.CLEAN:
+            _dated(self.repo / EDITED_BEFORE, "DEBUG = True\n", self.long_ago)
+            for rel in LEFT:
+                _dated(self.repo / rel, f"# {rel}, left here days ago\n", self.long_ago)
+            _dated(self.repo / LEFT_TODAY, "# written by the tree's own session\n",
+                   time.time() - 1800)
         self.elsewhere = self.tmp / "you_kassa_mcp"
         self.elsewhere.mkdir()
         self.transcript = a_transcript(
@@ -105,22 +123,22 @@ class EnteredCase(GateCase):
 
     # -- the chat's moves, as Claude Code makes them ------------------------------------------
 
-    def event(self, where: Path, **extra) -> dict:
-        return {"session_id": "s1", "cwd": str(where), "transcript_path": str(self.transcript),
-                **extra}
+    def event(self, where: Path, session: str = "s1", **extra) -> dict:
+        return {"session_id": session, "cwd": str(where),
+                "transcript_path": str(self.transcript), **extra}
 
-    def reads_in(self, where: Path, *argv: str) -> None:
+    def reads_in(self, where: Path, *argv: str, session: str = "s1") -> None:
         """A read-only command the chat runs with its shell in `where`: through `pre-tool`, then
         run."""
         command = " ".join(argv)
-        gated = self.gate("pre-tool", self.event(where, hook_event_name="PreToolUse",
+        gated = self.gate("pre-tool", self.event(where, session, hook_event_name="PreToolUse",
                                                  tool_name="Bash",
                                                  tool_input={"command": command}))
         self.assertNotEqual("deny", self.hook_decision(gated), self.hook_reason(gated))
         subprocess.run(argv, cwd=str(where), capture_output=True, text=True, timeout=60)
 
-    def stops_in(self, where: Path):
-        return self.gate("evidence-gate", self.event(where, hook_event_name="Stop",
+    def stops_in(self, where: Path, session: str = "s1"):
+        return self.gate("evidence-gate", self.event(where, session, hook_event_name="Stop",
                                                      stop_hook_active=False))
 
     # -- what the ledger, the chat and the suite were left with -------------------------------
@@ -139,16 +157,17 @@ class EnteredCase(GateCase):
         return sorted(card for card, paths in self.cards(*trees).items()
                       if any(plan.covers(named, rel) for named in paths))
 
-    def carded(self, where: Path) -> set[str]:
+    def carded(self, where: Path, session: str = "s1") -> set[str]:
         ctx = resolve(where)
-        return {path for card in plan.held_by(ctx, sid(where, "s1")) for path in card.paths}
+        return {path for card in plan.held_by(ctx, sid(where, session)) for path in card.paths}
 
-    def told_wrote(self, where: Path) -> list[str]:
-        return [str(note.get("text")) for note in inbox.pending(resolve(where), sid(where, "s1"))
+    def told_wrote(self, where: Path, session: str = "s1") -> list[str]:
+        return [str(note.get("text"))
+                for note in inbox.pending(resolve(where), sid(where, session))
                 if SAYS_WROTE in str(note.get("text"))]
 
-    def suite_ran(self) -> bool:
-        return self.runs.exists()
+    def suite_runs(self) -> int:
+        return len(self.runs.read_text(encoding="utf-8")) if self.runs.exists() else 0
 
 
 class TestARepositoryEnteredOnlyToRead(EnteredCase):
@@ -162,44 +181,56 @@ class TestARepositoryEnteredOnlyToRead(EnteredCase):
 
         self.assertEqual({}, self.cards(self.repo), proc.stderr)
         self.assertEqual([], self.told_wrote(self.repo), proc.stderr)
-        self.assertFalse(self.suite_ran(), "the Stop ran the project's tests on the chat's "
-                                           "account over files it never wrote")
+        self.assertEqual(0, self.suite_runs(), "the Stop ran the project's tests on the chat's "
+                                               "account over files it never wrote")
 
-    def test_a_record_an_older_version_adopted_files_nothing_either(self):
+    def test_a_record_an_older_version_adopted_is_taken_again_at_its_next_hook(self):
         """The record the incident left in dovodchik, which no Stop or start there removes while
-        its chat goes on: made by a hook of the old code when the chat first stood in the tree ten
-        minutes ago, its baseline the branch point and nothing recorded of what the tree held. The
-        tree is as dovodchik's was, untracked files only. No session ever starts in that
-        repository, so nothing at a session start reaches the record: the next Stop leaves every
-        untracked file older than the record to nobody."""
-        git(["checkout", "-q", "--", EDITED_BEFORE], self.repo)
+        its chat goes on: written by a hook of 2.29.7 when the chat first stood in the tree, its
+        baseline the branch point, with none of the keys a later version adds. Its next Stop
+        takes the tree as it is then: nothing the tree held goes on a card, nothing is said, no
+        suite runs. What the chat writes after that is its own, on its card and verified."""
         ctx = self.ctx()
         rec = session_record_for(ctx, sid(self.repo, "s1"))
         rec.baseline_commit = sessions.branch_point(ctx)
-        rec.started_at = time.time() - 600
         sessions.register(ctx, rec)
+        path = store.tier_b(ctx, sessions.SESSIONS_DIR) / \
+            f"{sessions.safe_id(sid(self.repo, 's1'))}.json"
+        written = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({key: value for key, value in written.items()
+                                    if key in AN_OLDER_VERSIONS_KEYS}), encoding="utf-8")
 
         proc = self.stops_in(self.repo)
 
         self.assertEqual({}, self.cards(self.repo), proc.stderr)
         self.assertEqual([], self.told_wrote(self.repo), proc.stderr)
-        self.assertFalse(self.suite_ran(), proc.stderr)
+        self.assertEqual(0, self.suite_runs(), proc.stderr)
+
+        self.write("src/after.py", "AFTER = 1\n")
+        proc = self.stops_in(self.repo)
+
+        self.assertIn("src/after.py", self.carded(self.repo), proc.stderr)
+        self.assertEqual(1, self.suite_runs(), "what the chat wrote went unverified")
+        for rel in BEFORE_THE_CHAT_CAME:
+            self.assertEqual([], self.on_a_card(rel, self.repo), f"{rel}: {proc.stderr}")
 
 
 class TestWhatTheChatWritesWhereItEnteredStaysItsOwn(EnteredCase):
     def test_what_it_writes_after_entering_is_on_its_card_and_nothing_older_is(self):
-        """It enters, reads, writes a new file and rewrites one of the old ones: those two are on
-        its card and verified; what it left alone is on no card."""
+        """It enters, reads, writes a new file, rewrites an old untracked one and the edited
+        tracked one: those three are on its card and verified; what it left alone is on no
+        card."""
         self.reads_in(self.repo, "grep", "-rn", "VERSION", "src")
         self.write("src/feature.py", "FEATURE = 1\n")
         self.write(LEFT_IN_THE_PROJECT, "# rewritten by this chat\n")
+        self.write(EDITED_BEFORE, "DEBUG = 'set by this chat'\n")
         proc = self.stops_in(self.repo)
 
-        self.assertLessEqual({"src/feature.py", LEFT_IN_THE_PROJECT}, self.carded(self.repo),
-                             proc.stderr)
-        for rel in (LEFT_UNDER_CLAUDE, LEFT_TODAY, EDITED_BEFORE):
+        self.assertLessEqual({"src/feature.py", LEFT_IN_THE_PROJECT, EDITED_BEFORE},
+                             self.carded(self.repo), proc.stderr)
+        for rel in (LEFT_UNDER_CLAUDE, LEFT_TODAY):
             self.assertEqual([], self.on_a_card(rel, self.repo), f"{rel}: {proc.stderr}")
-        self.assertTrue(self.suite_ran(), "what the chat wrote went unverified")
+        self.assertEqual(1, self.suite_runs(), "what the chat wrote went unverified")
 
     def test_a_chat_whose_record_is_lost_keeps_its_own_commit_and_nothing_older(self):
         """The chat started in this tree and committed on its branch; then its record went (a
@@ -220,9 +251,40 @@ class TestWhatTheChatWritesWhereItEnteredStaysItsOwn(EnteredCase):
         proc = self.stops_in(self.repo)
 
         self.assertIn("src/own.py", self.carded(self.repo), proc.stderr)
-        self.assertTrue(self.suite_ran(), "the chat's own commit went unverified")
+        self.assertEqual(1, self.suite_runs(), "the chat's own commit went unverified")
         for rel in BEFORE_THE_CHAT_CAME:
             self.assertEqual([], self.on_a_card(rel, self.repo), f"{rel}: {proc.stderr}")
+
+
+class TestAFileBroughtInIsTheChatsThatBroughtIt(EnteredCase):
+    """A clean tree: `stash_baseline` gives plain HEAD for one, with no third parent, so the shape
+    of a baseline cannot tell a chat started here from one an older version adopted."""
+
+    CLEAN = True
+
+    def test_a_file_moved_in_with_an_old_date_is_the_chats_that_moved_it_and_no_readers(self):
+        """s1 starts in the clean tree and moves in a file written four days ago, uncommitted:
+        it is on s1's card and verified. s2, started elsewhere, then enters the tree only to
+        read: the file stays on s1's card alone, s2 is told nothing, and the suite runs no
+        more."""
+        self.gate("session-start", self.event(self.repo, hook_event_name="SessionStart",
+                                              source="startup"))
+        downloaded = self.tmp / "download" / "vendored_client.py"
+        _dated(downloaded, "CLIENT = 1\n", self.long_ago)
+        (self.repo / BROUGHT_IN).parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(downloaded), str(self.repo / BROUGHT_IN))
+        proc = self.stops_in(self.repo)
+
+        self.assertIn(BROUGHT_IN, self.carded(self.repo), proc.stderr)
+        self.assertEqual(1, self.suite_runs(), "the file the chat brought in went unverified")
+
+        self.reads_in(self.repo, "grep", "-rn", "CLIENT", "src", session="s2")
+        proc = self.stops_in(self.repo, session="s2")
+
+        theirs = [card.id for card in plan.held_by(self.ctx(), sid(self.repo, "s1"))]
+        self.assertEqual(theirs, self.on_a_card(BROUGHT_IN, self.repo), proc.stderr)
+        self.assertEqual([], self.told_wrote(self.repo, session="s2"), proc.stderr)
+        self.assertEqual(1, self.suite_runs(), "the Stop ran the tests on the reader's account")
 
 
 class TestASiblingsTreeEnteredOnlyToRead(EnteredCase):
@@ -249,7 +311,7 @@ class TestASiblingsTreeEnteredOnlyToRead(EnteredCase):
                     LEFT_TODAY_IN_THE_SIBLINGS_TREE):
             self.assertEqual([], self.on_a_card(rel, self.repo, tree), f"{rel}: {proc.stderr}")
         self.assertEqual([], self.told_wrote(tree), proc.stderr)
-        self.assertFalse(self.suite_ran(), proc.stderr)
+        self.assertEqual(0, self.suite_runs(), proc.stderr)
 
 
 if __name__ == "__main__":
