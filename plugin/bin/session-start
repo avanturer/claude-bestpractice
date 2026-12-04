@@ -487,6 +487,12 @@ def _worktree_line(ctx: GitContext, cfg, session_id: str = "", source: str = "")
 
 def main() -> None:
     event = hookio.read_event()
+    # A subagent's own compaction, not a session starting: Claude Code puts the agent's id in the
+    # payload there and nowhere on the main thread. Everything below is the chat's that started it —
+    # its board, its mode, its worktree, its restore — and a researcher handed that took up the
+    # chat's work (card 0146). Its record and checkpoint are the chat's to keep, so none is touched.
+    if event.raw.get("agent_id"):
+        hookio.emit_silent()
     ctx = hookio.repo(event.cwd or os.getcwd())
 
     store.ensure_dir(store.tier_b(ctx))

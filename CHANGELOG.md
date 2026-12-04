@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.29.8
+
+- **A subagent's own compaction is handed nothing of the chat that started it** (card 0146): Claude
+  Code runs SessionStart `compact` when a subagent compacts, and session-start answered it as the
+  chat's own, so a web-researcher got the chat's board, its mode, its worktree advice and its
+  restore ("keep working from it"); a SessionStart carrying `agent_id`, which Claude Code sets only
+  inside a subagent, now says nothing and touches no record or checkpoint.
+
 ## v2.29.7
 
 - **`make test` runs the suite across shards** (card 0142): it was `unittest discover` in one
