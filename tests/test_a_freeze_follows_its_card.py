@@ -17,11 +17,12 @@ import subprocess
 import sys
 import unittest
 
-from helpers import BIN, git, sid
+from helpers import BIN, git, session_record_for, sid
 from test_the_tests_are_frozen_before_the_code import NEW_SYMBOL, FrozenCase
 
-from claude_bestpractice import evidence, freeze, plan, suites
+from claude_bestpractice import evidence, freeze, plan, sessions, store, suites
 from claude_bestpractice.gitctx import resolve
+
 
 class AFreezeFollowsItsCard(FrozenCase):
     """A planner's tree froze and committed the card's test; the implementer's tree, cut from the
@@ -49,6 +50,11 @@ class AFreezeFollowsItsCard(FrozenCase):
         return subprocess.run([sys.executable, str(BIN / "claude-bp"), *args], cwd=str(where),
                               capture_output=True, text=True, timeout=300, env=env)
 
+    def shown(self, where=None, session: str = "s1") -> str:
+        done = self.cli(where or self.implementer, "freeze", session=session)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return done.stdout
+
     def test_the_tree_of_the_session_holding_the_card_shows_its_freeze(self):
         shown = self.cli(self.implementer, "freeze", session="s1")
         self.assertEqual(0, shown.returncode, shown.stderr)
@@ -69,6 +75,56 @@ class AFreezeFollowsItsCard(FrozenCase):
                          evidence.the_cards_tests(ctx, ["app/core.py"], planned, self.holder))
         self.assertEqual([], evidence.the_cards_tests(ctx, ["app/core.py"], planned, ""),
                          "a Stop holding no card reads only its own tree's freezes")
+
+    def test_the_newest_freeze_of_the_card_is_shown(self):
+        planners = freeze.of_branch(self.ctx(), "planner")[0]
+        main = self.ctx()
+        for offset, expected in ((10, "tests/test_newest.py"), (-10, "tests/test_new.py")):
+            with self.subTest(offset=offset):
+                store.write_json(freeze.record_path(main, self.card), {
+                    **planners, "worktree": main.worktree_root.as_posix(),
+                    "tree": freeze._tree_id(main), "branch": main.branch,
+                    "acceptance": ["tests/test_newest.py"], "at": planners["at"] + offset})
+                said = self.shown()
+                self.assertIn(f"acceptance: {expected}\n", said)
+                self.assertEqual(1, said.count(f"frozen for card {self.card}"), said)
+
+    def test_a_done_cards_freeze_is_shown_in_no_tree(self):
+        landed, error = plan.complete(self.ctx(), self.card)
+        self.assertIsNotNone(landed, error)
+        self.assertNotIn(f"frozen for card {self.card}", self.shown(self.planner))
+        self.assertNotIn(f"frozen for card {self.card}", self.shown())
+
+    def test_a_card_the_session_claimed_in_the_main_checkout_is_found_from_the_agents_tree(self):
+        """Claude Code's subagent runs in the session's process: its tree's record and the
+        main checkout's are one session (`sessions.identities`)."""
+        main = sid(self.repo, "s1")
+        for tree, who in ((self.repo, main), (self.implementer, self.holder)):
+            sessions.register(resolve(tree), session_record_for(resolve(tree), who, os.getpid()))
+        taken, error = plan.claim(self.ctx(), self.card, main, self.ctx().branch)
+        self.assertIsNotNone(taken, error)
+        self.assertEqual(main, plan.find(self.ctx(), self.card).owner)
+        self.assertIn(f"frozen for card {self.card}", self.shown())
+
+    def test_a_branch_holding_the_same_test_but_not_the_planners_branch_ends_nothing(self):
+        copy = self.add_worktree("copy")
+        (copy / "tests" / "test_new.py").write_text(NEW_SYMBOL, encoding="utf-8")
+        git(["add", "-A"], copy)
+        git(["commit", "-qm", "the same test, written again"], copy)
+        self.assertEqual([], freeze.merged(self.ctx(), "copy"))
+        self.assertEqual(1, len(freeze.of_branch(self.ctx(), "planner")))
+
+    def test_a_freeze_made_on_the_trunk_is_not_ended_by_a_branch_cut_from_it(self):
+        self.configure(protect_trunk=False)
+        trunk = self.ctx().branch
+        other = plan.add(self.ctx(), "another symbol", done_when="it is there").id
+        self.write("tests/test_newer.py", NEW_SYMBOL.replace("test_new", "test_newer"))
+        done = self.cli(self.repo, "freeze", other, "tests/test_newer.py")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.commit("the trunk's acceptance test")
+        self.add_worktree("later")
+        self.assertEqual([], freeze.merged(self.ctx(), "later"))
+        self.assertEqual(1, len(freeze.of_branch(self.ctx(), trunk)))
 
     def test_a_merge_of_the_branch_that_took_the_planners_ends_its_freeze(self):
         ctx = self.ctx()
