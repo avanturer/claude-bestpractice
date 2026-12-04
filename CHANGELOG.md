@@ -31,6 +31,13 @@
 - **`implementer.md`**: before handing back, fix rounds included, it also runs the non-test checks
   the project's instructions name. This repository names `make lint slop shipped`
   (`.claude/rules/implementer-checks.md`).
+- **`claude-bp status` and `claude-bp rules` print in full again** (card 0130, #480): card 0105
+  removed `startup._bytes` and left two callers, so both ended in NameError wherever a session's
+  start was in a transcript, from v2.29.0 on. The helper is back, and `make lint` now runs
+  `tools/check_undefined_globals.py`: a global a module under `plugin/` reads and never binds
+  (no assignment, def, import, or `global` assignment, and no builtin) fails it, file, line and
+  scope named. It reads with `symtable` alone, about a second over 83 files; over the 233
+  first-parent commits to v2.29.5 it finds this and `witness.TIMEOUT` (#160), nothing else.
 
 ## v2.29.5
 

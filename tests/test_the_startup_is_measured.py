@@ -114,6 +114,33 @@ class TestTheFirstRequestIsItemised(StartupCase):
         self.assertEqual(found.session, "new")
 
 
+class TestTheStatusAndRulesSayTheStart(StartupCase):
+    """#480: `claude-bp status` and `claude-bp rules` ended in NameError where a session's start
+    was found, since card 0105 removed the helper both summed sizes with."""
+
+    def test_status_line_names_the_hooks_share_of_the_first_request(self):
+        from claude_bestpractice import startup
+
+        self.transcript("s1", _start())
+        said = startup.status_line(self.ctx(), self.home)
+        hooks = len(("доска " * 50).encode("utf-8")) + len(b"plain words\n")
+        self.assertIn("~25,010 tokens", said)
+        self.assertIn(f"~{startup.tokens(hooks):,} of them SessionStart hook output", said)
+
+    def test_an_uncalled_server_is_named_with_what_its_instructions_cost(self):
+        from claude_bestpractice import startup
+
+        self.transcript("s1", _start())
+        found = startup.latest(self.ctx(), self.home)
+        assert found is not None
+        sections = startup._uncalled_servers(self.ctx(), found, self.home)
+        self.assertEqual(len(sections), 1)
+        heading, lines = sections[0]
+        self.assertIn(f"~{startup.tokens(300):,} tokens of instructions", heading)
+        self.assertIn("claude.ai Consensus", lines[0])
+        self.assertIn(heading, [title for title, _lines in startup.report(self.ctx(), self.home)])
+
+
 class TestAServerIsCalledOnlyByACall(StartupCase):
     def test_a_call_by_name_or_inside_a_script_counts_and_the_listing_does_not(self):
         from claude_bestpractice import startup
