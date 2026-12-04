@@ -223,7 +223,8 @@ def _keep_the_words(ctx, event, safe: str) -> None:
     if verbatim.the_founders(safe):
         with contextlib.suppress(store.LockTimeout, OSError):
             verbatim.keep(ctx, str(event.raw.get("session_id") or ""), safe, at=time.time(),
-                          ident=str(event.raw.get("prompt_id") or ""))
+                          ident=str(event.raw.get("prompt_id") or ""),
+                          transcript_path=str(event.transcript_path or ""))
 
 
 if __name__ == "__main__":

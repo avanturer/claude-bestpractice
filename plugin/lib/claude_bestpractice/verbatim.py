@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import founder, hookio, sessions, store
+from . import founder, hookio, redact, sessions, store
 from .gitctx import GitContext
 
 DIRNAME = "verbatim"
@@ -96,19 +96,40 @@ def _under_a_sessions_cli() -> bool:
     return trust == sessions.PID_TRUST_OWNER and _CHILD_FLAG in _environment(pid)
 
 
-def keep(ctx: GitContext, chat: str, text: str, *, at: float, ident: str = "") -> None:
+def keep(ctx: GitContext, chat: str, text: str, *, at: float, ident: str = "",
+         transcript_path: str = "") -> None:
     """Add one message of the founder's to `chat`'s record. `text` is already scrubbed: the
     caller holds the one scrubbed copy every other record of the message is made from. Raises
-    `store.LockTimeout` once the record's lock is held past `LOCK_SECONDS`."""
+    `store.LockTimeout` once the record's lock is held past `LOCK_SECONDS`.
+
+    The record opens with the chat's first message, read off `transcript_path` where no hook here
+    heard it: a chat that began outside this repository was heard here from the first message
+    it sent after entering, and a later aside was restored and briefed as the opening request
+    (card 0141). A record that began so is mended by the next message."""
     if not chat or not text.strip():
         return
     if len(text) > MESSAGE_CHARS:
         text = text[:MESSAGE_CHARS] + CUT
     path = _path(ctx, chat)
-    store.append_jsonl(path, {"at": at, "id": ident, "text": text}, locked=True,
-                       timeout=LOCK_SECONDS)
+    opening = _opening(transcript_path)
+    with store.file_lock(store._log_lock(path), timeout=LOCK_SECONDS):
+        rows = store.read_jsonl(path)
+        first = next((row.get("text") for row in rows if isinstance(row, dict)), None)
+        if opening is not None and opening["text"] not in (first, text):
+            store.rewrite_jsonl(path, [opening, *rows])
+        store.append_jsonl(path, {"at": at, "id": ident, "text": text})
     store.compact_jsonl(path, _within_the_cap, past_bytes=CHAT_BYTES, timeout=LOCK_SECONDS)
     _forget_chats_over(ctx, at)
+
+
+def _opening(transcript_path: str) -> dict[str, Any] | None:
+    """The chat's first message as this record keeps one, scrubbed as `prompt-capture` scrubs
+    what it is handed; None where the transcript holds none of the founder's."""
+    found = founder.first_message(transcript_path) if transcript_path else None
+    if found is None:
+        return None
+    text = redact.scrub(redact.strip_control(found[0]))[:MESSAGE_CHARS]
+    return {"at": found[1], "id": "transcript", "text": text} if the_founders(text) else None
 
 
 def _size(row: Any) -> int:
