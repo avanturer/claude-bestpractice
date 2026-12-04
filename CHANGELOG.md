@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.29.7
+
+- **Two cards merged into one release branch no longer conflict in CHANGELOG.md or the decisions
+  index** (card 0139): every card adds a bullet under the same heading, and every decision
+  rewrites the tail of `.claude/rules/decisions-index.md`, so the second merge into a release
+  branch stopped on a conflict the main session resolved by hand. This repository's
+  `.gitattributes` merges both with `merge=union`: each side's lines are kept whole, ours
+  first, and a heading both sides added once. A line both sides changed differently is kept
+  twice, and the index's "older" count can be off by one until `claude-bp-knowledge index`
+  (`make knowledge`) rebuilds it. This repository only; nothing to repair.
+
 ## v2.29.6
 
 - **A merge or a cherry-pick into the session's tree no longer files the merged branch's files on
