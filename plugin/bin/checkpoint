@@ -249,6 +249,14 @@ def _what_the_summary_keeps(ctx, rec) -> str:
 
 def main() -> None:
     event = hookio.read_event()
+    # A subagent's own compaction: Claude Code puts the agent's id in the payload beside the
+    # session id of the chat it works for, and nowhere on the main thread. Everything below is
+    # that chat's — its checkpoint, its KEEP text, its cards in play — so a researcher's summary
+    # was told to keep the chat's work, and the chat's checkpoint was rewritten (card 0147). The
+    # JSON says nothing to the summary: PreCompact reads it for fields it discards. As
+    # session-start answers the same compaction (card 0146).
+    if event.raw.get("agent_id"):
+        hookio.emit_silent()
     ctx = hookio.repo(event.cwd or os.getcwd())
     rec = sessions.get(ctx, event.session_id)
     rec = sessions.follow_the_branch(ctx, rec) if rec else None

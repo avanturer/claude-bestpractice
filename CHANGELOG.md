@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.29.9
+
+- **A subagent's own compaction writes no checkpoint and tells its summary nothing of the chat**
+  (card 0147): checkpoint ran on a subagent's PreCompact as the chat's, so it rewrote the chat's
+  checkpoint and handed the researcher's summary the chat's KEEP text and its "In play: card"
+  lines; a PreCompact carrying `agent_id` now returns at once, as session-start does since 0146.
+
 ## v2.29.8
 
 - **The restore after a compaction lists the founder's recent messages in a long chat** (card
