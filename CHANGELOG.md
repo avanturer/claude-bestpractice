@@ -39,6 +39,23 @@
   `claude-bp` subcommand (status, rules, spend, doctor --help, policy, settings, safetynet,
   freeze, statusline, adopt --dry-run) on a repository whose home holds a session's start, and
   fails on a traceback or a non-zero exit; no test had run status or rules on one.
+- **The "GIT CANNOT SEE" item names the command that fixes it** (card 0131, decision 0179): where
+  the rule hiding `.claude/claude-bestpractice/` is in the clone's `.git/info/exclude`, the item
+  (session start once, `claude-bp status` until done) gives one `sed -i.bak` line that deletes that
+  rule's line alone, by the file's absolute path, runnable from the main checkout and every worktree.
+  fuddy's session was told only "fix the rule", wrote its own `cp … exclude.bak && sed …`, and was
+  refused from both places.
+- **A file inside the git directory is no working tree's** (card 0131): a new one there (`cp
+  .git/info/exclude .git/info/exclude.bak`, a Write of it) was refused as the main checkout's from
+  the main checkout and from a worktree, with remedies git cannot carry out. Tier B and the pre-push
+  hook stay refused from every tree.
+- **A `.claude/` kept out of git as a whole is not asked to open** (card 0131): where a rule hides
+  `.claude/` itself (Polyplastic_HR_AI: `/.claude/` beside `/AGENTS.md` and `/CLAUDE.md`, a shared
+  origin), no start, status or `park` asks anyone to change it.
+- **The compaction checkpoints are out of `git status`** (card 0131): `worktree.hide` writes
+  `/.claude/claude-bestpractice/checkpoints/`, and repair 0077 adds it to an existing clone's
+  `.git/info/exclude` (a git-dir file, nothing committed changes). Written to the main checkout and
+  committed by nothing, they showed as untracked work, one `git add -A` from the founder's history.
 
 ## v2.29.5
 

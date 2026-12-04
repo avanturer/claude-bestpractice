@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shlex
 import time
 from pathlib import Path
 from typing import Any
@@ -629,14 +630,62 @@ def _hidden(ctx: GitContext) -> str:
         return ""
     lost = store.ignored_tier_a(ctx)
     cost = f"{len(lost)} record(s) not in git" if lost else "nothing lost yet"
+    command = unhide_command(ctx)
+    # The command itself where the rule is in this clone's own exclude file (card 0131): told only
+    # to "fix the rule", a session composed `cp … exclude.bak && sed …` and was refused by the
+    # gates twice over.
+    fix = (f"Remove that one line, from this tree or any other, with: {command} (the file as it was "
+           "is kept beside it as exclude.bak)" if command else
+           f"Fix the rule in {where.split(':', 1)[0]}")
     return (
         f"GIT CANNOT SEE `{store.TIER_A_DIRNAME}/` — hidden by {where}; {cost}. The config the "
         "gates read and the attempts a later session must not blindly redo "
-        f"are being written where nothing will ever commit them. Fix the rule in "
-        f"{where.split(':', 1)[0]}; the plugin does not edit it, because it did not write it. "
+        f"are being written where nothing will ever commit them. {fix}; the plugin does not "
+        "edit it, because it did not write it. "
         "(The task ledger is deliberately out of git and is not counted here — its files live "
         "in the main checkout and outlive every worktree.)"
     )
+
+
+# `<source>:<line>:<pattern>`, as `git check-ignore -v` names a rule. The source is lazy, so a
+# pattern holding `:12:` stays the pattern.
+_RULE_AT = re.compile(r"^(?P<source>.+?):(?P<line>\d+):(?P<pattern>.*)$")
+
+# What a basic regular expression reads as other than itself, and the delimiter.
+_SED_SPECIAL = re.compile(r"([\\/.*\[\]^$])")
+
+
+def unhide_command(ctx: GitContext) -> str:
+    """The one shell line that removes the rule hiding Tier A from this clone's
+    `.git/info/exclude`, or "" where git sees Tier A, where the rule hides `.claude/` as a whole
+    (`store.claude_kept_out`), or where it is in some other file (a tracked `.gitignore`, a global
+    excludes file), which is not this clone's alone to change.
+
+    Only the line git names as deciding goes; every other line stays as it was. By its text, not
+    its number, so a line added above it between the start that said this and the run deletes
+    nothing else. `sed -i.bak` because GNU sed (Linux, Git Bash) and BSD sed (macOS) both read it;
+    the file by its absolute path and no `cd`, so the same line runs from the main checkout and
+    from every worktree, and a `cd` into the main checkout is refused from a tree (decision 0167).
+    """
+    found = _RULE_AT.match(store.hidden_from_git(ctx))
+    if not found:
+        return ""
+    exclude = ctx.common_dir / "info" / "exclude"
+    source = Path(found["source"])
+    try:
+        if hostos.resolve(source if source.is_absolute() else ctx.worktree_root / source) \
+                != hostos.resolve(exclude):
+            return ""
+        lines = exclude.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    at, pattern = int(found["line"]), found["pattern"]
+    # Git drops the trailing blanks of a rule, and a file edited on Windows ends its lines in \r.
+    if not pattern or not 0 < at <= len(lines) or lines[at - 1].rstrip() != pattern:
+        return ""
+    regex = _SED_SPECIAL.sub(r"\\\1", pattern)
+    return (f"sed -i.bak -e {shlex.quote(f'/^{regex}[[:space:]]*$/d')} "
+            f"{shlex.quote(hostos.resolve(exclude).as_posix())}")
 
 
 def founders_todo_line(ctx: GitContext) -> str:
