@@ -171,6 +171,7 @@ class TestAFailingRunsOutputIsReadSafely(RepoCase):
             "from store import accepts\n\n\ndef test_rejects_overlong_names():\n"
             "    name = 'export_' + 'x' * 300 + '.py'\n    assert not accepts(name), name\n"))
         self.commit("a limit on names")
+        self.before_it_writes("store.py")
         self.write("store.py", "def accepts(name):\n    return True\n")
 
         proc = self.run_hook("evidence-gate", {"session_id": "s1", "hook_event_name": "Stop",

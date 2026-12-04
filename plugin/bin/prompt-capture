@@ -144,7 +144,7 @@ def main() -> None:
     # word while that ran refused a merge the founder had just allowed (#232). A failure
     # here ends this hook silently, and it used to take their word down with it. Stamped
     # with this CLI before the message is written to it (`sessions.own_record`, #312).
-    rec = sessions.own_record(ctx, event.session_id)
+    rec = sessions.own_record(ctx, event.session_id, event.transcript_path)
 
     if prompt:
         # An update that landed AFTER this session started. The board says this at session
@@ -223,7 +223,8 @@ def _keep_the_words(ctx, event, safe: str) -> None:
     if verbatim.the_founders(safe):
         with contextlib.suppress(store.LockTimeout, OSError):
             verbatim.keep(ctx, str(event.raw.get("session_id") or ""), safe, at=time.time(),
-                          ident=str(event.raw.get("prompt_id") or ""))
+                          ident=str(event.raw.get("prompt_id") or ""),
+                          transcript_path=str(event.transcript_path or ""))
 
 
 if __name__ == "__main__":

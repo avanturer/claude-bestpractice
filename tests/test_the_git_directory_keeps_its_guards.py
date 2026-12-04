@@ -1,6 +1,6 @@
 """Card 0131, behaviour that stays: the plugin's own state inside the git directory, and a file
-of the main checkout's working tree, are refused as before once a new file in the git directory
-is no working tree's file.
+of the main checkout's working tree, are refused as before now that the clone's `info/exclude`,
+and a copy of it beside it, are no working tree's file (`gitpolicy.in_git_dir`).
 
 The exemption card 0131 asks for is for git's own files (`info/exclude` and a backup of it). Tier B and
 the pre-push hook this plugin installs sit in the same directory and are guarded by their own

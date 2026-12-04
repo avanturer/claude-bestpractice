@@ -710,6 +710,61 @@ def _note(raw: bytes, literal: bool, words: list[Word], moments: list[float]) ->
         words.append(Word(ident, at, approvals))
 
 
+# A slash command as the harness files it in the transcript: three elements, the name, the
+# command's own label and what was typed after it.
+_COMMAND_NAME_ELEMENT = re.compile(rf"<{COMMAND_NAME}>\s*/?([^<\s]+)\s*</{COMMAND_NAME}>")
+_COMMAND_ARGS_ELEMENT = re.compile(rf"<{COMMAND_ARGS}>(.*?)</{COMMAND_ARGS}>", re.S)
+
+
+def as_typed(text: str) -> str:
+    """A message as the founder typed it. A slash command comes back as `/name args`: filed as
+    elements, it was quoted raw as the opening request, and stripping the elements whole would
+    leave nothing of a `/goal` the session was started with (#424). The rest of what the
+    harness wraps around a message goes, as it does for every reader of the founder's word."""
+    command = _COMMAND_NAME_ELEMENT.search(text)
+    if command is None:
+        return strip_envelopes(text)
+    args = _COMMAND_ARGS_ELEMENT.search(text)
+    return f"/{command.group(1)} {args.group(1).strip() if args else ''}".strip()
+
+
+# How far into a transcript its first message is looked for: past the hook output and the rules
+# the harness files ahead of it, and short of a long chat read on every message.
+_HEAD_BYTES = 4 * 1024 * 1024
+
+
+_A_BARE_COMMAND = re.compile(r"/\S+")
+
+
+def first_message(transcript_path: str) -> tuple[str, float] | None:
+    """(text, when) of the first message a person sent in this chat, as typed; None where the
+    transcript's head holds none.
+
+    The transcript is the chat's record from its first line. Every other record of the
+    founder's words is kept by a repository's hooks, from the first message sent while the chat
+    stood in it: a chat that began beside the repository and entered it later was heard there
+    from a later aside on (card 0141)."""
+    try:
+        with open(transcript_path, "rb") as handle:
+            read = 0
+            for raw in handle:
+                read += len(raw)
+                if read > _HEAD_BYTES:
+                    return None
+                try:
+                    entry = json.loads(raw)
+                except ValueError:
+                    continue
+                found = _from_a_person(entry) if isinstance(entry, dict) else None
+                text = as_typed(found[1]).strip() if found is not None else ""
+                # A command alone asks nothing: the chat above opened with `/model`.
+                if text and not _A_BARE_COMMAND.fullmatch(text):
+                    return text, found[2]
+    except (OSError, TypeError, ValueError):
+        return None
+    return None
+
+
 def messages(transcript_path: str, most_bytes: int = _MOST_BYTES) -> list[str]:
     """What a person typed into this chat, oldest first, from the last `most_bytes` of its
     transcript: turns they started and messages they sent while the session worked, and

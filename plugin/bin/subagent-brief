@@ -96,8 +96,10 @@ def the_card_it_works_under(ctx, session_id: str) -> str:
 
 
 
-def main() -> None:
-    event = hookio.read_event()
+def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
+    """The brief and the review scope, both read off the repository the agent starts in.
+
+    Raises `NotApplicable` where the folder is no repository, which has neither."""
     ctx = hookio.repo(event.cwd or os.getcwd())
     # The one event that names the agent's kind: a reviewer starting here is the review a merge
     # past the short path waits for, on the diff the branch has now (decision 0120).
@@ -117,7 +119,17 @@ def main() -> None:
 
         parts.append(verbatim.for_an_agent(ctx, str(event.raw.get("session_id") or ""),
                                            WORDS_CHARS))
-    brief = "\n\n".join(p for p in parts if p.strip())
+    return "\n\n".join(p for p in parts if p.strip()), scope
+
+
+def main() -> None:
+    event = hookio.read_event()
+    # DELEGATION needs no repository, so it is said in a folder that is none (card 0136): there all
+    # 25 agents of one chat started told nothing, and one of them started nine agents of its own.
+    try:
+        brief, scope = what_the_repository_says(event)
+    except hookio.NotApplicable:
+        brief, scope = "", ""
     # Raised by what the review section takes, at most `mergecheck.REVIEW_BRIEF_CHARS`: it goes
     # first and the fence cuts last, so without its room it pushed out the founder's newest words
     # and the card. Any other agent's brief is the size it was; the sum stays within the 10,000

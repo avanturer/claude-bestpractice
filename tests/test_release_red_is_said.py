@@ -47,7 +47,7 @@ def saying_job(all_jobs: dict) -> str:
 
 
 def serial_job(all_jobs: dict) -> str:
-    found = [n for n, b in all_jobs.items() if re.search(r"run: make test\s*$", b, re.M)]
+    found = [n for n, b in all_jobs.items() if re.search(r"run: make test-serial\s*$", b, re.M)]
     assert len(found) == 1, found
     return found[0]
 
@@ -106,7 +106,7 @@ class TestTheSerialRunIsSaidTheSameWay(unittest.TestCase):
         self.assertRegex(all_jobs[serial], r"suite: \$\{\{ steps\.serial\.outcome \}\}")
         # The output reads the step by its id: renamed, the output is empty and nothing reports.
         steps = re.split(r"(?m)^      - ", all_jobs[serial])
-        suite = [s for s in steps if re.search(r"(?m)^        run: make test\s*$", s)]
+        suite = [s for s in steps if re.search(r"(?m)^        run: make test-serial\s*$", s)]
         self.assertEqual(1, len(suite))
         self.assertRegex(suite[0], r"(?m)^        id: serial\s*$")
 

@@ -12,8 +12,9 @@ destroyer of in-context rules (0% -> 30% after one round, 78% after four).
 from __future__ import annotations
 
 import contextlib
-
+import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -84,6 +85,7 @@ def build_record(ctx: GitContext, event: hookio.HookEvent) -> sessions.SessionRe
         model=str(event.raw.get("model") or ""),
         effort=str((event.raw.get("effort") or {}).get("level", "") if isinstance(event.raw.get("effort"), dict) else ""),
         resumed_at=now if resumed else 0.0,
+        snapshot=bool(remembered.get("snapshot")) if remembered.get("baseline_commit") else True,
     )
     sessions.register(ctx, fresh)
     return fresh
@@ -218,6 +220,8 @@ def _swept_line(removed: list) -> str:
 # is the cheapest moment in a session to spend a little — and it is spent nowhere else:
 # every other session start returns nothing from here.
 MAX_RESTORED = 2_400
+# What writing it may take of the start's 30 seconds; past it, the PreCompact one is restored.
+CHECKPOINT_SECONDS = 10
 
 
 def _restored_line(ctx: GitContext, event) -> str:
@@ -229,9 +233,20 @@ def _restored_line(ctx: GitContext, event) -> str:
 
     Only on `compact`. A resume did not lose anything, and a startup has nothing to lose,
     so this costs the always-on budget nothing at all.
+
+    The one PreCompact wrote is written again now, by the same command, and restored as it was
+    only where that fails. A precomputed compaction fires PreCompact when its summary begins and restarts the
+    window minutes later: one chat was handed a checkpoint eight minutes old as what was
+    underway, without the founder's message and the work in between (card 0141).
     """
     if str(event.raw.get("source") or "") != "compact":
         return ""
+    if not store.newest_checkpoint(ctx, event.session_id):
+        return ""
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run([sys.executable, str(Path(__file__).resolve().with_name("checkpoint"))],
+                       input=json.dumps(event.raw), capture_output=True, text=True,
+                       timeout=CHECKPOINT_SECONDS, check=False)
     text = store.newest_checkpoint(ctx, event.session_id)
     if not text:
         return ""
@@ -426,7 +441,7 @@ def _stale_rules_line(ctx: GitContext) -> str:
     )
 
 
-def _worktree_line(ctx: GitContext, cfg, session_id: str = "") -> str:
+def _worktree_line(ctx: GitContext, cfg, session_id: str = "", source: str = "") -> str:
     """Standing instruction, because a refusal is not one.
 
     `EnterWorktree` refuses to act on its own judgement — its description says to use it
@@ -448,6 +463,10 @@ def _worktree_line(ctx: GitContext, cfg, session_id: str = "") -> str:
     working directory, which `EnterWorktree` refuses as "is the current working
     directory". A wasted call, and outside `.claude/worktrees/` it also costs a
     permission prompt the founder then has to answer.
+
+    After a compaction, only to a chat with a tree to go back to. One with none has written
+    nothing here under the rule, and one chat that had only read the main checkout was sent to a
+    tree when its window restarted (card 0141): a write it makes later is refused with the move.
     """
     if not cfg.require_worktree or ctx.is_worktree:
         return ""
@@ -455,6 +474,8 @@ def _worktree_line(ctx: GitContext, cfg, session_id: str = "") -> str:
         standing = worktree.own_tree(ctx, session_id)
     except GitError:
         standing = None
+    if standing is None and source == "compact":
+        return ""
     where = f" `{standing}`" if standing else ""
     return (
         f"\nworktree: work happens in your own worktree{where}, never in this main checkout. "
@@ -549,7 +570,7 @@ def main() -> None:
     # moved, which is every session after the first.
     changed, standing = policy.refresh(ctx, cfg.test_command)
     body += standing
-    line = _worktree_line(ctx, cfg, event.session_id)
+    line = _worktree_line(ctx, cfg, event.session_id, str(event.raw.get("source") or ""))
     body += line
     # Only alongside the rule itself, and only for a tree outside `.claude/worktrees/`: empty
     # for a session already in a worktree, which is not about to be asked anything.

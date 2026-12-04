@@ -212,7 +212,10 @@ def authored_floor(ctx: GitContext, since: str) -> str:
     # session's work — stubs "introduced in this turn" included (#255).
     rising = [commit for commit in dict.fromkeys(stands_on)
               if commit != start and is_ancestor(ctx, start, commit)]
-    return _highest(ctx, start, rising) or since
+    # A snapshot set on an older floor (`sessions.adopt`) is measured from that floor: its own
+    # tree already holds the commits the session made between the floor and its adoption.
+    return _highest(ctx, start, rising) or (since if _taken_on(ctx, since, start) == start
+                                            else start)
 
 
 def _stands_on(ctx: GitContext, start: str, arrived: list[str]) -> list[str]:
@@ -314,6 +317,15 @@ def start_of(ctx: GitContext, since: str) -> str:
     return parents[1] if index.startswith("index on ") else since
 
 
+def _taken_on(ctx: GitContext, since: str, start: str) -> str:
+    """The commit HEAD stood on when the baseline `since` was taken: `start` (`start_of`), but
+    for a snapshot `sessions.adopt` set on an older floor, whose index commit's parent says it."""
+    if start == since:
+        return since
+    return _run(["rev-parse", "--verify", "--quiet", f"{since}^2^1"], ctx.worktree_root,
+                check=False) or start
+
+
 def _carried_from_the_start(ctx: GitContext, since: str, floor: str) -> set[str]:
     """Paths the tree was already carrying at session start, untouched by it since.
 
@@ -331,7 +343,8 @@ def _carried_from_the_start(ctx: GitContext, since: str, floor: str) -> set[str]
                                   ctx.worktree_root)
     if code_mine or code_theirs:
         return set()
-    dirty_then = _status(quiet + ["diff", "--name-only", start, since], ctx.worktree_root)[1]
+    dirty_then = _status(quiet + ["diff", "--name-only", _taken_on(ctx, since, start), since],
+                         ctx.worktree_root)[1]
     return set(dirty_then.splitlines()) - set(mine.splitlines()) - set(theirs.splitlines())
 
 
@@ -532,8 +545,12 @@ def _untracked_at(ctx: GitContext, since: str) -> dict[str, str]:
     return found
 
 
-def stash_baseline(ctx: GitContext) -> str:
+def stash_baseline(ctx: GitContext, floor: str = "") -> str:
     """A SHA covering HEAD plus the dirty working tree, without touching the tree.
+
+    `floor`, an ancestor of HEAD, is where the session's commits are measured from when it is
+    not HEAD (`sessions.adopt`): the snapshot takes it for first parent, or is it, when the
+    tree holds nothing over HEAD.
 
     `git stash create` builds the commit objects and prints the SHA but does not
     modify the index, the working tree, or the stash reflog. Returns HEAD when the
@@ -553,7 +570,23 @@ def stash_baseline(ctx: GitContext) -> str:
     if not (sha and _run(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"],
                          ctx.worktree_root, check=False)):
         sha = ""
-    return _with_untracked(ctx, sha) or sha or ctx.head
+    snapshot = _with_untracked(ctx, sha) or sha or ctx.head
+    return _set_on(ctx, snapshot, floor) if floor and floor != ctx.head else snapshot
+
+
+def _set_on(ctx: GitContext, snapshot: str, floor: str) -> str:
+    """`snapshot` with `floor` for its first parent, its index and untracked parents kept:
+    `start_of` then reads the floor, and `_taken_on` the HEAD the snapshot was taken on.
+    `floor` itself when the tree held nothing over HEAD, or when git would not build it."""
+    if snapshot == ctx.head:
+        return floor
+    root = ctx.worktree_root
+    kept = _run(["rev-list", "--parents", "-n", "1", snapshot], root, check=False).split()[2:]
+    message = _run(["log", "-1", "--format=%B", snapshot], root, check=False) or "WIP"
+    args = ["commit-tree", f"{snapshot}^{{tree}}", "-p", floor]
+    for parent in kept:
+        args += ["-p", parent]
+    return _object(root, args + ["-m", message], {**os.environ, **_BASELINE_IDENTITY}) or floor
 
 
 # How much untracked content a baseline hashes. A session start that reads a gigabyte of

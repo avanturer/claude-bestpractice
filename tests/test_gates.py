@@ -521,10 +521,10 @@ class TestWhatCompactionDestroysIsHandedBack(GateCase):
     fail. Compaction is the largest destroyer of in-context state, so the half that matters
     is the restore."""
 
-    def compacted(self, session: str = "s1"):
+    def compacted(self, session: str = "s1", **extra):
         return self.gate("session-start", {
             "session_id": session, "hook_event_name": "SessionStart",
-            "source": "compact", "cwd": str(self.repo),
+            "source": "compact", "cwd": str(self.repo), **extra,
         })
 
     def context(self, proc) -> str:
@@ -682,7 +682,10 @@ class TestWhatCompactionDestroysIsHandedBack(GateCase):
         if transcript is not None:
             event["transcript_path"] = str(transcript)
         self.gate("checkpoint", event)
-        restored = self.context(self.compacted()).split("RESTORED AFTER COMPACTION")[1]
+        # The harness hands the restart the transcript it handed PreCompact, and the restore is
+        # written again from it (card 0141).
+        handed = {"transcript_path": str(transcript)} if transcript is not None else {}
+        restored = self.context(self.compacted(**handed)).split("RESTORED AFTER COMPACTION")[1]
         return restored.split("## Opening request", 1)[1].split("## Recent turns", 1)[0]
 
     @staticmethod

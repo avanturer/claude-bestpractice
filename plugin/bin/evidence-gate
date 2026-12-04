@@ -448,12 +448,6 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
     landed = set(evidence.landed(ctx, changed))
     loose = [rel for rel in changed if rel not in landed
              and not any(plan.covers(named, rel) for card in mine for named in card.paths)]
-    if loose:
-        # What a merge or a cherry-pick brought is the work of the branch that carried it, not
-        # this session's: on no card of its own, and nothing said of it (card 0133). Asked only
-        # here, as it costs a third of a second in a clone of a hundred branches.
-        brought = brought_in(ctx, rec.baseline_commit, {card.branch for card in plan.load_all(ctx)})
-        loose = [rel for rel in loose if rel not in brought]
     if not loose:
         return ""
     card = held[0] if held else paused
@@ -469,6 +463,17 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
     shown = ", ".join(loose[:SHOWN]) + (f" (+{len(loose) - SHOWN} more)" if len(loose) > SHOWN else "")
     return (f"claude-bestpractice: card {card.id} \"{card.title}\" now names what this session "
             f"wrote and no card of its own did: {shown}.")
+
+
+def _written_here(ctx, rec: sessions.SessionRecord, changed: list[str]) -> list[str]:
+    """`changed` but what a merge or a cherry-pick brought into the tree, which is the work of
+    the branch that carried it: on no card of this session's (card 0133), and no unfinished work
+    of its either (card 0134). The unfinished-work check once read `changed` whole and refused
+    six turns over a hook in a test file another card's planner wrote and a merge brought."""
+    from claude_bestpractice import plan
+
+    brought = brought_in(ctx, rec.baseline_commit, {card.branch for card in plan.load_all(ctx)})
+    return [rel for rel in changed if rel not in brought]
 
 
 def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
@@ -777,7 +782,7 @@ def main() -> None:
     # freely", which made the whole evidence requirement removable with `rm`. And stamped
     # with this CLI where the record is the chat's past, before this turn is written to it
     # as the old process's (`sessions.own_record`, #312).
-    rec = sessions.own_record(ctx, event.session_id)
+    rec = sessions.own_record(ctx, event.session_id, event.transcript_path)
     # A session that went on to another branch is measured from where that one left the trunk.
     rec = sessions.follow_the_branch(ctx, rec)
 
@@ -902,6 +907,9 @@ def main() -> None:
     # tree this Stop saw is named by it.
     floor = authored_floor(ctx, rec.baseline_commit) if rec.baseline_commit else ""
     seen = _seen(ctx, floor, changed)
+    # What the session wrote itself, asked once for the two checks that judge its writing: the
+    # board and the unfinished work. The suite still runs over all of `changed`.
+    written = _written_here(ctx, rec, changed)
 
     problems: list[str] = []
 
@@ -949,7 +957,7 @@ def main() -> None:
             # What the session wrote that no card of its own names goes on its card, and the
             # turn is not refused for it (decision 0144).
             with contextlib.suppress(Exception):
-                said = _put_on_the_board(ctx, rec, changed, paused or unspared, opener)
+                said = _put_on_the_board(ctx, rec, written, paused or unspared, opener)
                 if said:
                     inbox.post(ctx, rec.session_id, said, sender="claude-bestpractice")
 
@@ -976,7 +984,7 @@ def main() -> None:
     # Each still holds when the card is claimed again and finished.
     owed_by_a_finish = False
     if cfg.block_unfinished_work and paused is None and not at_work:
-        unfinished = discipline.introduced(ctx, changed, rec.baseline_commit, floor)
+        unfinished = discipline.introduced(ctx, written, rec.baseline_commit, floor)
         if unfinished:
             problems.append(discipline.render(unfinished))
             owed_by_a_finish = True

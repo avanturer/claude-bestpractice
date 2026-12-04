@@ -593,6 +593,7 @@ class TestARedRecordKeepsItsOwnSuitesNumbers(SuiteCase):
         self.a_suite("web/", 2)
         self.commit("two suites")
 
+        self.before_it_writes("backend/app.py")
         self.write("backend/app.py", "def value():\n    return 2\n")
         self.assertEqual(2, self.stop().returncode, "precondition: backend/ has to go red")
         git(["checkout", "--", "backend/app.py"], self.repo)

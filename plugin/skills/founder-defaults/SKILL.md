@@ -93,6 +93,9 @@ Worktree per session, never the trunk, no conflict markers — all enforced. The
 are not: conventional commit messages, keep a commit to one logical change, and write the
 body when the subject cannot carry the reason.
 
+A push and `gh pr create` are awaited in the script that runs them **[advisory]**: chained in a
+`.then` after the script ended, the pull request step never ran.
+
 ## Delegating to a subagent **[partly enforced]**
 
 Enforced: at merge, a diff past ~100 lines of logic, on a risky path, or changing a test the
@@ -135,7 +138,7 @@ path in a tree with no tests frozen is told so once.
       criteria before any code; then the change against the spec, never shown the
       implementer's report; on a risky path a second pass with the security and data lens. Merge
       the implementer's branch into your tree before sending one on the change: it reviews that
-      tree's diff.
+      tree's diff. Its verdict names the diff id, never a commit sha: `claude-bp diff-id` prints it.
     - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for, checked by
       the suites its files reach; the full check is yours, once, when you integrate: merge its
       branch into the branch your tree has checked out, and push that. On a card with no
@@ -143,8 +146,9 @@ path in a tree with no tests frozen is told so once.
       none passes about 250k of context; backend and mobile are two implementers and an
       integration card with its own e2e test.
     - `bestpractice:web-researcher` (Sonnet, high) — anything only the web answers: a question,
-      a fact-check of many claims, a competitor survey. Never `general-purpose` for that: it
-      starts at about four times the context, every tool loaded, on Opus.
+      a fact-check of many claims, products compared by their pages. Never `general-purpose` for
+      that: it starts at about four times the context, every tool loaded. It has no shell: other
+      repositories' code is read by a `general-purpose` agent with `gh`.
 - **Solo when the founder says so** ("сам", "без агентов"): the planner's and implementer's
   steps are yours, the failing test still first. The merge check still asks for the
   independent reviewer on a large or risky diff: an author misses their own mistakes.
@@ -155,6 +159,13 @@ path in a tree with no tests frozen is told so once.
   repository before it reads a line of the answer, and three searching the same tree
   return the same answer three times: one agent per stream of work. Nothing counts them
   (decision 0145); every agent is told so when it starts.
+- **One agent searches GitHub, one `gh search` at a time** **[advisory]**: through `Promise.all`,
+  ~40 calls hit HTTP 403 (GitHub allows 30 searches a minute, 10 of code). Clone a repository
+  shallow and read it on disk rather than search it call by call.
+- **An agent that runs the app gets `isolation: "worktree"`** **[advisory]**: one told to run
+  `make demo` left its files in the founder's tree.
+- **Say what nobody read** **[advisory]**: a summary of a fan-out names the sources no agent
+  opened, and says "read everything" only where each was read.
 - **Delegate a QUESTION, not a chapter.** An agent that comes back with a conclusion has
   earned its context. One that comes back with the files it read has spent it.
 

@@ -1,5 +1,91 @@
 # Changelog
 
+## v2.29.7
+
+- **`make test` runs the suite across shards** (card 0142): it was `unittest discover` in one
+  process, about twenty minutes (and `make check` with it), while `tools/run_tests.py` ran the
+  same classes in about two; `make test` and `make check` now run it, and still record a pass on
+  a clean tree for check-fast to skip. The one-process run, where state leaking between tests
+  shows, is `make test-serial`, which the release's `serial` job runs; `make test-fast` is gone,
+  being what `make test` now is.
+- **The restore after a compaction is the chat as it is when the window restarts** (card 0141):
+  a chat that began outside the repository and entered it later had its founder's words kept
+  there from a later aside on, so the restore and every agent's brief named that aside as the
+  opening request; the record (`verbatim.keep`) now opens with the chat's first message, read
+  off the head of its transcript (`founder.first_message`), and a record that began late is
+  mended at the founder's next message. A precomputed compaction fires PreCompact when its
+  summary begins and restarts the window minutes later, and that early checkpoint was restored
+  as current; session-start now writes it again at the restart, with the same command. After a
+  compaction the worktree line goes only to a chat with a tree to go back to, not to one that
+  only read the main checkout. A failed run of the changed tests names the files it ran instead
+  of "the card's tests", which a chat holding no card was told.
+- **A chat that enters another repository only to read there no longer gets a card filed for
+  files it never wrote** (card 0135): a hook that finds no record of the chat in a tree adopts
+  it (`sessions.adopt`) with the branch point for a baseline, a bare commit recording nothing of
+  the tree, so every untracked or edited file there and every commit of the branch read as the
+  chat's, and its Stop filed them and ran that repository's suite. An adopted baseline is now the
+  snapshot session-start takes (`gitctx.stash_baseline`), set on the newest first-parent commit
+  older than the chat's first transcript entry (the branch point where no transcript says), so
+  the chat's own commits stay its work. Records say so (`SessionRecord.snapshot`); one an
+  older version wrote is re-snapshotted once at its next hook, and what that chat wrote in that
+  tree before it is not verified that once. A line that starts with `cd <tree>` from outside
+  every repository is placed in that tree (`hookio.placed`), so the chat is adopted there before
+  the line writes; a script that writes into a repository by absolute path, never cd'ing in,
+  still has its first write there read as what the tree held. Cards already filed in another
+  repository stay (Tier A); withdraw them there.
+
+- **Two cards merged into one release branch no longer conflict in CHANGELOG.md or the decisions
+  index** (card 0139): every card adds a bullet under the same heading, and every decision
+  rewrites the tail of `.claude/rules/decisions-index.md`, so the second merge into a release
+  branch stopped on a conflict the main session resolved by hand. This repository's
+  `.gitattributes` merges both with `merge=union`: each side's lines are kept whole, ours
+  first, and a heading both sides added once. A line both sides changed differently is kept
+  twice, and the index's "older" count can be off by one until `claude-bp-knowledge index`
+  (`make knowledge`) rebuilds it. This repository only; nothing to repair.
+- **The Stop no longer refuses a turn as unfinished work over a file a merge brought in, or over
+  a method with only a docstring or `pass` that a class in the same file overrides** (card 0134):
+  on 04.12 it refused six turns with "empty-function — before_the_rules() has no body" on a test
+  file another card's planner wrote, which a `git merge` brought into the session's tree; the
+  method is a hook a subclass beside it fills in. What `gitctx.brought_in` finds (card 0133) is
+  now taken out once, before both checks that judge the session's own writing, the board and the
+  unfinished work; the suite still runs over every changed file. `discipline.python_stubs` skips a
+  method that a class in the same module overrides, down any line of subclasses, as it skips a
+  `Protocol`'s methods; the overriding method and a method nothing overrides are still checked.
+  No repair: nothing is stored.
+- **The state gate lets `python3 -m json.tool <file>` read a state file** (card 0140): it took every
+  Python run for a writer of each word it named and refused `python3 -m json.tool
+  .git/claude-bestpractice/reviews/<branch>.json`, which only reads. `shellcmd.module_run` reads
+  `python -m <module>` as the module runs it, and `pre-tool` reads json.tool (and `json`, its 3.14
+  name) by its grammar, `[infile [outfile]]`: one operand passes, a second one (the output file) is
+  still refused, as is any other module, `-c` or a script. No repair: nothing stored changes.
+- **`claude-bp diff-id` prints the id of this tree's diff that a reviewer's verdict names**, read
+  by `mergecheck.patch_of` as the merge gate reads it (card 0137): a reviewer named a commit sha,
+  the gate refused its verdict, and the session rebuilt the id from `git patch-id` by reading the
+  module. The founder-defaults skill now sends other repositories' code to a `general-purpose`
+  agent with `gh` rather than web-researcher (which has no shell), no longer calls
+  `general-purpose` Opus, and says: one agent searches GitHub one call at a time (a
+  `Promise.all` of `gh search` hit HTTP 403), an agent that runs the app gets `isolation:
+  "worktree"`, a summary names what nobody read, and a push and `gh pr create` are awaited in
+  their script. Nothing to repair: a new command and advisory text.
+- **An agent started where the session's folder is no git repository is told how to delegate, and
+  a subagent's Poll is never refused** (card 0136). `subagent-brief` let `NotApplicable` from
+  `hookio.repo()` end the hook before anything was said, so in such a folder every agent started
+  with an empty context, without the one-agent-per-stream line that needs no repository; now only
+  the brief, the review scope, the card and the founder's words are skipped there. The empty-Poll
+  refusal (decision 0171) now holds for the session's own loop alone (no `agentId` on the call): a
+  subagent's own agents' results reach it within its turn, and the end of its turn hands it back
+  to its parent, so a subagent refused while nine of its agents ran slept on their output files
+  and woke its parent three more times. No repair: neither keeps any state.
+- **The push after a green check no longer runs the suite or the replay again** (card 0138): the
+  v2.29.5 push started 16 s after a green `make check` on the same HEAD and paid ten more minutes,
+  and in the v2.29.6 push `replay-if-gates` alone ran about ten. A whole-suite run (`make test`,
+  `test-fast`, check-fast's) that passes on a tree with nothing uncommitted writes `HEAD^{tree}` to
+  `suite-passed` in the git common dir, and check-fast's suite skips a tree written there;
+  `tools/replay.py --sources` remembers a pass by the content of the gate sources here and on
+  origin/main, and `replay-if-gates` (`--once`) skips a set already passed. Keyed by content, never
+  by time: one edit, an uncommitted file or a moved trunk runs it again. Repository tooling only;
+  nothing under `plugin/` changed.
+
 ## v2.29.6
 
 - **A merge or a cherry-pick into the session's tree no longer files the merged branch's files on

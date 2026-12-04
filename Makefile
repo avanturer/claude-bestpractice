@@ -1,11 +1,11 @@
-.PHONY: check check-gates test-part check-fast replay replay-if-gates refusals checkup test test-fast test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-gates test-part check-fast replay replay-if-gates refusals checkup test test-serial test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
 
 help:
 	@echo "make check   - everything CI runs: lint, tests, doctor, budget"
-	@echo "make test    - unit and end-to-end tests, one process (this is the gate)"
-	@echo "make test-fast - the same tests across shards, for the edit loop only"
+	@echo "make test    - unit and end-to-end tests, across shards (tools/run_tests.py)"
+	@echo "make test-serial - the same tests in one process, where state leaking between tests shows"
 	@echo "make check-fast - every cheap check plus the sharded suite (~3 min, ~10 when a gate parser changed and the replay runs; not the gate)"
 	@echo "make replay     - this tree's gates vs the trunk's over the machine's real calls"
 	@echo "make refusals   - each gate's refusals in two weeks of real sessions, and how many look wrong"
@@ -70,8 +70,32 @@ knowledge:
 	@$(PY) plugin/bin/claude-bp-knowledge index >/dev/null
 	@$(PY) plugin/bin/claude-bp-knowledge validate
 
+# The suite across shards, one per CPU (tools/run_tests.py): about two minutes on 24 threads where
+# one process took twenty (card 0142). A failing shard prints its unittest log, which names the test
+# and its error, and the exit is 1.
 test: needs-pytest
-	@$(PY) -X utf8 -m unittest discover -s tests -t tests
+	@tree="$$($(CLEAN_TREE))"; $(PY) -X utf8 tools/run_tests.py && $(SUITE_PASSED_ON)
+
+# The suite in one process, the only run in which state leaking between tests shows. The release's
+# `serial` job runs it beside the tag (decision 0157); here, to chase a failure only it shows.
+test-serial: needs-pytest
+	@tree="$$($(CLEAN_TREE))"; $(PY) -X utf8 -m unittest discover -s tests -t tests && $(SUITE_PASSED_ON)
+
+# The suite once per tree (card 0138). A whole-suite run that passes on a tree with nothing
+# uncommitted writes `HEAD^{tree}` to `suite-passed` in the git common dir, and check-fast's suite,
+# the one the pre-push hook runs, skips a tree written there: the v2.29.5 push started 16 s after
+# a green `make check` on the same HEAD and ran the suite again for ten minutes. The hash is the
+# content, so one edit, an uncommitted or untracked file, or a commit landing while it ran, and it
+# runs again. A pass on any Python covers check-fast's run on the release's: the release workflow
+# runs the suite on that Python before it cuts a tag (decision 0157), and the card asks that a
+# green `make check` be enough to push. `make test` and `make test-serial` record and never skip.
+# Not the plugin's green record: that is what the plugin watched, and a pass a session reports is
+# never written there (decision 0013); this is the project's own, read by its own check.
+CLEAN_TREE = git status --porcelain 2>/dev/null | grep -q . || git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null
+SUITE_PASSED = "$$(git rev-parse --git-common-dir)/suite-passed"
+SUITE_PASSED_ON = { if [ -n "$$tree" ] && [ "$$($(CLEAN_TREE))" = "$$tree" ]; then \
+	{ tail -n 49 $(SUITE_PASSED) 2>/dev/null; echo "$$tree"; } > $(SUITE_PASSED).new && \
+	mv $(SUITE_PASSED).new $(SUITE_PASSED); fi || true; }
 
 # The plugin imports only the standard library; its SUITE does not. Several tests build a
 # throwaway project and require the Stop gate to drive `python3 -m pytest` over it, which is
@@ -93,12 +117,6 @@ needs-pytest:
 		echo "      $(PY) -m pip install pytest-xdist" >&2; \
 		exit 1; }
 
-# For iterating, never for deciding. One process is what lets the suite catch state
-# leaking between tests, and sharding is precisely what hides it — so `check` keeps
-# the serial run and this exists to shorten the loop before you get there.
-test-fast: needs-pytest
-	@$(PY) tools/run_tests.py
-
 # The sharded suite, once, under the Python the release workflow runs, read off release.yml: 3.10,
 # the floor the README declares, so what passes here passes where the tag is cut and on the oldest
 # Python a founder runs. v2.24.0 and v2.25.0 cut no tag: argparse below 3.12 refused
@@ -108,12 +126,15 @@ test-fast: needs-pytest
 # Through uv, which fetches that Python once; without uv on `python3`, and it says so.
 RELEASE_PY := $(shell sed -n 's/.*python-version: *"\([0-9.]*\)".*/\1/p' .github/workflows/release.yml | head -1)
 test-release-python:
-	@if command -v uv >/dev/null 2>&1; then \
+	@tree="$$($(CLEAN_TREE))"; \
+	if [ -n "$$tree" ] && grep -qsx "$$tree" $(SUITE_PASSED); then \
+		echo "test-release-python: the suite already passed on this tree, skipped ('make test' runs it)"; \
+	elif command -v uv >/dev/null 2>&1; then \
 		echo "test-release-python: the suite on Python $(RELEASE_PY), as the release runs it"; \
-		uv run -q --python $(RELEASE_PY) --with pytest --with pytest-xdist python tools/run_tests.py; \
+		uv run -q --python $(RELEASE_PY) --with pytest --with pytest-xdist python tools/run_tests.py && $(SUITE_PASSED_ON); \
 	else \
 		echo "test-release-python: no uv here, so the suite runs on $(PY), not Python $(RELEASE_PY) as the release runs it"; \
-		$(PY) tools/run_tests.py; \
+		$(PY) tools/run_tests.py && $(SUITE_PASSED_ON); \
 	fi
 
 # The hooks module's own tests (plugin/tests/*.test.ts), run by Claude Code's mod runner: nothing
@@ -142,7 +163,7 @@ check-fast: lint docs slop polyglot knowledge shipped manifests doctor replay-if
 # weeks, in every project: a call refused here that the trunk let through fails it. Reads the
 # transcripts under ~/.claude/projects and sends nothing anywhere; with none, as in CI, passes.
 replay:
-	@$(PY) tools/replay.py
+	@$(PY) tools/replay.py --sources $(REPLAY_WHEN)
 
 # The founder's measure of a stable plugin: refusals per rule over two weeks of this machine's
 # sessions, and the share where the session retried the same call or the founder had to speak.
@@ -155,14 +176,16 @@ refusals:
 # or the Makefile cannot move an answer and skips it. Since card 0071 `check-fast` replays only
 # where one of these changed from origin/main: the replay reads every transcript on the machine
 # (about six minutes on 9.5 GB in December 2026, growing with them). `make replay` and the release
-# (RELEASING.md) run it whatever changed; with no origin/main it runs too.
+# (RELEASING.md) run it whatever changed; with no origin/main it runs too. Both remember a pass by
+# the content of these paths here and on origin/main, and here `--once` skips a set already passed:
+# in the v2.29.6 push this target alone ran about ten minutes (card 0138).
 REPLAY_WHEN := plugin/bin/pre-tool plugin/lib/claude_bestpractice tools/replay.py \
 	tools/replay-accepted.json
 replay-if-gates:
 	@if git diff --quiet origin/main -- $(REPLAY_WHEN) 2>/dev/null; then \
 		echo "replay: no gate parser changed from origin/main, skipped ('make replay' runs it)"; \
 	else \
-		$(PY) tools/replay.py; \
+		$(PY) tools/replay.py --once --sources $(REPLAY_WHEN); \
 	fi
 
 # The release's end-to-end step (decision 0130): headless sessions of this tree's plugin on

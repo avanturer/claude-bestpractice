@@ -1215,6 +1215,22 @@ def only_reads(argv: list[str]) -> bool:
     return name in READ_ONLY and not opens_a_door(name, args)
 
 
+# The name a Python goes by.
+_PYTHON = re.compile(r"python(?:\d+(?:\.\d+)?)?")
+
+
+def module_run(argv: list[str]) -> list[str] | None:
+    """`python3 -m json.tool f` as the module runs it, `["json.tool", "f"]`, so a gate reads the
+    module's words by its own grammar as it reads a program's (card 0140); None for anything else.
+    `-m` must be Python's first word: a flag before it is code run all the same (`-i` runs what
+    stdin holds once the module returns), so none is taken."""
+    if not argv or not _PYTHON.fullmatch(program_name(argv[0])):
+        return None
+    if argv[1:2] == ["-m"]:
+        return argv[2:] or None
+    return [argv[1][2:], *argv[2:]] if len(argv) > 1 and argv[1].startswith("-m") else None
+
+
 def acting(line: str) -> list[list[str]]:
     """The commands in `line` that could do something, readers dropped.
 
