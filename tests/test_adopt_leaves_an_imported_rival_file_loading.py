@@ -1,9 +1,10 @@
-"""Card 0132, review round 1: a rival tool's file the project's CLAUDE.md imports is loaded.
+"""Card 0132: `claude-bp adopt` never offers a rival tool's file an instruction file imports.
 
-`competing_instructions` offered `.cursorrules` for `claudeMdExcludes` whatever loaded it, but a
-CLAUDE.md that says `@.cursorrules` makes Claude Code load it (`knowledge.at_launch` lists it),
-and `claudeMdExcludes` drops an imported file: following adopt removed those rules. A lone
-`.cursorrules`, which Claude Code 2.1.336 never loads, is still offered.
+`competing_instructions` offered `.cursorrules` and `.windsurfrules` for `claudeMdExcludes`
+whatever loaded them. Claude Code 2.1.336 loads neither on its own, only where an instruction file
+imports it (`@.cursorrules` in CLAUDE.md, a rule, .claude/CLAUDE.md, ~/.claude/CLAUDE.md), and
+`claudeMdExcludes` drops an imported file: following adopt removed those rules. Since then adopt
+offers no rival file at all; this keeps the imported shapes from coming back.
 """
 
 from __future__ import annotations
@@ -21,30 +22,19 @@ def rules_of(size: int) -> str:
 
 
 class TestAdoptLeavesAnImportedRivalFileLoading(RepoCase):
-    def adopt(self) -> str:
+    def test_a_rival_file_an_instruction_file_imports_is_not_offered(self):
+        self.write("CLAUDE.md", "Rules: @.cursorrules\n")
+        self.write(".claude/rules/editor.md", "Editor rules: @../../.windsurfrules\n")
+        self.write(".cursorrules", rules_of(3180))
+        self.write(".windsurfrules", rules_of(3180))
+        self.commit("instructions")
+
         proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "adopt", "--dry-run"],
                               capture_output=True, text=True, cwd=str(self.repo),
                               timeout=120, check=False)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
-        return proc.stdout
-
-    def test_a_cursorrules_the_claude_md_imports_is_not_offered(self):
-        self.write("CLAUDE.md", "Rules: @.cursorrules\n")
-        self.write(".cursorrules", rules_of(3180))
-        self.commit("instructions")
-
-        out = self.adopt()
-        self.assertNotIn(".cursorrules", out, f"adopt offered a file CLAUDE.md imports:\n{out}")
-        self.assertNotIn("exclude", out)
-
-    def test_a_lone_cursorrules_is_still_offered(self):
-        self.write(".cursorrules", rules_of(3180))
-        self.commit("instructions")
-
-        out = self.adopt()
-        lines = out.splitlines()
-        at = next(i for i, line in enumerate(lines) if ".cursorrules" in line)
-        self.assertRegex(lines[at + 1], r"^\s*->\s*exclude\b", out)
+        for name in (".cursorrules", ".windsurfrules", "claudeMdExcludes", "exclude"):
+            self.assertNotIn(name, proc.stdout, f"adopt offered a file an instruction file imports:\n{proc.stdout}")
 
 
 if __name__ == "__main__":
