@@ -782,7 +782,7 @@ def main() -> None:
     # freely", which made the whole evidence requirement removable with `rm`. And stamped
     # with this CLI where the record is the chat's past, before this turn is written to it
     # as the old process's (`sessions.own_record`, #312).
-    rec = sessions.own_record(ctx, event.session_id)
+    rec = sessions.own_record(ctx, event.session_id, event.transcript_path)
     # A session that went on to another branch is measured from where that one left the trunk.
     rec = sessions.follow_the_branch(ctx, rec)
 

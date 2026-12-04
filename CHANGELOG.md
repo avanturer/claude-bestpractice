@@ -2,6 +2,18 @@
 
 ## v2.29.7
 
+- **A chat that enters another repository only to read there no longer gets a card filed for
+  files it never wrote** (card 0135): a hook that finds no record of the chat in a tree adopts
+  it (`sessions.adopt`) with the branch point for a baseline, a bare commit recording nothing of
+  the tree, so every untracked or edited file there and every commit of the branch read as the
+  chat's, and its Stop filed them and ran that repository's suite. An adopted baseline is now the
+  snapshot session-start takes (`gitctx.stash_baseline`), set on the newest first-parent commit
+  older than the chat's first transcript entry (the branch point where no transcript says), so
+  the chat's own commits stay its work. Records say so (`SessionRecord.snapshot`); one an
+  older version wrote is re-snapshotted once at its next hook, and what that chat wrote in that
+  tree before it is not verified that once. Cards already filed in another repository stay
+  (Tier A); withdraw them there.
+
 - **Two cards merged into one release branch no longer conflict in CHANGELOG.md or the decisions
   index** (card 0139): every card adds a bullet under the same heading, and every decision
   rewrites the tail of `.claude/rules/decisions-index.md`, so the second merge into a release

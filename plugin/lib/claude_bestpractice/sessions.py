@@ -138,6 +138,11 @@ class SessionRecord:
     # `resume`. A record of the chat's that another process wrote before then is its past
     # (`_resumed_past`), however alive that process still is.
     resumed_at: float = 0.0
+    # Whether `baseline_commit` is a snapshot of the tree as the session found it
+    # (`gitctx.stash_baseline`): set by session-start and `adopt`. A record without it, one a
+    # version before 2.29.7 adopted with a bare commit, read every file the tree held as the
+    # session's, and is re-adopted once by `own_record` (card 0135).
+    snapshot: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -610,7 +615,7 @@ def taken_back_from_the_past(ctx: GitContext) -> int:
     return moved
 
 
-def own_record(ctx: GitContext, session_id: str) -> SessionRecord:
+def own_record(ctx: GitContext, session_id: str, transcript: str = "") -> SessionRecord:
     """The record of the session whose hook is running, as that hook is about to write it:
     registered where it has none (`adopt`), stamped with this CLI where its stamp is stale or
     the chat's past (`restamped`).
@@ -621,7 +626,31 @@ def own_record(ctx: GitContext, session_id: str) -> SessionRecord:
     from then on (#312).
     """
     rec = get(ctx, session_id)
-    return adopt(ctx, session_id) if rec is None else restamped(ctx, rec)
+    if rec is None:
+        return adopt(ctx, session_id, transcript)
+    if not rec.snapshot:
+        rec = _snapshot_taken(ctx, rec, transcript)
+    return restamped(ctx, rec)
+
+
+def _snapshot_taken(ctx: GitContext, rec: SessionRecord, transcript: str) -> SessionRecord:
+    """`rec` with the baseline `adopt` takes, of the tree as it is now. For a record an older
+    version wrote, once: what the session wrote here before this is not verified that once."""
+    baseline = _snapshot(ctx, transcript)
+
+    def change(current: SessionRecord) -> None:
+        if not current.snapshot:
+            current.baseline_commit, current.snapshot = baseline, True
+
+    return _rewrite(ctx, rec.session_id, change, beat=False) or rec
+
+
+def _snapshot(ctx: GitContext, transcript: str) -> str:
+    """What the tree holds now, set on the newest commit made before the chat began
+    (`began_on`), or on the branch point where no transcript says when."""
+    from .gitctx import stash_baseline
+
+    return stash_baseline(ctx, began_on(ctx, transcript) or branch_point(ctx))
 
 
 def branch_point(ctx: GitContext) -> str:
@@ -638,7 +667,37 @@ def branch_point(ctx: GitContext) -> str:
     return fork_point(ctx) or ctx.head
 
 
-def adopt(ctx: GitContext, session_id: str) -> SessionRecord:
+def began_on(ctx: GitContext, transcript: str) -> str:
+    """The newest commit on HEAD's first-parent chain committed before the chat's first
+    transcript entry; "" when the transcript says no time or no commit is that old."""
+    from .gitctx import _run
+
+    began = _began(transcript)
+    if not began or not ctx.head:
+        return ""
+    return _run(["rev-list", "--first-parent", "-n", "1", f"--before=@{int(began)}", "HEAD"],
+                ctx.worktree_root, check=False).strip()
+
+
+def _began(transcript: str) -> float:
+    """When the chat began: the first timestamp its transcript holds, in its first lines; 0.0
+    when none can be read."""
+    from datetime import datetime
+
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as handle:
+            for _, line in zip(range(50), handle):
+                try:
+                    stamp = json.loads(line).get("timestamp")
+                    return datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+                except (ValueError, AttributeError, TypeError):
+                    continue
+    except OSError:
+        return 0.0
+    return 0.0
+
+
+def adopt(ctx: GitContext, session_id: str, transcript: str = "") -> SessionRecord:
     """Re-register a session whose record is missing, and keep enforcing.
 
     A gate that finds no record has two options and only one of them is defensible.
@@ -651,6 +710,13 @@ def adopt(ctx: GitContext, session_id: str) -> SessionRecord:
     suite. So the fallback is the branch point, which over-reports rather than
     under-reports — and for a fail-closed gate, demanding evidence for slightly too much
     is the survivable direction.
+
+    And what the tree held when the hook first saw the chat in it is not the chat's: a chat
+    started outside a repository that only read in it had every untracked and edited file
+    there filed on a card in its name, and every commit of the branch (card 0135). So the
+    baseline is the snapshot session-start takes (`gitctx.stash_baseline`), set on the newest
+    commit made before the chat began (`began_on`, its `transcript`), and on the branch
+    point where no transcript says when: the chat's own commits stay its work.
     """
     pid, trust = resolve_owner()
     rec = SessionRecord(
@@ -659,9 +725,10 @@ def adopt(ctx: GitContext, session_id: str) -> SessionRecord:
         pid_trust=trust,
         worktree=ctx.worktree_root.as_posix(),
         branch=ctx.branch,
-        baseline_commit=branch_point(ctx),
+        baseline_commit=_snapshot(ctx, transcript),
         started_at=time.time(),
         heartbeat_at=time.time(),
+        snapshot=True,
     )
     register(ctx, rec)
     return _with_its_instruction(ctx, rec)
@@ -929,6 +996,7 @@ def reap(ctx: GitContext, exclude: str | None = None) -> list[SessionRecord]:
                     "pid": rec.pid,
                     "reaped_at": time.time(),
                     "baseline_commit": rec.baseline_commit,
+                    "snapshot": rec.snapshot,
                     "task_statement": rec.task_statement,
                     "task_paths": rec.task_paths,
                 },

@@ -427,6 +427,18 @@ class RepoCase(unittest.TestCase):
         )
 
 
+    def before_it_writes(self, relpath: str, session_id: str = "s1", cwd=None):
+        """The `pre-tool` call Claude Code makes before the chat's Write of `relpath`: a hook
+        that sees the chat before it writes, as every real write is seen. A chat's first hook
+        in a tree takes the tree as it finds it for its baseline (card 0135), so a fixture that
+        writes and then fires the chat's first Stop models nothing that happens."""
+        where = cwd or self.repo
+        return self.run_hook("pre-tool", {
+            "session_id": session_id, "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": str(Path(where) / relpath), "content": ""},
+        }, cwd=where)
+
+
 def hooks_at_once(name: str, events: list[dict], cwd, env: dict | None = None) -> list[str]:
     """One gate per event, all in the same instant: what each printed.
 

@@ -1937,7 +1937,7 @@ def main() -> None:
     # a restart, or the chat's CLI from before a resume, is this session's all the same: its
     # own hook is running. Left as it was, every sibling read the live chat as dead and its
     # card as theirs to take, and the chat read its own tree as another process's (#312).
-    rec = sessions.own_record(ctx, event.session_id)
+    rec = sessions.own_record(ctx, event.session_id, event.transcript_path)
 
     # What another session needed this one to know, delivered into this session's own
     # inbox before the call it is about to make. The board is injected once at session
