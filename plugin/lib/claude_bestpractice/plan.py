@@ -123,7 +123,8 @@ class Task:
     # otherwise, so the board can say where the work actually is.
     worktree: str = ""
     # The harness session this card was opened for at its first write (`claim_for`), or, before
-    # 2.29.0, by a founder's message. Empty on every other card.
+    # 2.29.0, by a founder's message; on a card `claude-bp-plan add` or `park` filed, the session
+    # that filed it. Empty on every other card, which no chat's write is put on (`covering`).
     opened_by: str = ""
     # The session that paused this card, while it is paused. A pause hands the work back,
     # so the owner goes; this is what still says whose turn ended on it (#264).
@@ -1884,14 +1885,34 @@ def covering(ctx: GitContext, session_id: str, paths: list[str]) -> Task | None:
     `mobile/src/components/product` was refused, and the refusal sent it to update the card a
     founder's reply had just opened, while the lead's card naming that directory waited in
     `next`, its claim lost behind `| tail -1` (#368).
+
+    Only the chat's own: in `next` a card it filed, in `paused` one it set down (`_the_chats`).
+    Another chat's card naming `tests` and `docs` was claimed for a planner's new test, the chat's
+    later writes went on it and its agents were briefed under it, while the card the planner had
+    filed for the work waited unclaimed (card 0151). A card with no record of who filed it is no
+    chat's; `claim` by its number still hands any of them over.
     """
     if not paths:
         return None
-    for state in (NEXT, PAUSED):
+    ours = _the_chats(ctx, session_id)
+    for state, whose in ((NEXT, "opened_by"), (PAUSED, "paused_by")):
         for card in load_all(ctx, state):
-            if carried_by(card, paths) and _claimable(ctx, card.id, session_id)[0] is not None:
+            if (ours(getattr(card, whose)) and carried_by(card, paths)
+                    and _claimable(ctx, card.id, session_id)[0] is not None):
                 return card
     return None
+
+
+def _the_chats(ctx: GitContext, session_id: str):
+    """Is an id this chat's: one this session has had, or any its harness id composed, in any
+    tree, or that harness id itself (a founder's message opens a card under it). The chat is its
+    lead and every agent it starts (`sessions.identities`), as `to_take_back` reads it."""
+    from . import hookio, sessions
+
+    harness = hookio.harness_of(session_id, str(ctx.worktree_root))
+    mine = sessions.identities(ctx, session_id)
+    return lambda who: bool(who) and (who in mine or (bool(harness) and (
+        who == harness or hookio.composed_from(who, harness))))
 
 
 # What a card the gate files for a session says it is done by: the founder's words are all that
