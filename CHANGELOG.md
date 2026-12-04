@@ -35,6 +35,8 @@
   directories and now leaves at most one, a detached `claude-bp-report send` writing after its
   test. Repair `0076-take-out-what-the-doctor-left` (revision 2), on Windows, also removes the
   directories the tests made there untouched for an hour, by each `mkdtemp` prefix of 2.29.4.
+  It puts the registry and Start menu right first, then removes folders for 8 s of each session
+  start (`_TEMP_DIRS_BUDGET`; the hook is killed at 30 s) and stays pending until none is left.
 - **`make manifests` passes on Claude Code 2.1.336 with `bin/` kept** (card 0127, decision 0177):
   2.1.336's `claude plugin validate` warns "bin: claude.ai refuses a plugin with files in its
   bin/ folder", and `--strict` failed check-fast, check and the pre-push on every branch.
