@@ -397,18 +397,22 @@ def brought_in(ctx: GitContext, since: str, branches: set[str]) -> set[str]:
     the session's own writing, and the Stop put it on whichever card the session held first.
     Read off the commits HEAD's first-parent chain holds since the floor, never the reflog:
 
-    - a merge commit brings what it changed against its first parent, but a file it differs
-      from every parent in, a conflict the session resolved, which is its own;
+    - a merge commit brings everything it changed against its first parent, a conflict the
+      session resolved in it included: git's "differs from every parent" (`diff-tree -c`) also
+      names a file it joined cleanly from two merged branches, as every card's CHANGELOG.md;
     - a fast-forward leaves the tip of `branches` (the branches the cards name; never the one
-      checked out) on the chain, and every commit up to it is that branch's. The graph cannot
-      tell a session's commit an implementer's branch was cut from from one the branch made;
-      such a commit reads as the branch's until the branch moves on;
+      checked out) on the chain, and every commit up to it is that branch's;
     - a commit is picked when another local branch holds a commit of a DIFFERENT sha with the
       same patch id: a backup branch at the session's own commit holds the same sha.
 
     Every other commit, and every change in the tree over HEAD, is the session's own, and a
     path it wrote is never in the answer. Empty when git cannot say, which leaves every path
     the session's, as before.
+
+    Two limits the graph sets, each losing only what the session committed with no Stop in
+    between, as a Stop before files it: a commit of the session's that an implementer's branch
+    was cut from and then fast-forwarded onto reads as that branch's; after a rebase, a backup
+    branch holding the old commits makes the rebased ones read as picked.
     """
     if not since or not ctx.head:
         return set()
@@ -418,7 +422,7 @@ def brought_in(ctx: GitContext, since: str, branches: set[str]) -> set[str]:
     picked = _picked(ctx, {sha: names for sha, parents, names in chain[fast_forwarded + 1:]
                            if len(parents) == 1 and names})
     brought: set[str] = set()
-    own = _resolved_by_hand(ctx, merges) | _written_over_head(ctx)
+    own = _written_over_head(ctx)
     for at, (sha, _, names) in enumerate(chain):
         if at <= fast_forwarded or sha in merges or sha in picked:
             brought |= names
@@ -451,15 +455,6 @@ def _fast_forwarded(ctx: GitContext, chain: list, branches: set[str]) -> int:
     named = branches - {ctx.branch, ""}
     tips = {line.partition(" ")[0] for line in heads if line.partition(" ")[2] in named}
     return max((at for at, (sha, _, _) in enumerate(chain) if sha in tips), default=-1)
-
-
-def _resolved_by_hand(ctx: GitContext, merges: list[str]) -> set[str]:
-    """The paths each of `merges` differs from every parent in: conflicts the session resolved."""
-    if not merges:
-        return set()
-    said = _fed(["-c", "core.quotePath=false", "diff-tree", "--no-commit-id", "-c", "-r",
-                 "--name-only", "--stdin"], ctx.worktree_root, "".join(f"{sha}\n" for sha in merges))
-    return {rel for rel in said.splitlines() if rel}
 
 
 def _written_over_head(ctx: GitContext) -> set[str]:
