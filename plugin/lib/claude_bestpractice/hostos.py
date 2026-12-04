@@ -269,13 +269,14 @@ def stop(pid: int, force: bool = False) -> None:
         os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
 
 
-def kill_group(pid: int) -> bool:
-    """SIGKILL the process group `pid` leads. False where there are no process groups (Windows),
-    and the caller ends the process itself."""
+def kill_group(pid: int, force: bool = True) -> bool:
+    """SIGKILL the process group `pid` leads, or ask it to end (SIGTERM) where not `force`, as a
+    shell's `kill -TERM -<group>` does. False where there are no process groups (Windows), and
+    the caller ends the process itself."""
     if not _posix():
         return False
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pid, signal.SIGKILL)
+        os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
     return True
 
 
