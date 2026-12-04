@@ -519,7 +519,9 @@ def placed(event: HookEvent, written: Callable[[str], Iterable[Path]] = lambda _
     no repository, and the call went through unjudged.
     """
     cwd = event.cwd or os.getcwd()
-    place = _where_the_shell_is(cwd) or _where_it_writes(written(cwd))
+    moved = _moved_to(event, cwd)
+    place = _where_the_shell_is(cwd) or (moved and _where_the_shell_is(moved)) or \
+        _where_it_writes(written(cwd))
     if place:
         return replace(event, place=place)
     for where in (os.environ.get("CLAUDE_PROJECT_DIR", ""), _last_worked_in(event.transcript_path)):
@@ -527,6 +529,26 @@ def placed(event: HookEvent, written: Callable[[str], Iterable[Path]] = lambda _
         if tree:
             return replace(event, place=tree)
     return replace(event, place=cwd)
+
+
+def _moved_to(event: HookEvent, cwd: str) -> str:
+    """The directory the `cd`s a shell line starts with move it to; "" for none, or one only the
+    shell can name (`cd -`, `cd $DIR`). A chat standing outside every repository that ran
+    `cd /repo && python3 gen.py` was placed outside, no record of it was made in /repo before
+    gen.py wrote there, and the Stop took what it wrote for what the tree held (card 0135)."""
+    from . import shellcmd
+
+    if event.tool_name != "Bash":
+        return ""
+    here = ""
+    for argv in shellcmd.commands(str(event.tool_input.get("command") or "")):
+        if argv[0] != "cd":
+            break
+        named = [word for word in argv[1:] if not word.startswith("-")]
+        if len(named) != 1 or "$" in named[0] or "`" in named[0]:
+            return ""
+        here = os.path.join(here or cwd, os.path.expanduser(named[0]))
+    return here
 
 
 # Tier A and Tier B by where they live, in any case: a folder named like the plugin is not them.
