@@ -609,7 +609,7 @@ Each is a switch you say: `compress_output off`, `subagent_min_model off`, `lint
 hook entries into a labelled block with a backup, and tells you exactly which competing
 plugins to disable. Reversible with `--restore`. It never deletes another tool's
 configuration silently, and never offers to exclude a file Claude Code loads as instructions:
-CLAUDE.md, AGENTS.md, rules, yours or the project's.
+CLAUDE.md, AGENTS.md, rules, yours or the project's, or any file a CLAUDE.md imports with `@`.
 
 ---
 

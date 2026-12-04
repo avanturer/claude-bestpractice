@@ -4,7 +4,8 @@
 
 - **`claude-bp adopt` no longer offers to exclude the project's AGENTS.md or your
   ~/.claude/CLAUDE.md** (card 0132): it called them rival files "concatenated into every session"
-  and printed `claudeMdExcludes` for them, and for a project CLAUDE.md it had told to trim.
+  and printed `claudeMdExcludes` for them, for a project CLAUDE.md it had told to trim, and for
+  a `.cursorrules` the project's CLAUDE.md imports with `@`.
   Claude Code loads AGENTS.md as the project's instructions since 2.1.277 and the exclude drops
   it: in a repository whose CLAUDE.md is `@AGENTS.md` it removed every rule. `claude-bp status`
   stops listing them under CONFLICTS. Nothing to repair: the plugin only printed the advice.

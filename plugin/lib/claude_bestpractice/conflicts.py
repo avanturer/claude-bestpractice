@@ -15,7 +15,8 @@ What can actually be done, and what cannot:
   plugins, are invisible to plugin listings, and will double-fire alongside ours.
   Those we can quarantine, because they live in a file we may edit.
 * A rival tool's instruction file can be excluded by path. A file Claude Code loads as the
-  project's or the founder's instructions (CLAUDE.md, AGENTS.md, rules) never is (card 0132).
+  project's or the founder's instructions (CLAUDE.md, AGENTS.md, rules, and any file a
+  CLAUDE.md imports with `@`) never is (card 0132).
 * Everything else is reported, never silently altered. Deleting another tool's
   configuration without asking is how a plugin gets uninstalled in anger.
 
@@ -32,7 +33,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import hostos, store
+from . import hostos, knowledge, store
 from .gitctx import GitContext
 
 # Written into the founder's own `.claude/settings.json`, so it has to name the thing
@@ -138,16 +139,6 @@ PROJECT_INSTRUCTIONS_MAX_BYTES = 8_000
 def competing_instructions(ctx: GitContext) -> list[Conflict]:
     """Instruction files that will be concatenated with ours and may contradict them."""
     out: list[Conflict] = []
-    # Only a rival tool's files. AGENTS.md and ~/.claude/CLAUDE.md were here, marked
-    # "exclude": Claude Code loads AGENTS.md as the project's instructions since 2.1.277
-    # (alone, beside CLAUDE.md under "Project instructions", or through `@AGENTS.md`), and
-    # `claudeMdExcludes` drops it — following adopt removed every rule of a repository whose
-    # CLAUDE.md is `@AGENTS.md` (card 0132). The founder's own ~/.claude/CLAUDE.md is theirs,
-    # not a competitor; what it costs per turn is `claude-bp rules`.
-    candidates = [
-        ctx.worktree_root / ".cursorrules",
-        ctx.worktree_root / ".windsurfrules",
-    ]
     # The project's OWN CLAUDE.md was missing from this list, which is the one file here
     # that is always legitimate and most likely to grow: the plugin watched the global one
     # and every rival tool's, and not the one sitting next to it. Reported indirectly by
@@ -173,8 +164,28 @@ def competing_instructions(ctx: GitContext) -> list[Conflict]:
                 )
             )
 
-    for path in candidates:
-        if not hostos.is_file(path):
+    return out + _rival_instructions(ctx)
+
+
+def _rival_instructions(ctx: GitContext) -> list[Conflict]:
+    """Another tool's instruction file, offered for `claudeMdExcludes` unless Claude Code loads it."""
+    out: list[Conflict] = []
+    # Only a rival tool's files. AGENTS.md and ~/.claude/CLAUDE.md were here, marked
+    # "exclude": Claude Code loads AGENTS.md as the project's instructions since 2.1.277
+    # (alone, beside CLAUDE.md under "Project instructions", or through `@AGENTS.md`), and
+    # `claudeMdExcludes` drops it — following adopt removed every rule of a repository whose
+    # CLAUDE.md is `@AGENTS.md` (card 0132). The founder's own ~/.claude/CLAUDE.md is theirs,
+    # not a competitor; what it costs per turn is `claude-bp rules`.
+    candidates = [
+        ctx.worktree_root / ".cursorrules",
+        ctx.worktree_root / ".windsurfrules",
+    ]
+    # A rival file a CLAUDE.md imports (`@.cursorrules`) is loaded, and `claudeMdExcludes`
+    # drops an imported file: excluding it removes those rules (card 0132, review round 1).
+    present = [path for path in candidates if hostos.is_file(path)]
+    loaded = {hostos.resolve(path) for path in knowledge.at_launch(ctx)} if present else set()
+    for path in present:
+        if hostos.resolve(path) in loaded:
             continue
         try:
             size = path.stat().st_size
