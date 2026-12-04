@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -81,6 +82,13 @@ class TestATestsTreeGoesWithWhatItProtects(unittest.TestCase):
         self.assertEqual([], [str(p) for p in self.run_case(kept=True) if os.path.lexists(p)])
 
 
+def quiet_for(path: Path, seconds: float) -> None:
+    """`path` and its direct entries, all the repair reads of it, last changed `seconds` ago."""
+    when = time.time() - seconds
+    for entry in [*path.iterdir(), path]:
+        os.utime(entry, (when, when), follow_symlinks=False)
+
+
 class TestTheSuitesHomeGoesWithIt(unittest.TestCase):
     """`helpers` makes the sandbox home every test process runs in: one per process, never removed."""
 
@@ -100,6 +108,24 @@ class TestTheSuitesHomeGoesWithIt(unittest.TestCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertTrue(Path(proc.stdout.strip()).name.startswith("claude-bestpractice-home-"))
         self.assertEqual([], sorted(p.name for p in self.temp.iterdir()))
+
+    def test_a_running_suites_home_stays_fresh(self):
+        """Every fixture's session start runs the repair against the real temp directory, which
+        removes a `-home-` untouched for an hour: a test process living past one lost its home
+        to another's fixture. Each `RepoCase` test keeps its process's home fresh."""
+        home = Path(os.environ["CLAUDE_BP_TEST_HOME"])
+        quiet_for(home, 2 * 3600)
+        self.assertTrue(migrate._left_an_hour_ago(home), "the stand-in for an hour's quiet did not hold")
+
+        class Case(RepoCase):
+            def test_it(self):
+                self.assertTrue(self.repo.is_dir())
+
+        result = unittest.TestResult()
+        unittest.TestSuite([Case("test_it")]).run(result)
+
+        self.assertEqual([], result.errors + result.failures)
+        self.assertFalse(migrate._left_an_hour_ago(home), "a live run's home reads as left an hour ago")
 
     def test_a_home_it_was_handed_stays(self):
         handed = self.temp / "handed"

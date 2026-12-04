@@ -26,6 +26,8 @@ if not _os.environ.get("CLAUDE_BP_TEST_HOME"):
 
     _os.environ["CLAUDE_BP_TEST_HOME"] = _tempfile.mkdtemp(prefix="claude-bestpractice-home-")
     _atexit.register(_hostos.remove_tree, _os.environ["CLAUDE_BP_TEST_HOME"])
+# This process's home, as `RepoCase.setUp` keeps it fresh (see there).
+_HOME = _os.environ["CLAUDE_BP_TEST_HOME"]
 
 # Every home a program reads, on every system (`hostos.sandbox_env`, the doctor's sandbox too):
 # HOME, and Windows' USERPROFILE, APPDATA and LOCALAPPDATA, where gh keeps its config.
@@ -51,6 +53,7 @@ _hostos.enter_sandbox(_os.environ["CLAUDE_BP_TEST_HOME"],
 _os.environ.pop("CLAUDE_BESTPRACTICE_LOADED_FROM", None)
 
 
+import contextlib
 import json
 import shutil
 import subprocess
@@ -271,6 +274,13 @@ class RepoCase(unittest.TestCase):
             cls.addClassCleanup(_hostos.remove_tree, cls.kept)
 
     def setUp(self) -> None:
+        # Every fixture's session start runs repair 0076 against the real temp directory, which on
+        # Windows removes a `claude-bestpractice-home-*` untouched for an hour (card 0126). A home
+        # lives as long as its process, so each fixture test touches it: 3,499 of the 4,284 tests
+        # are `RepoCase`, and no run goes an hour between two of them. A pid in the home, read by
+        # the repair, would be product code for the tests' sake, and pids are reused on Windows.
+        with contextlib.suppress(OSError):
+            _os.utime(_HOME)
         if self.tree_kept:
             self.tmp = self.kept / "case"
             _hostos.remove_tree(self.tmp)
