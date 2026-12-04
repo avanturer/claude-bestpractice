@@ -24,7 +24,7 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import limits
+from claude_bestpractice import hostos, limits
 
 PAYLOAD = json.dumps({"model": {"display_name": "Opus"}})
 
@@ -74,7 +74,7 @@ class TheInstalledCommandNamesNoVersion(unittest.TestCase):
 
             # The update unpacks the next version beside it; the cleanup deletes this one.
             shutil.copytree(old, plugin_dir / "2.29.10")
-            shutil.rmtree(old)
+            hostos.remove_tree(old, ignore_errors=False)
             shown = show(command, home, Path(tmp))
             self.assertEqual(0, shown.returncode, shown.stderr)
             self.assertEqual("Opus", shown.stdout.strip(), shown.stderr)
