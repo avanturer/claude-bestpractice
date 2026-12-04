@@ -719,8 +719,19 @@ def said_once(ctx: GitContext, notes: dict[str, str]) -> list[str]:
 
 
 def housekeeping(ctx: GitContext) -> list[str]:
-    """The notices the last session start here kept for `claude-bp status` (`keep_for_status`)."""
+    """The notices the last session start here kept for `claude-bp status` (`keep_for_status`),
+    then the two worked out as they are read (decision 0182).
+
+    The trees nobody is in (decision 0054) and a scratch TODO file a session wrote (decision 0143)
+    cost a start about twelve git commands per tree and a read of every transcript of the
+    repository: 8 s a start, 18 s from disk, in a clone of 51 trees and 3.8 GB of transcripts, for
+    lines no session is shown (decision 0160). Here they are paid for only when they are read.
+    """
+    from . import migrate, worktree
+
     state = store.read_json(store.tier_b(ctx, NOTICES_FILE), default={})
     left = state.get("left") if isinstance(state, dict) else None
-    return [str(note) for note in left] if isinstance(left, list) else []
+    kept = [str(note) for note in left] if isinstance(left, list) else []
+    now = [note.strip() for note in (worktree.removable_line(ctx), migrate.line(ctx)) if note.strip()]
+    return kept + now
 

@@ -1,6 +1,5 @@
 # Decisions
 
-- [0169] A later review round is a new reviewer; the same one only answers about its verdict — `.claude/decisions/0169-a-later-review-round-is-a-new-reviewer-the-same-one-only-answ.md`
 - [0170] The Python floor follows python.org once no project pins below it, and the model raises it — `.claude/decisions/0170-the-python-floor-follows-python-org-once-no-project-pins-be.md`
 - [0171] A Poll right after an empty Poll is refused once, and the turn ends instead — `.claude/decisions/0171-a-poll-right-after-an-empty-poll-is-refused-once-and-the-tu.md`
 - [0172] One agent per card, and the planner where the merge gate sees risk or a bug has no named cause — `.claude/decisions/0172-one-agent-per-card-and-the-planner-where-the-merge-gate-sees-risk.md`
@@ -11,4 +10,5 @@
 - [0178] Writer roles are isolated by their definition; the session integrates before the next role — `.claude/decisions/0178-writer-roles-are-isolated-by-their-definition-the-session-integrates-before-the-next-role.md`
 - [0179] This clone's exclude file and its copies are no working tree's, and a .claude/ kept out of git is nobody's to open — `.claude/decisions/0179-this-clone-s-exclude-file-and-its-copies-are-no-working-tree.md`
 - [0180] make test runs the suite in shards; the serial run is make test-serial, beside the release — `.claude/decisions/0180-make-test-runs-the-suite-in-shards-the-serial-run-is-make-te.md`
-- ... 148 older, see `.claude/decisions/`
+- [0182] What a start keeps only for status is worked out when status reads it — `.claude/decisions/0182-what-a-start-keeps-only-for-status-is-worked-out-when-status.md`
+- ... 149 older, see `.claude/decisions/`

@@ -289,72 +289,6 @@ def _stranded_line(ctx: GitContext) -> str:
     )
 
 
-def _removable_line(ctx: GitContext) -> str:
-    """Trees standing over a branch that is already in, that this plugin may not remove.
-
-    It removes its OWN the moment the work in them lands (`worktree.release_mine`), and it
-    will not touch a directory another tool made — so what is left is named. Fifteen of the
-    thirty-eight trees on the reporting repository were in exactly this state, with a
-    project rule that said to remove them and nothing that did (#220).
-
-    Empty once the trees are the plugin's own, which is the steady state it is now driving
-    towards, and empty in any clone with one checkout.
-    """
-    left = worktree.needs_a_decision(ctx)
-    if not left:
-        return ""
-    main = worktree.main_checkout(ctx)
-    merged = [(path, branch) for path, branch, held in left if branch and not held]
-    adrift = [path for path, branch, held in left if not branch and not held]
-    shown = ", ".join(f"{Path(path).name} ({branch})" for path, branch in merged[:3])
-    more = f" (+{len(merged) - 3} more)" if len(merged) > 3 else ""
-    # `-D` and not `-d`: `-d` asks this checkout's HEAD, which lags the trunk for as long as
-    # nobody pulls, and refused the very branches this line had just called merged.
-    said = (
-        f"\nTREES NOBODY IS IN: {len(merged)} whose branch is already in the trunk — "
-        f"{shown}{more}; nothing in them is unmerged, so `claude-bp sweep` removes them "
-        f"and loses nothing, or one by one `git -C {main} worktree remove <path>`. This plugin "
-        "removes the trees IT made and leaves these to be asked for."
-    ) if merged else "\nTREES NOBODY IS IN:"
-    if adrift:
-        # A detached HEAD is worse than a stale tree and reads the same from outside: the
-        # commits in it are on no branch, so removing the directory is what loses them.
-        said += (
-            f" {len(adrift)} on a DETACHED HEAD ({', '.join(Path(p).name for p in adrift[:3])})"
-            " — whatever was committed there is on no branch and goes with the directory. "
-            "`git -C <path> log --oneline -3` says what is in one; `git -C <path> branch "
-            "<name>` keeps it."
-        )
-    return said + _held_by_git(main, left)
-
-
-def _held_by_git(main: Path, left: list) -> str:
-    """The trees on that line that `git worktree remove` refuses as it stands, and what runs.
-
-    The ordinary command named for them was a dead end (decision 0020): a directory deleted
-    by hand read as a DETACHED HEAD and its `git -C <path> …` died on `cannot change to`,
-    and a tree holding a submodule answered `worktree remove` with exit 128.
-    """
-    gone = [Path(path).name for path, _branch, held in left if held == worktree.GONE]
-    tied = [Path(path).name for path, _branch, held in left if held == worktree.SUBMODULES]
-    kept = [Path(path).name for path, _branch, held in left if held == worktree.IGNORED]
-    said = ""
-    if kept:
-        # The one case where git says nothing at all: the removal succeeds, and takes them.
-        said += (f" {len(kept)} holding gitignored files no other tree has ({', '.join(kept[:3])})"
-                 " — `worktree remove` deletes those without a word, so `git -C <path> "
-                 "ls-files --others --ignored --exclude-standard --directory` first, and copy "
-                 "out what is wanted.")
-    if gone:
-        said += (f" {len(gone)} whose directory is already gone ({', '.join(gone[:3])}) — "
-                 f"`git -C {main} worktree prune` forgets them, and their branches stay.")
-    if tied:
-        said += (f" {len(tied)} holding a submodule ({', '.join(tied[:3])}), which `worktree "
-                 "remove` refuses without `--force` — and `--force` also takes anything "
-                 "uncommitted, so `git -C <path> status --porcelain` first.")
-    return said
-
-
 def _unfinished_line(ctx: GitContext, cfg) -> str:
     """Work that will never arrive on its own: a branch with no pull request, a PR nobody
     has touched.
@@ -590,8 +524,11 @@ def main() -> None:
     # The repository's housekeeping: what this start did and what holds until somebody acts on
     # it. Kept for `claude-bp status` and never injected: none of it changes this session's work,
     # and at 2-2.5k tokens a start it pulled the model toward tidying (card 0101).
+    # The trees nobody is in and a session's scratch TODO file are worked out where they are read,
+    # by `claude-bp status` (`board.housekeeping`, decision 0182): here they read every transcript
+    # and ran about twelve git commands per tree at every start, for lines no session is shown.
     housekeeping = [_armed_line(ctx), _swept_line(swept), f"\n{leveled}" if leveled else "", changed,
-                    migrate.repaired_line(repaired), migrate.line(ctx)]
+                    migrate.repaired_line(repaired)]
     # What `make ci` lacks, filed as cards once a day at most (decisions 0122, 0143); the
     # founder's global defaults, held by the plugin (decision 0117); once a week, every project's
     # spend replayed at lower ceilings.
@@ -608,7 +545,7 @@ def main() -> None:
         housekeeping.append(selfupdate.line())
         selfupdate.start([ctx.worktree_root, worktree.main_checkout(ctx),
                           *[Path(p) for p in [os.environ.get("CLAUDE_PROJECT_DIR", "")] if p]])
-    housekeeping += [_stranded_line(ctx), _removable_line(ctx), _unfinished_line(ctx, cfg),
+    housekeeping += [_stranded_line(ctx), _unfinished_line(ctx, cfg),
                      limits.line(ctx), _knowledge_line(ctx), _stale_rules_line(ctx),
                      knowledge.rules_growth(ctx)]
     board.keep_for_status(ctx, housekeeping)
