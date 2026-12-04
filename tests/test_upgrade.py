@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import shutil
 import sys
 import tempfile
 import unittest
@@ -19,7 +18,7 @@ from pathlib import Path
 
 from helpers import BIN, REPO_ROOT, RepoCase, sid
 
-from claude_bestpractice import PLUGIN, upgrade
+from claude_bestpractice import PLUGIN, hostos, upgrade
 
 TOOL = REPO_ROOT / "tools" / "check_shipped.py"
 
@@ -286,7 +285,7 @@ class TestACopyOutsideTheCacheIsStillTold(unittest.TestCase):
 
     def cache(self, *versions: str) -> Path:
         home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-home-"))
-        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, home)
         for version in versions:
             (home / upgrade.CACHE / "someone" / PLUGIN / version).mkdir(
                 parents=True, exist_ok=True)
@@ -306,14 +305,14 @@ class TestACopyOutsideTheCacheIsStillTold(unittest.TestCase):
         """The CLI unpacks nothing past 1.73.0 under `claude-bestpractice/`. A version found
         there belongs to some other install, not to a newer copy of this plugin."""
         home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-home-"))
-        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, home)
         (home / upgrade.CACHE / "claude-bestpractice" / "claude-bestpractice" / "99.0.0").mkdir(
             parents=True)
         self.assertIsNone(upgrade.newer_in_the_cache(home))
 
     def test_another_plugin_is_not_ours(self):
         home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-home-"))
-        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, home)
         (home / upgrade.CACHE / "someone" / "other-plugin" / "99.0.0").mkdir(parents=True)
         self.assertIsNone(upgrade.newer_in_the_cache(home))
 
@@ -343,7 +342,7 @@ class TestAnUpdateMidSessionReachesTheSession(RepoCase):
         # A HOME per test: the sandbox one is shared for the whole process, so a version
         # unpacked by one test would still be there for the test asserting silence.
         self.home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-home-"))
-        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.home)
 
     def prompt(self, text: str = "почини экспорт CSV, он падает на пустом наборе"):
         return subprocess.run(

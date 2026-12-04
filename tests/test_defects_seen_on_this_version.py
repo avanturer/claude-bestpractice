@@ -9,7 +9,6 @@ a sighting stamps the version it was seen on.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 import unittest
@@ -18,7 +17,7 @@ from unittest import mock
 
 from helpers import RepoCase, gate_module, stub_program
 
-from claude_bestpractice import __version__, defects, store
+from claude_bestpractice import __version__, defects, hostos, store
 
 
 class SeenOnVersionsCase(RepoCase):
@@ -196,7 +195,7 @@ class TestNothingIsSentFromAVersionAReleasePassed(SeenOnVersionsCase):
         self.captured("the evidence gate refused a turn whose suite had passed")
         cache = Path(os.environ["HOME"]) / ".claude" / "plugins" / "cache" / "m" / "bestpractice"
         (cache / "99.1.0").mkdir(parents=True)
-        self.addCleanup(shutil.rmtree, cache.parent)
+        self.addCleanup(hostos.remove_tree, cache.parent, ignore_errors=False)
         proc = self.report("send")
         self.assertEqual(1, proc.returncode)
         self.assertIn("99.1.0", proc.stderr)

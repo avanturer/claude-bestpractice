@@ -114,6 +114,7 @@ def make_repo(tmp: Path, relax_git_policy: bool = True) -> Path:
     subprocess.run(["git", "config", "user.name", "doctor"], cwd=repo, check=True)
     # The doctor runs on install, on machines whose git config we do not control.
     subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=repo, check=True)
+    give_it_the_doctors_python(repo)
     (repo / "README.md").write_text("seed\n")
     if relax_git_policy:
         cfg = repo / ".claude" / "claude-bestpractice" / "config.json"
@@ -122,6 +123,32 @@ def make_repo(tmp: Path, relax_git_policy: bool = True) -> Path:
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-qm", "seed"], cwd=repo, check=True)
     return repo
+
+
+def give_it_the_doctors_python(repo: Path) -> None:
+    """A `.venv` in the fixture whose interpreter is the doctor's own, so a gate that asks
+    `witness.python_for` how to start Python gets it and not the `python3` on PATH.
+
+    On Windows that `python3` is the Python install manager's alias, and started with no runtime
+    of its own it installs the newest CPython and registers it in the founder's real HKCU and
+    Start menu: four checks driving the Stop gate's pytest did so on every run, and one run's
+    Python 3.15, registered into a fixture since deleted, broke `py --version` (card 0113). The
+    environment sees the doctor's packages, its own venv's included, so pytest is found where
+    the doctor has it. Excluded in `.git/info/exclude`: no check sees it as a change.
+    """
+    import site
+    import venv
+
+    env = repo / ".venv"
+    venv.create(env, system_site_packages=True, with_pip=False, symlinks=not hostos.windows())
+    lib = next(iter(sorted(env.glob("lib/python*/site-packages"))), env / "Lib" / "site-packages")
+    lib.mkdir(parents=True, exist_ok=True)
+    (lib / "the-doctors-own.pth").write_text(
+        "".join(f"{path}\n" for path in site.getsitepackages() if hostos.is_dir(path)), encoding="utf-8")
+    exclude = repo / ".git" / "info" / "exclude"
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    with exclude.open("a", encoding="utf-8") as out:
+        out.write("/.venv/\n")
 
 
 def start_session(repo: Path, session_id: str) -> subprocess.CompletedProcess:
@@ -428,7 +455,7 @@ def check_a_running_session_can_be_told(repo: Path) -> Result:
         frames = read_frames(server)
     finally:
         server.close()
-        shutil.rmtree(listening, ignore_errors=True)
+        hostos.remove_tree(listening)
 
     authenticated = any(f.get("type") == "auth" for f in frames)
     carried = any("the suite is RED" in str(f.get("message", {}).get("content", "")) for f in frames)
@@ -1271,6 +1298,13 @@ def check_fabricated_evidence_is_refused(repo: Path) -> Result:
     """A file claiming the tests passed is an assertion with angle brackets."""
     (repo / "bill.py").write_text("def total(items):\n    return sum(items) * 10\n")
     (repo / "pytest.ini").write_text("[pytest]\n")
+    # Run on the doctor's own Python: from `pytest.ini` alone the command would be `python3 -m
+    # pytest`, the one on PATH, wherever the doctor's interpreter has no pytest (card 0113).
+    path = repo / ".claude" / "claude-bestpractice" / "config.json"
+    current = json.loads(path.read_text(encoding="utf-8")) if hostos.is_file(path) else {}
+    current["test_command"] = [sys.executable, "-m", "pytest", "-q"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(current), encoding="utf-8")
     tests = repo / "tests"
     tests.mkdir(exist_ok=True)
     (tests / "test_bill.py").write_text(
@@ -1710,7 +1744,7 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001 - a crashed check is a failed check
                 results.append(Result(factory.__name__, False, f"{type(exc).__name__}: {exc}"))
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        hostos.remove_tree(tmp)
 
     width = max(len(r.name) for r in results)
     failed = 0

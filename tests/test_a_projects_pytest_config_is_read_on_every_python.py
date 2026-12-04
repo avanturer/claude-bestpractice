@@ -9,7 +9,6 @@ away from `freeze`; a freeze's stamp still hashes the file whole below 3.11 (dec
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,7 +16,7 @@ from unittest import mock
 
 from helpers import RepoCase  # noqa: F401  (puts the plugin's library on the path)
 
-from claude_bestpractice import freeze, testcount, witness
+from claude_bestpractice import freeze, hostos, testcount, witness
 
 PYPROJECT = (
     '[project]\nname = "x"\nversion = "0.1.0"\n\n'
@@ -30,7 +29,7 @@ PYPROJECT = (
 class TestAPyprojectIsReadWithoutTomllib(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp(prefix="claude-bp-pyproject-"))
-        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(hostos.remove_tree, self.root)
         (self.root / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
         testcount._READ.clear()
         self.addCleanup(testcount._READ.clear)

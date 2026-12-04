@@ -18,6 +18,8 @@ import contextlib
 import errno
 import os
 import signal
+import stat
+import sys
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -66,6 +68,47 @@ def unlink(path: str | os.PathLike) -> None:
         _patiently(os.unlink, path)
     except FileNotFoundError:
         return
+
+
+# git writes each loose object read-only, and Windows refuses to delete a read-only file: the
+# doctor's `shutil.rmtree(tmp, ignore_errors=True)` swallowed the refusal and every run there left
+# its directory in %TEMP% (card 0113). POSIX refuses the same removal where the parent directory
+# lacks write permission. `onerror` below 3.12, where `onexc` is not yet; 3.12 warns on `onerror`.
+# `tests/test_the_doctor_leaves_windows_as_it_was.py` fails on a `shutil.rmtree` anywhere else.
+def remove_tree(path: str | os.PathLike, ignore_errors: bool = True) -> None:
+    """`shutil.rmtree(path)` with what it protects: an entry refused as it stands is given write
+    permission (Windows: the read-only attribute cleared; POSIX: its directory made writable)
+    and removed again. A path not there is no error. `ignore_errors=False` raises what still
+    refuses; by default the rest of the tree goes and the refusal is dropped."""
+    import shutil
+
+    def again(func: Callable[..., Any], entry: str, exc: Any) -> None:
+        error = exc[1] if isinstance(exc, tuple) else exc
+        if func in (os.unlink, os.remove, os.rmdir) and not isinstance(error, FileNotFoundError):
+            error = _removed_writable(func, entry)
+        if error is not None and not ignore_errors and not isinstance(error, FileNotFoundError):
+            raise error
+
+    if not os.path.lexists(path):
+        return
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=again)
+    else:
+        shutil.rmtree(path, onerror=again)
+
+
+def _removed_writable(func: Callable[..., Any], entry: str) -> OSError | None:
+    """`func(entry)` again once `entry` and its directory may be written: what still refused."""
+    for target, mode in ((entry, stat.S_IWRITE | stat.S_IREAD), (os.path.dirname(entry), stat.S_IRWXU)):
+        with contextlib.suppress(OSError):
+            os.chmod(target, os.stat(target).st_mode | mode)
+    try:
+        _patiently(func, entry)
+    except FileNotFoundError:
+        return None
+    except OSError as refused:
+        return refused
+    return None
 
 
 def exists_error(exc: OSError) -> bool:

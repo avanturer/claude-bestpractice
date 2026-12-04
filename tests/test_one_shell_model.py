@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,7 +21,7 @@ from pathlib import Path
 
 from helpers import git, make_repo
 
-from claude_bestpractice import shellcmd
+from claude_bestpractice import hostos, shellcmd
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "plugin" / "bin" / "pre-tool"
@@ -46,7 +45,7 @@ TAKEN = (
 class _Repository(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.repo = make_repo(self.tmp)
         state = self.repo / ".claude" / "claude-bestpractice"
         state.mkdir(parents=True, exist_ok=True)
@@ -178,7 +177,7 @@ class TestARepositoryTheSessionDoesNotWorkInIsItsOwn(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.repo = make_repo(self.tmp / "project")
         self.other = self.tmp / "scratch" / "throwaway"
         self.other.mkdir(parents=True)
@@ -218,7 +217,7 @@ class TestAGhAliasIsWhatItExpandsTo(unittest.TestCase):
         from unittest import mock
 
         home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-gh-"))
-        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, home)
         (home / "config.yml").write_text("version: 1\naliases:\n    mm: pr merge\n"
                                          "    co: pr checkout\ngit_protocol: https\n")
         patched = mock.patch.dict(os.environ, {"GH_CONFIG_DIR": str(home)})

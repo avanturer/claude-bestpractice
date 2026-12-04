@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import ast
 import re
-import shutil
 import tempfile
 import time
 import unittest
@@ -22,7 +21,7 @@ from pathlib import Path
 
 from helpers import REPO_ROOT, a_transcript, queued, stamped, turn
 
-from claude_bestpractice import config, founder
+from claude_bestpractice import config, founder, hostos
 
 
 def _python_sources() -> list[Path]:
@@ -75,7 +74,7 @@ class TestTheWordsAreOneList(unittest.TestCase):
 class TestAWordBesideAToolsResult(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.tmp)
 
     def test_text_beside_a_tool_result_is_not_the_founders(self):
         path = a_transcript(self.tmp / "t.jsonl", {

@@ -49,7 +49,7 @@ class TestAFileAReaderHoldsIsWaitedFor(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-hostos-"))
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.addCleanup(lambda: hostos.remove_tree(self.tmp))
         self.path = self.tmp / "record.json"
         self.path.write_text("old", encoding="utf-8")
 
@@ -163,7 +163,7 @@ class TestOnePidProbe(unittest.TestCase):
 
     def lock_held_by(self, pid: int) -> Path:
         tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-lock-"))
-        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        self.addCleanup(lambda: hostos.remove_tree(tmp))
         lock = tmp / "x.lock"
         lock.write_text(json.dumps({"pid": pid, "identity": store.lock_identity()}))
         return lock
@@ -200,7 +200,7 @@ class TestTheDoctorsSandboxIsWindowsToo(unittest.TestCase):
     def setUp(self) -> None:
         self.doctor = doctor()
         self.home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-doctor-home-"))
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.home, ignore_errors=True))
+        self.addCleanup(lambda: hostos.remove_tree(self.home))
 
     def test_gate_env_keeps_windows_variables(self):
         with mock.patch.dict(os.environ, WINDOWS_ENV):

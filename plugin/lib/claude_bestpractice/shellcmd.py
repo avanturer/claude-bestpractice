@@ -1139,6 +1139,15 @@ DOORS = {
     "go": ("-exec", "-toolexec", "-vettool", "-ldflags"),
     "cargo": ("--config", "-Z"),
 }
+# Short options that take a value stuck to them, by program: in `-SOME` the `O` is `-S`'s value,
+# and in `git commit -m'Our change'` the message's, not git's `-O` door, while `-nO` and
+# `-Otouch` open it (card 0050). git's by subcommand: its only `-O` that runs something is
+# `git grep`'s, where `-G` is a flag that takes no value and `-e`, `-f`, `-m`, `-A`, `-B` and `-C`
+# each take one.
+STUCK_VALUES = {
+    "git": "SGmCcFLlMBUXeftu",
+    "git grep": "efmABC",
+}
 # What follows a bare `--`, and whatever a script runner passes on, is read by a program this
 # cannot see: `tox -e py -- --basetemp=src` is pytest's door opened through tox. So those
 # words are held to every long door above, whoever's it was.
@@ -1150,24 +1159,46 @@ def opens_a_door(name: str, args: list[str], blind: bool = False) -> bool:
     """Does a word of `args` make the program `name` run, delete or write something (`DOORS`)?
     `blind`: the program passes its words on to one this cannot see, held to every long door."""
     doors = BLIND if blind else DOORS.get(name, ())
+    stuck = "" if blind else STUCK_VALUES.get(_with_subcommand(name, args), "")
     for index, token in enumerate(args):
         if token == "--":
             return any(is_door(word, BLIND) for word in args[index + 1:])
-        if is_door(token, doors):
+        if is_door(token, doors, stuck):
             return True
     return False
 
 
-def is_door(token: str, doors: tuple[str, ...]) -> bool:
-    """Is this one word one of these doors, in any spelling its program accepts?"""
+def _with_subcommand(name: str, args: list[str]) -> str:
+    """`name`, and for git its subcommand after it where `STUCK_VALUES` names that one."""
+    if name != "git":
+        return name
+    from .gitpolicy import split_git
+
+    spelled = f"git {split_git(['git', *args])[1]}"
+    return spelled if spelled in STUCK_VALUES else name
+
+
+def is_door(token: str, doors: tuple[str, ...], stuck: str = "") -> bool:
+    """Is this one word one of these doors, in any spelling its program accepts? `stuck`: the
+    short options that take the rest of their word as a value, which holds no door."""
     if not token.startswith("-"):
         return token in doors
     names = [door.lstrip("-") for door in doors if door.startswith("-")]
     given = token.lstrip("-").partition("=")[0]
     if token.startswith("--"):
         return bool(given) and any(len(name) > 1 and name.startswith(given) for name in names)
-    # `-exec` is one option to go; `-Otouch` is `-O touch` to git.
-    return given in names or any(len(name) == 1 and name in token for name in names)
+    # `-exec` is one option to go; `-Otouch` is `-O touch` to git, `-nO` is `-n -O`.
+    return given in names or _door_in_cluster(token[1:], names, stuck)
+
+
+def _door_in_cluster(letters: str, names: list[str], stuck: str) -> bool:
+    """Is a one-letter door among these short flags, before one that takes the rest as a value?"""
+    for letter in letters:
+        if letter in names:
+            return True
+        if letter in stuck:
+            return False
+    return False
 
 
 def only_reads(argv: list[str]) -> bool:

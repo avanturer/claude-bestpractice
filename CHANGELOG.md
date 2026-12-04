@@ -1,5 +1,50 @@
 # Changelog
 
+## v2.29.5
+
+- **The state gate reads each word where it acts** (card 0050, decision 0175): a guarded file
+  glued to a long option (`git diff --output=.claude/claude-bestpractice/config.json`,
+  `sort --output=…`) is refused as the spaced spelling is. A redirection on a `git -C <dir>` line
+  is resolved from where the shell stands, so `git -C sub log > ../.claude/claude-bestpractice/config.json`
+  goes. An `O` inside a value stuck to its option (`git log -SOME`, `-GOME`,
+  `git commit -m'Our change'`) is no longer git's `-O` door (`shellcmd.STUCK_VALUES`);
+  `git grep -Otouch` and `-nO` still are. `git -C .claude fetch` and `push` go; `pull`, `clean`
+  and `checkout` from there stay refused.
+- **A sibling under another `CLAUDE_CONFIG_DIR` is somebody** (card 0050): a session record keeps
+  the config dir its hook ran with (`config_dir`), and its CLI is looked up in that dir's
+  registry. Its tree is refused as "another session's worktree" while that registry lists its CLI
+  under its conversation. A record from 2.29.4 or older is read as before, in the reader's own.
+- **The doctor leaves Windows as it was** (card 0113): `hostos.remove_tree` is the one removal of
+  a directory tree and takes what it protects with it (Windows: the read-only attribute git puts
+  on each loose object; POSIX: a directory without write permission); a `shutil.rmtree`
+  anywhere else under `plugin/` fails the suite. Every doctor run on Windows had left its
+  `claude-bp-doctor-*` directory in %TEMP%. Each fixture repository now has a `.venv` of the
+  doctor's own interpreter, and the fabricated-evidence check a `test_command` on it, so no check
+  starts the `python3` on PATH: on Windows that is the Python install manager's alias, which
+  installed a CPython into a fixture and registered it in the founder's HKCU and Start menu, and
+  `py --version` then failed on it. Repair `0076-take-out-what-the-doctor-left` removes the
+  `claude-bp-doctor-*` directories in the temp directory untouched for an hour and, on Windows,
+  in HKCU only, each PEP 514 Python and Installed-apps entry whose path names one, and the
+  Start-menu shortcuts into one.
+- **A test run leaves no temp directory** (card 0126): every tree a test removes goes through
+  `hostos.remove_tree`, and a `rmtree` anywhere in `tests/` but card 0113's own test fails the
+  suite; the sandbox home `tests/helpers.py` makes per process goes when the process ends, and
+  the tests that never removed theirs (`under_a_cli`, the listener and runner tests, the inbox's
+  socket directory) do. The founder's %TEMP% held 22,613 `claude-bestpractice-test-*`, 182
+  `-home-*` and 20 `-installer-*` from 28-29.11; measured on Linux, one sharded run left 51
+  directories and now leaves at most one, a detached `claude-bp-report send` writing after its
+  test. Repair `0076-take-out-what-the-doctor-left` (revision 2), on Windows, also removes the
+  directories the tests made there untouched for an hour, by each `mkdtemp` prefix of 2.29.4.
+  It puts the registry and Start menu right first, then removes folders for 8 s of each session
+  start (`_TEMP_DIRS_BUDGET`; the hook is killed at 30 s) and stays pending until none is left.
+- **`make manifests` passes on Claude Code 2.1.336 with `bin/` kept** (card 0127, decision 0177):
+  2.1.336's `claude plugin validate` warns "bin: claude.ai refuses a plugin with files in its
+  bin/ folder", and `--strict` failed check-fast, check and the pre-push on every branch.
+  `tools/check_manifests.py` lets exactly that warning through (`ALLOWED_WARNING`, the whole
+  `path: message` the CLI prints; its code is null), only when the target also passes
+  `claude plugin validate` without `--strict`, and names it on the pass line. The same words as
+  an error, a reworded warning, and any other warning still fail.
+
 ## v2.29.4
 
 - **`founder-defaults`, delegation** (card 0118, decision 0172): work on the same card goes on in

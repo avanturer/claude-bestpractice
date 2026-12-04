@@ -16,13 +16,15 @@ from pathlib import Path
 
 from helpers import REPO_ROOT, git
 
+from claude_bestpractice import hostos
+
 INSTALLER = REPO_ROOT / "install.sh"
 
 
 class InstallerCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-installer-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.home = self.tmp / "home"
         self.home.mkdir()
         self.stubs = self.tmp / "stubs"

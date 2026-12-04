@@ -19,7 +19,7 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import freeze, plan
+from claude_bestpractice import freeze, hostos, plan
 
 NEW_SYMBOL = "from app.core import new\n\n\ndef test_new():\n    assert new() == 2\n"
 OLD_BEHAVIOUR = "from app.core import old\n\n\ndef test_old():\n    assert old() == 1\n"
@@ -104,6 +104,7 @@ class TestATestMustFailBeforeTheCode(FrozenCase):
         """fuddy keeps its package at backend/src/fuddy: its new symbol was read as a third-party
         import, and a failing acceptance test there could not be frozen."""
         root = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.addCleanup(hostos.remove_tree, root)
         (root / "backend" / "src" / "fuddy" / "scoring").mkdir(parents=True)
         (root / "backend" / "src" / "fuddy" / "scoring" / "formula.py").write_text("", "utf-8")
         said = ("E   ImportError: cannot import name 'score_not_written_yet' from "

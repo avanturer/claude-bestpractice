@@ -27,7 +27,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, session_record_for, sid
 
-from claude_bestpractice import inbox, sessions
+from claude_bestpractice import hostos, inbox, sessions
 
 
 class Listener:
@@ -94,6 +94,7 @@ class Listener:
             self.server.shutdown(socket.SHUT_RDWR)
         self.server.close()
         self.thread.join(timeout=5)
+        hostos.remove_tree(self.dir)
 
 
 class TestTheWire(unittest.TestCase):
@@ -250,6 +251,7 @@ class TestItNeverCostsTheFounderATurn(RepoCase):
         ctx = self.ctx()
         inbox.post(ctx, "peer", "the suite is RED")
         gone = os.path.join(tempfile.mkdtemp(dir="/tmp"), "missing.sock")
+        self.addCleanup(hostos.remove_tree, os.path.dirname(gone))
         self.assertEqual(0, inbox.drain(ctx, "peer", env={inbox.SOCKET_ENV: gone}))
 
     def test_a_session_without_messaging_is_simply_silent(self):

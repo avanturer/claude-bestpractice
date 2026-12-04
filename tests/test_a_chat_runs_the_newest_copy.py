@@ -23,7 +23,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT
 
-from claude_bestpractice import selfupdate, upgrade
+from claude_bestpractice import hostos, selfupdate, upgrade
 
 from test_gates import GateCase
 
@@ -52,7 +52,7 @@ class TestAnOldCopyHandsOver(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        shutil.rmtree(cls.tmp, ignore_errors=True)
+        hostos.remove_tree(cls.tmp)
 
     def setUp(self) -> None:
         self.plugin = Path(tempfile.mkdtemp(dir=self.tmp)) / "market" / "bestpractice"
@@ -152,7 +152,7 @@ class TestTheChatIsToldWhatStillWaits(unittest.TestCase):
 class SelfUpdateCase(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.home)
         cleared = {name: "" for name in (selfupdate.NO_SELF_UPDATE, "DISABLE_AUTOUPDATER", "DISABLE_UPDATES",
                                          "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
                                          "FORCE_AUTOUPDATE_PLUGINS", "CLAUDE_PLUGIN_DATA")}

@@ -20,6 +20,8 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, git, stub_program
 
+from claude_bestpractice import hostos
+
 CLI = BIN / "claude-bp-ci"
 
 
@@ -953,8 +955,7 @@ class TestAPrePushRunIsEvidence(RepoCase):
                 (self.repo / "Makefile").unlink()
                 from claude_bestpractice import ci, store
 
-                store.tier_b(self.ctx(), "green").exists() and __import__("shutil").rmtree(
-                    store.tier_b(self.ctx(), "green"))
+                hostos.remove_tree(store.tier_b(self.ctx(), "green"), ignore_errors=False)
                 ci.hook_path(self.ctx()).unlink(missing_ok=True)
 
     def test_the_hook_records_the_run_it_just_watched_pass(self):
@@ -1034,7 +1035,7 @@ class TestAFailingPrePushRunIsStillARun(RepoCase):
 
         (self.repo / "Makefile").unlink(missing_ok=True)
         for folder in ("green", evidence.RUN_FILE):
-            shutil.rmtree(store.tier_b(self.ctx(), folder), ignore_errors=True)
+            hostos.remove_tree(store.tier_b(self.ctx(), folder))
         ci.hook_path(self.ctx()).unlink(missing_ok=True)
 
     def test_the_push_is_still_refused(self):
@@ -1102,7 +1103,7 @@ class TestAFailingPrePushRunIsStillARun(RepoCase):
         from claude_bestpractice import evidence, store
 
         evidence.record_green(self.ctx(), ["make", "test"])
-        shutil.rmtree(store.tier_b(self.ctx(), evidence.RUN_FILE), ignore_errors=True)
+        hostos.remove_tree(store.tier_b(self.ctx(), evidence.RUN_FILE))
 
         seen = evidence.last_run(self.ctx())
         self.assertIsNotNone(seen, "a branch with a green record reported no run")
