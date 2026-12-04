@@ -45,7 +45,10 @@
   unfinished work; the suite still runs over every changed file. `discipline.python_stubs` skips a
   method that a class in the same module overrides, down any line of subclasses, as it skips a
   `Protocol`'s methods; the overriding method and a method nothing overrides are still checked.
-  No repair: nothing is stored.
+  In a .py file a marker inside a string literal is data, not unfinished work: a test that writes
+  `'def f():\n    raise NotImplementedError\n'` into a fixture was refused. The one tokenizer pass
+  that already found the comments now also reads each line without its strings; a `raise
+  NotImplementedError` in code is still refused. No repair: nothing is stored.
 - **The state gate lets `python3 -m json.tool <file>` read a state file** (card 0140): it took every
   Python run for a writer of each word it named and refused `python3 -m json.tool
   .git/claude-bestpractice/reviews/<branch>.json`, which only reads. `shellcmd.module_run` reads
