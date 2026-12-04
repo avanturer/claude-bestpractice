@@ -113,7 +113,7 @@ def python_stubs(source: str, relpath: str) -> list[Finding]:
         for node in ast.walk(tree)
         if isinstance(node, ast.ClassDef) and any(_named(base, "Protocol") for base in node.bases)
         for member in node.body
-    }
+    } | _overridden(tree)
     out: list[Finding] = []
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and id(node) not in declared:
@@ -121,6 +121,39 @@ def python_stubs(source: str, relpath: str) -> list[Finding]:
             if finding:
                 out.append(finding)
     return out
+
+
+def _overridden(tree) -> set[int]:
+    """The methods a class in the same module overrides, as ids of their nodes: a hook whose
+    empty body is its default, as `before_the_rules()` with only a docstring, which a subclass in
+    its test file fills in, refused six turns on 04.12 (card 0134). A base is matched by its name,
+    and a method overridden anywhere down the line counts."""
+    classes = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+    out: set[int] = set()
+    for cls in classes.values():
+        written = {member.name for member in _methods(cls)}
+        for ancestor in _ancestors(cls, classes):
+            out |= {id(member) for member in _methods(ancestor) if member.name in written}
+    return out
+
+
+def _methods(cls) -> list:
+    return [member for member in cls.body
+            if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+def _ancestors(cls, classes: dict) -> list:
+    """The classes of `classes` that `cls` derives from, at any depth, each once."""
+    found: list = []
+    todo = [cls]
+    while todo:
+        for base in todo.pop().bases:
+            spelled = base.value if isinstance(base, ast.Subscript) else base
+            parent = classes.get(getattr(spelled, "id", None) or getattr(spelled, "attr", None))
+            if parent is not None and parent is not cls and parent not in found:
+                found.append(parent)
+                todo.append(parent)
+    return found
 
 
 def _named(node, name: str) -> bool:
