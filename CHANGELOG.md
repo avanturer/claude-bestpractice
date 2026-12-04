@@ -34,8 +34,14 @@
   `-home-*` and 20 `-installer-*` from 28-29.11; measured on Linux, one sharded run left 51
   directories and now leaves at most one, a detached `claude-bp-report send` writing after its
   test. Repair `0076-take-out-what-the-doctor-left` (revision 2), on Windows, also removes the
-  directories the tests made there untouched for an hour, by each `mkdtemp` prefix of 2.29.4
-  but `claude-bestpractice-test-`.
+  directories the tests made there untouched for an hour, by each `mkdtemp` prefix of 2.29.4.
+- **`make manifests` passes on Claude Code 2.1.336 with `bin/` kept** (card 0127, decision 0177):
+  2.1.336's `claude plugin validate` warns "bin: claude.ai refuses a plugin with files in its
+  bin/ folder", and `--strict` failed check-fast, check and the pre-push on every branch.
+  `tools/check_manifests.py` lets exactly that warning through (`ALLOWED_WARNING`, the whole
+  `path: message` the CLI prints; its code is null), only when the target also passes
+  `claude plugin validate` without `--strict`, and names it on the pass line. The same words as
+  an error, a reworded warning, and any other warning still fail.
 
 ## v2.29.4
 
