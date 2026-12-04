@@ -1215,31 +1215,20 @@ def only_reads(argv: list[str]) -> bool:
     return name in READ_ONLY and not opens_a_door(name, args)
 
 
-# Python's own flags: those that take the next word as their value, those that take none, and the
-# name a Python goes by.
-_PYTHON_VALUED = frozenset({"-X", "-W"})
-_PYTHON_FLAGS = re.compile(r"-[bBdEhiIOPqRsSuvVx]+")
+# The name a Python goes by.
 _PYTHON = re.compile(r"python(?:\d+(?:\.\d+)?)?")
 
 
 def module_run(argv: list[str]) -> list[str] | None:
     """`python3 -m json.tool f` as the module runs it, `["json.tool", "f"]`, so a gate reads the
-    module's words by its own grammar as it reads a program's (card 0140); None for anything else:
-    no Python, inline code, a script, or a flag of Python's this does not know."""
+    module's words by its own grammar as it reads a program's (card 0140); None for anything else.
+    `-m` must be Python's first word: a flag before it is code run all the same (`-i` runs what
+    stdin holds once the module returns), so none is taken."""
     if not argv or not _PYTHON.fullmatch(program_name(argv[0])):
         return None
-    words = _past_python_flags(argv[1:])
-    if words[:1] == ["-m"]:
-        return words[1:] or None
-    return [words[0][2:], *words[1:]] if words and words[0].startswith("-m") else None
-
-
-def _past_python_flags(words: list[str]) -> list[str]:
-    """`words` past the flags of Python's that run nothing, and `-X`'s and `-W`'s values."""
-    at = 0
-    while at < len(words) and (words[at] in _PYTHON_VALUED or _PYTHON_FLAGS.fullmatch(words[at])):
-        at += 2 if words[at] in _PYTHON_VALUED else 1
-    return words[at:]
+    if argv[1:2] == ["-m"]:
+        return argv[2:] or None
+    return [argv[1][2:], *argv[2:]] if len(argv) > 1 and argv[1].startswith("-m") else None
 
 
 def acting(line: str) -> list[list[str]]:
