@@ -388,6 +388,129 @@ def changed_files(ctx: GitContext, since: str | None = None) -> list[str]:
     return sorted(out)
 
 
+def brought_in(ctx: GitContext, since: str, branches: set[str]) -> set[str]:
+    """Paths a merge or a cherry-pick brought into the tree since `since` that the session has
+    not written since: somebody else's work, though `changed_files` lists it (card 0133).
+
+    The floor rises past what a REMOTE branch carries only (decision 0030), so an implementer's
+    branch merged or picked locally, the integration decisions 0173 and 0178 prescribe, read as
+    the session's own writing, and the Stop put it on whichever card the session held first.
+    Read off the commits HEAD's first-parent chain holds since the floor, never the reflog:
+
+    - a merge commit brings what it changed against its first parent, but a file it differs
+      from every parent in, a conflict the session resolved, which is its own;
+    - a fast-forward leaves the tip of `branches` (the branches the cards name; never the one
+      checked out) on the chain, and every commit up to it is that branch's. The graph cannot
+      tell a session's commit an implementer's branch was cut from from one the branch made;
+      such a commit reads as the branch's until the branch moves on;
+    - a commit is picked when another local branch holds a commit of a DIFFERENT sha with the
+      same patch id: a backup branch at the session's own commit holds the same sha.
+
+    Every other commit, and every change in the tree over HEAD, is the session's own, and a
+    path it wrote is never in the answer. Empty when git cannot say, which leaves every path
+    the session's, as before.
+    """
+    if not since or not ctx.head:
+        return set()
+    chain = _first_parent_chain(ctx, authored_floor(ctx, since))
+    fast_forwarded = _fast_forwarded(ctx, chain, branches)
+    merges = [sha for sha, parents, _ in chain[fast_forwarded + 1:] if len(parents) > 1]
+    picked = _picked(ctx, {sha: names for sha, parents, names in chain[fast_forwarded + 1:]
+                           if len(parents) == 1 and names})
+    brought: set[str] = set()
+    own = _resolved_by_hand(ctx, merges) | _written_over_head(ctx)
+    for at, (sha, _, names) in enumerate(chain):
+        if at <= fast_forwarded or sha in merges or sha in picked:
+            brought |= names
+        else:
+            own |= names
+    return brought - own
+
+
+def _first_parent_chain(ctx: GitContext, floor: str) -> list[tuple[str, list[str], set[str]]]:
+    """(sha, parents, paths it changed against its first parent) for each commit of
+    `floor..HEAD` on HEAD's first-parent chain, oldest first; empty when git cannot say."""
+    code, log = _status(["-c", "core.quotePath=false", "log", "--first-parent", "--reverse",
+                         "--diff-merges=first-parent", "--name-only", "--format=%x00%H %P",
+                         f"{floor}..HEAD"], ctx.worktree_root)
+    if code:
+        return []
+    chain = []
+    for entry in log.split("\0")[1:]:
+        head, _, names = entry.partition("\n")
+        sha, *parents = head.split()
+        chain.append((sha, parents, {rel for rel in names.splitlines() if rel}))
+    return chain
+
+
+def _fast_forwarded(ctx: GitContext, chain: list, branches: set[str]) -> int:
+    """The index in `chain` of the last commit one of `branches`, but the one checked out,
+    points at: every commit up to it came in with that branch. -1 for none."""
+    heads = _run(["for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads"],
+                 ctx.worktree_root, check=False).splitlines()
+    named = branches - {ctx.branch, ""}
+    tips = {line.partition(" ")[0] for line in heads if line.partition(" ")[2] in named}
+    return max((at for at, (sha, _, _) in enumerate(chain) if sha in tips), default=-1)
+
+
+def _resolved_by_hand(ctx: GitContext, merges: list[str]) -> set[str]:
+    """The paths each of `merges` differs from every parent in: conflicts the session resolved."""
+    if not merges:
+        return set()
+    said = _fed(["-c", "core.quotePath=false", "diff-tree", "--no-commit-id", "-c", "-r",
+                 "--name-only", "--stdin"], ctx.worktree_root, "".join(f"{sha}\n" for sha in merges))
+    return {rel for rel in said.splitlines() if rel}
+
+
+def _written_over_head(ctx: GitContext) -> set[str]:
+    """What the tree holds over HEAD, untracked files included: the session's, whatever HEAD is."""
+    quiet = ["-c", "core.quotePath=false"]
+    said = _run(quiet + ["diff", "--name-only", "HEAD"], ctx.worktree_root, check=False)
+    said += "\n" + _run(quiet + ["ls-files", "--others", "--exclude-standard"], ctx.worktree_root,
+                        check=False)
+    return {rel for rel in said.splitlines() if rel}
+
+
+def _picked(ctx: GitContext, commits: dict[str, set[str]]) -> set[str]:
+    """The ones of `commits` (sha -> the paths it touched) another local branch holds under
+    another sha: cherry-picked.
+
+    Patch ids only of the commits of other branches that touch the same paths as one of
+    `commits`, as a clean pick does: a CHANGELOG every branch writes made patching all the
+    commits that touch one of its paths take 1.6 s in this repository.
+    """
+    if not commits:
+        return set()
+    root = ctx.worktree_root
+    paths = sorted(set().union(*commits.values()))
+    log = _run(["-c", "core.quotePath=false", "log", "--no-merges", "--branches", "^HEAD",
+                "--name-only", "--format=%x00%H", "--", *paths], root, check=False)
+    shapes = {frozenset(names) for names in commits.values()}
+    elsewhere = [sha for sha, _, names in (entry.strip().partition("\n")
+                                           for entry in log.split("\0")[1:])
+                 if frozenset(rel for rel in names.splitlines() if rel) in shapes]
+    if not elsewhere:
+        return set()
+    theirs = {line.split()[0] for line in _patch_ids(ctx, elsewhere)}
+    return {line.split()[1] for line in _patch_ids(ctx, list(commits)) if line.split()[0] in theirs}
+
+
+def _patch_ids(ctx: GitContext, commits: list[str]) -> list[str]:
+    """`<patch id> <commit>` lines, `git patch-id --stable` over each commit's own diff."""
+    root = ctx.worktree_root
+    patches = _fed(["diff-tree", "-p", "--stdin"], root, "".join(f"{sha}\n" for sha in commits))
+    return [line for line in _fed(["patch-id", "--stable"], root, patches + "\n").splitlines()
+            if len(line.split()) == 2]
+
+
+def _fed(args: list[str], cwd: Path | str, stdin: str) -> str:
+    """`_run` with `stdin` on the command's input; "" when git fails."""
+    proc = subprocess.run(["git", *args], input=stdin, cwd=str(cwd), env=quiet_env(),
+                          capture_output=True, encoding="utf-8", errors="surrogateescape",
+                          timeout=60)
+    return proc.stdout if proc.returncode == 0 else ""
+
+
 def _untracked_at(ctx: GitContext, since: str) -> dict[str, str]:
     """The untracked files the baseline captured, as path -> blob sha.
 
