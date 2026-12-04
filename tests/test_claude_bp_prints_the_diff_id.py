@@ -1,0 +1,50 @@
+"""`claude-bp diff-id` prints the id a reviewer's verdict names (card 0137).
+
+A reviewer named a commit sha instead of the diff id, and the merge gate refused its verdict. No
+command printed the id: the session rebuilt it from `git diff -U0 ... | git patch-id --stable` by
+reading mergecheck.py. The command reads it where the gate does, so the two cannot drift.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+
+from helpers import BIN
+from test_a_review_counts_by_the_diff_it_names import BIG, ReviewCase
+
+from claude_bestpractice import mergecheck
+
+
+class TestTheDiffIdIsPrinted(ReviewCase):
+    def said(self) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "diff-id"], cwd=self.repo,
+                              capture_output=True, text=True, timeout=60)
+
+    def test_it_prints_the_id_the_reviewers_brief_hands_it(self):
+        self.ready({"src/big.py": BIG})
+        brief = self.brief("a1")
+        said = self.said()
+        self.assertEqual(0, said.returncode, said.stderr)
+        self.assertIn(f"The current diff of this tree: `{said.stdout.strip()}`", brief)
+
+    def test_a_verdict_naming_what_it_printed_is_recorded(self):
+        self.ready({"src/big.py": BIG})
+        self.brief("a1")
+        named = self.said().stdout.strip()
+        self.assertTrue(mergecheck.heard_a_review(self.ctx(), "a1", f"VERDICT: 0 blocking on {named}"))
+
+    def test_a_new_commit_prints_its_new_id(self):
+        self.ready({"src/big.py": BIG})
+        before = self.said().stdout.strip()
+        self.change("src/big.py", BIG + "late = 1\n")
+        after = self.said().stdout.strip()
+        self.assertNotEqual(before, after)
+        self.assertEqual(self.diff_id(), after)
+
+    def test_a_tree_with_no_diff_prints_no_id(self):
+        self.start()
+        said = self.said()
+        self.assertEqual(1, said.returncode)
+        self.assertEqual("", said.stdout)
+        self.assertIn("no diff", said.stderr)

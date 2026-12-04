@@ -492,6 +492,22 @@ def cmd_settings(action: str) -> int:
     return 0
 
 
+def cmd_diff_id(ctx) -> int:
+    """The id of this tree's diff, read as the merge gate reads it (`mergecheck.patch_of` at HEAD
+    against what its pull request merges into): the id a reviewer's `VERDICT: <n> blocking on
+    <id>` names. A reviewer named a commit sha, the gate refused its verdict, and no command
+    printed the id (card 0137)."""
+    from claude_bestpractice import mergecheck
+
+    patch = mergecheck.patch_of(ctx, mergecheck._record_here(ctx), "HEAD")
+    if not patch:
+        print("no diff: this tree's HEAD changes nothing against the branch it merges into",
+              file=sys.stderr)
+        return 1
+    print(patch[:8])
+    return 0
+
+
 def cmd_spend(ctx, days: float, everywhere: bool = False) -> int:
     """What this repository's sessions spent, or with `--all` every project's on the machine,
     and what a ceiling on the context would have left of it. Read off the transcripts on this
@@ -877,6 +893,8 @@ def main() -> int:
         "settings", help="the global defaults the plugin holds in ~/.claude/settings.json")
     held.add_argument("action", nargs="?", default="show", choices=("show", "apply", "rollback"))
     sub.add_parser(
+        "diff-id", help="the id of this tree's diff that a reviewer's verdict names, not a commit sha")
+    sub.add_parser(
         "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")
@@ -926,6 +944,8 @@ def main() -> int:
         return cmd_database(ctx)
     if args.command == "safetynet":
         return cmd_safetynet(ctx)
+    if args.command == "diff-id":
+        return cmd_diff_id(ctx)
     if args.command == "rules":
         return cmd_rules(ctx, args.since, args.accept_dropped, args.probe, args.rule)
     if args.command == "set":
