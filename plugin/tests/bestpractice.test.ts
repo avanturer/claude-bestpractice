@@ -394,6 +394,20 @@ test('an empty Poll in one loop refuses nothing in another', async ($, on) => {
   expect(calls()).toBe(2)
 })
 
+// A subagent's own agents' results reach it within its turn, and the end of its turn is its hand-back
+// to the session that started it: in one chat a subagent whose nine agents still ran was refused
+// three Polls, slept on their output files instead, and its parent was notified three times more.
+test('a subagent\'s Poll is never refused: its agents\' results reach it before its turn ends', async ($, on) => {
+  inASession(on as On)
+  const calls = polled(on as On, [NO_EVENTS])
+  const inAnAgent = { tool: 'Poll', agentId: 'a7683410a84d5497f' } as never
+  await $.tool.call(inAnAgent)
+  expect(refused(await $.tool.call(inAnAgent))).toBeUndefined()
+  expect(refused(await $.tool.call(inAnAgent))).toBeUndefined()
+  expect(refused(await $.tool.call({ tool: 'Poll' }))).toBeUndefined()
+  expect(calls()).toBe(4)
+})
+
 test('a Poll that failed with the empty words is not remembered as empty', async ($, on) => {
   inASession(on as On)
   let calls = 0

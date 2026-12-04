@@ -6,8 +6,9 @@
 // no lower than the founder's floor (decision 0051) and an Explore or a general-purpose that names
 // no model on Sonnet,
 // and the founder sees the board beside the
-// chat, a status line and a pane the model is never sent (decision 0076). A Poll right after an
-// empty one is refused once: what it waits for comes only once the turn ends (decision 0171).
+// chat, a status line and a pane the model is never sent (decision 0076). A Poll of the session's
+// own loop right after an empty one is refused once: what it waits for comes only once the turn
+// ends (decision 0171).
 // Which search a session uses is the founder's own rule's to say, not this module's (decision 0145).
 // What any of that should be is asked of the plugin's Python library through
 // `bin/claude-bp-mod`; whatever goes wrong here leaves the call as Claude Code made it.
@@ -152,6 +153,11 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: 'Poll' }, async ($, e, next) => {
     const loop = loopOf(e)
+    // A subagent's loop is never refused (card 0136). Its own agents' results reach it within its
+    // turn, and the end of its turn hands it back to the session that started it: refused while
+    // nine of its agents ran, one slept on their output files, and its parent was woken three
+    // times more by the turns their results then started.
+    if (loop !== '') return next(e)
     if (emptyPolled.delete(loop)) return { deny: POLL_AGAIN }
     const ran = await next(e)
     // Core's `text` is what the model read: Poll's record carries it as `content`, beside counts.

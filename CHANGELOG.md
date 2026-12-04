@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.29.7
+
+- **An agent started where the session's folder is no git repository is told how to delegate, and
+  a subagent's Poll is never refused** (card 0136). `subagent-brief` let `NotApplicable` from
+  `hookio.repo()` end the hook before anything was said, so in such a folder every agent started
+  with an empty context, without the one-agent-per-stream line that needs no repository; now only
+  the brief, the review scope, the card and the founder's words are skipped there. The empty-Poll
+  refusal (decision 0171) now holds for the session's own loop alone (no `agentId` on the call): a
+  subagent's own agents' results reach it within its turn, and the end of its turn hands it back
+  to its parent, so a subagent refused while nine of its agents ran slept on their output files
+  and woke its parent three more times. No repair: neither keeps any state.
+
 ## v2.29.6
 
 - **A merge or a cherry-pick into the session's tree no longer files the merged branch's files on
