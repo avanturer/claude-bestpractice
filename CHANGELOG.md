@@ -7,12 +7,17 @@
   from a plugin agent and a call cannot turn off. Twelve writer agents sent without it on 02-03.12
   were pinned to the session's tree; one could not commit, one lost its work to a reboot.
 - **The session integrates before the next role** (card 0129): the planner commits its tests and
-  reports its branch and head; `founder-defaults` has the session merge the planner's branch before
-  spawning the implementer, and the implementer's before sending the reviewer, and never pass
-  these roles `cwd`.
+  reports its branch and head; `founder-defaults` has the session merge the planner's branch as
+  soon as it reports, before the review of its tests and the implementer, and the implementer's
+  before sending the reviewer, and never pass these roles `cwd`.
+- **A freeze follows its card across trees** (card 0129, decision 0178): `claude-bp freeze` and the
+  Stop's card tests read this tree's freezes and, from any tree, those of the cards the session
+  holds (`freeze.applying(ctx, session_id)`); the implementer's tree had shown "nothing is frozen
+  in this tree". A freeze also ends when a merged branch holds its branch's tip and its tests
+  (`freeze.merged`): a planner's branch never has a pull request of its own.
 - **`planner.md`**: each `claude-bp-plan` write is a command of its own, or reads its body from a
-  file (`--note - < <file>`): Claude Code refused a write chained after `cd` or before `git -C`,
-  and it never ran. A frozen test's failure is read to be the criterion's assertion, not the
+  file (`--note - < <file>`): Claude Code refuses a line that chains git after the write or steps
+  into another tree, and the write never ran. A frozen test's failure is read to be the criterion's assertion, not the
   test's own driver, fixture or path (card 0113's argv bug).
 - **`independent-reviewer.md`**: runs the test files of each module the diff touches and those
   that import it, mutations where useful; the whole suite only on a release's final review. 12 of

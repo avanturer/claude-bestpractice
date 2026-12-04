@@ -1,42 +1,40 @@
 ---
 title: Writer roles are isolated by their definition; the session integrates before the next role
-paths: plugin/agents/implementer.md, plugin/agents/planner.md, plugin/agents/independent-reviewer.md, plugin/skills/founder-defaults/SKILL.md
+paths: plugin/agents/implementer.md, plugin/agents/planner.md, plugin/agents/independent-reviewer.md, plugin/skills/founder-defaults/SKILL.md, plugin/lib/claude_bestpractice/freeze.py, plugin/lib/claude_bestpractice/evidence.py, plugin/bin/evidence-gate, plugin/bin/claude-bp
 date: 2026-12-04
 ---
 
 ## Decision
-**`implementer.md` and `planner.md` carry `isolation: worktree` in their frontmatter.** Claude
-Code 2.1.336 reads it from a plugin agent's definition and spawns with the call's `isolation`,
-else the definition's, so a call cannot turn it off; a call that passes `cwd` conflicts with it,
-and the founder-defaults skill says not to pass one. The `independent-reviewer` stays in the
-session's tree. **The session that started a role integrates before the next one:** the planner
-commits its tests on its branch and reports the branch and its head; the session merges that
-branch into its own tree before spawning the implementer, whose tree is cut from the session's
-HEAD, and merges the implementer's branch before sending the reviewer, which reviews that tree's
-diff (the subagent brief computes the diff id from the reviewer's tree). A `claude-bp-plan` write
-runs as a command of its own, or reads its body from a file. The reviewer runs the test files of
-the modules the diff touches and those that import them; the whole suite only on a release's
-final review. In this repository an implementer runs `make lint slop shipped` before handing
-back (`.claude/rules/implementer-checks.md`).
+**`implementer.md` and `planner.md` carry `isolation: worktree`.** Claude Code 2.1.336 spawns with
+the call's `isolation`, else the definition's; a call passing `cwd` conflicts with it, so the skill
+says pass none. The reviewer stays in the session's tree. **The session integrates before the next
+role:** the planner commits its tests and reports branch and head; the session merges that branch
+as soon as it reports, before the review of its tests and the implementer (cut from the session's
+HEAD), and the implementer's before the reviewer, whose brief takes the diff id from its tree.
+A `claude-bp-plan` write runs alone or reads a file. The reviewer runs the touched modules' tests
+and their importers; the whole suite only on a release's final review. Here an implementer runs
+`make lint slop shipped` before handing back (`.claude/rules/implementer-checks.md`).
+**A freeze follows its card across trees**: records stay per tree and card (0148); a session reads
+its tree's and, from any tree, the newest of each card it holds (`freeze.applying(ctx, session_id)`)
+for `claude-bp freeze` and the Stop's card tests (extends 0159). A freeze also ends when a merged
+branch holds its branch's tip and its tests (`freeze.merged`, `_taken_by`, never the trunk's tip):
+a planner's branch has no pull request of its own (extends 0165).
 
 ## Why
-02.12 18:34 to 03.12 02:01 (Moscow) twelve writer agents were sent without `isolation: "worktree"`
-on the call: pinned to the starting session's tree, they worked in /tmp; card 0050's implementer
-could not commit, card 0113's work was lost to a reboot. `planner.md` never said to commit, so an
-isolated implementer could not see the planner's tests. Twice a ledger write chained after `cd`
-or before `git -C` was refused by Claude Code's own worktree check, and the session reported card
-0030 closed when it was not. 12 of 68 reviewers ran the whole suite, delta reviews included: over
-60 minutes duplicated. Card 0113's frozen test failed on its own driver's argv and could never
-pass. Two blocking findings (0121's unbumped version, 0124's slop) were two-second checks nobody
-ran once implementers stopped pushing (decision 0173).
+02.12 18:34-03.12 02:01 (Moscow) twelve writer agents ran without `isolation` on the call, pinned to
+the session's tree: 0050's implementer could not commit, 0113's work was lost to a reboot. Twice a
+ledger write chained after `cd` or before `git -C` was refused by Claude Code, unnoticed. 12 of 68
+reviewers ran the whole suite (60+ min). 0113's frozen test failed on its driver's argv. 0121's
+version and 0124's slop reached review once implementers stopped pushing (0173). In two trees the
+implementer was told "nothing is frozen in this tree", and a planner's freeze would never end.
 
 ## Rejected
 - **The brief alone**: twelve briefs in one night left `isolation` out.
-- **Isolating the reviewer**: its tree would be cut from the session's HEAD, and the diff id it
-  reports must be the one the merge takes.
-- **A gate refusing an un-isolated writer spawn**: the definition already decides it, with no
-  process per call.
+- **Isolating the reviewer**: the diff id it reports must be the one the merge takes.
+- **Reading every tree's freezes**: another session's card would run as this one's.
+- **Copying the record into the implementer's tree**: two records of one card to keep and end.
 
 ## Cost accepted
-Every planner and implementer pays a worktree creation, and the session pays a merge before each
-next role. A project's own agent named `implementer` is not isolated by this.
+A worktree per writer and a merge before each next role. A session holding a card reads every
+freeze file of the clone at its Stop. A freeze whose branch is gone before a branch that took it
+merged lives until its card is withdrawn.

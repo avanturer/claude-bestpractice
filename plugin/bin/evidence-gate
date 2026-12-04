@@ -1000,7 +1000,7 @@ def main() -> None:
         clean = bool(evidence.tree_hash(ctx))
         if not clean and not handing_off:
             with contextlib.suppress(Exception):
-                only = evidence.the_cards_tests(ctx, changed, must_pass)
+                only = evidence.the_cards_tests(ctx, changed, must_pass, rec.session_id)
         spent_before = hostos.children_cpu_seconds() if clean else None
         try:
             with witness.until_spoken(listening.heard):

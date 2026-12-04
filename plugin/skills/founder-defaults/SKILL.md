@@ -129,7 +129,8 @@ path in a tree with no tests frozen is told so once.
       path, such as `session`, `url`, `billing`): the spec from the founder's words, the
       criteria, the failing acceptance tests; for a bug with no known cause, the cause and the
       test that reproduces it. It commits its tests on its branch: merge that branch into your tree
-      before spawning the implementer, whose tree is cut from yours.
+      as soon as it reports, before the review of its tests and the implementer, whose tree is cut
+      from yours.
     - `bestpractice:independent-reviewer` (Opus, high) — the planner's tests against the
       criteria before any code; then the change against the spec, never shown the
       implementer's report; on a risky path a second pass with the security and data lens. Merge
