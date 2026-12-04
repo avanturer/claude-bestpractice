@@ -13,6 +13,7 @@ A directory without write permission stands in for a read-only file, as in card 
 from __future__ import annotations
 
 import ast
+import itertools
 import os
 import subprocess
 import sys
@@ -166,6 +167,40 @@ class TestTheRepairTakesOutWhatTestRunsLeft(TempDirCase):
         with mock.patch.object(hostos, "windows", return_value=False):
             migrate._REPAIRS[REPAIR][1](self.ctx())
         self.assertTrue(left.is_dir())
+
+    def test_the_registry_is_put_right_before_any_folder_goes(self):
+        """The start hook has 30 s, and 22,815 folders of ~150k read-only files take longer: the
+        cheap registry and Start-menu part, card 0113's `py --version` fix, comes first."""
+        self.leftover("claude-bestpractice-test-a1b2c3d4", 2 * DAY)
+        order = []
+        remove = hostos.remove_tree
+
+        def removed(path, *args, **kwargs):
+            order.append("folder")
+            return remove(path, *args, **kwargs)
+
+        with mock.patch.object(migrate, "_unregister", side_effect=lambda *_: order.append("registry") or []), \
+                mock.patch.object(migrate, "_the_doctors_shortcuts", side_effect=lambda: order.append("menu") or 0), \
+                mock.patch.object(hostos, "remove_tree", side_effect=removed):
+            migrate._REPAIRS[REPAIR][1](self.ctx())
+        self.assertEqual(["registry", "registry", "menu", "folder"], order)
+
+    def test_a_start_out_of_time_leaves_the_rest_to_the_next(self):
+        """Removal stops at its deadline, well inside the hook's timeout, and the step stays
+        pending: the next start goes on where this one stopped. The clock ticks once a read."""
+        left = [self.leftover(f"claude-bestpractice-test-{n:08d}", 2 * DAY) for n in range(6)]
+        ticks = itertools.count()
+        with mock.patch.object(migrate, "_clock", side_effect=lambda: float(next(ticks)), create=True), \
+                mock.patch.object(migrate, "_TEMP_DIRS_BUDGET", 3.5, create=True):
+            said = migrate.repair(self.ctx())
+        kept = [p for p in left if os.path.lexists(p)]
+        self.assertTrue(kept and len(kept) < len(left), f"no stop midway: {len(kept)} of {len(left)} kept")
+        self.assertIn(REPAIR, migrate.pending(self.ctx()), "a step that ran out of time was marked done")
+        self.assertTrue([line for line in said if line.startswith(f"{REPAIR}: removed")], said)
+
+        migrate.repair(self.ctx())
+        self.assertEqual([], [p.name for p in left if os.path.lexists(p)])
+        self.assertNotIn(REPAIR, migrate.pending(self.ctx()))
 
     def test_run_again_it_finds_nothing(self):
         self.leftover("claude-bestpractice-installer-a1b2c3d4", 2 * DAY)

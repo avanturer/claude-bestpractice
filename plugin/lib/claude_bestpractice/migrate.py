@@ -2178,6 +2178,11 @@ _TEST_RUNS_PREFIXES = tuple(
         "test", "home", "kept", "anywhere", "outcome", "cli", "installer", "hostos", "lock", "doctor-home",
         "psql", "nopsql", "release", "spawns", "manifests", "origin", "gh")]
     + [f"claude-bp-{made}-" for made in ("pyproject", "cli")])
+# Removing those folders runs inside session-start, which Claude Code kills at 30 s (hooks.json),
+# and on Windows each read-only file costs a refusal, a chmod and a retry: 22,815 folders of ~150k
+# files are many starts' work. Each start removes for this long, then leaves the step pending.
+_TEMP_DIRS_BUDGET = 8.0
+_clock = time.monotonic
 # A path the doctor's run made: one of its directories is `claude-bp-doctor-<random>`.
 _A_DOCTORS_PATH = re.compile(r"(?:^|[\\/])claude-bp-doctor-[^\\/]+", re.IGNORECASE)
 _PEP514 = r"Software\Python"
@@ -2190,14 +2195,28 @@ def _take_out_what_the_doctor_left(_ctx: GitContext) -> str:
     for an hour; on Windows, in HKCU only, each Python whose PEP 514 `InstallPath` and each
     Installed-apps entry whose `InstallLocation` or `DisplayIcon` names such a directory, and
     the Start-menu shortcuts into one. Nothing else: every other Python, app and shortcut stays.
-    Card 0126: on Windows, the directories this repository's test runs left there too."""
+    Card 0126: on Windows, the directories this repository's test runs left there too. The
+    registry and the Start menu first, as they are cheap; the folders until `_TEMP_DIRS_BUDGET` is
+    spent, and then `Unfinished`, so the next session start goes on with them."""
+    windows = hostos.windows()
+    said = _the_doctors_registrations() if windows else []
+    deadline = _clock() + _TEMP_DIRS_BUDGET
+    patterns = {"doctor": ("claude-bp-doctor-*",)}
+    if windows:
+        patterns["test"] = tuple(f"{prefix}{'?' * 8}" for prefix in _TEST_RUNS_PREFIXES)
+    for who, names in patterns.items():
+        left, finished = _aged_temp_dirs(names, deadline)
+        if left:
+            said.append(f"removed {left} temp director{'y' if left == 1 else 'ies'} earlier {who} runs left")
+        if not finished:
+            raise Unfinished("; ".join([*said, "the rest of the temp directory waits for the next start"]))
+    return "; ".join(said)
+
+
+def _the_doctors_registrations() -> list[str]:
+    """Card 0113, on Windows: the Python, Installed-apps entries and Start-menu shortcuts a doctor
+    run's Python install left in HKCU and the Start menu, taken out, said."""
     said = []
-    left = _aged_temp_dirs(("claude-bp-doctor-*",))
-    if left:
-        said.append(f"removed {left} temp director{'y' if left == 1 else 'ies'} earlier doctor runs left")
-    if not hostos.windows():
-        return "; ".join(said)
-    said.extend(_the_test_runs_temp_dirs())
     try:
         import winreg
     except ImportError:
@@ -2211,36 +2230,46 @@ def _take_out_what_the_doctor_left(_ctx: GitContext) -> str:
     shortcuts = _the_doctors_shortcuts()
     if shortcuts:
         said.append(f"removed {shortcuts} Start-menu shortcut(s) into a doctor's directory")
-    return "; ".join(said)
+    return said
 
 
-def _the_test_runs_temp_dirs() -> list[str]:
-    """Card 0126: what this repository's test runs left directly in the temp directory, said."""
-    left = _aged_temp_dirs(tuple(f"{prefix}{'?' * 8}" for prefix in _TEST_RUNS_PREFIXES))
-    return [f"removed {left} temp director{'y' if left == 1 else 'ies'} earlier test runs left"] if left else []
-
-
-def _aged_temp_dirs(patterns: tuple[str, ...]) -> int:
+def _aged_temp_dirs(patterns: tuple[str, ...], deadline: float) -> tuple[int, bool]:
     """How many directories directly in the temp directory named by one of `patterns`, untouched
-    for `_DOCTOR_LEFT_AFTER`, were removed."""
+    for `_DOCTOR_LEFT_AFTER`, were removed, and whether all were looked at before `deadline`
+    (`_clock`). The directory is listed once: 22,000 entries on the founder's Windows."""
+    import fnmatch
     import os
     import tempfile
 
-    gone = 0
     temp = Path(tempfile.gettempdir())
-    for entry in sorted({entry for pattern in patterns for entry in temp.glob(pattern)}):
-        if hostos.is_symlink(entry) or not hostos.is_dir(entry):
-            continue
-        try:
-            touched = max([entry.stat().st_mtime,
-                           *(os.lstat(child).st_mtime for child in os.scandir(entry))])
-        except OSError:
-            continue
-        if time.time() - touched < _DOCTOR_LEFT_AFTER:
+    try:
+        names = os.listdir(temp)
+    except OSError:
+        return 0, True
+    gone = 0
+    for name in sorted({name for pattern in patterns for name in fnmatch.filter(names, pattern)}):
+        if _clock() >= deadline:
+            return gone, False
+        entry = temp / name
+        if not _left_an_hour_ago(entry):
             continue
         hostos.remove_tree(entry)
         gone += 0 if os.path.lexists(entry) else 1
-    return gone
+    return gone, True
+
+
+def _left_an_hour_ago(entry: Path) -> bool:
+    """A real directory (not a link to one) whose own and whose entries' last change is older
+    than `_DOCTOR_LEFT_AFTER`: a run that may still be going is younger."""
+    import os
+
+    if hostos.is_symlink(entry) or not hostos.is_dir(entry):
+        return False
+    try:
+        touched = max([entry.stat().st_mtime, *(os.lstat(child).st_mtime for child in os.scandir(entry))])
+    except OSError:
+        return False
+    return time.time() - touched >= _DOCTOR_LEFT_AFTER
 
 
 def _pep514_tags(winreg) -> list[tuple[str, str, str]]:
