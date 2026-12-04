@@ -17,7 +17,7 @@ import json
 from helpers import sid
 from test_gates import GateCase
 
-from claude_bestpractice import founder, sessions, statements, verbatim
+from claude_bestpractice import founder, plan, sessions, statements, verbatim
 
 ASK = ("Сделай MCP-сервер для ЮKassa: платежи, возвраты и чеки по 54-ФЗ, ключи из окружения, "
        "тесты на каждый метод. Ниже спецификация API, которую надо покрыть целиком.")
@@ -96,6 +96,24 @@ class TestTheChatsFirstMessageIsReadOffItsTranscript(GateCase):
         later = "и добавь тесты на возвраты частями"
         verbatim.keep(self.ctx(), "s1", later, at=2.0, transcript_path=str(transcript))
         self.assertEqual([PASTE, ASIDE, later], verbatim.said(self.ctx(), "s1"))
+
+
+class TestACardFiledFromItIsTitledByThePaste(GateCase):
+    """The Stop files a card for what a session wrote from the founder's last statement of work
+    (`evidence-gate._a_card_taken`), titled by its first line: of a paste alone, the marker."""
+
+    def test_the_title_is_the_pastes_first_line_and_not_its_marker(self):
+        self.write("src/app.py", "x = 1\n")
+        self.commit("a project to work on")
+        self.start()
+        self.gate("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+                                     "prompt": PASTE})
+        self.write("src/app.py", "x = 2\n")
+        self.stop()
+        held = plan.held_by(self.ctx(), sid(self.repo, "s1"))
+        self.assertEqual(1, len(held), [card.title for card in held])
+        self.assertNotIn(founder.PASTED, held[0].title)
+        self.assertTrue(held[0].title.startswith("Сделай MCP-сервер для ЮKassa"), held[0].title)
 
 
 class TestHarnessMarkupAloneIsStillNotTheirs(GateCase):
