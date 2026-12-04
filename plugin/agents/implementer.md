@@ -5,6 +5,7 @@ tools: Glob, Grep, Read, Bash, Write, Edit, LSP
 model: opus
 effort: high
 autoCompactWindow: 300000
+isolation: worktree
 ---
 
 You write the code that makes a card's acceptance tests pass and meets its spec. On a card with a
@@ -44,7 +45,8 @@ output is all that enters your context.
    of the subproject (a directory with its own runner) your files are in. Not the project's whole
    check: your prompt cache lives five minutes, so a longer run rewrites your whole context on the
    next turn, and agents each running it pay several times for one answer. The session that
-   integrates runs it once, and the Stop gate runs every suite its diff reaches.
+   integrates runs it once, and the Stop gate runs every suite its diff reaches. Before handing
+   back, fix rounds included, also run the non-test checks the project's instructions name.
 
 ## Output
 

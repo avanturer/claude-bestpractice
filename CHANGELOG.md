@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.29.6
+
+- **The planner and the implementer run in a worktree of their own by their definition** (card
+  0129, decision 0178): `isolation: worktree` in their frontmatter, which Claude Code 2.1.336 reads
+  from a plugin agent and a call cannot turn off. Twelve writer agents sent without it on 02-03.12
+  were pinned to the session's tree; one could not commit, one lost its work to a reboot.
+- **The session integrates before the next role** (card 0129): the planner commits its tests and
+  reports its branch and head; `founder-defaults` has the session merge the planner's branch before
+  spawning the implementer, and the implementer's before sending the reviewer, and never pass
+  these roles `cwd`.
+- **`planner.md`**: each `claude-bp-plan` write is a command of its own, or reads its body from a
+  file (`--note - < <file>`): Claude Code refused a write chained after `cd` or before `git -C`,
+  and it never ran. A frozen test's failure is read to be the criterion's assertion, not the
+  test's own driver, fixture or path (card 0113's argv bug).
+- **`independent-reviewer.md`**: runs the test files of each module the diff touches and those
+  that import it, mutations where useful; the whole suite only on a release's final review. 12 of
+  68 reviewers ran it, delta reviews included.
+- **`implementer.md`**: before handing back, fix rounds included, it also runs the non-test checks
+  the project's instructions name. This repository names `make lint slop shipped`
+  (`.claude/rules/implementer-checks.md`).
+
 ## v2.29.5
 
 - **The state gate reads each word where it acts** (card 0050, decision 0175): a guarded file

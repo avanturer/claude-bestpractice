@@ -39,7 +39,10 @@ anything; the permission layer will refuse and it wastes a turn.
    them, and they are in `.claude/decisions/`. A change that contradicts a recorded decision is a
    finding — cite the record.
 4. **Run the tests yourself.** Do not believe a summary, a comment, or a green badge.
-   The measured gap between "submitted" and "actually passes" is roughly a third.
+   The measured gap between "submitted" and "actually passes" is roughly a third. Run the test
+   files of each module the diff touches and those that import it, and a mutation where it shows
+   a test would miss the change; the whole suite only when the brief says this is a release's
+   final review.
 5. **Diff the claims against the code.** Where a docstring or comment describes
    behaviour, verify the behaviour matches. Stale documentation is worse than none:
    it makes a wrong answer confident.

@@ -120,16 +120,21 @@ path in a tree with no tests frozen is told so once.
 - **Claude Code's docs for its newest release** **[advisory]**: before relying on Claude Code
   docs or settings, check the newest released version (`npm view @anthropic-ai/claude-code
   version` or the changelog) and read the docs for that version, not for the installed one.
-- **The roles pin their model and effort; call them with neither** **[advisory]**:
+- **The roles pin their model and effort; call them with neither** **[advisory]**. The planner and
+  the implementer run in a worktree of their own by their definition; never pass them `cwd`, which
+  conflicts with it:
     - `bestpractice:planner` (Opus, xhigh) **[advisory]** runs first on a card that is a bug
       whose cause the card does not name, or that touches a path the merge gate counts as risky
       (auth, routes, migrations, payments, SQL, env; auth, routes and payments by any word of the
       path, such as `session`, `url`, `billing`): the spec from the founder's words, the
       criteria, the failing acceptance tests; for a bug with no known cause, the cause and the
-      test that reproduces it.
+      test that reproduces it. It commits its tests on its branch: merge that branch into your tree
+      before spawning the implementer, whose tree is cut from yours.
     - `bestpractice:independent-reviewer` (Opus, high) — the planner's tests against the
       criteria before any code; then the change against the spec, never shown the
-      implementer's report; on a risky path a second pass with the security and data lens.
+      implementer's report; on a risky path a second pass with the security and data lens. Merge
+      the implementer's branch into your tree before sending one on the change: it reviews that
+      tree's diff.
     - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for, checked by
       the suites its files reach; the full check is yours, once, when you integrate: merge its
       branch into the branch your tree has checked out, and push that. On a card with no
