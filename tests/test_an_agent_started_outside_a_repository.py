@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,13 +20,15 @@ from pathlib import Path
 
 from helpers import BIN
 
+from claude_bestpractice import hostos
+
 ONE_AGENT_PER_STREAM = "one agent per stream of work"
 
 
 class TestAnAgentStartedOutsideEveryRepository(unittest.TestCase):
     def setUp(self) -> None:
         self.nowhere = Path(tempfile.mkdtemp(prefix="no-repository-"))
-        self.addCleanup(shutil.rmtree, self.nowhere, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.nowhere)
 
     def started_in(self, where: Path, agent_type: str) -> subprocess.CompletedProcess:
         env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(where.parent),
