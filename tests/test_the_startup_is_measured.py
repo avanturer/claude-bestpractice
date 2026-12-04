@@ -141,6 +141,32 @@ class TestTheStatusAndRulesSayTheStart(StartupCase):
         self.assertIn(heading, [title for title, _lines in startup.report(self.ctx(), self.home)])
 
 
+class TestEveryReadOnlyCommandRunsWhereASessionStarted(StartupCase):
+    """#480: BTclaude-bp statusBT ended in NameError on any repository with a session transcript,
+    and no test ran it on one. Each read-only subcommand of BTclaude-bpBT, from its parser, runs here
+    on a repository whose home holds a session's start, and has to end without a crash. One that
+    writes (init, sweep, verify, answer, database, set, and the write flags) is not run."""
+
+    READ_ONLY = (["status"], ["rules"], ["spend"], ["doctor", "--help"], ["policy"],
+                 ["settings"], ["safetynet"], ["freeze"], ["statusline"], ["adopt", "--dry-run"])
+
+    def test_each_ends_with_no_traceback(self):
+        import subprocess
+        import sys
+
+        self.transcript("s1", _start())
+        self.write("CLAUDE.md", "# Rules\n\nOne rule.\n")  # status says a start's cost beside these
+        env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)}
+        for words in self.READ_ONLY:
+            with self.subTest(command=" ".join(words)):
+                proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), *words],
+                                      cwd=self.repo, env=env, capture_output=True, text=True,
+                                      timeout=120)
+                said = proc.stdout + proc.stderr
+                self.assertNotIn("Traceback", said)
+                self.assertEqual(0, proc.returncode, said[-2000:])
+
+
 class TestAServerIsCalledOnlyByACall(StartupCase):
     def test_a_call_by_name_or_inside_a_script_counts_and_the_listing_does_not(self):
         from claude_bestpractice import startup
