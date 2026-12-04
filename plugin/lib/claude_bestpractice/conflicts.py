@@ -14,7 +14,8 @@ What can actually be done, and what cannot:
 * Loose hooks written directly into project settings by other installers are not
   plugins, are invisible to plugin listings, and will double-fire alongside ours.
   Those we can quarantine, because they live in a file we may edit.
-* Competing instruction files can be excluded by path.
+* A rival tool's instruction file can be excluded by path. A file Claude Code loads as the
+  project's or the founder's instructions (CLAUDE.md, AGENTS.md, rules) never is (card 0132).
 * Everything else is reported, never silently altered. Deleting another tool's
   configuration without asking is how a plugin gets uninstalled in anger.
 
@@ -137,9 +138,13 @@ PROJECT_INSTRUCTIONS_MAX_BYTES = 8_000
 def competing_instructions(ctx: GitContext) -> list[Conflict]:
     """Instruction files that will be concatenated with ours and may contradict them."""
     out: list[Conflict] = []
+    # Only a rival tool's files. AGENTS.md and ~/.claude/CLAUDE.md were here, marked
+    # "exclude": Claude Code loads AGENTS.md as the project's instructions since 2.1.277
+    # (alone, beside CLAUDE.md under "Project instructions", or through `@AGENTS.md`), and
+    # `claudeMdExcludes` drops it — following adopt removed every rule of a repository whose
+    # CLAUDE.md is `@AGENTS.md` (card 0132). The founder's own ~/.claude/CLAUDE.md is theirs,
+    # not a competitor; what it costs per turn is `claude-bp rules`.
     candidates = [
-        Path.home() / ".claude" / "CLAUDE.md",
-        ctx.worktree_root / "AGENTS.md",
         ctx.worktree_root / ".cursorrules",
         ctx.worktree_root / ".windsurfrules",
     ]
@@ -346,8 +351,11 @@ def restore_quarantined(ctx: GitContext) -> int:
 
 
 def exclusion_settings(conflicts: list[Conflict]) -> dict:
-    """The settings block that stops competing instruction files being concatenated."""
-    excludes = [c.where for c in conflicts if c.kind == "instruction-file"]
+    """The settings block that stops competing instruction files being concatenated.
+
+    Only what is marked "exclude": it took every instruction file, so the project's own
+    CLAUDE.md over the trim line was offered for exclusion beside its advice to trim."""
+    excludes = [c.where for c in conflicts if c.kind == "instruction-file" and c.action == "exclude"]
     return {"claudeMdExcludes": excludes} if excludes else {}
 
 
