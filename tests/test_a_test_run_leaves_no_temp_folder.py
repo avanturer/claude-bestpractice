@@ -124,8 +124,8 @@ class TestTheCliStandInGoesWithIt(unittest.TestCase):
 
 
 # Every prefix a test gave `tempfile.mkdtemp` in the temp directory itself at 2.29.4, measured with
-# grep, but `claude-bestpractice-test-` (see the card) and the two too generic to be ours alone.
-TEST_PREFIXES = ("claude-bestpractice-home-", "claude-bestpractice-kept-", "claude-bestpractice-anywhere-",
+# grep, but the two too generic to be ours alone.
+TEST_PREFIXES = ("claude-bestpractice-test-", "claude-bestpractice-home-", "claude-bestpractice-kept-", "claude-bestpractice-anywhere-",
                  "claude-bestpractice-outcome-", "claude-bestpractice-cli-", "claude-bestpractice-installer-",
                  "claude-bestpractice-hostos-", "claude-bestpractice-lock-", "claude-bestpractice-doctor-home-",
                  "claude-bestpractice-psql-", "claude-bestpractice-nopsql-", "claude-bestpractice-release-",

@@ -2172,11 +2172,10 @@ _DOCTOR_LEFT_AFTER = 3600
 # makes per process was never removed: 22,613 `-test-`, 182 `-home-` and 20 `-installer-` in
 # the founder's %TEMP% on 03.12. Each prefix a test gave `tempfile.mkdtemp` directly in the temp
 # directory at 2.29.4 (grep), with the eight characters mkdtemp adds. Not `founder-` nor
-# `one-classifier-`: names another program may use. Not `claude-bestpractice-test-`: card 0113's
-# test `test_the_upgrade_takes_them_out_and_nothing_else` holds one as a directory to keep.
+# `one-classifier-`: names another program may use.
 _TEST_RUNS_PREFIXES = tuple(
     [f"claude-bestpractice-{made}-" for made in (
-        "home", "kept", "anywhere", "outcome", "cli", "installer", "hostos", "lock", "doctor-home",
+        "test", "home", "kept", "anywhere", "outcome", "cli", "installer", "hostos", "lock", "doctor-home",
         "psql", "nopsql", "release", "spawns", "manifests", "origin", "gh")]
     + [f"claude-bp-{made}-" for made in ("pyproject", "cli")])
 # A path the doctor's run made: one of its directories is `claude-bp-doctor-<random>`.
