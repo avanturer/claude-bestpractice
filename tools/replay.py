@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ask this tree's gates, and the trunk's, about every call this machine's sessions really made.
 
-    python3 tools/replay.py [--days N] [--against REF] [--all]
+    python3 tools/replay.py [--days N] [--against REF] [--all] [--sources PATH... [--once]]
 
 A gate's rules are written against the cases somebody thought of. The founder's sessions make
 thousands of calls nobody thought of, in every project on the machine, and every wrong refusal
@@ -25,6 +25,11 @@ this tree refuses, for finding the wrong refusals both trees share.
 Nothing is run: lines are only parsed, by the functions the gate uses. Nothing leaves the
 machine, and what is printed is scrubbed. With no transcripts, as in CI, there is nothing to
 ask and it passes; with no `--against` to read, it lists and does not compare.
+
+A pass is remembered by what decided it: each of `--sources` as this tree commits it and as
+`--against` has it, and the days read (`sources_key`). `--once` skips a run over a set already
+passed, so the push after the release's `make replay` does not pay its ten minutes again (card
+0138). By content, never by time: calls the sessions made since are met by the next change.
 """
 
 from __future__ import annotations
@@ -47,6 +52,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ACCEPTED = ROOT / "tools" / "replay-accepted.json"
 SHOWN = 30
+# The passes remembered, newest last, in the git common dir: every worktree of the clone shares them.
+PASSED = "replay-passed"
+PASSED_KEPT = 50
 
 
 def transcripts(days: float) -> list[Path]:
@@ -214,20 +222,87 @@ def shown(call: dict, why: str) -> str:
     return f"  {call['id']}  {why}{where}\n      {redact.scrub(' '.join(call['text'].split()))[:220]}"
 
 
+def _git(*args: str) -> str | None:
+    """git's answer in this tree, stripped; None where git refused."""
+    done = subprocess.run(["git", *args], cwd=str(ROOT), capture_output=True, text=True, timeout=60)
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def sources_key(sources: list[str], against: str, days: float) -> str:
+    """What decides a replay's answer, as one hash: each source as HEAD has it and as `against`
+    has it, and the days read. "" where the sources carry uncommitted work or `against` cannot
+    be read, which is never remembered and never skipped."""
+    if not sources or _git("status", "--porcelain", "--", *sources) != "":
+        return ""
+    base = _git("rev-parse", "--verify", "-q", f"{against}^{{commit}}")
+    if not base:
+        return ""
+    held = [f"{path}\t{_git('rev-parse', '-q', '--verify', f'HEAD:{path}') or '-'}"
+            f"\t{_git('rev-parse', '-q', '--verify', f'{base}:{path}') or '-'}" for path in sources]
+    return hashlib.sha256("\n".join([f"days {days:g}", *held]).encode()).hexdigest()
+
+
+def _passed_file() -> Path | None:
+    common = _git("rev-parse", "--git-common-dir")
+    return (ROOT / common / PASSED) if common else None
+
+
+def already_passed(key: str) -> bool:
+    """Whether a replay over the sources `key` names passed before."""
+    where = _passed_file()
+    return bool(key) and where is not None and where.is_file() \
+        and key in where.read_text(encoding="utf-8").split()
+
+
+def remember(key: str) -> None:
+    """Keep `key` among the passes, the latest `PASSED_KEPT`."""
+    where = _passed_file()
+    if not key or where is None:
+        return
+    kept = where.read_text(encoding="utf-8").split() if where.is_file() else []
+    where.write_text("\n".join([*kept, key][-PASSED_KEPT:]) + "\n", encoding="utf-8")
+
+
 def main() -> int:
+    args = _arguments()
+    if args.judge:
+        print(json.dumps(judge(Path(args.judge[0]), Path(args.judge[1]))))
+        return 0
+    key = sources_key(args.sources, args.against, args.days)
+    if args.once and already_passed(key):
+        print(f"replay: these gate sources already passed against {args.against}, skipped "
+              "('make replay' runs it)")
+        return 0
+    code = replayed(args)
+    # Remembered only where the sources the run read are still the ones the key names.
+    if code == 0 and key == sources_key(args.sources, args.against, args.days):
+        remember(key)
+    return code or 0
+
+
+def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--days", type=float, default=14, help="days of transcripts to read")
     parser.add_argument("--against", default="origin/main", help="the tree to compare with")
     parser.add_argument("--all", action="store_true", help="list every call this tree refuses")
+    parser.add_argument("--sources", nargs="+", default=[], metavar="PATH",
+                        help="the paths whose content decides the answer; a pass over them is remembered")
+    parser.add_argument("--once", action="store_true",
+                        help="with --sources, skip where a replay over the same content passed")
     parser.add_argument("--judge", nargs=2, metavar=("ROOT", "CALLS"), help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.judge:
-        print(json.dumps(judge(Path(args.judge[0]), Path(args.judge[1]))))
-        return 0
+    if args.once and not args.sources:
+        parser.error("--once skips by the content of --sources, so it needs them")
+    return args
+
+
+def replayed(args) -> int | None:
+    """The replay itself: 0 where nothing new is refused, 1 where something is, and None where
+    it compared nothing (no calls, or no `--against`), which passes and is not remembered."""
     calls = harvest(transcripts(args.days))
     if not calls:
         print(f"replay: no calls in the last {args.days:g} day(s) of transcripts here; nothing to ask")
-        return 0
+        return None
     with tempfile.TemporaryDirectory(prefix="bp-replay-") as scratch:
         calls_file = Path(scratch) / "calls.json"
         calls_file.write_text(json.dumps(calls), encoding="utf-8")
@@ -238,7 +313,7 @@ def main() -> int:
     told(mine, theirs, by_id, args)
     if theirs is None:
         print(f"replay: {args.against} could not be read, so nothing was compared")
-        return 0
+        return None
     return compared(mine, theirs, by_id, args.against)
 
 
