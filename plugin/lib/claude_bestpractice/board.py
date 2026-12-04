@@ -365,8 +365,10 @@ def doing(ctx: GitContext, rec: SessionRecord, cards: list[Any] | None = None) -
     reader that asks of every session."""
     from . import plan
 
+    from .founder import words_of
+
     held = plan.held_by(ctx, rec.session_id, cards)
-    return f"{held[0].id} {held[0].title}" if held else rec.task_statement
+    return f"{held[0].id} {held[0].title}" if held else words_of(rec.task_statement)
 
 
 def _alerts(ctx: GitContext) -> list[str]:

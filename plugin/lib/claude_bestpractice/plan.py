@@ -1931,10 +1931,13 @@ def claim_for(ctx: GitContext, session_id: str, opener: str, statement: str,
     in a month: the gate does it instead and lets the write through (decision 0145). None where
     nothing can be claimed: no message to title a card from, or a card a live sibling holds.
     """
+    from .founder import words_of
+
     held = held_by(ctx, session_id)
     if held:
         return note_written(ctx, session_id, paths) or held[0]
-    said = _one_line(statement.strip().splitlines()[0])[:120] if statement.strip() else ""
+    statement = words_of(statement)
+    said = _one_line(statement.splitlines()[0])[:120] if statement else ""
     card = (next(filter(None, (to_take_back(ctx, session_id, path) for path in paths or [""])), None)
             or covering(ctx, session_id, paths)
             or _planned_for(ctx, opened_for(ctx, opener), said, paths))

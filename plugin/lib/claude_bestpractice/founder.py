@@ -299,6 +299,14 @@ def unwrapped(text: str) -> str:
     return _PASTE_TAG.sub("\n", text)
 
 
+def words_of(statement: str) -> str:
+    """A task statement's words to name its work by: what the founder typed beside their pastes,
+    or, where a paste is all they sent, what it holds. Every reader that names something after a
+    statement's first words reads them here: a paste alone opens on its marker, and a card, the
+    trunk refusal's branch and a tree were named `<pasted_content id="1">` (card 0150)."""
+    return _A_PASTE.sub("\n", statement).strip() or unwrapped(statement).strip()
+
+
 def _harness_blocks(text: str, stored: bool) -> list[tuple[int, int, bool, bool]]:
     """(start, end, known, leading) of each harness-shaped element outside a paste, outermost
     only, in order. `leading`: only whitespace and such elements stand before it."""
