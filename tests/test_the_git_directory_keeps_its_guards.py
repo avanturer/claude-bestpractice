@@ -10,6 +10,7 @@ rule, which today is never reached from either tree: the tree rules refuse first
 from __future__ import annotations
 
 from helpers import RepoCase
+import test_an_exclude_rule_is_fixed_where_the_plugin_says as frozen
 
 from claude_bestpractice import ci, sessions, store
 
@@ -17,16 +18,9 @@ from claude_bestpractice import ci, sessions, store
 class TestTheGitDirectoryKeepsItsGuards(RepoCase):
     relax_git_policy = False
 
-    def pre_tool(self, tool: str, tool_input: dict, cwd=None):
-        return self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
-                                          "tool_name": tool, "tool_input": tool_input}, cwd=cwd)
-
-    def provisioned_tree(self):
-        refused = self.pre_tool("Write", {"file_path": str(self.repo / "README.md"),
-                                          "content": "changed\n"})
-        self.assertEqual("deny", self.hook_decision(refused), "precondition: main checkout refused")
-        home = self.repo / ".claude" / "worktrees"
-        return [path for path in home.iterdir() if path.is_dir()][0]
+    # The frozen file's own, so both cards' tests drive pre-tool and find the handed-over tree alike.
+    pre_tool = frozen.ExcludeCase.pre_tool
+    provisioned_tree = frozen.ExcludeCase.provisioned_tree
 
     def guarded(self) -> list:
         ctx = self.ctx()

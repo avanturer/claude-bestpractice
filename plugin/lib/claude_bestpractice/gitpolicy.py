@@ -280,7 +280,7 @@ def foreign_tree(ctx: GitContext, target: Path, session_id: str = "") -> Path | 
     or a `reset --hard` into a live sibling's tree went through (decision 0105). The callers
     refuse with `unlisted_refusal`.
     """
-    if _ours(ctx, target):
+    if _ours(ctx, target) or in_git_dir(ctx, target):
         return None
     for tree in sorted(working_trees(ctx), key=lambda tree: len(tree.parts), reverse=True):
         if tree == hostos.resolve(ctx.worktree_root) or not _within(target, tree):
@@ -435,6 +435,20 @@ def git_ignores(tree: Path, relative: str) -> bool:
     if not hostos.exists(tree / relative):
         asked.append(relative.rstrip("/") + "/")
     return bool(_run(["check-ignore", "--", *asked], tree, check=False).strip())
+
+
+def in_git_dir(ctx: GitContext, target: Path) -> bool:
+    """Is `target` inside the repository's git directory, which no working tree holds?
+
+    The main checkout CONTAINS `.git`, so by path alone a new file there — a session's
+    `cp .git/info/exclude .git/info/exclude.bak` — was the main checkout's: refused from it
+    with "redo this write" in a worktree, and from a worktree as the main checkout's file, though
+    git never tracks a path inside its own directory and every tree shares it, so neither remedy
+    exists (card 0131, decision 0179). `ignored_by_git` could not see it: it answers False for a
+    path not there yet. A linked tree's own git directory lies under the common one. The plugin's
+    own state there, Tier B and the pre-push hook, is guarded by name in pre-tool, not by tree.
+    """
+    return _within(target, ctx.common_dir)
 
 
 def owned_by_session(ctx: GitContext, target: Path) -> bool:

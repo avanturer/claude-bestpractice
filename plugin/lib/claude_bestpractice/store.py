@@ -96,6 +96,14 @@ def tier_a(ctx: GitContext, *parts: str) -> Path:
 # gates read and the attempts a later session must not blindly redo.
 _VISIBILITY_PROBE = (".visibility-probe",)
 
+# The same probe one level up, directly under `.claude/` (card 0131). A rule that hides it hides
+# the founder's whole `.claude/` — settings, checkpoints, the plugin's records — and that is a
+# choice about the repository, not a fault in it: Polyplastic_HR_AI keeps `/.claude/` out of a
+# shared repository beside `/AGENTS.md` and `/CLAUDE.md`. Asked to open it, a session would put all
+# of it in front of that repository's `git add -A`. A rule over the plugin's folder alone (fuddy's
+# `.claude/claude-bestpractice/*`) leaves this probe visible, and is still reported.
+_CLAUDE_PROBE = (".visibility-probe",)
+
 # The ledger, which is expected to be invisible and is not a record anybody loses: the files
 # stay in the main checkout and outlive every worktree. Excluded from the COUNT so the health
 # line does not report the plugin's own rule as eleven records dying with the clone.
@@ -206,11 +214,23 @@ def hidden_from_git(ctx: GitContext) -> str:
     relative = "/".join((TIER_A_DIRNAME, *_VISIBILITY_PROBE))
     try:
         out = _run(["check-ignore", "-v", relative], ctx.worktree_root, check=False)
+        if out and claude_kept_out(ctx):
+            return ""
     except Exception:  # noqa: BLE001 - a diagnostic must never be what breaks a session
         return ""
     # `<source>:<line>:<pattern>\t<path>`. The left half is precisely what somebody needs to
     # go find the rule, so it is returned whole rather than split into pieces nobody reads.
     return out.split("\t", 1)[0].strip() if out else ""
+
+
+def claude_kept_out(ctx: GitContext) -> bool:
+    """Does a rule keep the whole `.claude/` out of git here, on purpose (card 0131)?
+
+    Then Tier A being hidden is that choice and not a fault, and nothing asks to undo it."""
+    from .gitctx import _run
+
+    probe = "/".join((TIER_A_DIRNAME.rsplit("/", 1)[0], *_CLAUDE_PROBE))
+    return bool(_run(["check-ignore", "--", probe], ctx.worktree_root, check=False).strip())
 
 
 def ignored_tier_a(ctx: GitContext) -> list[str]:

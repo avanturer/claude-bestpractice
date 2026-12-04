@@ -9,7 +9,7 @@ import threading
 import time
 import unittest
 
-from helpers import BIN, RepoCase, git, sid
+from helpers import BIN, RepoCase, git, park_the_importer, sid
 
 from claude_bestpractice import plan, sessions, store
 
@@ -766,13 +766,7 @@ class TestTheLedgerIsVisibleToGit(PlanCase):
         )
 
     def park(self) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), "park", "Finish the importer",
-             "--paths", "a.py",
-             "--note", "The CSV reader lands rows but the date column stays a string; "
-                       "tried strptime in the reader and it belongs in the mapper instead."],
-            cwd=str(self.repo), capture_output=True, text=True, timeout=60,
-        )
+        return park_the_importer(self.repo)
 
     def test_park_refuses_to_promise_the_task_will_be_picked_up(self):
         """`pick it up in another session` is the sentence that was false."""
