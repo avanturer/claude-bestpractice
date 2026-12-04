@@ -36,6 +36,7 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, make_repo, stub_program
+from test_hostos import _python_sources
 
 from claude_bestpractice import hostos, migrate
 
@@ -75,17 +76,11 @@ def force_remove(path: Path) -> None:
     """This test's own cleanup, whatever the code under test left: write permission back, then out."""
     if not os.path.lexists(path):
         return
+    os.chmod(path, stat.S_IRWXU)
     for root, dirs, files in os.walk(path):
         for name in dirs + files:
-            try:
-                os.chmod(os.path.join(root, name), stat.S_IRWXU)
-            except OSError:
-                pass
-    try:
-        os.chmod(path, stat.S_IRWXU)
-    except OSError:
-        pass
-    shutil.rmtree(path, ignore_errors=True)
+            os.chmod(os.path.join(root, name), stat.S_IRWXU)
+    shutil.rmtree(path)
 
 
 def aged(path: Path, seconds: float) -> Path:
@@ -150,27 +145,25 @@ class TestEveryTreeIsRemovedThroughHostos(unittest.TestCase):
     `shutil.rmtree` anywhere under plugin/ but `hostos` leaves a tree behind on Windows."""
 
     def test_no_rmtree_outside_hostos(self):
-        found = []
-        for path in _python_sources():
-            if path.name == "hostos.py":
-                continue
-            tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-            for node in ast.walk(tree):
-                if (isinstance(node, ast.Attribute) and node.attr == "rmtree"
-                        and isinstance(node.value, ast.Name) and node.value.id == "shutil"):
-                    found.append(f"{path.relative_to(REPO_ROOT)}:{node.lineno}")
-                if isinstance(node, ast.ImportFrom) and node.module == "shutil" and any(
-                        alias.name == "rmtree" for alias in node.names):
-                    found.append(f"{path.relative_to(REPO_ROOT)}:{node.lineno}")
+        found = [f"{path.relative_to(REPO_ROOT)}:{line}" for path in _python_sources()
+                 if path.name != "hostos.py"
+                 for line in _rmtree_lines(ast.parse(path.read_text(encoding="utf-8"), str(path)))]
         self.assertEqual([], found, "remove a tree with claude_bestpractice.hostos.remove_tree")
 
 
-def _python_sources() -> list[Path]:
-    lib = sorted((REPO_ROOT / "plugin" / "lib").rglob("*.py"))
-    bins = [path for path in sorted((REPO_ROOT / "plugin" / "bin").iterdir())
-            if path.is_file() and not path.suffix
-            and path.read_bytes()[:40].startswith(b"#!") and b"python" in path.read_bytes()[:40]]
-    return lib + bins
+def _rmtree_lines(tree: ast.AST) -> list[int]:
+    """Where `tree` names `shutil.rmtree`: called through the module, or imported by name."""
+    return [node.lineno for node in ast.walk(tree) if _through_shutil(node) or _imported(node)]
+
+
+def _through_shutil(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == "rmtree"
+            and isinstance(node.value, ast.Name) and node.value.id == "shutil")
+
+
+def _imported(node: ast.AST) -> bool:
+    return isinstance(node, ast.ImportFrom) and node.module == "shutil" and any(
+        alias.name == "rmtree" for alias in node.names)
 
 
 class TestTheDoctorLeavesNothingInTheTempDirectory(unittest.TestCase):
@@ -212,14 +205,14 @@ class TestTheDoctorStartsNoPythonFromThePath(unittest.TestCase):
     run starts none of them: the four checks that did run for real, beside stubs that record a start."""
 
     BODY = ("ran = {}\n"
-            "REAL = set(json.loads(sys.argv[3]))\n"
+            "RAN, REAL = sys.argv[2], set(json.loads(sys.argv[3]))\n"
             "def unrun(name):\n"
             "    return lambda *args: doctor.Result(name, True, 'not run here')\n"
             "def real(name, check):\n"
             "    def run(*args):\n"
             "        result = check(*args)\n"
             "        ran[name] = [bool(result.ok), result.detail]\n"
-            "        with open(sys.argv[2], 'w') as out:\n"
+            "        with open(RAN, 'w') as out:\n"
             "            json.dump(ran, out)\n"
             "        return result\n"
             "    return run\n"
@@ -358,30 +351,23 @@ class _Handle:
         return not self.closed
 
 
-def fake_winreg() -> types.ModuleType:
-    """The part of `winreg` a reader and remover of keys uses, over a registry in memory, with
-    Windows' rules: names in any case, `DeleteKey` refusing a key that has subkeys, an error past
-    the last subkey or value, `FileNotFoundError` for a key or value that is not there."""
-    reg = types.ModuleType("winreg")
-    reg.HKEY_CLASSES_ROOT, reg.HKEY_CURRENT_USER, reg.HKEY_LOCAL_MACHINE, reg.HKEY_USERS = (
-        0x80000000, 0x80000001, 0x80000002, 0x80000003)
-    reg.KEY_QUERY_VALUE, reg.KEY_SET_VALUE, reg.KEY_CREATE_SUB_KEY = 0x1, 0x2, 0x4
-    reg.KEY_ENUMERATE_SUB_KEYS, reg.KEY_READ, reg.KEY_WRITE = 0x8, 0x20019, 0x20006
-    reg.KEY_ALL_ACCESS, reg.KEY_WOW64_64KEY, reg.KEY_WOW64_32KEY = 0xF003F, 0x100, 0x200
-    reg.REG_NONE, reg.REG_SZ, reg.REG_EXPAND_SZ, reg.REG_DWORD, reg.REG_MULTI_SZ = 0, 1, 2, 4, 7
-    reg.error = OSError
-    reg.HKEYType = _Handle
-    roots = {key: _Key(hex(key)) for key in (reg.HKEY_CLASSES_ROOT, reg.HKEY_CURRENT_USER,
-                                             reg.HKEY_LOCAL_MACHINE, reg.HKEY_USERS)}
-    reg._roots = roots
+class _Registry:
+    """The registry in memory behind `fake_winreg`, with Windows' rules: names in any case,
+    `DeleteKey` refusing a key that has subkeys, an error past the last subkey or value,
+    `FileNotFoundError` for a key or value that is not there. Each method takes what
+    `winreg`'s function of that name takes; what only Windows reads (reserved, access) it accepts
+    and drops."""
 
-    def node_of(key) -> _Key:
+    def __init__(self, roots: dict) -> None:
+        self.roots = roots
+
+    def node_of(self, key) -> _Key:
         if isinstance(key, _Handle):
             return key.node
-        return roots[int(key)]
+        return self.roots[int(key)]
 
-    def walk(key, sub_key, create=False) -> _Key:
-        node = node_of(key)
+    def walk(self, key, sub_key, create=False) -> _Key:
+        node = self.node_of(key)
         for part in [p for p in (sub_key or "").split("\\") if p]:
             child = node.children.get(part.lower())
             if child is None:
@@ -391,45 +377,52 @@ def fake_winreg() -> types.ModuleType:
             node = child
         return node
 
-    def open_key(key, sub_key, reserved=0, access=0x20019):
-        return _Handle(walk(key, sub_key))
+    def open_key(self, key, sub_key, *_, **__):
+        return _Handle(self.walk(key, sub_key))
 
-    def create_key(key, sub_key, reserved=0, access=0x20006):
-        return _Handle(walk(key, sub_key, create=True))
+    def create_key(self, key, sub_key, *_, **__):
+        return _Handle(self.walk(key, sub_key, create=True))
 
-    def enum_key(key, index):
-        names = [child.name for child in node_of(key).children.values()]
+    def connect(self, _computer, key):
+        return _Handle(self.node_of(key))
+
+    def enum_key(self, key, index):
+        names = [child.name for child in self.node_of(key).children.values()]
         if index >= len(names):
             raise OSError(259, "No more data is available")
         return names[index]
 
-    def enum_value(key, index):
-        values = list(node_of(key).values.values())
+    def enum_value(self, key, index):
+        values = list(self.node_of(key).values.values())
         if index >= len(values):
             raise OSError(259, "No more data is available")
         return values[index]
 
-    def query_value_ex(key, name):
-        found = node_of(key).values.get((name or "").lower())
+    def query_value_ex(self, key, name):
+        found = self.node_of(key).values.get((name or "").lower())
         if found is None:
             raise FileNotFoundError(2, "The system cannot find the file specified", name)
         return found[1], found[2]
 
-    def query_value(key, sub_key):
-        found = walk(key, sub_key).values.get("")
+    def query_value(self, key, sub_key):
+        found = self.walk(key, sub_key).values.get("")
         return found[1] if found else ""
 
-    def set_value_ex(key, name, reserved, kind, value):
-        node_of(key).values[(name or "").lower()] = (name or "", value, kind)
+    def query_info_key(self, key):
+        node = self.node_of(key)
+        return len(node.children), len(node.values), 0
 
-    def set_value(key, sub_key, kind, value):
-        walk(key, sub_key, create=True).values[""] = ("", value, kind)
+    def set_value_ex(self, key, name, _reserved, kind, value):
+        self.node_of(key).values[(name or "").lower()] = (name or "", value, kind)
 
-    def delete_key(key, sub_key, access=0x100, reserved=0):
+    def set_value(self, key, sub_key, kind, value):
+        self.walk(key, sub_key, create=True).values[""] = ("", value, kind)
+
+    def delete_key(self, key, sub_key, *_, **__):
         parts = [p for p in (sub_key or "").split("\\") if p]
         if not parts:
             raise PermissionError(13, "Access is denied", sub_key)
-        parent = walk(key, "\\".join(parts[:-1]))
+        parent = self.walk(key, "\\".join(parts[:-1]))
         child = parent.children.get(parts[-1].lower())
         if child is None:
             raise FileNotFoundError(2, "The system cannot find the file specified", sub_key)
@@ -437,23 +430,33 @@ def fake_winreg() -> types.ModuleType:
             raise PermissionError(13, "Access is denied", sub_key)
         del parent.children[parts[-1].lower()]
 
-    def delete_value(key, name):
-        if node_of(key).values.pop((name or "").lower(), None) is None:
+    def delete_value(self, key, name):
+        if self.node_of(key).values.pop((name or "").lower(), None) is None:
             raise FileNotFoundError(2, "The system cannot find the file specified", name)
 
-    def query_info_key(key):
-        node = node_of(key)
-        return len(node.children), len(node.values), 0
 
-    reg.OpenKey = reg.OpenKeyEx = open_key
-    reg.CreateKey = reg.CreateKeyEx = create_key
-    reg.ConnectRegistry = lambda computer, key: _Handle(node_of(key))
-    reg.EnumKey, reg.EnumValue, reg.QueryInfoKey = enum_key, enum_value, query_info_key
-    reg.QueryValueEx, reg.QueryValue = query_value_ex, query_value
-    reg.SetValueEx, reg.SetValue = set_value_ex, set_value
-    reg.DeleteKey = reg.DeleteKeyEx = delete_key
-    reg.DeleteValue = delete_value
-    reg.CloseKey = lambda handle: handle.Close()
+def fake_winreg() -> types.ModuleType:
+    """The part of `winreg` a reader and remover of keys uses, over a `_Registry` in memory."""
+    reg = types.ModuleType("winreg")
+    reg.HKEY_CLASSES_ROOT, reg.HKEY_CURRENT_USER, reg.HKEY_LOCAL_MACHINE, reg.HKEY_USERS = (
+        0x80000000, 0x80000001, 0x80000002, 0x80000003)
+    reg.KEY_QUERY_VALUE, reg.KEY_SET_VALUE, reg.KEY_CREATE_SUB_KEY = 0x1, 0x2, 0x4
+    reg.KEY_ENUMERATE_SUB_KEYS, reg.KEY_READ, reg.KEY_WRITE = 0x8, 0x20019, 0x20006
+    reg.KEY_ALL_ACCESS, reg.KEY_WOW64_64KEY, reg.KEY_WOW64_32KEY = 0xF003F, 0x100, 0x200
+    reg.REG_NONE, reg.REG_SZ, reg.REG_EXPAND_SZ, reg.REG_DWORD, reg.REG_MULTI_SZ = 0, 1, 2, 4, 7
+    reg.error = OSError
+    reg.HKEYType = _Handle
+    registry = _Registry({key: _Key(hex(key)) for key in (reg.HKEY_CLASSES_ROOT, reg.HKEY_CURRENT_USER,
+                                                         reg.HKEY_LOCAL_MACHINE, reg.HKEY_USERS)})
+    reg.OpenKey = reg.OpenKeyEx = registry.open_key
+    reg.CreateKey = reg.CreateKeyEx = registry.create_key
+    reg.ConnectRegistry = registry.connect
+    reg.EnumKey, reg.EnumValue, reg.QueryInfoKey = registry.enum_key, registry.enum_value, registry.query_info_key
+    reg.QueryValueEx, reg.QueryValue = registry.query_value_ex, registry.query_value
+    reg.SetValueEx, reg.SetValue = registry.set_value_ex, registry.set_value
+    reg.DeleteKey = reg.DeleteKeyEx = registry.delete_key
+    reg.DeleteValue = registry.delete_value
+    reg.CloseKey = _Handle.Close
     reg.FlushKey = lambda handle: None
     return reg
 
