@@ -12,6 +12,13 @@
   says so in one line with the edit (`@AGENTS.md` in CLAUDE.md) for the session to ship, unless a
   CLAUDE.md imports it or the founder's, project or local settings set `instructionFiles` (or the
   older `projectInstructions`) of `cc-plugin-agents-md@builtin` (`startup.agents_md_line`).
+- **A pull request the plugin merges keeps its commits reachable, so agent worktrees go away**
+  (card 0148): Claude Code removes an isolated agent's worktree only when its commits are
+  reachable from elsewhere, and release pull requests were squash-merged, so no agent commit ever
+  reached main and every agent tree and branch stayed (54 trees, 83 branches in four days here).
+  `stack.merge_flag` now names `--merge` wherever the repository allows merge commits, then
+  `--squash`, then `--rebase`; the founder defaults and RELEASING.md say the same for a merge
+  the session runs itself.
 
 ## v2.29.8
 
