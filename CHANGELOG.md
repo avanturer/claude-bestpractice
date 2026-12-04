@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.29.9
+
+- **A project whose CLAUDE.md does not import its AGENTS.md is told at a session's start** (card
+  0149): Claude Code loads AGENTS.md only where a project has no CLAUDE.md, so mtc_media_direct's
+  9.9 KB of rules for every agent reached no Claude session and nobody was told. Session-start now
+  says so in one line with the edit (`@AGENTS.md` in CLAUDE.md) for the session to ship, unless a
+  CLAUDE.md imports it or the founder's, project or local settings set `instructionFiles` (or the
+  older `projectInstructions`) of `cc-plugin-agents-md@builtin` (`startup.agents_md_line`).
+
 ## v2.29.8
 
 - **The restore after a compaction lists the founder's recent messages in a long chat** (card

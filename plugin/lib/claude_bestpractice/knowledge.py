@@ -242,6 +242,11 @@ def _imported(path: Path, hops: int) -> list[Path]:
     return found
 
 
+def imports(path: Path) -> list[Path]:
+    """What `path` imports, followed as Claude Code follows them from an instruction file."""
+    return _imported(path, 4)
+
+
 def _size(path: Path) -> int:
     try:
         return path.stat().st_size
