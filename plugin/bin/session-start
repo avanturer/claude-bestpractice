@@ -84,6 +84,7 @@ def build_record(ctx: GitContext, event: hookio.HookEvent) -> sessions.SessionRe
         model=str(event.raw.get("model") or ""),
         effort=str((event.raw.get("effort") or {}).get("level", "") if isinstance(event.raw.get("effort"), dict) else ""),
         resumed_at=now if resumed else 0.0,
+        snapshot=bool(remembered.get("snapshot")) if remembered.get("baseline_commit") else True,
     )
     sessions.register(ctx, fresh)
     return fresh
