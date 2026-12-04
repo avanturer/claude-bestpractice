@@ -20,6 +20,7 @@ import json
 import os
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -606,6 +607,11 @@ def cost(ctx: GitContext) -> tuple[int, list[tuple[str, int]]]:
 
 PROBE_PROMPT = "Read the file {file} with the Read tool, then reply with the single word: done"
 PROBE_TIMEOUT = 240
+# Headless sessions at once. Fifteen in a row held fuddy's turn 3 min 39 s (#491); each is a model
+# call on the founder's account, so a few at a time, not all.
+PROBES_AT_ONCE = 4
+# `Read` alone, or `Read(pattern)`, in a `permissions.deny` list.
+_READ_DENIED = re.compile(r"Read(?:\((.*)\))?", re.DOTALL)
 
 
 def _transcript(cwd: Path, session: str) -> Path | None:
@@ -651,24 +657,76 @@ def _session_of(stdout: str) -> str:
     return str(answer.get("session_id") or "") if isinstance(answer, dict) else ""
 
 
+def _read_denied(ctx: GitContext) -> list[re.Pattern[str]]:
+    """What the founder's and the project's `permissions.deny` keep `Read` from, each as a glob
+    over an absolute path without its leading slash. As Claude Code reads a pattern: `//p` from
+    the filesystem root, `~/p` from home, `/p` from the project root, `p` or `./p` from the
+    directory the session starts in (the root here), at any depth when it has no slash, as
+    gitignore has it; a bare `Read` is every file. A folder named covers what is under it."""
+    root = ctx.worktree_root.resolve().as_posix().rstrip("/")
+    home = Path.home().resolve().as_posix().rstrip("/")
+    globs: list[re.Pattern[str]] = []
+    for settings in (_config_dir() / "settings.json", ctx.worktree_root / ".claude" / "settings.json",
+                     ctx.worktree_root / ".claude" / "settings.local.json"):
+        data = store.read_json(settings, default={})
+        block = data.get("permissions") if isinstance(data, dict) else None
+        entries = block.get("deny") if isinstance(block, dict) else None
+        found = (_READ_DENIED.fullmatch(str(entry).strip())
+                 for entry in (entries if isinstance(entries, list) else ()))
+        globs += [glob_regex(_absolute_glob((one.group(1) or "").strip(), root, home))
+                  for one in found if one]
+    return globs
+
+
+def _absolute_glob(pattern: str, root: str, home: str) -> str:
+    if pattern in ("", "*", "**"):
+        return "**"
+    if pattern.startswith("//"):
+        return pattern[1:]
+    if pattern.startswith("~/"):
+        return home + pattern[1:]
+    if pattern.startswith("/"):
+        return root + pattern
+    relative = pattern.removeprefix("./")
+    return f"{root}/{relative}" if "/" in relative.rstrip("/") else f"{root}/**/{relative}"
+
+
+def _planned(rule: Rule, tracked: list[str], denied: list[re.Pattern[str]],
+             root: str) -> tuple[str, str]:
+    """(the file to read, or "" and why none): the first tracked match a session may read."""
+    matched = [name for name in tracked if matches(rule, name)]
+    if not matched:
+        return "", "no tracked file matches its paths"
+    target = next((name for name in matched
+                   if not any(glob.fullmatch(f"{root}/{name}") for glob in denied)), "")
+    if target:
+        return target, ""
+    return "", (f"all {len(matched)} tracked files its paths match are denied to Read by "
+                "permissions.deny, so none can be probed")
+
+
 def probe(ctx: GitContext, only: str = "", claude: str = "claude") -> list[tuple[str, str, str]]:
     """Ask a real headless session to read one file per scoped rule, and look in its transcript
     for the rule's text having been attached: (rule, file, "loaded" / "not loaded" / why not).
 
     The one check that does not take Claude Code's loading on trust. A rule whose globs match
-    nothing tracked is named here as such, as `problems` names it.
+    nothing tracked is named here as such, as `problems` names it. The file read is the first
+    tracked match `permissions.deny` lets a session read: a refused read attaches no rule, and
+    was reported "not loaded" (#491). `PROBES_AT_ONCE` sessions run at a time, in rule order.
     """
     tracked = _tracked(ctx)
+    denied = _read_denied(ctx)
+    root = ctx.worktree_root.resolve().as_posix().strip("/")
+    planned = [(rule, *_planned(rule, tracked, denied, root))
+               for rule in rules(ctx) if _probed(rule, only)]
+    with ThreadPoolExecutor(max_workers=PROBES_AT_ONCE) as pool:
+        verdicts = list(pool.map(lambda one: one[2] or _probe_one(ctx, one[0], one[1], claude),
+                                 planned))
     out: list[tuple[str, str, str]] = []
-    for rule in rules(ctx):
-        if not _probed(rule, only):
-            continue
-        target = next((name for name in tracked if matches(rule, name)), "")
-        verdict = _probe_one(ctx, rule, target, claude) if target else \
-            "no tracked file matches its paths"
+    for (rule, target, _said), verdict in zip(planned, verdicts):
         out.append((rule.shown, target, verdict))
         if verdict.endswith("is not on PATH"):
-            return out
+            break
     return out
 
 
