@@ -81,7 +81,7 @@ _PROGRAM_NAMES = {"claude-bp-ci", "claude-bp-ci.cmd"}
 
 # For a line the tokeniser declines: the program and the first word after its flags.
 _VERB_IN_TEXT = re.compile(
-    r"claude-bp-ci(?:\.cmd)?[\"']?\s+(?:-\S*\s+)*[\"']?(?P<verb>[a-z][a-z-]*)"
+    r"claude-bp-ci(?:\.cmd)?[\"']?\s+(?:[\"']?-\S*\s+)*[\"']?(?P<verb>[a-z][a-z-]*)"
 )
 
 

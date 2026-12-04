@@ -161,5 +161,16 @@ class TestTheHooksGreenIsOfTheTreeItRanOn(PushCase):
         self.assertEqual("", (evidence.last_green(self.ctx()) or {}).get("tree"))
 
 
+class TestTheRecorderIsStillTheHooksAlone(unittest.TestCase):
+    def test_a_quoted_flag_before_the_verb_hides_no_record_green(self):
+        """The hook spells it `claude-bp-ci "--ran-on=…" record-green`, flags first for argparse
+        before 3.12. A line the tokeniser declines is read from its text, and a quoted flag there
+        hid the verb a session may not call."""
+        from claude_bestpractice import ci
+
+        line = 'claude-bp-ci "--ran-on=$x" record-green "make check" && echo $('
+        self.assertIn("record-green", ci.verbs_run(line))
+
+
 if __name__ == "__main__":
     unittest.main()
