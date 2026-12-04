@@ -1,0 +1,210 @@
+"""Card 0156: the push's check, run before the push where this plugin watches it, spares the
+push its run.
+
+Live in fuddy on 05.12 (мск): the session committed, ran `make ci` by hand in its Bash tool
+(00:25:42-00:30:09, green), then `git push` ran `make check` (which is `ci`) again in the
+pre-push hook for nine minutes (00:30:11-00:39:01). The hook skips only when
+`claude-bp-ci green-covers-tree` finds a green on record for the tree, and the only green that
+branch ever had is the one the hook itself wrote at 00:38:59. Nothing in this plugin reads a Bash
+call's outcome (the one PostToolUse Bash hook is `gh pr *`), a session's own run is no evidence
+(decision 0063), `record-green` is the hook's alone (`ci.HOOK_ONLY`), `claude-bp verify` runs
+nothing with nothing red, and no Stop came between the commit and the push.
+
+`claude-bp-ci run` is a run this plugin makes and watches, as the hook does: its pass is on record
+for the tree it ran on, and the push of that tree skips its run.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+import sys
+import time
+import unittest
+from unittest import mock
+
+from helpers import BIN, REPO_ROOT, RepoCase, git
+
+CLI = BIN / "claude-bp-ci"
+
+
+class PushCheckCase(RepoCase):
+    """A repository with a bare remote and the pre-push hook installed, whose check counts its
+    runs in a file outside the tree, so a run leaves the tree as clean as it found it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.count = self.tmp / "runs.txt"
+        bare = self.tmp / "bare.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, timeout=60)
+        git(["remote", "add", "origin", str(bare)], self.repo)
+
+    def cli(self, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(CLI), *args], capture_output=True, text=True,
+                              cwd=str(self.repo), timeout=180, env=env)
+
+    def counts(self, word: str) -> str:
+        """A recipe line that records one run of `word`."""
+        return f"\t@echo {word} >> {shlex.quote(str(self.count))}\n"
+
+    def makefile(self, body: str) -> None:
+        self.write("Makefile", body)
+        self.commit("makefile")
+        installed = self.cli("local")
+        self.assertEqual(0, installed.returncode, installed.stdout + installed.stderr)
+
+    def counted(self) -> list[str]:
+        return self.count.read_text().split() if self.count.exists() else []
+
+    def push(self) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "push", "origin", "main"], capture_output=True, text=True,
+                              cwd=str(self.repo), timeout=180)
+
+
+class TestARunBeforeThePushSparesIt(PushCheckCase):
+    def test_a_pass_before_the_push_spares_the_push_its_run(self):
+        """Criterion 1, through the boundary the founder waits at: `git push` and its hook."""
+        self.makefile("check:\n" + self.counts("check"))
+        ran = self.cli("run")
+        self.assertEqual(0, ran.returncode, ran.stdout + ran.stderr)
+        self.assertEqual(["check"], self.counted(), "the check did not run")
+        pushed = self.push()
+        self.assertEqual(0, pushed.returncode, pushed.stdout + pushed.stderr)
+        self.assertEqual(["check"], self.counted(),
+                         "the push ran the check again over the tree it had just passed on")
+
+    def test_a_failed_run_spares_nothing_and_is_on_record(self):
+        """Criterion 2: its output is shown, it exits non-zero, the failure is on record as a
+        failed push run is, and the push still runs the check."""
+        from claude_bestpractice import evidence
+
+        self.makefile("check:\n" + self.counts("check") + "\t@echo red-check; exit 1\n")
+        ran = self.cli("run")
+        self.assertIn("red-check", ran.stdout + ran.stderr, "the check's own output was not shown")
+        self.assertNotEqual(0, ran.returncode, "a failed check was reported as a pass")
+        self.assertIsNotNone(evidence.failed_run(self.ctx()),
+                             "the failed run is not on record as the hook records one")
+        pushed = self.push()
+        self.assertNotEqual(0, pushed.returncode, "a red check let the push through")
+        self.assertEqual(["check", "check"], self.counted())
+
+
+class TestItRunsWhatTheHookRuns(PushCheckCase):
+    def test_the_fast_gate_the_makefile_names_is_the_one_it_runs(self):
+        """Criterion 3: `check-fast` where the Makefile has it, as the hook picks (#383)."""
+        from claude_bestpractice import evidence
+
+        self.makefile("check:\n" + self.counts("check") + "check-fast:\n" + self.counts("fast"))
+        ran = self.cli("run")
+        self.assertEqual(0, ran.returncode, ran.stdout + ran.stderr)
+        self.assertEqual(["fast"], self.counted())
+        self.assertEqual(["make", "check-fast"],
+                         (evidence.last_green(self.ctx()) or {}).get("command"),
+                         "the green does not name the command that passed")
+
+    def test_without_a_check_target_it_runs_the_test_command_the_hook_runs(self):
+        """Criterion 3: no `check` in a Makefile, the founder's test command, as the hook's
+        baked tier runs it."""
+        script = f"open({str(self.count)!r}, 'a').write('suite\\n')"
+        self.configure(test_command=[sys.executable, "-c", script])
+        self.commit("the founder's test command")
+        self.assertEqual(0, self.cli("local").returncode)
+        ran = self.cli("run")
+        self.assertEqual(0, ran.returncode, ran.stdout + ran.stderr)
+        self.assertEqual(["suite"], self.counted())
+        pushed = self.push()
+        self.assertEqual(0, pushed.returncode, pushed.stdout + pushed.stderr)
+        self.assertEqual(["suite"], self.counted(), "the push ran the suite again")
+
+
+class TestOnlyTheTreeItRanOnIsSpared(PushCheckCase):
+    def test_a_tree_that_moved_during_the_run_spares_nothing(self):
+        """Criterion 4: a commit that lands while the check runs was never checked."""
+        self.makefile("check:\n" + self.counts("check")
+                      + "\t@echo moved >> moved.txt && git add moved.txt && git commit -qm moved\n")
+        ran = self.cli("run")
+        self.assertEqual(0, ran.returncode, ran.stdout + ran.stderr)
+        self.assertEqual(["check"], self.counted())
+        covered = self.cli("green-covers-tree")
+        self.assertNotEqual(0, covered.returncode,
+                            "a green was stamped on a tree that landed while the check ran")
+
+    def test_uncommitted_work_runs_nothing_and_says_why(self):
+        """Criterion 5: a run over work no commit holds could spare no push."""
+        self.makefile("check:\n" + self.counts("check"))
+        self.write("README.md", "changed, not committed\n")
+        ran = self.cli("run")
+        self.assertIn("uncommitted", ran.stdout + ran.stderr)
+        self.assertNotEqual(0, ran.returncode)
+        self.assertEqual([], self.counted(), "the check ran over a tree no push can carry")
+
+
+class TestItIsTheMachinesOneHeavyRun(PushCheckCase):
+    @unittest.skipIf(os.name == "nt", "no fcntl there: a heavy run goes at once, as the hook's does")
+    def test_it_waits_for_the_heavy_run_before_it(self):
+        """Criterion 6, decision 0120: the push's check runs one per machine, under the lock
+        `claude-bp-ci one-at-a-time` takes."""
+        import fcntl
+
+        from claude_bestpractice import ci
+
+        self.makefile("check:\n" + self.counts("check"))
+        cache = self.tmp / "cache"
+        env = dict(os.environ, XDG_CACHE_HOME=str(cache))
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache)}):
+            lock = ci.heavy_lock()
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        with open(lock, "a+b") as held:
+            fcntl.flock(held.fileno(), fcntl.LOCK_EX)
+            started = subprocess.Popen([sys.executable, str(CLI), "run"], cwd=str(self.repo),
+                                       env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       text=True)
+            time.sleep(2)
+            self.assertEqual([], self.counted(), "the check ran beside the machine's heavy run")
+        out, err = started.communicate(timeout=120)
+        self.assertEqual(0, started.returncode, out + err)
+        self.assertEqual(["check"], self.counted())
+
+
+class TestAStoppedRunLeavesNothingRunning(PushCheckCase):
+    @unittest.skipIf(os.name == "nt", "no process groups there to stop")
+    def test_stopped_part_way_it_stops_the_check_and_records_nothing(self):
+        """Criterion 8, as the hook does (#198): a session's call that times out or is interrupted
+        takes the check with it, and a run with no verdict is no green and no failed run."""
+        from claude_bestpractice import evidence
+
+        self.makefile("check:\n" + self.counts("started") + "\t@sleep 3\n" + self.counts("finished"))
+        started = subprocess.Popen([sys.executable, str(CLI), "run"], cwd=str(self.repo),
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        deadline = time.monotonic() + 30
+        while not self.counted() and started.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual(["started"], self.counted(), "the check never started")
+        started.terminate()
+        started.communicate(timeout=30)
+        time.sleep(4.5)
+        self.assertEqual(["started"], self.counted(), "the check ran on after its run was stopped")
+        self.assertIsNone(evidence.last_run(self.ctx()), "a run with no verdict was recorded")
+        self.assertIsNone(evidence.last_green(self.ctx()), "a run with no verdict was recorded")
+
+
+class TestASessionIsToldWhichRunCounts(RepoCase):
+    def test_the_refusal_of_the_hooks_bookkeeping_names_the_run_that_counts(self):
+        """Criterion 7: the sentence a session meets when it reaches for `record-green`."""
+        proc = self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse",
+            "tool_name": "Bash", "tool_input": {"command": f"{CLI} record-green 'make check'"},
+        })
+        self.assertEqual("deny", self.hook_decision(proc))
+        self.assertIn("claude-bp-ci run", self.hook_reason(proc))
+
+    def test_the_founder_defaults_name_it_where_the_full_check_is_the_sessions(self):
+        """Criterion 7: the line that hands the session the full check, once, at the push."""
+        skill = (REPO_ROOT / "plugin" / "skills" / "founder-defaults" / "SKILL.md").read_text(
+            encoding="utf-8")
+        self.assertIn("claude-bp-ci run", skill)
+
+
+if __name__ == "__main__":
+    unittest.main()
