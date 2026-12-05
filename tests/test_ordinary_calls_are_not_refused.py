@@ -67,6 +67,10 @@ ORDINARY_LINES = (
     f"'{SCRATCH}'/hits.txt; wc -l '{SCRATCH}'/hits.txt",
     # Refused on 2.24.1 as "not a plain read": what it reads is no guarded file (decision 0141).
     "sed -n 1,60p .claude/claude-bestpractice/reviews/x.md",
+    # Card 0176, a live session's card about the plugin's records: a card's words write nothing.
+    "pwd; git status --short | head; claude-bp status 2>&1 | head -30; claude-bp-plan add "
+    "\"The records under .claude/ are read\" --paths \".claude/\" "
+    "--done-when \"claude-bp status reads .claude/claude-bestpractice/config.json\"",
 )
 
 # A guarded file named on a line that does more than look at it, refused from a linked tree and

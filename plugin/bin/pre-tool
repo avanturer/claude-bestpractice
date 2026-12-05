@@ -128,6 +128,16 @@ _MODULES_AS_SPELLED = frozenset({"json", "json.tool"})
 _GIT_LOOKS = shellcmd.GIT_READS | {"add", "commit"}
 # Lines run inside lines past this depth are not read.
 _DEEPEST = 32
+# The ledger's command, and its verbs whose words are a card's text: a title, a done-when, a note,
+# the paths the work touches. None is a file it writes, and a card about the plugin's own records
+# names them: `claude-bp-plan add … --paths .claude/claude-bestpractice` was refused as a write
+# into the state (card 0176). `adopt` reads the documents it names and records which to ignore, and
+# is judged as any program is. The command's redirections are judged apart, as every command's are.
+_LEDGER = "claude-bp-plan"
+_CARD_VERBS = frozenset({"add", "update", "park", "claim", "done", "pause", "resume", "reopen",
+                         "show", "list"})
+# The name a Python goes by, for the ledger run as `python3 …/claude-bp-plan`.
+_PYTHON = re.compile(r"python(?:\d+(?:\.\d+)?)?")
 
 
 def guarded_state_named(command: str, cwd: Path, tier_b: Path,
@@ -244,6 +254,8 @@ def _git_moves(here: str | None, run: list) -> tuple[list, str | None]:
 
 
 def _only_looks(argv: list[str]) -> bool:
+    if _writes_a_card(argv):
+        return True
     module = shellcmd.module_run(argv)
     if module is not None:
         return module[0] in _MODULES_AS_SPELLED and _reads_what_it_names(module)
@@ -254,6 +266,19 @@ def _only_looks(argv: list[str]) -> bool:
     if program in _LOOKS_AS_SPELLED:
         return _reads_what_it_names(argv)
     return program in _LOOKS
+
+
+def _writes_a_card(argv: list[str]) -> bool:
+    """Is this the ledger's command with a card verb, run by its name or as a Python script with
+    no option before it? Its words are then a card's text, not files it writes."""
+    words = shellcmd.without_redirections(argv)
+    if len(words) > 1 and _PYTHON.fullmatch(shellcmd.program_name(words[0])) \
+            and not words[1].startswith("-"):
+        words = words[1:]
+    if not words or shellcmd.program_name(words[0]) != _LEDGER:
+        return False
+    verb = next((word for word in words[1:] if not word.startswith("-")), "list")
+    return verb in _CARD_VERBS
 
 
 def _is_guarded(word, here: str | None, guarded: list[tuple[str, str]]) -> bool:
