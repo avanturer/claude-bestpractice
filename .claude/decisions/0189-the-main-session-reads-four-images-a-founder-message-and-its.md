@@ -5,36 +5,36 @@ date: 2026-12-05
 ---
 
 ## Decision
-**The main session is the integrator (0178): between two founder messages it reads at most
-`look_budget` images (4) itself; the 5th on is refused, naming `bestpractice:looker` and saying
-to SendMessage the same looker next round.** `pre-tool`, events with no `agent_id`/`agent_type`,
-one Tier B file (`ownwork.FILE`) by harness session id; `prompt-capture` opens a window at each
-founder message (a message typed mid-turn is read from the transcript only when about to refuse).
-`Read` joins the PreToolUse matcher; the top of `pre-tool` answers every subagent Read and every
-non-image Read (suffix in any case, or PNG/JPEG/GIF/WEBP bytes) before its library loads. Refused
-by `hookio.deny_tool`; fails open; `look_budget 0` is off. The looker (card 0215):
-`model: haiku`, tools Read, Bash, Glob, one line per defect, never images; its description is
-eight words, what the always-on cap had left (`make budget` 399/400). No repair: absent state
-counts from zero; a window holding the dropped code-file fields goes in a week.
+**Between two founder messages the main session reads at most `look_budget` images (4); the 5th
+on is refused, naming `bestpractice:looker` and to SendMessage the same looker next round.**
+`pre-tool` counts events with no `agent_id`/`agent_type` in one Tier B file (`ownwork.FILE`) by
+session id; `prompt-capture` opens a window at each founder message. `Read` joins the PreToolUse
+matcher; `pre-tool` answers subagent and non-image Reads (suffix any case, or image bytes) before
+its library loads. Fails open; `look_budget 0` is off. The looker: `model: haiku`, Read/Bash/Glob,
+a line per defect, never images; an eight-word description (`make budget` 399/400). No repair.
 
 ## Why
-Audit 05.12: the two producing main sessions read 155 and 57 images (~54% of one's context
-growth); a start line changed nothing (6/6 A/B), a refusal on the call was obeyed 6/6. Told only
-"an agent that views them", the A/B's Sonnet main sent each sweep to three fresh general-purpose
-agents on Opus: $4.68 a run against $1.97 without the budget, $3.20 of it the agents'. The same
-work on Haiku 5.5 ($0.10/$0.50 per MTok) is about $0.11; one looker continued writes its cache once.
+Audit 05.12: two producing main sessions read 155 and 57 images (44% of one's growth). A start
+line changed nothing (6/6 A/B); a refusal on the call was obeyed. Left to choose, the session sent
+sweeps to fresh Opus agents ($4.68 a run vs $1.97); with the looker the total stays at baseline.
 
 ## Dropped: the refuse-once at the 10th code file (`own_code_files`)
-Its A/B (Sonnet, a 14-module task): without it the main wrote 29-30 files itself, green, $0.83;
-with it, one run was refused on its first write (a count bug) and wrote everything through Bash,
-the other was refused once, re-sent 28 writes itself and added an Opus reviewer, $2.07. A refusal
-the session can repeat does not make it delegate. No hard cap either: integration and the
-founder's taste loop are the main session's own writes.
+A/B (14 modules): without it 29-30 files by the main, $0.83; with it one run wrote all through
+Bash, the other re-sent 28 writes and added an Opus reviewer, $2.07.
 
 ## Rejected
-- **A start or per-turn line**: measured to change nothing, and always-on tokens.
-- **Leaving the agent to the session**: it picked general-purpose on Opus.
-- **An `if` on the handler**: shared by every tool of the entry; a glob misses `.PNG`.
+A "delegate" line (changed nothing); the agent left to the session (it chose Opus); an `if` on
+the handler (misses `.PNG`); a main thread without Write/Edit (`--agent`: its code is 4-16% of
+growth, it writes through Bash, hand-offs cost 2.6-5.9x tokens); capping subagent reports (they
+are what it reads); trimming the plugin's own text (1.1-1.8% of growth).
+
+## The question is closed (05.12, three independent decision reviews agreed)
+The main session is the single writer and integrator, not a dispatcher that never writes; it hands
+off what fills its context without its judgement (search, bulk reading, card code, review, web,
+screenshots). The plugin refuses at the call only where a measured sink has a cheaper text-returning
+reader, the refusal is obeyed and the A/B total is not above baseline: today images alone (5% of
+all growth in four finished sessions). Reopen only if a finished session shows one sink above ~25%
+of growth that a refusal at one call removes, with a 3-run A/B showing no workaround or higher cost.
 
 ## Cost accepted
 A plain Read starts `pre-tool`: 0.04 s against 0.10 s for the full gate. One more agent listed.
