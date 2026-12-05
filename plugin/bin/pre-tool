@@ -1473,14 +1473,14 @@ _ASSIGNS_AT_START = re.compile(
 )
 
 
-def _expanded(word: str, here: Path, known: dict[str, str | None]) -> str | None:
+def _expanded(word: str, here: Path | None, known: dict[str, str | None]) -> str | None:
     """`word` with the variables this line set put in. None where only the shell knows one."""
     unknown = False
 
     def value(found: re.Match) -> str:
         nonlocal unknown
         name = found.group("braced") or found.group("bare")
-        got = str(here) if name == "PWD" and name not in known else known.get(name)
+        got = str(here) if name == "PWD" and name not in known and here else known.get(name)
         if got is None:
             unknown = True
             return ""
@@ -1490,7 +1490,7 @@ def _expanded(word: str, here: Path, known: dict[str, str | None]) -> str | None
     return None if unknown or "$" in out or "`" in out else out
 
 
-def _assigned(piece: str, here: Path, known: dict[str, str | None]) -> dict[str, str | None]:
+def _assigned(piece: str, here: Path | None, known: dict[str, str | None]) -> dict[str, str | None]:
     """The variables a segment sets for the rest of the line, and to what; None if unknowable."""
     if "=" not in piece:
         return {}
@@ -1573,7 +1573,7 @@ _INLINE_CODE = {"-c", "-e", "-E", "-p", "-r", "--eval", "--print", "-", "eval"}
 
 
 def _segments_with_cwd(scannable: str, cwd: Path, literal: str = "",
-                       variables: dict[str, str | None] | None = None):
+                       variables: dict[str, str | None] | None = None, unplaced: bool = False):
     """Each shell segment paired with the directory it would actually run in.
 
     Both copies of the segment come back: the blanked one, which is the only copy a path
@@ -1584,8 +1584,14 @@ def _segments_with_cwd(scannable: str, cwd: Path, literal: str = "",
 
     `variables`, when given, is kept up to date with what the line has set by the time each
     segment is handed back, for a caller that expands the paths in it.
+
+    `unplaced`: past a `cd` to where only the shell knows (`cd $CLAUDE_JOB_DIR/tmp`, `cd -`), the
+    directory handed back is None rather than the one the line stood in before it, for a caller
+    that names only what it can place. Read as no `cd` at all, `cd $CLAUDE_JOB_DIR/tmp; cat >
+    show.py` from the main checkout was a write to the checkout's `show.py`, refused, and a
+    worktree and a branch were made for it (#529).
     """
-    here = cwd
+    here: Path | None = cwd
     raw = literal or scannable
     known = {} if variables is None else variables
     edges = [0]
@@ -1605,6 +1611,9 @@ def _segments_with_cwd(scannable: str, cwd: Path, literal: str = "",
             moved_to = _resolve(here, moved)
             here = moved_to if moved_to is not None else here
             continue
+        if unplaced and _cd_operands(raw[start:end]) is not None:
+            here = None
+            continue
         known.update(_assigned(raw[start:end], here, known))
         yield segment, raw[start:end], here, start
 
@@ -1623,14 +1632,21 @@ def _commands_in(segment: str) -> list[list[str]]:
     return shellcmd.commands(_EDGE_BRACKETS.sub("", _without_documents(segment)))
 
 
-def _moves_to(segment: str, here: Path, known: dict[str, str | None]) -> str | None:
-    """The directory a segment that is nothing but a `cd` names, or None for any other."""
+def _cd_operands(segment: str) -> list[str] | None:
+    """The operands of a segment that is nothing but a `cd`, or None for any other segment."""
     if not _CD.match(segment):
         return None
     commands = _commands_in(segment)
     if len(commands) != 1 or commands[0][0] != "cd":
         return None
-    named = [word for word in commands[0][1:] if not word.startswith("-")]
+    return [word for word in commands[0][1:] if not word.startswith("-")]
+
+
+def _moves_to(segment: str, here: Path | None, known: dict[str, str | None]) -> str | None:
+    """The directory a segment that is nothing but a `cd` names, or None for any other."""
+    named = _cd_operands(segment)
+    if named is None:
+        return None
     # One directory, and one this line can name. `cd` alone and `cd -` go where only the
     # shell knows, and so does a `$DIR` the line did not set: none of them is a place.
     if len(named) != 1 or "`" in named[0]:
@@ -1638,7 +1654,7 @@ def _moves_to(segment: str, here: Path, known: dict[str, str | None]) -> str | N
     return _expanded(named[0], here, known) if "$" in named[0] else named[0]
 
 
-def _resolve(base: Path, raw: str) -> Path | None:
+def _resolve(base: Path | None, raw: str) -> Path | None:
     """Where a path argument actually points, expanding `~` BEFORE joining.
 
     `base / "~/x"` is `<base>/~/x`, and `.expanduser()` only expands a path that STARTS
@@ -1656,6 +1672,8 @@ def _resolve(base: Path, raw: str) -> Path | None:
         name = raw.strip("\"'").encode("utf-16", "surrogatepass").decode("utf-16", "replace")
         candidate = Path(name).expanduser()
         if not candidate.is_absolute():
+            if base is None:
+                return None
             candidate = base / candidate
         return hostos.resolve(candidate)
     except (OSError, RuntimeError, ValueError):
@@ -1990,7 +2008,8 @@ def bash_writes(command: str, cwd: Path) -> tuple[list[Path], str]:
     written = [char if char == "\n" else " " for char in command]
 
     known: dict[str, str | None] = {}
-    for segment, literal, here, start in _segments_with_cwd(scannable, cwd, command, known):
+    for segment, literal, here, start in _segments_with_cwd(scannable, cwd, command, known,
+                                                            unplaced=True):
         carried = _writes_its_words(segment, literal, here, known)
         for path in carried + _writes_by_moving(segment, literal, here, known):
             if path not in out:
@@ -2000,7 +2019,7 @@ def bash_writes(command: str, cwd: Path) -> tuple[list[Path], str]:
     return out, "".join(written)
 
 
-def _writes_its_words(segment: str, literal: str, here: Path,
+def _writes_its_words(segment: str, literal: str, here: Path | None,
                       known: dict[str, str | None]) -> list[Path]:
     """The files this segment writes its own text into."""
     # On the RAW segment, because `_QUOTED` blanks quoted spans and an interpreter's
@@ -2028,7 +2047,7 @@ def _target(literal: str, match: re.Match) -> str:
     return words[0][0] if words and words[0] else match.group("path")
 
 
-def _writes_by_moving(segment: str, literal: str, here: Path,
+def _writes_by_moving(segment: str, literal: str, here: Path | None,
                       known: dict[str, str | None]) -> list[Path]:
     """The files this segment removes, or copies and moves others onto."""
     raws: list[str] = []
@@ -2082,7 +2101,7 @@ def _copied_onto(argv: list[str]) -> list[str]:
     return [into, *taken] if into else taken
 
 
-def _named(raw: str, here: Path, known: dict[str, str | None]) -> Path | None:
+def _named(raw: str, here: Path | None, known: dict[str, str | None]) -> Path | None:
     """The file a scanned token names, or None for a token that names no file."""
     token = raw.strip("\"'")
     # `2>&1`, `> 0`, `>1`: file descriptors and comparisons, never filenames.
@@ -2097,7 +2116,7 @@ def _named(raw: str, here: Path, known: dict[str, str | None]) -> Path | None:
     return _placed(here, raw, known)
 
 
-def _placed(here: Path, raw: str, known: dict[str, str | None]) -> Path | None:
+def _placed(here: Path | None, raw: str, known: dict[str, str | None]) -> Path | None:
     """`_resolve`, once the variables this line set are put in; None where one is not."""
     word = raw.strip("\"'")
     if "$" in word or "`" in word:
