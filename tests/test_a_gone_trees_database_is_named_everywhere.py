@@ -223,7 +223,9 @@ class TestTheOrphansAreListed(TreeWithItsOwnDatabase):
         self.assertEqual(1, code)
         self.assertIn("psql", said)
         self.assertIn("driver", said)
-        self.assertIn("select datname from pg_database where datname ~", said)
+        # Card 0198: the recorded names lead the clause, so the query returns each (#521).
+        self.assertRegex(said, r"select datname from pg_database where \(datname in \(.*\) "
+                               r"or datname ~ ")
         # The tree still standing keeps its database out of the query, and the shared one too.
         self.assertIn(f"'{self.name}'", said)
         self.assertIn("'app_dev'", said)
