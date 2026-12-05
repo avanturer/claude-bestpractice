@@ -1009,6 +1009,116 @@ def outstanding(ctx: GitContext) -> list[dict[str, Any]]:
     return live
 
 
+def superseded(ctx: GitContext, rows: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+    """{branch: the record superseding it} for each open pull request in `rows` (`outstanding` where
+    none are given) whose head an open, non-draft pull request into the same base carries.
+
+    A session folded #58, #63 and #73 into #77 and every board went on calling all four ready to
+    merge (#501). Carried is git ancestry, each head read as `_tip` reads it: no content compared,
+    so a squash or a cherry-pick is not read. "The same base" is `into`, `base` where a record
+    has none: a stack's lower pull request is what the one above is opened onto, and lands first
+    (decision 0109). A draft is paused work (decision 0024): it is shown superseded, it supersedes
+    nothing. The one named is itself not superseded (a chain names its top), and of two at one
+    commit the newer carries the older. A head this clone has no ref for makes no claim either way.
+
+    Read every minute by the founder's glance: no git at all unless two records share a base, then
+    one `for-each-ref` for every head, one `merge-base --independent` per base, and
+    `--is-ancestor` only for a head under two tops or more, or a draft's. {} where git cannot say.
+    """
+    groups = _sharing_a_base(outstanding(ctx) if rows is None else rows)
+    if not groups:
+        return {}
+    found: dict[str, dict[str, Any]] = {}
+    try:
+        tips = _tips(ctx, [row for group in groups for row in group])
+        for group in groups:
+            found.update(_superseded_in(ctx, group, tips))
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return found
+
+
+def _sharing_a_base(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """`rows` by the base each goes into (`into`, `base` where a record has none), only the bases
+    two or more go into, one of them no draft."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        groups.setdefault(str(row.get("into") or row.get("base") or ""), []).append(row)
+    return [group for group in groups.values()
+            if len(group) > 1 and not all(row.get("draft") for row in group)]
+
+
+def _tips(ctx: GitContext, rows: list[dict[str, Any]]) -> dict[str, str]:
+    """{branch: its head} for `rows`, as `_tip` reads one (the remote's copy first, then this
+    clone's branch), in one git call. A branch git has no ref for is left out."""
+    from .gitctx import _run
+
+    wanted = {str(row.get("branch") or ""): (f"refs/remotes/origin/{row.get('branch')}",
+                                             f"refs/heads/{local_branch(row)}")
+              for row in rows if row.get("branch")}
+    refs: dict[str, str] = {}
+    listed = _run(["for-each-ref", "--format=%(objectname) %(refname)",
+                   *sorted({ref for pair in wanted.values() for ref in pair})],
+                  ctx.worktree_root, check=False)
+    for entry in listed.splitlines():
+        sha, _, ref = entry.partition(" ")
+        refs[ref] = sha
+    heads = {branch: refs.get(remote) or refs.get(local) for branch, (remote, local) in wanted.items()}
+    return {branch: head for branch, head in heads.items() if head}
+
+
+def _superseded_in(ctx: GitContext, group: list[dict[str, Any]],
+                   tips: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """`superseded` for one base's records."""
+    known = sorted((row for row in group if tips.get(str(row.get("branch") or ""))),
+                   key=lambda row: float(row.get("opened_at") or 0), reverse=True)
+    # Each commit an open non-draft pull request stands at, owned by the newest one there.
+    owner: dict[str, dict[str, Any]] = {}
+    for row in known:
+        if not row.get("draft"):
+            owner.setdefault(tips[str(row["branch"])], row)
+    tops = _tops(ctx, list(owner)) if len(known) > 1 else []
+    found: dict[str, dict[str, Any]] = {}
+    for row in known:
+        top = _carrying(ctx, row, tips[str(row["branch"])], tops)
+        if top and owner[top] is not row:
+            found[str(row["branch"])] = owner[top]
+    return found
+
+
+def _tops(ctx: GitContext, heads: list[str]) -> list[str]:
+    """Those of `heads` no other contains, in the order given: one git call, none for one head."""
+    from .gitctx import _run
+
+    if len(heads) < 2:
+        return heads
+    independent = set(_run(["merge-base", "--independent", *heads], ctx.worktree_root,
+                           check=False).split())
+    return [head for head in heads if head in independent]
+
+
+def _carrying(ctx: GitContext, row: dict[str, Any], tip: str, tops: list[str]) -> str:
+    """The first of `tops` that contains `tip`, "" where none does. A non-draft's head is one
+    of the heads `tops` were read from, so with one top no git call is needed for it."""
+    from .gitctx import is_ancestor
+
+    if tip in tops or not tops:
+        return tip if tip in tops else ""
+    if len(tops) == 1 and not row.get("draft"):
+        return tops[0]
+    return next((top for top in tops if is_ancestor(ctx, tip, top)), "")
+
+
+def superseded_state(row: dict[str, Any], by: dict[str, Any]) -> str:
+    """What a superseded pull request's row says in place of "ready to merge": which one carries
+    it, and the command that closes it (the plugin closes nothing itself)."""
+    def named(record: dict[str, Any]) -> str:
+        return f"#{record['number']}" if record.get("number") else str(record.get("branch") or "?")
+
+    closing = row.get("number") or row.get("branch") or ""
+    return f"superseded by {named(by)}, close it: gh pr close {closing}"
+
+
 def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float]]:
     """Branches carrying unmerged commits that no pull request here has ever been about.
 
@@ -1108,7 +1218,7 @@ def handed_off(ctx: GitContext, branch: str) -> bool:
     """Has this branch's pull request already been put to the founder?
 
     `stop_demand` tells the session to report exactly what is in the way and stop, and not
-    to push changes to make the check pass. Once that has been said, a session standing
+    to push changes to make the check pass on the founder's items. Once that has been said, a session standing
     still on an unchanged tree is a session doing as it was told — which is why the evidence
     gate reads this before refusing the same thing a third and fourth time (#206).
     """
@@ -1162,6 +1272,65 @@ def refresh_blockers(ctx: GitContext, branch: str, problems: list[str] | None = 
     return True
 
 
+def tell_the_newly_listed(ctx: GitContext, branch: str, session_id: str) -> str:
+    """What a Stop says to `session_id` of the review findings that reached a handed-off pull
+    request's list since it was put to the founder: "" for none. Each is marked told, with the
+    moment, before it is said, so it is said once (decision 0014).
+
+    The hand-off is said once per pull request, and a Stop after it only rewrote the record's
+    `blockers`. A reviewer came back blocking on the fixed diff, the session described its
+    findings to the founder, they said `+merge`, and the merge was refused over that verdict
+    because nothing had listed it to them, and asked for the word again (#508). Judged against
+    what was shown, told and accepted, never against `blockers`: `pr-opened` writes a verdict
+    it hears there before the Stop. Not in `refresh_blockers`, which a session start calls too.
+    """
+    record = _record_of(ctx, branch) or {}
+    if not _handed_off_and_open(record):
+        return ""
+    listed = findings_in([str(text) for text in record.get("blockers") or []])
+    new = _not_yet_put(record, listed)
+    if not new:
+        return ""
+    now = time.time()
+    kept = {text: at for text, at in _told(record).items() if text in listed}
+    _write(ctx, {**record, SHOWN_TO: session_id,
+                 TOLD_FINDINGS: {**kept, **{text: now for text in new}}})
+    return _newly_listed(f"#{record['number']}" if record.get("number") else f"on {branch}", new)
+
+
+def _handed_off_and_open(record: dict[str, Any]) -> bool:
+    """An open pull request, not a draft, that was put to the founder."""
+    return bool(record.get("state") == OPEN and not record.get("draft")
+                and record.get("handed_off_at"))
+
+
+def _not_yet_put(record: dict[str, Any], listed: list[str]) -> list[str]:
+    """The findings of `listed` no hand-off, refusal or Stop put to the founder, nor their word
+    took off."""
+    known = {*_told(record), *(str(text) for text in record.get(SHOWN_FINDINGS) or []),
+             *(str(text) for text in record.get(FINDINGS_ACCEPTED) or [])}
+    return [text for text in listed if text not in known]
+
+
+def _newly_listed(named: str, new: list[str]) -> str:
+    """What a Stop says of the findings `new` that reached pull request `named`'s list after its
+    hand-off, in the hand-off's own words for what to do with them."""
+    items = "\n".join(f"  - {text}" for text in new)
+    return (
+        f"claude-bestpractice: pull request {named} was put to the founder, and since then "
+        f"{len(new)} more thing(s) reached its merge's list:\n{items}\n"
+        f"{_what_to_do_with(new)}\n"
+        "This will not be raised again; it is now on the board until the pull request is "
+        f"merged or closed.{_how_findings_are_decided(new)}"
+    )
+
+
+def _told(record: dict[str, Any]) -> dict[str, Any]:
+    """The findings a Stop told after the hand-off (`TOLD_FINDINGS`), each with when; {} for none."""
+    told = record.get(TOLD_FINDINGS)
+    return {str(text): at for text, at in told.items()} if isinstance(told, dict) else {}
+
+
 def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
     """Everything standing between this branch and a merge, in plain language: what the merge
     gate holds of its own head and diff (`mergecheck.judge`) and the `independent-reviewer`'s
@@ -1199,6 +1368,10 @@ SHOWN_TO = "shown_to"
 # founder's `+merge` after it took off this pull request's list.
 SHOWN_FINDINGS = "findings_shown"
 FINDINGS_ACCEPTED = "findings_accepted"
+# The review findings that reached a handed-off pull request's list after its hand-off, each with
+# the moment a Stop said it to the session (`tell_the_newly_listed`): the founder's `+merge` at or
+# after that moment takes it off, as one after a hand-off or a refusal takes off what they listed.
+TOLD_FINDINGS = "findings_told"
 # How `mergecheck` lists a change to the files that decide what a green run is. Decided by the
 # founder as a review finding is: their `+merge` after seeing it takes it off (decision 0120).
 DECIDES_GREEN = "changes what decides green: "
@@ -1225,9 +1398,11 @@ def _accept_its_findings(ctx: GitContext, branch: str, said: float) -> None:
     from . import delivery
 
     record = _record_of(ctx, branch) or {}
-    shown = [str(text) for text in record.get(SHOWN_FINDINGS) or []]
     seen_at = max(delivery.stamp(record.get("handed_off_at")), delivery.stamp(record.get(REFUSED)))
-    if shown and 0 < seen_at <= said:
+    shown = ([str(text) for text in record.get(SHOWN_FINDINGS) or []]
+             if 0 < seen_at <= said else [])
+    shown += [text for text, at in _told(record).items() if 0 < delivery.stamp(at) <= said]
+    if shown:
         accepted = sorted({*(str(text) for text in record.get(FINDINGS_ACCEPTED) or []), *shown})
         _write(ctx, {**record, FINDINGS_ACCEPTED: accepted})
 
@@ -1529,16 +1704,65 @@ def merge_refusal(record: dict[str, Any], problems: list[str]) -> str:
             "stands: each says what clears it, and the merge goes through once the list is "
             "empty. Put to the founder, their answer stops the next run of the suite."
         )
+    if not _the_reviews(problems):
+        return (
+            f"claude-bestpractice: refusing to merge {named} — the final check found "
+            f"{len(problems)} thing(s) in the way:\n{listed}\n"
+            "Tell the founder exactly this and stop. Do NOT merge, and do NOT push changes to "
+            f"make the check pass: {_WAYS_TO_GO_GREEN}\n"
+            "Once they have decided, this gate allows the merge as soon as the list above is "
+            f"empty.{_how_findings_are_decided(problems)}"
+        )
+    # The review's blocking verdict is the session's to fix, and only a push makes the fix count:
+    # the verdict is judged on the pushed head. Under "do NOT push", a session held a fix
+    # reviewed clean for three hours (#498, card 0170).
+    said = f"Do NOT merge yet. {_FIX_AND_PUSH}.{_and_the_sessions(problems)}"
+    if _the_founders(problems):
+        said += (" The rest is the founder's: tell them it exactly as listed, and do NOT push "
+                 f"changes to make the check pass on their items: {_WAYS_TO_GO_GREEN}")
     return (
         f"claude-bestpractice: refusing to merge {named} — the final check found "
-        f"{len(problems)} thing(s) in the way:\n{listed}\n"
-        "Tell the founder exactly this and stop. Do NOT merge, and do NOT push changes to "
-        "make the check pass: at merge time there are several ways to go green — weaken an "
-        "assertion, widen a tolerance, revert the change that surfaced the problem — and "
-        "which one is acceptable is the founder's call, not yours.\n"
-        "Once they have decided, this gate allows the merge as soon as the list above is "
-        f"empty.{_how_findings_are_decided(problems)}"
+        f"{len(problems)} thing(s) in the way:\n{listed}\n{said}\n"
+        "This gate allows the merge as soon as the list above is empty."
+        f"{_how_findings_are_decided(problems)}"
     )
+
+
+# Why a push that makes the check pass is the founder's to decide on their items.
+_WAYS_TO_GO_GREEN = ("at merge time there are several ways to go green — weaken an assertion, "
+                     "widen a tolerance, revert the change that surfaced the problem — and which "
+                     "one is acceptable is the founder's call, not yours.")
+# What the session does about the independent review's blocking verdict. The item says how the
+# next review is started (`mergecheck._how_to_review`, the one place that words it).
+_FIX_AND_PUSH = ("The independent review's blocking verdict is yours to fix: fix its findings, "
+                 "push the fix, and have a new reviewer read the result, as the item says")
+
+
+def _the_reviews(problems: list[str]) -> list[str]:
+    """The independent review's blocking verdict on a merge's list: the session's to fix and
+    push, and the founder's to merge past as it stands (decision 0125)."""
+    return [problem for problem in problems if problem.startswith(REVIEW_BLOCKING)]
+
+
+def _and_the_sessions(problems: list[str]) -> str:
+    """What a list holding the review's verdict says of the session's other items: "" for none."""
+    from . import mergecheck
+
+    yours = [problem for problem in problems if mergecheck.the_sessions(problem)]
+    if not yours:
+        return ""
+    return (f" {len(yours)} more {'is' if len(yours) == 1 else 'are'} yours to clear: do what "
+            "each says (an `independent-reviewer` started on the diff, a rebase, a run).")
+
+
+def _the_founders(problems: list[str]) -> list[str]:
+    """The items on a merge's list only the founder decides: a change to what decides green,
+    code changed since their `+merge`, a migration that loses data. Neither the session's to
+    clear nor the review's verdict, which the session fixes."""
+    from . import mergecheck
+
+    return [problem for problem in problems
+            if not mergecheck.the_sessions(problem) and not problem.startswith(REVIEW_BLOCKING)]
 
 
 def _how_findings_are_decided(problems: list[str]) -> str:
@@ -1596,9 +1820,11 @@ def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = Tr
     return (
         f"claude-bestpractice: pull request {named} is open and cannot be merged — the final "
         f"check found {len(problems)} thing(s):\n{listed}\n"
-        f"{_what_to_do_with(problems)} Do NOT push changes to make the check "
-        "pass — how to resolve the founder's is their decision, because the fixes that make a "
-        "branch green at merge time are often ones nobody wanted.\n"
+        f"{_what_to_do_with(problems)}"
+        + (" Do NOT push changes to make the check pass on the founder's items — how to resolve "
+           "them is their decision, because the fixes that make a branch green at merge time "
+           "are often ones nobody wanted." if _the_founders(problems) else "")
+        + "\n"
         "This will not be raised again; it is now on the board until the pull request is "
         f"merged or closed."
         f"{_how_findings_are_decided(problems)}"
@@ -1607,16 +1833,24 @@ def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = Tr
 
 def _what_to_do_with(problems: list[str]) -> str:
     """One instruction for a list put to the founder: clear the session's own items first (a
-    review it starts, a rebase, a run), then report the rest and stop. Said as two separate
-    orders, "report and stop" and "do what each says" read as a contradiction (card 0081)."""
+    review it starts, a rebase, a run, the review's blocking findings fixed and pushed), then
+    report the rest and stop. Said as two separate orders, "report and stop" and "do what each
+    says" read as a contradiction (card 0081). The review's verdict is the session's to fix
+    and push, never the founder's to be reported and stopped on (card 0170)."""
     from . import mergecheck
 
     yours = [problem for problem in problems if mergecheck.the_sessions(problem)]
-    if not yours:
-        return "Report exactly this to the founder and stop."
-    return (f"{len(yours)} of them {'is' if len(yours) == 1 else 'are'} yours to clear, not "
-            "theirs: first do what each says (an `independent-reviewer` started on the diff, a "
-            "rebase, a run), then report the rest to the founder exactly as listed, and stop.")
+    if not _the_reviews(problems):
+        if not yours:
+            return "Report exactly this to the founder and stop."
+        return (f"{len(yours)} of them {'is' if len(yours) == 1 else 'are'} yours to clear, not "
+                "theirs: first do what each says (an `independent-reviewer` started on the "
+                "diff, a rebase, a run), then report the rest to the founder exactly as listed, "
+                "and stop.")
+    said = f"{_FIX_AND_PUSH}.{_and_the_sessions(problems)}"
+    if _the_founders(problems):
+        return f"{said} Do that first, then report the rest to the founder exactly as listed, and stop."
+    return said
 
 
 # Raised once per branch, and the marker is per clone rather than per session: a founder
@@ -1855,12 +2089,15 @@ def line(ctx: GitContext) -> str:
     live = outstanding(ctx)
     if not live:
         return ""
+    folded = superseded(ctx, live)
     shown = []
-    for row in on_board(ctx):
+    for row in live[:BOARD_ROWS]:
         named = f"#{row['number']}" if row.get("number") else str(row.get("branch", ""))
         state = "blocked" if row.get("blockers") else "ready to merge"
         if row.get("draft"):
             state = "draft"
+        if row.get("branch") in folded:
+            state = superseded_state(row, folded[str(row["branch"])])
         shown.append(f"{named} on {row.get('branch', '')} ({state}){opened_by(ctx, row)}")
     more = f" (+{len(live) - BOARD_ROWS} more)" if len(live) > BOARD_ROWS else ""
     return "OPEN PULL REQUESTS: " + "; ".join(shown) + more
@@ -3585,15 +3822,18 @@ def queues(tool_name: str, command: str) -> bool:
 
 
 def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript_path: str = "",
-             agent: str = "") -> None:
-    """Finish a merge that ran: the word spent, the pull request settled, the cards the merge
-    carried closed, and every other session told its baseline moved.
+             agent: str = "", deadline: float | None = None) -> str:
+    """Finish a merge that ran: the word spent, the clone's trunk brought level with GitHub's,
+    the pull request settled, the cards the merge carried closed, and every other session told
+    its baseline moved. What the chat that merged is told: why its local trunk stays behind, or
+    "" (decision 0187).
 
     An auto-merge has only been asked for. The word is spent on it, and the pull request stays
     open until its work is on the trunk, where `reconcile` settles it.
 
     `transcript_path` is the chat's, and `agent` the agent that merged, if one did: a card
-    is not closed while an agent the chat sent off is still at work.
+    is not closed while an agent the chat sent off is still at work. `deadline`, on
+    `worktree._clock`, is when the trunk's follow must be done (`follow_deadline`).
     """
     from . import inbox, plan, sessions, subagents
 
@@ -3601,10 +3841,12 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
     _note_used(ctx, str(merge.get("session") or session_id), merge)
     branch = str(merge.get("branch", ""))
     if merge.get("queued"):
-        return
+        return ""
     _merged_after_it_went(ctx, _as_number(merge.get("number")))
+    said = _follow(ctx, str(merge.get("session") or session_id), str(merge.get("base") or ""),
+                   deadline)
     if not branch:
-        return
+        return said
     settle(ctx, branch, MERGED)
     sender = str(merge.get("session", session_id))
     if config.load(ctx).require_task:
@@ -3623,6 +3865,45 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
         f"{branch} was merged. Your baseline is behind — take the base branch in before you "
         "finish, or your diff is measured from the wrong commit.",
     )
+    return said
+
+
+# hooks.json's timeout for pr-opened, and what of it the steps after the trunk's follow keep: the
+# pull request settled, the cards closed, the broadcast, the lane back (`mergecheck.after_the_merge`).
+MERGE_HOOK_SECONDS = 15.0
+_KEPT_AFTER_THE_FOLLOW = 2.0
+
+
+def follow_deadline(started: float) -> float:
+    """When the trunk's follow must be done, on `worktree._clock`, in a hook started at
+    `started` on it: whatever asking GitHub already spent comes out of the fetch and the merge,
+    and a merge that could not finish is not started (decision 0187)."""
+    return started + MERGE_HOOK_SECONDS - _KEPT_AFTER_THE_FOLLOW
+
+
+def _follow(ctx: GitContext, chat: str, base: str, deadline: float | None = None) -> str:
+    """Fast-forward the clone's trunk after a merge into it, under no session of another chat
+    than `chat`; what stops it, or "". A merge into another branch, a stack's base, moves
+    nothing. Fails open: a merge that ran is finished whatever git or the network says."""
+    from . import gitctx, hookio, sessions, worktree
+
+    try:
+        if base and base != gitctx.trunk(ctx).name:
+            return ""
+        records = sessions.live_sessions(ctx)
+
+        def harness(record: Any) -> str:
+            return hookio.harness_of(record.session_id, record.worktree)
+
+        # The merging chat's own records, in the main checkout it coordinates from as in its
+        # trees, are not another chat's (card 0172).
+        mine = next((harness(record) for record in records if record.session_id == chat), "") \
+            or hookio.harness_of(chat, str(ctx.worktree_root))
+        others = [record for record in records if record.session_id != chat
+                  and (not mine or harness(record) != mine)]
+        return worktree.follow_the_trunk(ctx, others, deadline)
+    except (OSError, subprocess.SubprocessError, gitctx.GitError):
+        return ""
 
 
 def _merged_after_it_went(ctx: GitContext, number: int) -> None:

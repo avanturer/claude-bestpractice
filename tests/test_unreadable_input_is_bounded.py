@@ -357,6 +357,7 @@ STDLIB_RECURSION = {
     ("sqlscan", "_python_findings"),  # ast.parse
     ("sqlscan", "_spelled"),  # ast.unparse
     ("hookio", "read_event"),  # json.loads
+    ("freeze", "_asserts"),  # ast.parse and ast.dump of a test file
 }
 
 

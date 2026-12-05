@@ -50,16 +50,21 @@ _URL_PASSWORD = re.compile(
 # Not a credential, by structure: one that opens nothing off this machine, its host the machine
 # itself (`localhost` and a `.localhost` name, RFC 6761; loopback; Docker's name for the host);
 # a development default, the same word as user and password on a compose service
-# (`postgres://app:app@db/app`, #75); and a shell's reference to the variable that holds it. A
-# value that is fake on purpose, in a test, is marked `gitleaks:allow` on its line (`_MARK`).
+# (`postgres://app:app@db/app`, #75), or to a host that is wholly one shell variable (`$db`,
+# `${PGHOST}`), which holds such a service's name as often as the name written out does (#507);
+# and a shell's reference to the variable that holds it. A host a reader can name (a domain, an
+# address, a variable inside one, `${DB_HOST:-db.acme.io}`) is judged as any other. A value that
+# is fake on purpose, in a test, is marked `gitleaks:allow` on its line (`_MARK`).
 _LOOPBACK = re.compile(r"(?i)^(?:localhost|.+\.localhost|127(?:\.\d{1,3}){3}|::1|\[::1\]|0\.0\.0\.0"
                        r"|host\.docker\.internal)$")
 _COMPOSE_DEFAULTS = {"db", "postgres"}
 _REFERENCE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
+_VARIABLE_HOST = re.compile(r"^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$")
 def _url_password_is_none(match: "re.Match") -> bool:
     host, secret = match.group("host"), match.group("secret")
+    placeholder_host = host.lower() in _COMPOSE_DEFAULTS or bool(_VARIABLE_HOST.match(host))
     return bool(_LOOPBACK.match(host)) or bool(_REFERENCE.match(secret)) or \
-        (host.lower() in _COMPOSE_DEFAULTS and match.group("user") == secret)
+        (placeholder_host and match.group("user") == secret)
 
 
 @functools.cache

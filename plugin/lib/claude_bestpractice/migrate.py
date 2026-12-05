@@ -1059,11 +1059,15 @@ def _carry_attempts_out_of_trees(ctx: GitContext) -> str:
 
 def _carry_attempts_of(tree: Path, home: Path) -> int:
     """Move one tree's ignored attempts to `home`, under the tree's name where `home` has
-    another file of that name. How many moved."""
+    another file of that name. How many moved. One the tree's index holds stays: its commit
+    put it there, ignore rule or not, and moved it read as ` D` and kept the tree (card 0175)."""
     from . import attempts
 
+    tracked = set(_attempts_listed(tree))
     moved = 0
     for path in sorted((tree / store.TIER_A_DIRNAME / attempts.ATTEMPTS_DIR).glob("*.md")):
+        if f"{_ATTEMPTS}/{path.name}" in tracked:
+            continue
         target = home / path.name
         if hostos.exists(target):
             target = home / f"{path.stem}-{tree.name}.md"
@@ -1074,6 +1078,78 @@ def _carry_attempts_of(tree: Path, home: Path) -> int:
             continue
         moved += 1
     return moved
+
+
+_ATTEMPTS = f"{store.TIER_A_DIRNAME}/attempts"
+
+
+def _attempts_listed(tree: Path, *flags: str) -> list[str]:
+    """The attempts this tree's index holds, as `git ls-files` names them from its root;
+    `--deleted` for those missing from the tree. Raises `Unfinished` when git cannot say."""
+    try:
+        listed = subprocess.run(
+            ["git", "ls-files", "-z", *flags, "--", _ATTEMPTS], cwd=str(tree), capture_output=True,
+            timeout=60, env=quiet_env())
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Unfinished("") from exc
+    if listed.returncode != 0:
+        raise Unfinished("")
+    names = listed.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    return [name for name in names if name.endswith(".md") and "/" not in name[len(_ATTEMPTS) + 1:]]
+
+
+def _put_back_attempts_0046_took(ctx: GitContext) -> str:
+    """Committed attempts revision 1 of repair 0046 moved out of linked trees, put back (card 0175).
+
+    It moved every attempt of a tree whose rules ignore the folder, tracked ones too: each read
+    as ` D` in `git status` and kept its tree from the sweep (twenty trees on a founder's clone).
+    Restored from the tree's index, which is the founder's commit put back, not rewritten. A
+    deletion the tree staged is a choice and stays. The copy 0046 left in the main checkout, by
+    the file's name or under the tree's, goes where it is untracked there and byte-identical to
+    the restored file; one that differs is a later edit and stays.
+    """
+    from . import attempts, worktree
+
+    main = hostos.resolve(worktree.main_checkout(ctx))
+    home = main / _ATTEMPTS
+    kept_by_main = set(_attempts_listed(main))
+    back = dropped = 0
+    for tree in _trees_of(ctx):
+        if tree == main or not attempts.ignored_in(tree):
+            continue
+        gone = _attempts_listed(tree, "--deleted")
+        if not gone:
+            continue
+        restored = subprocess.run(["git", "checkout", "--", *gone], cwd=str(tree),
+                                  capture_output=True, timeout=60, env=quiet_env())
+        if restored.returncode != 0:
+            raise Unfinished(f"{back} attempt(s) put back; git refused in {tree}" if back else "")
+        back += len(gone)
+        for name in gone:
+            dropped += _drop_the_copy_0046_left(tree, tree / name, home, kept_by_main)
+    said = [f"{back} committed attempt(s) repair 0046 had moved out put back in their worktrees"] \
+        if back else []
+    if dropped:
+        said.append(f"{dropped} identical copy(ies) it left in the main checkout dropped")
+    return "; ".join(said)
+
+
+def _drop_the_copy_0046_left(tree: Path, restored: Path, home: Path, kept_by_main: set) -> int:
+    """Remove the main checkout's untracked copy of `restored` where its bytes are the same."""
+    try:
+        wanted = restored.read_bytes()
+    except OSError:
+        return 0
+    for copy in (home / restored.name, home / f"{restored.stem}-{tree.name}.md"):
+        if f"{_ATTEMPTS}/{copy.name}" in kept_by_main or not hostos.exists(copy):
+            continue
+        try:
+            if copy.read_bytes() == wanted:
+                hostos.unlink(copy)
+                return 1
+        except OSError:
+            continue
+    return 0
 
 
 _LEDGER_PATH = ".claude/claude-bestpractice/plan"
@@ -2883,6 +2959,19 @@ def _take_out_what_the_doctor_left(_ctx: GitContext) -> str:
     return "; ".join(said)
 
 
+def _take_out_the_sessions_rule_probes_left(_ctx: GitContext) -> str:
+    """Card 0180: every session an earlier `claude-bp rules --probe` left in `<config>/projects/*/`,
+    whichever repository's upgrade runs it: each stayed in the VS Code extension's Sessions list as
+    the founder's own. Only what `rulescope.probe_sessions_left` names, with its folder; nothing else."""
+    from . import rulescope
+
+    left = rulescope.probe_sessions_left()
+    for transcript in left:
+        rulescope.remove_transcript(transcript)
+    return (f"removed {len(left)} session(s) earlier `claude-bp rules --probe` runs left in Claude "
+            "Code's session list") if left else ""
+
+
 def _hide_the_checkpoints(ctx: GitContext) -> str:
     """Card 0131: the rule that keeps the compaction checkpoints out of `git status`, written into
     this clone's `.git/info/exclude` as `worktree.hide` writes it for a new clone. A git-dir
@@ -3149,6 +3238,8 @@ _REPAIRS = {
     "0079-drop-the-green-record-from-before-1-5": (1, _drop_the_green_record_from_before_1_5),
     "0080-drop-the-queued-lines-of-what-a-card-names":
         (1, _drop_the_queued_lines_of_what_a_card_names),
+    "0081-put-back-attempts-0046-took": (1, _put_back_attempts_0046_took),
+    "0082-take-out-the-sessions-rule-probes-left": (1, _take_out_the_sessions_rule_probes_left),
 }
 
 

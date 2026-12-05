@@ -92,8 +92,10 @@ FINDINGS_CUT = "findings_cut"
 # rest for the findings, and findings past that are handed as a file the section names.
 REVIEW_BRIEF_CHARS = 3_000
 _HEADER_CHARS = 1_000
-# Of it, what the line naming the diff and the verdict that counts takes (`_named_line`).
-_NAMED_CHARS = 300
+# Of it, what the line naming the diff and the verdict that counts takes (`_named_line`): the
+# tree's absolute path (an agent-* worktree's ran ~87 characters) and how a reviewer sent to
+# another tree gets that tree's id (card 0168).
+_NAMED_CHARS = 600
 # Of `_Since.whole_because`, what the section says: each reason names up to three paths.
 _BECAUSE_CHARS = 600
 # How a reviewer's brief opens when a review of its branch came back before it: the definition
@@ -656,12 +658,27 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     if not patch:
         return ""
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
-    brief = "\n\n".join(filter(None, (_named_line(patch), _review_brief(
+    brief = "\n\n".join(filter(None, (_named_line(patch, str(ctx.worktree_root)), _review_brief(
         since, _hand_over_findings(ctx, ctx.branch, since)))))
     tests = _tests_line(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
     brief = "\n\n".join(filter(None, (brief, tests)))
     decided = _decisions_on(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
     brief = "\n\n".join(filter(None, (brief, decided)))
+    # Unrecorded, the agent starts all the same (`subagent-brief` fails open); its verdict then
+    # names a diff no brief recorded and counts for nothing, which is one more round and nothing worse.
+    note_the_diff(ctx, patch, agent_id)
+    return brief
+
+
+def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "") -> bool:
+    """Record `patch`, the diff at this tree's HEAD, as one a verdict may name: under its id in
+    the reviews of this tree's branch, with the head and, where `agent_id` is given, the
+    reviewer started on it. The one writer of `STARTED`: a reviewer's start (`note_a_review`)
+    and `claude-bp diff-id`, run by a reviewer in the tree its task names, which is not the tree
+    Claude Code started it in (card 0168). A row with no reviewer is no review. Whether it was
+    written."""
+    if not ctx.branch or not patch:
+        return False
     try:
         with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
             held = box[0] if isinstance(box[0], dict) else {}
@@ -672,17 +689,18 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
             box[0] = {**held, "branch": ctx.branch, "at": time.time(),
                       STARTED: _last({**started, patch: began})}
     except (store.LockTimeout, OSError):
-        # The agent starts all the same (`subagent-brief` fails open); its verdict then names a
-        # diff no brief recorded and counts for nothing, which is one more round and nothing worse.
-        return brief
-    return brief
+        return False
+    return True
 
 
-def _named_line(patch: str) -> str:
-    """What a reviewer's brief says of the diff it is started on, within `_NAMED_CHARS`."""
-    return (f"The current diff of this tree: `{patch[:8]}`. End with `VERDICT: <n> blocking on "
-            f"{patch[:8]}` only where you read that diff; a review of a plan or a design names no "
-            "id, and counts for no merge.")
+def _named_line(patch: str, tree: str) -> str:
+    """What a reviewer's brief says of the diff it is started on, within `_NAMED_CHARS`: whose
+    diff it is, by the tree's path, since a reviewer whose task names another tree is started in
+    this one all the same and took "this tree" for the one it was sent to (#495)."""
+    return (f"The current diff of this tree: `{patch[:8]}`, the diff of {tree}. End with "
+            f"`VERDICT: <n> blocking on {patch[:8]}` only where you read that diff. Sent to read "
+            "another tree, run `claude-bp diff-id` in that tree and end with the id it prints "
+            "instead. A review of a plan or a design names no id, and counts for no merge.")
 
 
 def _tests_line(ctx: GitContext, record: dict[str, Any], room: int) -> str:

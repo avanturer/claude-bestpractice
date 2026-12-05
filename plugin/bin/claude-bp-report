@@ -33,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
@@ -49,6 +50,9 @@ from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
 
 # `defect`'s words read from stdin: given as this, or not given at all.
 STDIN = "-"
+# How much of stdin `defect` reads: far more than a report keeps (`defects.MAX_OBSERVATION_CHARS`),
+# and a bound on what a runaway pipe can make it hold.
+MAX_READ_CHARS = 64 * 1024
 
 
 def newer_version(gh: str = "gh") -> str:
@@ -227,17 +231,30 @@ def filed_already(gh: str, report: dict) -> str:
         isinstance(found[0], dict) else ""
 
 
+# How long after its newest refusal a session's report is taken to be about it on one shared word.
+# #503 came thirteen minutes after the refusal it was filed with and was about something else.
+FRESH_SECONDS = 300
+
+
 def refusal_about(ctx, what: str) -> str:
     """The first line of the refusal this session was given that the report's words are about,
     among its last few (`defects.refusal_meant`); "" outside a session, where it has none, or
-    where the words name none of several: the report is then the session's words alone."""
+    where the words name none of them: the report is then the session's words alone, titled by
+    what they say. The newest counts as `fresh` within `FRESH_SECONDS` of being given."""
     if ctx is None:
         return ""
     me = sessions.get(ctx, hookio.current_session_id(str(ctx.worktree_root)))
     if me is None:
         return ""
-    last = str((me.refusal or {}).get("said") or "")
-    return defects.refusal_meant(what, list(me.refusals or []) or [last])
+    newest = me.refusal or {}
+    last = str(newest.get("said") or "")
+    said = list(me.refusals or []) or [last]
+    try:
+        ago = time.time() - float(newest.get("at") or 0)
+    except (TypeError, ValueError):
+        ago = FRESH_SECONDS + 1
+    return defects.refusal_meant(what, said, fresh=bool(last) and said[-1] == last
+                                 and 0 <= ago <= FRESH_SECONDS)
 
 
 def main() -> int:
@@ -271,7 +288,7 @@ def main() -> int:
         print("defect reporting is off for this repository")
         return 0
     if args.command == "defect":
-        what = sys.stdin.read() if args.what == STDIN and not sys.stdin.isatty() else args.what
+        what = sys.stdin.read(MAX_READ_CHARS) if args.what == STDIN and not sys.stdin.isatty() else args.what
         if what == STDIN:
             print(f"the words go on stdin:\n{defects.HOW_TO_REPORT}", file=sys.stderr)
             return 2

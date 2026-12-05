@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from . import claude_process, hostos, store
@@ -658,6 +659,179 @@ def _lag(tree: Path, trunk: str) -> tuple[int, int]:
     return int(numbers[0]), int(numbers[1])
 
 
+# One fetch of the trunk after a merge, at most this long and never past the deadline pr-opened
+# passes down: its fifteen seconds may already have gone ten on asking GitHub whether the merge is
+# its own (decision 0187).
+_FETCH_SECONDS = 4.0
+# The least time left before the deadline that a fast-forward is started with: a merge's few files.
+# One stopped part way, past the deadline, leaves part of the new trunk written over the old HEAD
+# and the next follow refused over the files it changed, so with less left none is started.
+_FOLLOW_SECONDS = 8.0
+# The clock the deadline is read on; tests patch it.
+_clock = time.monotonic
+
+
+def follow_the_trunk(ctx: GitContext, others: list, deadline: float | None = None) -> str:
+    """Bring the clone's trunk level with GitHub's after a merge the gate let through: one fetch
+    of it, then a fast-forward of the local branch, in the tree that has it out or, where none
+    has, of the ref alone. What stops it, for the chat that merged; "" where it followed, was
+    level already, or the clone names no remote trunk.
+
+    `gh pr merge` merges on GitHub and fetches nothing, and a chat that merged all night left
+    the clone's `main` at the commit it had when it began, and every chat starting there on it
+    (#500). Decision 0061 levels only at a session start in the main checkout, which such a chat
+    never makes again. `others` are the live sessions of every other chat: one standing in the
+    tree with the trunk out keeps it, as 0061 keeps it, since its files would change under it.
+    Never over a commit the trunk lacks, never over a change to a tracked file, staged or not,
+    and never over an untracked or ignored file the trunk would write. With GitHub out of reach
+    the trunk followed is the one this clone last fetched.
+
+    `deadline`, on `_clock`, is when the hook that runs this must be done with it: the fetch gets
+    what is left of it, up to `_FETCH_SECONDS`, and a fast-forward in a tree is started only
+    with `_FOLLOW_SECONDS` left, and then gets all of it. None: the fetch's and the merge's own
+    times, from now.
+    """
+    found = the_trunk(ctx)
+    name, remote = found.name, found.remote
+    if not name or not remote:
+        return ""
+    if deadline is None:
+        deadline = _clock() + _FETCH_SECONDS + _FOLLOW_SECONDS
+    _fetch_the_trunk(ctx, name, remote, min(_FETCH_SECONDS, deadline - _clock()))
+    ahead, behind = _branch_lag(main_checkout(ctx), name, remote)
+    if not behind:
+        return ""
+    stays = f"Local `{name}` stays {behind} commit(s) behind `{remote}`"
+    if ahead:
+        return (f"{stays}: it has {ahead} commit(s) of its own `{remote}` does not, and nothing "
+                "here merges, rebases or resets it.")
+    tree = next((path for path, branch, state in _trees_as_git_lists_them(ctx)
+                 if branch == name and state != _PRUNABLE), None)
+    if tree is None:
+        return _move_the_ref(ctx, name, remote, stays)
+    return _follow_in(ctx, tree, remote, stays, others, deadline)
+
+
+def _fetch_the_trunk(ctx: GitContext, name: str, remote: str, seconds: float) -> None:
+    """One fetch of the trunk into `remote`, from the main checkout, never prompting, stopped
+    with SIGTERM past `seconds` so git drops its locks; none with no time left. Whatever it
+    answers, the trunk followed is the one this clone then holds."""
+    from . import mergecheck
+
+    origin = remote[:-len(name) - 1] if remote.endswith("/" + name) else ""
+    if origin:
+        mergecheck._run(replace(ctx, worktree_root=main_checkout(ctx)),
+                        ["git", "fetch", "-q", "--no-tags", origin,
+                         f"+refs/heads/{name}:refs/remotes/{remote}"], seconds, None)
+
+
+def _branch_lag(where: Path, name: str, remote: str) -> tuple[int, int]:
+    """(commits the local branch `name` has that `remote` lacks, commits it lacks); (0, 0)
+    where git cannot say."""
+    from .gitctx import _status
+
+    code, counted = _status(["rev-list", "--left-right", "--count",
+                             f"refs/heads/{name}...refs/remotes/{remote}"], where)
+    numbers = counted.split()
+    if code != 0 or len(numbers) != 2 or not all(number.isdigit() for number in numbers):
+        return 0, 0
+    return int(numbers[0]), int(numbers[1])
+
+
+def _follow_in(ctx: GitContext, tree: Path, remote: str, stays: str, others: list,
+               deadline: float) -> str:
+    """Fast-forward `tree`, which has the trunk out, to `remote` before `deadline`; why not,
+    or ""."""
+    held = hostos.resolve(tree)
+    there = [record.session_id for record in others if hostos.resolve(Path(record.worktree)) == held]
+    if there:
+        return (f"{stays}: another chat's session ({there[0]}) is in {tree}, which has it out, "
+                "and its files would change under it. A session starting there with none other "
+                "in it, or the next merge, brings it level.")
+    command = f"`git -C {tree} merge --ff-only {remote}`"
+    late = (f"{stays}: too little of the merge hook's time was left to finish {command}, so it was "
+            "not started. Run it, or the next merge, or a session starting there with none other "
+            "in it, brings it level.")
+    changed = _changed_tracked(tree, deadline - _clock())
+    if changed is None:
+        return late if _clock() >= deadline else ""
+    if changed:
+        return (f"{stays}: {tree} holds uncommitted changes to {', '.join(changed[:3])}"
+                f"{' and more' if len(changed) > 3 else ''}. Commit or set them aside, then "
+                f"`git -C {tree} merge --ff-only {remote}`.")
+    # Never started where it could not finish: the status above spent some of the time.
+    left = deadline - _clock()
+    if left < _FOLLOW_SECONDS:
+        return late
+    reason = _fast_forward(ctx, tree, remote, left)
+    return f"{stays}: {command} was refused: {reason}" if reason else ""
+
+
+def _fast_forward(ctx: GitContext, tree: Path, remote: str, seconds: float) -> str:
+    """`git merge --ff-only` of `remote` in `tree`, stopped with SIGTERM past `seconds`; why
+    git did not, or "" where it did."""
+    from . import mergecheck
+
+    # `--no-overwrite-ignore`, as 0061: git writes over an ignored file the trunk now tracks
+    # without a word, and refuses over an untracked one.
+    merged = mergecheck._run(replace(ctx, worktree_root=Path(tree)),
+                             ["git", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet",
+                              remote], seconds, None)
+    if merged is not None and merged.returncode == 0:
+        return ""
+    said = merged.stderr if merged is not None else ""
+    reason = next((line for line in said.splitlines() if line.strip()), "it did not finish in time")
+    return reason.strip()[:160]
+
+
+def _move_the_ref(ctx: GitContext, name: str, remote: str, stays: str) -> str:
+    """Fast-forward `refs/heads/<name>`, which no tree has out, to `remote`: only from the
+    commit it was measured at, so one that moved in the meantime is not written over."""
+    from .gitctx import _status
+
+    code, old = _status(["rev-parse", "--verify", "-q", f"refs/heads/{name}"], ctx.worktree_root)
+    code_new, new = _status(["rev-parse", "--verify", "-q", f"refs/remotes/{remote}"],
+                            ctx.worktree_root)
+    if code != 0 or code_new != 0 or not old or not new:
+        return ""
+    if _status(["merge-base", "--is-ancestor", old, new], ctx.worktree_root)[0] != 0:
+        return ""
+    moved = subprocess.run(["git", "update-ref", "-m", f"fast-forward to {remote} after a merge",
+                            f"refs/heads/{name}", new, old], cwd=str(ctx.worktree_root),
+                           capture_output=True, encoding="utf-8", errors="surrogateescape",
+                           timeout=30)
+    if moved.returncode == 0:
+        return ""
+    reason = next((line for line in moved.stderr.splitlines() if line.strip()), "git refused")
+    return f"{stays}: `git update-ref refs/heads/{name}` was refused: {reason.strip()[:160]}"
+
+
+def _changed_tracked(tree: Path | str, seconds: float = 30.0) -> list[str] | None:
+    """The tracked files `tree` holds a change to, staged or not, conflicted or deleted; None
+    where git cannot say within `seconds`. Untracked files are not counted: git refuses a
+    fast-forward over one it would write, and a main checkout carrying `.claude/` would otherwise
+    never move."""
+    try:
+        proc = subprocess.run(["git", "status", "--porcelain", "-z", "--untracked-files=no"],
+                              cwd=str(tree), capture_output=True, encoding="utf-8",
+                              errors="surrogateescape", timeout=seconds, env=quiet_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    entries = proc.stdout.split("\0")
+    changed: list[str] = []
+    rename = False
+    for entry in entries:
+        if rename:
+            rename = False
+            continue
+        if len(entry) > 3:
+            changed.append(entry[3:])
+            rename = entry[0] in "RC" or entry[1] in "RC"
+    return changed
+
+
 def main_checkout(ctx: GitContext) -> Path:
     """The tree everything is provisioned under, from whichever tree is asking.
 
@@ -894,7 +1068,9 @@ def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
     try:
         trunk = the_trunk(ctx).remote
         trees = _trees_as_git_lists_them(ctx) if trunk else []
-        skip = {hostos.resolve(Path(rec.worktree)) for rec in sessions.live_sessions(ctx)}
+        live = sessions.live_sessions(ctx)
+        spent = _left_by_finished_agents(ctx, live)
+        skip = {hostos.resolve(Path(rec.worktree)) for rec in live if rec.session_id not in spent}
         skip.add(hostos.resolve(main_checkout(ctx)))
     except Exception:  # noqa: BLE001 - a naming line must never be what fails a session start
         return []
@@ -980,6 +1156,28 @@ def _held_by_git(main: Path, left: list) -> str:
                  "remove` refuses without `--force` — and `--force` also takes anything "
                  "uncommitted, so `git -C <path> status --porcelain` first.")
     return said
+
+
+def _left_by_finished_agents(ctx: GitContext, live: list) -> set[str]:
+    """The ids of `live` records that are only what a finished agent left in the tree
+    `worktree-create` made for it, which keep that tree from nobody.
+
+    Such a record names the chat's CLI, so it reads live all the while the chat runs. Decision
+    0077 removes the tree at the chat's Stop, before the agent's work has landed; afterwards
+    the record held it for good: 37 of 41 delivered trees on one clone, none swept (card 0179).
+    A process still in the tree keeps it all the same (`_why_it_stays`).
+    """
+    from . import hookio, sessions
+
+    made: dict[str, set[Path]] = {}
+    for body in _provisioned(ctx):
+        if body.get("path") and body.get("harness_id") and not body.get("session_id"):
+            made.setdefault(str(body["harness_id"]), set()).add(
+                hostos.resolve(Path(str(body["path"]))))
+    return {rec.session_id for rec in live
+            if hostos.resolve(Path(rec.worktree))
+            in made.get(hookio.harness_of(rec.session_id, rec.worktree), set())
+            and sessions.settled_since(ctx, rec)}
 
 
 def _what_git_says(ctx: GitContext, listed: tuple, trunk: str, skip: set) -> str | None:
@@ -1702,6 +1900,9 @@ _CACHEDIR_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
 # in the main checkout, compared up to this many files. Past that it is kept rather than read.
 _COMPARED_AT_MOST = 2_000
 
+# What Gradle runs a build from, beside which it keeps the project's `.gradle` cache.
+_GRADLE_SCRIPTS = ("settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts")
+
 
 def lost_with(ctx: GitContext, tree: Path) -> list[str] | None:
     """The gitignored entries in `tree` that removing it would destroy for good, or None
@@ -1712,7 +1913,9 @@ def lost_with(ctx: GitContext, tree: Path) -> list[str] | None:
     clean in `git status` went with 75 exported product photos in it that existed nowhere
     else. What may go is what comes back by itself — a directory its producing tool marked as
     one it makes again (`_made_again`), this plugin's own reports, a file the main checkout holds byte for byte (what `.worktreeinclude`
-    copied in), and the `.env` this plugin seeded. Anything else is somebody's data.
+    copied in), and the `.env` this plugin seeded — and a symbolic link, which is no content of
+    the tree: the removal unlinks it and leaves what it points at (#503: a `node_modules` linked
+    to another tree's kept a merged tree). Anything else is somebody's data.
 
     So is a tracked file changed under `--skip-worktree` or `--assume-unchanged`
     (`_changed_unseen`): git was told not to look at it, and the removal takes it the same way.
@@ -1730,7 +1933,8 @@ def lost_with(ctx: GitContext, tree: Path) -> list[str] | None:
     main = main_checkout(ctx)
     seeded = _seeded_envs(ctx, main, tree)
     return [rel for rel in listed
-            if not _regrows_in(tree, rel) and not rel.startswith(f"{store.TIER_A_DIRNAME}/")
+            if not hostos.is_symlink(tree / rel.rstrip("/")) and not _regrows_in(tree, rel)
+            and not rel.startswith(f"{store.TIER_A_DIRNAME}/")
             and not _held_in(main, tree, rel) and not _seeded_here(tree, rel, seeded)
             ] + [f"{rel} (changed, and marked for git not to show)" for rel in unseen] + [
         f"{card.relative_to(tree).as_posix()} (a card no other tree has, its number another's)"
@@ -1789,15 +1993,16 @@ def _git_said(tree: Path, args: list[str], stdin: str | None = None) -> str | No
 def _regrows_in(tree: Path, rel: str) -> bool:
     """Whether an ignored entry grows back: it lies in a directory its producing tool marked
     (`_made_again`), or it is a directory git reports whole, because nothing in it is
-    tracked, that holds no file outside such a directory. Read down to the first file that
-    is not, never into a directory that is."""
+    tracked, that holds no file outside such a directory but symbolic links, which point at
+    content and hold none. Read down to the first file that is not, never into a directory
+    that is."""
     parts = [part for part in rel.split("/") if part]
     if any(_made_again(tree.joinpath(*parts[:depth])) for depth in range(1, len(parts) + 1)):
         return True
     if not rel.endswith("/"):
         return False
     for where, dirs, files in os.walk(tree / rel):
-        if files:
+        if any(not hostos.is_symlink(Path(where) / name) for name in files):
             return False
         dirs[:] = [name for name in dirs if not _made_again(Path(where) / name)]
     return True
@@ -1810,14 +2015,20 @@ def _made_again(directory: Path) -> bool:
     what anybody may call their data, and a name list counted `exports/target/photo1.png` as a
     cache (card 0039). The marks are the tools' own: a `CACHEDIR.TAG` with its signature, the
     `pyvenv.cfg` at a virtual environment's root (PEP 405), the `package.json` that npm,
-    pnpm, yarn and bun all install `node_modules` beside (bun leaves nothing inside it),
-    bytecode alone in the `__pycache__` Python writes it to (PEP 3147), setuptools' `PKG-INFO`
-    in an `.egg-info`. A directory with none of them is data, and keeps its tree.
+    pnpm, yarn and bun all install `node_modules` beside (bun leaves nothing inside it), and
+    beside which Expo keeps its per-project `.expo` (often only the ESLint cache `expo lint`
+    writes there, nothing of Expo's own inside it), the Gradle build script beside which Gradle
+    keeps its project cache `.gradle` (moved only by `--project-cache-dir`, never by the build
+    script, unlike `build/`), bytecode alone in the `__pycache__` Python writes it to
+    (PEP 3147), setuptools' `PKG-INFO` in an `.egg-info`. A directory with none of them is
+    data, and keeps its tree.
     """
     if not hostos.is_dir(directory) or hostos.is_symlink(directory):
         return False
-    if directory.name == "node_modules":
+    if directory.name in ("node_modules", ".expo"):
         return hostos.is_file(directory.parent / "package.json")
+    if directory.name == ".gradle":
+        return any(hostos.is_file(directory.parent / script) for script in _GRADLE_SCRIPTS)
     if directory.name == "__pycache__":
         return _holds_only_bytecode(directory)
     if directory.name.endswith(".egg-info"):

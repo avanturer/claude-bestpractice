@@ -319,38 +319,61 @@ def glance(ctx: GitContext, harness_id: str) -> dict[str, Any]:
               if not harness_id or hookio.harness_of(rec.session_id, rec.worktree) != harness_id]
     others.sort(key=lambda rec: rec.heartbeat_at, reverse=True)
     waiting = [row for row in pullrequest.outstanding(ctx) if not row.get("draft")]
+    folded = pullrequest.superseded(ctx, waiting)
     stands, red = evidence.red_glance(ctx)
     cards = plan.load_all(ctx, plan.DOING) if others else []
-    return {"line": _glance_line(len(others), waiting, stands),
-            "rows": _glance_rows(ctx, others, waiting, red, cards)}
+    return {"line": _glance_line(len(others), waiting, stands, folded),
+            "rows": _glance_rows(ctx, others, waiting, red, cards, folded)}
 
 
-def _glance_line(others: int, waiting: list[dict[str, Any]], red: bool) -> str:
-    """The status line: the other sessions, the pull requests waiting on the founder, a red suite."""
-    ready = [row for row in waiting if not row.get("blockers")]
+def _glance_line(others: int, waiting: list[dict[str, Any]], red: bool,
+                 folded: dict[str, dict[str, Any]] | None = None) -> str:
+    """The status line: the other sessions, the pull requests waiting on the founder, a red suite.
+    One another open pull request carries (`folded`, `pullrequest.superseded`) waits for no word:
+    it is counted as superseded, to be closed (#501)."""
     said = [f"{others} other session(s)" if others else "no other session"]
-    if ready:
-        named = ", ".join(_numbered(row) for row in ready[:GLANCE_NUMBERS])
-        more = f" +{len(ready) - GLANCE_NUMBERS}" if len(ready) > GLANCE_NUMBERS else ""
-        said.append(f"{named}{more} wait for your `+merge`")
-    if len(waiting) > len(ready):
-        said.append(f"{len(waiting) - len(ready)} pull request(s) blocked")
+    said += _waiting_parts(waiting, folded or {})
     if red:
         said.append("suite red")
     return f"bestpractice · {' · '.join(said)}"
 
 
+def _waiting_parts(waiting: list[dict[str, Any]], folded: dict[str, dict[str, Any]]) -> list[str]:
+    """The status line's parts about pull requests: those that wait for the founder's word, those
+    blocked, those superseded."""
+    live = [row for row in waiting if row.get("branch") not in folded]
+    ready = [row for row in live if not row.get("blockers")]
+    said = []
+    if ready:
+        named = ", ".join(_numbered(row) for row in ready[:GLANCE_NUMBERS])
+        more = f" +{len(ready) - GLANCE_NUMBERS}" if len(ready) > GLANCE_NUMBERS else ""
+        said.append(f"{named}{more} wait for your `+merge`")
+    if len(live) > len(ready):
+        said.append(f"{len(live) - len(ready)} pull request(s) blocked")
+    if len(waiting) > len(live):
+        said.append(f"{len(waiting) - len(live)} superseded, to close")
+    return said
+
+
 def _glance_rows(ctx: GitContext, others: list[SessionRecord], waiting: list[dict[str, Any]],
-                 red: str, cards: list[Any]) -> list[str]:
+                 red: str, cards: list[Any], folded: dict[str, dict[str, Any]] | None = None) -> list[str]:
     """The pane: a row per session with its card and branch, per pull request, and the red suite."""
     rows = [f"{rec.name or rec.session_id[:8]}: {doing(ctx, rec, cards)[:80] or 'no card yet'} · {rec.branch}"
             for rec in others[:GLANCE_SESSIONS]]
-    rows += [f"{_numbered(row)} on {row.get('branch', '')}: "
-             + (f"blocked by {str(row['blockers'][0])[:80]}" if row.get("blockers") else "ready to merge")
+    rows += [f"{_numbered(row)} on {row.get('branch', '')}: " + _glance_state(row, folded or {})
              for row in waiting[:GLANCE_PULL_REQUESTS]]
     if red:
         rows.append(f"suite: {red[:200]}")
     return rows
+
+
+def _glance_state(row: dict[str, Any], folded: dict[str, dict[str, Any]]) -> str:
+    """A pull request's state in the pane: superseded, blocked or ready to merge."""
+    from . import pullrequest
+
+    if row.get("branch") in folded:
+        return pullrequest.superseded_state(row, folded[str(row["branch"])])
+    return f"blocked by {str(row['blockers'][0])[:80]}" if row.get("blockers") else "ready to merge"
 
 
 def _numbered(row: dict[str, Any]) -> str:

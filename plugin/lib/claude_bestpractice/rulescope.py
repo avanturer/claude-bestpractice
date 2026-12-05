@@ -20,7 +20,8 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -616,8 +617,14 @@ PROBES_AT_ONCE = 4
 _READ_DENIED = re.compile(r"Read(?:\((.*)\))?", re.DOTALL)
 
 
+# Lines of a transcript's head read for its first prompt; a probe's is its tenth.
+_HEAD_LINES = 64
+# A session id as `claude -p` prints it: nothing a glob or a path would read otherwise.
+_SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+
+
 def _transcript(cwd: Path, session: str) -> Path | None:
-    projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    projects = _config_dir() / "projects"
     for key in (re.sub(r"[^A-Za-z0-9]", "-", str(cwd)), str(cwd).replace("/", "-")):
         found = projects / key / f"{session}.jsonl"
         if hostos.is_file(found):
@@ -633,22 +640,111 @@ def _probed(rule: Rule, only: str) -> bool:
 
 
 def _probe_one(ctx: GitContext, rule: Rule, target: str, claude: str) -> str:
-    """One headless session reads `target`; whether `rule` reached it."""
+    """One headless session reads `target`; whether `rule` reached it.
+
+    The session's id is chosen here and passed as `--session-id`, so its transcript is removed
+    also when `claude -p` printed nothing to learn it from: killed at `PROBE_TIMEOUT` it had
+    already persisted, and only repair 0082 took it, once per clone."""
+    chosen = str(uuid.uuid4())
+    told = ""
     try:
-        ran = subprocess.run(
-            [claude, "-p", PROBE_PROMPT.format(file=target), "--output-format", "json",
-             "--allowedTools", "Read", "--max-turns", "3"],
-            cwd=ctx.worktree_root, capture_output=True, text=True, timeout=PROBE_TIMEOUT)
-    except FileNotFoundError:
-        return f"`{claude}` is not on PATH"
-    except subprocess.TimeoutExpired:
-        return f"no answer in {PROBE_TIMEOUT} s"
-    session = _session_of(ran.stdout)
-    transcript = _transcript(ctx.worktree_root, session) if session else None
+        try:
+            ran = subprocess.run(
+                [claude, "-p", PROBE_PROMPT.format(file=target), "--output-format", "json",
+                 "--allowedTools", "Read", "--max-turns", "3", "--session-id", chosen],
+                cwd=ctx.worktree_root, capture_output=True, text=True, timeout=PROBE_TIMEOUT)
+        except FileNotFoundError:
+            return f"`{claude}` is not on PATH"
+        except subprocess.TimeoutExpired:
+            return f"no answer in {PROBE_TIMEOUT} s"
+        told = _session_of(ran.stdout)
+        session = told or chosen
+        return _verdict(rule, _transcript(ctx.worktree_root, session))
+    finally:
+        for session in {chosen, told} - {""}:
+            forget_session(session)
+
+
+def _verdict(rule: Rule, transcript: Path | None) -> str:
     if transcript is None:
         return "the session left no transcript to read"
-    seen = str(rule.path) in transcript.read_text(encoding="utf-8", errors="replace")
-    return "loaded" if seen else "not loaded"
+    try:
+        text = transcript.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "the session's transcript could not be read"
+    return "loaded" if str(rule.path) in text else "not loaded"
+
+
+def forget_session(session: str) -> None:
+    """Card 0180: a probe's session, gone once read. Each persisted session is listed in the VS Code
+    extension's Sessions as the founder's own, and stayed there for good (31, about 800 KB each). Every
+    copy goes, with the folder beside it: one probe's transcript stood under the tree's project folder
+    and the main checkout's, byte for byte. `--no-session-persistence` would leave nothing to read."""
+    if not _SESSION_ID.fullmatch(session):
+        return
+    for project in (_config_dir() / "projects").glob("*"):
+        if hostos.is_dir(project):
+            remove_transcript(project / f"{session}.jsonl")
+
+
+def remove_transcript(transcript: Path) -> None:
+    """A session's `<id>.jsonl` and its `<id>/` folder beside it (subagents, tool results)."""
+    hostos.unlink(transcript)
+    folder = transcript.with_suffix("")
+    if hostos.is_dir(folder) and not hostos.is_symlink(folder):
+        hostos.remove_tree(folder)
+
+
+def probe_sessions_left() -> list[Path]:
+    """Card 0180: every transcript an earlier probe left in a project folder, for repair 0082. Only a
+    session a subprocess started (its `derived-from` record says `via: subprocess`) whose first prompt
+    is `PROBE_PROMPT` word for word: a person's session asking the same, or one that only quotes it,
+    stays."""
+    before, _, after = PROBE_PROMPT.partition("{file}")
+    asked = re.compile(re.escape(before) + r"[^\n]+" + re.escape(after))
+    projects = _config_dir() / "projects"
+    return [path for path in sorted(projects.glob("*/*.jsonl")) if _probe_left(path, asked)]
+
+
+def _probe_left(path: Path, asked: re.Pattern[str]) -> bool:
+    by_subprocess = False
+    for entry in _head_of(path):
+        if entry.get("type") == "derived-from":
+            by_subprocess = by_subprocess or _by_subprocess(entry)
+        elif entry.get("type") == "user":
+            return by_subprocess and bool(asked.fullmatch(_prompt_of(entry)))
+    return False
+
+
+def _head_of(path: Path) -> Iterator[dict]:
+    """A transcript's first `_HEAD_LINES` records, read as asked for, up to the first that is no
+    JSON object: a probe's prompt is its tenth line, and a transcript runs to megabytes."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as lines:
+            for _n, line in zip(range(_HEAD_LINES), lines):
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    return
+                if not isinstance(entry, dict):
+                    return
+                yield entry
+    except OSError:
+        return
+
+
+def _by_subprocess(entry: dict) -> bool:
+    sessions = entry.get("sessions")
+    return isinstance(sessions, list) and any(
+        isinstance(one, dict) and one.get("via") == "subprocess" for one in sessions)
+
+
+def _prompt_of(entry: dict) -> str:
+    message = entry.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, list):
+        content = "".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
+    return content if isinstance(content, str) else ""
 
 
 def _session_of(stdout: str) -> str:
