@@ -10,7 +10,8 @@ not stop it, so the Makefile runs every heavy target through this. The first tak
 common dir, one per working tree; a second prints "already running: <target> pid <n> since <time>",
 waits for it, and then runs, where each heavy step reuses what the first left: the replay skips the
 sources it passed (`--once`), the release Python's suite a tree written to `suite-passed`, and with
-`--passed FILE` a run that waited skips a tree the first wrote to FILE.
+`--passed FILE` a run that waited skips this tree where the run it waited for wrote it to FILE while
+it waited. A record of the tree from before the wait is not that run's pass, and does not skip it.
 
 A command run under the lock holds it for whatever it starts (`BP_HEAVY_CHECK`), so check-fast's own
 replay and suite run inside it and do not wait on themselves. A dry run (`make -n`) holds nothing.
@@ -43,8 +44,9 @@ def main() -> int:
             or os.environ.get(HELD) == str(lock):
         return run(args.command, None)
     with lock.open("a+", encoding="utf-8") as handle:
+        before = recorded(Path(args.passed)) if args.passed else []
         waited = _take(handle, args.target)
-        if waited and args.passed and passed_here(Path(args.passed)):
+        if waited and args.passed and passed_here(Path(args.passed), before):
             print(f"{args.target}: passed on this tree while this waited, reused")
             return 0
         return run(args.command, lock)
@@ -112,15 +114,22 @@ def holder(said: str) -> str:
             f"since {held.get('since', '?')}")
 
 
-def passed_here(record: Path) -> bool:
-    """Whether this tree, with nothing uncommitted, is among the trees `record` lists."""
+def recorded(record: Path) -> list[str]:
+    """The trees `record` lists, oldest first; none where it cannot be read."""
+    try:
+        return record.read_text(encoding="utf-8").split()
+    except OSError:
+        return []
+
+
+def passed_here(record: Path, before: list[str]) -> bool:
+    """Whether this tree, with nothing uncommitted, was written to `record` since it listed
+    `before`: once more than then, so by the run this one waited for, not by a pass of the same
+    tree from earlier, which `make test` does not skip."""
     if _git("status", "--porcelain") != "":
         return False
     tree = _git("rev-parse", "-q", "--verify", "HEAD^{tree}")
-    try:
-        return bool(tree) and tree in record.read_text(encoding="utf-8").split()
-    except OSError:
-        return False
+    return bool(tree) and recorded(record).count(tree) > before.count(tree)
 
 
 def run(command: list[str], lock: Path | None) -> int:

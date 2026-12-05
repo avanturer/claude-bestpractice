@@ -67,11 +67,11 @@ class TestHeavyChecksRunOneAtATime(unittest.TestCase):
         self.procs.append(proc)
         return proc, out
 
-    def holding(self, target: str = "check-fast", before: str = "") -> subprocess.Popen:
-        """A run of `target` holding the lock until `self.release` exists."""
+    def holding(self, target: str = "check-fast", after: str = "") -> subprocess.Popen:
+        """A run of `target` holding the lock until `self.release` exists, then running `after`."""
         started = self.scratch / "started"
-        proc, _ = self.start(target, f"{before} touch {started}; while [ ! -e {self.release} ]; do sleep 0.05; done;"
-                                     f" echo first >> {self.order}")
+        proc, _ = self.start(target, f"touch {started}; while [ ! -e {self.release} ]; do sleep 0.05; done;"
+                                     f" {after} echo first >> {self.order}")
         self._until(started.exists)
         return proc
 
@@ -81,6 +81,14 @@ class TestHeavyChecksRunOneAtATime(unittest.TestCase):
             if time.monotonic() > deadline:
                 self.fail("timed out")
             time.sleep(0.05)
+
+    def waited_on(self, passed: Path) -> str:
+        """What a `test --passed passed` run said after waiting for the holder, which it released."""
+        second, out = self.start("test", f"echo second >> {self.order}", "--passed", str(passed))
+        self._until(lambda: "already running" in out.read_text())
+        self.release.touch()
+        self.assertEqual(0, second.wait(timeout=20))
+        return out.read_text()
 
     def test_a_second_is_told_who_holds_the_tree_and_waits_for_it(self):
         first = self.holding()
@@ -103,17 +111,12 @@ class TestHeavyChecksRunOneAtATime(unittest.TestCase):
         self.assertEqual(0, proc.wait(timeout=20), out.read_text())
         self.assertEqual("inner", out.read_text().strip())
 
-    def test_a_run_that_waited_reuses_a_pass_written_on_this_tree(self):
+    def test_a_run_that_waited_reuses_a_pass_written_on_this_tree_while_it_waited(self):
         passed = self.scratch / "suite-passed"
         tree = _git(self.repo, "rev-parse", "HEAD^{tree}")
-        self.holding("test-release-python", before=f"echo {tree} >> {passed};")
-        second, out = self.start("test", f"echo second >> {self.order}", "--passed", str(passed))
-        self._until(lambda: "already running" in out.read_text())
-
-        self.release.touch()
-
-        self.assertEqual(0, second.wait(timeout=20))
-        self.assertIn("test: passed on this tree while this waited, reused", out.read_text())
+        self.holding("test-release-python", after=f"echo {tree} >> {passed};")
+        said = self.waited_on(passed)
+        self.assertIn("test: passed on this tree while this waited, reused", said)
         self.assertEqual(["first"], self.order.read_text().split())
 
     def test_a_run_that_waited_on_an_uncommitted_edit_runs_itself(self):
@@ -125,16 +128,31 @@ class TestHeavyChecksRunOneAtATime(unittest.TestCase):
         _git(self.repo, "commit", "-qm", "a file")
         passed = self.scratch / "suite-passed"
         tree = _git(self.repo, "rev-parse", "HEAD^{tree}")
-        self.holding("test-release-python", before=f"echo {tree} >> {passed};")
+        self.holding("test-release-python", after=f"echo {tree} >> {passed};")
         edited.write_text("edited, not committed\n")
-        second, out = self.start("test", f"echo second >> {self.order}", "--passed", str(passed))
-        self._until(lambda: "already running" in out.read_text())
-
-        self.release.touch()
-
-        self.assertEqual(0, second.wait(timeout=20))
-        self.assertNotIn("reused", out.read_text())
+        said = self.waited_on(passed)
+        self.assertNotIn("reused", said)
         self.assertEqual(["first", "second"], self.order.read_text().split())
+
+    def test_a_pass_of_this_tree_from_before_the_wait_is_not_reused(self):
+        """The holder skipped the suite over a pass already recorded and wrote nothing: that pass
+        is not one the run it waited for wrote, and `make test` records and never skips."""
+        passed = self.scratch / "suite-passed"
+        passed.write_text(_git(self.repo, "rev-parse", "HEAD^{tree}") + "\n")
+        self.holding("test-release-python")
+        said = self.waited_on(passed)
+        self.assertNotIn("reused", said)
+        self.assertEqual(["first", "second"], self.order.read_text().split())
+
+    def test_the_holder_passing_a_tree_recorded_before_is_reused(self):
+        """A pass of this tree from earlier does not hide the one the holder writes while this waits."""
+        passed = self.scratch / "suite-passed"
+        tree = _git(self.repo, "rev-parse", "HEAD^{tree}")
+        passed.write_text(tree + "\n")
+        self.holding("test-release-python", after=f"echo {tree} >> {passed};")
+        said = self.waited_on(passed)
+        self.assertIn("test: passed on this tree while this waited, reused", said)
+        self.assertEqual(["first"], self.order.read_text().split())
 
     def test_a_run_that_waited_on_a_failed_holder_runs_itself(self):
         passed = self.scratch / "suite-passed"
