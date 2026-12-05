@@ -3757,7 +3757,7 @@ def queues(tool_name: str, command: str) -> bool:
 
 
 def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript_path: str = "",
-             agent: str = "") -> str:
+             agent: str = "", deadline: float | None = None) -> str:
     """Finish a merge that ran: the word spent, the clone's trunk brought level with GitHub's,
     the pull request settled, the cards the merge carried closed, and every other session told
     its baseline moved. What the chat that merged is told: why its local trunk stays behind, or
@@ -3767,7 +3767,8 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
     open until its work is on the trunk, where `reconcile` settles it.
 
     `transcript_path` is the chat's, and `agent` the agent that merged, if one did: a card
-    is not closed while an agent the chat sent off is still at work.
+    is not closed while an agent the chat sent off is still at work. `deadline`, on
+    `worktree._clock`, is when the trunk's follow must be done (`follow_deadline`).
     """
     from . import inbox, plan, sessions, subagents
 
@@ -3777,7 +3778,8 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
     if merge.get("queued"):
         return ""
     _merged_after_it_went(ctx, _as_number(merge.get("number")))
-    said = _follow(ctx, str(merge.get("session") or session_id), str(merge.get("base") or ""))
+    said = _follow(ctx, str(merge.get("session") or session_id), str(merge.get("base") or ""),
+                   deadline)
     if not branch:
         return said
     settle(ctx, branch, MERGED)
@@ -3801,7 +3803,20 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
     return said
 
 
-def _follow(ctx: GitContext, chat: str, base: str) -> str:
+# hooks.json's timeout for pr-opened, and what of it the steps after the trunk's follow keep: the
+# pull request settled, the cards closed, the broadcast, the lane back (`mergecheck.after_the_merge`).
+MERGE_HOOK_SECONDS = 15.0
+_KEPT_AFTER_THE_FOLLOW = 2.0
+
+
+def follow_deadline(started: float) -> float:
+    """When the trunk's follow must be done, on `worktree._clock`, in a hook started at
+    `started` on it: whatever asking GitHub already spent comes out of the fetch and the merge,
+    and a merge that could not finish is not started (decision 0187)."""
+    return started + MERGE_HOOK_SECONDS - _KEPT_AFTER_THE_FOLLOW
+
+
+def _follow(ctx: GitContext, chat: str, base: str, deadline: float | None = None) -> str:
     """Fast-forward the clone's trunk after a merge into it, under no session of another chat
     than `chat`; what stops it, or "". A merge into another branch, a stack's base, moves
     nothing. Fails open: a merge that ran is finished whatever git or the network says."""
@@ -3821,7 +3836,7 @@ def _follow(ctx: GitContext, chat: str, base: str) -> str:
             or hookio.harness_of(chat, str(ctx.worktree_root))
         others = [record for record in records if record.session_id != chat
                   and (not mine or harness(record) != mine)]
-        return worktree.follow_the_trunk(ctx, others)
+        return worktree.follow_the_trunk(ctx, others, deadline)
     except (OSError, subprocess.SubprocessError, gitctx.GitError):
         return ""
 

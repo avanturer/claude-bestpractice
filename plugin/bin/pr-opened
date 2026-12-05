@@ -54,6 +54,10 @@ import sys
 import time
 from pathlib import Path
 
+# When this hook began, on the clock `worktree._clock` reads: the trunk's follow after a merge gets
+# what is left of hooks.json's fifteen seconds (`pullrequest.follow_deadline`).
+_STARTED = time.monotonic()
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead, so a chat started
@@ -196,7 +200,8 @@ def main() -> None:
             # Also brings the clone's trunk level with GitHub's, and says why where it cannot
             # (decision 0187): `gh pr merge` fetches nothing.
             said = pullrequest.complete(ctx, event.session_id, merge, event.transcript_path,
-                                        str(event.raw.get("agent_id") or ""))
+                                        str(event.raw.get("agent_id") or ""),
+                                        pullrequest.follow_deadline(_STARTED))
         if merge is not None:
             # The lane back, and the `+migration` it was allowed on spent, once the call has run,
             # whether or not GitHub could confirm a merge whose line's status was another
