@@ -11,6 +11,7 @@ the files that gave the most lines and the `.gitattributes` line that leaves one
 
 from __future__ import annotations
 
+from helpers import git
 from test_a_merge_is_judged_by_its_diff import DiffCase
 
 from claude_bestpractice import mergecheck, pullrequest
@@ -28,10 +29,19 @@ class TestARecordedDataFileIsNotLogic(DiffCase):
         record = pullrequest.outstanding(ctx)[0]
         return mergecheck.logic_lines(ctx, mergecheck._diff_of(ctx, record, "main", "feat/x"))
 
+    def on_the_trunk(self, rel: str, text: str) -> None:
+        """`rel` committed on main and the branch brought up to it: the trunk's, not the pull
+        request's (a pull request's own `.gitattributes` change takes the full path)."""
+        git(["checkout", "-q", "main"], self.repo)
+        self.write(rel, text)
+        self.commit(f"add {rel}")
+        git(["checkout", "-q", "feat/x"], self.repo)
+        git(["merge", "-q", "--ff-only", "main"], self.repo)
+
     def test_a_file_the_repository_marks_documentation_counts_nothing(self):
-        self.ready({".gitattributes": "docs/live-records/** linguist-documentation\n",
-                    RECORD: json_lines(1115), "docs/guide.md": "# Guide\n" * 40})
-        self.assertEqual(1, self.counted())  # the .gitattributes line itself
+        self.on_the_trunk(".gitattributes", "docs/live-records/** linguist-documentation\n")
+        self.ready({RECORD: json_lines(1115), "docs/guide.md": "# Guide\n" * 40})
+        self.assertEqual(0, self.counted())
         self.assert_merges()
 
     def test_json_lines_are_a_data_table(self):
