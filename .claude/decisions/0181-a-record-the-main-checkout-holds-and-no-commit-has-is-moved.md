@@ -15,6 +15,9 @@ differing from its commit only in `config.RETIRED_KEYS`, it is put back, read ag
 difference is named and left. Under a Tier B lock; in the main checkout it moves nothing and exits 1.
 A start in a linked worktree names the command while anything it would move or put back is left.
 Repair 0079 drops an untracked pre-1.5 `last-green.json` from every tree (card 0155, issue #493).
+A tracked file's ` M` edit is carried too (card 0163), the file put back to its commit; untracked,
+the tree's entry wins, tracked, a main re-ignore wins only where the tree holds the commit's value;
+one that does not read, drops a committed entry, or is staged, is named and left.
 
 ## Why
 In the main checkout nothing a session commits reaches `origin` (trunk not vouched, its push

@@ -1160,10 +1160,20 @@ class Carried:
         self.ignored_file = ""
         self.ignored_put_back = False
         self.dropping: list[str] = []
+        self.staged_edit: list[str] = []
         self.left: list[str] = []
         self.config = ""
         self.unstaged: list[str] = []
         self.unreadable: list[str] = []
+
+
+def _an_ignore_record(entry: str, base: str) -> bool:
+    """Whether one `git status --porcelain` entry is the main checkout's leave-alone file or an
+    aside of it: untracked; ` M`, tracked once a carry's commit reached the trunk and then edited
+    by a `--ignore` there; or `M `/`MM`, that edit staged, which a carry names."""
+    rel = f"{base}/{IGNORED}"
+    return (entry == f"?? {rel}" or entry.startswith(f"?? {rel}.carry-")
+            or (entry[3:] == rel and "M" in entry[:2]))
 
 
 def _main_records(main: Path) -> tuple[list[str], bool]:
@@ -1181,9 +1191,7 @@ def _main_records(main: Path) -> tuple[list[str], bool]:
                           "--untracked-files=all", "--", *asked])
     untracked, config_changed = [], False
     for entry in out.split("\0"):
-        # ` M`: tracked once a carry's commit reached the trunk, then edited by a `--ignore` here.
-        if entry in (f"?? {base}/{IGNORED}", f" M {base}/{IGNORED}") or entry.startswith(
-                f"?? {base}/{IGNORED}.carry-"):
+        if _an_ignore_record(entry, base):
             untracked.append(f"{base}/{IGNORED}")
         elif entry.startswith("?? "):
             untracked.append(entry[3:])
@@ -1286,16 +1294,19 @@ def _committed_decisions(main: Path) -> tuple[bytes | None, dict]:
 
 def _main_decisions(main: Path, committed: bytes | None, base: dict) -> str:
     """What becomes of the main checkout's own `adoption-ignored.json`: "take" it; leave it as
-    "none" (not there, as its commit has it, or an edit staged there, the founder's); or leave it
-    and name it, "unreadable" or "drops", where it lacks a decision its commit has: put back to the
-    commit, that removal by the founder's hand would be undone."""
+    "none" (not there, or as its commit has it); or leave it and name it: "staged" (an edit staged
+    there, the founder's index, which a put-back to the commit would not clear), "unreadable", or
+    "drops", where it lacks a decision its commit has: put back to the commit, that removal by the
+    founder's hand would be undone."""
     rel = f"{store.TIER_A_DIRNAME}/{IGNORED}"
     path = main / rel
     if not hostos.exists(path):
         return "none"
     if committed is not None:
+        if _git_bytes(main, ["show", f":{rel}"]) != committed:
+            return "staged"
         try:
-            if path.read_bytes() == committed or _git_bytes(main, ["show", f":{rel}"]) != committed:
+            if path.read_bytes() == committed:
                 return "none"
         except OSError:
             return "none"
@@ -1452,7 +1463,8 @@ def _carry_ignore_decisions(main: Path, tree: Path, done: Carried) -> str:
         return ""
     committed, base = _committed_decisions(main)
     state = _main_decisions(main, committed, base)
-    named = {"unreadable": done.unreadable, "drops": done.dropping}.get(state)
+    named = {"unreadable": done.unreadable, "drops": done.dropping,
+             "staged": done.staged_edit}.get(state)
     if named is not None:
         named.append(rel)
     asides, done.ignored_put_back = _set_aside_ignore_decisions(main, state == "take", committed)
@@ -1577,6 +1589,10 @@ def _left_lines(done: Carried) -> list[str]:
         lines.append(f"left as it is, it lacks leave-alone decision(s) its commit has: "
                      f"{', '.join(done.dropping)}; a removal reaches a commit only from a worktree: "
                      "make it in this tree's copy, then `git checkout -- <path>` in the main checkout")
+    if done.staged_edit:
+        lines.append(f"left as it is, an edit of it is staged in the main checkout: "
+                     f"{', '.join(done.staged_edit)}; nothing committed there reaches a pull request: "
+                     "`git restore --staged <path>` there, then run `claude-bp carry` again")
     if done.unstaged:
         lines.append("moved but not staged, `git add` refused: " + ", ".join(done.unstaged))
     if done.config == "put back":
