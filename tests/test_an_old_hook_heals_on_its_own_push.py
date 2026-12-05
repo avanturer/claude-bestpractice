@@ -7,12 +7,15 @@ replacing the file rather than rewriting it, since the shell running it reads it
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 import sys
 import unittest
 
 from helpers import BIN, RepoCase, git
+import test_a_pass_is_written_by_the_run_that_watched_it as card
+from test_a_pass_is_written_by_the_run_that_watched_it import PushGateCase
 
 CLI = BIN / "claude-bp-ci"
 
@@ -102,6 +105,25 @@ class TestTheHooksRunTakesNoCommand(RepoCase):
             self.assertNotEqual(0, ran.returncode, ran.stdout + ran.stderr)
             self.assertIsNone(evidence.last_green(self.ctx()), f"{args} put a pass on record")
 
+
+class TestAClaudeCodeAboveTheCommandIsEnough(PushGateCase):
+    """Card 0166, criterion 7: a session's line that carries neither `CLAUDECODE` nor `CLAUDE_PID`
+    is still under Claude Code when a CLI Claude Code's registry lists is above it. The card's own
+    test, run with only that registry entry: this test's process, the parent of every line."""
+
+    the_gate_stands = card.TestASessionCannotSwitchThePushGateOff.the_gate_stands
+    test_no_spelling_switches_it_off_with_only_the_cli_above = unittest.skipUnless(
+        os.path.isdir("/proc/self"), "the ancestry is read from /proc")(
+        card.TestASessionCannotSwitchThePushGateOff.test_no_spelling_switches_it_off_without_the_founders_word)
+
+    def under_claude_code(self) -> dict:
+        from claude_bestpractice import claude_process
+
+        env = card.TestASessionCannotSwitchThePushGateOff.under_claude_code(self)
+        for name in ("CLAUDECODE", claude_process.PID_ENV):
+            self.assertNotIn(name, os.environ, "precondition: the suite runs outside a session")
+            env.pop(name)
+        return env
 
 if __name__ == "__main__":
     unittest.main()
