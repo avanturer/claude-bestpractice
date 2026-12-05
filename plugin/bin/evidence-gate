@@ -931,6 +931,11 @@ def main() -> None:
             # Handed off once, and read by the founder's status line from then on: what blocked
             # it then said "blocked" over a pull request nothing stood in the way of (#309).
             pullrequest.refresh_blockers(ctx, ctx.branch)
+            # A finding that reached its list since then — a reviewer's newer blocking verdict —
+            # is said once, so the founder's `+merge` after it is a word on it (#508).
+            newer = pullrequest.tell_the_newly_listed(ctx, ctx.branch, event.session_id)
+            if newer:
+                hookio.tell(newer + pullrequest.collision_note(ctx, ctx.branch))
 
     if not changed:
         _allow(ctx, rec, cfg, opener, shell, at_work)

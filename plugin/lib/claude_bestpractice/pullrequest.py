@@ -1272,6 +1272,65 @@ def refresh_blockers(ctx: GitContext, branch: str, problems: list[str] | None = 
     return True
 
 
+def tell_the_newly_listed(ctx: GitContext, branch: str, session_id: str) -> str:
+    """What a Stop says to `session_id` of the review findings that reached a handed-off pull
+    request's list since it was put to the founder: "" for none. Each is marked told, with the
+    moment, before it is said, so it is said once (decision 0014).
+
+    The hand-off is said once per pull request, and a Stop after it only rewrote the record's
+    `blockers`. A reviewer came back blocking on the fixed diff, the session described its
+    findings to the founder, they said `+merge`, and the merge was refused over that verdict
+    because nothing had listed it to them, and asked for the word again (#508). Judged against
+    what was shown, told and accepted, never against `blockers`: `pr-opened` writes a verdict
+    it hears there before the Stop. Not in `refresh_blockers`, which a session start calls too.
+    """
+    record = _record_of(ctx, branch) or {}
+    if not _handed_off_and_open(record):
+        return ""
+    listed = findings_in([str(text) for text in record.get("blockers") or []])
+    new = _not_yet_put(record, listed)
+    if not new:
+        return ""
+    now = time.time()
+    kept = {text: at for text, at in _told(record).items() if text in listed}
+    _write(ctx, {**record, SHOWN_TO: session_id,
+                 TOLD_FINDINGS: {**kept, **{text: now for text in new}}})
+    return _newly_listed(f"#{record['number']}" if record.get("number") else f"on {branch}", new)
+
+
+def _handed_off_and_open(record: dict[str, Any]) -> bool:
+    """An open pull request, not a draft, that was put to the founder."""
+    return bool(record.get("state") == OPEN and not record.get("draft")
+                and record.get("handed_off_at"))
+
+
+def _not_yet_put(record: dict[str, Any], listed: list[str]) -> list[str]:
+    """The findings of `listed` no hand-off, refusal or Stop put to the founder, nor their word
+    took off."""
+    known = {*_told(record), *(str(text) for text in record.get(SHOWN_FINDINGS) or []),
+             *(str(text) for text in record.get(FINDINGS_ACCEPTED) or [])}
+    return [text for text in listed if text not in known]
+
+
+def _newly_listed(named: str, new: list[str]) -> str:
+    """What a Stop says of the findings `new` that reached pull request `named`'s list after its
+    hand-off, in the hand-off's own words for what to do with them."""
+    items = "\n".join(f"  - {text}" for text in new)
+    return (
+        f"claude-bestpractice: pull request {named} was put to the founder, and since then "
+        f"{len(new)} more thing(s) reached its merge's list:\n{items}\n"
+        f"{_what_to_do_with(new)}\n"
+        "This will not be raised again; it is now on the board until the pull request is "
+        f"merged or closed.{_how_findings_are_decided(new)}"
+    )
+
+
+def _told(record: dict[str, Any]) -> dict[str, Any]:
+    """The findings a Stop told after the hand-off (`TOLD_FINDINGS`), each with when; {} for none."""
+    told = record.get(TOLD_FINDINGS)
+    return {str(text): at for text, at in told.items()} if isinstance(told, dict) else {}
+
+
 def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
     """Everything standing between this branch and a merge, in plain language: what the merge
     gate holds of its own head and diff (`mergecheck.judge`) and the `independent-reviewer`'s
@@ -1309,6 +1368,10 @@ SHOWN_TO = "shown_to"
 # founder's `+merge` after it took off this pull request's list.
 SHOWN_FINDINGS = "findings_shown"
 FINDINGS_ACCEPTED = "findings_accepted"
+# The review findings that reached a handed-off pull request's list after its hand-off, each with
+# the moment a Stop said it to the session (`tell_the_newly_listed`): the founder's `+merge` at or
+# after that moment takes it off, as one after a hand-off or a refusal takes off what they listed.
+TOLD_FINDINGS = "findings_told"
 # How `mergecheck` lists a change to the files that decide what a green run is. Decided by the
 # founder as a review finding is: their `+merge` after seeing it takes it off (decision 0120).
 DECIDES_GREEN = "changes what decides green: "
@@ -1335,9 +1398,11 @@ def _accept_its_findings(ctx: GitContext, branch: str, said: float) -> None:
     from . import delivery
 
     record = _record_of(ctx, branch) or {}
-    shown = [str(text) for text in record.get(SHOWN_FINDINGS) or []]
     seen_at = max(delivery.stamp(record.get("handed_off_at")), delivery.stamp(record.get(REFUSED)))
-    if shown and 0 < seen_at <= said:
+    shown = ([str(text) for text in record.get(SHOWN_FINDINGS) or []]
+             if 0 < seen_at <= said else [])
+    shown += [text for text, at in _told(record).items() if 0 < delivery.stamp(at) <= said]
+    if shown:
         accepted = sorted({*(str(text) for text in record.get(FINDINGS_ACCEPTED) or []), *shown})
         _write(ctx, {**record, FINDINGS_ACCEPTED: accepted})
 
