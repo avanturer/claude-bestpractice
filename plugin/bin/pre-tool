@@ -745,7 +745,9 @@ def _lost_with_it(tree: Path, lost: list[str] | None) -> str:
     shown = ", ".join(lost[:6]) + (f" and {len(lost) - 6} more" if len(lost) > 6 else "")
     return (f"claude-bestpractice: removing {tree} would take files nothing else holds, which "
             f"`git worktree remove` deletes without a word, `--force` or not: {shown}. Move "
-            "what is worth keeping out of the tree, then remove it; what is left is listed by\n"
+            "what is worth keeping out of the tree, then remove it, or, the founder agreeing, "
+            "`claude-bp sweep --salvage <dir>` moves such files of every merged tree nobody is "
+            "in to <dir>/<tree>/ and removes those trees; what is left is listed by\n"
             f"  git -C {where} status --ignored --short")
 
 
