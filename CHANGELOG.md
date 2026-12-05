@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.30.3
+
+- **A recorded data file the repository marks as documentation is not lines of logic** (card 0196, #520): a pull request in you_kassa_mcp changing only documents and a 1115-line recorded `tools/list` answer under `docs/` was sent the full review path as "1115 lines of logic". A folder name still decides nothing (decision 0133, code lives under `docs/` in fuddy); `linguist-documentation` in `.gitattributes` now leaves a file out beside `linguist-generated`/`-vendored`, `.jsonl`/`.ndjson` are data tables, and the refusal names the three files that gave the most lines and the attribute line that leaves one out.
+- **A TAPE value sending tar into the plugin state is refused in every command shape** (card 0195, predates 2.30): `TAPE=`/`TAPE+=` inline, after `env`, or exported earlier on the line (resolved where the `tar` runs, after a `cd`; `unset` cancels it). The state gate also steps past the words bash reads before a command (`then`, `do`, `{`, `!`, `function f`…), so a `cd` or a read behind one is judged like the bare command: `then cat <state>/config.json` is no longer refused.
+
 ## v2.30.2
 
 Found by the final fuddy check on 2.30.1 and the you_kassa_mcp cleanup (05.12 13:50-14:10 MSK), plus the founder's ask that checks be several times faster.
