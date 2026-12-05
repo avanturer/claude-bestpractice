@@ -1812,8 +1812,8 @@ def wrote_beyond(task: Task) -> list[str]:
 
 
 def note_written(ctx: GitContext, session_id: str, written: list[str]) -> Task | None:
-    """Put on the card this session holds each of `written` that no card it holds names. The
-    card written, or None.
+    """Put on the card this session holds for this tree (`answering`) each of `written` that no
+    card it holds names and no waiting card names by its own path. The card written, or None.
 
     A card in `doing` covers any write (`pre-tool`, `_holds_a_card`), so a session whose card
     named its test wrote the code beside it unrefused, and the card still told the siblings
@@ -1825,13 +1825,56 @@ def note_written(ctx: GitContext, session_id: str, written: list[str]) -> Task |
         carried_by(card, [rel]) or rel in card.also_wrote for card in held)]
     if not held or not fresh:
         return None
+    # By the rule the Stop gate puts files on a card at the finish (card 0167).
+    card = answering(ctx, held)
+    if card is None:
+        return None
+    waiting = named_by_a_waiting_card(ctx, fresh)
+    fresh = [rel for rel in fresh if rel not in waiting]
+    if not fresh:
+        return None
+    _add_also_wrote(ctx, card, fresh)
+    return card
+
+
+def _add_also_wrote(ctx: GitContext, card: Task, fresh: list[str]) -> None:
+    """Add `fresh` to the files in flight of every copy of `card`, its time unmoved."""
     with store.file_lock(store.tier_b(ctx, CLAIM_LOCK)):
-        for copy in copies(ctx, held[0].id) or [held[0]]:
+        for copy in copies(ctx, card.id) or [card]:
             meta, body = _frontmatter(copy.path.read_text(encoding="utf-8", errors="replace"))
             known = _listed(meta.get(ALSO_WROTE, ""))
             _write_as_it_stands(copy.path, {**meta, ALSO_WROTE: _one_line(
                 ", ".join(dict.fromkeys([*known, *fresh])))}, body)
-    return held[0]
+
+
+def answering(ctx: GitContext, held: list[Task]) -> Task | None:
+    """Of the cards a session holds, the one a file it writes in this tree and no card names goes
+    on: the one claimed for this tree's branch; where none is, the one claimed for the trunk (in
+    the main checkout, before the session entered its tree, #131) or for no branch. None where
+    not exactly one answers: no card is guessed.
+
+    The first card held took every such file whatever branch it was claimed for: a chat's card
+    claimed in its agent's tree collected what its other tree wrote after a merge, and the
+    integrating session's first card collected every agent's tests (card 0167, #494).
+    """
+    here = [card for card in held if ctx.branch and card.branch == ctx.branch]
+    if not here:
+        from .gitctx import trunk
+
+        name = trunk(ctx).name
+        here = [card for card in held if not card.branch or (name and card.branch == name)]
+    return here[0] if len(here) == 1 else None
+
+
+def named_by_a_waiting_card(ctx: GitContext, rels: list[str]) -> set[str]:
+    """Of `rels`, those a card waiting in `next` or `paused` names by its own path: that card's
+    work, to go on no card a session holds (card 0167). Not by a folder above it: waiting cards
+    name `docs` or `mobile/app`, and those would keep almost every file off every card."""
+    if not rels:
+        return set()
+    named = {posixpath.normpath(path.strip()) for state in (NEXT, PAUSED)
+             for card in load_all(ctx, state) for path in card.paths if path.strip()}
+    return {rel for rel in rels if posixpath.normpath(rel.strip()) in named}
 
 
 def held_by(ctx: GitContext, session_id: str, doing: list[Task] | None = None) -> list[Task]:

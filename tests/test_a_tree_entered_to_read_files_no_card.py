@@ -34,9 +34,10 @@ from pathlib import Path
 
 from helpers import a_transcript, add_origin, git, session_record_for, sid, turn
 
-from claude_bestpractice import inbox, plan, sessions, store
+from claude_bestpractice import plan, sessions, store
 from claude_bestpractice.gitctx import resolve
 
+from test_bookkeeping_never_interrupts_a_turn import BookkeepingCase
 from test_gates import GateCase
 
 DAY = 86400.0
@@ -161,10 +162,12 @@ class EnteredCase(GateCase):
         ctx = resolve(where)
         return {path for card in plan.held_by(ctx, sid(where, session)) for path in card.paths}
 
-    def told_wrote(self, where: Path, session: str = "s1") -> list[str]:
-        return [str(note.get("text"))
-                for note in inbox.pending(resolve(where), sid(where, session))
-                if SAYS_WROTE in str(note.get("text"))]
+    @staticmethod
+    def told_wrote(proc) -> list[str]:
+        """The lines of the Stop's `systemMessage` saying a card now names what the chat wrote:
+        where that line is said since card 0167, never the chat's inbox."""
+        return [line for line in BookkeepingCase.shown_to_the_founder(proc).splitlines()
+                if SAYS_WROTE in line]
 
     def suite_runs(self) -> int:
         return len(self.runs.read_text(encoding="utf-8")) if self.runs.exists() else 0
@@ -180,7 +183,7 @@ class TestARepositoryEnteredOnlyToRead(EnteredCase):
         proc = self.stops_in(self.repo)
 
         self.assertEqual({}, self.cards(self.repo), proc.stderr)
-        self.assertEqual([], self.told_wrote(self.repo), proc.stderr)
+        self.assertEqual([], self.told_wrote(proc), proc.stderr)
         self.assertEqual(0, self.suite_runs(), "the Stop ran the project's tests on the chat's "
                                                "account over files it never wrote")
 
@@ -203,7 +206,7 @@ class TestARepositoryEnteredOnlyToRead(EnteredCase):
         proc = self.stops_in(self.repo)
 
         self.assertEqual({}, self.cards(self.repo), proc.stderr)
-        self.assertEqual([], self.told_wrote(self.repo), proc.stderr)
+        self.assertEqual([], self.told_wrote(proc), proc.stderr)
         self.assertEqual(0, self.suite_runs(), proc.stderr)
 
         self.write("src/after.py", "AFTER = 1\n")
@@ -283,7 +286,7 @@ class TestAFileBroughtInIsTheChatsThatBroughtIt(EnteredCase):
 
         theirs = [card.id for card in plan.held_by(self.ctx(), sid(self.repo, "s1"))]
         self.assertEqual(theirs, self.on_a_card(BROUGHT_IN, self.repo), proc.stderr)
-        self.assertEqual([], self.told_wrote(self.repo, session="s2"), proc.stderr)
+        self.assertEqual([], self.told_wrote(proc), proc.stderr)
         self.assertEqual(1, self.suite_runs(), "the Stop ran the tests on the reader's account")
 
 
@@ -310,7 +313,7 @@ class TestASiblingsTreeEnteredOnlyToRead(EnteredCase):
         for rel in (COMMITTED_BEFORE, EDITED_IN_THE_SIBLINGS_TREE, *LEFT_IN_THE_SIBLINGS_TREE,
                     LEFT_TODAY_IN_THE_SIBLINGS_TREE):
             self.assertEqual([], self.on_a_card(rel, self.repo, tree), f"{rel}: {proc.stderr}")
-        self.assertEqual([], self.told_wrote(tree), proc.stderr)
+        self.assertEqual([], self.told_wrote(proc), proc.stderr)
         self.assertEqual(0, self.suite_runs(), proc.stderr)
 
 

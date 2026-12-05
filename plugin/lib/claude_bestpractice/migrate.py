@@ -1651,6 +1651,46 @@ def _drop_the_green_record_from_before_1_5(ctx: GitContext) -> str:
     return f"{dropped} green record(s) from before 1.5 no commit held, dropped" if dropped else ""
 
 
+# What the Stop gate's line said before 0167 moved it to its own `systemMessage`.
+_SAID_WHAT_A_CARD_NAMES = "now names what this session wrote"
+
+
+def _a_queued_card_line(note: object) -> bool:
+    """The Stop gate's old line naming the card that holds a session's files, not yet delivered."""
+    return (isinstance(note, dict) and note.get("delivered_at") is None
+            and _SAID_WHAT_A_CARD_NAMES in str(note.get("text") or ""))
+
+
+def _drop_queued_card_lines(box: Path) -> int:
+    """Drop the old line from one inbox box; how many went. A box with none of it, or one that
+    does not parse, is not rewritten."""
+    found = store.read_json(box, default=None)
+    if not isinstance(found, list) or not any(_a_queued_card_line(note) for note in found):
+        return 0
+    with store.guarded_json(box, default=[]) as held:
+        notes = held[0] if isinstance(held[0], list) else []
+        held[0] = [note for note in notes if not _a_queued_card_line(note)]
+    return len(notes) - len(held[0])
+
+
+def _drop_the_queued_lines_of_what_a_card_names(ctx: GitContext) -> str:
+    """The Stop gate's line naming the card that now holds what a session wrote, queued in the
+    session's own inbox and not yet delivered: each arrived as another session's message and cost
+    a turn (card 0167, #494). Now the founder's, where the turn ends. Every other note stays."""
+    from . import inbox
+
+    try:
+        boxes = sorted(store.tier_b(ctx, inbox.DIRNAME).glob("*.json"))
+    except OSError:
+        return ""
+    dropped = 0
+    for box in boxes:
+        with contextlib.suppress(Exception):
+            dropped += _drop_queued_card_lines(box)
+    return f"{dropped} queued line(s) naming the card that holds a session's files dropped" \
+        if dropped else ""
+
+
 def _put_back_a_config_set_aside(ctx: GitContext) -> str:
     """The founder's `config.json`, moved aside by repair 0002 when it did not parse.
 
@@ -3008,6 +3048,8 @@ _REPAIRS = {
     "0077-hide-the-checkpoints": (1, _hide_the_checkpoints),
     "0078-unpin-the-status-line": (1, _unpin_the_status_line),
     "0079-drop-the-green-record-from-before-1-5": (1, _drop_the_green_record_from_before_1_5),
+    "0080-drop-the-queued-lines-of-what-a-card-names":
+        (1, _drop_the_queued_lines_of_what_a_card_names),
 }
 
 
