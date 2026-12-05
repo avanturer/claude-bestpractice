@@ -84,6 +84,14 @@ _VERB_IN_TEXT = re.compile(
     r"claude-bp-ci(?:\.cmd)?[\"']?\s+(?:[\"']?-\S*\s+)*[\"']?(?P<verb>[a-z][a-z-]*)"
 )
 
+# The verbs a session may not run through this program, wherever they stand after it: the hook's
+# bookkeeping and the founder's switch. A flag that takes a value, `--ran-on H record-green`,
+# put the verb past the first plain word, which was read as the verb `H` (card 0159).
+_GUARDED = (*HOOK_ONLY, "off")
+_GUARDED_IN_TEXT = re.compile(
+    r"(?<![\w.-])(?:" + "|".join(re.escape(verb) for verb in _GUARDED) + r")(?![\w.-])"
+)
+
 
 def verbs_run(command: str) -> list[str]:
     """The `claude-bp-ci` verbs a shell line runs, whichever way it names the program.
@@ -94,16 +102,21 @@ def verbs_run(command: str) -> list[str]:
     """
     from . import shellcmd
 
-    if not shellcmd.commands(command):
-        return [found["verb"] for found in _VERB_IN_TEXT.finditer(command or "")]
+    text = command or ""
+    if not shellcmd.commands(text):
+        verbs = [found["verb"] for found in _VERB_IN_TEXT.finditer(text)]
+        # To the line's end: a flag's value, even a `$(…)` one, hides no guarded verb after it.
+        return verbs + _GUARDED_IN_TEXT.findall(text.partition("claude-bp-ci")[2])
     verbs = []
     for argv in shellcmd.acting(command):
         named = [i for i, token in enumerate(argv)
                  if shellcmd.program_name(token) in _PROGRAM_NAMES]
         if named:
-            rest = [token for token in argv[named[0] + 1:] if not token.startswith("-")]
+            after = argv[named[0] + 1:]
+            rest = [token for token in after if not token.startswith("-")]
             # argparse's own default, so a bare `claude-bp-ci` reads as the look it is.
             verbs.append(rest[0] if rest else "status")
+            verbs += [token for token in after if token in _GUARDED]
     return verbs
 
 

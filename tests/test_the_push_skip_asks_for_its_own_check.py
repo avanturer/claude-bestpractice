@@ -16,7 +16,7 @@ import sys
 import unittest
 
 from helpers import RepoCase, git
-from test_a_run_before_the_push_spares_its_rerun import PushCheckCase
+from test_a_run_before_the_push_spares_its_rerun import CLI, PushCheckCase
 
 
 class PushCase(PushCheckCase):
@@ -159,6 +159,43 @@ class TestTheHooksGreenIsOfTheTreeItRanOn(PushCase):
         recorded = self.cli("record-green", "make check")
         self.assertEqual(0, recorded.returncode, recorded.stdout + recorded.stderr)
         self.assertEqual("", (evidence.last_green(self.ctx()) or {}).get("tree"))
+
+
+class TestAFlagsValueHidesNoVerb(RepoCase):
+    """`--ran-on` takes a value, and the first word after the program that is not a flag was
+    read as the verb: `claude-bp-ci --ran-on H record-green` read as `H`, so a session forged
+    the green that lets the push skip its check, and `--ran-on x off` passed the founder's
+    switch (decision 0006)."""
+
+    def bash(self, command: str) -> subprocess.CompletedProcess:
+        return self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse",
+            "tool_name": "Bash", "tool_input": {"command": command},
+        })
+
+    def test_the_spaced_form_is_refused(self):
+        proc = self.bash(f"{CLI} --ran-on 4b825dc642cb6eb9a060e54bf8d69288fbee4904 "
+                         "record-green 'make check'")
+        self.assertEqual("deny", self.hook_decision(proc))
+
+    def test_a_value_from_a_substitution_is_refused(self):
+        proc = self.bash(f"{CLI} --ran-on $(git rev-parse HEAD^{{tree}}) record-green 'make check'")
+        self.assertEqual("deny", self.hook_decision(proc))
+
+    def test_the_founders_switch_behind_a_flag_is_refused(self):
+        proc = self.bash(f"{CLI} --ran-on x off")
+        self.assertEqual("deny", self.hook_decision(proc))
+        self.assertIn("`pre_push off`", self.hook_reason(proc))
+
+    def test_a_line_the_tokeniser_declines_is_read_to_its_end(self):
+        from claude_bestpractice import ci
+
+        self.assertIn("record-run", ci.verbs_run("claude-bp-ci --ran-on H record-run x 'oops"))
+        self.assertIn("off", ci.verbs_run("claude-bp-ci --ran-on H off 'oops"))
+
+    def test_looking_with_a_flag_is_still_allowed(self):
+        self.assertEqual("allow", self.hook_decision(self.bash(f"{CLI} --ran-on x status")))
+        self.assertEqual("allow", self.hook_decision(self.bash(f"{CLI} github --off")))
 
 
 class TestTheRecorderIsStillTheHooksAlone(unittest.TestCase):
