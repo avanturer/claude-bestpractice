@@ -1756,7 +1756,55 @@ class Orphans(NamedTuple):
     recorded: list[str]      # what this clone recorded and no tree here names: `ours` is of these
 
 
-def orphaned_databases(ctx: GitContext) -> Orphans:
+# The Postgres drivers a Python project reaches its server through, by the package each installs
+# (#521), and what lists the server's databases through whichever the interpreter has. The DSN and
+# the statement go in its environment, never on a command line or in what is printed.
+_DRIVERS = ("psycopg", "psycopg2")
+_THROUGH_THE_DRIVER = (
+    "import os\n"
+    "try:\n    import psycopg as driver\nexcept ImportError:\n    import psycopg2 as driver\n"
+    "with driver.connect(os.environ['CLAUDE_BP_DSN'], connect_timeout=5) as connection:\n"
+    "    cursor = connection.cursor()\n"
+    "    cursor.execute(os.environ['CLAUDE_BP_SQL'])\n"
+    "    print('\\n'.join(str(row[0]) for row in cursor.fetchall()))\n")
+
+
+def python_with_a_driver(ctx: GitContext) -> str:
+    """The interpreter of the active virtualenv or the main checkout's that has `psycopg` or
+    `psycopg2` installed, read off its site-packages; "" for none. Never run from here: the
+    command that lists through it is given, and the session runs it (`--python`). A snippet the
+    plugin chose on its own to run in somebody else's virtualenv was rejected in v1.50.0."""
+    main = main_checkout(ctx)
+    active = os.environ.get("VIRTUAL_ENV", "")
+    venvs = [Path(active)] if active else []
+    for venv in [*venvs, main / ".venv", main / "venv"]:
+        for python, packages in ((venv / "bin" / "python", "lib/python*/site-packages"),
+                                 (venv / "Scripts" / "python.exe", "Lib/site-packages")):
+            with contextlib.suppress(OSError):
+                if hostos.is_file(python) and any(
+                        hostos.is_dir(where / driver)
+                        for where in venv.glob(packages) for driver in _DRIVERS):
+                    return str(python)
+    return ""
+
+
+def _through(python: str, dsn: str, sql: str) -> tuple[bool, str]:
+    """Run one statement through `python`'s driver. (answered, what it printed or the last line
+    of what it said instead)."""
+    try:
+        done = subprocess.run(
+            [python, "-c", _THROUGH_THE_DRIVER], capture_output=True,
+            env={**os.environ, "CLAUDE_BP_DSN": dsn, "CLAUDE_BP_SQL": sql},
+            encoding="utf-8", errors="surrogateescape", timeout=_PSQL_TIMEOUT * 3,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+    if done.returncode == 0:
+        return True, done.stdout.strip()
+    return False, (done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]
+
+
+def orphaned_databases(ctx: GitContext, python: str = "") -> Orphans:
     """The databases on the server that no tree here names, split into those this clone has a
     record of (`recorded_databases`) and those only named like its trees' (`_derived_pattern`).
 
@@ -1765,7 +1813,8 @@ def orphaned_databases(ctx: GitContext) -> Orphans:
     is ever its to drop (decision 0022). And only a recorded name is called this clone's: the
     pattern is made of directory names, so a second clone in a directory of the same name on
     the same server derives exactly these names for its own live trees. Asked of the server the
-    main checkout's database is on, once, within `_PSQL_TIMEOUT`.
+    main checkout's database is on, once, within `_PSQL_TIMEOUT`: through `psql`, or through the
+    driver of the interpreter `python` names, which is how a machine with none lists (#521).
     """
     _key, shared = _shared_database(main_checkout(ctx))
     if not is_postgres(shared):
@@ -1776,17 +1825,24 @@ def orphaned_databases(ctx: GitContext) -> Orphans:
     used.add(split_dsn(shared)[1])
     recorded = recorded_databases(ctx) - used
     kept = ", ".join(_literal(name) for name in sorted(used))
-    query = (f"select datname from pg_database where datname ~ {_literal(pattern)} "
-             f"and datname !~ {_literal(_DATED_TAIL)} and datname not in ({kept}) order by 1")
-    if not has_client():
+    # A recorded name is this clone's whatever its shape, and the query returns it as `_by_record`
+    # takes it: a tree named with no session hash was called this clone's and no query listed it.
+    mine = ", ".join(_literal(name) for name in sorted(recorded))
+    either = f"datname in ({mine}) or " if mine else ""
+    query = (f"select datname from pg_database where ({either}"
+             f"datname ~ {_literal(pattern)} and datname !~ {_literal(_DATED_TAIL)}) "
+             f"and datname not in ({kept}) order by 1")
+    if not python and not has_client():
         return Orphans([], [], "there is no `psql` on this machine to ask the server with", query,
                        sorted(recorded))
     head, _name, extra = split_dsn(shared)
-    reached, out = _psql(f"{head}/{_MAINTENANCE}{extra}",
-                         "select datname from pg_database where not datistemplate order by 1")
+    listing = (f"{head}/{_MAINTENANCE}{extra}",
+               "select datname from pg_database where not datistemplate order by 1")
+    reached, out = _through(python, *listing) if python else _psql(*listing)
     if not reached:
-        return Orphans([], [], "could not reach the server the main checkout's database is on",
-                       query, sorted(recorded))
+        why = (f"{python} could not list them: {out}" if python else
+               "could not reach the server the main checkout's database is on")
+        return Orphans([], [], why, query, sorted(recorded))
     ours, unrecorded = _by_record(out.splitlines(), pattern, used, recorded)
     return Orphans(ours, unrecorded, "", query, sorted(recorded))
 
