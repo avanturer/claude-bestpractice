@@ -136,9 +136,12 @@ class TestTheBriefNamesNoCardAsTheAgentsOfSeveral(CoverCase):
                          agent_id="a1", agent_type="general-purpose")
         return proc.stdout
 
-    def test_one_card_is_the_one_it_works_under(self):
+    def test_one_card_is_named_as_the_sessions_too(self):
+        """Of one card as of two: the hook is not told what the agent was sent to do (card 0169)."""
         self.claim_a_task("S", "src/product")
-        self.assertIn("works under card", self.brief())
+        brief = self.brief()
+        self.assertNotIn("works under card", brief)
+        self.assertIn("The session that started this agent holds card", brief)
 
     def test_of_two_neither_is_said_to_be_its_own(self):
         self.claim_a_task("S", "src/product")
