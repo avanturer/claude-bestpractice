@@ -2883,6 +2883,19 @@ def _take_out_what_the_doctor_left(_ctx: GitContext) -> str:
     return "; ".join(said)
 
 
+def _take_out_the_sessions_rule_probes_left(_ctx: GitContext) -> str:
+    """Card 0180: every session an earlier `claude-bp rules --probe` left in `<config>/projects/*/`,
+    whichever repository's upgrade runs it: each stayed in the VS Code extension's Sessions list as
+    the founder's own. Only what `rulescope.probe_sessions_left` names, with its folder; nothing else."""
+    from . import rulescope
+
+    left = rulescope.probe_sessions_left()
+    for transcript in left:
+        rulescope.remove_transcript(transcript)
+    return (f"removed {len(left)} session(s) earlier `claude-bp rules --probe` runs left in Claude "
+            "Code's session list") if left else ""
+
+
 def _hide_the_checkpoints(ctx: GitContext) -> str:
     """Card 0131: the rule that keeps the compaction checkpoints out of `git status`, written into
     this clone's `.git/info/exclude` as `worktree.hide` writes it for a new clone. A git-dir
@@ -3149,6 +3162,7 @@ _REPAIRS = {
     "0079-drop-the-green-record-from-before-1-5": (1, _drop_the_green_record_from_before_1_5),
     "0080-drop-the-queued-lines-of-what-a-card-names":
         (1, _drop_the_queued_lines_of_what_a_card_names),
+    "0082-take-out-the-sessions-rule-probes-left": (1, _take_out_the_sessions_rule_probes_left),
 }
 
 
