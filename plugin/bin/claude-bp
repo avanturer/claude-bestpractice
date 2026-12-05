@@ -503,7 +503,8 @@ def cmd_diff_id(ctx) -> int:
     """The id of this tree's diff, read as the merge gate reads it (`mergecheck.patch_of` at HEAD
     against what its pull request merges into): the id a reviewer's `VERDICT: <n> blocking on
     <id>` names. A reviewer named a commit sha, the gate refused its verdict, and no command
-    printed the id (card 0137)."""
+    printed the id (card 0137). Run in another tree than the one a reviewer was started in, it
+    records that tree's diff, so a verdict naming the id counts for that tree's branch (card 0168)."""
     from claude_bestpractice import mergecheck
 
     patch = mergecheck.patch_of(ctx, mergecheck._record_here(ctx), "HEAD")
@@ -511,6 +512,8 @@ def cmd_diff_id(ctx) -> int:
         print("no diff: this tree's HEAD changes nothing against the branch it merges into",
               file=sys.stderr)
         return 1
+    # The id it prints is one a verdict may name, in whichever tree it was run (card 0168).
+    mergecheck.note_the_diff(ctx, patch)
     print(patch[:8])
     return 0
 
