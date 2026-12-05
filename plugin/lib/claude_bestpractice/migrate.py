@@ -1162,6 +1162,7 @@ class Carried:
         self.dropping: list[str] = []
         self.staged_edit: list[str] = []
         self.differing: list[str] = []
+        self.unmoved: list[str] = []
         self.overruled: list[str] = []
         self.ignored_taken = 0
         self.left: list[str] = []
@@ -1258,18 +1259,18 @@ def _free_name(tree: Path, rel: str, main_name: str) -> str:
         count += 1
 
 
-def _move(source: Path, target: Path) -> bool:
-    """Move one file, across filesystems too, onto a name nothing holds."""
-    import shutil
-
+def _move(source: Path, target: Path) -> str:
+    """Move one file onto a name nothing holds, in one rename: no partial copy to leave in the tree
+    (`shutil.move` copied where the rename failed, and on Windows a record held open stayed while
+    its copy landed, review of card 0163). "" where it moved, else why it did not."""
     try:
         store.ensure_dir(target.parent)
         if hostos.exists(target):
-            return False
-        shutil.move(str(source), str(target))
-    except OSError:
-        return False
-    return True
+            return "this tree took the name meanwhile"
+        hostos.replace(source, target)
+    except OSError as refused:
+        return refused.strerror or type(refused).__name__
+    return ""
 
 
 def _decisions_in(path: Path) -> dict | None:
@@ -1531,7 +1532,9 @@ def _carry_record(main: Path, tree: Path, rel: str, done: Carried) -> str:
             done.held.append(rel)
             return ""
         target = tree / _free_name(tree, rel, main.name)
-    if not _move(source, target):
+    why = _move(source, target)
+    if why:
+        done.unmoved.append(f"{rel} ({why})")
         return ""
     moved = target.relative_to(tree).as_posix()
     if moved != rel:
@@ -1651,6 +1654,10 @@ def _left_lines(done: Carried) -> list[str]:
         lines.append(f"left as it is, an edit of it is staged in the main checkout: "
                      f"{', '.join(done.staged_edit)}; nothing committed there reaches a pull request: "
                      "`git restore --staged <path>` there, then run `claude-bp carry` again")
+    if done.unmoved:
+        lines.append("left in the main checkout, moving it into this tree failed: "
+                     f"{', '.join(done.unmoved)}; close what holds it and run `claude-bp carry` "
+                     "again, or move it by hand")
     if done.unstaged:
         lines.append("moved but not staged, `git add` refused: " + ", ".join(done.unstaged))
     if done.config == "put back":

@@ -296,6 +296,26 @@ class TestAnUntrackedFileTheTreeAlreadyHolds(MainAndTree):
         self.assertIn("the main checkout's", said)
 
 
+class TestAMoveThatFails(MainAndTree):
+    """Review of card 0163: `shutil.move` beside `hostos`, and its failure dropped: on Windows a record
+    held open stayed, a copy landed in the tree unstaged, and the carry said "nothing to carry"."""
+
+    def test_the_record_stays_whole_in_the_main_checkout_and_is_named(self):
+        if os.name == "nt" or os.geteuid() == 0:
+            self.skipTest("a read-only folder refuses a rename only to a POSIX user other than root")
+        rel = f"{TIER_A}/attempts/0001-a-dead-end.md"
+        self.write(rel, "# a dead end\n")
+        folder = self.tree / TIER_A / "attempts"
+        folder.mkdir(parents=True)
+        folder.chmod(0o555)
+        self.addCleanup(folder.chmod, 0o755)
+        said = "\n".join(migrate.carry_report(migrate.carry(resolve(self.tree))))
+        self.assertEqual("# a dead end\n", (self.repo / rel).read_text(encoding="utf-8"))
+        self.assertEqual([], list(folder.iterdir()))
+        self.assertNotIn("nothing to carry", said)
+        self.assertIn(f"moving it into this tree failed: {rel}", said)
+
+
 class TestASetLandingMeanwhile(MainAndTree):
     def test_the_config_is_not_put_back_over_bytes_changed_since_judged(self):
         self.write(CONFIG, json.dumps({"protect_trunk": False}) + "\n")
