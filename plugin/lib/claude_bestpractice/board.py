@@ -391,7 +391,8 @@ def doing(ctx: GitContext, rec: SessionRecord, cards: list[Any] | None = None) -
     from .founder import words_of
 
     held = plan.held_by(ctx, rec.session_id, cards)
-    return f"{held[0].id} {held[0].title}" if held else words_of(rec.task_statement)
+    return f"{held[0].id} {plan.shorten(held[0].title, plan.MAX_TITLE_CHARS)}" if held \
+        else words_of(rec.task_statement)
 
 
 def _alerts(ctx: GitContext) -> list[str]:
@@ -535,10 +536,10 @@ def _held_lines(ctx: GitContext, me: SessionRecord) -> list[str]:
 
     lines = []
     for task in plan.held_by(ctx, me.session_id)[:HELD_SHOWN]:
-        condition = " ".join(task.done_when.split())
-        if len(condition) > HELD_DONE_WHEN_CHARS:
-            condition = condition[:HELD_DONE_WHEN_CHARS] + f" […`claude-bp-plan show {task.id}`]"
-        lines.append(f"this session holds {task.id} {task.title[:80]}"
+        condition = plan.shorten(task.done_when, HELD_DONE_WHEN_CHARS)
+        if condition != " ".join(task.done_when.split()):
+            condition += f" [whole: `claude-bp-plan show {task.id}`]"
+        lines.append(f"this session holds {task.id} {plan.shorten(task.title, 80)}"
                      + (f"; done when: {condition}" if condition else ""))
     return lines
 

@@ -179,9 +179,9 @@ def cmd_status(ctx) -> int:
     print(f"  {counts['doing']} in flight · {counts['next']} next · {counts['done']} done")
     for task in plan.load_all(ctx, plan.DOING):
         owner = f"[{sessions.called(ctx, task.owner)}]" if task.owner else "[unclaimed]"
-        print(f"    doing  {task.id}  {task.title[:70]} {owner}")
+        print(f"    doing  {task.id}  {plan.shorten(task.title, 70)} {owner}")
     for task in plan.load_all(ctx, plan.NEXT)[:5]:
-        print(f"    next   {task.id}  {task.title[:70]}")
+        print(f"    next   {task.id}  {plan.shorten(task.title, 70)}")
 
     heading("KNOWLEDGE")
     print(

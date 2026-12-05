@@ -3268,7 +3268,7 @@ def main() -> None:
                                   rec.task_statement, to_claim)
             if card is not None:
                 noted.append(f"claude-bestpractice: {', '.join(to_claim) or 'this work'} is on "
-                             f"card {card.id} (\"{card.title[:80]}\"), claimed for this session; "
+                             f"card {card.id} (\"{plan.shorten(card.title, 80)}\"), claimed for this session; "
                              f"`claude-bp-plan update {card.id}` says it better.")
     # The card this session holds says the file, beside the files it named, so a sibling reading
     # it is told every file in flight (`plan.note_written`). Not a shell line's: its redirects

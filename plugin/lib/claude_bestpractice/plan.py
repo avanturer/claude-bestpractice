@@ -52,6 +52,9 @@ STATES = (NEXT, DOING, PAUSED, DONE)
 # "claim 0123" about it — and so moving the file back is all it takes to undo.
 WITHDRAWN = "withdrawn"
 
+# The longest a view shows a title. A card stores its whole title and done-when: cut before the
+# write, the rest was gone and implementers read a DONE WHEN ending mid-word (card 0206). Only a
+# view shortens, through `shorten`.
 MAX_TITLE_CHARS = 120
 # Far past any handoff, so that what it bounds is the history the plugin appends move by move:
 # at 2,000 the spec a planner wrote from the founder's words lost its middle on the next move
@@ -496,6 +499,18 @@ def _one_line(value: str) -> str:
     return " ".join(str(value).splitlines())
 
 
+def shorten(text: str, most: int) -> str:
+    """`text` on one line within `most` characters for a view: whole when it fits, else cut at
+    the last word that fits and ended with "…". Never a card's own text, which stays whole."""
+    text = " ".join(str(text).split())
+    if len(text) <= most:
+        return text
+    head = text[:most - 1]
+    if text[most - 1] != " " and " " in head:
+        head = head.rsplit(" ", 1)[0]
+    return head.rstrip() + "…"
+
+
 def _render(task_id: str, title: str, state: str, owner: str, branch: str, body: str,
             paths: list[str] | None = None, source: str = "",
             done_when: str = "", blocker: str = "", created_at: str = "",
@@ -507,7 +522,7 @@ def _render(task_id: str, title: str, state: str, owner: str, branch: str, body:
     lines = [
         "---",
         f"id: {task_id}",
-        f"title: {_one_line(title)[:MAX_TITLE_CHARS]}",
+        f"title: {_one_line(title)}",
         f"state: {state}",
         f"owner: {_one_line(owner)}",
         f"branch: {_one_line(branch)}",
@@ -518,7 +533,7 @@ def _render(task_id: str, title: str, state: str, owner: str, branch: str, body:
         *_only_if(PAUSED_BY, paused_by),
         *_only_if(REOPENED_OVER, ", ".join(reopened_over or [])),
         *_only_if(ALSO_WROTE, ", ".join(also_wrote or [])),
-        f"done_when: {_one_line(done_when)[:MAX_TITLE_CHARS]}",
+        f"done_when: {_one_line(done_when)}",
         f"blocker: {_one_line(blocker)[:MAX_TITLE_CHARS]}",
         f"after: {_one_line(', '.join(after or []))}",
         f"with: {_one_line(', '.join(together or []))}",
@@ -2066,7 +2081,7 @@ def closure_demand(tasks: list[Task]) -> str:
     yet run — and a gate whose only exit is "declare it done" buys a clean board by making
     the ledger lie.
     """
-    listed = "\n".join(f"  - {t.id}  {t.title[:80]}" for t in tasks[:6])
+    listed = "\n".join(f"  - {t.id}  {shorten(t.title, 80)}" for t in tasks[:6])
     more = f"\n  ... and {len(tasks) - 6} more" if len(tasks) > 6 else ""
     return (
         "This session's work has reached the base branch and the board still says it is in "
@@ -2203,7 +2218,7 @@ def _section(heading: str, tasks: list[Task], note) -> list[str]:
     """One block of the board, or nothing when its state is empty."""
     if not tasks:
         return []
-    return [heading] + [f"  - {t.id} {t.title[:80]}{note(t)}" for t in tasks]
+    return [heading] + [f"  - {t.id} {shorten(t.title, 80)}{note(t)}" for t in tasks]
 
 
 def _paused_section(paused: list[Task], limit: int) -> list[str]:

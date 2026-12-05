@@ -2798,8 +2798,8 @@ def _retitle_cards_a_block_titled(ctx: GitContext) -> tuple[int, int]:
     for card in plan.load_all(ctx):
         typed = founder.strip_envelopes(card.title, stored=True).splitlines()
         title = (typed[0] if typed else f"work on {card.branch or 'this branch'}")
-        if card.source == plan.FROM_THE_FOUNDER and title[:plan.MAX_TITLE_CHARS] != card.title:
-            plan.amend(ctx, card.id, title=title[:plan.MAX_TITLE_CHARS])
+        if card.source == plan.FROM_THE_FOUNDER and title != card.title:
+            plan.amend(ctx, card.id, title=title)
             retitled += 1
     return len(withdrawn), retitled
 
