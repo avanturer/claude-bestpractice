@@ -51,18 +51,25 @@ _URL_PASSWORD = re.compile(
 # itself (`localhost` and a `.localhost` name, RFC 6761; loopback; Docker's name for the host);
 # a development default, the same word as user and password on a compose service
 # (`postgres://app:app@db/app`, #75), or to a host that is wholly one shell variable (`$db`,
-# `${PGHOST}`), which holds such a service's name as often as the name written out does (#507);
-# and a shell's reference to the variable that holds it. A host a reader can name (a domain, an
-# address, a variable inside one, `${DB_HOST:-db.acme.io}`) is judged as any other. A value that
-# is fake on purpose, in a test, is marked `gitleaks:allow` on its line (`_MARK`).
+# `${PGHOST}`) or one Python f-string field (`{PGHOST}`), which holds such a service's name as
+# often as the name written out does (#507, #517), or one shell variable whose default is such a
+# service (`${DB_HOST:-db}`, #517); and a shell's reference to the variable that holds it. A host
+# a reader can name (a domain, an address, a variable inside one, `${DB_HOST:-db.acme.io}`) is
+# judged as any other. A value that is fake on purpose, in a test, is marked `gitleaks:allow` on
+# its line (`_MARK`).
 _LOOPBACK = re.compile(r"(?i)^(?:localhost|.+\.localhost|127(?:\.\d{1,3}){3}|::1|\[::1\]|0\.0\.0\.0"
                        r"|host\.docker\.internal)$")
 _COMPOSE_DEFAULTS = {"db", "postgres"}
 _REFERENCE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
-_VARIABLE_HOST = re.compile(r"^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$")
+_VARIABLE_HOST = re.compile(r"^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$?\{[A-Za-z_][A-Za-z0-9_]*\})$")
+# Read from where the host starts: the host ends at the `:` of `:-`, so the default is past it.
+_SERVICE_DEFAULT = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?-(?P<service>[A-Za-z0-9_.\-]+)\}"
+                              r"(?![^\s:/?#\\@`'\"<>])")
 def _url_password_is_none(match: "re.Match") -> bool:
     host, secret = match.group("host"), match.group("secret")
-    placeholder_host = host.lower() in _COMPOSE_DEFAULTS or bool(_VARIABLE_HOST.match(host))
+    default = _SERVICE_DEFAULT.match(match.string, match.start("host"))
+    placeholder_host = host.lower() in _COMPOSE_DEFAULTS or bool(_VARIABLE_HOST.match(host)) or \
+        bool(default and default.group("service").lower() in _COMPOSE_DEFAULTS)
     return bool(_LOOPBACK.match(host)) or bool(_REFERENCE.match(secret)) or \
         (placeholder_host and match.group("user") == secret)
 
