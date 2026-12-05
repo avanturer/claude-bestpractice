@@ -357,6 +357,20 @@ class TestATreeOnAnotherFilesystem(MainAndTree):
         self.assertEqual([], list(self.folder.iterdir()))
         self.assertIn(f"moving it into this tree failed: {self.rel}", "\n".join(migrate.carry_report(done)))
 
+    def test_a_source_that_cannot_go_takes_its_copy_back_out_of_the_tree(self):
+        real = os.unlink
+
+        def unlink(path, *args, **kwargs):
+            if os.fspath(path) == os.fspath(self.source):
+                raise OSError(errno.EACCES, os.strerror(errno.EACCES))
+            return real(path, *args, **kwargs)
+
+        with self.across(), mock.patch.object(os, "unlink", unlink):
+            done = migrate.carry(resolve(self.tree))
+        self.assertEqual("# a dead end\n", self.source.read_text(encoding="utf-8"))
+        self.assertEqual([], list(self.folder.iterdir()))
+        self.assertIn(f"moving it into this tree failed: {self.rel}", "\n".join(migrate.carry_report(done)))
+
 
 class TestASetLandingMeanwhile(MainAndTree):
     def test_the_config_is_not_put_back_over_bytes_changed_since_judged(self):
