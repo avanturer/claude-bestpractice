@@ -163,10 +163,14 @@ def cmd_status(ctx) -> int:
     waiting = pullrequest.outstanding(ctx)
     if waiting:
         heading("PULL REQUESTS")
+        # One another open pull request carries is to be closed, not merged (#501).
+        folded = pullrequest.superseded(ctx, waiting)
         for row in waiting:
             named = f"#{row['number']}" if row.get("number") else row.get("branch", "")
             reasons = row.get("blockers") or []
             state = f"BLOCKED — {reasons[0][:90]}" if reasons else "ready to merge"
+            if row.get("branch") in folded:
+                state = pullrequest.superseded_state(row, folded[str(row["branch"])])
             print(f"  {named:<24} {state}{pullrequest.opened_by(ctx, row)}")
             for line in pullrequest.collisions(ctx, pullrequest.local_branch(row)):
                 print(f"      {line}")
