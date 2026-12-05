@@ -938,7 +938,7 @@ def main() -> int:
     switch.add_argument("key", help="a config key, e.g. leases_enabled")
     switch.add_argument("value", help="on/off, a number, or a string")
 
-    args, extra = parser.parse_known_args()
+    args, extra = parser.parse_known_args(hookio.cli_args(sys.argv[1:]))
     # Below Python 3.12 argparse leaves a word after an option unread when the positionals before
     # it are optional (`freeze 0010 --refactor tests/x.py`); 3.12 reads it. Fold such words into
     # the subcommand's list positional, and refuse anything else as parse_args would.

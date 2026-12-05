@@ -751,6 +751,16 @@ def guard(main: Any, *, fail_closed: bool) -> NoReturn:
     emit_silent()
 
 
+def cli_args(argv: list[str]) -> list[str]:
+    """A command's arguments with `help` read as `-h`, and `help <command>` as `<command> -h`.
+
+    Agents and people reach for `help` first, and argparse refused it as an invalid command
+    (#512). Only these two shapes: a `help` anywhere else is an argument like any other."""
+    if argv[:1] == ["help"] and len(argv) <= 2:
+        return [*argv[1:], "-h"]
+    return argv
+
+
 def run_cli(main: Callable[[], int | None]) -> int:
     """Top level for a `claude-bestpractice-*` command. Hooks use `guard`; this is for humans.
 
