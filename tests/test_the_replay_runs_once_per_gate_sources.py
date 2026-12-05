@@ -34,24 +34,31 @@ def _git(repo: Path, *args: str) -> None:
                    check=True, capture_output=True)
 
 
+def clone_with_gates(test: unittest.TestCase, gate: str) -> Path:
+    """A throwaway clone holding this replay, `gate` as its pre-tool and a `redact` that finds
+    nothing, committed, with origin/main at that commit; removed when `test` ends."""
+    repo = Path(tempfile.mkdtemp())
+    test.addCleanup(remove_tree, repo)
+    (repo / "tools").mkdir()
+    (repo / "tools" / "replay.py").write_text((ROOT / "tools" / "replay.py").read_text())
+    (repo / "tools" / "replay-accepted.json").write_text("{}\n")
+    lib = repo / "plugin" / "lib" / "claude_bestpractice"
+    lib.mkdir(parents=True)
+    (lib / "__init__.py").write_text("")
+    (lib / "redact.py").write_text("def find(text, path=None):\n    return []\n\n\n"
+                                   "def scrub(text):\n    return text\n")
+    (repo / "plugin" / "bin").mkdir()
+    (repo / "plugin" / "bin" / "pre-tool").write_text(gate)
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "base")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return repo
+
+
 class TestTheReplayRunsOncePerGateSources(unittest.TestCase):
     def setUp(self) -> None:
-        self.repo = Path(tempfile.mkdtemp())
-        self.addCleanup(remove_tree, self.repo)
-        (self.repo / "tools").mkdir()
-        (self.repo / "tools" / "replay.py").write_text((ROOT / "tools" / "replay.py").read_text())
-        (self.repo / "tools" / "replay-accepted.json").write_text("{}\n")
-        lib = self.repo / "plugin" / "lib" / "claude_bestpractice"
-        lib.mkdir(parents=True)
-        (lib / "__init__.py").write_text("")
-        (lib / "redact.py").write_text("def find(text, path=None):\n    return []\n\n\n"
-                                       "def scrub(text):\n    return text\n")
-        (self.repo / "plugin" / "bin").mkdir()
-        (self.repo / "plugin" / "bin" / "pre-tool").write_text(_gate(False))
-        _git(self.repo, "init", "-q", "-b", "main")
-        _git(self.repo, "add", "-A")
-        _git(self.repo, "commit", "-qm", "base")
-        _git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.repo = clone_with_gates(self, _gate(False))
         self.config = Path(tempfile.mkdtemp())
         self.addCleanup(remove_tree, self.config)
         transcript = self.config / "projects" / "p" / "s.jsonl"
