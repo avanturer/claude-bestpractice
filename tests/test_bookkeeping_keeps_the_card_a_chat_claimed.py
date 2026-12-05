@@ -13,43 +13,18 @@ move with it, and passes before the change as after it:
 
 from __future__ import annotations
 
-import time
-
-from helpers import RepoCase, add_origin, git, sid
+from helpers import RepoCase, add_origin, git
 
 from claude_bestpractice import plan
 
-from test_gates import GateCase
+# The scenario card 0167's acceptance tests run: a clone whose trunk is main, the session's tree
+# on `HERE`, started; `holds` claims a card for a branch.
+from test_bookkeeping_never_interrupts_a_turn import HERE, BookkeepingCase
 
-HERE = "feat/32-cards"
 TRUNK = "main"
 
 
-class KeptCase(GateCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.write("app.py", "VERSION = 1\n")
-        self.commit("a project to work on")
-        add_origin(self.repo, self.tmp)
-        git(["switch", "-q", "-c", HERE], self.repo)
-        self.start()
-
-    def holds(self, title: str, branch: str, *paths: str) -> plan.Task:
-        ctx = self.ctx()
-        card = plan.add(ctx, title, paths=list(paths), done_when="stated", branch=branch)
-        taken, error = plan.claim(ctx, card.id, sid(self.repo, "s1"), branch)
-        self.assertIsNotNone(taken, error)
-        return card
-
-    def finished(self):
-        time.sleep(0.02)
-        return self.stop()
-
-    def paths_of(self, card: plan.Task) -> list[str]:
-        return list(plan.find(self.ctx(), card.id).paths)
-
-
-class TestTheOneCardTakesWhatTheSessionWrites(KeptCase):
+class TestTheOneCardTakesWhatTheSessionWrites(BookkeepingCase):
     def test_a_card_claimed_on_the_trunk_takes_what_the_session_writes_on_its_branch(self):
         card = self.holds("claimed in the main checkout", TRUNK, "notes/a.md")
         self.write("src/b.py", "x = 1\n")
