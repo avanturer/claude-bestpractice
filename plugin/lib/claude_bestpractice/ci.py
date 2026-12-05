@@ -88,9 +88,6 @@ _VERB_IN_TEXT = re.compile(
 # bookkeeping and the founder's switch. A flag that takes a value, `--ran-on H record-green`,
 # put the verb past the first plain word, which was read as the verb `H` (card 0159).
 _GUARDED = (*HOOK_ONLY, "off")
-_GUARDED_IN_TEXT = re.compile(
-    r"(?<![\w.-])(?:" + "|".join(re.escape(verb) for verb in _GUARDED) + r")(?![\w.-])"
-)
 
 
 def verbs_run(command: str) -> list[str]:
@@ -102,13 +99,18 @@ def verbs_run(command: str) -> list[str]:
     """
     from . import shellcmd
 
-    text = command or ""
-    if not shellcmd.commands(text):
-        verbs = [found["verb"] for found in _VERB_IN_TEXT.finditer(text)]
-        # To the line's end: a flag's value, even a `$(…)` one, hides no guarded verb after it.
-        return verbs + _GUARDED_IN_TEXT.findall(text.partition("claude-bp-ci")[2])
+    text = str(command)  # pre-tool hands over `str(tool_input.get("command", ""))`
+    if shellcmd.commands(text):
+        argvs = shellcmd.acting(text)
+    else:
+        # A `$(…)`, a backtick or a subshell: each command in it read as one, so only a command
+        # whose program is this one is judged, and `grep off` beside it is no verb (card 0159).
+        argvs = shellcmd.commands_in_any_shape(text)
+        if not argvs:
+            # A line bash itself rejects, which runs nothing: read from its text.
+            return [found["verb"] for found in _VERB_IN_TEXT.finditer(text)]
     verbs = []
-    for argv in shellcmd.acting(command):
+    for argv in argvs:
         named = [i for i, token in enumerate(argv)
                  if shellcmd.program_name(token) in _PROGRAM_NAMES]
         if named:

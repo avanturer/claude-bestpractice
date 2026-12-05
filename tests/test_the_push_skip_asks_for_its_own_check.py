@@ -187,11 +187,14 @@ class TestAFlagsValueHidesNoVerb(RepoCase):
         self.assertEqual("deny", self.hook_decision(proc))
         self.assertIn("`pre_push off`", self.hook_reason(proc))
 
-    def test_a_line_the_tokeniser_declines_is_read_to_its_end(self):
+    def test_a_command_inside_a_substitution_or_a_subshell_is_read_as_one(self):
         from claude_bestpractice import ci
 
-        self.assertIn("record-run", ci.verbs_run("claude-bp-ci --ran-on H record-run x 'oops"))
-        self.assertIn("off", ci.verbs_run("claude-bp-ci --ran-on H off 'oops"))
+        for line, verb in (("claude-bp-ci --ran-on $(pwd) off", "off"),
+                           ("claude-bp-ci --ran-on `pwd` record-run x", "record-run"),
+                           ("(cd /tmp && claude-bp-ci --ran-on H record-green x)", "record-green")):
+            with self.subTest(line=line):
+                self.assertIn(verb, ci.verbs_run(line))
 
     def test_looking_with_a_flag_is_still_allowed(self):
         self.assertEqual("allow", self.hook_decision(self.bash(f"{CLI} --ran-on x status")))
