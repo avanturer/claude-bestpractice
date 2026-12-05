@@ -259,22 +259,39 @@ _COMMON_STEMS = frozenset({
 _WORD = re.compile(r"[a-z0-9]+")
 
 
+# A path or a file name: `src/app.py`, `.claude/`, `.env.example`. Shared, it names the refusal.
+_PATH = re.compile(r"[\w.-]*[/.][\w./-]*\w")
+# How many distinctive words a report shares with a refusal it names without a path.
+NAMED_BY_WORDS = 2
+
+
 def _stems(text: str) -> set[str]:
     return {word[:4] for word in _WORD.findall(text.casefold()) if len(word) >= 4} - _COMMON_STEMS
 
 
-def refusal_meant(what: str, said: list[str]) -> str:
-    """The refusal of `said` (first lines, newest last) that a report's words `what` are about:
-    the one sharing the most words with them, the newest of equals. "" when they share none,
-    since a report carrying the wrong refusal misleads whoever fixes it: #422 and #423 quoted a
-    card refusal that came after the one each described, and #424-#435, reports about no refusal
-    at all, the one credential refusal their session had been given."""
-    wanted = _stems(what)
-    scored = [(len(wanted & _stems(line)), at) for at, line in enumerate(said) if line]
-    if not scored:
-        return ""
-    best, at = max(scored)
-    return said[at] if best else ""
+def _paths(text: str) -> set[str]:
+    return {path for path in _PATH.findall(text.casefold())
+            if len(path) >= 4 and re.search("[a-z]", path)}
+
+
+def refusal_meant(what: str, said: list[str], fresh: bool = False) -> str:
+    """The refusal of `said` (first lines, newest last) that a report's words `what` are about,
+    the one sharing the most with them, the newest of equals, or "": a report carrying the wrong
+    refusal misleads whoever fixes it. #422 and #423 quoted a card refusal that came after the one
+    each described; #424-#435, reports about no refusal at all, the one credential refusal their
+    session had been given.
+
+    The words name a refusal by a path they share with it, or by `NAMED_BY_WORDS` distinctive
+    words. One shared word carries only the newest, and only when it is `fresh` (the report came
+    right after it): #503, about sweep keeping trees, shared "name" with a `.claude/` refusal
+    thirteen minutes older and went out titled "gate refused wrongly"."""
+    wanted, paths = _stems(what), _paths(what)
+    scored = []
+    for at, line in enumerate(said):
+        words, named = len(wanted & _stems(line)), len(paths & _paths(line))
+        if named or words >= NAMED_BY_WORDS or (fresh and words and at == len(said) - 1):
+            scored.append((named + words, at))
+    return said[max(scored)[1]] if scored else ""
 
 
 def observed(ctx: GitContext | None, what: str, gate: str = "",
