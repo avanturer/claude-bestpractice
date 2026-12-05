@@ -445,16 +445,30 @@ def _instruction_cost(ctx, theirs: list) -> list[str]:
     return lines
 
 
-def cmd_sweep(ctx) -> int:
+def cmd_sweep(ctx, salvage: str = "") -> int:
     """Remove the trees nobody is in whose work is in the trunk, as the board names them.
 
     The trees are other tools' — Claude Code's own for its agents, a session's `git worktree
     add` — so no session start removes them (decision 0019). Asked for, they go the way the
     plugin's own do: no `--force`, and a branch only on proof its work is in the trunk.
+
+    `--salvage <dir>` first moves what a merged tree alone holds of its ignored files to
+    `<dir>/<tree>/`, so the tree goes too (card 0187). Offered, never done unasked: decision
+    0039 keeps a tree over data the plugin cannot tell from a cache, and the founder naming the
+    place is the asking. Outside every working tree, where no removal reaches it.
     """
     from claude_bestpractice import worktree
 
-    removed, kept, left = worktree.sweep_named(ctx)
+    into = Path(salvage).expanduser().absolute() if salvage else None
+    inside = worktree.tree_holding(ctx, into) if into else None
+    if inside is not None:
+        print(f"--salvage {into} is in the working tree {inside}: name a directory outside every "
+              "working tree, which no removal takes and no commit picks up.", file=sys.stderr)
+        return 2
+    salvaged: list = []
+    removed, kept, left = worktree.sweep_named(ctx, salvage=into, salvaged=salvaged)
+    for path, target, moved in salvaged:
+        print(f"moved {', '.join(moved)} from {path} to {target}")
     for path in removed:
         print(f"removed {path}")
     for branch in kept:
@@ -463,6 +477,10 @@ def cmd_sweep(ctx) -> int:
         print(f"kept {path}: {why}")
     if not removed and not left:
         print("nothing to remove: every tree is in use, holds work, or was touched lately")
+    if into is None and any(why.startswith(worktree.HOLDS_IGNORED) for _path, why in left):
+        print("\nAsk the founder first: `claude-bp sweep --salvage <dir>` moves the ignored files "
+              "named above into <dir>/<tree>/, a directory outside every working tree, writing "
+              "over nothing, and removes those trees once their branch is in the trunk.")
     return 0
 
 
@@ -881,8 +899,11 @@ def main() -> int:
     adopt = sub.add_parser("adopt", help="take over events another tool is contesting")
     adopt.add_argument("--dry-run", action="store_true", help="report without changing anything")
     adopt.add_argument("--restore", action="store_true", help="undo a previous adopt")
-    sub.add_parser(
+    swept = sub.add_parser(
         "sweep", help="remove the trees nobody is in whose work is already in the trunk")
+    swept.add_argument("--salvage", default="", metavar="DIR",
+                       help="first move what a merged tree alone holds of its ignored files to "
+                            "DIR/<tree>/, outside every working tree, so it goes too")
     sub.add_parser(
         "verify", help="run, now and where this plugin watches it, the run that clears this "
                        "tree's red suite record; it takes as long as that suite does")
@@ -966,7 +987,7 @@ def main() -> int:
     if args.command == "init":
         return cmd_init(ctx, args.force)
     if args.command == "sweep":
-        return cmd_sweep(ctx)
+        return cmd_sweep(ctx, args.salvage)
     if args.command == "spend":
         return cmd_spend(ctx, args.days, args.everywhere)
     if args.command == "verify":

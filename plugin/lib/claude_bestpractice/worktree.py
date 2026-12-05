@@ -1147,7 +1147,8 @@ def _held_by_git(main: Path, left: list) -> str:
         said += (f" {len(kept)} holding gitignored files no other tree has ({', '.join(kept[:3])})"
                  " — `worktree remove` deletes those without a word, so `git -C <path> "
                  "ls-files --others --ignored --exclude-standard --directory` first, and copy "
-                 "out what is wanted.")
+                 "out what is wanted, or, the founder agreeing, `claude-bp sweep --salvage "
+                 "<dir>` moves them to `<dir>/<tree>/` and removes those trees.")
     if gone:
         said += (f" {len(gone)} whose directory is already gone ({', '.join(gone[:3])}) — "
                  f"`git -C {main} worktree prune` forgets them, and their branches stay.")
@@ -1220,7 +1221,8 @@ def _delivered(tree: Path, trunk: str) -> bool:
     return not delivery.carries_its_own(here, trunk.split("/", 1)[-1])
 
 
-def sweep_named(ctx: GitContext) -> tuple[list[str], list[str], list[tuple[str, str]]]:
+def sweep_named(ctx: GitContext, salvage: Path | None = None, salvaged: list | None = None
+                ) -> tuple[list[str], list[str], list[tuple[str, str]]]:
     """Remove the trees `needs_a_decision` names as losing nothing, as the plugin removes its
     own: `git worktree remove` without `--force`, and a branch only on proof its work is in
     the trunk. Returns (trees removed, branches kept for work only they carry, trees left
@@ -1230,12 +1232,21 @@ def sweep_named(ctx: GitContext) -> tuple[list[str], list[str], list[tuple[str, 
     and decision 0019 leaves that call to whoever runs this. A tree the board named and this
     leaves is said with its reason: "nothing to remove" over six named trees told the founder
     nothing of the ignored files that kept every one of them (#285).
+
+    `salvage` is the directory the founder named with `claude-bp sweep --salvage` (card 0187):
+    a merged tree kept only for ignored files nothing else holds has them moved to
+    `<salvage>/<tree name>/` first and goes too, each recorded in `salvaged` as (tree, where
+    they went, what moved). 25 trees kept at every sweep for a test run's `data/board.json`
+    had no way out but `--force` by hand, one at a time (#511).
     """
     removed: list[str] = []
     kept: list[str] = []
     left: list[tuple[str, str]] = []
     for path, branch, said in needs_a_decision(ctx):
         why = _why_it_stays(ctx, Path(path), branch, said)
+        # Only a merged tree: a detached HEAD's commits go with the directory, files moved or not.
+        if salvage is not None and branch and why.startswith(HOLDS_IGNORED):
+            why = _salvage(ctx, (Path(path), branch), why, salvage, salvaged)
         if why:
             left.append((path, why))
         elif _release(ctx, (path, branch), Path(), kept=kept):
@@ -1298,6 +1309,54 @@ def _named_processes(working: dict[int, tuple[str, str]]) -> str:
     return named + (f" (+{len(working) - 6} more)" if len(working) > 6 else "")
 
 
+# How the sweep begins its reason for a tree kept for ignored files only it holds: what
+# `--salvage` can move out, and what `claude-bp sweep` offers that step for.
+HOLDS_IGNORED = "holds ignored files no other tree has"
+
+
+def _salvage(ctx: GitContext, tree: tuple[Path, str], why: str, into: Path,
+             salvaged: list | None) -> str:
+    """Move the ignored files only `tree` holds into `into/<its name>/`, the place the founder
+    named; "" once the removal takes nothing else, or why it stays.
+
+    Moved only when every entry the removal would lose is such a file, and over nothing: a
+    tracked edit git was told not to show, or a card only it holds, is not the salvage's to
+    move, and an entry already at the target keeps the tree with all of its files. A rename
+    on one filesystem, a copy then a delete across two (`shutil.move`)."""
+    path, branch = tree
+    plain = _ignored_lost(ctx, path)
+    if not plain or lost_with(ctx, path) != plain:
+        return why
+    target = into / path.name
+    taken = [rel for rel in plain if os.path.lexists(target / rel.rstrip("/"))]
+    if taken:
+        return (f"{why}; not moved, as {target / taken[0].rstrip('/')} is there already and the "
+                "salvage writes over nothing")
+    moved: list[str] = []
+    for rel in plain:
+        name = rel.rstrip("/")
+        try:
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(path / name), str(target / name))
+        except (OSError, shutil.Error) as err:
+            if moved and salvaged is not None:
+                salvaged.append((str(path), target, moved))
+            return f"{why}; moving {rel} to {target} failed ({err}), and the tree stays"
+        moved.append(rel)
+    if salvaged is not None:
+        salvaged.append((str(path), target, moved))
+    return _why_it_stays(ctx, path, branch, _what_removal_takes(ctx, path))
+
+
+def tree_holding(ctx: GitContext, path: Path) -> Path | None:
+    """The working tree of this clone that `path` is or lies in, or None: a salvage put there
+    is something a removal could take, or the main checkout's untracked clutter."""
+    for tree, _branch, _state in _trees_as_git_lists_them(ctx):
+        if hostos.resolve(path) == hostos.resolve(tree) or _within(path, tree):
+            return tree
+    return None
+
+
 def _why_it_stays(ctx: GitContext, tree: Path, branch: str, said: str) -> str:
     """Why the sweep leaves a tree the board names, by what is in it; "" for one it removes."""
     working = sessions_work_in(tree)
@@ -1306,7 +1365,7 @@ def _why_it_stays(ctx: GitContext, tree: Path, branch: str, said: str) -> str:
     if said == IGNORED:
         lost = lost_with(ctx, tree) or []
         more = f" (+{len(lost) - 3} more)" if len(lost) > 3 else ""
-        return ("holds ignored files no other tree has, which `worktree remove` would delete: "
+        return (f"{HOLDS_IGNORED}, which `worktree remove` would delete: "
                 f"{', '.join(lost[:3]) or 'git would not list them'}{more}")
     if said == SUBMODULES:
         return "holds a submodule, which `git worktree remove` refuses without --force"
@@ -1924,21 +1983,29 @@ def lost_with(ctx: GitContext, tree: Path) -> list[str] | None:
     card's there (`plan.strays`). One it can take is not lost: every removal this plugin makes
     carries it there first (decision 0106).
     """
-    listed = _ignored_listing(tree)
+    ignored = _ignored_lost(ctx, tree)
     unseen = _changed_unseen(tree)
-    if listed is None or unseen is None:
+    if ignored is None or unseen is None:
         return None
     from . import plan
 
+    return ignored + [f"{rel} (changed, and marked for git not to show)" for rel in unseen] + [
+        f"{card.relative_to(tree).as_posix()} (a card no other tree has, its number another's)"
+        for card in plan.strays(ctx, tree)[1]]
+
+
+def _ignored_lost(ctx: GitContext, tree: Path) -> list[str] | None:
+    """The gitignored entries of `tree` that nothing gives back (`lost_with`), as git lists
+    them, a wholly ignored directory as one entry ending in `/`; None where git will not."""
+    listed = _ignored_listing(tree)
+    if listed is None:
+        return None
     main = main_checkout(ctx)
     seeded = _seeded_envs(ctx, main, tree)
     return [rel for rel in listed
             if not hostos.is_symlink(tree / rel.rstrip("/")) and not _regrows_in(tree, rel)
             and not rel.startswith(f"{store.TIER_A_DIRNAME}/")
-            and not _held_in(main, tree, rel) and not _seeded_here(tree, rel, seeded)
-            ] + [f"{rel} (changed, and marked for git not to show)" for rel in unseen] + [
-        f"{card.relative_to(tree).as_posix()} (a card no other tree has, its number another's)"
-        for card in plan.strays(ctx, tree)[1]]
+            and not _held_in(main, tree, rel) and not _seeded_here(tree, rel, seeded)]
 
 
 def _changed_unseen(tree: Path) -> list[str] | None:
