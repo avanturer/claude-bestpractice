@@ -187,36 +187,14 @@ def _trees_of(common: Path) -> list[Path]:
 
 def _named_in(text: str, heres: tuple, guarded: list[tuple[str, str]], depth: int,
               tar_told: bool, tape=None) -> str:
-    """`heres`: every directory the line may stand in, None for one not known. A `cd` that runs puts
-    the line there; one that may not run (in a compound, `_compound_depth`) adds where it goes to
-    them; one after `&&` or `||` puts there the rest of its list, and adds it to what follows the
-    list. One in a subshell moves what runs in it and nothing past it, and one in a pipeline nothing:
-    each runs in a shell of its own, as does a list put in the background (card 0197).
+    """`heres`: every directory the line may stand in, None for one not known, the first where it
+    stands when no `cd` that may not run ran. A `cd` that may not run (`_compound_depth`) adds where
+    it goes to them, one that runs puts the line there.
     `tar_told`: the whole line sets TAR_OPTIONS somewhere, which no `tar` on it is judged without.
     `tape`: the TAPE an earlier command exported, as typed, judged where each `tar` runs."""
     read = shellcmd.parse(text)
     opened = 0
-    # `unsure`: where the line stood before a `cd` after `&&` or `||` in this list, which what
-    # follows the list may still run in. `started`: where it stood as the list started, which a list
-    # put in the background leaves it in. `entered`: both, and `heres`, as each subshell opened.
-    unsure: tuple = ()
-    started = heres
-    entered: dict = {}
-    inside: tuple = ()
     for at, command in enumerate(read.commands):
-        shared = _shared(inside, command.groups)
-        if shared < len(inside):
-            heres, unsure, started = entered[inside[shared]]
-        for group in command.groups[shared:]:
-            entered[group] = (heres, unsure, started)
-        inside = command.groups
-        before = read.commands[at - 1].joint if at else ""
-        if before == "&":
-            heres, unsure = started, ()
-        if before not in ("&&", "|", "|&") and unsure:
-            heres, unsure = _bounded(heres + unsure, guarded), ()
-        if before not in ("&&", "||", "|", "|&"):
-            started = heres
         # A reserved word in front (`then`, `do`, `{`, `!`) is no program: what follows it is the
         # command, read as any other (card 0195).
         lead = _past_keywords(command.words)
@@ -245,12 +223,9 @@ def _named_in(text: str, heres: tuple, guarded: list[tuple[str, str]], depth: in
                 and any(_is_guarded(tape_here, here, guarded) for here in heres):
             return tape_here.value
         if run and run[0].value in ("cd", "pushd"):
-            if command.joint in ("|", "|&") or before in ("|", "|&"):
-                continue
             moved = tuple(_moved(here, run[1:]) for here in heres)
-            if before in ("&&", "||") and not may_not_run:
-                unsure += heres
-            heres = _bounded(heres + moved if may_not_run else moved, guarded)
+            places = tuple(dict.fromkeys(heres + moved if may_not_run else moved))
+            heres = places[:1] + places[1:][1 - _MOST_PLACES:]
             continue
         for here in heres:
             found = _named_by(command, run, here, guarded, tar_told)
@@ -259,33 +234,9 @@ def _named_in(text: str, heres: tuple, guarded: list[tuple[str, str]], depth: in
     return ""
 
 
-# Where a line may stand after the `cd`s that may not run on it. Past this many none is dropped
-# (card 0195, review of 61af7709): the line may then stand anywhere, and a word is also judged from
-# every directory a guarded file is in (`_bounded`), so a relative one naming it is refused.
+# Where a line may stand after the `cd`s that may not run on it, past which the first are dropped
+# but the first of all: where it stands when none of them ran, which a refusal is sure of (card 0195).
 _MOST_PLACES = 16
-
-
-def _bounded(places: tuple, guarded: list[tuple[str, str]]) -> tuple:
-    """`places` once each; past `_MOST_PLACES`, the first of them and every directory a guarded
-    file is in, from which any word that names one from somewhere names it. Each further `cd` that
-    may not run would double them where it is relative."""
-    places = tuple(dict.fromkeys(places))
-    if len(places) <= _MOST_PLACES:
-        return places
-    holders = {os.path.dirname(target) for target, _ in guarded}
-    for holder in list(holders):
-        while holder not in ("/", ""):
-            holder = os.path.dirname(holder)
-            holders.add(holder)
-    return tuple(dict.fromkeys(places[:_MOST_PLACES] + tuple(sorted(holders))))
-
-
-def _shared(outer: tuple, inner: tuple) -> int:
-    """How many subshells, from the outermost, two commands both run in."""
-    shared = 0
-    while shared < min(len(outer), len(inner)) and outer[shared] == inner[shared]:
-        shared += 1
-    return shared
 # The reserved words that open a compound command and close one. Inside one a `cd` may not run: a
 # branch not taken, a loop that never turns, a function body never called (`f() { cd /tmp; }`).
 # `for`, `select` and `case` open where a command starts, as `esac` closes; the words after them

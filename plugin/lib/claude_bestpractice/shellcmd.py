@@ -228,18 +228,16 @@ class Redirection:
 
 
 class Command:
-    """A simple command: its words, its redirections, the operator after it ("" for none), its
-    tokens as `segments` hands them on, redirections in place, and the subshells it runs in
-    (`groups`): each `(` open around it, outermost first, by a number no other `(` of the line has."""
+    """A simple command: its words, its redirections, the operator after it ("" for none), and its
+    tokens as `segments` hands them on, redirections in place."""
 
-    __slots__ = ("words", "redirections", "joint", "tokens", "groups")
+    __slots__ = ("words", "redirections", "joint", "tokens")
 
     def __init__(self) -> None:
         self.words: list[Word] = []
         self.redirections: list[Redirection] = []
         self.joint = ""
         self.tokens: list[str] = []
-        self.groups: tuple[int, ...] = ()
 
     def argv(self) -> list[str]:
         """The arguments bash hands the program, quote removal done, before brace expansion."""
@@ -322,7 +320,7 @@ class _Scan:
     documents, whether an operator owes a command (`owed`) or a group just closed (`closed`),
     and how deep the parentheses and `case`s are."""
 
-    __slots__ = ("at", "command", "pending", "owed", "closed", "parens", "cases", "groups")
+    __slots__ = ("at", "command", "pending", "owed", "closed", "parens", "cases")
 
     def __init__(self, at: int) -> None:
         self.at = at
@@ -330,7 +328,6 @@ class _Scan:
         self.pending: list = []
         self.owed = self.closed = False
         self.parens = self.cases = 0
-        self.groups: tuple[int, ...] = ()
 
 
 class _Reader:
@@ -349,8 +346,6 @@ class _Reader:
         # What each nested construct read to, by kind, position and depth: `$((` that does not
         # close as arithmetic is read again as `$( (`, and what nests inside it is read once.
         self.memo: dict = {} if memo is None else memo
-        # How many `(` this reader has read: each subshell's number in `Command.groups`.
-        self.opened = 0
 
     def broken(self) -> None:
         self.into.complete = False
@@ -428,7 +423,6 @@ class _Reader:
         """A word, counted into the `case` nesting where it is a command's first."""
         scan.at = self.word(scan.at, scan.command, depth)
         scan.owed = False
-        scan.command.groups = scan.groups
         words = scan.command.words
         if len(words) == 1 and not scan.command.redirections:
             scan.cases = max(scan.cases + {"case": 1, "esac": -1}.get(words[0].value, 0), 0)
@@ -453,11 +447,6 @@ class _Reader:
         """A group, a subshell or a `case` branch: its commands are read, and `segments`
         declines the line."""
         self.into.modelled = False
-        if operator == "(":
-            self.opened += 1
-            scan.groups += (self.opened,)
-        elif operator == ")":
-            scan.groups = scan.groups[:-1]
         scan.parens += {"(": 1, ")": -1}.get(operator, 0)
         if scan.parens < 0 and not scan.cases:
             self.broken()
