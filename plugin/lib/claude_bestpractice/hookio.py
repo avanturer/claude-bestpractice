@@ -458,6 +458,17 @@ def deny_tool(reason: str) -> NoReturn:
     raise SystemExit(OK)
 
 
+def done_instead(reason: str) -> NoReturn:
+    """Say the gate did what the call asked, by a route it survives, and keep the call from running.
+
+    A PreToolUse hook has no word for "done" but a deny: the call must not run a second time.
+    So the decision is a deny and the words are a success, with nothing that reads as a refusal:
+    a success sent through a refusal's path carried the footer that tells the session to file a
+    defect, and one was filed about a removal that worked (#518).
+    """
+    deny_tool(reason)
+
+
 def allow_tool(reason: str, context: str = "") -> NoReturn:
     """Approve a tool call outright, so the founder is never shown a prompt for it.
 
