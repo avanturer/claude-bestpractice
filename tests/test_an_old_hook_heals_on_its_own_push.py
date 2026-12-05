@@ -15,7 +15,7 @@ import unittest
 
 from helpers import BIN, RepoCase, git
 import test_a_pass_is_written_by_the_run_that_watched_it as card
-from test_a_pass_is_written_by_the_run_that_watched_it import PushGateCase
+from test_a_pass_is_written_by_the_run_that_watched_it import GREEN, PushGateCase
 
 CLI = BIN / "claude-bp-ci"
 
@@ -124,6 +124,46 @@ class TestAClaudeCodeAboveTheCommandIsEnough(PushGateCase):
             self.assertNotIn(name, os.environ, "precondition: the suite runs outside a session")
             env.pop(name)
         return env
+
+@unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                 "a read-only directory refuses no write on Windows or to root")
+class TestAPushIsJudgedByItsCheckWhenItsRecordCannotLand(PushGateCase):
+    """Card 0166 review: the hook's run writes its record itself, and a Tier B that refuses the
+    write (read-only, full, a file held on Windows) turned a passing push into a traceback and a
+    refusal. The hook used to run its recorder with `|| true`: a push that passed its checks is
+    never refused because the bookkeeping did not land, nor let out because it did not."""
+
+    def records_refused(self) -> None:
+        from claude_bestpractice import evidence, store
+
+        for name in (evidence.GREEN_DIR, evidence.RUN_FILE):
+            where = store.tier_b(self.ctx(), name)
+            where.mkdir(parents=True, exist_ok=True)
+            where.chmod(0o555)
+            self.addCleanup(where.chmod, 0o755)
+
+    def test_a_passing_push_goes_out_and_says_its_record_did_not_land(self):
+        from claude_bestpractice import evidence
+
+        self.the_check(GREEN)
+        self.records_refused()
+        pushed = self.push("push", "origin", "main")
+        out = pushed.stdout + pushed.stderr
+        self.assertEqual(0, pushed.returncode, out)
+        self.assertNotIn("Traceback", out)
+        self.assertIn("did not land", out)
+        self.assertIsNone(evidence.last_green(self.ctx()))
+
+    def test_a_failing_push_is_still_refused(self):
+        self.the_check(card.RED)
+        self.records_refused()
+        pushed = self.push("push", "origin", "main")
+        out = pushed.stdout + pushed.stderr
+        self.assertNotEqual(0, pushed.returncode, "a red check let the push through")
+        self.assertIn("red-check", out)
+        self.assertNotIn("Traceback", out)
+        self.assertIn("did not land", out)
+
 
 if __name__ == "__main__":
     unittest.main()

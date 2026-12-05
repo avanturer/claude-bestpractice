@@ -25,6 +25,7 @@ import re
 import shutil
 import stat
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from . import hostos
@@ -635,14 +636,35 @@ def run(ctx: GitContext, push: bool = False) -> int:
     print(f"claude-bestpractice: running `{spelled}`, the check `git push` runs here", flush=True)
     code = _in_its_own_group([*_one_at_a_time_argv(), *command], ctx.worktree_root)
     if code != 0:
-        evidence.record_run(ctx, command, passed=False)
-        print(f"recorded a FAILED run: {spelled} on {ctx.branch}")
-        print(f"  {evidence._run_path(ctx)}")
-        print(f"claude-bestpractice: `{spelled}` FAILED (exit {code}); recorded as a failed run "
-              "of this branch, and the push runs it again", file=sys.stderr)
+        if _landed(push, lambda: evidence.record_run(ctx, command, passed=False)):
+            print(f"recorded a FAILED run: {spelled} on {ctx.branch}")
+            print(f"  {evidence._run_path(ctx)}")
+        print(f"claude-bestpractice: `{spelled}` FAILED (exit {code}), and the push runs it again",
+              file=sys.stderr)
         return code
-    _say_green(ctx, command, evidence.record_green(ctx, command, ran_on=ran_on), ran_on)
+    cleared: list[bool] = []
+    if _landed(push, lambda: cleared.append(evidence.record_green(ctx, command, ran_on=ran_on))):
+        _say_green(ctx, command, cleared[0], ran_on)
     return 0
+
+
+def _landed(push: bool, record: Callable[[], object]) -> bool:
+    """Write a run's record, and whether it landed. In the hook's run a write Tier B refuses
+    (read-only, full, a file held on Windows) is said in one line and the push goes by its check:
+    the hook ran its recorder with `|| true`, since a push that passed its checks is never refused
+    because the bookkeeping did not land (card 0166 review). `claude-bp-ci run` exists for its
+    record, so there it is the error it is."""
+    import sys
+
+    try:
+        record()
+    except OSError as unwritten:
+        if not push:
+            raise
+        print(f"claude-bestpractice: the run's record did not land ({unwritten}); the push goes by "
+              "its check, and the next push runs it again", file=sys.stderr)
+        return False
+    return True
 
 
 def _not_run(command: list[str], root: Path, push: bool) -> int | None:
