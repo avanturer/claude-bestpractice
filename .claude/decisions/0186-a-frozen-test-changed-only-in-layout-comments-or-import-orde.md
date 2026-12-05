@@ -8,7 +8,9 @@ date: 2026-12-05
 Amends 0165. **`claude-bp freeze <card> <tests>` freezes a held test again, unrun**, where one
 standing freeze of the card (any tree, `_standing`) holds every named file and each keeps what a
 version a standing freeze holds asserts (`_asserts`): the same `ast` tree, with each run of
-consecutive imports read as the set of (kind, module, name, alias, level) it imports. The record is
+consecutive imports read as the set of (kind, module, name, alias, level) it imports, unless two
+imports in the run bind one name to different things (`_binds_one_name_twice`, a star import
+beside any other): then the last one decides what the test calls, and the run keeps its order. The record is
 this tree's, carries the standing one's mode, baseline, verdict, ids and other files at their
 blobs; only the named blobs change (`_frozen_again`). Any other change to a held test after the
 code is refused, plain or `--refactor`, naming the file and the merge's `independent-reviewer`

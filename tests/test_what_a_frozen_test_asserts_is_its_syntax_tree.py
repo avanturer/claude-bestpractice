@@ -51,6 +51,21 @@ class TestWhatAFrozenTestAsserts(unittest.TestCase):
         self.assertNotEqual(freeze._asserts("import a\nx = 1\nimport b\n"),
                             freeze._asserts("import a\nimport b\nx = 1\n"))
 
+    def test_two_imports_of_one_name_swapped_change_it(self):
+        old_last = "from app.new import total\nfrom app.old import total\n\nassert total() == 3\n"
+        new_last = "from app.old import total\nfrom app.new import total\n\nassert total() == 3\n"
+        self.assertNotEqual(freeze._asserts(old_last), freeze._asserts(new_last))
+        aliased = "import app.old as core\nimport app.new as core\n"
+        self.assertNotEqual(freeze._asserts(aliased),
+                            freeze._asserts("import app.new as core\nimport app.old as core\n"))
+        starred = "from app.old import *\nfrom app.new import total\n"
+        self.assertNotEqual(freeze._asserts(starred),
+                            freeze._asserts("from app.new import total\nfrom app.old import *\n"))
+
+    def test_a_reorder_that_binds_no_name_twice_keeps_it(self):
+        self.assertEqual(freeze._asserts("import os.path\nimport os\nfrom app import total\n"),
+                         freeze._asserts("from app import total\nimport os\nimport os.path\n"))
+
     def test_a_docstring_added_changes_it(self):
         self.differs('"""The card\'s test."""\n' + BASE)
 

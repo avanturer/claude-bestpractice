@@ -615,9 +615,10 @@ _IMPORTS = (ast.Import, ast.ImportFrom)
 def _asserts(text: str | None) -> str | None:
     """What a Python file says, as a string two versions compare by: its syntax tree, which holds
     no layout, comment or quote style, with each run of consecutive imports, in any statement list,
-    read as the set of names it imports, so that their order and grouping are set aside. A
-    docstring, an expression or an import added or removed is in it. None where it does not
-    parse."""
+    read as the set of names it imports, so that their order and grouping are set aside, unless the
+    run binds one name to two things (`_binds_one_name_twice`): then which binds last decides what
+    the test calls, and the run keeps its order. A docstring, an expression or an import added or
+    removed is in it. None where it does not parse."""
     if text is None:
         return None
     try:
@@ -633,15 +634,37 @@ def _asserts(text: str | None) -> str | None:
         return None
 
 
+def _binds_one_name_twice(run: list[Any]) -> bool:
+    """Whether imports `run` bind one name to two different things, so that their order decides
+    which the name holds: `from app.old import total` beside `from app.new import total`. `import a.b`
+    beside `import a` binds `a` to one module either way; a star import may bind any name."""
+    bound: dict[str, tuple[Any, ...]] = {}
+    for each in run:
+        for alias in each.names:
+            if isinstance(each, ast.Import):
+                name = alias.asname or alias.name.split(".")[0]
+                value: tuple[Any, ...] = ("module", alias.name if alias.asname else name)
+            else:
+                name = alias.asname or alias.name
+                value = ("from", each.level, each.module, alias.name)
+            if bound.setdefault(name, value) != value:
+                return True
+    return "*" in bound and len(bound) > 1
+
+
 def _imports_as_sets(statements: list[Any]) -> list[Any]:
     """`statements` with each run of consecutive imports made one import of the sorted set of
-    (kind, module, name, alias, level) the run imports: no name an import can carry looks like it."""
+    (kind, module, name, alias, level) the run imports: no name an import can carry looks like it.
+    A run that binds one name twice (`_binds_one_name_twice`) is kept as it is."""
     out: list[Any] = []
     run: list[Any] = []
     for statement in [*statements, None]:
         if isinstance(statement, _IMPORTS):
             run.append(statement)
             continue
+        if run and _binds_one_name_twice(run):
+            out.extend(run)
+            run = []
         if run:
             names = sorted({json.dumps([type(each).__name__, getattr(each, "module", None),
                                         alias.name, alias.asname, getattr(each, "level", 0)])
