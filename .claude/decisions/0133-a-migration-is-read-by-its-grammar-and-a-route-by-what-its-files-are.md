@@ -24,6 +24,8 @@ or fence**. Revises 0120's route and 0125's "last `VERDICT`".
 Card 0196 (#520): `linguist-documentation` leaves a file out too, and `.jsonl`/`.ndjson` are data tables.
 A refusal names the attribute only for a data file among its biggest (decision 0014), and a pull
 request whose own `.gitattributes` change leaves out a file it changes takes the full path.
+A data file is a record below the root, no config by name (`package*.json`, `pom.xml`, `.vscode/`, …),
+and a git with no `check-attr --source` (before 2.40) takes the full path for any `.gitattributes` change.
 
 ## Why
 > в целом в плагине не должно быть костыля

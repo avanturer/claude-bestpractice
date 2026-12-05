@@ -187,8 +187,9 @@ def _trees_of(common: Path) -> list[Path]:
 
 def _named_in(text: str, heres: tuple, guarded: list[tuple[str, str]], depth: int,
               tar_told: bool, tape=None) -> str:
-    """`heres`: every directory the line may stand in, None for one not known. A `cd` that may
-    not run (`_compound_depth`) adds where it goes to them, one that runs puts the line there.
+    """`heres`: every directory the line may stand in, None for one not known, the first where it
+    stands when no `cd` that may not run ran. A `cd` that may not run (`_compound_depth`) adds where
+    it goes to them, one that runs puts the line there.
     `tar_told`: the whole line sets TAR_OPTIONS somewhere, which no `tar` on it is judged without.
     `tape`: the TAPE an earlier command exported, as typed, judged where each `tar` runs."""
     read = shellcmd.parse(text)
@@ -223,7 +224,8 @@ def _named_in(text: str, heres: tuple, guarded: list[tuple[str, str]], depth: in
             return tape_here.value
         if run and run[0].value in ("cd", "pushd"):
             moved = tuple(_moved(here, run[1:]) for here in heres)
-            heres = tuple(dict.fromkeys(heres + moved if may_not_run else moved))[-_MOST_PLACES:]
+            places = tuple(dict.fromkeys(heres + moved if may_not_run else moved))
+            heres = places[:1] + places[1:][1 - _MOST_PLACES:]
             continue
         for here in heres:
             found = _named_by(command, run, here, guarded, tar_told)
@@ -232,7 +234,8 @@ def _named_in(text: str, heres: tuple, guarded: list[tuple[str, str]], depth: in
     return ""
 
 
-# Where a line may stand after the `cd`s that may not run on it, past which the first are dropped.
+# Where a line may stand after the `cd`s that may not run on it, past which the first are dropped
+# but the first of all: where it stands when none of them ran, which a refusal is sure of (card 0195).
 _MOST_PLACES = 16
 # The reserved words that open a compound command and close one. Inside one a `cd` may not run: a
 # branch not taken, a loop that never turns, a function body never called (`f() { cd /tmp; }`).

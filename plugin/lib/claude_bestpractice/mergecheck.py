@@ -36,6 +36,7 @@ own failure refuses every merge of a repository it cannot read.
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import subprocess
@@ -141,11 +142,20 @@ _ATTRIBUTES = ("linguist-generated", "linguist-vendored", "linguist-documentatio
 # table's suffix, never a source file's, for the session acts on what a refusal says (decision
 # 0014). The attribute named for 500 lines of `src/app.py` told it how to skip review for code.
 _RECORD_SUFFIXES = (".json", ".xml", ".txt", ".csv", ".tsv", ".svg")
+# Nor for a file at the repository's root or one these names call a config, wherever it is: a
+# config decides behaviour, and the hint called a root `package.json` data (review of 4dd1b4ac).
+_CONFIG_NAMES = ("package*.json", "tsconfig*.json", "*.config.json", "composer.json", "pom.xml",
+                 "androidmanifest.xml", "app.json", "eas.json", "manifest.json", "settings*.json")
+_CONFIG_DIRS = (".vscode",)
 _LEFT_OUT = ("{names} {verb} data: a `.gitattributes` line marking such a file `linguist-documentation` "
-             "or `linguist-generated` leaves it out, and a pull request that adds the line is "
-             "reviewed all the same")
+             "or `linguist-generated` leaves it out, except from a pull request that adds the line "
+             "while the same pull request changes the file it marks, which is reviewed all the same")
 # What a refusal says of a pull request whose own `.gitattributes` change leaves out a file it changes.
 _SELF_LEFT_OUT = "its `.gitattributes` change leaves out a file it changes"
+# What it says where this git cannot tell: a git before 2.40 has no `check-attr --source`, and both
+# reads would be of the tree checked out, so a change leaving out its own code would pass unseen.
+_NOT_COMPARED = ("its `.gitattributes` change could not be compared with the trunk's: this git has "
+                 "no `check-attr --source` (git 2.40 on)")
 
 # The places a short change still takes the full path, by the words a path is made of: each
 # component split at `_ . -` and where camelCase turns, a word or its plural. A heuristic, and
@@ -380,26 +390,45 @@ def _most_lines(files: dict[str, int]) -> str:
 
 
 def _left_out_hint(files: dict[str, int]) -> str:
-    """`_LEFT_OUT` for those of the three of `files` with the most lines that are data
-    (`_RECORD_SUFFIXES`); "" where none of them is."""
+    """`_LEFT_OUT` for those of the three of `files` with the most lines that are records
+    (`_a_record`); "" where none of them is."""
     top = sorted(files.items(), key=lambda item: (-item[1], item[0]))[:3]
-    data = [path for path, _lines in top if path.lower().endswith(_RECORD_SUFFIXES)]
+    data = [path for path, _lines in top if _a_record(path)]
     return _LEFT_OUT.format(names=", ".join(data), verb="is" if len(data) == 1 else "are") \
         if data else ""
 
 
-def _left_out_by_itself(ctx: GitContext, diff: _Diff) -> list[str]:
-    """The files the pull request changes that its own `.gitattributes` change leaves out of the
-    lines of logic: marked at its head and not where it left the trunk. A pull request does not
-    exempt itself from the review its lines would take."""
+def _its_own_markable(ctx: GitContext, diff: _Diff) -> list[str]:
+    """The files of `diff` its own `.gitattributes` change could leave out of the lines of logic;
+    none where it changes no `.gitattributes`."""
     if not any(path == ".gitattributes" or path.endswith("/.gitattributes") for path in diff.changed):
         return []
-    paths = sorted(path for path, lines in diff.changed.items() if lines
-                   and not testcount.a_test_path(path, ctx) and not _not_logic_by_name(path))
+    return sorted(path for path, lines in diff.changed.items() if lines
+                  and not testcount.a_test_path(path, ctx) and not _not_logic_by_name(path))
+
+
+def _a_record(path: str) -> bool:
+    """A data file by its suffix (`_RECORD_SUFFIXES`), below the repository's root, and no config
+    by its name or folder (`_CONFIG_NAMES`, `_CONFIG_DIRS`)."""
+    folders, _, name = path.lower().rpartition("/")
+    return bool(folders) and name.endswith(_RECORD_SUFFIXES) \
+        and not any(fnmatch.fnmatchcase(name, pattern) for pattern in _CONFIG_NAMES) \
+        and not set(folders.split("/")) & set(_CONFIG_DIRS)
+
+
+def _left_out_by_itself(ctx: GitContext, diff: _Diff) -> list[str]:
+    """Why the pull request's own `.gitattributes` change takes the full path, as a refusal says it:
+    the files it changes that the change leaves out of the lines of logic (marked at its head and
+    not where it left the trunk), or that this git cannot compare the two. A pull request does not
+    exempt itself from the review its lines would take."""
+    paths = _its_own_markable(ctx, diff)
     if not paths:
         return []
+    if not _attributes_at_a_revision(ctx):
+        return [_NOT_COMPARED]
     left = (_git(ctx, ["merge-base", diff.trunk, diff.head]) or "").strip() or diff.trunk
-    return sorted(_by_attributes(ctx, diff.head, paths) - _by_attributes(ctx, left, paths))
+    hidden = sorted(_by_attributes(ctx, diff.head, paths) - _by_attributes(ctx, left, paths))
+    return [f"{_SELF_LEFT_OUT} ({', '.join(hidden[:3])})"] if hidden else []
 
 
 def _not_logic_by_name(path: str) -> bool:
@@ -429,9 +458,17 @@ def _by_attributes(ctx: GitContext, rev: str, paths: list[str]) -> set[str]:
     has no `--source`, and answers with the attributes of the tree checked out."""
     given = "".join(f"{path}\0" for path in paths)
     asked = ["check-attr", "-z", *_ATTRIBUTES, "--stdin"]
-    out = _git(ctx, [*asked[:2], f"--source={rev}", *asked[2:]], given=given)
+    out = _git(ctx, [*asked[:2], f"--source={rev}", *asked[2:]], given=given) \
+        if _attributes_at_a_revision(ctx) else None
     fields = (out if out is not None else _git(ctx, asked, given=given) or "").split("\0")
     return {path for path, value in zip(fields[0::3], fields[2::3]) if value in ("set", "true")}
+
+
+def _attributes_at_a_revision(ctx: GitContext) -> bool:
+    """Whether this git's `check-attr` takes `--source`, git 2.40 on; one that does not say its
+    version is taken to lack it."""
+    found = re.search(r"(\d+)\.(\d+)", _git(ctx, ["version"]) or "")
+    return bool(found) and (int(found.group(1)), int(found.group(2))) >= (2, 40)
 
 
 def _headers(ctx: GitContext, rev: str, paths: list[str]) -> dict[str, str]:
@@ -511,8 +548,7 @@ def _why_the_full_path(ctx: GitContext, diff: _Diff, branch: str) -> list[str]:
         if lines > FULL_PATH_LOGIC_LINES else []
     why += [f"it touches {kind} ({', '.join(paths[:3])})"
             for kind, paths in risky_places(diff.changed, ctx).items()]
-    hidden = _left_out_by_itself(ctx, diff)
-    why += [f"{_SELF_LEFT_OUT} ({', '.join(hidden[:3])})"] if hidden else []
+    why += _left_out_by_itself(ctx, diff)
     tests = _tests_changed(ctx, branch, diff.trunk, diff.head, diff.changed)[0]
     return why + ([f"it changes tests, which a reviewer reads at any size ({', '.join(list(tests)[:3])})"]
                   if tests else [])
