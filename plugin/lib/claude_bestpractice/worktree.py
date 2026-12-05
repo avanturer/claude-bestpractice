@@ -1187,15 +1187,19 @@ def _on_no_branch(left: list) -> str:
     """The trees on that line on a DETACHED HEAD, and how to keep what is in one.
 
     A detached HEAD is worse than a stale tree and reads the same from outside: the commits in
-    it are on no branch, so removing the directory is what loses them.
+    it are on no branch, so removing the directory is what loses them. One holding ignored files
+    only it has is named here too, never beside the salvage, which takes no detached tree (#524).
     """
-    adrift = [path for path, branch, held in left if not branch and not held]
+    adrift = [path for path, branch, held in left if not branch and held in ("", IGNORED)]
     if not adrift:
         return ""
+    files = sum(1 for _path, branch, held in left if not branch and held == IGNORED)
     return (
         f" {len(adrift)} on a DETACHED HEAD ({', '.join(Path(p).name for p in adrift[:3])})"
-        " — whatever was committed there is on no branch and goes with the directory. "
-        "`git -C <path> log --oneline -3` says what is in one; `git -C <path> branch "
+        " — whatever was committed there is on no branch and goes with the directory"
+        + (f", and {files} of them hold gitignored files no other tree has, which no sweep "
+           "moves off a detached HEAD" if files else "")
+        + ". `git -C <path> log --oneline -3` says what is in one; `git -C <path> branch "
         "<name>` keeps it."
     )
 
@@ -1209,7 +1213,8 @@ def _held_by_git(main: Path, left: list) -> str:
     """
     gone = [Path(path).name for path, _branch, held in left if held == GONE]
     tied = [Path(path).name for path, _branch, held in left if held == SUBMODULES]
-    kept = [Path(path).name for path, _branch, held in left if held == IGNORED]
+    # A detached one is `_on_no_branch`'s: the salvage takes only a tree on a branch (#524).
+    kept = [Path(path).name for path, branch, held in left if held == IGNORED and branch]
     said = ""
     if kept:
         # The one case where git says nothing at all: the removal succeeds, and takes them.
@@ -1479,8 +1484,14 @@ def _why_it_stays(ctx: GitContext, tree: Path, branch: str, said: str) -> str:
     if said == IGNORED:
         lost = lost_with(ctx, tree) or []
         more = f" (+{len(lost) - 3} more)" if len(lost) > 3 else ""
-        return (f"{HOLDS_IGNORED}, which `worktree remove` would delete: "
-                f"{', '.join(lost[:3]) or 'git would not list them'}{more}")
+        files = f"{', '.join(lost[:3]) or 'git would not list them'}{more}"
+        if not branch:
+            # Not HOLDS_IGNORED first: the salvage takes no detached tree, so none is offered (#524).
+            return ("is on a detached HEAD, so what was committed there is on no branch, and it "
+                    f"{HOLDS_IGNORED}, which `worktree remove` would delete: {files}; "
+                    f"`git -C {tree} branch <name>` gives it a branch, and the sweep then takes "
+                    "it as any tree on one")
+        return f"{HOLDS_IGNORED}, which `worktree remove` would delete: {files}"
     if said == SUBMODULES:
         return "holds a submodule, which `git worktree remove` refuses without --force"
     if said == GONE:
