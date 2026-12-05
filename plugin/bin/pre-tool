@@ -1837,6 +1837,24 @@ def trunk_push(command: str, cwd: Path, ctx) -> str:
     return ""
 
 
+def _replace_older_hooks(command: str, cwd: Path) -> None:
+    """Before the line's pushes run, each pushed repository's hook of ours an older version
+    stamped is replaced by this version's, so the push records what it watched (card 0181). In
+    the tree each push runs in, not where the call is placed: `git -C <other> push` runs the
+    other repository's hook. Silent, and never a refusal: what cannot be read or written lets the
+    call through as it would have gone."""
+    seen: set[Path] = set()
+    for tree, _args, _created in _pushes(command, cwd):
+        try:
+            pushed = gitctx.resolve(tree)
+            if pushed.common_dir in seen:
+                continue
+            seen.add(pushed.common_dir)
+            ci.before_a_push(pushed)
+        except (GitError, OSError, subprocess.SubprocessError, ValueError):
+            continue
+
+
 # The role whose pushes are refused, as `agent_type` names it after its plugin's "<plugin>:".
 PUSHES_NEVER = "implementer"
 
@@ -2718,6 +2736,8 @@ def main() -> None:
             deny(ctx, rec, ci.forged_refusal(forged[0], cfg.test_command))
         if "off" in verbs and config.asked_for(ctx, config.PUSH_GATE) != "off":
             deny_for_founder(ctx, rec, ci.OFF_REFUSAL)
+        if "push" in str(ti.get("command", "")):
+            _replace_older_hooks(str(ti.get("command", "")), session_cwd)
 
     if event.tool_name in WRITE_TOOLS or event.tool_name == "Bash":
         # A gate whose settings the gated party may rewrite is a suggestion. `config.json`

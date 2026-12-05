@@ -824,6 +824,26 @@ def refresh(ctx: GitContext) -> bool:
     return True
 
 
+def before_a_push(ctx: GitContext) -> bool:
+    """Replace a hook of ours an older version stamped before a session's `git push` runs it.
+
+    A chat open across an update pushed through the older body, whose `record-green` records
+    nothing since card 0166: the check ran, the push went through, and the merge of that commit
+    was refused for want of a pass (#506, card 0181). Only a session start, or that hook's own
+    push, replaced it. So `pre-tool` calls this for each tree a push on the line runs in.
+
+    Never arms (a push installs no hook where none of ours stands; arming is `ensure`'s), never
+    touches a foreign hook (`stamped_version` is "" for one), and never writes where every
+    repository reads hooks, as a session start never does. The stamp is read first: a hook this
+    version wrote, or none of ours, costs one `git config` read.
+    """
+    from . import __version__
+
+    if stamped_version(ctx) in ("", __version__) or shared_hooks(ctx):
+        return False
+    return refresh(ctx)
+
+
 def _carry_the_displaced_hook(ctx: GitContext) -> None:
     """Move a hook the OLD name displaced to where the new body looks for it.
 
