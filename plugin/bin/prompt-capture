@@ -30,7 +30,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import config, founder, hookio, pullrequest, redact, sessions  # noqa: E402
+from claude_bestpractice import config, founder, hookio, ownwork, pullrequest, redact, sessions, store, verbatim  # noqa: E402
 from claude_bestpractice.founder import strip_envelopes  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
 from claude_bestpractice.statements import (  # noqa: E402
@@ -138,6 +138,11 @@ def main() -> None:
         # After the word, so that the word names what the chat showed since the message
         # before it: the pull requests it looked at by number or was refused (#276).
         pullrequest.prompted(ctx, event.session_id, said)
+        # What the main session did itself is counted from here: the images it read and the code
+        # files it wrote (card 0214, decision 0189). Not from what the harness delivers.
+        if not (is_harness_block(prompt) or verbatim.a_delivery(prompt)):
+            with contextlib.suppress(OSError, ValueError, store.LockTimeout):
+                ownwork.opened(ctx, str(event.raw.get("session_id") or ""), said, prompt)
 
     # The founder's word is recorded above, before this: a session whose record is missing
     # is registered here, which takes locks and git calls, and a gate that asked for the

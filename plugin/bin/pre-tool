@@ -32,10 +32,60 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
+# A Read is heard for one question, whether the main session is opening an image (card 0214). Every
+# other Read, and every Read of a subagent's, is answered here, before the library loads: the
+# gate's whole start is 0.1 s, this 0.04 s, and a chat makes hundreds of Reads.
+_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+_IMAGE_STARTS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")
+
+
+def an_image(path: str) -> bool:
+    """Whether `path` is an image Claude Code would show the model: by its suffix in any case, or
+    by its first bytes, so a renamed screenshot is one too."""
+    if path.lower().endswith(_IMAGE_SUFFIXES):
+        return True
+    try:
+        with open(path, "rb") as opened:
+            start = opened.read(12)
+    except (OSError, ValueError):
+        return False
+    return start.startswith(_IMAGE_STARTS) or (start[:4] == b"RIFF" and start[8:12] == b"WEBP")
+
+
+def _answered_unread() -> None:
+    """End this process silent on a Read that is no image of the main session's; otherwise put the
+    event back where the rest of this file reads it. Fails open: what cannot be read here is read
+    below, as before."""
+    try:
+        data = sys.stdin.buffer.read()
+    except (AttributeError, OSError, ValueError):
+        return
+    try:
+        import json as _json
+
+        raw = _json.loads(data)
+        if raw.get("tool_name") == "Read":
+            path = os.path.join(str(raw.get("cwd") or ""),
+                                str((raw.get("tool_input") or {}).get("file_path") or ""))
+            if raw.get("agent_id") or raw.get("agent_type") or not an_image(path):
+                sys.stdout.write('{"continue": true, "suppressOutput": true}')
+                sys.stdout.flush()
+                raise SystemExit(0)
+    except Exception:  # noqa: BLE001 - a payload this cannot read is the full gate's to judge
+        pass
+    import io
+
+    sys.stdin = io.TextIOWrapper(io.BytesIO(data), encoding=sys.stdin.encoding,
+                                 errors=sys.stdin.errors)
+
+
+if __name__ == "__main__":
+    _answered_unread()
+
 import json  # noqa: E402
 import re  # noqa: E402
 
-from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, ownwork, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, vouch, worktree  # noqa: E402
 from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError  # noqa: E402
 
@@ -2205,8 +2255,86 @@ def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
     return []
 
 
+def _looked(heard: hookio.HookEvent) -> None:
+    """An image the main session is about to read, the one Read the fast path at the top passes
+    on: the one past the founder's `look_budget` since their last message is refused (card 0214,
+    decision 0189). Any failure here lets the Read through: a Read changes nothing."""
+    refusal = ""
+    try:
+        event = hookio.placed(heard)
+        ctx = hookio.repo(event.place)
+        if config.enforcing(ctx)[0]:
+            refusal = ownwork.looked(ctx, str(heard.raw.get("session_id") or ""),
+                                     config.load(ctx).look_budget, event.transcript_path)
+    except Exception:  # noqa: BLE001 - an image the budget cannot be read for is let through
+        refusal = ""
+    if refusal:
+        hookio.deny_tool(refusal)
+    hookio.emit_silent()
+
+
+# What `own_code_files` counts by its name: code, and not the notes, manifests and docs around it.
+_CODE_SUFFIXES = frozenset({
+    ".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".css", ".scss", ".sass", ".less",
+    ".html", ".htm", ".vue", ".svelte", ".go", ".rs", ".java", ".kt", ".kts", ".swift", ".rb",
+    ".php", ".sql", ".sh", ".bash", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".m", ".mm", ".dart",
+    ".scala", ".lua", ".ex", ".exs", ".zig",
+})
+# A tree with one of these in its git directory is integrating: what the session writes there is a
+# resolution, and the session's own to make (decision 0178). `delivery._IN_PROGRESS` says why
+# `REBASE_HEAD` is not one.
+_INTEGRATING = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+
+
+def _integrating(tree: Path) -> bool:
+    dot = tree / ".git"
+    git_dir = dot
+    if hostos.is_file(dot):
+        named = dot.read_text(encoding="utf-8", errors="replace").strip().removeprefix("gitdir:")
+        git_dir = (tree / named.strip()) if named.strip() else dot
+    return any(hostos.exists(git_dir / marker) for marker in _INTEGRATING)
+
+
+def _own_code(path: Path) -> bool:
+    """Whether a write to `path` is code the main session writes itself: a code file a commit of a
+    tree could carry, outside `.claude/` and docs, in a tree that is not integrating, and holding
+    no conflict markers the write resolves."""
+    if path.suffix.lower() not in _CODE_SUFFIXES or path.name.upper().startswith("CHANGELOG"):
+        return False
+    landed = hostos.resolve(path)
+    tree = next((parent for parent in landed.parents if hostos.exists(parent / ".git")), None)
+    if tree is None:
+        return False
+    inside = landed.relative_to(tree).parts
+    if ".claude" in inside or "docs" in inside or _integrating(tree):
+        return False
+    if not _a_commit_could_carry([landed]):
+        return False
+    try:
+        with open(landed, encoding="utf-8", errors="replace") as held:
+            return not gitpolicy.conflict_complaint(held.read(4 << 20))
+    except OSError:
+        return True
+
+
+def _own_code_files(cfg, event: hookio.HookEvent, ctx, absolute: list[Path]) -> str:
+    """The refusal of the main session's write that brings the code files it wrote itself since
+    the founder's last message to `own_code_files`, once at each multiple (card 0214, decision
+    0189); "" for every other write. Any failure here lets the write through."""
+    if cfg.own_code_files <= 0 or event.raw.get("agent_id") or event.raw.get("agent_type"):
+        return ""
+    try:
+        written = [str(hostos.resolve(path)) for path in absolute if _own_code(path)]
+        return ownwork.wrote(ctx, str(event.raw.get("session_id") or ""), written,
+                             cfg.own_code_files, event.transcript_path)
+    except Exception:  # noqa: BLE001 - a count that cannot be kept refuses nothing
+        return ""
+
+
 def main() -> None:
     heard = hookio.read_event()
+    if heard.tool_name == "Read":
+        _looked(heard)
     # A server's tool that writes files is judged as the write it is (decision 0060).
     heard = hookio.HookEvent(servers.as_a_write(heard.raw) or heard.raw)
     event = hookio.placed(heard, functools.partial(_written, heard))
@@ -3275,6 +3403,13 @@ def main() -> None:
     if cfg.leases_enabled and event.tool_name == "Bash" and \
             gitpolicy.commits(str(ti.get("command", ""))):
         sessions.release_all(ctx, event.session_id)
+
+    # Code the main session writes itself past `own_code_files` since the founder's last message is
+    # an agent's: one write is refused, once, and the same call sent again goes (decision 0189).
+    if event.tool_name in WRITE_TOOLS or event.tool_name == "Bash":
+        handed = _own_code_files(cfg, event, ctx, absolute)
+        if handed:
+            hookio.deny_tool(handed)
 
     # The merge lane, last of the gates: no `deny` follows, so a merge that takes it is a
     # merge that goes, and `pr-opened` gives it back once it has run (decision 0120).

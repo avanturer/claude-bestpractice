@@ -1703,8 +1703,10 @@ class TestTheHarnessSendsTheToolsMergeToTheGate(unittest.TestCase):
         self.assertTrue(harness_matches(self.matcher(), "mcp__github__pull_request_read"))
 
     def test_nothing_it_does_not_judge_is_sent_to_it(self):
-        """Every call it matches costs a process start, and other reads are not its business."""
-        for tool in ("Read", "Glob", "Grep", "WebFetch", "TaskCreate", "NotebookRead",
+        """Every call it matches costs a process start, and other reads are not its business.
+        `Read` is, since card 0214: the main session's image budget (decision 0189), answered
+        before the library loads for every Read that is no image."""
+        for tool in ("Glob", "Grep", "WebFetch", "TaskCreate", "NotebookRead",
                      "mcp__github__list_pull_requests", "mcp__github__get_pull_request"):
             with self.subTest(tool=tool):
                 self.assertFalse(harness_matches(self.matcher(), tool))

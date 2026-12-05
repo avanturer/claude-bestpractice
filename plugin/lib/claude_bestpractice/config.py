@@ -123,6 +123,12 @@ class Config:
     # chose is a different thing from a number this plugin invented. Any value above zero
     # enforces again.
     max_tool_calls: int = 0
+    # Images the main session may read between two messages of the founder's; the next is refused
+    # and an agent views them instead (card 0214, decision 0189). 0 is off.
+    look_budget: int = 4
+    # Distinct code files the main session may write itself between two messages of the founder's
+    # before one write is refused, once, and again at each multiple (card 0214). 0 is off.
+    own_code_files: int = 10
     require_worktree: bool = True
     # A tree whose work is in the trunk and whose cards are all closed removes itself, on
     # the turn that finishes it. On, because the founder asked for it in those terms — "так
@@ -209,6 +215,8 @@ class Config:
             "leases_enabled": self.leases_enabled,
             "lease_ttl_seconds": self.lease_ttl_seconds,
             "max_tool_calls": self.max_tool_calls,
+            "look_budget": self.look_budget,
+            "own_code_files": self.own_code_files,
             "require_worktree": self.require_worktree,
             "remove_finished_trees": self.remove_finished_trees,
             "branch_without_pr_hours": self.branch_without_pr_hours,
@@ -324,6 +332,8 @@ _EXPECTED: dict[str, type] = {
     "leases_enabled": bool,
     "lease_ttl_seconds": float,
     "max_tool_calls": int,
+    "look_budget": int,
+    "own_code_files": int,
     "require_worktree": bool,
     "remove_finished_trees": bool,
     "branch_without_pr_hours": float,

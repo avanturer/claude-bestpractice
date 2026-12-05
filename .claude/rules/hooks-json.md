@@ -44,6 +44,14 @@ Enforcement is unaffected either way: `evidence-gate` adopts a missing record
 at `branch_point`, never at HEAD, so an unregistered session is over-reported
 rather than let through. What a fork loses is awareness, not the gate.
 
+## PreToolUse: `Read`
+
+For one question, whether the main session is opening an image past its `look_budget` (card 0214,
+decision 0189). `pre-tool` answers every other Read before it loads its library, about 0.04 s
+a Read instead of 0.1 s. No `if` on it: `if` holds one rule for the whole handler, which every
+other tool of this entry shares, and a new entry is over the budget of twelve. A glob such as
+`Read(**/*.png)` would miss `.PNG` and a renamed screenshot, which the image's bytes tell.
+
 ## PostToolUse: `TaskStop`, `AskUserQuestion`, `Agent`, the edit tools and the pull-request tools
 
 The only event that carries a pull request's NUMBER. PreToolUse records the
