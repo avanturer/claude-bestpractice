@@ -121,7 +121,9 @@ def command(script: Path) -> str:
     for such a copy the command names the plugin's directory and runs, at each call, the
     last copy there the CLI has not left behind (`.orphaned_at`, which a downgrade writes on
     the newer one); that copy hands over to the newest (`upgrade.handover`), because a shell
-    glob sorts `2.29.10` before `2.29.9`. A checkout's path is written quoted, as it is.
+    glob sorts `2.29.10` before `2.29.9`. The directory is written with forward slashes, as
+    Claude Code asks of a status line command on Windows, where Git Bash expands the glob. A
+    checkout's path is written quoted, as it is.
     """
     plugin_dir = _pinned_to(script)
     if plugin_dir is None:
@@ -129,7 +131,7 @@ def command(script: Path) -> str:
     from .upgrade import ORPHAN_MARKER
 
     found = f"bin/{SCRIPT}"
-    return (f"s=; for d in {shlex.quote(str(plugin_dir))}/*/; do "
+    return (f"s=; for d in {shlex.quote(plugin_dir.as_posix())}/*/; do "
             f'[ -e "${{d}}{ORPHAN_MARKER}" ] || [ ! -f "${{d}}{found}" ] || s="${{d}}{found}"; done; '
             f'exec "$s"')
 
