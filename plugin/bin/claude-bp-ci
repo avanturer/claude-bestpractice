@@ -92,8 +92,10 @@ def main() -> int:
         ran = _argv(args.ran) or ["pre-push"]
         # Stamped with the tree the hook read before its run, handed over in the environment:
         # read now, a commit that landed during the run was recorded green unchecked. A hook
-        # body that names no start (one from before card 0159) stamps no tree, and its green
-        # spares no push.
+        # body from before card 0159 sets no start of its own: it stamps the tree the push's
+        # environment carries in the variable, if it carries one (still only one equal to the
+        # tree at record time, `evidence._the_tree_that_ran`), and otherwise no tree, so its
+        # green spares no push. `ci.refresh` rewrites it at the next session start.
         cleared = evidence.record_green(ctx, ran, ran_on=os.environ.get(ci.RAN_ON_VARIABLE, ""))
         where = evidence._green_path(ctx)
         print(f"recorded green: {' '.join(ran)} on {ctx.branch}")
