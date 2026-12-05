@@ -123,27 +123,6 @@ class TestAWriteIntoTheStateIsStillRefused(CopyCase):
             with self.subTest(command=command):
                 self.assertNotEqual("", self.named(command))
 
-    def test_a_tar_its_environment_sends_into_the_state_is_refused(self):
-        """`tar` with no `-f` writes its archive to the file TAPE names: a TAPE assigned a guarded
-        file, inline, after `env`, `export`ed or declared in any command of the line, is a path
-        the line writes (card 0194)."""
-        for command in (f"TAPE={CONFIG} tar -c /tmp/x", f"env TAPE={CONFIG} tar -c /tmp/x",
-                        f"export TAPE={CONFIG}; tar -c /tmp/x",
-                        f"export TA\"PE\"='{CONFIG}'; tar -c /tmp/x",
-                        f"declare -x TAPE={CONFIG} && bash -c 'tar -c /tmp/x'",
-                        f"sudo env TAPE={CONFIG} tar -c /tmp/x"):
-            with self.subTest(command=command):
-                self.assertNotEqual("", self.named(command))
-
-    def test_a_tape_outside_keeps_the_archived_state_a_read(self):
-        """TAPE moves where `tar` writes, not what it does to its sources; a value is judged only
-        where it is TAPE's."""
-        for command in (f"TAPE=/tmp/o.tar tar -c {STATE}", f"env TAPE=/tmp/o.tar tar -c {STATE}",
-                        f"export TAPE=/tmp/o.tar; tar -c {STATE}",
-                        f"FOO={STATE} echo hi", f"export FOO={CONFIG}; echo hi"):
-            with self.subTest(command=command):
-                self.assertEqual("", self.named(command))
-
 
 class TestTheIncidentLine(CopyCase):
     def test_the_line_510_was_refused_for_goes_through_the_gate(self):

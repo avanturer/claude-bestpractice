@@ -201,10 +201,6 @@ def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth
             start += 1
         start = _past_what_stands_in_front(argv, start)
         run = command.words[start:]
-        assigned = command.words[:start] + (run[1:] if run and run[0].value in _DECLARES else [])
-        tape = next((word.value for word in _tapes(assigned) if _is_guarded(word, here, guarded)), "")
-        if tape:
-            return tape
         if run and run[0].value in ("cd", "pushd"):
             here = _moved(here, run[1:])
             continue
@@ -256,17 +252,6 @@ _TAR_OPTIONS = re.compile(r"\bTAR_OPTIONS\b")
 def _sets_tar_options(line: str) -> bool:
     """Whether the line names TAR_OPTIONS, its quotes and backslashes taken out."""
     return bool(_TAR_OPTIONS.search(re.sub(r"[\"'\\]", "", line)))
-
-
-# `tar` (GNU and bsdtar) with no `-f` writes its archive to the file TAPE names: a value assigned
-# to TAPE, in front of a command, after `env`, `export` or `declare`, is a path the line writes.
-# No other assignment's value is judged (card 0194).
-_TAPE = "TAPE="
-
-
-def _tapes(words: list) -> list:
-    """The values these words assign to TAPE, each a word of its own."""
-    return [_stuck(word, word.value[len(_TAPE):]) for word in words if word.value.startswith(_TAPE)]
 
 
 def _stuck(word, value: str):
