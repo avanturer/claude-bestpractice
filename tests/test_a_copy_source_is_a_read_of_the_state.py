@@ -46,6 +46,18 @@ class TestASourceIsRead(CopyCase):
                 self.assertEqual("", self.named(command))
 
 
+class TestAFlagItKnowsKeepsTheSourceARead(CopyCase):
+    def test_a_long_flag_that_takes_no_value_keeps_the_copy_a_read(self):
+        out = self.outside
+        for command in (f"cp --archive --verbose {STATE}/. {out}", f"cp -a {STATE}/. {out} --preserve",
+                        f"cp --sparse=always -a {STATE}/. {out}",
+                        f"tar --create --gzip --file {out}/s.tgz {STATE}",
+                        f"tar -czf {out}/s.tgz --exclude-vcs {STATE}",
+                        f"tar -czf {out}/s.tgz --exclude=x {STATE}"):
+            with self.subTest(command=command):
+                self.assertEqual("", self.named(command))
+
+
 class TestAWriteIntoTheStateIsStillRefused(CopyCase):
     def test_a_copy_move_or_archive_into_the_state_is_refused(self):
         out = self.outside
@@ -60,6 +72,27 @@ class TestAWriteIntoTheStateIsStillRefused(CopyCase):
                         f"tar -cf{CONFIG} /tmp/x", f"tar -rf {CONFIG} /tmp/x",
                         f"tar -u -f {out}/s.tar {STATE}",
                         f"tar -cf {out}/s.tar {STATE} > {CONFIG}"):
+            with self.subTest(command=command):
+                self.assertNotEqual("", self.named(command))
+
+    def test_a_long_option_it_does_not_know_does_not_hide_the_destination(self):
+        """GNU `cp` takes a value as the next word after `--sparse` and `--no-preserve`, and options
+        after its operands: the last word is then that value, and the destination is before it. A
+        long option the gate does not know, spaced from what may be its value, asks every word."""
+        for command in (f"cp /tmp/x {CONFIG} --sparse always", f"cp /tmp/x {CONFIG} --no-preserve mode",
+                        f"cp /tmp/x {CONFIG} --spa always", f"cp /tmp/x {CONFIG} --no-pres mode",
+                        f"cp -a /tmp/x {STATE} --sparse never", f"cp --sparse always /tmp/x {CONFIG}",
+                        f"cp --sparse=always /tmp/x {CONFIG}", f"cp /tmp/x {CONFIG} --whatever x",
+                        f"tar -c /tmp/x --whatever x -f {CONFIG}"):
+            with self.subTest(command=command):
+                self.assertNotEqual("", self.named(command))
+
+    def test_a_tar_letter_gnu_and_bsdtar_read_apart_asks_every_word(self):
+        """GNU `tar` takes a value after `-H` and `-L`, bsdtar none (and one after `-s`, which
+        GNU does not): `bsdtar -cLf <archive>` writes the word GNU would read as a member."""
+        for command in (f"bsdtar -cLf {CONFIG} /tmp/x", f"tar -cLf {CONFIG} /tmp/x",
+                        f"bsdtar -cHf {CONFIG} /tmp/x", f"bsdtar cLf {CONFIG} /tmp/x",
+                        f"bsdtar -c -L -f {CONFIG} /tmp/x", f"bsdtar -cs x -f {CONFIG} /tmp/x"):
             with self.subTest(command=command):
                 self.assertNotEqual("", self.named(command))
 

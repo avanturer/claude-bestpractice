@@ -246,6 +246,15 @@ def _stuck(word, value: str):
 _CP_LINKS = ("--link", "--symbolic-link")
 _CP_LINK_LETTERS = "ls"
 _CP_VALUED_LETTERS = "tS"
+# Its long options that take no next word, spelled whole. Any other long option with no "=" may
+# take the next word as its value (GNU `--sparse WHEN`, `--no-preserve ATTRS`) and GNU reorders
+# options after operands, so its last word may be that value: then every word is asked.
+_CP_FLAGS = frozenset(("--archive", "--attributes-only", "--backup", "--copy-contents", "--debug",
+                       "--dereference", "--force", "--interactive", "--keep-directory-symlink",
+                       "--no-clobber", "--no-dereference", "--no-target-directory",
+                       "--one-file-system", "--parents", "--preserve", "--recursive", "--reflink",
+                       "--remove-destination", "--strip-trailing-slashes", "--update", "--verbose",
+                       "--context"))
 
 
 def _cp_writes(run: list) -> list | None:
@@ -263,8 +272,11 @@ def _cp_writes(run: list) -> list | None:
                 return None
             into = into or shellcmd.is_door(value, ("--target-directory",))
             asked.append(word)
-            if "=" not in value and shellcmd.is_door(value, ("--target-directory", "--suffix")) \
-                    and at < len(run):
+            if "=" in value or value in _CP_FLAGS:
+                continue
+            if not shellcmd.is_door(value, ("--target-directory", "--suffix")):
+                return None
+            if at < len(run):
                 asked.append(run[at])
                 at += 1
             continue
@@ -291,6 +303,10 @@ def _cp_writes(run: list) -> list | None:
 _TAR_VALUED = "bCfFgHIKLNTVX"
 _TAR_READ_LETTERS = "CTX"
 _TAR_RUN_LETTERS = "IF"
+# The letters GNU tar and bsdtar part on: GNU's `-H FORMAT`, `-L LENGTH` take a value, bsdtar's
+# `-H`, `-L` (follow links) none, and bsdtar's `-s PATTERN` one where GNU's takes none. Which
+# one runs is not known here, so a line with one of them asks every word.
+_TAR_UNSURE_LETTERS = "HLs"
 _TAR_MODE_LETTERS = "Acdrtux"
 _TAR_READS = ("--directory", "--files-from", "--exclude-from")
 _TAR_WRITES = ("--file", "--listed-incremental", "--index-file", "--volno-file")
@@ -299,6 +315,18 @@ _TAR_ACTS = ("--remove-files", "--use-compress-program", "--info-script", "--new
              "--to-command", "--checkpoint-action", "--rsh-command", "--rmt-command",
              "--extract", "--get", "--list", "--append", "--update", "--catenate",
              "--concatenate", "--delete", "--diff", "--compare", "--test-label")
+# Its long options that take no next word in GNU tar and bsdtar, spelled whole; any other long
+# option with no "=" may take one, which asks every word, as `cp` does.
+_TAR_FLAGS = frozenset(("--verbose", "--gzip", "--gunzip", "--bzip2", "--xz", "--zstd", "--lzma",
+                        "--lzip", "--lzop", "--compress", "--auto-compress", "--dereference",
+                        "--hard-dereference", "--one-file-system", "--numeric-owner",
+                        "--absolute-names", "--no-recursion", "--recursion", "--sparse", "--null",
+                        "--ignore-failed-read", "--acls", "--xattrs", "--selinux", "--no-acls",
+                        "--no-xattrs", "--no-selinux", "--exclude-vcs", "--exclude-vcs-ignores",
+                        "--exclude-backups", "--exclude-caches", "--exclude-caches-all",
+                        "--exclude-caches-under", "--check-links", "--posix", "--totals",
+                        "--preserve-permissions", "--same-permissions", "--same-owner",
+                        "--no-same-owner", "--atime-preserve", "--wildcards", "--no-wildcards"))
 
 
 def _tar_create_writes(run: list) -> list | None:
@@ -311,9 +339,9 @@ def _tar_create_writes(run: list) -> list | None:
     if at < len(run) and not run[at].value.startswith("-"):
         letters, at = run[at].value, at + 1
         modes.update(letter for letter in letters if letter in _TAR_MODE_LETTERS)
-        pending = [letter for letter in letters if letter in _TAR_VALUED]
+        pending = [letter for letter in letters if letter in _TAR_VALUED + _TAR_UNSURE_LETTERS]
     for letter in pending:
-        if letter in _TAR_RUN_LETTERS:
+        if letter in _TAR_RUN_LETTERS + _TAR_UNSURE_LETTERS:
             return None
         if at < len(run):
             if letter not in _TAR_READ_LETTERS:
@@ -333,8 +361,11 @@ def _tar_create_writes(run: list) -> list | None:
             read = shellcmd.is_door(value, _TAR_READS) and not shellcmd.is_door(value, _TAR_WRITES)
             if not read:
                 asked.append(word)
-            if "=" not in value and shellcmd.is_door(value, _TAR_READS + _TAR_WRITES) \
-                    and at < len(run):
+            if "=" in value or value in _TAR_FLAGS or shellcmd.is_door(value, ("--create",)):
+                continue
+            if not shellcmd.is_door(value, _TAR_READS + _TAR_WRITES):
+                return None
+            if at < len(run):
                 if not read:
                     asked.append(run[at])
                 at += 1
@@ -346,7 +377,7 @@ def _tar_create_writes(run: list) -> list | None:
         for index, letter in enumerate(value[1:], 2):
             if letter in _TAR_MODE_LETTERS:
                 modes.add(letter)
-            if letter in _TAR_RUN_LETTERS:
+            if letter in _TAR_RUN_LETTERS + _TAR_UNSURE_LETTERS:
                 return None
             if letter in _TAR_VALUED:
                 if value[index:]:
