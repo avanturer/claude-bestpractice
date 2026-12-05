@@ -1218,7 +1218,7 @@ def handed_off(ctx: GitContext, branch: str) -> bool:
     """Has this branch's pull request already been put to the founder?
 
     `stop_demand` tells the session to report exactly what is in the way and stop, and not
-    to push changes to make the check pass. Once that has been said, a session standing
+    to push changes to make the check pass on the founder's items. Once that has been said, a session standing
     still on an unchanged tree is a session doing as it was told — which is why the evidence
     gate reads this before refusing the same thing a third and fourth time (#206).
     """
@@ -1639,16 +1639,65 @@ def merge_refusal(record: dict[str, Any], problems: list[str]) -> str:
             "stands: each says what clears it, and the merge goes through once the list is "
             "empty. Put to the founder, their answer stops the next run of the suite."
         )
+    if not _the_reviews(problems):
+        return (
+            f"claude-bestpractice: refusing to merge {named} — the final check found "
+            f"{len(problems)} thing(s) in the way:\n{listed}\n"
+            "Tell the founder exactly this and stop. Do NOT merge, and do NOT push changes to "
+            f"make the check pass: {_WAYS_TO_GO_GREEN}\n"
+            "Once they have decided, this gate allows the merge as soon as the list above is "
+            f"empty.{_how_findings_are_decided(problems)}"
+        )
+    # The review's blocking verdict is the session's to fix, and only a push makes the fix count:
+    # the verdict is judged on the pushed head. Under "do NOT push", a session held a fix
+    # reviewed clean for three hours (#498, card 0170).
+    said = f"Do NOT merge yet. {_FIX_AND_PUSH}.{_and_the_sessions(problems)}"
+    if _the_founders(problems):
+        said += (" The rest is the founder's: tell them it exactly as listed, and do NOT push "
+                 f"changes to make the check pass on their items: {_WAYS_TO_GO_GREEN}")
     return (
         f"claude-bestpractice: refusing to merge {named} — the final check found "
-        f"{len(problems)} thing(s) in the way:\n{listed}\n"
-        "Tell the founder exactly this and stop. Do NOT merge, and do NOT push changes to "
-        "make the check pass: at merge time there are several ways to go green — weaken an "
-        "assertion, widen a tolerance, revert the change that surfaced the problem — and "
-        "which one is acceptable is the founder's call, not yours.\n"
-        "Once they have decided, this gate allows the merge as soon as the list above is "
-        f"empty.{_how_findings_are_decided(problems)}"
+        f"{len(problems)} thing(s) in the way:\n{listed}\n{said}\n"
+        "This gate allows the merge as soon as the list above is empty."
+        f"{_how_findings_are_decided(problems)}"
     )
+
+
+# Why a push that makes the check pass is the founder's to decide on their items.
+_WAYS_TO_GO_GREEN = ("at merge time there are several ways to go green — weaken an assertion, "
+                     "widen a tolerance, revert the change that surfaced the problem — and which "
+                     "one is acceptable is the founder's call, not yours.")
+# What the session does about the independent review's blocking verdict. The item says how the
+# next review is started (`mergecheck._how_to_review`, the one place that words it).
+_FIX_AND_PUSH = ("The independent review's blocking verdict is yours to fix: fix its findings, "
+                 "push the fix, and have a new reviewer read the result, as the item says")
+
+
+def _the_reviews(problems: list[str]) -> list[str]:
+    """The independent review's blocking verdict on a merge's list: the session's to fix and
+    push, and the founder's to merge past as it stands (decision 0125)."""
+    return [problem for problem in problems if problem.startswith(REVIEW_BLOCKING)]
+
+
+def _and_the_sessions(problems: list[str]) -> str:
+    """What a list holding the review's verdict says of the session's other items: "" for none."""
+    from . import mergecheck
+
+    yours = [problem for problem in problems if mergecheck.the_sessions(problem)]
+    if not yours:
+        return ""
+    return (f" {len(yours)} more {'is' if len(yours) == 1 else 'are'} yours to clear: do what "
+            "each says (an `independent-reviewer` started on the diff, a rebase, a run).")
+
+
+def _the_founders(problems: list[str]) -> list[str]:
+    """The items on a merge's list only the founder decides: a change to what decides green,
+    code changed since their `+merge`, a migration that loses data. Neither the session's to
+    clear nor the review's verdict, which the session fixes."""
+    from . import mergecheck
+
+    return [problem for problem in problems
+            if not mergecheck.the_sessions(problem) and not problem.startswith(REVIEW_BLOCKING)]
 
 
 def _how_findings_are_decided(problems: list[str]) -> str:
@@ -1706,9 +1755,11 @@ def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = Tr
     return (
         f"claude-bestpractice: pull request {named} is open and cannot be merged — the final "
         f"check found {len(problems)} thing(s):\n{listed}\n"
-        f"{_what_to_do_with(problems)} Do NOT push changes to make the check "
-        "pass — how to resolve the founder's is their decision, because the fixes that make a "
-        "branch green at merge time are often ones nobody wanted.\n"
+        f"{_what_to_do_with(problems)}"
+        + (" Do NOT push changes to make the check pass on the founder's items — how to resolve "
+           "them is their decision, because the fixes that make a branch green at merge time "
+           "are often ones nobody wanted." if _the_founders(problems) else "")
+        + "\n"
         "This will not be raised again; it is now on the board until the pull request is "
         f"merged or closed."
         f"{_how_findings_are_decided(problems)}"
@@ -1717,16 +1768,24 @@ def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = Tr
 
 def _what_to_do_with(problems: list[str]) -> str:
     """One instruction for a list put to the founder: clear the session's own items first (a
-    review it starts, a rebase, a run), then report the rest and stop. Said as two separate
-    orders, "report and stop" and "do what each says" read as a contradiction (card 0081)."""
+    review it starts, a rebase, a run, the review's blocking findings fixed and pushed), then
+    report the rest and stop. Said as two separate orders, "report and stop" and "do what each
+    says" read as a contradiction (card 0081). The review's verdict is the session's to fix
+    and push, never the founder's to be reported and stopped on (card 0170)."""
     from . import mergecheck
 
     yours = [problem for problem in problems if mergecheck.the_sessions(problem)]
-    if not yours:
-        return "Report exactly this to the founder and stop."
-    return (f"{len(yours)} of them {'is' if len(yours) == 1 else 'are'} yours to clear, not "
-            "theirs: first do what each says (an `independent-reviewer` started on the diff, a "
-            "rebase, a run), then report the rest to the founder exactly as listed, and stop.")
+    if not _the_reviews(problems):
+        if not yours:
+            return "Report exactly this to the founder and stop."
+        return (f"{len(yours)} of them {'is' if len(yours) == 1 else 'are'} yours to clear, not "
+                "theirs: first do what each says (an `independent-reviewer` started on the "
+                "diff, a rebase, a run), then report the rest to the founder exactly as listed, "
+                "and stop.")
+    said = f"{_FIX_AND_PUSH}.{_and_the_sessions(problems)}"
+    if _the_founders(problems):
+        return f"{said} Do that first, then report the rest to the founder exactly as listed, and stop."
+    return said
 
 
 # Raised once per branch, and the marker is per clone rather than per session: a founder
