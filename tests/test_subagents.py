@@ -237,7 +237,10 @@ class TheAgentIsToldItsCard(SpawnCase):
         self.start()
         card = self.claim_a_task("s1", "src/invoice.py")
         body = self.brief()
-        self.assertIn(f"works under card {card.id}", body)
+        # Named as the session's, one card as of several: the hook is not told what an agent was
+        # sent to do (card 0169).
+        self.assertIn(f"The session that started this agent holds card {card.id}", body)
+        self.assertNotIn("works under card", body)
         self.assertIn("src/invoice.py", body)
 
     def test_it_is_told_where_the_cards_spec_is_read(self):
@@ -250,4 +253,6 @@ class TheAgentIsToldItsCard(SpawnCase):
 
     def test_a_session_that_holds_no_card_hands_none(self):
         self.start()
-        self.assertNotIn("works under card", self.brief())
+        brief = self.brief()
+        self.assertNotIn("works under card", brief)
+        self.assertNotIn("holds card", brief)
