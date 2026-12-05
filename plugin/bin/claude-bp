@@ -549,6 +549,24 @@ def cmd_diff_id(ctx) -> int:
     return 0
 
 
+def cmd_diff_since(ctx, head: str, trunk: str) -> int:
+    """What changed from `head`, the commit an earlier review read, to HEAD, in the files the
+    pull request changes at either, measured from `trunk`: the command a delta reviewer's brief
+    hands it (`mergecheck._delta_command`), one plain line where git's own was refused (card 0209)."""
+    from claude_bestpractice import mergecheck
+
+    paths = mergecheck.diff_since_paths(ctx, head, trunk)
+    if paths is None:
+        print(f"git cannot diff {trunk}...{head} or {trunk}...HEAD here: is each a commit this clone "
+              "has?", file=sys.stderr)
+        return 1
+    for argv in mergecheck.diff_since_calls(head, paths):
+        code = subprocess.run(argv, cwd=str(ctx.worktree_root), check=False).returncode
+        if code:
+            return code
+    return 0
+
+
 def cmd_spend(ctx, days: float, everywhere: bool = False) -> int:
     """What this repository's sessions spent, or with `--all` every project's on the machine,
     and what a ceiling on the context would have left of it. Read off the transcripts on this
@@ -1014,6 +1032,11 @@ def main() -> int:
     held.add_argument("action", nargs="?", default="show", choices=("show", "apply", "rollback"))
     sub.add_parser(
         "diff-id", help="the id of this tree's diff that a reviewer's verdict names, not a commit sha")
+    since = sub.add_parser(
+        "diff-since", help="what changed since the commit an earlier review read, in the pull "
+                           "request's own files: the command a delta reviewer's brief names")
+    since.add_argument("head", help="the commit the earlier review read")
+    since.add_argument("--trunk", required=True, help="the trunk's commit the pull request is measured from")
     sub.add_parser(
         "carry", help="move the records the main checkout holds and no commit has into this "
                       "worktree, staged for its next commit")
@@ -1071,6 +1094,8 @@ def main() -> int:
         return cmd_carry(ctx)
     if args.command == "diff-id":
         return cmd_diff_id(ctx)
+    if args.command == "diff-since":
+        return cmd_diff_since(ctx, args.head, args.trunk)
     if args.command == "rules":
         return cmd_rules(ctx, args.since, args.accept_dropped, args.probe, args.rule)
     if args.command == "set":

@@ -104,6 +104,9 @@ _BECAUSE_CHARS = 600
 # branch; the definition holds the instruction.
 DELTA_REVIEW = "Review only what changed since an earlier review"
 WHOLE_REVIEW = "Review the whole diff again after an earlier review"
+# What of one git call's command line `claude-bp diff-since` gives its file names: within the
+# 32,767 characters Windows allows a command line, with room for the rest.
+PATHS_CHARS = 16_000
 _FENCE = re.compile(r"\s*(?:```|~~~)")
 
 # How each item begins on a merge's list, which is how the refusal knows whose it is.
@@ -706,12 +709,39 @@ def _review_brief(since: _Since | None, findings_file: str = "") -> str:
 
 def _delta_command(since: _Since) -> str:
     """The command that shows what changed from `since.head` to HEAD in the files the pull
-    request changes at either head, measured from the trunk's commit: the files are listed by
-    git as it runs, not in the brief, so no count of them outgrows it (a list of ~120 filled the
-    whole brief and the fence cut it unsaid). `-z` and `xargs -0` keep any name whole and
-    split a list past the command line's limit; Git Bash on Windows runs it as bash does."""
-    return (f"{{ git diff --name-only -z {since.trunk}...{since.head}; "
-            f"git diff --name-only -z {since.trunk}...HEAD; }} | xargs -0 git diff {since.head} HEAD --")
+    request changes at either head, measured from the trunk's commit: the files are listed as it
+    runs (`diff_since_paths`), not in the brief, so no count of them outgrows it (a list of ~120
+    filled the whole brief and the fence cut it unsaid). One plain command, not git: Claude Code
+    refused the compound git line it replaced, `{ git diff …; git diff …; } | xargs -0 git diff …`,
+    as too complex to verify in an isolated agent's tree, ten times in three chats (card 0209)."""
+    return f"claude-bp diff-since {since.head} --trunk {since.trunk}"
+
+
+def diff_since_paths(ctx: GitContext, head: str, trunk: str) -> list[str] | None:
+    """The files the pull request changes at `head` or at HEAD, each measured from `trunk`, in
+    git's order: a base merge or a rebase brings in none of the trunk's own. None where git cannot
+    say, a commit this clone does not have."""
+    found: dict[str, None] = {}
+    for tip in (head, "HEAD"):
+        out = _git(ctx, ["diff", "--name-only", "-z", f"{trunk}...{tip}"])
+        if out is None:
+            return None
+        found.update(dict.fromkeys(path for path in out.split("\0") if path))
+    return list(found)
+
+
+def diff_since_calls(head: str, paths: list[str]) -> list[list[str]]:
+    """The git calls that diff `paths` from `head` to HEAD, their names split so no call's list
+    passes `PATHS_CHARS`, as `xargs` split it before."""
+    calls: list[list[str]] = []
+    size = 0
+    for path in paths:
+        if not calls or size + len(path) + 1 > PATHS_CHARS:
+            calls.append(["git", "--no-pager", "diff", head, "HEAD", "--"])
+            size = 0
+        calls[-1].append(path)
+        size += len(path) + 1
+    return calls
 
 
 def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> str:

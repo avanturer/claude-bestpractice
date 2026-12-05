@@ -50,13 +50,15 @@ anything; the permission layer will refuse and it wastes a turn.
 ## After an earlier review
 
 The brief may open with one of two lines about a review of this branch that came back before
-you. They decide your scope, whatever the prompt says about it.
+you. They set your scope; a prompt that asks for more, the whole diff or a release's final
+review, widens it: the wider of the two wins, never the narrower.
 
 - **"Review only what changed since an earlier review"**: that review read the diff at the
   commit it names; you read what changed after it, with the command the brief gives, which lists
   the pull request's files itself. Every hunk of it is yours, and so is any code the hunk changes the behaviour
   of: callers, the tests that cover it, the invariants in `entities.yaml` it touches. Code
-  outside that reach was reviewed already; do not read it for findings. Each blocking finding
+  outside that reach was reviewed already; do not read it for findings unless the prompt asks
+  for the whole diff. Each blocking finding
   the brief quotes, and in the file it names where they did not all fit, is yours to check: fixed by what changed (say where), or still blocking and
   counted in your verdict. A fix that only silences a finding, by weakening its test or
   catching its error, is not a fix.

@@ -42,6 +42,23 @@ DELEGATION = ("Delegate only a question you cannot answer by reading: one agent 
               "never several reading the same files; code is written by bestpractice:implementer, "
               "a search is Explore's.")
 
+# Said after it, to every agent too (card 0209): Claude Code refused 239 compound git lines of
+# isolated agents in three chats (`cd … &&`, pipes, loops, `$(…)`), and ran a single
+# `git -C <path> …` line 154 times of 154.
+GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your tree or `git -C <path> …`: "
+             "never after `cd … &&` or `;`, inside `$(…)`, a pipe or a loop, which Claude Code "
+             "refuses an isolated agent.")
+# Said last, to every agent but the reviewer, whose reply is the gate's record and the next
+# reviewer's findings (decision 0154): agent replies of 4-10k characters filled the session.
+SHORT_REPORT = ("Reply short: the conclusion and what the session must act on; long material goes in "
+                "a file whose path you give.")
+
+
+def lead_for(kind: str) -> str:
+    """The plugin's own words an agent of `kind` starts with, before the fence."""
+    reviews = kind.rsplit(":", 1)[-1] == mergecheck.REVIEWER
+    return "\n".join((DELEGATION, GIT_PLAIN) + (() if reviews else (SHORT_REPORT,)))
+
 # The cards of the spawning session an agent is told of, and how much of each.
 CARDS_TOLD = 2
 CARD_CHARS = 400
@@ -109,7 +126,8 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
     scope = mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""),
                                      str(event.raw.get("agent_id") or ""))
 
-    parts = [scope, knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET - len(DELEGATION) - 1)]
+    lead = lead_for(str(event.raw.get("agent_type") or ""))
+    parts = [scope, knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET - len(lead) - 1)]
     try:
         parts.append(the_card_it_works_under(ctx, event.session_id))
     except Exception:  # noqa: BLE001 - the card is a hint; never fail a spawn over one
@@ -138,7 +156,7 @@ def main() -> None:
     hookio.emit_context("SubagentStart", brief,
                         limit=min(BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000 + len(scope),
                                   hookio.MAX_ADDITIONAL_CONTEXT_CHARS),
-                        lead=DELEGATION)
+                        lead=lead_for(str(event.raw.get("agent_type") or "")))
 
 
 if __name__ == "__main__":
