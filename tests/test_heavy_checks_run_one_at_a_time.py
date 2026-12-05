@@ -116,6 +116,42 @@ class TestHeavyChecksRunOneAtATime(unittest.TestCase):
         self.assertIn("test: passed on this tree while this waited, reused", out.read_text())
         self.assertEqual(["first"], self.order.read_text().split())
 
+    def test_a_run_that_waited_on_an_uncommitted_edit_runs_itself(self):
+        """The record names a clean tree; this tree's files are not that tree while an edit is
+        uncommitted, so the pass is not this one's."""
+        edited = self.repo / "a.txt"
+        edited.write_text("committed\n")
+        _git(self.repo, "add", "a.txt")
+        _git(self.repo, "commit", "-qm", "a file")
+        passed = self.scratch / "suite-passed"
+        tree = _git(self.repo, "rev-parse", "HEAD^{tree}")
+        self.holding("test-release-python", before=f"echo {tree} >> {passed};")
+        edited.write_text("edited, not committed\n")
+        second, out = self.start("test", f"echo second >> {self.order}", "--passed", str(passed))
+        self._until(lambda: "already running" in out.read_text())
+
+        self.release.touch()
+
+        self.assertEqual(0, second.wait(timeout=20))
+        self.assertNotIn("reused", out.read_text())
+        self.assertEqual(["first", "second"], self.order.read_text().split())
+
+    def test_a_run_that_waited_on_a_failed_holder_runs_itself(self):
+        passed = self.scratch / "suite-passed"
+        started = self.scratch / "started"
+        first, _ = self.start("test-release-python", f"touch {started}; while [ ! -e {self.release} ]; do sleep 0.05;"
+                                                     f" done; echo first >> {self.order}; exit 1")
+        self._until(started.exists)
+        second, out = self.start("test", f"echo second >> {self.order}", "--passed", str(passed))
+        self._until(lambda: "already running" in out.read_text())
+
+        self.release.touch()
+
+        self.assertEqual(1, first.wait(timeout=20))
+        self.assertEqual(0, second.wait(timeout=20))
+        self.assertNotIn("reused", out.read_text())
+        self.assertEqual(["first", "second"], self.order.read_text().split())
+
     def test_a_run_that_did_not_wait_runs_whatever_was_recorded(self):
         passed = self.scratch / "suite-passed"
         passed.write_text(_git(self.repo, "rev-parse", "HEAD^{tree}") + "\n")

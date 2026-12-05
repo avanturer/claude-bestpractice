@@ -32,9 +32,11 @@ A pass is remembered by what decided it: each of `--sources` as this tree commit
 passed, so the push after the release's `make replay` does not pay its ten minutes again (card
 0138). By content, never by time: calls the sessions made since are met by the next change.
 
-The trunk's verdicts are kept too, in the git common dir, by the trunk's `plugin/` tree and this
-file's content (`trunk_key`): the trunk changes once a release while this tree changes every
-edit, so only the calls the trunk has not yet been asked about are judged on its side.
+`--against` is read as a commit once, at the start, and that commit is what is unpacked and what
+the key names: a fetch while it runs cannot judge by one trunk and remember the pass under another.
+Neither side's verdicts are kept between runs: a shell line's verdict reads the disk (the
+repository's working trees, the directory's `.git`), so a kept one can be stale where a fresh run
+would refuse.
 """
 
 from __future__ import annotations
@@ -60,9 +62,6 @@ SHOWN = 30
 # The passes remembered, newest last, in the git common dir: every worktree of the clone shares them.
 PASSED = "replay-passed"
 PASSED_KEPT = 50
-# The trunk's verdicts, one file per trunk `plugin/` tree, the latest TRUNK_KEPT kept.
-TRUNK = "replay-trunk"
-TRUNK_KEPT = 3
 # What one worker holds at its peak: the gates it imports and its share of the calls. Measured on
 # 80,883 calls across 24 workers at 50-70 MB; rounded up, since a guess too high costs workers and
 # one too low costs the machine, which other sessions share.
@@ -230,7 +229,7 @@ def _tier_b(here: Path) -> Path:
 
 
 def tree_of(ref: str, into: Path) -> Path | None:
-    """`plugin/` as `ref` has it, unpacked under `into`; None where git cannot give it."""
+    """`plugin/` as the commit `ref` has it, unpacked under `into`; None where git cannot give it."""
     done = subprocess.run(["git", "archive", "--format=tar", ref, "plugin"], cwd=str(ROOT),
                           capture_output=True, timeout=120)
     if done.returncode != 0:
@@ -345,70 +344,20 @@ def _git(*args: str) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def sources_key(sources: list[str], against: str, days: float) -> str:
-    """What decides a replay's answer, as one hash: each source as HEAD has it and as `against`
-    has it, and the days read. "" where the sources carry uncommitted work or `against` cannot
-    be read, which is never remembered and never skipped."""
-    if not sources or _git("status", "--porcelain", "--", *sources) != "":
-        return ""
-    base = _git("rev-parse", "--verify", "-q", f"{against}^{{commit}}")
-    if not base:
+def commit_of(ref: str) -> str | None:
+    """The commit `ref` names now, read once a run; None where git cannot resolve it."""
+    return _git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}")
+
+
+def sources_key(sources: list[str], base: str | None, days: float) -> str:
+    """What decides a replay's answer, as one hash: each source as HEAD has it and as the commit
+    `base` has it, and the days read. "" where the sources carry uncommitted work or there is no
+    `base`, which is never remembered and never skipped."""
+    if not sources or not base or _git("status", "--porcelain", "--", *sources) != "":
         return ""
     held = [f"{path}\t{_git('rev-parse', '-q', '--verify', f'HEAD:{path}') or '-'}"
             f"\t{_git('rev-parse', '-q', '--verify', f'{base}:{path}') or '-'}" for path in sources]
     return hashlib.sha256("\n".join([f"days {days:g}", *held]).encode()).hexdigest()
-
-
-def trunk_key(against: str) -> str:
-    """What decides the trunk's verdicts on a call: its `plugin/` tree, and this file, whose
-    `judge` asks it; "" where `against` has no `plugin/` to read."""
-    tree = _git("rev-parse", "-q", "--verify", f"{against}:plugin")
-    if not tree:
-        return ""
-    return hashlib.sha256(tree.encode() + b"\0" + Path(__file__).read_bytes()).hexdigest()[:24]
-
-
-def _verdict_key(call: dict) -> str:
-    """A call as a kept verdict names it: its id, and for a write the file it lands in, which the
-    id leaves out and `redact.find` reads its grammar by."""
-    if not call.get("path"):
-        return call["id"]
-    return call["id"] + "@" + hashlib.sha256(call["path"].encode("utf-8", "surrogatepass")).hexdigest()[:12]
-
-
-def _trunk_file(against: str) -> Path | None:
-    common = _git("rev-parse", "--git-common-dir")
-    key = trunk_key(against)
-    return (ROOT / common / TRUNK / f"{key}.json") if common and key else None
-
-
-def trunk_verdicts(against: str) -> dict[str, str]:
-    """The verdicts `against` gave before, by `_verdict_key`: "" for a call let through, the
-    detector for one refused. Empty where none are kept or they cannot be read."""
-    where = _trunk_file(against)
-    try:
-        kept = json.loads(where.read_text(encoding="utf-8")) if where else {}
-    except (OSError, ValueError):
-        return {}
-    return kept if isinstance(kept, dict) else {}
-
-
-def keep_trunk_verdicts(against: str, verdicts: dict[str, str]) -> None:
-    """Keep `verdicts` for the next run, replacing the file whole, and drop all but the latest
-    TRUNK_KEPT trunks. Not kept is only slower, so a git dir that refuses the write is let be."""
-    where = _trunk_file(against)
-    if where is None:
-        return
-    try:
-        where.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(where.parent), prefix=where.name, suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(verdicts, handle)
-        os.replace(tmp, where)
-        for old in sorted(where.parent.glob("*.json"), key=lambda path: path.stat().st_mtime)[:-TRUNK_KEPT]:
-            old.unlink()
-    except OSError:
-        return
 
 
 def _passed_file() -> Path | None:
@@ -445,15 +394,16 @@ def main() -> int:
     if args.judge:
         print(json.dumps(judge(Path(args.judge[0]), Path(args.judge[1]))))
         return 0
-    key = sources_key(args.sources, args.against, args.days)
+    base = commit_of(args.against)
+    key = sources_key(args.sources, base, args.days)
     when = already_passed(key) if args.once else None
     if when is not None:
         print(f"replay: passed over these sources against {args.against}"
               + (f" at {when}" if when else "") + ", skipped ('make replay REPLAY_ONCE=' runs it again)")
         return 0
-    code = replayed(args)
+    code = replayed(args, base)
     # Remembered only where the sources the run read are still the ones the key names.
-    if code == 0 and key == sources_key(args.sources, args.against, args.days):
+    if code == 0 and key == sources_key(args.sources, base, args.days):
         remember(key)
     return code or 0
 
@@ -476,41 +426,28 @@ def _arguments() -> argparse.Namespace:
     return args
 
 
-def replayed(args) -> int | None:
-    """The replay itself: 0 where nothing new is refused, 1 where something is, and None where
-    it compared nothing (no calls, or no `--against`), which passes and is not remembered."""
+def replayed(args, base: str | None) -> int | None:
+    """The replay itself, against the commit `base` that `--against` named at the start: 0 where
+    nothing new is refused, 1 where something is, and None where it compared nothing (no calls, or
+    no `--against`), which passes and is not remembered."""
     calls = harvest(transcripts(args.days))
     if not calls:
         print(f"replay: no calls in the last {args.days:g} day(s) of transcripts here; nothing to ask")
         return None
     jobs = max(1, args.jobs) if args.jobs else workers(_cpus(), _available_kb())
     with tempfile.TemporaryDirectory(prefix="bp-replay-") as scratch:
-        base_root = tree_of(args.against, Path(scratch) / "base")
+        base_root = tree_of(base, Path(scratch) / "base") if base else None
         if base_root is None:
             mine, = asked([(ROOT, calls)], Path(scratch), jobs)
             theirs = None
         else:
-            mine, theirs = both_asked(calls, base_root, args.against, Path(scratch), jobs)
+            mine, theirs = asked([(ROOT, calls), (base_root, calls)], Path(scratch), jobs)
     by_id = {call["id"]: call for call in calls}
     told(mine, theirs, by_id, args)
     if theirs is None:
         print(f"replay: {args.against} could not be read, so nothing was compared")
         return None
     return compared(mine, theirs, by_id, args.against)
-
-
-def both_asked(calls: list[dict], base_root: Path, against: str, scratch: Path,
-               jobs: int) -> tuple[dict[str, str], dict[str, str]]:
-    """What this tree and `against` refuse, the trunk asked only about calls it has no verdict on
-    kept, and every verdict it gave on these calls kept for the next run."""
-    kept = trunk_verdicts(against)
-    unseen = [call for call in calls if _verdict_key(call) not in kept]
-    mine, new = asked([(ROOT, calls), (base_root, unseen)], scratch, jobs)
-    for call in unseen:
-        kept[_verdict_key(call)] = new.get(call["id"], "")
-    verdicts = {_verdict_key(call): kept[_verdict_key(call)] for call in calls}
-    keep_trunk_verdicts(against, verdicts)
-    return mine, {call["id"]: verdicts[_verdict_key(call)] for call in calls if verdicts[_verdict_key(call)]}
 
 
 def told(mine: dict[str, str], theirs: dict[str, str] | None, by_id: dict[str, dict], args) -> None:

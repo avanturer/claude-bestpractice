@@ -1,10 +1,11 @@
-"""The replay judges its calls across workers, both trees at once, and asks the trunk only about calls it has not
-seen (card 0185).
+"""The replay judges its calls across workers, both trees at once, against the trunk as it stood when the run
+began (card 0185).
 
 `make replay` took seventeen minutes over 80,883 calls on 05.12: one process a tree, each line asking
-git for the repository's working trees, and the trunk, unchanged since the release, judged again on
-every run. Driven on a throwaway clone whose gates are stubs that log each line they are asked about,
-and in which process, so what was asked, where and how often is read off the log.
+git for the repository's working trees. Neither side's verdicts are kept between runs: a shell line's
+verdict reads the disk, so a kept one could pass a replay that a fresh run fails. Driven on a throwaway
+clone whose gates are stubs that log each line they are asked about, and in which process, so what was
+asked, where and how often is read off the log.
 """
 from __future__ import annotations
 
@@ -17,15 +18,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from claude_bestpractice.hostos import remove_tree
+# First: it puts the plugin's library on the path, as `helpers` does.
 from test_the_replay_runs_once_per_gate_sources import ROOT, SOURCES, _git, clone_with_gates
+
+from claude_bestpractice.hostos import remove_tree
+
+
+def _git_out(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
 LINES = [f"ls {n}" for n in range(8)] + ["both refuse", "only the trunk refuses", "only here refuses"]
 
 
 def _gate(side: str, refused: str) -> str:
     """A pre-tool whose `guarded_state_named` logs `side`, its pid and the line, and refuses a line
-    holding `refused` or "both"; `_trees_of` logs each time it is asked."""
+    holding `refused` or "both"; `_trees_of` logs each time it is asked. With REPLAY_MOVE ("REPO SHA")
+    each line also moves REPO's origin/main to SHA, as a fetch during the run would."""
     return f'''import os
+import subprocess
 
 
 def _log(what):
@@ -39,6 +51,9 @@ def _trees_of(common):
 
 
 def guarded_state_named(line, here, tier_b, trees=None):
+    if os.environ.get("REPLAY_MOVE"):  # a fetch landing while the replay runs
+        repo, to = os.environ["REPLAY_MOVE"].split()
+        subprocess.run(["git", "-C", repo, "update-ref", "refs/remotes/origin/main", to], check=True)
     if trees is None:
         trees = _trees_of(tier_b.parent)
     _log(f"line {side} {{os.getpid()}} {{line}}")
@@ -53,7 +68,7 @@ def _replay_module():
     return module
 
 
-class TestTheReplayJudgesInParallelAndKeepsTheTrunk(unittest.TestCase):
+class TestTheReplayJudgesInParallel(unittest.TestCase):
     def setUp(self) -> None:
         self.repo = clone_with_gates(self, _gate("trunk", "only the trunk"))
         self.gate = self.repo / "plugin" / "bin" / "pre-tool"
@@ -73,12 +88,13 @@ class TestTheReplayJudgesInParallelAndKeepsTheTrunk(unittest.TestCase):
         with self.transcript.open("a", encoding="utf-8") as out:
             out.write(json.dumps(record) + "\n")
 
-    def replay(self, *flags: str) -> subprocess.CompletedProcess:
+    def replay(self, *flags: str, env: dict | None = None) -> subprocess.CompletedProcess:
         self.log.write_text("")
         return subprocess.run(
             [sys.executable, "tools/replay.py", *flags, "--sources", *SOURCES], cwd=self.repo,
             capture_output=True, text=True,
-            env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.config), "REPLAY_LOG": str(self.log)})
+            env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.config), "REPLAY_LOG": str(self.log),
+                 **(env or {})})
 
     def asked(self, kind: str, side: str) -> list[list[str]]:
         """Each logged `kind` ("line" or "trees") of `side`, as [pid, line]."""
@@ -87,7 +103,6 @@ class TestTheReplayJudgesInParallelAndKeepsTheTrunk(unittest.TestCase):
 
     def test_the_verdict_is_the_same_across_one_worker_and_several(self):
         one = self.replay("--jobs", "1")
-        remove_tree(self.common() / "replay-trunk")
         several = self.replay("--jobs", "4")
 
         self.assertEqual(1, one.returncode, one.stdout + one.stderr)
@@ -120,29 +135,36 @@ class TestTheReplayJudgesInParallelAndKeepsTheTrunk(unittest.TestCase):
         self.replay("--jobs", "1")
         self.assertEqual(1, len(self.asked("trees", "here")), self.log.read_text())
 
-    def test_the_trunk_is_asked_only_about_calls_it_has_not_seen(self):
+    def test_every_run_asks_both_trees_afresh(self):
+        """A Bash line's verdict reads the disk (the working trees, the directory's `.git`), so no
+        verdict is kept for the next run to trust."""
         first = self.replay()
-        self.assertEqual(len(LINES), len(self.asked("line", "trunk")))
-
         again = self.replay()
 
-        self.assertEqual([], self.asked("line", "trunk"))
-        self.assertEqual(len(LINES), len(self.asked("line", "here")), "this tree is always asked")
+        for side in ("here", "trunk"):
+            self.assertEqual(sorted(LINES), sorted(line for _, line in self.asked("line", side)), side)
         self.assertEqual((first.returncode, first.stdout), (again.returncode, again.stdout))
+        self.assertFalse((self.common() / "replay-trunk").exists())
 
-        self.add_call("a call made since")
-        self.replay()
-        self.assertEqual(["a call made since"], [line for _, line in self.asked("line", "trunk")])
+    def test_a_trunk_moved_during_the_run_does_not_mix_trunks(self):
+        """The trunk is read as a commit once, at the start: what is judged and the pass the run
+        remembers both name that commit, whatever a fetch does to origin/main meanwhile."""
+        trunk = _git_out(self.repo, "rev-parse", "origin/main")
+        self.gate.write_text(_gate("here", "only the trunk") + "# agrees with the trunk\n")
+        _git(self.repo, "commit", "-qam", "this tree agrees with the trunk")
+        head = _git_out(self.repo, "rev-parse", "HEAD")
 
-    def test_a_moved_trunk_is_asked_again(self):
-        self.replay()
-        _git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-
-        done = self.replay()
+        done = self.replay("--once", env={"REPLAY_MOVE": f"{self.repo} {head}"})
 
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-        # The trunk is now this tree's gate, so both sides log as "here": each line twice.
-        self.assertEqual(sorted(LINES * 2), sorted(line for _, line in self.asked("line", "here")))
+        self.assertEqual(head, _git_out(self.repo, "rev-parse", "origin/main"), "the fetch did not land")
+        self.assertEqual(sorted(LINES), sorted(line for _, line in self.asked("line", "trunk")))
+        _git(self.repo, "update-ref", "refs/remotes/origin/main", trunk)
+        self.assertIn("passed over these sources", self.replay("--once").stdout,
+                      "the pass was not remembered under the trunk it was judged against")
+        _git(self.repo, "update-ref", "refs/remotes/origin/main", head)
+        self.assertIn("distinct calls", self.replay("--once").stdout,
+                      "the pass was remembered under the trunk that landed during the run")
 
     def test_a_skip_says_when_the_sources_passed(self):
         _git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
