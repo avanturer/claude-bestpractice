@@ -133,8 +133,10 @@ def _opening(transcript_path: str) -> dict[str, Any] | None:
 
 def _as_kept(text: str) -> str:
     """A message as this record holds it, whichever way it came: the hook's copy and the
-    transcript's are compared in this form, or the opening is kept twice."""
-    text = text.strip()
+    transcript's are compared in this form, or the opening is kept twice. Past the cap its pastes
+    are cut first, so the words typed after a big one stay (card 0211); the tail only where the
+    typed words alone are over it."""
+    text = founder.pastes_shrunk(text.strip(), MESSAGE_CHARS)
     return text[:MESSAGE_CHARS] + CUT if len(text) > MESSAGE_CHARS else text
 
 

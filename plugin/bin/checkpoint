@@ -247,6 +247,16 @@ def _what_the_summary_keeps(ctx, rec) -> str:
     return "\n".join(told)
 
 
+def _shown(said: str) -> str:
+    """One of the founder's messages as the restore shows it: each paste one marked line, then
+    one line within `MAX_TURN_CHARS`. A head slice showed a paste's raw element and body, and
+    none of the words typed after it (card 0211)."""
+    from claude_bestpractice import plan
+
+    return plan.shorten(redact.scrub(redact.strip_control(founder.pastes_folded(said))),
+                        MAX_TURN_CHARS)
+
+
 def main() -> None:
     event = hookio.read_event()
     # A subagent's own compaction: Claude Code puts the agent's id in the payload beside the
@@ -282,14 +292,14 @@ def main() -> None:
         "",
         "## Opening request",
         "",
-        redact.scrub(redact.strip_control(opening))[:MAX_TURN_CHARS] or "(not captured)",
+        _shown(opening) or "(not captured)",
         "",
         "## Recent turns",
         "",
     ]
     if recent:
         for turn in recent:
-            lines.append(f"- {redact.scrub(redact.strip_control(turn))[:MAX_TURN_CHARS]}")
+            lines.append(f"- {_shown(turn)}")
     else:
         lines.append("- (no message of the founder's kept for this chat)")
 
