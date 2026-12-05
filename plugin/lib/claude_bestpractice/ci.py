@@ -616,6 +616,11 @@ def run(ctx: GitContext, push: bool = False) -> int:
 
     from . import evidence
 
+    if push:
+        # A hook of ours an older version stamped is replaced from inside its own push, as
+        # `record-green` replaces one from before this mode: a session waiting on a pass is sent
+        # back to `git push`, and only a session start rewrote the hook (card 0166).
+        refresh(ctx)
     ran_on = evidence.tree_hash(ctx)
     if not ran_on and not push:
         print("claude-bestpractice: this tree has uncommitted work, and a pass over it could spare "
@@ -623,6 +628,27 @@ def run(ctx: GitContext, push: bool = False) -> int:
               file=sys.stderr)
         return 1
     command = push_check(ctx)
+    refused = _not_run(command, ctx.worktree_root, push)
+    if refused is not None:
+        return refused
+    spelled = " ".join(command)
+    print(f"claude-bestpractice: running `{spelled}`, the check `git push` runs here", flush=True)
+    code = _in_its_own_group([*_one_at_a_time_argv(), *command], ctx.worktree_root)
+    if code != 0:
+        evidence.record_run(ctx, command, passed=False)
+        print(f"recorded a FAILED run: {spelled} on {ctx.branch}")
+        print(f"  {evidence._run_path(ctx)}")
+        print(f"claude-bestpractice: `{spelled}` FAILED (exit {code}); recorded as a failed run "
+              "of this branch, and the push runs it again", file=sys.stderr)
+        return code
+    _say_green(ctx, command, evidence.record_green(ctx, command, ran_on=ran_on), ran_on)
+    return 0
+
+
+def _not_run(command: list[str], root: Path, push: bool) -> int | None:
+    """Why `run` runs nothing here, said, and its exit status; None when the check can run."""
+    import sys
+
     if not command and push:
         # Allowed, and the reason is a true statement rather than a swallowed failure, as the
         # hook's last tier says it.
@@ -634,7 +660,7 @@ def run(ctx: GitContext, push: bool = False) -> int:
         print("claude-bestpractice: nothing to run: no `make check` target and no test_command "
               "here, and the push runs nothing either.")
         return 0
-    missing = _missing_runner(command, ctx.worktree_root)
+    missing = _missing_runner(command, root)
     if missing and push:
         # The hook's own refusal, as its baked tier says it where the plugin cannot run.
         module = _module_run(command)
@@ -650,17 +676,14 @@ def run(ctx: GitContext, push: bool = False) -> int:
         print(f"claude-bestpractice: {missing}, so the push's check cannot run here. Nothing is "
               "recorded; the push refuses for the same reason.", file=sys.stderr)
         return 1
+    return None
+
+
+def _say_green(ctx: GitContext, command: list[str], cleared: bool, ran_on: str) -> None:
+    """What a watched pass put on record, as `record-green` said it, and whether it spares a push."""
+    from . import evidence
+
     spelled = " ".join(command)
-    print(f"claude-bestpractice: running `{spelled}`, the check `git push` runs here", flush=True)
-    code = _in_its_own_group([*_one_at_a_time_argv(), *command], ctx.worktree_root)
-    if code != 0:
-        evidence.record_run(ctx, command, passed=False)
-        print(f"recorded a FAILED run: {spelled} on {ctx.branch}")
-        print(f"  {evidence._run_path(ctx)}")
-        print(f"claude-bestpractice: `{spelled}` FAILED (exit {code}); recorded as a failed run "
-              "of this branch, and the push runs it again", file=sys.stderr)
-        return code
-    cleared = evidence.record_green(ctx, command, ran_on=ran_on)
     print(f"recorded green: {spelled} on {ctx.branch}")
     print(f"  {evidence._green_path(ctx)}")
     if cleared:
@@ -678,7 +701,6 @@ def run(ctx: GitContext, push: bool = False) -> int:
     else:
         print(f"claude-bestpractice: `{spelled}` passed, but the tree moved while it ran, so "
               "it spares no push: `claude-bp-ci run` again on the commit to push")
-    return 0
 
 
 def _missing_runner(command: list[str], root: Path) -> str:
