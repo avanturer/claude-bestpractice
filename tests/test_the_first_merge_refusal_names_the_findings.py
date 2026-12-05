@@ -58,7 +58,7 @@ class TheFirstRefusalNamesTheFindings(DiffCase):
         self.unaccepted({"src/app.py": "x = 1\n"})
         said = self.refused()
         self.assertIn("no `+merge`", said)
-        self.assertNotIn("the final check found", said)
+        self.assertNotIn("The final check found", said)
 
 
 if __name__ == "__main__":
