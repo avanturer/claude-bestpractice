@@ -7,7 +7,6 @@ replacing the file rather than rewriting it, since the shell running it reads it
 
 from __future__ import annotations
 
-import json
 import os
 import shlex
 import subprocess
@@ -15,7 +14,8 @@ import sys
 import unittest
 
 from helpers import BIN, RepoCase, git
-from test_a_pass_is_written_by_the_run_that_watched_it import GREEN, SWITCHES_OFF, PushGateCase
+import test_a_pass_is_written_by_the_run_that_watched_it as card
+from test_a_pass_is_written_by_the_run_that_watched_it import PushGateCase
 
 CLI = BIN / "claude-bp-ci"
 
@@ -108,41 +108,22 @@ class TestTheHooksRunTakesNoCommand(RepoCase):
 
 class TestAClaudeCodeAboveTheCommandIsEnough(PushGateCase):
     """Card 0166, criterion 7: a session's line that carries neither `CLAUDECODE` nor `CLAUDE_PID`
-    is still under Claude Code when a CLI Claude Code's registry lists is above it."""
+    is still under Claude Code when a CLI Claude Code's registry lists is above it. The card's own
+    test, run with only that registry entry: this test's process, the parent of every line."""
 
-    def a_registered_cli_above(self) -> dict:
-        """No Claude Code variable, and this test's process listed as a live CLI: the parent of
-        every line `shell` runs."""
+    the_gate_stands = card.TestASessionCannotSwitchThePushGateOff.the_gate_stands
+    test_no_spelling_switches_it_off_with_only_the_cli_above = unittest.skipUnless(
+        os.path.isdir("/proc/self"), "the ancestry is read from /proc")(
+        card.TestASessionCannotSwitchThePushGateOff.test_no_spelling_switches_it_off_without_the_founders_word)
+
+    def under_claude_code(self) -> dict:
         from claude_bestpractice import claude_process
 
-        config = self.tmp / "claude-config"
-        (config / claude_process.REGISTRY).mkdir(parents=True)
-        pid = os.getpid()
-        (config / claude_process.REGISTRY / f"{pid}.json").write_text(json.dumps({
-            "pid": pid, "sessionId": "a-live-session", "cwd": str(self.repo),
-            "procStart": claude_process.start_time(pid),
-            "pidDomain": claude_process.pid_domain()}), encoding="utf-8")
-        self.assertNotIn("CLAUDECODE", os.environ, "precondition: the suite runs outside a session")
-        self.assertNotIn(claude_process.PID_ENV, os.environ, "precondition")
-        return {"CLAUDE_CONFIG_DIR": str(config)}
-
-    @unittest.skipUnless(os.path.isdir("/proc/self"), "the ancestry is read from /proc")
-    def test_no_spelling_switches_it_off_with_only_the_cli_above(self):
-        from claude_bestpractice import ci
-
-        self.the_check(GREEN)
-        above = self.a_registered_cli_above()
-        switched, unsaid = [], []
-        for line in SWITCHES_OFF:
-            self.assertEqual(0, self.cli("local").returncode)
-            said = self.shell(line, env=above)
-            if not (ci.installed(self.ctx()) and not ci.declined(self.ctx())):
-                switched.append(line)
-            elif "pre_push off" not in said.stdout + said.stderr:
-                unsaid.append(line)
-        self.assertEqual([], switched, "these lines switched the push gate off with no word")
-        self.assertEqual([], unsaid, "these refusals did not name the word they need")
-
+        env = card.TestASessionCannotSwitchThePushGateOff.under_claude_code(self)
+        for name in ("CLAUDECODE", claude_process.PID_ENV):
+            self.assertNotIn(name, os.environ, "precondition: the suite runs outside a session")
+            env.pop(name)
+        return env
 
 if __name__ == "__main__":
     unittest.main()
