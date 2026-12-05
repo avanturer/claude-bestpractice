@@ -1158,6 +1158,8 @@ class Carried:
         self.held: list[str] = []
         self.ignored_joined = 0
         self.ignored_file = ""
+        self.ignored_put_back = False
+        self.dropping: list[str] = []
         self.left: list[str] = []
         self.config = ""
         self.unstaged: list[str] = []
@@ -1179,7 +1181,9 @@ def _main_records(main: Path) -> tuple[list[str], bool]:
                           "--untracked-files=all", "--", *asked])
     untracked, config_changed = [], False
     for entry in out.split("\0"):
-        if entry == f"?? {base}/{IGNORED}" or entry.startswith(f"?? {base}/{IGNORED}.carry-"):
+        # ` M`: tracked once a carry's commit reached the trunk, then edited by a `--ignore` here.
+        if entry in (f"?? {base}/{IGNORED}", f" M {base}/{IGNORED}") or entry.startswith(
+                f"?? {base}/{IGNORED}.carry-"):
             untracked.append(f"{base}/{IGNORED}")
         elif entry.startswith("?? "):
             untracked.append(entry[3:])
@@ -1267,72 +1271,202 @@ def _decisions_in(path: Path) -> dict | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+def _committed_decisions(main: Path) -> tuple[bytes | None, dict]:
+    """The main checkout's `adoption-ignored.json` as its commit has it, None where no commit
+    has it, and the decisions those bytes hold by `_key` ({} where they do not read)."""
+    committed = _git_bytes(main, ["show", f"HEAD:{store.TIER_A_DIRNAME}/{IGNORED}"])
+    parsed = None
+    if committed is not None:
+        with contextlib.suppress(ValueError):
+            parsed = json.loads(committed.decode("utf-8-sig"))
+    if not isinstance(parsed, dict):
+        return committed, {}
+    return committed, {_key(key): value for key, value in parsed.items() if isinstance(key, str)}
+
+
+def _main_decisions(main: Path, committed: bytes | None, base: dict) -> str:
+    """What becomes of the main checkout's own `adoption-ignored.json`: "take" it; leave it as
+    "none" (not there, as its commit has it, or an edit staged there, the founder's); or leave it
+    and name it, "unreadable" or "drops", where it lacks a decision its commit has: put back to the
+    commit, that removal by the founder's hand would be undone."""
+    rel = f"{store.TIER_A_DIRNAME}/{IGNORED}"
+    path = main / rel
+    if not hostos.exists(path):
+        return "none"
+    if committed is not None:
+        try:
+            if path.read_bytes() == committed or _git_bytes(main, ["show", f":{rel}"]) != committed:
+                return "none"
+        except OSError:
+            return "none"
+    record = _decisions_in(path)
+    if record is None:
+        return "unreadable"
+    if set(base) - {_key(key) for key in record if isinstance(key, str)}:
+        return "drops"
+    return "take"
+
+
 def _ignore_decisions_carriable(main: Path, tree: Path) -> bool:
-    """Whether a carry would join anything of the main checkout's leave-alone decisions: some
-    copy there reads, and this tree's own file, where it has one, reads too."""
+    """Whether a carry would join anything of the main checkout's leave-alone decisions: its own
+    file is one to take, or some aside there reads, and this tree's own file, where it has one,
+    reads too."""
     folder, own = main / store.TIER_A_DIRNAME, tree / store.TIER_A_DIRNAME / IGNORED
     if hostos.exists(own) and _decisions_in(own) is None:
         return False
-    copies = [folder / IGNORED, *folder.glob(f"{IGNORED}.carry-*")]
-    return any(_decisions_in(path) is not None for path in copies if hostos.exists(path))
+    if _main_decisions(main, *_committed_decisions(main)) == "take":
+        return True
+    return any(_decisions_in(path) is not None for path in folder.glob(f"{IGNORED}.carry-*")
+               if hostos.exists(path))
+
+
+def _rename_onto_free(source: Path, target: Path) -> bool:
+    """Rename `source` to `target` where nothing holds `target`, never over it: False where
+    something does. `os.replace` replaces, and a check before it races what lands between: an
+    aside that did not read, or a `--ignore`, was overwritten (review of card 0155)."""
+    if hostos.windows():
+        try:
+            os.rename(source, target)  # Windows refuses a name something holds
+        except FileExistsError:
+            return False
+        return True
+    try:
+        os.link(source, target)
+    except FileExistsError:
+        return False
+    except OSError:  # a filesystem without hard links: the check, and its race, is all there is
+        if hostos.exists(target):
+            return False
+        hostos.replace(source, target)
+        return True
+    hostos.unlink(source)
+    return True
 
 
 def _leave_unreadable(main: Path, path: Path, done: Carried) -> None:
     """An aside that does not read stays in the main checkout, back under its own name where
-    nothing has taken it since, and is named: the founder's to fix by hand."""
-    home = main / store.TIER_A_DIRNAME / IGNORED
-    if not hostos.exists(home):
-        with contextlib.suppress(OSError):  # left under the aside name, which is named instead
-            hostos.replace(path, home)
-            path = home
+    nothing holds it, and is named: the founder's to fix by hand."""
+    with contextlib.suppress(OSError):  # left under the aside name, which is named instead
+        if _rename_onto_free(path, main / store.TIER_A_DIRNAME / IGNORED):
+            path = main / store.TIER_A_DIRNAME / IGNORED
     done.unreadable.append(path.relative_to(main).as_posix())
 
 
-def _set_aside_ignore_decisions(main: Path) -> list[Path]:
-    """The main checkout's `adoption-ignored.json`, renamed to a name of its own beside it, and
-    every aside a broken carry left: a `--ignore` landing meanwhile writes a fresh file the next
-    carry takes, and no entry is lost."""
+def _aside(folder: Path) -> None:
+    """The main checkout's `adoption-ignored.json` renamed to the first of `.carry-<pid>`,
+    `.carry-<pid>-2`, … beside it that nothing holds: a pid comes round again."""
+    stem = f"{IGNORED}.carry-{os.getpid()}"
+    for count in range(1, 1000):
+        try:
+            if _rename_onto_free(folder / IGNORED, folder / (stem if count == 1 else f"{stem}-{count}")):
+                return
+        except OSError:  # gone already: another carry took it, or none was there
+            return
+
+
+def _put_back_decisions(folder: Path, committed: bytes) -> bool:
+    """The committed bytes written where the main checkout's file was, onto a name nothing holds:
+    a `--ignore` that landed meanwhile is set aside too, and taken with the rest."""
+    import tempfile
+
+    for _attempt in range(5):
+        try:
+            handle, name = tempfile.mkstemp(prefix=f".{IGNORED}.", dir=str(folder))
+        except OSError:
+            return False
+        temp = Path(name)
+        try:
+            with os.fdopen(handle, "wb") as out:
+                out.write(committed)
+            os.chmod(temp, 0o644)
+            if _rename_onto_free(temp, folder / IGNORED):
+                return True
+        except OSError:
+            return False
+        finally:
+            hostos.unlink(temp)
+        _aside(folder)
+    return False
+
+
+def _set_aside_ignore_decisions(main: Path, take: bool, committed: bytes | None
+                                ) -> tuple[list[Path], bool]:
+    """Every aside of the main checkout's leave-alone decisions: its own file, where `take`,
+    renamed to a name of its own beside it, and those a broken carry left. A `--ignore` landing
+    meanwhile writes a fresh file the next carry takes, and no entry is lost. A file a commit has is
+    put back to those bytes; whether it was, second."""
     folder = main / store.TIER_A_DIRNAME
-    with contextlib.suppress(OSError):  # gone already: another carry took it, or none was there
-        hostos.replace(folder / IGNORED, folder / f"{IGNORED}.carry-{os.getpid()}")
-    return sorted(folder.glob(f"{IGNORED}.carry-*"))
+    put_back = False
+    if take:
+        _aside(folder)
+        if committed is not None:
+            put_back = _put_back_decisions(folder, committed)
+    return sorted(folder.glob(f"{IGNORED}.carry-*")), put_back
 
 
-def _joined(own: dict, records: list[dict], done: Carried) -> dict:
-    """`own` with each entry of `records` it lacks; an entry it has keeps its value."""
-    known = {_key(key) for key in own if isinstance(key, str)}
+_NONE = object()
+
+
+def _joins(held: object, value: object, committed: object) -> bool:
+    """Whether the main checkout's entry `value` is taken over what the tree holds (`held`) given
+    what its commit has (`committed`); `_NONE` where there is nothing. One its commit has as it
+    stands is not; one the tree lacks is; one the tree holds only where the tree still has the
+    commit's value, so a change the tree made itself keeps the tree's."""
+    if value == committed:
+        return False
+    return held is _NONE or (held != value and committed is not _NONE and held == committed)
+
+
+def _joined(own: dict, base: dict, records: list[dict], done: Carried) -> dict:
+    """`own` with each entry of `records` that `_joins` it, under the spelling `own` has."""
+    spelled = {_key(key): key for key in own if isinstance(key, str)}
     for record in records:
-        fresh = {_key(key): value for key, value in record.items()
-                 if isinstance(key, str) and _key(key) not in known}
-        own.update(fresh)
-        known.update(fresh)
-        done.ignored_joined += len(fresh)
+        for key, value in ((_key(raw), value) for raw, value in record.items() if isinstance(raw, str)):
+            name = spelled.setdefault(key, key)
+            if _joins(own.get(name, _NONE), value, base.get(key, _NONE)):
+                own[name] = value
+                done.ignored_joined += 1
     return own
 
 
-def _carry_ignore_decisions(main: Path, tree: Path, done: Carried) -> str:
-    """The main checkout's leave-alone decisions joined into this tree's own file: an entry the
-    tree already has keeps the tree's value. The path to stage, or "" when there was none."""
-    rel = f"{store.TIER_A_DIRNAME}/{IGNORED}"
-    own = _decisions_in(tree / rel) if hostos.exists(tree / rel) else {}
-    if own is None:
-        done.unreadable.append(rel)
-        return ""
+def _read_asides(main: Path, asides: list[Path], done: Carried) -> list[tuple[Path, dict]]:
+    """Each aside that reads, with its decisions; one that does not is left and named."""
     read = []
-    for path in _set_aside_ignore_decisions(main):
+    for path in asides:
         record = _decisions_in(path)
         if record is None:
             _leave_unreadable(main, path, done)
         else:
             read.append((path, record))
+    return read
+
+
+def _carry_ignore_decisions(main: Path, tree: Path, done: Carried) -> str:
+    """The main checkout's leave-alone decisions no commit there has, joined into this tree's own
+    file (an entry the tree changed itself keeps the tree's value); a file a commit has is put back
+    to it. The path to stage, or "" when nothing was joined."""
+    rel = f"{store.TIER_A_DIRNAME}/{IGNORED}"
+    own = _decisions_in(tree / rel) if hostos.exists(tree / rel) else {}
+    if own is None:
+        done.unreadable.append(rel)
+        return ""
+    committed, base = _committed_decisions(main)
+    state = _main_decisions(main, committed, base)
+    named = {"unreadable": done.unreadable, "drops": done.dropping}.get(state)
+    if named is not None:
+        named.append(rel)
+    asides, done.ignored_put_back = _set_aside_ignore_decisions(main, state == "take", committed)
+    read = _read_asides(main, asides, done)
     if not read:
         return ""
-    store.write_json(tree / rel, _joined(own, [record for _path, record in read], done),
-                     mode=0o644)
+    before = done.ignored_joined
+    joined = _joined(own, base, [record for _path, record in read], done)
+    if done.ignored_joined > before:
+        store.write_json(tree / rel, joined, mode=0o644)
+        done.ignored_file = rel
     for path, _record in read:
         hostos.unlink(path)
-    done.ignored_file = rel
-    return rel
+    return done.ignored_file
 
 
 def _carry_record(main: Path, tree: Path, rel: str, done: Carried) -> str:
@@ -1385,17 +1519,16 @@ def carry(ctx: GitContext) -> Carried:
                                      capture_output=True, timeout=120).returncode != 0:
             done.unstaged = staged
         if config_changed:
-            done.config = _put_back_config(main)
+            done.config = _put_back_config(main, *_config_put_back(main))
     return done
 
 
-def _put_back_config(main: Path) -> str:
-    """"put back" or "founder's", or "" when it matches its commit after all. Read again right
-    before it is written, and written only over the bytes judged, so a `claude-bp set` landing
-    meanwhile stays."""
+def _put_back_config(main: Path, judged: bytes | None, committed: bytes | None) -> str:
+    """"put back" or "founder's", or "" when it matches its commit after all, as `_config_put_back`
+    judged it. Read again right before it is written, and written only over the bytes judged, so a
+    `claude-bp set` landing meanwhile stays."""
     from . import config
 
-    judged, committed = _config_put_back(main)
     if judged is None:
         return ""
     if committed is None:
@@ -1416,9 +1549,13 @@ def _carried_lines(done: Carried) -> list[str]:
              for kind, paths in done.moved.items() if paths]
     lines += [f"  {old} is another record under a name this tree holds: carried as {new}"
               for old, new in done.renamed]
+    main_copy = "put back to its commit" if done.ignored_put_back else "removed"
     if done.ignored_file:
         lines.append(f"joined {done.ignored_joined} leave-alone decision(s) into this tree's "
-                     f"{IGNORED}, staged; the main checkout's copy removed")
+                     f"{IGNORED}, staged; the main checkout's copy {main_copy}")
+    elif done.ignored_put_back:
+        lines.append(f"{IGNORED} in the main checkout put back to its commit: this tree or that "
+                     "commit already holds every decision it added")
     if done.held:
         lines.append(f"{len(done.held)} record(s) this tree already holds byte for byte: removed "
                      "from the main checkout")
@@ -1436,6 +1573,10 @@ def _left_lines(done: Carried) -> list[str]:
     if done.unreadable:
         lines.append(f"left as it is, it does not read as a JSON object: {', '.join(done.unreadable)}; "
                      "fix it by hand, then run `claude-bp carry` again")
+    if done.dropping:
+        lines.append(f"left as it is, it lacks leave-alone decision(s) its commit has: "
+                     f"{', '.join(done.dropping)}; a removal reaches a commit only from a worktree: "
+                     "make it in this tree's copy, then `git checkout -- <path>` in the main checkout")
     if done.unstaged:
         lines.append("moved but not staged, `git add` refused: " + ", ".join(done.unstaged))
     if done.config == "put back":
