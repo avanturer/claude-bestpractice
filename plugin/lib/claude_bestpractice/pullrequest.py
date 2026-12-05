@@ -1009,6 +1009,116 @@ def outstanding(ctx: GitContext) -> list[dict[str, Any]]:
     return live
 
 
+def superseded(ctx: GitContext, rows: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+    """{branch: the record superseding it} for each open pull request in `rows` (`outstanding` where
+    none are given) whose head an open, non-draft pull request into the same base carries.
+
+    A session folded #58, #63 and #73 into #77 and every board went on calling all four ready to
+    merge (#501). Carried is git ancestry, each head read as `_tip` reads it: no content compared,
+    so a squash or a cherry-pick is not read. "The same base" is `into`, `base` where a record
+    has none: a stack's lower pull request is what the one above is opened onto, and lands first
+    (decision 0109). A draft is paused work (decision 0024): it is shown superseded, it supersedes
+    nothing. The one named is itself not superseded (a chain names its top), and of two at one
+    commit the newer carries the older. A head this clone has no ref for makes no claim either way.
+
+    Read every minute by the founder's glance: no git at all unless two records share a base, then
+    one `for-each-ref` for every head, one `merge-base --independent` per base, and
+    `--is-ancestor` only for a head under two tops or more, or a draft's. {} where git cannot say.
+    """
+    groups = _sharing_a_base(outstanding(ctx) if rows is None else rows)
+    if not groups:
+        return {}
+    found: dict[str, dict[str, Any]] = {}
+    try:
+        tips = _tips(ctx, [row for group in groups for row in group])
+        for group in groups:
+            found.update(_superseded_in(ctx, group, tips))
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return found
+
+
+def _sharing_a_base(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """`rows` by the base each goes into (`into`, `base` where a record has none), only the bases
+    two or more go into, one of them no draft."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        groups.setdefault(str(row.get("into") or row.get("base") or ""), []).append(row)
+    return [group for group in groups.values()
+            if len(group) > 1 and not all(row.get("draft") for row in group)]
+
+
+def _tips(ctx: GitContext, rows: list[dict[str, Any]]) -> dict[str, str]:
+    """{branch: its head} for `rows`, as `_tip` reads one (the remote's copy first, then this
+    clone's branch), in one git call. A branch git has no ref for is left out."""
+    from .gitctx import _run
+
+    wanted = {str(row.get("branch") or ""): (f"refs/remotes/origin/{row.get('branch')}",
+                                             f"refs/heads/{local_branch(row)}")
+              for row in rows if row.get("branch")}
+    refs: dict[str, str] = {}
+    listed = _run(["for-each-ref", "--format=%(objectname) %(refname)",
+                   *sorted({ref for pair in wanted.values() for ref in pair})],
+                  ctx.worktree_root, check=False)
+    for entry in listed.splitlines():
+        sha, _, ref = entry.partition(" ")
+        refs[ref] = sha
+    heads = {branch: refs.get(remote) or refs.get(local) for branch, (remote, local) in wanted.items()}
+    return {branch: head for branch, head in heads.items() if head}
+
+
+def _superseded_in(ctx: GitContext, group: list[dict[str, Any]],
+                   tips: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """`superseded` for one base's records."""
+    known = sorted((row for row in group if tips.get(str(row.get("branch") or ""))),
+                   key=lambda row: float(row.get("opened_at") or 0), reverse=True)
+    # Each commit an open non-draft pull request stands at, owned by the newest one there.
+    owner: dict[str, dict[str, Any]] = {}
+    for row in known:
+        if not row.get("draft"):
+            owner.setdefault(tips[str(row["branch"])], row)
+    tops = _tops(ctx, list(owner)) if len(known) > 1 else []
+    found: dict[str, dict[str, Any]] = {}
+    for row in known:
+        top = _carrying(ctx, row, tips[str(row["branch"])], tops)
+        if top and owner[top] is not row:
+            found[str(row["branch"])] = owner[top]
+    return found
+
+
+def _tops(ctx: GitContext, heads: list[str]) -> list[str]:
+    """Those of `heads` no other contains, in the order given: one git call, none for one head."""
+    from .gitctx import _run
+
+    if len(heads) < 2:
+        return heads
+    independent = set(_run(["merge-base", "--independent", *heads], ctx.worktree_root,
+                           check=False).split())
+    return [head for head in heads if head in independent]
+
+
+def _carrying(ctx: GitContext, row: dict[str, Any], tip: str, tops: list[str]) -> str:
+    """The first of `tops` that contains `tip`, "" where none does. A non-draft's head is one
+    of the heads `tops` were read from, so with one top no git call is needed for it."""
+    from .gitctx import is_ancestor
+
+    if tip in tops or not tops:
+        return tip if tip in tops else ""
+    if len(tops) == 1 and not row.get("draft"):
+        return tops[0]
+    return next((top for top in tops if is_ancestor(ctx, tip, top)), "")
+
+
+def superseded_state(row: dict[str, Any], by: dict[str, Any]) -> str:
+    """What a superseded pull request's row says in place of "ready to merge": which one carries
+    it, and the command that closes it (the plugin closes nothing itself)."""
+    def named(record: dict[str, Any]) -> str:
+        return f"#{record['number']}" if record.get("number") else str(record.get("branch") or "?")
+
+    closing = row.get("number") or row.get("branch") or ""
+    return f"superseded by {named(by)}, close it: gh pr close {closing}"
+
+
 def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float]]:
     """Branches carrying unmerged commits that no pull request here has ever been about.
 
@@ -1855,12 +1965,15 @@ def line(ctx: GitContext) -> str:
     live = outstanding(ctx)
     if not live:
         return ""
+    folded = superseded(ctx, live)
     shown = []
-    for row in on_board(ctx):
+    for row in live[:BOARD_ROWS]:
         named = f"#{row['number']}" if row.get("number") else str(row.get("branch", ""))
         state = "blocked" if row.get("blockers") else "ready to merge"
         if row.get("draft"):
             state = "draft"
+        if row.get("branch") in folded:
+            state = superseded_state(row, folded[str(row["branch"])])
         shown.append(f"{named} on {row.get('branch', '')} ({state}){opened_by(ctx, row)}")
     more = f" (+{len(live) - BOARD_ROWS} more)" if len(live) > BOARD_ROWS else ""
     return "OPEN PULL REQUESTS: " + "; ".join(shown) + more
