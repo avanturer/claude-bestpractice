@@ -1,6 +1,5 @@
 # Decisions
 
-- [0172] One agent per card, and the planner where the merge gate sees risk or a bug has no named cause — `.claude/decisions/0172-one-agent-per-card-and-the-planner-where-the-merge-gate-sees-risk.md`
 - [0173] An implementer never pushes; the session that started it integrates and pushes once — `.claude/decisions/0173-an-implementer-never-pushes-the-session-that-started-it-int.md`
 - [0174] The Stop asks GitHub by number about one pull request the trunk left open, and a head is read in any shell shape — `.claude/decisions/0174-the-stop-asks-github-by-number-about-one-pull-request-the-tr.md`
 - [0175] The state gate reads each word where it acts, and a sibling is read in its own config dir's registry — `.claude/decisions/0175-the-state-gate-reads-each-word-where-it-acts-and-a-sibling-i.md`
@@ -11,4 +10,5 @@
 - [0181] A record the main checkout holds and no commit has is moved into a worktree by claude-bp carry — `.claude/decisions/0181-a-record-the-main-checkout-holds-and-no-commit-has-is-moved.md`
 - [0182] What a start keeps only for status is worked out when status reads it — `.claude/decisions/0182-what-a-start-keeps-only-for-status-is-worked-out-when-status.md`
 - [0183] The card a session holds for this tree takes what it writes, and the founder is told at the turn's end — `.claude/decisions/0183-the-card-a-session-holds-for-this-tree-takes-what-it-writes.md`
-- ... 151 older, see `.claude/decisions/`
+- [0184] A pass is written only by the process that ran the check, and `claude-bp-ci off` asks for the word in any line shape — `.claude/decisions/0184-a-pass-is-written-by-the-run-that-watched-it-and-off-needs-the-word-in-any-shape.md`
+- ... 152 older, see `.claude/decisions/`

@@ -34,13 +34,17 @@ from claude_bestpractice import __version__, ci, config, hookio  # noqa: E402
 from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
 
 
-def _argv(ran: str) -> list[str]:
-    """The command the hook hands over as one string, back as the list it ran: the baked tier
-    shell-quotes it, and split on spaces a quoted argument came apart into a command nobody runs."""
-    try:
-        return shlex.split(ran)
-    except ValueError:
-        return ran.split()
+def _under_claude_code() -> bool:
+    """Whether a Claude Code session started this command: its variables are on the environment,
+    or a CLI its registry lists is above this process (`claude_process`). `CLAUDECODE` alone
+    counts too, though an IDE sets it in its own terminals: there the founder says `pre_push off`
+    once, the safe direction. A session that strips both and reparents itself away is the
+    escape card 0166 names and does not close."""
+    from claude_bestpractice import claude_process
+
+    if os.environ.get("CLAUDECODE") or os.environ.get(claude_process.PID_ENV):
+        return True
+    return any(claude_process.registered(pid) for pid in claude_process.ancestors(os.getpid()) or ())
 
 
 def main() -> int:
@@ -64,6 +68,11 @@ def main() -> int:
     )
     parser.add_argument("--off", action="store_true", help="with `github`, switch it back off")
     parser.add_argument(
+        "--push", action="store_true",
+        help="with `run`, the pre-push hook's run: over uncommitted work too, its pass stamped "
+             "with no tree",
+    )
+    parser.add_argument(
         "--print-test-command",
         action="store_true",
         help="print the project's own test command, for the pre-push hook to run",
@@ -76,57 +85,36 @@ def main() -> int:
         parser.error(f"--off goes with `github` (claude-bp-ci github --off switches hosted CI "
                      f"off), not with `{args.command}`. The pre-push hook comes out with: "
                      "claude-bp-ci off")
-    ctx = resolve_for_cli()
+    if args.push and args.command != "run":
+        parser.error(f"--push goes with `run` (the pre-push hook's run), not with `{args.command}`")
+    try:
+        ctx = resolve_for_cli()
+    except Exception as unread:  # noqa: BLE001 - the hook's run refuses; never a push unchecked
+        if not args.push:
+            raise
+        # The hook's run, in a repository this program cannot read (no git on its PATH): the
+        # check never started, and a push it was to check is refused, as the hook's own tiers
+        # refuse one whose runner is gone.
+        print(f"claude-bestpractice: the push's check could not run here ({unread}).\n"
+              "Refusing the push rather than reporting a check that never happened.\n"
+              "Fix the environment, or push with --no-verify.", file=sys.stderr)
+        return 1
 
-    if args.command == "record-green":
-        # Called by the pre-push hook after the project's own checks passed. The plugin
-        # ran them and saw the exit code, which is the same standard the Stop gate uses —
-        # and until #83 that observation was discarded, so the one session able to merge
-        # was asked for evidence only a session in the branch's own tree could create.
-        from claude_bestpractice import evidence
-
-        # Prints. A command that performs no visible action, changes no state the caller
-        # can see and says nothing is indistinguishable from a failing one — which is
-        # exactly how it was reported: "whether record-green is broken or whether I am
-        # calling it wrong; that ambiguity is itself the report" (#152).
-        ran = _argv(args.ran) or ["pre-push"]
-        # Stamped with the tree the hook read before its run, handed over in the environment:
-        # read now, a commit that landed during the run was recorded green unchecked. A hook
-        # body from before card 0159 sets no start of its own: it stamps the tree the push's
-        # environment carries in the variable, if it carries one (still only one equal to the
-        # tree at record time, `evidence._the_tree_that_ran`), and otherwise no tree, so its
-        # green spares no push. `ci.refresh` rewrites it at the next session start.
-        cleared = evidence.record_green(ctx, ran, ran_on=os.environ.get(ci.RAN_ON_VARIABLE, ""))
-        where = evidence._green_path(ctx)
-        print(f"recorded green: {' '.join(ran)} on {ctx.branch}")
-        print(f"  {where}")
-        if cleared:
-            print("  cleared the recorded failure for this branch")
-        elif evidence.red(ctx):
-            # The one sentence every surface says it with, which names the run that clears
-            # it: "only that same command passing" named none a session could make (#287).
-            print(f"  a recorded failure REMAINS: {evidence.red_problem(ctx)}")
-        return 0
-
-    if args.command == "record-run":
-        # Called by the pre-push hook when the project's own checks FAILED. The plugin ran
-        # them and saw the exit code; throwing that away is why three surfaces reported "no
-        # test run has ever been observed on this branch" about a branch whose full suite
-        # had just run for fourteen minutes in this very hook (#198).
-        #
-        # A fact, not a blocker. The red ledger is not used here on purpose: it holds a
-        # merge until THE SAME COMMAND passes, and the hook's command is routinely not the
-        # gate's — the hook runs `make test`, the gate drives `pytest` directly when it
-        # can. A failure banked there could be cleared by neither, and a `--no-verify`
-        # push removes the one later hook run that might have.
-        from claude_bestpractice import evidence
-
-        ran = _argv(args.ran) or ["pre-push"]
-        evidence.record_run(ctx, ran, passed=False)
-        print(f"recorded a FAILED run: {' '.join(ran)} on {ctx.branch}")
-        print(f"  {evidence._run_path(ctx)}")
-        print("  this does not block a merge; what blocks is what the gate itself ran")
-        return 0
+    if args.command in ci.HOOK_ONLY:
+        # The pre-push hook's old bookkeeping: a pass, or a failed run, reported by a second
+        # process that any process could start, so whatever line reached it put a run nobody
+        # watched on record (decision 0013). It records nothing now, whoever calls it; the hook
+        # runs its check through `run --push`, which records what it watched (card 0166). A hook
+        # body from before that still calls it and records nothing, so it is rewritten here, from
+        # inside the push it is running: the next push records its run, and a merge waiting on a
+        # pass is not sent back to a push that can never give one. `refresh` touches only a hook
+        # of ours stamped with another version, and replaces the file rather than rewriting it.
+        ci.refresh(ctx)
+        print(f"claude-bestpractice: `claude-bp-ci {args.command}` records nothing: a run goes on "
+              "record only from the process that ran it and read its exit code.\n"
+              "  `claude-bp-ci run` runs, now, the check `git push` runs here and records what it "
+              "saw; `git push` runs it and records it too.", file=sys.stderr)
+        return 1
 
     if args.command == "green-covers-tree":
         # Exit 0 only when the suite was observed green on EXACTLY this tree. The hook
@@ -147,15 +135,16 @@ def main() -> int:
         return 0 if covered else 1
 
     if args.command == "tree-hash":
-        # The tree a green of the hook's run is stamped with, read before the run starts; nothing
-        # when uncommitted work is in it.
+        # The tree a run's green is stamped with, read before the run starts; nothing when
+        # uncommitted work is in it. A hook body from before card 0166 reads it; the current one
+        # leaves it to `run --push`.
         from claude_bestpractice import evidence
 
         print(evidence.tree_hash(ctx))
         return 0
 
     if args.command == "run":
-        return ci.run(ctx)
+        return ci.run(ctx, push=args.push)
 
     if args.print_test_command:
         # The hook needs the SAME command the Stop gate resolves, or the two disagree
@@ -178,6 +167,13 @@ def main() -> int:
         return 0
 
     if args.command == "off":
+        # Under Claude Code the founder's word, in whatever shape the line reached this verb:
+        # `pre-tool` reads the plain spelling only, and `v=off; claude-bp-ci $v`, `bash -c`,
+        # `xargs` or an interpreter's subprocess took the gate out with no word (card 0166). Their
+        # own terminal, with no Claude Code above the command, needs none (decision 0006).
+        if _under_claude_code() and config.asked_for(ctx, config.PUSH_GATE) != "off":
+            print(ci.OFF_REFUSAL, file=sys.stderr)
+            return 1
         _, note = ci.remove(ctx)
         # Spent on use, like every word of the founder's: one `pre_push off` takes the gate
         # out once, and a session wanting it out again asks again (decision 0006). From

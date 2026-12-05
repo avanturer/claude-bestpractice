@@ -151,20 +151,23 @@ class TestTheHooksGreenIsOfTheTreeItRanOn(PushCase):
 
     def test_a_recorder_that_names_no_start_stamps_no_tree(self):
         """A hook body from before this card calls `record-green` without the tree it began on;
-        its stamp would be the one read after its run."""
+        its stamp would be the one read after its run. Since card 0166 that call records
+        nothing at all, so no stamp of any tree is on record and the push runs again."""
         from claude_bestpractice import evidence
 
         self.write("src/app.py", "x = 1\n")
         self.commit("the app")
         recorded = self.cli("record-green", "make check")
-        self.assertEqual(0, recorded.returncode, recorded.stdout + recorded.stderr)
-        self.assertEqual("", (evidence.last_green(self.ctx()) or {}).get("tree"))
+        self.assertNotEqual(0, recorded.returncode, recorded.stdout + recorded.stderr)
+        self.assertIsNone(evidence.last_green(self.ctx()))
+        self.assertNotEqual(0, self.cli("green-covers-tree").returncode)
 
 
 class TestTheRecorderIsStillTheHooksAlone(RepoCase):
-    """The hook hands `record-green` the tree it read before its check in the environment, never
-    as a flag: a flag's value before the verb was read as the verb by the gate that refuses a
-    session's `record-green`. In the environment, the verb is still the first word."""
+    """A hook from before card 0166 handed `record-green` the tree it read before its check in the
+    environment, never as a flag: a flag's value before the verb was read as the verb by the gate
+    that refuses a session's `record-green`. In the environment, the verb is still the first
+    word. The current hook hands nothing over: the plugin's run reads the tree itself."""
 
     def bash(self, command: str) -> subprocess.CompletedProcess:
         return self.run_hook("pre-tool", {
@@ -184,12 +187,16 @@ class TestTheRecorderIsStillTheHooksAlone(RepoCase):
         proc = self.bash(f"export {ci.RAN_ON_VARIABLE}=H && {CLI} record-green 'make check'")
         self.assertEqual("deny", self.hook_decision(proc))
 
-    def test_the_hook_hands_it_over_in_the_environment(self):
+    def test_the_hook_hands_no_tree_over_and_asks_the_plugin_to_run(self):
+        """The tree a pass is stamped with is read by the process that runs the check, as the
+        check begins (`ci.run`), so nothing outside it says which tree that was."""
         from claude_bestpractice import ci
 
         body = ci.hook_body(self.ctx())
-        self.assertIn(f'{ci.RAN_ON_VARIABLE}="$_cbp_ran_on" ', body)
+        self.assertNotIn(ci.RAN_ON_VARIABLE, body)
         self.assertNotIn("--ran-on", body)
+        self.assertNotIn("record-green", body)
+        self.assertIn(" run --push", body)
 
 
 if __name__ == "__main__":

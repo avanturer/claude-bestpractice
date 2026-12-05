@@ -64,17 +64,19 @@ FOUNDER_OS_DISPLACED_NAME = "pre-push.founder-os-original"
 # across the session start that would otherwise put the hook straight back.
 DECLINED_NAME = "pre-push-declined"
 CI_VARIABLE = "CLAUDE_BESTPRACTICE_CI"
-# The tree the hook read as its check began, handed to its `record-green`; unset, no tree is
-# stamped and the green spares no push (card 0159).
+# The variable a hook from before card 0166 handed its `record-green` the tree in. That verb records
+# nothing now; the name stays for the tests that hold `pre-tool` refusing it in front of the verb.
 RAN_ON_VARIABLE = "CLAUDE_BESTPRACTICE_RAN_ON"
 WORKFLOW = ".github/workflows/check.yml"
 
-# The verbs only the hook may call. `git push` starts the hook and the hook calls these once
-# it has watched the checks run; no tool call of a session's ever starts the hook, so a
-# session calling one is writing down an observation nobody made. It was approved as one of
-# this plugin's own commands, and a green recorded that way cleared a red suite's record and
-# let this hook, which skips a tree on record as green, wave a red `make check` out (decision
-# 0013: a failure may be remembered, a pass never).
+# The verbs the hook once called to report what it had watched. A session calling one wrote down
+# an observation nobody made: a green recorded that way cleared a red suite's record and let this
+# hook, which skips a tree on record as green, wave a red `make check` out (decision 0013: a
+# failure may be remembered, a pass never). `pre-tool` read the line for them and missed every
+# shape it did not spell out, so since card 0166 they record nothing, whoever calls them: the hook
+# asks `claude-bp-ci run --push` to run its check, and the process that reads the exit code writes
+# the record. `pre-tool` still refuses the plain spelling, with the sentence naming the run that
+# counts.
 HOOK_ONLY = ("record-green", "record-run")
 
 # How the program is spelled on a command line: bare on PATH, by path, or behind the
@@ -116,9 +118,9 @@ def forged_refusal(verb: str, test_command: list[str]) -> str:
 
     run = shlex.join(test_command) if test_command else ""
     return (
-        f"claude-bestpractice: `claude-bp-ci {verb}` is the pre-push hook's bookkeeping, "
-        "called once the hook has watched this project's checks run. From a session it "
-        "records a run nobody observed — and a green on record is what lets that hook skip "
+        f"claude-bestpractice: `claude-bp-ci {verb}` was the pre-push hook's bookkeeping, and "
+        "it records nothing now, whoever calls it: a run goes on record only from the process "
+        "that ran it and read its exit code, and a green on record is what lets that hook skip "
         "the suite on the next push.\n"
         "  A run counts when this plugin watched it: `claude-bp-ci run` runs, now, the check "
         "`git push` runs here and records it, so the push of that commit runs it no more; the "
@@ -198,18 +200,18 @@ _reap() {{
 }}
 trap '_reap; exit 143' HUP INT TERM
 
-# One heavy run on the machine at a time: three to eight sessions pushing at once each ran the
-# whole suite beside the others, and the machine they share starved. The run waits for the one
-# before it and says for whom; with the plugin's runner gone it runs as before.
-_cbp_serial=""
+# Whether this plugin's copy can run here, asked before any check runs: its runner, run with
+# nothing to run, holds nothing and exits 0. Never read off the check's exit status, where a red
+# check would fall through to a second run. Where it can, the plugin runs the push's check, one
+# heavy run on the machine at a time, and records what it watched; where its copy is gone (an
+# update's cleanup) or has no interpreter, the shell's tiers below run the check and record
+# nothing.
+_cbp_plugin=""
 if __ONE_AT_A_TIME__ >/dev/null 2>&1; then
-    _cbp_serial=1
+    _cbp_plugin=1
 fi
 
 _cbp_run() {{
-    if [ -n "$_cbp_serial" ]; then
-        set -- __ONE_AT_A_TIME__ "$@"
-    fi
     if [ -z "$_cbp_setsid" ]; then
         "$@"
         return $?
@@ -279,9 +281,17 @@ if __GREEN_COVERS__ >/dev/null 2>&1; then
     exit 0
 fi
 
-# The tree as the check starts, which is the one its green is stamped with: read after the run,
-# a commit that landed while it ran was recorded green and its push skipped (card 0159).
-_cbp_ran_on="$(__TREE_HASH__ 2>/dev/null || true)"
+# The plugin runs the push's check and writes down what it watched, a pass stamped with the tree
+# read as the check began: the process that reads the exit code is the one that records it, so no
+# second process reports a result anyone could report (card 0166). In its own group, as every
+# check here, so the trap's kill reaches it and it stops its check's group in turn. Not behind
+# __ONE_AT_A_TIME__ again: it already waits on the machine's one heavy run, and nested, that wait
+# never ends.
+if [ -n "$_cbp_plugin" ]; then
+    _status=0
+    _cbp_run __PUSH_RUN__ || _status=$?
+    exit "$_status"
+fi
 
 # The project's own fast gate where its Makefile names one, `check-fast`: the same checks with
 # the suite across processes. Its serial `make check` is for the release to run once, and run
@@ -293,11 +303,6 @@ fi
 if [ -f Makefile ] && grep -q "^$_cbp_target:" Makefile; then
     _status=0
     _cbp_run make "$_cbp_target" || _status=$?
-    if [ "$_status" -eq 0 ]; then
-        __RECORD_GREEN__ "make $_cbp_target" >/dev/null 2>&1 || true
-        exit 0
-    fi
-    __RECORD_RUN__ "make $_cbp_target" >/dev/null 2>&1 || true
     exit "$_status"
 fi
 
@@ -310,11 +315,7 @@ _cmd="$(claude-bp-ci --print-test-command 2>/dev/null || true)"
 if [ -n "$_cmd" ]; then
     _status=0
     _cbp_run sh -c "$_cmd" || _status=$?
-    if [ "$_status" -ne 0 ]; then
-        __RECORD_RUN__ "$_cmd" >/dev/null 2>&1 || true
-        exit "$_status"
-    fi
-    __RECORD_GREEN__ "$_cmd" >/dev/null 2>&1 || true
+    exit "$_status"
 fi
 
 # There used to be a `claude-bp-doctor` tier here, and it was wrong twice over. Proving
@@ -358,23 +359,13 @@ elif [ -n "$_module" ] && ! "$_runner" -c "import $_module" >/dev/null 2>&1; the
     _remedy="Install it ($_runner -m pip install $_module), or name the command this project runs as test_command in .claude/claude-bestpractice/config.json and run 'claude-bp-ci local',"
 fi
 if [ -z "$_missing" ]; then
-    # NOT `exec`. It replaced the shell, which was harmless while passing or failing was
-    # this hook's only job — and silently dropped the second job the moment it had one.
-    # #84 added recording to the two literal tiers of the template and never reached this
-    # one, which is generated here and is the tier that fires for any project with a
-    # detected runner and no `check:` target. That is most of them (#87).
     # Captured off the command, never read back after an `if`: a condition that fails
     # with no `else` leaves $? at 0, and the first version of this recorded the failure
-    # and then exited 0 — a push refused for fifty releases sailed through.
+    # and then exited 0 — a push refused for fifty releases sailed through. Recorded by
+    # nothing: this tier runs only where the plugin cannot, and a run is on record only from
+    # the plugin's process that watched it (card 0166).
     _status=0
     _cbp_run sh -c {quoted} || _status=$?
-    if [ "$_status" -eq 0 ]; then
-        __RECORD_GREEN__ {quoted} >/dev/null 2>&1 || true
-        exit 0
-    fi
-    # The run happened and it failed, which is a fact about this branch. Thrown away
-    # until #198: three surfaces then said nothing had ever run here.
-    __RECORD_RUN__ {quoted} >/dev/null 2>&1 || true
     exit "$_status"
 fi
 
@@ -386,52 +377,28 @@ exit 1"""
 NO_RUNNER_TIER = "# (no test runner was detectable in this project at install time)"
 
 
-def _recorder() -> str:
-    """The command that records a green pre-push run, with absolute paths baked in.
-
-    A green run this plugin executed itself is evidence by the same standard the Stop gate
-    uses (decision 0004) — the plugin ran the project's declared command and saw the exit
-    code. It was being thrown away: `record_green` was reachable only from the Stop gate,
-    which writes for the branch of the tree the SESSION occupies, so a suite run in the
-    branch's own worktree, and the one this very hook runs on every push, counted for
-    nothing. The session that merges stands in the main checkout by this plugin's own
-    design, so the last merge blocker asked it for evidence it could not produce (#83).
+def _push_run() -> str:
+    """The command the hook runs its check through: this plugin's `run` in the hook's mode, which
+    runs the push's check, reads its exit code and records what it watched (card 0166).
 
     Absolute, because a git hook runs with a stripped environment and cannot rely on
-    `claude-bp-ci` being on PATH — the same reason the test command is baked rather than
-    resolved. Failure is swallowed: recording is bookkeeping, and a push that passed its
-    checks must never be refused because the bookkeeping did not land.
+    `claude-bp-ci` being on PATH, the same reason the test command is baked rather than resolved.
+    The hook used to run the check itself and then call `record-green` or `record-run` to report
+    it, and any process could make that call: what a caller says passed is no evidence (decision
+    0013), and the reading of shell lines that kept sessions from it missed every shape it did not
+    spell out.
     """
     import sys
     from shlex import quote
 
-    recorder = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
-    # The tree the hook read before its check ran (`_tree_reader`): stamped with the tree read
-    # after, a commit that landed during the run was recorded green unchecked (card 0159). In the
-    # environment, not a flag: a flag's value before the verb was read as the verb by the gate
-    # that refuses a session's `record-green`, and after it argparse before 3.12 refused the run.
-    return (f'{RAN_ON_VARIABLE}="$_cbp_ran_on" '
-            f"{quote(sys.executable)} {quote(str(recorder))} record-green")
-
-
-def _run_recorder() -> str:
-    """The command that records a run this hook watched FAIL.
-
-    The same standard as `_recorder` and the same swallowed failure, for the opposite
-    outcome. Only the observation is banked, never a blocker: what a failed run is allowed
-    to do here is stop three surfaces claiming that nothing ever ran on this branch (#198).
-    """
-    import sys
-    from shlex import quote
-
-    recorder = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
-    return f"{quote(sys.executable)} {quote(str(recorder))} record-run"
+    program = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
+    return f"{quote(sys.executable)} {quote(str(program))} run --push"
 
 
 def _green_check() -> str:
     """The command that answers whether this exact tree was already proven green.
 
-    Absolute for the same reason as `_recorder`, and its FAILURE is the safe answer: the
+    Absolute for the same reason as `_push_run`, and its FAILURE is the safe answer: the
     hook only skips when this exits 0, so a missing interpreter, a stripped environment or
     an unreadable record all mean the suite runs.
     """
@@ -440,17 +407,6 @@ def _green_check() -> str:
 
     checker = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
     return f"{quote(sys.executable)} {quote(str(checker))} green-covers-tree"
-
-
-def _tree_reader() -> str:
-    """The command that prints the tree a green of this run is stamped with, read before the
-    check starts, as `run` reads `ran_on`. Absolute as `_recorder` is; its failure prints
-    nothing, and a green stamped with no tree spares no push."""
-    import sys
-    from shlex import quote
-
-    reader = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
-    return f"{quote(sys.executable)} {quote(str(reader))} tree-hash"
 
 
 def hook_body(ctx: GitContext | None = None) -> str:
@@ -486,10 +442,8 @@ def hook_body(ctx: GitContext | None = None) -> str:
             quoted=quote(joined),
         )
     body = HOOK_TEMPLATE.replace("__TEST_COMMAND__", rendered)
-    body = body.replace("__RECORD_GREEN__", _recorder())
-    body = body.replace("__RECORD_RUN__", _run_recorder())
+    body = body.replace("__PUSH_RUN__", _push_run())
     body = body.replace("__GREEN_COVERS__", _green_check())
-    body = body.replace("__TREE_HASH__", _tree_reader())
     body = body.replace("__ONE_AT_A_TIME__", _one_at_a_time())
     return body.replace("__VERSION__", __version__)
 
@@ -499,7 +453,7 @@ ONE_AT_A_TIME = "one-at-a-time"
 
 
 def _one_at_a_time() -> str:
-    """The command the hook puts in front of its checks, absolute as `_recorder` is. Run with
+    """The command the hook puts in front of its checks, absolute as `_push_run` is. Run with
     nothing after its `--`, it holds nothing and exits 0: the hook's probe that it can run."""
     from shlex import quote
 
@@ -642,7 +596,7 @@ def push_check(ctx: GitContext) -> list[str]:
     return list(config.load(ctx).test_command or [])
 
 
-def run(ctx: GitContext) -> int:
+def run(ctx: GitContext, push: bool = False) -> int:
     """`claude-bp-ci run`: the push's check, run now as the hook runs it, and recorded as the
     hook records it, so the push of this commit skips its run (card 0156).
 
@@ -651,23 +605,47 @@ def run(ctx: GitContext) -> int:
     does, so it is the hook's standard. Only on a committed tree, stamped with the tree read as it
     began (`ran_on`): a pass over work no commit holds, or over a tree that moved while it ran,
     spares no push.
+
+    `push` is the pre-push hook's own run (`claude-bp-ci run --push`, card 0166): the hook asks
+    for it instead of running its check and reporting the result, so what goes on record is what
+    this process watched. It runs over uncommitted work too, as the push always did, and a pass
+    there is stamped with no tree; it never runs a command its caller names, only `push_check`,
+    because a pass of `true` would count for the merge.
     """
     import sys
 
     from . import evidence
 
     ran_on = evidence.tree_hash(ctx)
-    if not ran_on:
+    if not ran_on and not push:
         print("claude-bestpractice: this tree has uncommitted work, and a pass over it could spare "
               "no push: a push carries commits. Commit it, then `claude-bp-ci run`.",
               file=sys.stderr)
         return 1
     command = push_check(ctx)
+    if not command and push:
+        # Allowed, and the reason is a true statement rather than a swallowed failure, as the
+        # hook's last tier says it.
+        print("claude-bestpractice: nothing to run — no 'make check' target and no test runner\n"
+              "was detectable here. Run 'claude-bp-ci local' once this project has a suite.",
+              file=sys.stderr)
+        return 0
     if not command:
         print("claude-bestpractice: nothing to run: no `make check` target and no test_command "
               "here, and the push runs nothing either.")
         return 0
     missing = _missing_runner(command, ctx.worktree_root)
+    if missing and push:
+        # The hook's own refusal, as its baked tier says it where the plugin cannot run.
+        module = _module_run(command)
+        remedy = (f"Install it ({command[0]} -m pip install {module}), or name the command this "
+                  "project runs as test_command in .claude/claude-bestpractice/config.json and run "
+                  "'claude-bp-ci local'," if module and missing.endswith(f"import {module}") else
+                  "Fix the environment, run 'claude-bp-ci local' if the runner changed,")
+        print(f"claude-bestpractice: {missing}, so this project's suite could not run.\n"
+              "Refusing the push rather than reporting a check that never happened.\n"
+              f"{remedy} or push with --no-verify.", file=sys.stderr)
+        return 1
     if missing:
         print(f"claude-bestpractice: {missing}, so the push's check cannot run here. Nothing is "
               "recorded; the push refuses for the same reason.", file=sys.stderr)
@@ -677,13 +655,26 @@ def run(ctx: GitContext) -> int:
     code = _in_its_own_group([*_one_at_a_time_argv(), *command], ctx.worktree_root)
     if code != 0:
         evidence.record_run(ctx, command, passed=False)
+        print(f"recorded a FAILED run: {spelled} on {ctx.branch}")
+        print(f"  {evidence._run_path(ctx)}")
         print(f"claude-bestpractice: `{spelled}` FAILED (exit {code}); recorded as a failed run "
               "of this branch, and the push runs it again", file=sys.stderr)
         return code
-    evidence.record_green(ctx, command, ran_on=ran_on)
+    cleared = evidence.record_green(ctx, command, ran_on=ran_on)
+    print(f"recorded green: {spelled} on {ctx.branch}")
+    print(f"  {evidence._green_path(ctx)}")
+    if cleared:
+        print("  cleared the recorded failure for this branch")
+    elif evidence.red(ctx):
+        # The one sentence every surface says it with, which names the run that clears it:
+        # "only that same command passing" named none a session could make (#287).
+        print(f"  a recorded failure REMAINS: {evidence.red_problem(ctx)}")
     if evidence.green_covers_tree(ctx, command=command):
         print(f"claude-bestpractice: `{spelled}` passed and is on record for this commit: its "
               "push runs it no more")
+    elif not ran_on:
+        print(f"claude-bestpractice: `{spelled}` passed over uncommitted work, so it spares no "
+              "push")
     else:
         print(f"claude-bestpractice: `{spelled}` passed, but the tree moved while it ran, so "
               "it spares no push: `claude-bp-ci run` again on the commit to push")
@@ -776,8 +767,13 @@ def refresh(ctx: GitContext) -> bool:
     if not current or current == __version__:
         return False
     _carry_the_displaced_hook(ctx)
+    from . import store
+
     try:
-        hook_path(ctx).write_text(hook_body(ctx), encoding="utf-8")
+        # Replaced, never rewritten in place: `record-green` refreshes the hook from inside a push
+        # that hook is running (card 0166), and a shell reads its script as it goes, so the same
+        # file rewritten under it would run whatever stands at its offset in the new body.
+        store.atomic_write(hook_path(ctx), hook_body(ctx), mode=0o755)
         _make_executable(hook_path(ctx))
     except OSError:
         return False
