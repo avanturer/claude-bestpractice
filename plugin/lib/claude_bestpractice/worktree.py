@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from . import claude_process, hostos, store
@@ -656,6 +657,150 @@ def _lag(tree: Path, trunk: str) -> tuple[int, int]:
     if code != 0 or len(numbers) != 2 or not all(number.isdigit() for number in numbers):
         return 0, 0
     return int(numbers[0]), int(numbers[1])
+
+
+# One fetch of the trunk after a merge, inside pr-opened's fifteen seconds, which may already have
+# spent ten asking GitHub whether the merge is its own (decision 0185).
+_FETCH_SECONDS = 4.0
+# The fast-forward itself: a merge's few files. Stopped with SIGTERM past it, so git drops its locks.
+_FOLLOW_SECONDS = 8.0
+
+
+def follow_the_trunk(ctx: GitContext, others: list) -> str:
+    """Bring the clone's trunk level with GitHub's after a merge the gate let through: one fetch
+    of it, then a fast-forward of the local branch, in the tree that has it out or, where none
+    has, of the ref alone. What stops it, for the chat that merged; "" where it followed, was
+    level already, or the clone names no remote trunk.
+
+    `gh pr merge` merges on GitHub and fetches nothing, and a chat that merged all night left
+    the clone's `main` at the commit it had when it began, and every chat starting there on it
+    (#500). Decision 0061 levels only at a session start in the main checkout, which such a chat
+    never makes again. `others` are the live sessions of every other chat: one standing in the
+    tree with the trunk out keeps it, as 0061 keeps it, since its files would change under it.
+    Never over a commit the trunk lacks, never over a change to a tracked file, staged or not,
+    and never over an untracked or ignored file the trunk would write. With GitHub out of reach
+    the trunk followed is the one this clone last fetched.
+    """
+    found = the_trunk(ctx)
+    name, remote = found.name, found.remote
+    if not name or not remote:
+        return ""
+    _fetch_the_trunk(ctx, name, remote)
+    ahead, behind = _branch_lag(main_checkout(ctx), name, remote)
+    if not behind:
+        return ""
+    stays = f"Local `{name}` stays {behind} commit(s) behind `{remote}`"
+    if ahead:
+        return (f"{stays}: it has {ahead} commit(s) of its own `{remote}` does not, and nothing "
+                "here merges, rebases or resets it.")
+    tree = next((path for path, branch, state in _trees_as_git_lists_them(ctx)
+                 if branch == name and state != _PRUNABLE), None)
+    if tree is None:
+        return _move_the_ref(ctx, name, remote, stays)
+    return _follow_in(ctx, tree, remote, stays, others)
+
+
+def _fetch_the_trunk(ctx: GitContext, name: str, remote: str) -> None:
+    """One fetch of the trunk into `remote`, from the main checkout, never prompting, stopped
+    with SIGTERM past `_FETCH_SECONDS` so git drops its locks. Whatever it answers, the trunk
+    followed is the one this clone then holds."""
+    from . import mergecheck
+
+    origin = remote[:-len(name) - 1] if remote.endswith("/" + name) else ""
+    if origin:
+        mergecheck._run(replace(ctx, worktree_root=main_checkout(ctx)),
+                        ["git", "fetch", "-q", "--no-tags", origin,
+                         f"+refs/heads/{name}:refs/remotes/{remote}"], _FETCH_SECONDS, None)
+
+
+def _branch_lag(where: Path, name: str, remote: str) -> tuple[int, int]:
+    """(commits the local branch `name` has that `remote` lacks, commits it lacks); (0, 0)
+    where git cannot say."""
+    from .gitctx import _status
+
+    code, counted = _status(["rev-list", "--left-right", "--count",
+                             f"refs/heads/{name}...refs/remotes/{remote}"], where)
+    numbers = counted.split()
+    if code != 0 or len(numbers) != 2 or not all(number.isdigit() for number in numbers):
+        return 0, 0
+    return int(numbers[0]), int(numbers[1])
+
+
+def _follow_in(ctx: GitContext, tree: Path, remote: str, stays: str, others: list) -> str:
+    """Fast-forward `tree`, which has the trunk out, to `remote`; why not, or ""."""
+    from . import mergecheck
+
+    held = hostos.resolve(tree)
+    there = [record.session_id for record in others if hostos.resolve(Path(record.worktree)) == held]
+    if there:
+        return (f"{stays}: another chat's session ({there[0]}) is in {tree}, which has it out, "
+                "and its files would change under it. A session starting there with none other "
+                "in it, or the next merge, brings it level.")
+    changed = _changed_tracked(tree)
+    if changed is None:
+        return ""
+    if changed:
+        return (f"{stays}: {tree} holds uncommitted changes to {', '.join(changed[:3])}"
+                f"{' and more' if len(changed) > 3 else ''}. Commit or set them aside, then "
+                f"`git -C {tree} merge --ff-only {remote}`.")
+    # `--no-overwrite-ignore`, as 0061: git writes over an ignored file the trunk now tracks
+    # without a word, and refuses over an untracked one.
+    merged = mergecheck._run(replace(ctx, worktree_root=Path(tree)),
+                             ["git", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet",
+                              remote], _FOLLOW_SECONDS, None)
+    if merged is not None and merged.returncode == 0:
+        return ""
+    said = merged.stderr if merged is not None else ""
+    reason = next((line for line in said.splitlines() if line.strip()), "it did not finish in time")
+    return (f"{stays}: `git -C {tree} merge --ff-only {remote}` was refused: "
+            f"{reason.strip()[:160]}")
+
+
+def _move_the_ref(ctx: GitContext, name: str, remote: str, stays: str) -> str:
+    """Fast-forward `refs/heads/<name>`, which no tree has out, to `remote`: only from the
+    commit it was measured at, so one that moved in the meantime is not written over."""
+    from .gitctx import _status
+
+    code, old = _status(["rev-parse", "--verify", "-q", f"refs/heads/{name}"], ctx.worktree_root)
+    code_new, new = _status(["rev-parse", "--verify", "-q", f"refs/remotes/{remote}"],
+                            ctx.worktree_root)
+    if code != 0 or code_new != 0 or not old or not new:
+        return ""
+    if _status(["merge-base", "--is-ancestor", old, new], ctx.worktree_root)[0] != 0:
+        return ""
+    moved = subprocess.run(["git", "update-ref", "-m", f"fast-forward to {remote} after a merge",
+                            f"refs/heads/{name}", new, old], cwd=str(ctx.worktree_root),
+                           capture_output=True, encoding="utf-8", errors="surrogateescape",
+                           timeout=30)
+    if moved.returncode == 0:
+        return ""
+    reason = next((line for line in moved.stderr.splitlines() if line.strip()), "git refused")
+    return f"{stays}: `git update-ref refs/heads/{name}` was refused: {reason.strip()[:160]}"
+
+
+def _changed_tracked(tree: Path | str) -> list[str] | None:
+    """The tracked files `tree` holds a change to, staged or not, conflicted or deleted; None
+    where git cannot say. Untracked files are not counted: git refuses a fast-forward over one
+    it would write, and a main checkout carrying `.claude/` would otherwise never move."""
+    try:
+        proc = subprocess.run(["git", "status", "--porcelain", "-z", "--untracked-files=no"],
+                              cwd=str(tree), capture_output=True, encoding="utf-8",
+                              errors="surrogateescape", timeout=30, env=quiet_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    entries = proc.stdout.split("\0")
+    changed: list[str] = []
+    rename = False
+    for entry in entries:
+        if rename:
+            rename = False
+            continue
+        if len(entry) > 3:
+            changed.append(entry[3:])
+            rename = entry[0] in "RC" or entry[1] in "RC"
+    return changed
 
 
 def main_checkout(ctx: GitContext) -> Path:
