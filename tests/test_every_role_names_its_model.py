@@ -31,7 +31,10 @@ class EveryRoleNamesItsModel(unittest.TestCase):
     # What goes into a branch, and what judges it, is written on Opus; reading the web on Sonnet
     # (decision 0118).
     MODELS = {"planner.md": "opus", "implementer.md": "opus",
-              "independent-reviewer.md": "opus", "web-researcher.md": "sonnet"}
+              "independent-reviewer.md": "opus", "web-researcher.md": "sonnet",
+              # Looking at screenshots and saying what is wrong, at a twentieth of Sonnet's price
+              # (card 0215).
+              "looker.md": "haiku"}
 
     def test_every_role_names_a_tier_claude_code_takes(self):
         from claude_bestpractice import spend

@@ -138,11 +138,11 @@ def main() -> None:
         # After the word, so that the word names what the chat showed since the message
         # before it: the pull requests it looked at by number or was refused (#276).
         pullrequest.prompted(ctx, event.session_id, said)
-        # What the main session did itself is counted from here: the images it read and the code
-        # files it wrote (card 0214, decision 0189). Not from what the harness delivers.
+        # What the main session did itself is counted from here: the images it read (card 0214,
+        # decision 0189). Not from what the harness delivers.
         if not (is_harness_block(prompt) or verbatim.a_delivery(prompt)):
             with contextlib.suppress(OSError, ValueError, store.LockTimeout):
-                ownwork.opened(ctx, str(event.raw.get("session_id") or ""), said, prompt)
+                ownwork.opened(ctx, str(event.raw.get("session_id") or ""), said)
 
     # The founder's word is recorded above, before this: a session whose record is missing
     # is registered here, which takes locks and git calls, and a gate that asked for the

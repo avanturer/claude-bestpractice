@@ -108,7 +108,8 @@ class EveryRoleCompactsAtItsOwnCeiling(unittest.TestCase):
     is read as 200 and ignored, so the sweep checks the value as Claude Code would."""
 
     CEILINGS = {"planner.md": 300_000, "implementer.md": 300_000,
-                "independent-reviewer.md": 300_000, "web-researcher.md": 200_000}
+                "independent-reviewer.md": 300_000, "web-researcher.md": 200_000,
+                "looker.md": 150_000}
 
     def window_of(self, path) -> str:
         match = re.search(r"^autoCompactWindow:[ \t]*(.*?)[ \t]*$", _split(path)[0], re.M)

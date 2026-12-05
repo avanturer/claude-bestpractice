@@ -2273,64 +2273,6 @@ def _looked(heard: hookio.HookEvent) -> None:
     hookio.emit_silent()
 
 
-# What `own_code_files` counts by its name: code, and not the notes, manifests and docs around it.
-_CODE_SUFFIXES = frozenset({
-    ".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".css", ".scss", ".sass", ".less",
-    ".html", ".htm", ".vue", ".svelte", ".go", ".rs", ".java", ".kt", ".kts", ".swift", ".rb",
-    ".php", ".sql", ".sh", ".bash", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".m", ".mm", ".dart",
-    ".scala", ".lua", ".ex", ".exs", ".zig",
-})
-# A tree with one of these in its git directory is integrating: what the session writes there is a
-# resolution, and the session's own to make (decision 0178). `delivery._IN_PROGRESS` says why
-# `REBASE_HEAD` is not one.
-_INTEGRATING = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
-
-
-def _integrating(tree: Path) -> bool:
-    dot = tree / ".git"
-    git_dir = dot
-    if hostos.is_file(dot):
-        named = dot.read_text(encoding="utf-8", errors="replace").strip().removeprefix("gitdir:")
-        git_dir = (tree / named.strip()) if named.strip() else dot
-    return any(hostos.exists(git_dir / marker) for marker in _INTEGRATING)
-
-
-def _own_code(path: Path) -> bool:
-    """Whether a write to `path` is code the main session writes itself: a code file a commit of a
-    tree could carry, outside `.claude/` and docs, in a tree that is not integrating, and holding
-    no conflict markers the write resolves."""
-    if path.suffix.lower() not in _CODE_SUFFIXES or path.name.upper().startswith("CHANGELOG"):
-        return False
-    landed = hostos.resolve(path)
-    tree = next((parent for parent in landed.parents if hostos.exists(parent / ".git")), None)
-    if tree is None:
-        return False
-    inside = landed.relative_to(tree).parts
-    if ".claude" in inside or "docs" in inside or _integrating(tree):
-        return False
-    if not _a_commit_could_carry([landed]):
-        return False
-    try:
-        with open(landed, encoding="utf-8", errors="replace") as held:
-            return not gitpolicy.conflict_complaint(held.read(4 << 20))
-    except OSError:
-        return True
-
-
-def _own_code_files(cfg, event: hookio.HookEvent, ctx, absolute: list[Path]) -> str:
-    """The refusal of the main session's write that brings the code files it wrote itself since
-    the founder's last message to `own_code_files`, once at each multiple (card 0214, decision
-    0189); "" for every other write. Any failure here lets the write through."""
-    if cfg.own_code_files <= 0 or event.raw.get("agent_id") or event.raw.get("agent_type"):
-        return ""
-    try:
-        written = [str(hostos.resolve(path)) for path in absolute if _own_code(path)]
-        return ownwork.wrote(ctx, str(event.raw.get("session_id") or ""), written,
-                             cfg.own_code_files, event.transcript_path)
-    except Exception:  # noqa: BLE001 - a count that cannot be kept refuses nothing
-        return ""
-
-
 def main() -> None:
     heard = hookio.read_event()
     if heard.tool_name == "Read":
@@ -3403,13 +3345,6 @@ def main() -> None:
     if cfg.leases_enabled and event.tool_name == "Bash" and \
             gitpolicy.commits(str(ti.get("command", ""))):
         sessions.release_all(ctx, event.session_id)
-
-    # Code the main session writes itself past `own_code_files` since the founder's last message is
-    # an agent's: one write is refused, once, and the same call sent again goes (decision 0189).
-    if event.tool_name in WRITE_TOOLS or event.tool_name == "Bash":
-        handed = _own_code_files(cfg, event, ctx, absolute)
-        if handed:
-            hookio.deny_tool(handed)
 
     # The merge lane, last of the gates: no `deny` follows, so a merge that takes it is a
     # merge that goes, and `pr-opened` gives it back once it has run (decision 0120).
