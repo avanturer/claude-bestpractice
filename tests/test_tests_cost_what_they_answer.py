@@ -71,7 +71,7 @@ class TestCheckFastRunsTheSuiteOnce(unittest.TestCase):
 
     @unittest.skipIf(shutil.which("make") is None, "no make here")
     def test_one_prerequisite_of_check_fast_runs_the_suite_and_on_the_floor(self):
-        prerequisites = re.search(r"^check-fast:(.*)$", read("Makefile"), re.M).group(1).split()
+        prerequisites = re.search(r"^check-fast-steps:(.*)$", read("Makefile"), re.M).group(1).split()
         running = {}
         for target in prerequisites:
             said = subprocess.run(["make", "-n", "-s", target], cwd=str(REPO), capture_output=True,

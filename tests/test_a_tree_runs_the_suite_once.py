@@ -46,6 +46,10 @@ class TestATreeRunsTheSuiteOnce(unittest.TestCase):
         self.repo = Path(tempfile.mkdtemp())
         self.addCleanup(remove_tree, self.repo)
         shutil.copy(ROOT / "Makefile", self.repo / "Makefile")
+        # The heavy targets run under the lock of one heavy check a tree (card 0185), committed
+        # with the Makefile as in this repository.
+        (self.repo / "tools").mkdir()
+        shutil.copy(ROOT / "tools" / "one_at_a_time.py", self.repo / "tools" / "one_at_a_time.py")
         (self.repo / "app.py").write_text("x = 1\n")
         _git(self.repo, "init", "-q", "-b", "main")
         _git(self.repo, "add", "-A")

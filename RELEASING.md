@@ -84,6 +84,9 @@ never reached, the other asserted tolerance that a lower layer was already provi
 2. Write the CHANGELOG entry: what broke, how it was found, what changed. Not a list of
    commits — the reader is someone deciding whether this affects them.
 3. `make check-fast` green, then `make replay`: the whole replay, whatever the release changed.
+   Over gate sources check-fast's replay already passed it answers at once (`--once`, card 0185);
+   `make replay REPLAY_ONCE=` runs it again. A heavy target started while another of this tree runs
+   says so and waits for it (`tools/one_at_a_time.py`), so start each once.
    Where the release repairs state or adds a refusal, drill it over the founder's clone first,
    on their machine: `python3 tools/drill.py <clone>` starts a session twice in a copy of the
    clone and its state, and asks the new refusals of every shell line its sessions ran. The
