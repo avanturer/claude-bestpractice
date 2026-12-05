@@ -20,6 +20,7 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -657,54 +658,114 @@ def _session_of(stdout: str) -> str:
     return str(answer.get("session_id") or "") if isinstance(answer, dict) else ""
 
 
-def _read_denied(ctx: GitContext) -> list[re.Pattern[str]]:
-    """What the founder's and the project's `permissions.deny` keep `Read` from, each as a glob
-    over an absolute path without its leading slash (code.claude.com/docs/en/permissions.md,
-    "How path patterns match"): `//p` from the filesystem root, `~/p` from home, `/p` from the
-    settings source (the project root for project and local settings; this reads it from the
-    root for user settings too), `p` or `./p` from the current directory, the root here. Depth
-    ("How deep a pattern matches"): a bare name matches at any depth (`.env` is `**/.env`), and
-    in a deny rule one folder then `/**` does too (`src/**` blocks `vendor/pkg/src/lib.js`);
-    every other shape matches only where it is anchored. A bare `Read` is every file, and a
-    folder named covers what is under it."""
-    root = hostos.resolve(ctx.worktree_root).as_posix().rstrip("/")
-    home = hostos.resolve(Path.home()).as_posix().rstrip("/")
-    globs: list[re.Pattern[str]] = []
-    for settings in (_config_dir() / "settings.json", ctx.worktree_root / ".claude" / "settings.json",
-                     ctx.worktree_root / ".claude" / "settings.local.json"):
-        data = store.read_json(settings, default={})
-        block = data.get("permissions") if isinstance(data, dict) else None
-        entries = block.get("deny") if isinstance(block, dict) else None
-        found = (_READ_DENIED.fullmatch(str(entry).strip())
-                 for entry in (entries if isinstance(entries, list) else ()))
-        globs += [glob_regex(_absolute_glob((one.group(1) or "").strip(), root, home))
-                  for one in found if one]
-    return globs
+@dataclass(frozen=True)
+class _Denied:
+    """One settings file's `Read` deny rules, as globs over an absolute path without its leading
+    slash. `anchored` (`//p`, `~/p`, `/p`, a bare `Read`) no `!` reaches; `relative` (`p`, `./p`)
+    in the order written, each with whether it is a `!` carve-out."""
+
+    anchored: tuple[re.Pattern[str], ...]
+    relative: tuple[tuple[re.Pattern[str], bool], ...]
+
+    def blocks(self, root: str, name: str) -> bool:
+        """Gitignore's reading: the last relative rule to match a path decides it, and a file
+        under a folder so blocked stays blocked whatever matches the file itself."""
+        if any(glob.fullmatch(f"{root}/{name}") for glob in self.anchored):
+            return True
+        place = root
+        for part in name.split("/"):
+            place = f"{place}/{part}"
+            last = False
+            for glob, frees in self.relative:
+                if glob.fullmatch(place):
+                    last = not frees
+            if last:
+                return True
+        return False
 
 
-def _absolute_glob(pattern: str, root: str, home: str) -> str:
-    if pattern in ("", "*", "**"):
-        return "**"
+def _posix(path: Path) -> str:
+    """An absolute path as Claude Code matches rules against it: resolved, in POSIX form, a
+    Windows drive as `/c/...` (`C:\\Users\\alice` is `/c/Users/alice`), no trailing slash."""
+    text = hostos.resolve(path).as_posix().rstrip("/")
+    drive = re.fullmatch(r"([A-Za-z]):(/.*)?", text)
+    return f"/{drive.group(1).lower()}{drive.group(2) or ''}" if drive else text
+
+
+def _read_denied(ctx: GitContext) -> Callable[[str], bool]:
+    """Whether the founder's or the project's `permissions.deny` keeps `Read` from a tracked file
+    (code.claude.com/docs/en/permissions.md, "How path patterns match"). Where a pattern anchors:
+    `//p` at the filesystem root, `~/p` at home, `/p` at its settings file's source (the config
+    dir for the founder's, the project root for the project's and the local), `p` or `./p` at the
+    current directory, the root here. Depth: a bare name matches at any depth (`.env` is
+    `**/.env`), and in a deny rule one folder then `/**` does too (`src/**` blocks
+    `vendor/pkg/src/lib.js`); every other shape only where anchored. A bare `Read` is every file,
+    and a folder named covers what is under it. A `!p` carves what it matches out of the `p` and
+    `./p` rules before it in the same file, read from the current directory whatever follows the
+    `!`, and reopens nothing under a folder those rules block."""
+    root = _posix(ctx.worktree_root)
+    home = _posix(Path.home())
+    sources = ((_config_dir() / "settings.json", _posix(_config_dir())),
+               (ctx.worktree_root / ".claude" / "settings.json", root),
+               (ctx.worktree_root / ".claude" / "settings.local.json", root))
+    each = [_denied_in(settings, root, home, source) for settings, source in sources]
+    bare = root.lstrip("/")
+    return lambda name: any(one.blocks(bare, name) for one in each)
+
+
+def _read_patterns(settings: Path) -> list[str]:
+    """The `Read` patterns of a settings file's `permissions.deny`, in order; "" for a bare `Read`."""
+    data = store.read_json(settings, default={})
+    block = data.get("permissions") if isinstance(data, dict) else None
+    entries = block.get("deny") if isinstance(block, dict) else None
+    found = (_READ_DENIED.fullmatch(str(entry).strip())
+             for entry in (entries if isinstance(entries, list) else ()))
+    return [(one.group(1) or "").strip() for one in found if one]
+
+
+def _denied_in(settings: Path, root: str, home: str, source: str) -> _Denied:
+    anchored: list[re.Pattern[str]] = []
+    relative: list[tuple[re.Pattern[str], bool]] = []
+    for pattern in _read_patterns(settings):
+        glob, where = _deny_glob(pattern, root, home, source)
+        if where == "anchored":
+            anchored.append(glob_regex(glob))
+        else:
+            relative.append((glob_regex(glob), where == "carve-out"))
+    return _Denied(tuple(anchored), tuple(relative))
+
+
+def _deny_glob(pattern: str, root: str, home: str, source: str) -> tuple[str, str]:
+    """(the absolute glob, "anchored" / "relative" / "carve-out") of one `Read` deny pattern."""
+    if pattern in ("", "*"):
+        return "**", "anchored"
+    if pattern.startswith("!"):
+        carved = pattern[1:]
+        if carved.startswith("/"):
+            return f"{root}/{carved.lstrip('/')}", "carve-out"
+        return _relative_glob(carved, root), "carve-out"
     if pattern.startswith("//"):
-        return pattern[1:]
+        return pattern[1:], "anchored"
     if pattern.startswith("~/"):
-        return home + pattern[1:]
+        return home + pattern[1:], "anchored"
     if pattern.startswith("/"):
-        return root + pattern
+        return source + pattern, "anchored"
+    return _relative_glob(pattern, root), "relative"
+
+
+def _relative_glob(pattern: str, root: str) -> str:
     relative = pattern.removeprefix("./")
     if "/" not in relative.rstrip("/") or re.fullmatch(r"[^/]+/\*\*", relative):
         return f"{root}/**/{relative}"
     return f"{root}/{relative}"
 
 
-def _planned(rule: Rule, tracked: list[str], denied: list[re.Pattern[str]],
-             root: str) -> tuple[str, str]:
+def _planned(rule: Rule, tracked: list[str], denied: Callable[[str], bool]) -> tuple[str, str]:
     """(the file to read, or "" and why none): the first tracked match a session may read."""
     matched = [name for name in tracked if matches(rule, name)]
     if not matched:
         return "", "no tracked file matches its paths"
-    target = next((name for name in matched
-                   if not any(glob.fullmatch(f"{root}/{name}") for glob in denied)), "")
+    target = next((name for name in matched if not denied(name)), "")
     if target:
         return target, ""
     return "", (f"all {len(matched)} tracked files its paths match are denied to Read by "
@@ -722,8 +783,7 @@ def probe(ctx: GitContext, only: str = "", claude: str = "claude") -> list[tuple
     """
     tracked = _tracked(ctx)
     denied = _read_denied(ctx)
-    root = hostos.resolve(ctx.worktree_root).as_posix().strip("/")
-    planned = [(rule, *_planned(rule, tracked, denied, root))
+    planned = [(rule, *_planned(rule, tracked, denied))
                for rule in rules(ctx) if _probed(rule, only)]
     with ThreadPoolExecutor(max_workers=PROBES_AT_ONCE) as pool:
         verdicts = list(pool.map(lambda one: one[2] or _probe_one(ctx, one[0], one[1], claude),
