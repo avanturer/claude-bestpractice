@@ -660,25 +660,42 @@ def _session_of(stdout: str) -> str:
 
 
 @dataclass(frozen=True)
+class _Glob:
+    """A deny pattern below the directory it is anchored at (no leading slash, "" for the
+    filesystem root). The directory is a place, never part of the pattern: pasted into it, a
+    project at `re[p]o` or `a{b,c}` matched nothing and every deny was off there."""
+
+    anchor: str
+    regex: re.Pattern[str]
+
+    def reaches(self, path: str) -> bool:
+        if self.anchor:
+            if not path.startswith(self.anchor + "/"):
+                return False
+            path = path[len(self.anchor) + 1:]
+        return self.regex.fullmatch(path) is not None
+
+
+@dataclass(frozen=True)
 class _Denied:
-    """One settings file's `Read` deny rules, as globs over an absolute path without its leading
-    slash. `anchored` (`//p`, `~/p`, `/p`, a bare `Read`) no `!` reaches; `relative` (`p`, `./p`)
+    """One settings file's `Read` deny rules, over an absolute path without its leading slash.
+    `anchored` (`//p`, `~/p`, `/p`, a bare `Read`) no `!` reaches; `relative` (`p`, `./p`)
     in the order written, each with whether it is a `!` carve-out."""
 
-    anchored: tuple[re.Pattern[str], ...]
-    relative: tuple[tuple[re.Pattern[str], bool], ...]
+    anchored: tuple[_Glob, ...]
+    relative: tuple[tuple[_Glob, bool], ...]
 
     def blocks(self, root: str, name: str) -> bool:
         """Gitignore's reading: the last relative rule to match a path decides it, and a file
         under a folder so blocked stays blocked whatever matches the file itself."""
-        if any(glob.fullmatch(f"{root}/{name}") for glob in self.anchored):
+        if any(glob.reaches(f"{root}/{name}") for glob in self.anchored):
             return True
         place = root
         for part in name.split("/"):
             place = f"{place}/{part}"
             last = False
             for glob, frees in self.relative:
-                if glob.fullmatch(place):
+                if glob.reaches(place):
                     last = not frees
             if last:
                 return True
@@ -759,40 +776,54 @@ def _read_patterns(settings: Path, key: str) -> list[str]:
 
 
 def _denied_in(settings: Path, key: str, root: str, home: str, source: str) -> _Denied:
-    anchored: list[re.Pattern[str]] = []
-    relative: list[tuple[re.Pattern[str], bool]] = []
+    anchored: list[_Glob] = []
+    relative: list[tuple[_Glob, bool]] = []
     for pattern in _read_patterns(settings, key):
-        glob, where = _deny_glob(pattern, root, home, source)
+        anchor, glob, where = _deny_glob(pattern, root, home, source)
         if where == "anchored":
-            anchored.append(glob_regex(glob))
+            anchored.append(_Glob(anchor.strip("/"), glob_regex(glob)))
         else:
-            relative.append((glob_regex(glob), where == "carve-out"))
+            relative.append((_Glob(anchor.strip("/"), _gitignore_regex(glob)), where == "carve-out"))
     return _Denied(tuple(anchored), tuple(relative))
 
 
-def _deny_glob(pattern: str, root: str, home: str, source: str) -> tuple[str, str]:
-    """(the absolute glob, "anchored" / "relative" / "carve-out") of one `Read` deny pattern."""
+def _deny_glob(pattern: str, root: str, home: str, source: str) -> tuple[str, str, str]:
+    """(the directory it is anchored at, the glob below it, "anchored" / "relative" /
+    "carve-out") of one `Read` deny pattern."""
     if pattern in ("", "*"):
-        return "**", "anchored"
+        return "", "**", "anchored"
     if pattern.startswith("!"):
         carved = pattern[1:]
         if carved.startswith("/"):
-            return f"{root}/{carved.lstrip('/')}", "carve-out"
-        return _relative_glob(carved, root), "carve-out"
+            return root, carved.lstrip("/"), "carve-out"
+        return root, _relative_glob(carved), "carve-out"
     if pattern.startswith("//"):
-        return pattern[1:], "anchored"
+        return "", pattern[2:], "anchored"
     if pattern.startswith("~/"):
-        return home + pattern[1:], "anchored"
+        return home, pattern[2:], "anchored"
     if pattern.startswith("/"):
-        return source + pattern, "anchored"
-    return _relative_glob(pattern, root), "relative"
+        return source, pattern[1:], "anchored"
+    return root, _relative_glob(pattern), "relative"
 
 
-def _relative_glob(pattern: str, root: str) -> str:
+def _relative_glob(pattern: str) -> str:
     relative = pattern.removeprefix("./")
     if "/" not in relative.rstrip("/") or re.fullmatch(r"[^/]+/\*\*", relative):
-        return f"{root}/**/{relative}"
-    return f"{root}/{relative}"
+        return f"**/{relative}"
+    return relative
+
+
+@functools.lru_cache(maxsize=512)
+def _gitignore_regex(pattern: str) -> re.Pattern[str]:
+    """A relative deny or carve-out as gitignore reads it: the path it names and nothing under
+    it, and a trailing `/**` what is inside the folder, not the folder (`/.+`, as ignore@7 and
+    Claude Code 2.1.337's own matcher compile it). What is under a blocked folder is
+    `_Denied.blocks`' walk, so `infra/**` then `!infra/.env.example` frees that file, while
+    `secrets/**` then `!secrets/public/**` still blocks `secrets/public` and all in it."""
+    alternatives = ["".join("/.+" if token == "/**" else _token_regex(token)
+                            for token in _TOKEN.findall(one))
+                    for one in _expand(pattern.strip().rstrip("/"))]
+    return re.compile("(?:" + "|".join(alternatives) + ")")
 
 
 def _planned(rule: Rule, tracked: list[str], denied: Callable[[str], bool]) -> tuple[str, str]:

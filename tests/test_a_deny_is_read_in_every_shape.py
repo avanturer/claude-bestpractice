@@ -5,7 +5,7 @@ negation": a single leading slash anchors at the settings file's source, so `Rea
 the founder's own settings blocks `~/.claude/secrets/**`, not the project's `secrets`; a `!`
 pattern carves what it matches out of the `path` and `./path` rules listed before it in the same
 file, is read from the current directory whatever follows the `!`, and cannot reopen a file under a
-directory blocked as a whole; and on Windows a path is matched in its POSIX form, `C:\\Users\\alice`
+directory blocked as a whole (`dir/**` is what is inside `dir`, not `dir`); and on Windows a path is matched in its POSIX form, `C:\\Users\\alice`
 as `/c/Users/alice`. The probe read each `/path` from the project root, took a `!` pattern for a
 file name to deny, and compared `C:/...` against `//c/...` rules.
 
@@ -20,6 +20,7 @@ import unittest
 from pathlib import Path, PureWindowsPath
 from unittest import mock
 
+from helpers import git
 from test_a_probe_reads_what_it_may_and_at_once import ProbeCase
 
 from claude_bestpractice import rulescope
@@ -76,12 +77,55 @@ class TestACarveOut(ProbeCase):
         self.deny(self.repo / ".claude/settings.local.json", "Read(!.env.example)")
         self.assertEqual(MAIN, self.probe()[0][1])
 
-    def test_a_carve_out_cannot_reopen_a_file_in_a_blocked_folder(self) -> None:
+    def test_a_carve_out_frees_a_file_its_folders_stars_deny(self) -> None:
+        """Gitignore's `dir/**` matches what is inside the folder, not the folder: the file is
+        reached, and Claude Code (ignore@7, its own matcher in 2.1.337) lets it be read."""
         self.deny(self.repo / ".claude/settings.json", "Read(infra/**)", f"Read(!{ENV})")
+        self.assertEqual(ENV, self.probe()[0][1])
+
+    def test_a_carve_out_cannot_reopen_a_file_in_a_blocked_folder(self) -> None:
+        """The documentation's case: `secrets/**` then `!secrets/public/**` still blocks
+        `secrets/public` and so every file in it; `!secrets/keep.txt` frees that file."""
+        self.write("infra/secrets/keep.txt", "k\n")
+        self.write("infra/secrets/public/a.txt", "a\n")
+        self.commit("secrets")
+        denied = ["Read(.env.example)", "Read(main.tf)", "Read(secrets/**)",
+                  "Read(!infra/secrets/public/**)"]
+        self.deny(self.repo / ".claude/settings.json", *denied)
         [(_shown, target, verdict)] = self.probe()
         self.assertEqual("", target)
         self.assertIn("permissions.deny", verdict)
         self.assertEqual([], self.tried)
+        self.deny(self.repo / ".claude/settings.json", *denied, "Read(!infra/secrets/keep.txt)")
+        self.assertEqual("infra/secrets/keep.txt", self.probe()[0][1])
+
+
+class TestAPathWithGlobCharacters(ProbeCase):
+    """A project, home or config dir named `re[p]o{a,b}` is a place, not a pattern: pasted into the
+    glob unescaped it matched nothing, and every deny was off there."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.odd = self.tmp / "re[p]o{a,b}*?"
+        git(["clone", "-q", str(self.repo), str(self.odd)], self.tmp)
+
+    def probe(self) -> list[tuple[str, str, str]]:
+        with mock.patch.object(rulescope, "_probe_one", self.runner):
+            return rulescope.probe(resolve(self.odd), only="prod")
+
+    def test_a_relative_rule_in_the_odd_project(self) -> None:
+        self.deny(self.odd / ".claude/settings.json", "Read(./**/.env.*)")
+        self.assertEqual(MAIN, self.probe()[0][1])
+
+    def test_a_slash_rule_at_an_odd_config_dir(self) -> None:
+        self.deny(self.odd / "settings.json", f"Read(/{ENV})")
+        with mock.patch.object(rulescope, "_config_dir", return_value=self.odd):
+            self.assertEqual(MAIN, self.probe()[0][1])
+
+    def test_a_home_rule_at_an_odd_home(self) -> None:
+        self.deny(self.home / "settings.json", f"Read(~/{ENV})")
+        with mock.patch.object(Path, "home", return_value=self.odd):
+            self.assertEqual(MAIN, self.probe()[0][1])
 
 
 class TestWindowsPaths(ProbeCase):
