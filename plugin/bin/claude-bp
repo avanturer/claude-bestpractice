@@ -866,31 +866,40 @@ def cmd_database(ctx) -> int:
 
 
 def cmd_database_orphans(ctx) -> int:
-    """List the databases on the server that follow this clone's per-tree naming and that no tree
-    here names, each with the statement that drops it (#513). Lists, never drops: decision 0022
-    drops only the name the plugin derived for a tree it is removing, and these trees and their
-    records are gone. Where there is no `psql`, the query that lists them is given for the
-    project's own driver."""
+    """List the databases on the server that no tree here names: those this clone recorded, each
+    with the statement that drops it (#513), then those only named like this clone's, with none —
+    a second clone in a directory of the same name on the same server names its live trees'
+    databases exactly so. Lists, never drops: decision 0022 drops only the name the plugin derived
+    for a tree it is removing, and these trees are gone. Where there is no `psql`, the query that
+    lists them is given for the project's own driver, with the names this clone recorded."""
     from claude_bestpractice import worktree
 
-    names, why, query = worktree.orphaned_databases(ctx)
-    if why:
-        print(f"could not list them: {why}.", file=sys.stderr)
-        if query:
+    found = worktree.orphaned_databases(ctx)
+    if found.why:
+        print(f"could not list them: {found.why}.", file=sys.stderr)
+        if found.query:
             print("  Through the driver `worktree_setup` makes databases with, connected to the "
-                  f"server the main checkout's database is on, this lists them:\n    {query}",
-                  file=sys.stderr)
+                  "server the main checkout's database is on, this lists the databases named like "
+                  f"this clone's trees':\n    {found.query}", file=sys.stderr)
+            if found.recorded:
+                print("  Of what it lists, only these were made for trees of this clone; any "
+                      f"other may be another clone's: {', '.join(found.recorded)}",
+                      file=sys.stderr)
         return 1
-    if not names:
-        print("no database on the server follows this clone's per-tree naming without a tree "
-              "here naming it.")
-        return 0
-    print(f"{len(names)} database(s) on the server follow this clone's per-tree naming, and no "
-          "tree here names them. Nothing drops them on its own; each is dropped, connected to "
-          "the server's `postgres` database, with:")
-    for name in names:
-        print(f"  {worktree.drop_statement(name)};")
-    print("A server still connected to one refuses its drop: stop what holds it first.")
+    if not found.ours:
+        print("no database on the server was made for a tree of this clone that is gone.")
+    else:
+        print(f"{len(found.ours)} database(s) on the server were made for trees of this clone "
+              "that are gone, and no tree here names them. Nothing drops them on its own; each "
+              "is dropped, connected to the server's `postgres` database, with:")
+        for name in found.ours:
+            print(f"  {worktree.drop_statement(name)};")
+        print("A server still connected to one refuses its drop: stop what holds it first.")
+    if found.unrecorded:
+        print(f"{len(found.unrecorded)} more named like this clone's, but no record here: may be "
+              "another clone's — check before dropping:")
+        for name in found.unrecorded:
+            print(f"  {name}")
     return 0
 
 
@@ -968,7 +977,8 @@ def main() -> int:
     database = sub.add_parser(
         "database", help="create this worktree's own database if the server has not got it")
     database.add_argument("--orphans", action="store_true",
-                      help="list the databases of trees that are gone, with their drop commands")
+                      help="list the databases of this clone's trees that are gone, with their drop "
+                      "commands, and apart those only named like them")
     scoping = sub.add_parser(
         "rules", help="what each instruction file costs, and whether its scoping holds")
     scoping.add_argument("--since", default="",
