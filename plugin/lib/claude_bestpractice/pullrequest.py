@@ -512,13 +512,11 @@ def _number_unheard(record: dict[str, Any]) -> bool:
             and not record.get("number_asked_at"))
 
 
-def settle(ctx: GitContext, branch: str, state: str, by: str = "", head: str = "",
-           merged_by: str = "") -> None:
+def settle(ctx: GitContext, branch: str, state: str, by: str = "", head: str = "") -> None:
     """Discharge the obligation — merged, or closed without merging. `by` says how, where that
     is not GitHub's word or the trunk's (`GONE`). Its hand-off leaves the board with it, and
     merged, the freezes of its branch (`freeze.merged`): by this gate, on GitHub's page or by
-    `--auto`. `head` is the one GitHub merged, kept over the branch's ref where it is given;
-    `merged_by` the trunk's commit that names the merge, which says what it took in."""
+    `--auto`. `head` is the one GitHub merged, kept over the branch's ref where it is given."""
     from . import freeze
 
     record = _record_of(ctx, branch)
@@ -526,7 +524,7 @@ def settle(ctx: GitContext, branch: str, state: str, by: str = "", head: str = "
         if state != MERGED:
             head = ""
         elif not _SHA.fullmatch(head):
-            head = _head_at_merge(ctx, record, merged_by)
+            head = _head_at_merge(ctx, record)
         _write(ctx, {**record, "state": state, "settled_at": time.time(),
                      **({SETTLED_BY: by} if by else {}), **({MERGED_HEAD: head} if head else {})})
         _close_hand_offs(ctx, {branch, local_branch(record)})
@@ -534,36 +532,13 @@ def settle(ctx: GitContext, branch: str, state: str, by: str = "", head: str = "
             freeze.merged(ctx, local_branch(record))
 
 
-def _head_at_merge(ctx: GitContext, record: dict[str, Any], merged_by: str = "") -> str:
+def _head_at_merge(ctx: GitContext, record: dict[str, Any]) -> str:
     """The commit `record`'s branch stands at as it is settled merged (`_tips`), "" where git has
-    none or cannot say: settling never fails on it. Merged by `merged_by`, a trunk commit naming
-    it, only the head that commit took in (`_taken_in_by`)."""
+    none or cannot say: settling never fails on it."""
     try:
-        tip = _tips(ctx, [record]).get(str(record.get("branch") or ""), "")
-        return _taken_in_by(ctx, merged_by, tip) if merged_by else tip
+        return _tips(ctx, [record]).get(str(record.get("branch") or ""), "")
     except (OSError, subprocess.SubprocessError):
         return ""
-
-
-def _taken_in_by(ctx: GitContext, merged_by: str, tip: str) -> str:
-    """The head trunk commit `merged_by` took in: a merge commit's second parent, which is the head
-    GitHub merged; for a squash, `tip` where no path it changed differs from what the squash
-    holds, else "". A merge settled late found the branch gone on past it, an agent's work merged
-    in unpushed, and kept that: the agent's branch read as inside the pull request (card 0202)."""
-    from .gitctx import _run, _status
-
-    root = ctx.worktree_root
-    code, second = _status(["rev-parse", "--verify", "--quiet", f"{merged_by}^2"], root)
-    if code == 0:
-        return second.strip()
-    code, base = _status(["merge-base", f"{merged_by}^", tip], root) if tip else (1, "")
-    if code != 0:
-        return ""
-
-    def paths(*between: str) -> set[str]:
-        return set(_run(["diff", "--name-only", "-z", "--no-renames", *between, "--"], root,
-                        check=False).split("\0")) - {""}
-    return "" if paths(base.strip(), tip) & paths(tip, merged_by) else tip
 
 
 # How the board item the Stop gate files at a hand-off begins, the branch after it.
@@ -702,26 +677,15 @@ def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
     for record in live:
         name = str(record.get("branch") or "")
         if _as_number(record.get("number")) in merged:
-            settle(ctx, name, MERGED, merged_by=merged[_as_number(record.get("number"))])
+            settle(ctx, name, MERGED)
         elif present is not None and not {name, local_branch(record)} & present:
             settle(ctx, name, CLOSED, by=GONE)
         elif landed(ctx, record, by_content=not branch or branch in (name, local_branch(record))):
-            # The commit that landed, never a remote copy that went on past it (card 0202).
-            settle(ctx, name, MERGED, head=_commit_of(ctx, _work_of(ctx, record,
-                                                                     local_branch(record))))
+            settle(ctx, name, MERGED)
         else:
             continue
         settled.append(name)
     return settled
-
-
-def _commit_of(ctx: GitContext, ref: str) -> str:
-    """The commit `ref` names, "" where git has none."""
-    from .gitctx import _status
-
-    code, out = _status(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
-                        ctx.worktree_root)
-    return out.strip() if code == 0 else ""
 
 
 def closed_as_gone(ctx: GitContext) -> int:
@@ -858,10 +822,9 @@ def _github_state(ctx: GitContext, number: int) -> tuple[str | None, str]:
 
 
 def fill_merged_heads(ctx: GitContext) -> int | None:
-    """The head GitHub merged, kept on each merged record settled without one or with another, and
-    in `MERGED_HEADS_FILE` for each merged pull request no record here has. How many records got
-    one. None where GitHub could not be asked, to be asked at a later start. Another: a merge the
-    trunk settled late kept its branch's ref gone on past what merged (card 0202).
+    """The head GitHub merged, kept on each merged record settled without one, and in
+    `MERGED_HEADS_FILE` for each merged pull request no record here has. How many records got
+    one. None where GitHub could not be asked, to be asked at a later start.
 
     Card 0190 kept a head from 2.30.2 on, and read the branch's ref for a record without one:
     on fuddy none of 386 merged records had one, and release/1.4.0, squashed as #963, was gone
@@ -877,15 +840,11 @@ def fill_merged_heads(ctx: GitContext) -> int | None:
     if heads is None:
         return None
     filled = 0
-    path = store.tier_b(ctx, PR_FILE)
     for row in merged:
         head = heads.pop(_as_number(row.get("number")), "")
-        if head and head != _merged_head(row):
-            # Appended, and compacted once below: compacted per row, 1,000 took 23 s (card 0202).
-            store.append_jsonl(path, {**row, MERGED_HEAD: head}, locked=True)
+        if head and not _merged_head(row):
+            _write(ctx, {**row, MERGED_HEAD: head})
             filled += 1
-    if filled:
-        compact(ctx, COMPACT_BYTES)
     keep_merged_heads(ctx, list(heads.values()))
     return filled
 
@@ -1004,18 +963,17 @@ def _reopen(ctx: GitContext, wrong: dict[int, tuple[dict[str, Any], str]]) -> No
         _write(ctx, {**reopened, "branch": head, "state": OPEN})
 
 
-def _merged_by_number(ctx: GitContext, records: list[dict[str, Any]]) -> dict[int, str]:
-    """The numbers of `records` GitHub has written into their trunk's history as merged, each
-    with the trunk commit that names it.
+def _merged_by_number(ctx: GitContext, records: list[dict[str, Any]]) -> set[int]:
+    """The numbers of `records` GitHub has written into their trunk's history as merged.
 
     A squash leaves no ancestor and its branch often stays, so the other tests settled none of
     them: sixteen of one clone's eighteen numbered records said OPEN over pull requests merged
     up to ten days before, and every board offered them as ready to merge. One `git log` per
     base, of the subjects since the oldest of them was opened.
     """
-    found: dict[int, str] = {}
+    found: set[int] = set()
     for base, since in _oldest_by_base(records).items():
-        found.update(_numbers_in_history(ctx, f"origin/{base}", since))
+        found |= _numbers_in_history(ctx, f"origin/{base}", since)
     return found
 
 
@@ -1030,22 +988,20 @@ def _oldest_by_base(records: list[dict[str, Any]]) -> dict[str, float]:
     return oldest
 
 
-def _numbers_in_history(ctx: GitContext, ref: str, since: float) -> dict[int, str]:
-    """{number: the commit naming it} for the pull requests the subjects of `ref` name as merged
-    since `since`, give or take a day of clocks; the oldest commit where several do. Empty where
-    git cannot answer."""
+def _numbers_in_history(ctx: GitContext, ref: str, since: float) -> set[int]:
+    """The pull request numbers the subjects of `ref` name as merged since `since`, give or
+    take a day of clocks. Empty where git cannot answer."""
     from .gitctx import _status
 
-    code, log = _status(["log", f"--since={max(int(since) - 86_400, 0)}", "--format=%H %s", ref,
-                         "--"], ctx.worktree_root)
+    code, log = _status(["log", f"--since={max(int(since) - 86_400, 0)}", "--format=%s", ref, "--"],
+                        ctx.worktree_root)
     if code != 0:
-        return {}
-    numbers: dict[int, str] = {}
-    for line in log.splitlines():
-        commit, _, subject = line.partition(" ")
+        return set()
+    numbers: set[int] = set()
+    for subject in log.splitlines():
         match = _SQUASHED.search(subject) or _MERGE_COMMIT.match(subject)
         if match:
-            numbers[int(match.group(1))] = commit
+            numbers.add(int(match.group(1)))
     return numbers
 
 
