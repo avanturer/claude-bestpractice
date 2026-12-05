@@ -466,11 +466,16 @@ def cmd_sweep(ctx, salvage: str = "") -> int:
               "working tree, which no removal takes and no commit picks up.", file=sys.stderr)
         return 2
     salvaged: list = []
-    removed, kept, left = worktree.sweep_named(ctx, salvage=into, salvaged=salvaged)
+    deleted: list = []
+    removed, kept, left = worktree.sweep_named(ctx, salvage=into, salvaged=salvaged,
+                                               deleted=deleted)
     for path, target, moved in salvaged:
         print(f"moved {', '.join(moved)} from {path} to {target}")
     for path in removed:
         print(f"removed {path}")
+    for branch, sha in deleted:
+        print(f"deleted the branch {branch} at {sha[:12]}, its work being in the trunk; "
+              f"`git branch {branch} {sha[:12]}` puts it back")
     for branch in kept:
         print(f"kept the branch {branch}: it carries work the trunk does not have")
     for path, why in left:

@@ -1040,7 +1040,7 @@ IGNORED = "ignored"
 _QUIET_SECONDS = 2 * 3600.0
 
 
-def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
+def needs_a_decision(ctx: GitContext, held: list | None = None) -> list[tuple[str, str, str]]:
     """Trees nobody is in that somebody has to decide about: (path, branch, what git says).
 
     Two kinds, and the empty branch is the second: a tree whose branch is already in the
@@ -1063,15 +1063,23 @@ def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
     was deleted by hand — `git worktree prune`, whatever its branch — and `SUBMODULES` for
     one git refuses without `--force`. A LOCKED tree is not named at all: Claude Code locks
     the tree of every agent it is running, and a lock set by hand says to leave it.
+
+    `held`, where given, collects (path, the chats) for each tree that would be named but for a
+    live chat's record there: the sweep says so, where it said nothing of such a tree (#516).
     """
     from . import sessions
     try:
         trunk = the_trunk(ctx).remote
         trees = _trees_as_git_lists_them(ctx) if trunk else []
         live = sessions.live_sessions(ctx)
-        spent = _left_by_finished_agents(ctx, live)
-        skip = {hostos.resolve(Path(rec.worktree)) for rec in live if rec.session_id not in spent}
-        skip.add(hostos.resolve(main_checkout(ctx)))
+        spent = _left_by_finished_agents(ctx, live) | _left_after_a_visit(ctx, live)
+        holders: dict[Path, set[str]] = {}
+        for rec in live:
+            if rec.session_id not in spent:
+                holders.setdefault(hostos.resolve(Path(rec.worktree)), set()).add(
+                    sessions.label(rec))
+        main = hostos.resolve(main_checkout(ctx))
+        skip = set(holders) | {main}
     except Exception:  # noqa: BLE001 - a naming line must never be what fails a session start
         return []
     out: list[tuple[str, str, str]] = []
@@ -1079,7 +1087,20 @@ def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
         said = _what_git_says(ctx, listed, trunk, skip)
         if said is not None:
             out.append((str(listed[0]), listed[1], said))
+        elif held is not None and _held_only_by_a_chat(ctx, listed, trunk, (holders, main)):
+            held.append((str(listed[0]), ", ".join(sorted(holders[hostos.resolve(listed[0])]))))
     return out
+
+
+def _held_only_by_a_chat(ctx: GitContext, listed: tuple, trunk: str,
+                         holders: tuple[dict, Path]) -> bool:
+    """Is a tree `needs_a_decision` left out kept only by a live chat's record in it?"""
+    chats, main = holders
+    try:
+        where = hostos.resolve(listed[0])
+    except OSError:
+        return False
+    return where in chats and where != main and _what_git_says(ctx, listed, trunk, {main}) is not None
 
 
 def removable_line(ctx: GitContext) -> str:
@@ -1159,6 +1180,40 @@ def _held_by_git(main: Path, left: list) -> str:
     return said
 
 
+def _left_after_a_visit(ctx: GitContext, live: list) -> set[str]:
+    """The ids of `live` records a chat's shell left in a tree it only stood in: it wrote
+    nothing there, has written in another tree since, and a turn of it ended after that.
+
+    Such a record names the chat's CLI and read live for as long as the chat ran: one `cd` into
+    a tree cut from the trunk, and the sweep neither removed it nor said why (#516). A tree this
+    plugin made for the chat, or on the branch of a card it holds, stays its own (card 0179).
+    """
+    from . import sessions
+
+    out: set[str] = set()
+    for rec in live:
+        if rec.last_touched or not sessions.settled_since(ctx, rec):
+            continue
+        owners = sessions.identities(ctx, rec.session_id)
+        if any(other.session_id in owners and other.worktree != rec.worktree
+               and other.heartbeat_at > rec.heartbeat_at for other in live) \
+                and not _the_chats_own(ctx, rec, owners):
+            out.add(rec.session_id)
+    return out
+
+
+def _the_chats_own(ctx: GitContext, rec, owners: set[str]) -> bool:
+    """Is `rec`'s tree one this plugin made for the chat, or on a card's branch it holds?"""
+    from . import plan
+
+    tree = hostos.resolve(Path(rec.worktree))
+    if any(body.get("session_id") in owners and body.get("path")
+           and hostos.resolve(Path(str(body["path"]))) == tree for body in _provisioned(ctx)):
+        return True
+    branch = _branch_in(tree)
+    return bool(branch) and any(card.branch == branch for card in plan.held_by(ctx, rec.session_id))
+
+
 def _left_by_finished_agents(ctx: GitContext, live: list) -> set[str]:
     """The ids of `live` records that are only what a finished agent left in the tree
     `worktree-create` made for it, which keep that tree from nobody.
@@ -1221,8 +1276,8 @@ def _delivered(tree: Path, trunk: str) -> bool:
     return not delivery.carries_its_own(here, trunk.split("/", 1)[-1])
 
 
-def sweep_named(ctx: GitContext, salvage: Path | None = None, salvaged: list | None = None
-                ) -> tuple[list[str], list[str], list[tuple[str, str]]]:
+def sweep_named(ctx: GitContext, salvage: Path | None = None, salvaged: list | None = None,
+                deleted: list | None = None) -> tuple[list[str], list[str], list[tuple[str, str]]]:
     """Remove the trees `needs_a_decision` names as losing nothing, as the plugin removes its
     own: `git worktree remove` without `--force`, and a branch only on proof its work is in
     the trunk. Returns (trees removed, branches kept for work only they carry, trees left
@@ -1238,21 +1293,30 @@ def sweep_named(ctx: GitContext, salvage: Path | None = None, salvaged: list | N
     `<salvage>/<tree name>/` first and goes too, each recorded in `salvaged` as (tree, where
     they went, what moved). 25 trees kept at every sweep for a test run's `data/board.json`
     had no way out but `--force` by hand, one at a time (#511).
+
+    `deleted` collects (branch, sha) for every branch that went, the trees' own and the merged
+    ones beside them: `tmp/mm-queue` went with another tree and nothing said so (#515). A tree
+    kept only by a live chat's record is left with that chat named (#516).
     """
     removed: list[str] = []
     kept: list[str] = []
     left: list[tuple[str, str]] = []
-    for path, branch, said in needs_a_decision(ctx):
+    held: list[tuple[str, str]] = []
+    for path, branch, said in needs_a_decision(ctx, held):
         why = _why_it_stays(ctx, Path(path), branch, said)
         # Only a merged tree: a detached HEAD's commits go with the directory, files moved or not.
         if salvage is not None and branch and why.startswith(HOLDS_IGNORED):
             why = _salvage(ctx, (Path(path), branch), why, salvage, salvaged)
         if why:
             left.append((path, why))
-        elif _release(ctx, (path, branch), Path(), kept=kept):
+        elif _release(ctx, (path, branch), Path(), kept=kept, deleted=deleted):
             removed.append(path)
         else:
             left.append((path, f"git refused to remove it; `git -C {path} status` says why"))
+    left.extend((path, f"the live chat {chats} has a session record there: it stands there, "
+                       "worked there, or has not ended a turn elsewhere since; it is that "
+                       "chat's to remove, or the sweep's once the chat has ended")
+                for path, chats in held)
     return removed, kept, left
 
 
@@ -1688,7 +1752,8 @@ def _sweepable(branch: str, held: set, trunk: str) -> bool:
     return bool(branch) and branch not in held and branch != trunk
 
 
-def reap_merged_branches(ctx: GitContext, where: Path | None = None) -> list[str]:
+def reap_merged_branches(ctx: GitContext, where: Path | None = None,
+                         deleted: list | None = None) -> list[str]:
     """Delete local branches whose work is in the trunk and that no working tree holds.
 
     A session does not make one branch. It makes the one its tree stands on and then, over
@@ -1704,6 +1769,9 @@ def reap_merged_branches(ctx: GitContext, where: Path | None = None) -> list[str
     already identical there, which is what a squash merge leaves — asked of the trunk
     itself (`_delete_branch`). A branch any working tree is standing on is never touched,
     and git would refuse it anyway.
+
+    `deleted` collects (branch, sha) for each one taken, for the caller that says so: the sweep
+    took `tmp/mm-queue` with a tree beside it and named only the tree (#515).
     """
     # Every git call here runs in `where` and every path it needs comes from `where`.
     # `ctx` is the tree being removed on the caller that matters, and by the time this runs
@@ -1718,11 +1786,12 @@ def reap_merged_branches(ctx: GitContext, where: Path | None = None) -> list[str
         branch for branch in _git_lines(where, ["branch", "--format=%(refname:short)"])
         if _sweepable(branch, held, trunk.name)
     ]
-    return [branch for branch in candidates if _delete_branch(where, branch, trunk.ref)]
+    return [branch for branch in candidates if _delete_branch(where, branch, trunk.ref, deleted)]
 
 
 def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] | None = None,
-             force: bool = False, kept: list[str] | None = None) -> bool:
+             force: bool = False, kept: list[str] | None = None,
+             deleted: list | None = None) -> bool:
     """Hand a tree back to git, and its branch, its database and its siblings with it.
 
     False if git refused the removal, a process a session started still runs in the tree, or
@@ -1731,7 +1800,8 @@ def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] |
     one line the founder reads — the removal used to end at the directory, and everything
     it had created around that directory stayed (#224). `kept` collects the tree's branch
     when it stayed, because its work is not in the trunk: a caller that reports the branch
-    as gone without asking is reporting what it hoped for.
+    as gone without asking is reporting what it hoped for. `deleted` collects (branch, sha) for
+    each branch that went, its own and the merged ones beside it (`reap_merged_branches`).
 
     Run from the MAIN checkout, never from `ctx.worktree_root`: a session removing its own
     tree is removing the directory this process is standing in, and git obliges — it
@@ -1763,14 +1833,15 @@ def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] |
     # Never the trunk, as for the sweep: a tree a session had switched to `main` is no
     # licence to delete the clone's own `main`.
     trunk = _trunk_of(where)
-    if _sweepable(branch, set(), trunk.name) and not _delete_branch(where, branch, trunk.ref) \
-            and kept is not None:
+    if _sweepable(branch, set(), trunk.name) \
+            and not _delete_branch(where, branch, trunk.ref, deleted) and kept is not None:
         kept.append(branch)
     if record_path.name:
         with contextlib.suppress(OSError):
             record_path.unlink()
 
-    _carry_the_rest(ctx, (where, standing), branch, ours, notes if notes is not None else [])
+    _carry_the_rest(ctx, (where, standing), branch, ours, notes if notes is not None else [],
+                    deleted)
     return True
 
 
@@ -1897,7 +1968,7 @@ def _a_zombie(pid: int) -> bool:
 
 
 def _carry_the_rest(ctx: GitContext, trees: tuple[Path, Path], branch: str,
-                    ours: tuple | None, notes: list[str]) -> None:
+                    ours: tuple | None, notes: list[str], deleted: list | None = None) -> None:
     """Everything the tree was given that is not the tree: what still ran in it, the database,
     and the siblings. `trees` is the main checkout and the tree that went.
 
@@ -1912,7 +1983,7 @@ def _carry_the_rest(ctx: GitContext, trees: tuple[Path, Path], branch: str,
         notes.append(f"the database {dropped}")
     if stays:
         notes.append(stays)
-    others = [name for name in reap_merged_branches(ctx, where) if name != branch]
+    others = [name for name in reap_merged_branches(ctx, where, deleted) if name != branch]
     if others:
         notes.append(f"{len(others)} merged branch(es): {', '.join(others[:5])}")
 
@@ -1931,8 +2002,9 @@ def _database_of_ours(ctx: GitContext, tree: Path) -> tuple[str, str] | None:
     return url, owned
 
 
-def _delete_branch(where: Path, branch: str, trunk: str) -> bool:
-    """Take a branch whose work is provably in the trunk. False when it stays.
+def _delete_branch(where: Path, branch: str, trunk: str, deleted: list | None = None) -> bool:
+    """Take a branch whose work is provably in the trunk, added to `deleted` as (branch, the sha
+    it stood at), which is what brings it back. False when it stays.
 
     An unmerged branch is work somebody did, and the fact that its session died does not
     make it disposable. So the branch goes on one proof, asked of THIS branch against the
@@ -1950,10 +2022,14 @@ def _delete_branch(where: Path, branch: str, trunk: str) -> bool:
     if not trunk or not (_merged_into(where, branch, trunk)
                          or _delivers_the_same_bytes(where, branch, trunk)):
         return False
+    sha = next(iter(_git_lines(where, ["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"])),
+               "")
     done = subprocess.run(
         ["git", "branch", "-D", branch], cwd=str(where), capture_output=True,
         encoding="utf-8", errors="surrogateescape", timeout=60,
     )
+    if done.returncode == 0 and deleted is not None:
+        deleted.append((branch, sha.strip()))
     return done.returncode == 0
 
 
