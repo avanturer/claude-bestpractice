@@ -1260,7 +1260,7 @@ def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float
     found = trunk(ctx)
     if not found.remote:
         return []
-    known = _filed_names(ctx)
+    known = _names_that_hide(ctx)
     try:
         known.update(record.branch for record in sessions.live_sessions(ctx) if record.branch)
     except Exception:  # noqa: BLE001 - a naming line must never fail a session start
@@ -1274,6 +1274,18 @@ def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float
     ]
     inside = _inside_a_pull_request(ctx, [branch for branch, _age in out])
     return sorted([row for row in out if row[0] not in inside], key=lambda row: row[1], reverse=True)
+
+
+def _names_that_hide(ctx: GitContext) -> set[str]:
+    """The branch names a record here keeps off the NOBODY IS COMING BACK line by name alone.
+
+    Not a merged one's that kept its head: that hides its branch only while the tip is inside the
+    head, which `_inside_a_pull_request` asks. By name, fix/ozon-link-card stayed off the line
+    with 12 commits made after #1044 merged under it (#526). One merged with no head kept still
+    hides by name: there is nothing to ask."""
+    return {name for branch, row in _records(ctx).items()
+            if not (row.get("state") == MERGED and _merged_head(row))
+            for name in (branch, str(row.get(LOCAL) or "")) if name}
 
 
 def _inside_a_pull_request(ctx: GitContext, branches: list[str]) -> set[str]:
