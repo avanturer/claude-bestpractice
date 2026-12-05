@@ -667,6 +667,38 @@ def branch_point(ctx: GitContext) -> str:
     return fork_point(ctx) or ctx.head
 
 
+def in_this_tree(ctx: GitContext, baseline: str) -> str:
+    """`baseline`, or the commit this linked tree was made at (`made_at`) where the tree was made
+    after it on HEAD's line: what the tree started from is its base code, not its work.
+
+    A subagent's calls arrive under its chat's harness id, and the record they leave in the
+    agent's tree takes its baseline where the chat began (`began_on`, from the chat's transcript).
+    A planner agent's `claude-bp freeze --refactor` in a tree cut 159 commits later was refused
+    over product files the chat had changed before cutting it, none of them the agent's (card
+    0184). A tree made before `baseline` keeps it: what the chat did there is its own."""
+    from .gitctx import is_ancestor, start_of
+
+    made = made_at(ctx)
+    if not made or not baseline:
+        return baseline
+    start = start_of(ctx, baseline)
+    raised = made != start and is_ancestor(ctx, start, made) and is_ancestor(ctx, made)
+    return made if raised else baseline
+
+
+def made_at(ctx: GitContext) -> str:
+    """The commit this linked tree was made at: the oldest entry of its own HEAD's reflog, which
+    `git worktree add` starts. "" for the main checkout, whose reflog starts at the clone, and
+    where git keeps no reflog for the tree."""
+    from .gitctx import _run
+
+    if not ctx.is_worktree:
+        return ""
+    kept = _run(["reflog", "show", "--format=%H", "HEAD", "--"], ctx.worktree_root,
+                check=False).split()
+    return kept[-1] if kept else ""
+
+
 def began_on(ctx: GitContext, transcript: str) -> str:
     """The newest commit on HEAD's first-parent chain committed before the chat's first
     transcript entry; "" when the transcript says no time or no commit is that old."""

@@ -714,10 +714,13 @@ def _no_spec(task: plan.Task) -> list[str]:
 
 
 def _baseline(ctx: GitContext, session_id: str) -> str:
+    """The session's baseline in this tree, measured from no further back than the commit the
+    tree was made at (`sessions.in_this_tree`, card 0184)."""
     from . import sessions
 
     rec = sessions.get(ctx, session_id) if session_id else None
-    return (rec.baseline_commit if rec is not None else "") or sessions.branch_point(ctx)
+    return sessions.in_this_tree(
+        ctx, (rec.baseline_commit if rec is not None else "") or sessions.branch_point(ctx))
 
 
 def _acceptance(ctx: GitContext, named: list[str], baseline: str,
