@@ -71,6 +71,8 @@ ORDINARY_LINES = (
     "pwd; git status --short | head; claude-bp status 2>&1 | head -30; claude-bp-plan add "
     "\"The records under .claude/ are read\" --paths \".claude/\" "
     "--done-when \"claude-bp status reads .claude/claude-bestpractice/config.json\"",
+    # #510: the state was only the copy's source; only the destination, outside, is written.
+    "cp -a .claude/claude-bestpractice/. /tmp/claude-bp-state-copy",
 )
 
 # A guarded file named on a line that does more than look at it, refused from a linked tree and

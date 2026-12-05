@@ -1,0 +1,93 @@
+"""A path that is only a `cp` or `tar` source is a read of the plugin state (card 0186, #510).
+
+`cp -a .claude/claude-bestpractice/. <outside>` was refused as "a command that is not a plain read":
+the state was the copy's source, and only the destination is written. `tar -c` of it reads it the
+same way. A copy, move or archive that writes INTO the state, a move that takes it away, a copy that
+links to it (`-l`, `-s`) and a `tar` that deletes what it archives are refused as before.
+"""
+
+from __future__ import annotations
+
+from helpers import RepoCase, gate_module
+
+STATE = ".claude/claude-bestpractice"
+CONFIG = f"{STATE}/config.json"
+TIER_B = ".git/claude-bestpractice"
+
+
+class CopyCase(RepoCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.gate = gate_module("pre-tool")
+        self.tier_b = self.repo / TIER_B
+        self.outside = self.tmp / "outside"
+        self.outside.mkdir()
+
+    def named(self, command: str) -> str:
+        return self.gate.guarded_state_named(command, self.repo, self.tier_b, [self.repo])
+
+
+class TestASourceIsRead(CopyCase):
+    def test_a_copy_or_archive_of_the_state_goes(self):
+        out = self.outside
+        for command in (f"cp -a {STATE}/. {out}", f"cp -a {STATE}/. {out}/",
+                        f"cp {CONFIG} {out}/config.json", f"cp -r {STATE} {TIER_B}/sessions {out}",
+                        f"cp -t {out} {CONFIG}", f"cp --target-directory={out} {CONFIG}",
+                        f"cp -at {out} {STATE}", f"cp -S .bak -a {STATE}/. {out}",
+                        f"cp -- {CONFIG} {out}", f"cd {STATE} && cp -a . {out}",
+                        f"tar -cf {out}/s.tar {STATE}", f"tar czf {out}/s.tgz {STATE}",
+                        f"tar -czf {out}/s.tgz -C .claude claude-bestpractice",
+                        f"tar --create --file={out}/s.tar {STATE}",
+                        f"tar --create --file {out}/s.tar {STATE} {TIER_B}",
+                        f"tar -c {STATE} | gzip > {out}/s.tgz", f"tar -cf - {STATE} | wc -c",
+                        f"tar -C {STATE} -cf {out}/s.tar .",
+                        f"tar -cf{out}/s.tar {STATE}"):
+            with self.subTest(command=command):
+                self.assertEqual("", self.named(command))
+
+
+class TestAWriteIntoTheStateIsStillRefused(CopyCase):
+    def test_a_copy_move_or_archive_into_the_state_is_refused(self):
+        out = self.outside
+        for command in (f"cp /tmp/x {CONFIG}", f"cp -a {out}/. {STATE}", f"cp -a {STATE}/. {STATE}",
+                        f"cp -t {STATE} /tmp/x", f"cp --target-directory={STATE} /tmp/x",
+                        f"cp -t{STATE} /tmp/x", f"cp -at{STATE} /tmp/x",
+                        f"cp --target-dir {STATE} /tmp/x",
+                        f"mv /tmp/x {CONFIG}", f"mv {CONFIG} {out}", f"mv {STATE} {out}",
+                        f"tar -xf {out}/s.tar -C {STATE}", f"tar xf {out}/s.tar {CONFIG}",
+                        f"tar -cf {CONFIG} /tmp/x", f"tar cf {CONFIG} /tmp/x",
+                        f"tar --create --file={CONFIG} /tmp/x", f"tar --create --file {CONFIG} /tmp/x",
+                        f"tar -cf{CONFIG} /tmp/x", f"tar -rf {CONFIG} /tmp/x",
+                        f"tar -u -f {out}/s.tar {STATE}",
+                        f"tar -cf {out}/s.tar {STATE} > {CONFIG}"):
+            with self.subTest(command=command):
+                self.assertNotEqual("", self.named(command))
+
+    def test_a_copy_that_links_to_the_state_is_refused(self):
+        """A hard or symbolic link to a guarded file is that file, written through another name."""
+        out = self.outside
+        for flags in ("-l", "-s", "-al", "-as", "--link", "--symbolic-link", "--li", "--sym"):
+            with self.subTest(flags=flags):
+                self.assertNotEqual("", self.named(f"cp {flags} {CONFIG} {out}/c.json"))
+
+    def test_a_tar_that_deletes_or_runs_what_it_reads_is_refused(self):
+        out = self.outside
+        for flags in ("--remove-files", "--remove", "--use-compress-program=sh",
+                      "-I sh", "--checkpoint-action=exec=sh", "--to-command=sh", "-F sh",
+                      "--info-script=sh", "--new-volume-script=sh"):
+            with self.subTest(flags=flags):
+                self.assertNotEqual("", self.named(f"tar -cf {out}/s.tar {flags} {STATE}"))
+
+
+class TestTheIncidentLine(CopyCase):
+    def test_the_line_510_was_refused_for_goes_through_the_gate(self):
+        proc = self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_input": {"command": f"cp -a {STATE}/. {self.outside}"}, "cwd": str(self.repo)})
+        self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
+
+    def test_a_copy_into_the_state_is_still_refused_by_the_gate(self):
+        proc = self.run_hook("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_input": {"command": f"cp -a {self.outside}/. {STATE}"}, "cwd": str(self.repo)})
+        self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
