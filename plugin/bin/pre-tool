@@ -2111,12 +2111,28 @@ def main() -> None:
                 # called no word at all: #967 was refused that way after every `+merge` (#272).
                 why = pullrequest.uncovered(ctx, named, ours, event.session_id)
                 waited = f"{config.acceptance_grace():.0f} seconds this gate waited for one"
+                # And what else stands in its way, put to the founder now, so the word they
+                # answer this refusal with answers it too: a change to the Makefile was named by
+                # a second refusal, after their `+merge`, and they were asked again (card 0157).
+                found = ""
+                asked = None if elsewhere else pullrequest.gated_by(here, number, current)
+                if asked is not None:
+                    asked_branch = pullrequest.local_branch(asked)
+                    problems, _ = pullrequest.final_check(
+                        ctx, here, asked, str(asked.get("base") or "") or gitctx.trunk(here).name
+                        or "main", asked_branch, event.session_id, event.transcript_path)
+                    if problems:
+                        pullrequest.note_refusal(ctx, asked_branch, here.head, problems,
+                                                 event.session_id)
+                        pullrequest.refresh_blockers(here, asked_branch, problems)
+                        found = pullrequest.found_before_the_word(problems)
                 deny_for_founder(
                     ctx, rec,
                     "claude-bestpractice: "
                     + (f"{why} No word that covers it arrived in the {waited}." if why else
                        "no `+merge` from the founder is on record for this merge, and none "
                        f"arrived in the {waited}.")
+                    + found
                     + " Passing checks mean the code works, not that the "
                     "work is wanted — and main deploys, so merging is a step towards "
                     "shipping it.\n"
@@ -2153,26 +2169,8 @@ def main() -> None:
                 # The pull request's own head, not the tree this session is standing in, as this
                 # clone names it: GitHub may have it under the name it was pushed as (#325).
                 pr_branch = pullrequest.local_branch(gated)
-                # A reviewer sent to the background replied where no hook heard it (#426).
-                mergecheck.hear_the_reviews(here, event.transcript_path)
-                problems = pullrequest.blockers(here, base, pr_branch)
-                if pullrequest.awaits_the_founder(problems) or pullrequest.findings_in(problems):
-                    # Their word on the finish, or on a finding, may be in the transcript and
-                    # nowhere else: sent while the session worked, it reached no hook, and the
-                    # word already on record covered this merge, so `covered` never read it
-                    # back (#268, #283).
-                    founder.catch_up(ctx, event.session_id, event.transcript_path)
-                    problems = pullrequest.blockers(here, base, pr_branch)
-                # And what the pull request's own head and diff say: green on that commit, its
-                # checks on GitHub, its base, the word against its diff, its size and places,
-                # its migrations (decision 0120).
-                judged = mergecheck.judge(here, gated, base, pr_branch, event.session_id,
-                                          event.transcript_path)
-                # `judge` read the founder's words the transcript holds, `+migration` among them:
-                # what `blockers` listed before it may be a word since heard (found reviewing 2.25.0).
-                problems = pullrequest.blockers(here, base, pr_branch)
-                # Once each: `blockers` reads the diff's review and what decides green too.
-                problems += [problem for problem in judged.problems if problem not in problems]
+                problems, judged = pullrequest.final_check(ctx, here, gated, base, pr_branch,
+                                                           event.session_id, event.transcript_path)
                 # What the founder's status line says of it, as it stands now (#309).
                 pullrequest.refresh_blockers(here, pr_branch, problems)
                 if problems:

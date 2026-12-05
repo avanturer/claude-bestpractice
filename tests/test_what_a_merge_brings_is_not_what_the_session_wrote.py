@@ -27,8 +27,9 @@ from unittest import mock
 
 from helpers import add_origin, git, sid
 
-from claude_bestpractice import inbox, plan
+from claude_bestpractice import plan
 
+from test_bookkeeping_never_interrupts_a_turn import BookkeepingCase
 from test_gates import JUNIT_PASS, GateCase
 
 # What the implementer's branch carries. Its card names only the first, as card 0130 named only
@@ -106,10 +107,12 @@ class MergeCase(GateCase):
         return sorted(card.id for state in plan.STATES for card in plan.load_all(self.ctx(), state)
                       if card.id not in but and any(plan.covers(named, rel) for named in card.paths))
 
-    def told_wrote(self) -> list[str]:
-        """The lines that told the session a card now names what it wrote."""
-        return [str(note.get("text")) for note in inbox.pending(self.ctx(), sid(self.repo, "s1"))
-                if SAYS_WROTE in str(note.get("text"))]
+    @staticmethod
+    def told_wrote(proc) -> list[str]:
+        """The lines that told the founder, as the turn ended, that a card now names what the
+        session wrote: the Stop's `systemMessage`, never the session's inbox (card 0167)."""
+        return [line for line in BookkeepingCase.shown_to_the_founder(proc).splitlines()
+                if SAYS_WROTE in line]
 
 
 class TestAMergedBranchIsNotFiledUnderTheSessionsCard(MergeCase):
@@ -135,9 +138,9 @@ class TestAMergedBranchIsNotFiledUnderTheSessionsCard(MergeCase):
         self.holds("card B: the feature", "fix/b", CARRIED_BY_ITS_CARD)
 
         self.in_the_session("git", "merge", "--no-ff", "-m", "Merge fix/b: card B", "fix/b")
-        self.finished()
+        proc = self.finished()
 
-        said = self.told_wrote()
+        said = self.told_wrote(proc)
         for rel in MERGED:
             self.assertFalse([line for line in said if rel in line], said)
 
@@ -179,7 +182,7 @@ class TestACherryPickIsNotFiledUnderTheSessionsCard(MergeCase):
         self.assertEqual({ITS_OWN}, self.paths_of(a), proc.stderr)
         for rel in PICKED:
             self.assertEqual([], self.cards_naming(rel), rel)
-        self.assertFalse([line for line in self.told_wrote() if any(rel in line for rel in PICKED)])
+        self.assertFalse([line for line in self.told_wrote(proc) if any(rel in line for rel in PICKED)])
 
 
 class TestWhatTheSessionWritesItselfIsStillFiled(MergeCase):
@@ -197,7 +200,7 @@ class TestWhatTheSessionWritesItselfIsStillFiled(MergeCase):
         proc = self.finished()
 
         self.assertEqual({ITS_OWN, "app.py"}, self.paths_of(a), proc.stderr)
-        said = [line for line in self.told_wrote() if a.id in line]
+        said = [line for line in self.told_wrote(proc) if a.id in line]
         self.assertEqual(1, len(said), said)
         self.assertIn("app.py", said[0])
 

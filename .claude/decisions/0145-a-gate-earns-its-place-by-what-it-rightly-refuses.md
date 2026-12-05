@@ -7,8 +7,9 @@ date: 2026-11-30
 ## Decision
 **`pre-tool` refuses only what 30 days of this machine's transcripts showed it right to refuse**
 (about 150 of 2,049). A write or git command with no card is put on one (`plan.claim_for`: the
-card held, the chat's elsewhere, a waiting one naming the path, the founder's message's, else one
-titled from it) and goes, one line of context naming it. A new file a scoped rule's `paths:`
+card held, the chat's elsewhere, a waiting one of the chat's own naming the path (in `next` one it
+filed, in `paused` one it set down; another chat's, or one with no filer, only by `claim <id>`, card
+0151), the founder's message's, else one titled from it) and goes, one line of context naming it. A new file a scoped rule's `paths:`
 match is told the rule files in one line (`rulescope.governing`); the refusal, the load reports and
 `commands:` are gone (supersedes 0113). A spawn naming no model, a role called off its definition
 and the fan-out ceilings are gone: Claude Code's own order decides (supersedes 0015, 0118, and the

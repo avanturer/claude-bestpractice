@@ -14,8 +14,9 @@ import time
 
 from helpers import sid
 
-from claude_bestpractice import config, evidence, inbox, plan
+from claude_bestpractice import config, evidence, plan
 
+from test_bookkeeping_never_interrupts_a_turn import BookkeepingCase
 from test_gates import JUNIT_PASS, GateCase
 from test_the_task_is_the_card import CONFIG, TheCase
 
@@ -24,8 +25,10 @@ class StopCase(GateCase):
     def held(self) -> list:
         return plan.held_by(self.ctx(), sid(self.repo, "s1"))
 
-    def told(self) -> str:
-        return "\n".join(str(note.get("text")) for note in inbox.pending(self.ctx(), sid(self.repo, "s1")))
+    @staticmethod
+    def told(proc) -> str:
+        """What the Stop showed the founder as the turn ended, its `systemMessage` (card 0167)."""
+        return BookkeepingCase.shown_to_the_founder(proc)
 
     def finished(self):
         time.sleep(0.02)
@@ -45,7 +48,7 @@ class TestAFileGoesOnTheCardTheSessionHolds(TheCase, StopCase):
         self.assertEqual([card.id], [task.id for task in self.held()])
         self.assertIn(CONFIG, self.held()[0].paths)
         self.assertIn("src/score.py", self.held()[0].paths)
-        self.assertIn(card.id, self.told())
+        self.assertIn(card.id, self.told(proc))
 
 
 class TestWithNoCardOneIsFiled(StopCase):

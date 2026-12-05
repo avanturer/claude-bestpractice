@@ -20,11 +20,14 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import hostos, store
 from .gitctx import GitContext
+from .worktree import main_checkout
 
 RULES_DIR = ".claude/rules"
 # Claude Code truncates a path-scoped rule past 40,000 characters (at a 200K window).
@@ -606,6 +609,11 @@ def cost(ctx: GitContext) -> tuple[int, list[tuple[str, int]]]:
 
 PROBE_PROMPT = "Read the file {file} with the Read tool, then reply with the single word: done"
 PROBE_TIMEOUT = 240
+# Headless sessions at once. Fifteen in a row held fuddy's turn 3 min 39 s (#491); each is a model
+# call on the founder's account, so a few at a time, not all.
+PROBES_AT_ONCE = 4
+# `Read` alone, or `Read(pattern)`, in a `permissions.deny` or `permissions.ask` list.
+_READ_DENIED = re.compile(r"Read(?:\((.*)\))?", re.DOTALL)
 
 
 def _transcript(cwd: Path, session: str) -> Path | None:
@@ -651,24 +659,207 @@ def _session_of(stdout: str) -> str:
     return str(answer.get("session_id") or "") if isinstance(answer, dict) else ""
 
 
+@dataclass(frozen=True)
+class _Glob:
+    """A deny pattern below the directory it is anchored at (no leading slash, "" for the
+    filesystem root). The directory is a place, never part of the pattern: pasted into it, a
+    project at `re[p]o` or `a{b,c}` matched nothing and every deny was off there."""
+
+    anchor: str
+    regex: re.Pattern[str]
+
+    def reaches(self, path: str) -> bool:
+        if self.anchor:
+            if not path.startswith(self.anchor + "/"):
+                return False
+            path = path[len(self.anchor) + 1:]
+        return self.regex.fullmatch(path) is not None
+
+
+@dataclass(frozen=True)
+class _Denied:
+    """One settings file's `Read` deny rules, over an absolute path without its leading slash.
+    `anchored` (`//p`, `~/p`, `/p`, a bare `Read`) no `!` reaches; `relative` (`p`, `./p`)
+    in the order written, each with whether it is a `!` carve-out."""
+
+    anchored: tuple[_Glob, ...]
+    relative: tuple[tuple[_Glob, bool], ...]
+
+    def blocks(self, root: str, name: str) -> bool:
+        """Gitignore's reading: the last relative rule to match a path decides it, and a file
+        under a folder so blocked stays blocked whatever matches the file itself."""
+        if any(glob.reaches(f"{root}/{name}") for glob in self.anchored):
+            return True
+        place = root
+        for part in name.split("/"):
+            place = f"{place}/{part}"
+            last = False
+            for glob, frees in self.relative:
+                if glob.reaches(place):
+                    last = not frees
+            if last:
+                return True
+        return False
+
+
+def _posix(path: Path) -> str:
+    """An absolute path as Claude Code matches rules against it: resolved, in POSIX form, a
+    Windows drive as `/c/...` (`C:\\Users\\alice` is `/c/Users/alice`), no trailing slash."""
+    text = hostos.resolve(path).as_posix().rstrip("/")
+    drive = re.fullmatch(r"([A-Za-z]):(/.*)?", text)
+    return f"/{drive.group(1).lower()}{drive.group(2) or ''}" if drive else text
+
+
+def _read_denied(ctx: GitContext) -> Callable[[str], bool]:
+    """Whether the founder's or the project's `permissions.deny` or `permissions.ask` keeps `Read`
+    from a tracked file in the probe's `claude -p`. An ask rule outranks `--allowedTools Read` and
+    is auto-approved in no mode, and a headless run has no one to answer it, so it is denied there
+    (permissions.md, "Manage permissions"; permission-modes.md, "Actions no mode auto-approves";
+    headless.md). The local file is read where Claude Code reads it (`_local_settings`).
+
+    Patterns (code.claude.com/docs/en/permissions.md, "How path patterns match"). Where a pattern anchors:
+    `//p` at the filesystem root, `~/p` at home, `/p` at its settings file's source (the config
+    dir for the founder's, the project root for the project's and the local), `p` or `./p` at the
+    current directory, the root here. Depth: a bare name matches at any depth (`.env` is
+    `**/.env`), and in a deny rule one folder then `/**` does too (`src/**` blocks
+    `vendor/pkg/src/lib.js`); every other shape only where anchored. A bare `Read` is every file,
+    and a folder named covers what is under it. A `!p` carves what it matches out of the `p` and
+    `./p` rules before it in the same file, read from the current directory whatever follows the
+    `!`, and reopens nothing under a folder those rules block."""
+    root = _posix(ctx.worktree_root)
+    home = _posix(Path.home())
+    sources = [(_config_dir() / "settings.json", _posix(_config_dir())),
+               (ctx.worktree_root / ".claude" / "settings.json", root),
+               *((local, root) for local in _local_settings(ctx))]
+    each = [_denied_in(settings, key, root, home, source)
+            for settings, source in sources for key in ("deny", "ask")]
+    bare = root.lstrip("/")
+    return lambda name: any(one.blocks(bare, name) for one in each)
+
+
+def _local_settings(ctx: GitContext) -> list[Path]:
+    """Where Claude Code reads `.claude/settings.local.json` from (settings.md, "Where Claude Code
+    keeps the local file in a git repository"): the repository root, in a worktree the main
+    checkout's, and beside it a file a version before 2.1.211 left in the starting directory.
+    The file stays in the starting directory alone on Windows, with the repository root at home,
+    or where the root, its `.git` or its `.claude` is not the founder's own. A `/p` in either is
+    anchored at the session's directory, not the root (the caller passes it)."""
+    here = ctx.worktree_root / ".claude" / "settings.local.json"
+    top = main_checkout(ctx)
+    if (hostos.windows() or hostos.resolve(top) == hostos.resolve(Path.home())
+            or not _owned(top, top / ".git", top / ".claude")
+            or hostos.resolve(top) == hostos.resolve(ctx.worktree_root)):
+        return [here]
+    return [here, top / ".claude" / "settings.local.json"]
+
+
+def _owned(*entries: Path) -> bool:
+    """Every entry that exists belongs to this user; one not there is nobody else's."""
+    me = os.getuid()
+    for entry in entries:
+        try:
+            if os.lstat(entry).st_uid != me:
+                return False
+        except OSError:
+            continue
+    return True
+
+
+def _read_patterns(settings: Path, key: str) -> list[str]:
+    """The `Read` patterns of a settings file's `permissions.<key>`, in order; "" for a bare `Read`."""
+    data = store.read_json(settings, default={})
+    block = data.get("permissions") if isinstance(data, dict) else None
+    entries = block.get(key) if isinstance(block, dict) else None
+    found = (_READ_DENIED.fullmatch(str(entry).strip())
+             for entry in (entries if isinstance(entries, list) else ()))
+    return [(one.group(1) or "").strip() for one in found if one]
+
+
+def _denied_in(settings: Path, key: str, root: str, home: str, source: str) -> _Denied:
+    anchored: list[_Glob] = []
+    relative: list[tuple[_Glob, bool]] = []
+    for pattern in _read_patterns(settings, key):
+        anchor, glob, where = _deny_glob(pattern, root, home, source)
+        if where == "anchored":
+            anchored.append(_Glob(anchor.strip("/"), glob_regex(glob)))
+        else:
+            relative.append((_Glob(anchor.strip("/"), _gitignore_regex(glob)), where == "carve-out"))
+    return _Denied(tuple(anchored), tuple(relative))
+
+
+def _deny_glob(pattern: str, root: str, home: str, source: str) -> tuple[str, str, str]:
+    """(the directory it is anchored at, the glob below it, "anchored" / "relative" /
+    "carve-out") of one `Read` deny pattern."""
+    if pattern in ("", "*"):
+        return "", "**", "anchored"
+    if pattern.startswith("!"):
+        carved = pattern[1:]
+        if carved.startswith("/"):
+            return root, carved.lstrip("/"), "carve-out"
+        return root, _relative_glob(carved), "carve-out"
+    if pattern.startswith("//"):
+        return "", pattern[2:], "anchored"
+    if pattern.startswith("~/"):
+        return home, pattern[2:], "anchored"
+    if pattern.startswith("/"):
+        return source, pattern[1:], "anchored"
+    return root, _relative_glob(pattern), "relative"
+
+
+def _relative_glob(pattern: str) -> str:
+    relative = pattern.removeprefix("./")
+    if "/" not in relative.rstrip("/") or re.fullmatch(r"[^/]+/\*\*", relative):
+        return f"**/{relative}"
+    return relative
+
+
+@functools.lru_cache(maxsize=512)
+def _gitignore_regex(pattern: str) -> re.Pattern[str]:
+    """A relative deny or carve-out as gitignore reads it: the path it names and nothing under
+    it, and a trailing `/**` what is inside the folder, not the folder (`/.+`, as ignore@7 and
+    Claude Code 2.1.337's own matcher compile it). What is under a blocked folder is
+    `_Denied.blocks`' walk, so `infra/**` then `!infra/.env.example` frees that file, while
+    `secrets/**` then `!secrets/public/**` still blocks `secrets/public` and all in it."""
+    alternatives = ["".join("/.+" if token == "/**" else _token_regex(token)
+                            for token in _TOKEN.findall(one))
+                    for one in _expand(pattern.strip().rstrip("/"))]
+    return re.compile("(?:" + "|".join(alternatives) + ")")
+
+
+def _planned(rule: Rule, tracked: list[str], denied: Callable[[str], bool]) -> tuple[str, str]:
+    """(the file to read, or "" and why none): the first tracked match a session may read."""
+    matched = [name for name in tracked if matches(rule, name)]
+    if not matched:
+        return "", "no tracked file matches its paths"
+    target = next((name for name in matched if not denied(name)), "")
+    if target:
+        return target, ""
+    return "", (f"all {len(matched)} tracked files its paths match are denied to Read by "
+                "permissions.deny, or held by permissions.ask, which a headless session cannot "
+                "answer, so none can be probed")
+
+
 def probe(ctx: GitContext, only: str = "", claude: str = "claude") -> list[tuple[str, str, str]]:
     """Ask a real headless session to read one file per scoped rule, and look in its transcript
     for the rule's text having been attached: (rule, file, "loaded" / "not loaded" / why not).
 
     The one check that does not take Claude Code's loading on trust. A rule whose globs match
-    nothing tracked is named here as such, as `problems` names it.
+    nothing tracked is named here as such, as `problems` names it. The file read is the first
+    tracked match `permissions.deny` and `permissions.ask` let a headless session read: a refused
+    read attaches no rule, and was reported "not loaded" (#491). `PROBES_AT_ONCE` sessions run at a time, in rule order.
     """
     tracked = _tracked(ctx)
+    denied = _read_denied(ctx)
+    planned = [(rule, *_planned(rule, tracked, denied))
+               for rule in rules(ctx) if _probed(rule, only)]
+    with ThreadPoolExecutor(max_workers=PROBES_AT_ONCE) as pool:
+        verdicts = list(pool.map(lambda one: one[2] or _probe_one(ctx, one[0], one[1], claude),
+                                 planned))
     out: list[tuple[str, str, str]] = []
-    for rule in rules(ctx):
-        if not _probed(rule, only):
-            continue
-        target = next((name for name in tracked if matches(rule, name)), "")
-        verdict = _probe_one(ctx, rule, target, claude) if target else \
-            "no tracked file matches its paths"
+    for (rule, target, _said), verdict in zip(planned, verdicts):
         out.append((rule.shown, target, verdict))
         if verdict.endswith("is not on PATH"):
-            return out
+            break
     return out
 
 

@@ -279,6 +279,34 @@ def strip_envelopes(text: str, *, stored: bool = False) -> str:
     return "".join(kept).strip()
 
 
+# A paste and what it holds, to its closing tag or, where nothing closes it, to the end.
+_A_PASTE = re.compile(rf"<{PASTED}\b[^>]*>(.*?)(?:</{PASTED}\b[^>]*>|\Z)", re.S | re.I)
+_PASTE_TAG = re.compile(rf"</?{PASTED}\b[^>]*>", re.I)
+
+
+def holds_a_paste(text: str) -> bool:
+    """Whether what the founder typed (`strip_envelopes`) holds a paste with anything in it.
+
+    A paste is theirs, and a message can be one and nothing else: an 11k-character spec pasted
+    as a chat's first prompt was taken for the harness's markup, and the chat's agents were told
+    a later side question as its opening request (card 0150). One inside a harness block is the
+    harness's, and goes with it."""
+    return any(found.group(1).strip() for found in _A_PASTE.finditer(strip_envelopes(text)))
+
+
+def unwrapped(text: str) -> str:
+    """`text` with the paste markers taken off, each to a line break, and what they held kept."""
+    return _PASTE_TAG.sub("\n", text)
+
+
+def words_of(statement: str) -> str:
+    """A task statement's words to name its work by: what the founder typed beside their pastes,
+    or, where a paste is all they sent, what it holds. Every reader that names something after a
+    statement's first words reads them here: a paste alone opens on its marker, and a card, the
+    trunk refusal's branch and a tree were named `<pasted_content id="1">` (card 0150)."""
+    return _A_PASTE.sub("\n", statement).strip() or unwrapped(statement).strip()
+
+
 def _harness_blocks(text: str, stored: bool) -> list[tuple[int, int, bool, bool]]:
     """(start, end, known, leading) of each harness-shaped element outside a paste, outermost
     only, in order. `leading`: only whitespace and such elements stand before it."""

@@ -49,6 +49,9 @@ BLOCK_SAID = "_last_block_said"
 LET_GO_TREE = "_let_go_tree"
 LET_GO_SAID = "_let_go_said"
 LET_GO_AT = "_let_go_at"
+# The line naming the card that now holds what the session wrote, kept until a Stop lets the turn
+# end and shows it: one that refuses says nothing of it (card 0167).
+BOARD_UNSHOWN = "_board_line_unshown"
 
 # How long a tree that was let go stays let go. The bound decision 0013 puts on a remembered
 # failure, for the same reason: a suite failing on something outside the tree — a database,
@@ -118,6 +121,24 @@ def _let_go(ctx, rec: sessions.SessionRecord, seen: str, said: str) -> None:
     rec.tool_signatures[LET_GO_SAID] = _as_remembered(said)
     rec.tool_signatures[LET_GO_AT] = time.time()
     sessions.touch(ctx, rec.session_id, tool_signatures=dict(rec.tool_signatures))
+
+
+def _keep_the_board_line(ctx, rec: sessions.SessionRecord, line: str) -> None:
+    """Keep `line` for the Stop that lets the turn end. Put on the board before this Stop knows
+    whether it refuses, it was lost on a refusal: the next Stop found nothing loose to say (card
+    0167, review). Kept on `rec` too, so a `_bump_blocks` later in this Stop writes it back."""
+    if not line:
+        return
+    kept = [said for said in str(rec.tool_signatures.get(BOARD_UNSHOWN) or "").splitlines()
+            if said and said != line]
+    rec.tool_signatures[BOARD_UNSHOWN] = "\n".join([*kept, line][-SHOWN:])
+    sessions.touch(ctx, rec.session_id, tool_signatures=dict(rec.tool_signatures))
+
+
+def _the_board_line(rec: sessions.SessionRecord) -> str:
+    """The lines kept for a turn that ends, taken off `rec`: the `_bump_blocks` every exit that
+    lets the turn end makes next writes the record without them, so each is said once."""
+    return str(rec.tool_signatures.pop(BOARD_UNSHOWN, "") or "")
 
 
 def _let_go_already(rec: sessions.SessionRecord, seen: str) -> bool:
@@ -253,10 +274,15 @@ def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
     Neither while `at_work` names agents of this session still running: the leases cover what
     they write, and the tree is where they stand. Each is handed back at the finish after their
     reports (decision 0070).
+
+    The line saying which card now names what the session wrote is the founder's, in
+    `systemMessage` (`_the_board_line`). Queued in the session's own inbox, it arrived as a
+    message from another session and cost a turn, 24 times in five days (card 0167, #494).
     """
+    board_line = _the_board_line(rec)
     if at_work:
         _bump_blocks(ctx, rec, 0, settled=False)
-        hookio.emit_silent()
+        hookio.emit_silent(board_line)
     _bump_blocks(ctx, rec, 0)
     sessions.release_all(ctx, rec.session_id)
     said, held = _closed_the_tree(ctx, rec, cfg, shell)
@@ -267,11 +293,12 @@ def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
             spent = worktree.release_agents_trees(ctx, opener, rec.session_id, Path(shell))
             if spent:
                 said = f"{said} Removed {len(spent)} finished agent tree(s).".strip()
+    shown = "\n".join(part for part in (said, board_line) if part)
     if held:
         # Held in a tree that is gone, its next git command is refused and so is the next
         # task's first, so it is asked to leave while the turn is still open (#271).
-        hookio.ask(said, note=said)
-    hookio.emit_silent(said)
+        hookio.ask(said, note=shown)
+    hookio.emit_silent(shown)
 
 
 def _cut(text: str, limit: int) -> str:
@@ -431,8 +458,10 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
     """Put the files this session wrote that no card of its own names on a card it holds. The
     line that says so; "" where every file was on one already.
 
-    The card it holds; else the one its turn pauses; else the one a founder's message opened for
-    it before 2.29.0, taken; else one filed from the founder's last message and taken. Its own cards are
+    The one card it holds that answers for this tree (`plan.answering`), and none where it holds
+    cards and not exactly one answers; else, holding none, the one its turn pauses; else the one a founder's message opened for
+    it before 2.29.0, taken; else one filed from the founder's last message and taken. A file a card
+    waiting in `next` or `paused` names by its own path is left to it (card 0167). Its own cards are
     the ones it holds, closed and paused, under any id it has had (#131, #220, #264): a file one
     of them names is on the board. A file whose content the trunk already holds is no work of
     this branch's (#106).
@@ -448,9 +477,15 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
     landed = set(evidence.landed(ctx, changed))
     loose = [rel for rel in changed if rel not in landed
              and not any(plan.covers(named, rel) for card in mine for named in card.paths)]
+    # A file a waiting card names by its own path is that card's work (card 0167).
+    waiting = plan.named_by_a_waiting_card(ctx, loose)
+    loose = [rel for rel in loose if rel not in waiting]
     if not loose:
         return ""
-    card = held[0] if held else paused
+    # Of the cards held, only the one that answers for this tree; none where not exactly one.
+    card = plan.answering(ctx, held) if held else paused
+    if held and card is None:
+        return ""
     if card is None:
         # The card this chat holds under an id from another tree, which `claim` would hand over:
         # a new one beside it is the same work twice (#320).
@@ -489,8 +524,10 @@ def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
         # message; a question or a remark titles nothing (#256). Read through the one reader of
         # their words: a statement an older version kept can still hold a harness block (#441),
         # and be cut inside it.
+        # Its first line of words, never a paste's marker (`founder.words_of`, card 0150).
         said = founder.strip_envelopes(rec.task_statement or "", stored=True)
-        title = said.splitlines()[0] if said and opens_a_card(said, rec.task_paths) \
+        words = founder.words_of(said)
+        title = words.splitlines()[0] if words and opens_a_card(said, rec.task_paths) \
             else f"work on {ctx.branch or 'this branch'}"
         card = plan.add(ctx, title[:plan.MAX_TITLE_CHARS], branch=ctx.branch,
                         source=plan.FROM_THE_FOUNDER, opened_by=opener or rec.session_id)
@@ -956,10 +993,12 @@ def main() -> None:
         else:
             # What the session wrote that no card of its own names goes on its card, and the
             # turn is not refused for it (decision 0144).
+            # Said to the founder where the turn ends, never queued for the session: its own inbox
+            # delivered it as another session's message, a turn spent on bookkeeping (card 0167).
+            # Kept until a Stop lets the turn end, which shows it (`_the_board_line`).
             with contextlib.suppress(Exception):
-                said = _put_on_the_board(ctx, rec, written, paused or unspared, opener)
-                if said:
-                    inbox.post(ctx, rec.session_id, said, sender="claude-bestpractice")
+                _keep_the_board_line(ctx, rec, _put_on_the_board(
+                    ctx, rec, written, paused or unspared, opener))
 
         # Under any id this session has had: it claims in the main checkout and works in
         # its own tree (#131).
@@ -1137,6 +1176,7 @@ def main() -> None:
             # The ceiling ends a loop. It does not make a finish of a turn still waiting on its
             # agents, and what it refused is asked again at the finish after their reports.
             _allow(ctx, rec, cfg, opener, shell, at_work)
+        board_line = _the_board_line(rec)
         _let_go(ctx, rec, seen, said)
         _bump_blocks(ctx, rec, 0)
         sys.stderr.write(
@@ -1146,7 +1186,7 @@ def main() -> None:
             "claude-bestpractice: finishing UNVERIFIED after "
             f"{blocked} blocked attempts.\n"
         )
-        hookio.emit_silent()
+        hookio.emit_silent(board_line)
 
     _bump_blocks(ctx, rec, blocked + 1, reason=reason, tree=tree,
                  seen=seen, said=said)

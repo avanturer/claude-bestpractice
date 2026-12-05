@@ -906,6 +906,82 @@ def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
     return out
 
 
+def removable_line(ctx: GitContext) -> str:
+    """Trees standing over a branch that is already in, that this plugin may not remove.
+
+    It removes its OWN the moment the work in them lands (`worktree.release_mine`), and it
+    will not touch a directory another tool made — so what is left is named. Fifteen of the
+    thirty-eight trees on the reporting repository were in exactly this state, with a
+    project rule that said to remove them and nothing that did (#220).
+
+    Empty once the trees are the plugin's own, which is the steady state it is now driving
+    towards, and empty in any clone with one checkout.
+
+    Worked out when `claude-bp status` reads it (`board.housekeeping`), never at a session
+    start: about twelve git commands a tree, 640 a start in a clone of 51 (decision 0182).
+    """
+    left = needs_a_decision(ctx)
+    if not left:
+        return ""
+    main = main_checkout(ctx)
+    merged = [(path, branch) for path, branch, held in left if branch and not held]
+    shown = ", ".join(f"{Path(path).name} ({branch})" for path, branch in merged[:3])
+    more = f" (+{len(merged) - 3} more)" if len(merged) > 3 else ""
+    # `-D` and not `-d`: `-d` asks this checkout's HEAD, which lags the trunk for as long as
+    # nobody pulls, and refused the very branches this line had just called merged.
+    said = (
+        f"\nTREES NOBODY IS IN: {len(merged)} whose branch is already in the trunk — "
+        f"{shown}{more}; nothing in them is unmerged, so `claude-bp sweep` removes them "
+        f"and loses nothing, or one by one `git -C {main} worktree remove <path>`. This plugin "
+        "removes the trees IT made and leaves these to be asked for."
+    ) if merged else "\nTREES NOBODY IS IN:"
+    return said + _on_no_branch(left) + _held_by_git(main, left)
+
+
+def _on_no_branch(left: list) -> str:
+    """The trees on that line on a DETACHED HEAD, and how to keep what is in one.
+
+    A detached HEAD is worse than a stale tree and reads the same from outside: the commits in
+    it are on no branch, so removing the directory is what loses them.
+    """
+    adrift = [path for path, branch, held in left if not branch and not held]
+    if not adrift:
+        return ""
+    return (
+        f" {len(adrift)} on a DETACHED HEAD ({', '.join(Path(p).name for p in adrift[:3])})"
+        " — whatever was committed there is on no branch and goes with the directory. "
+        "`git -C <path> log --oneline -3` says what is in one; `git -C <path> branch "
+        "<name>` keeps it."
+    )
+
+
+def _held_by_git(main: Path, left: list) -> str:
+    """The trees on that line that `git worktree remove` refuses as it stands, and what runs.
+
+    The ordinary command named for them was a dead end (decision 0020): a directory deleted
+    by hand read as a DETACHED HEAD and its `git -C <path> …` died on `cannot change to`,
+    and a tree holding a submodule answered `worktree remove` with exit 128.
+    """
+    gone = [Path(path).name for path, _branch, held in left if held == GONE]
+    tied = [Path(path).name for path, _branch, held in left if held == SUBMODULES]
+    kept = [Path(path).name for path, _branch, held in left if held == IGNORED]
+    said = ""
+    if kept:
+        # The one case where git says nothing at all: the removal succeeds, and takes them.
+        said += (f" {len(kept)} holding gitignored files no other tree has ({', '.join(kept[:3])})"
+                 " — `worktree remove` deletes those without a word, so `git -C <path> "
+                 "ls-files --others --ignored --exclude-standard --directory` first, and copy "
+                 "out what is wanted.")
+    if gone:
+        said += (f" {len(gone)} whose directory is already gone ({', '.join(gone[:3])}) — "
+                 f"`git -C {main} worktree prune` forgets them, and their branches stay.")
+    if tied:
+        said += (f" {len(tied)} holding a submodule ({', '.join(tied[:3])}), which `worktree "
+                 "remove` refuses without `--force` — and `--force` also takes anything "
+                 "uncommitted, so `git -C <path> status --porcelain` first.")
+    return said
+
+
 def _what_git_says(ctx: GitContext, listed: tuple, trunk: str, skip: set) -> str | None:
     """`needs_a_decision`'s third field for one listed tree, or None when it is not named."""
     from .gitctx import is_ancestor

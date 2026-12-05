@@ -614,3 +614,25 @@ if __name__ == "__main__":
     import unittest
 
     unittest.main()
+
+
+# Card 0159, delta review: lines the tokeniser declines, scanned to their end for a push gate verb,
+# were refused as the founder's `off` or the hook's bookkeeping. Only a command whose program is
+# `claude-bp-ci` runs one.
+READS_NAMING_A_GATE_VERB = (
+    "(cd plugin && grep -n claude-bp-ci bin/pre-tool | grep -c off)",
+    "cd $(git rev-parse --show-toplevel) && claude-bp-ci status && git log --oneline | grep -i off",
+    "cat plugin/bin/claude-bp-ci $(echo x) | grep off",
+    "grep -rn claude-bp-ci $(git ls-files) | grep record-green",
+)
+
+
+class TestAReadNamingAPushGateVerbRunsNone(RepoCase):
+    def test_each_goes_through(self):
+        for line in READS_NAMING_A_GATE_VERB:
+            with self.subTest(line=line):
+                proc = self.run_hook("pre-tool", {
+                    "session_id": "s1", "hook_event_name": "PreToolUse",
+                    "tool_name": "Bash", "tool_input": {"command": line},
+                })
+                self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))

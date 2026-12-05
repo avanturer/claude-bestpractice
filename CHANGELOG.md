@@ -1,5 +1,199 @@
 # Changelog
 
+## v2.30.0
+
+Found by reading two live chats on 05.12: you_kassa_mcp 00:08-00:46 MSK and fuddy 00:11-00:49 MSK.
+
+- **A first prompt that is only a paste is the founder's words, and becomes the task** (card 0150):
+  you_kassa_mcp's chat opened with an 11k-character spec that was wholly a `<pasted_content>` block;
+  `statements.is_harness_block` read a message of markup alone as the harness's, so verbatim kept
+  only a later side question and all five agents were briefed it as "the opening request". A paste
+  outside every harness element (`founder.holds_a_paste`) now makes the message the founder's, the
+  transcript's opening (`verbatim._opening`) reads through the same test, and a record an older
+  version began with the aside is mended at the next message (as card 0141 does). Harness markup
+  alone (shell mode, notifications, a paste inside a harness block, an empty paste) still is not
+  (#118), and a pasted shell session alone still states no task (#106). A card filed from such a
+  statement is titled by the paste's first line of words, not its marker.
+- **A write by a chat holding no card no longer lands on another chat's waiting card** (card 0151):
+  in you_kassa_mcp at 00:46 a planner's new test went on card 0023, which another chat had filed on
+  30.11 naming `tests`; from then on the whole chat held 0023, its `also_wrote` filled with another
+  package's files, and both reviewers were briefed under it, while the card the planner filed for
+  that work was never claimed. `plan.covering` now hands out only the chat's own waiting cards: in
+  `next` one whose `opened_by` is this chat's, in `paused` one whose `paused_by` is; the chat's own
+  card wins over another chat's lower-numbered one. `claude-bp-plan add` and `park` record the
+  filing session in `opened_by`. A card with no filer, which is every card filed before this
+  version, is no chat's: the gate no longer hands it out, and `claude-bp-plan claim <id>` still
+  hands any card over by number. Decision 0145 is amended: "a waiting one naming the path" is now a
+  waiting one of the chat's own. No repair: old cards simply stop being handed out by the gate.
+- **A session is not told its own merge left its baseline behind** (card 0152): fuddy at 00:49, a
+  session registered in the main checkout and in its `EnterWorktree` tree (one process) got "was
+  merged. Your baseline is behind" from itself. `inbox.broadcast` excluded only the id it sent
+  under; it now skips every identity of the sender (`sessions.identities`).
+- **`claude-bp rules --probe` tests a rule on a file it may read, and probes four at once** (card
+  0153, issue #491): for a rule on `infra/**` the probe picked `infra/.env.example`, which the
+  project's `permissions.deny` forbids reading, and reported the rule "not loaded"; in fuddy 15
+  sequential `claude -p` probes held the turn 3 min 39 s (00:15-00:18). The probe file is now the
+  first tracked match the founder's and the project's `permissions.deny` let Read reach; where every
+  match is denied the verdict says so instead of "not loaded". Probes run `PROBES_AT_ONCE = 4` at a
+  time, reported in rule order.
+- **The status line the plugin installs survives a plugin update** (card 0154, issue #492):
+  `statusline --install` wrote the path of the version directory it ran from, which the next
+  update's cache cleanup deletes, and the status line then showed nothing, silently. For a copy the
+  CLI unpacked, `limits.command` now writes a shell command that names the plugin's directory and
+  runs its newest live copy at each call (an `.orphaned_at` copy is skipped); a checkout's path stays
+  as it was. Repair 0078 (`0078-unpin-the-status-line`) rewrites a status line of ours that an
+  earlier version pinned to its version directory, quoted or not, even when that directory is
+  gone; a status line of the founder's own is left.
+- **`claude-bp carry` moves the plugin's records the main checkout holds uncommitted into a
+  worktree, staged** (card 0155, issue #493, decision 0181): fuddy's main checkout held 50 untracked
+  `attempts/*.md`, `adoption-ignored.json`, a pre-1.5 `last-green.json` and a `config.json` that
+  removed repairs 0004/0006 had stripped of retired keys; a session there cannot get a commit to
+  `origin` (trunk not vouched, its push refused), and a copy left behind refuses the trunk's
+  `merge --ff-only` once the trunk holds the path. Run in a session's own worktree, `claude-bp
+  carry` moves each untracked, not ignored record under `attempts/`, `options/`, `adopted/` into
+  the same path there and stages it; `adoption-ignored.json` joins the tree's own file (the tree's
+  entry wins). A byte-identical copy is only removed from the main checkout; a different one goes
+  under the first free `<stem>-<main dir>[-N]` name, so nothing is overwritten. A destination the
+  tree's own rules ignore stays put and is named. `config.json` is never moved: differing from its
+  commit only in `config.RETIRED_KEYS` it is put back, any other difference is named and left. In
+  the main checkout the command moves nothing and says "run it in a worktree". A start in a linked
+  worktree names `claude-bp carry` while anything it would move or put back is left: run it there
+  and commit what it staged in the next pull request. Repair 0079
+  (`0079-drop-the-green-record-from-before-1-5`) drops an untracked pre-1.5 `last-green.json` from
+  every tree; a committed one stays. Records already in a main checkout are not moved by a repair
+  (files the founder commits are never rewritten): the command does it.
+- **`claude-bp-ci run` runs the push's check where the plugin watches it, so the push of that
+  commit runs it no more** (card 0156): fuddy ran `make ci` by hand 00:25-00:30, green, and the
+  `git push` that followed ran the same check again 00:30-00:39 (7-11 min a push in you_kassa_mcp
+  too): a run in the session's shell is not on record (decision 0063), and nothing a session could
+  run was. `claude-bp-ci run` runs in this tree what the pre-push hook would (the Makefile's
+  `check-fast`, else `check`, else the founder's `test_command`: `ci.push_check`, one source for
+  both), under the machine's heavy-run lock, saying it is waiting, in its own process group with
+  SIGTERM, SIGINT and SIGHUP forwarded to it. A pass is recorded green on the tree read as the run
+  began, and spares only that tree; a failure shows its output, exits non-zero and is on record as a
+  failed push run (`evidence.failed_run`); a run stopped part-way records nothing. On uncommitted
+  work (what `evidence.tree_hash` reads as work, not the plugin's own untracked state) it runs
+  nothing and says "uncommitted". The `record-green` refusal and the founder-defaults integrating
+  sentence name it, and say a run by hand is not on record. A run by hand still spares nothing.
+- **The push's skip asks for the push's own check, on the tree that check ran on** (card 0159,
+  found by 0156's planner): `evidence.green_covers_tree` never compared commands, so a Stop's
+  `pytest` green (or fuddy's `make test`) on the pushed tree spared the hook's `make check`, in
+  fuddy skipping the mobile checks and the gitleaks secrets scan. A skip now requires a green of the
+  command the hook would run (`ci.push_check`). The push's pass is stamped with
+  the tree read before its check ran, so a commit landing during a push's run is no longer stamped
+  green: the hook hands no tree to `record-green` at all (no flag, no environment variable), since
+  card 0166 has the run that watched the check write its own record. **Greens recorded by an older
+  version no longer spare a push**:
+  greens count only for the version that wrote them, so the first push of each branch after the
+  upgrade runs its check once; `ci.refresh` rebakes the hook on the version change. No repair.
+- **The first merge refusal names everything one `+merge` answers** (card 0157): fuddy's #1354 was
+  refused at 00:39 for want of `+merge`; the founder answered at 00:46, and a second refusal named
+  a Makefile change and asked for `+merge` again (00:48), because the final check ran only after
+  the word was found. A merge refused for want of `+merge` now runs the final check too
+  (`pullrequest.final_check`), lists what it found (a change to what decides green, a blocking
+  review) and records it as put to the founder, so their `+merge` after that refusal answers it
+  all. A word said before the warning still does not.
+- **A session start in a repository with many worktrees is fast again** (card 0158, decision 0182):
+  fuddy's SessionStart took 18.5 s after the update and 7.7-8.4 s warm, against 4-5 s in November.
+  Since v2.25.0 `migrate.line` opened every transcript of the repository (607 files, 3.82 GB: 4.3 s
+  warm, 20.4 s from disk) at every start while a hand-kept `TODO-*.md` stood, and the trees-nobody-is-in
+  line ran about twelve git commands per linked tree (640 a start over 50 trees). Both feed lines
+  only `claude-bp status` shows (decision 0160). `board.housekeeping` now works them out when
+  `claude-bp status` runs, which pays that cost instead; a start opens no other session's transcript
+  and runs no git per tree for them. Revises decision 0054's "once per start". Nothing to repair:
+  every start rewrites the kept notices whole, and card 0161 keeps an old copy of the two lines out
+  of what `claude-bp status` prints.
+- **`claude-bp status` tells what the last start saved from what it works out now** (card 0161,
+  found by the review of 0158): everything printed under one HOUSEKEEPING heading, and a status run
+  after the upgrade and before the next start showed the trees-nobody-is-in line the old start had
+  kept beside the live one, so a tree that had taken new work since was still offered for removal.
+  `board.housekeeping` is split into `saved_housekeeping` ("HOUSEKEEPING — saved by the last session
+  start, <age>") and `live_housekeeping` ("HOUSEKEEPING — worked out now"), and a kept copy of either
+  live line from before decision 0182 is left out of the saved notices. That filter is the repair:
+  the next start rewrites the kept notices whole. Decision 0182's accepted cost (both copies printed)
+  is amended.
+- **`claude-bp-ci run` leaves no check running when a stop lands as the check starts** (card 0162,
+  found by the review of 0156/0159): the SIGTERM/SIGINT/SIGHUP handlers were installed before
+  `subprocess.Popen` returned, so a signal in that window exited with no child held, and the check,
+  already started in a session of its own, ran on holding the machine's heavy-run lock. Until the
+  child is held the handler only notes the signal; once `Popen` returns (or fails) the noted signal
+  stops the group and the run exits 128+signum, as any other stop does. No repair: nothing is left.
+- **`claude-bp carry` takes a tracked leave-alone file's edit, and no rename overwrites a file**
+  (card 0163, found by the reviews of 0155; #493 one step later): once the trunk tracks
+  `adoption-ignored.json`, a later `--ignore` in the main checkout left it modified (` M`), never
+  carried, and blocking the fast-forward again. Now the decisions its commit lacks join the tree's
+  file and the main checkout's is put back to its commit. What the tree changed itself is judged
+  against the merge base of the tree's HEAD and the main checkout's HEAD (the tree's HEAD where git
+  names none), so a tree branched before the trunk moved does not read as changed: a decision the
+  main checkout gave again wins where the tree still holds that base's value, and where the tree
+  changed the same entry itself, the clash is named and the main checkout's file left as it is, not
+  put back. One that does not read, or lacks a committed decision (the put-back would undo a
+  removal), is named and left; one with a staged edit (`M `, `MM`) is named with what to do (`git restore
+  --staged`, then carry again), and a start does not prompt for it, since nothing moves. The main
+  checkout's file goes aside in one rename onto a fresh `.carry-<uuid>` name, never a name a pid
+  repeats, so an unreadable aside an earlier carry left is never overwritten and stays under its
+  own name, named; the put-back creates the file exclusively and sets aside a `--ignore` that
+  landed first. A start does not name the command for an aside the carry would only name. Decision
+  0181 records the joining rule.
+- **Small corrections from the review of this release** (card 0164): the status line's plugin
+  directory (card 0154) is written with forward slashes, which Git Bash's glob needs on Windows (no
+  repair: repair 0078, which writes it, ships in this same release); tests now pin that
+  `claude-bp-plan park` records the chat that parked the card (dropping it broke no test, and the
+  chat's own parked card would take none of its agents' writes), that with two live copies the newer
+  one draws the status line, and the first merge refusal's "The final check found" as written (the
+  old assertion was case-blind and could not fail); a comment on old hook bodies says what they
+  stamp.
+- **`claude-bp rules --probe` reads deny and ask rules, and the local settings file, as Claude Code
+  does** (card 0165, found by the review of 0153): a single leading slash in a user setting's rule
+  was read from the project root instead of the config dir, a `!pattern` carve-out was taken for a
+  file name to deny, a Windows `C:/...` path was compared against `//c/...` rules, and a
+  `certs/**` rule matched only at the root where Claude Code matches it at any depth, each giving a
+  false "not loaded". A relative deny or carve-out is now read as gitignore reads it: `dir/**` is
+  what is inside the folder, so `infra/**` then `!infra/.env.example` frees that file, as Claude
+  Code does, while `!secrets/public/**` reopens nothing under a `secrets/**` deny. Each pattern is
+  matched below its anchor (the project root, home or config dir), never with the anchor pasted into
+  the glob, where a project path holding glob characters (`re[p]o{a,b}`) matched nothing and turned
+  every deny off. A file an `ask` rule holds is now unreadable to the probe like a denied one
+  (`claude -p` has no one to answer it), and a verdict where every match is held names both lists;
+  the probe passes no permission mode. `settings.local.json` is read where Claude Code keeps it in
+  a git repository: the repository root's, in a worktree the main checkout's, beside one an older
+  Claude Code left in the starting directory (checked against Claude Code 2.1.337). No repair:
+  nothing is persisted.
+- **A pass is written only by the run that watched it** (card 0166, decision 0184, found by the
+  reviews of 0159): `claude-bp-ci record-green` recorded a pass because its caller said one
+  happened, and only `pre-tool` reading the shell line stood in the way; five rounds of patching
+  that reader each met a shape it missed (the verb behind a variable, `bash -c`, `eval`, `xargs`, a
+  Python subprocess, `BASH_ENV`, a hook of the session's own under `core.hooksPath`). In fuddy on
+  12.11 a session ran `claude-bp-ci record-green "make ci"` to put a pass on record for the merge,
+  refused only for its plain spelling. Now the pre-push hook runs `claude-bp-ci run --push`: the
+  plugin runs `ci.push_check` itself (never a command its caller names), reads the exit code, and
+  writes the pass, stamped with the tree read as the run began (none over uncommitted work), or the
+  failed run; the push prints "recorded green", "recorded a FAILED run", "cleared the recorded
+  failure" or what still REMAINS. A red push runs its check once. `record-green` and `record-run`
+  record nothing, exit 1 and name `claude-bp-ci run`. Where the plugin's copy cannot run, the shell
+  tiers still run the check and record nothing. Under Claude Code `claude-bp-ci off` needs the founder's
+  `pre_push off` and spends it, in any line shape: under Claude Code means `CLAUDECODE` or
+  `CLAUDE_PID` is set, or, with neither set, a Claude Code CLI its registry lists is among the
+  command's ancestors; the founder's own terminal needs no word, but an IDE terminal sets
+  `CLAUDECODE` and does. No repair step: **a hook an older version wrote heals on its own first
+  push**: its `record-green`/`record-run` call replaces it (`ci.refresh`, now an atomic replace,
+  never a write under the running shell), so that push records nothing and the next one records;
+  a session start replaces it too. Passes already on record are kept.
+- **Which card holds a file a session wrote is never said by interrupting its turn** (card 0167,
+  issue #494, decision 0183): in dovodchik (you_kassa_mcp) on 05.12 the Stop put files card 0036
+  named on card 0023, the chat's one card, claimed for its agent's branch, and each time posted
+  "card 0023 now names what this session wrote" into the session's own inbox, which arrived as a
+  cross-session message: three turns in forty minutes, 24 such messages across four sessions here
+  since 30.11, where the integrating session put every agent's file on the first of its sixteen
+  cards. That line now goes to the founder in the Stop's `systemMessage`, never the inbox: it is
+  kept on the session's record until a Stop that lets the turn end, which shows it once, so a
+  refusing Stop, or one that asks for a merge, says nothing of it and no longer loses it. A file a card waiting in
+  `next` or `paused` names by its own path is left to that card (a folder above it does not count);
+  any other file goes on the one card held for this tree's branch, else the one held for the trunk,
+  and on none where not exactly one answers (`plan.answering`), at the Stop and at each write
+  (`also_wrote`). Repair 0080 (`0080-drop-the-queued-lines-of-what-a-card-names`) drops such a line
+  still queued and delivers every other. Files already on a wrong card are not moved.
+
 ## v2.29.9
 
 - **A subagent's own compaction writes no checkpoint and tells its summary nothing of the chat**

@@ -127,12 +127,19 @@ def cmd_status(ctx) -> int:
         for item in mine:
             print(f"  [{str(item.get('id', ''))[:8]}] {str(item.get('text', ''))[:200]}")
 
-    # The repository's housekeeping as the last session start here found it: kept here, never
-    # injected into a session (card 0101).
-    kept = board.housekeeping(ctx)
+    # The repository's housekeeping, never injected into a session (card 0101): what the last
+    # session start here found, and the trees nobody is in and a session's scratch TODO file,
+    # worked out now (decision 0182). Each under its own heading (card 0161): read under one, a
+    # notice true when the last start ran looked as current as one true now.
+    kept, ago = board.saved_housekeeping(ctx)
     if kept:
-        heading("HOUSEKEEPING, AS THE LAST SESSION START HERE FOUND IT")
+        heading(f"HOUSEKEEPING — saved by the last session start{f', {ago}' if ago else ''}")
         for note in kept:
+            print(f"  {note}")
+    worked_out = board.live_housekeeping(ctx)
+    if worked_out:
+        heading("HOUSEKEEPING — worked out now")
+        for note in worked_out:
             print(f"  {note}")
 
     # What only the founder can settle. A session start says it once (#427); this says it
@@ -667,9 +674,9 @@ def cmd_statusline(install: bool) -> int:
     """
     from claude_bestpractice import limits
 
-    # Run through a shell, as a hook is: unquoted, an install path with a space in it
-    # split the command and the status line showed nothing.
-    command = shlex.quote(str(BIN / "claude-bp-statusline"))
+    # Run through a shell, as a hook is: quoted, and naming no version directory, which the
+    # next update's cleanup deletes (issue #492).
+    command = limits.command(BIN / limits.SCRIPT)
     heading("STATUS LINE")
     current = limits.installed()
     if not install:
@@ -824,6 +831,26 @@ def cmd_database(ctx) -> int:
     return 0 if done else 1
 
 
+def cmd_carry(ctx) -> int:
+    """Move the records the main checkout holds and no commit has into this worktree, staged
+    (card 0155, decision 0181). In the main checkout itself nothing it commits reaches `origin`."""
+    from claude_bestpractice import migrate, store
+
+    try:
+        done = migrate.carry(ctx)
+    except ValueError:
+        print("claude-bp carry moves the main checkout's records into a worktree, where they reach "
+              "a commit: run it in a worktree of yours, not the main checkout. Nothing was moved.",
+              file=sys.stderr)
+        return 1
+    except store.LockTimeout:
+        print("another session is carrying the main checkout's records now: run it again in a "
+              "moment. Nothing was moved.", file=sys.stderr)
+        return 1
+    print("\n".join(migrate.carry_report(done)))
+    return 0
+
+
 def cmd_safetynet(ctx) -> int:
     """Each safety-net piece: whether it applies here, whether `make ci` has it, its card. Files
     nothing: a session start does that (decisions 0122, 0143)."""
@@ -895,6 +922,9 @@ def main() -> int:
     sub.add_parser(
         "diff-id", help="the id of this tree's diff that a reviewer's verdict names, not a commit sha")
     sub.add_parser(
+        "carry", help="move the records the main checkout holds and no commit has into this "
+                      "worktree, staged for its next commit")
+    sub.add_parser(
         "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")
@@ -944,6 +974,8 @@ def main() -> int:
         return cmd_database(ctx)
     if args.command == "safetynet":
         return cmd_safetynet(ctx)
+    if args.command == "carry":
+        return cmd_carry(ctx)
     if args.command == "diff-id":
         return cmd_diff_id(ctx)
     if args.command == "rules":

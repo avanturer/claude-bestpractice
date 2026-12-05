@@ -1356,14 +1356,15 @@ class TestAHookFromBeforeTheRenameIsOurs(CICase):
         self.assertNotIn(ci.FOUNDER_OS_MARKER, body)
 
     def test_the_rewritten_hook_carries_what_the_old_one_lacked(self):
-        """The whole point: the short circuit and the recorder it never had."""
+        """The whole point: the short circuit and the recorder it never had, which is the
+        plugin's own run of the check since card 0166."""
         from claude_bestpractice import ci
 
         path = self.founder_os_hook()
         ci.ensure(self.ctx())
         body = path.read_text()
         self.assertIn("green-covers-tree", body)
-        self.assertIn("record-green", body)
+        self.assertIn(" run --push", body)
 
     def test_a_hook_the_old_name_displaced_is_carried_across(self):
         """The old body chained `pre-push.founder-os-original`, the new one chains a
@@ -1500,11 +1501,16 @@ class TestTheEvidenceCommandsSayWhatTheyDid(CICase):
         )
 
     def test_record_green_says_what_it_recorded_and_where(self):
+        """Said by the hook's run, which records what it watched (card 0166): `record-green`
+        records nothing now."""
+        from claude_bestpractice import evidence
+
         self.make_check(0)
-        proc = self.ci("record-green", "make check")
+        proc = self.ci("run", "--push")
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("recorded green", proc.stdout)
         self.assertIn("make check", proc.stdout)
-        self.assertIn("green", proc.stdout)
+        self.assertIn(str(evidence._green_path(self.ctx())), proc.stdout)
 
     def test_it_says_when_a_failure_it_could_not_clear_remains(self):
         """The state the founder was in, and could not see: green recorded, red standing,
@@ -1513,7 +1519,9 @@ class TestTheEvidenceCommandsSayWhatTheyDid(CICase):
 
         self.make_check(0)
         evidence.record_red(self.ctx(), ["make", "test"], "1 failed")
-        proc = self.ci("record-green", "make check")
+        proc = self.ci("run", "--push")
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertIsNotNone(evidence.last_green(self.ctx()), "precondition: green recorded")
         self.assertIn("REMAINS", proc.stdout)
         self.assertIn("make test", proc.stdout)
 

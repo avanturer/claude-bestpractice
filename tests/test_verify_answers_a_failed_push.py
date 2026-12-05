@@ -9,6 +9,7 @@ ways out were another push or the session's next finish (decision 0063, narrowed
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 
@@ -36,11 +37,18 @@ class FailedPushCase(RepoCase):
         self.hook_records_a_failed_run("make test")
 
     def hook_records_a_failed_run(self, ran: str) -> None:
-        """What the pre-push hook runs when the project's checks failed."""
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "record-run", ran],
-                              capture_output=True, text=True, cwd=str(self.repo), timeout=120)
-        self.assertIn("recorded a FAILED run", proc.stdout, proc.stdout + proc.stderr)
+        """The pre-push hook's run of the project's check (`run --push`, card 0166), failing: on
+        a passing Makefile through what the push's environment gave it, as a flaky push does."""
+        self.hook_run_fails(ran)
         self.assertIsNone(evidence.red(self.ctx()), "precondition: a run, not a red record")
+
+    def hook_run_fails(self, ran: str) -> None:
+        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "run", "--push"],
+                              capture_output=True, text=True, cwd=str(self.repo), timeout=300,
+                              env={**os.environ, "PYTEST_ADDOPTS": "--no-such-option"})
+        self.assertNotEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertIn("recorded a FAILED run", proc.stdout, proc.stdout + proc.stderr)
+        self.assertEqual(ran.split(), (evidence.failed_run(self.ctx()) or {}).get("command"))
 
     def verify(self) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(BIN / "claude-bp"), "verify"],
@@ -111,9 +119,7 @@ class TestAnotherBranchsRedRecordHidesNoFailedRun(FailedPushCase):
         git(["checkout", "-q", "-b", "feat/x"], self.repo)
         self.write("backend/app.py", "x = 1\n")
         self.commit("feat/x's own work")
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "record-run", "make test"],
-                              capture_output=True, text=True, cwd=str(self.repo), timeout=120)
-        self.assertIn("recorded a FAILED run", proc.stdout, proc.stdout + proc.stderr)
+        self.hook_run_fails("make test")
         self.assertEqual("main", (evidence.red(self.ctx()) or {}).get("branch"), "precondition")
         self.assertIsNotNone(evidence.failed_run(self.ctx()), "precondition")
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 
 from . import config, inbox
-from .founder import outside_markup, strip_envelopes
+from .founder import holds_a_paste, outside_markup, strip_envelopes, unwrapped
 
 # Most turns in a real session are not statements of work — they are the founder saying
 # "keep going". Taking the last turn unconditionally meant the field that names what a
@@ -79,12 +79,16 @@ def is_harness_block(text: str) -> bool:
     two of them side by side, which is what `!` shell mode records for a command's output,
     read as a founder's message. And nothing left once the harness's own elements are taken
     off (`strip_envelopes`, read as live text: this judges a message as it arrives).
+
+    But a paste is the founder's, and the harness only marks where it is: a message that is a
+    paste and nothing else is theirs (`founder.holds_a_paste`, card 0150).
     """
     stripped = text.strip()
     if not stripped:
         return False
-    return (stripped.startswith(_OUR_VOICES) or not outside_markup(stripped).strip()
-            or not strip_envelopes(stripped) or is_a_notice(stripped))
+    if stripped.startswith(_OUR_VOICES) or is_a_notice(stripped) or not strip_envelopes(stripped):
+        return True
+    return not outside_markup(stripped).strip() and not holds_a_paste(stripped)
 
 
 def is_statement_of_work(prompt: str, paths: list[str]) -> bool:
@@ -139,7 +143,12 @@ def is_pasted_output(prompt: str) -> bool:
     The FIRST line decides, because that is where an instruction lives. "this failed, look:
     <traceback>" is an instruction with evidence attached and must stay one; a ratio rule
     got that wrong on exactly the length the founder actually types.
+
+    A message that is a paste and nothing else is judged by what it pasted: its first line is
+    the paste's marker, which says nothing (card 0150).
     """
+    if not outside_markup(prompt).strip():
+        prompt = unwrapped(prompt)
     lines = [line for line in prompt.splitlines() if line.strip()]
     if not lines or not any(pattern.match(lines[0]) for pattern in _PASTED):
         return False

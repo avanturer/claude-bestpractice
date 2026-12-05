@@ -186,9 +186,17 @@ def _told(note: dict, item: str, now: float) -> bool:
 
 
 def broadcast(ctx: GitContext, sender: str, text: str) -> int:
-    """Tell every other live session one thing. Returns how many were told."""
+    """Tell every other live session one thing. Returns how many were told.
+
+    Other means another session, not another id: a session that claimed its card in the main
+    checkout and went on in its tree is registered under both, one process, and its own merge
+    told it that its baseline was behind (card 0152).
+    """
     told = 0
+    mine = sessions.identities(ctx, sender)
     for other in sessions.live_sessions(ctx, exclude=sender):
+        if other.session_id in mine:
+            continue
         if post(ctx, other.session_id, text, sender=sender):
             told += 1
     return told

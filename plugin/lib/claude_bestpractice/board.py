@@ -365,8 +365,10 @@ def doing(ctx: GitContext, rec: SessionRecord, cards: list[Any] | None = None) -
     reader that asks of every session."""
     from . import plan
 
+    from .founder import words_of
+
     held = plan.held_by(ctx, rec.session_id, cards)
-    return f"{held[0].id} {held[0].title}" if held else rec.task_statement
+    return f"{held[0].id} {held[0].title}" if held else words_of(rec.task_statement)
 
 
 def _alerts(ctx: GitContext) -> list[str]:
@@ -718,9 +720,42 @@ def said_once(ctx: GitContext, notes: dict[str, str]) -> list[str]:
     return fresh
 
 
-def housekeeping(ctx: GitContext) -> list[str]:
-    """The notices the last session start here kept for `claude-bp status` (`keep_for_status`)."""
+# The words each line `live_housekeeping` works out opens with. A start before decision 0182 kept
+# its own copy of both, read after the upgrade and before the next start beside the one worked out
+# now: the copy still offered for removal a tree that had taken new work since (card 0161). That
+# start rewrites the kept notices whole, so this matches only what a start before 0182 kept.
+_WORKED_OUT_WHEN_READ = re.compile(
+    r"^(TREES NOBODY IS IN:|\d+ scratch TODO file\(s\) tracked outside the work ledger)")
+
+
+def saved_housekeeping(ctx: GitContext) -> tuple[list[str], str]:
+    """The notices the last session start here kept for `claude-bp status` (`keep_for_status`),
+    and how long ago it kept them ("3h ago"; "" where unknown). A kept copy of a line
+    `live_housekeeping` works out is left out: it was true when that start ran, not now."""
     state = store.read_json(store.tier_b(ctx, NOTICES_FILE), default={})
-    left = state.get("left") if isinstance(state, dict) else None
-    return [str(note) for note in left] if isinstance(left, list) else []
+    state = state if isinstance(state, dict) else {}
+    left = state.get("left")
+    kept = [str(note) for note in left] if isinstance(left, list) else []
+    at = state.get("at")
+    known = isinstance(at, (int, float)) and not isinstance(at, bool)
+    return ([note for note in kept if not _WORKED_OUT_WHEN_READ.match(note.strip())],
+            _age(max(time.time() - float(at), 0)) if known else "")
+
+
+def live_housekeeping(ctx: GitContext) -> list[str]:
+    """The trees nobody is in (decision 0054) and a scratch TODO file a session wrote (decision
+    0143), worked out as they are read (decision 0182).
+
+    They cost a start about twelve git commands per tree and a read of every transcript of the
+    repository: 8 s a start, 18 s from disk, in a clone of 51 trees and 3.8 GB of transcripts, for
+    lines no session is shown (decision 0160). Here they are paid for only when they are read.
+    """
+    from . import migrate, worktree
+
+    return [note.strip() for note in (worktree.removable_line(ctx), migrate.line(ctx)) if note.strip()]
+
+
+def housekeeping(ctx: GitContext) -> list[str]:
+    """`saved_housekeeping`'s notices, then `live_housekeeping`'s, as one list."""
+    return saved_housekeeping(ctx)[0] + live_housekeeping(ctx)
 

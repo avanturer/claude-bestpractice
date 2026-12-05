@@ -145,9 +145,13 @@ class TestTheRefusalNamesTheRunThatClearsIt(BackendCase):
         self.assertNotIn("claude-bp verify", evidence.unproven(self.ctx()))
 
     def test_the_pre_push_hooks_report_names_it_too(self):
-        self.gate_went_red(self.a_backend())
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "record-green", "make check"],
+        """The hook's run (`run --push`, card 0166) passes its `make check`, which clears no
+        record of the gate's `pytest`, and says what does."""
+        self.gate_went_red(self.a_backend(makefile=MAKE_TEST + "check:\n\t@echo checked\n"))
+        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "run", "--push"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=120)
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertEqual(["make", "check"], (evidence.last_green(self.ctx()) or {}).get("command"))
         self.assertIn("REMAINS", proc.stdout, proc.stdout + proc.stderr)
         self.assertIn("claude-bp verify", proc.stdout)
         self.assertNotIn("only that same command passing", proc.stdout)

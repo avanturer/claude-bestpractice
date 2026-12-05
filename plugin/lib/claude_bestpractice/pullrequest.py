@@ -1459,6 +1459,59 @@ def merge_waiting_on_the_run(ctx: GitContext, branch: str) -> str:
             f"  gh pr merge {number or ''}".rstrip() + "\nThis is said once.")
 
 
+def final_check(ctx: GitContext, here: GitContext, record: dict[str, Any], base: str, branch: str,
+                session_id: str = "", transcript_path: str = "") -> tuple[list[str], Any]:
+    """What stands in the way of merging `branch` (its record `record`, into `base`), judged in
+    `here`, the tree the merge runs in, for the chat `session_id` of the session standing in
+    `ctx`: the merge's list, and `mergecheck.judge`'s `Judged` the held merge carries.
+
+    Asked of a merge the founder's word covers and of one it does not alike: the refusal for want
+    of the word ran no final check, so a change to what decides green was put to the founder by a
+    second refusal, after the `+merge` the first one asked for, and they were asked again (card
+    0157).
+    """
+    from . import founder, mergecheck
+
+    # A reviewer sent to the background replied where no hook heard it (#426).
+    mergecheck.hear_the_reviews(here, transcript_path)
+    # Their word on a finding may be in the transcript and nowhere else: sent while the session
+    # worked, it reached no hook, and the word already on record covered this merge, so
+    # `covered` never read it back (#268, #283).
+    if findings_in(problems := blockers(here, base, branch)) or awaits_the_founder(problems):
+        founder.catch_up(ctx, session_id, transcript_path)
+    # And what the pull request's own head and diff say: green on that commit, its base, the
+    # word against its diff, its size and places, its migrations (decision 0120). `judge` reads
+    # the founder's words the transcript holds, `+migration` among them, so `blockers` is asked
+    # again after it (found reviewing 2.25.0); once each, since it reads the review and what
+    # decides green too.
+    judged = mergecheck.judge(here, record, base, branch, session_id, transcript_path)
+    problems = blockers(here, base, branch)
+    problems += [problem for problem in judged.problems if problem not in problems]
+    return problems, judged
+
+
+def found_before_the_word(problems: list[str]) -> str:
+    """What a merge refused for want of the founder's `+merge` adds about the rest of its list,
+    `problems`, which that refusal puts to them: "" for none. Their word sent after seeing it
+    answers what it is theirs to answer (card 0157)."""
+    if not problems:
+        return ""
+    from . import mergecheck
+
+    listed = "\n".join(f"    - {p}" for p in problems[:6])
+    theirs = [p for p in problems if not mergecheck.the_sessions(p)]
+    said = f"\n  The final check found {len(problems)} thing(s) in the way as well:\n{listed}\n"
+    if theirs:
+        said += ("  Show them these with the rest: a `+merge` they send after seeing this "
+                 "refusal takes a change to what decides green, or the independent review's "
+                 "blocking verdict, off this pull request's list, and covers its diff as it "
+                 "stands; a migration that loses data waits on `+migration` too.")
+    if len(theirs) < len(problems):
+        said += (" Each item that is not the founder's to decide says what clears it: clear "
+                 "those yourself, without asking them.")
+    return said.rstrip()
+
+
 def merge_refusal(record: dict[str, Any], problems: list[str]) -> str:
     """Why this merge is refused, and what the model is to do instead of fixing it.
 

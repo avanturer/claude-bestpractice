@@ -123,7 +123,8 @@ class Task:
     # otherwise, so the board can say where the work actually is.
     worktree: str = ""
     # The harness session this card was opened for at its first write (`claim_for`), or, before
-    # 2.29.0, by a founder's message. Empty on every other card.
+    # 2.29.0, by a founder's message; on a card `claude-bp-plan add` or `park` filed, the session
+    # that filed it. Empty on every other card, which no chat's write is put on (`covering`).
     opened_by: str = ""
     # The session that paused this card, while it is paused. A pause hands the work back,
     # so the owner goes; this is what still says whose turn ended on it (#264).
@@ -1811,8 +1812,8 @@ def wrote_beyond(task: Task) -> list[str]:
 
 
 def note_written(ctx: GitContext, session_id: str, written: list[str]) -> Task | None:
-    """Put on the card this session holds each of `written` that no card it holds names. The
-    card written, or None.
+    """Put on the card this session holds for this tree (`answering`) each of `written` that no
+    card it holds names and no waiting card names by its own path. The card written, or None.
 
     A card in `doing` covers any write (`pre-tool`, `_holds_a_card`), so a session whose card
     named its test wrote the code beside it unrefused, and the card still told the siblings
@@ -1824,13 +1825,56 @@ def note_written(ctx: GitContext, session_id: str, written: list[str]) -> Task |
         carried_by(card, [rel]) or rel in card.also_wrote for card in held)]
     if not held or not fresh:
         return None
+    # By the rule the Stop gate puts files on a card at the finish (card 0167).
+    card = answering(ctx, held)
+    if card is None:
+        return None
+    waiting = named_by_a_waiting_card(ctx, fresh)
+    fresh = [rel for rel in fresh if rel not in waiting]
+    if not fresh:
+        return None
+    _add_also_wrote(ctx, card, fresh)
+    return card
+
+
+def _add_also_wrote(ctx: GitContext, card: Task, fresh: list[str]) -> None:
+    """Add `fresh` to the files in flight of every copy of `card`, its time unmoved."""
     with store.file_lock(store.tier_b(ctx, CLAIM_LOCK)):
-        for copy in copies(ctx, held[0].id) or [held[0]]:
+        for copy in copies(ctx, card.id) or [card]:
             meta, body = _frontmatter(copy.path.read_text(encoding="utf-8", errors="replace"))
             known = _listed(meta.get(ALSO_WROTE, ""))
             _write_as_it_stands(copy.path, {**meta, ALSO_WROTE: _one_line(
                 ", ".join(dict.fromkeys([*known, *fresh])))}, body)
-    return held[0]
+
+
+def answering(ctx: GitContext, held: list[Task]) -> Task | None:
+    """Of the cards a session holds, the one a file it writes in this tree and no card names goes
+    on: the one claimed for this tree's branch; where none is, the one claimed for the trunk (in
+    the main checkout, before the session entered its tree, #131) or for no branch. None where
+    not exactly one answers: no card is guessed.
+
+    The first card held took every such file whatever branch it was claimed for: a chat's card
+    claimed in its agent's tree collected what its other tree wrote after a merge, and the
+    integrating session's first card collected every agent's tests (card 0167, #494).
+    """
+    here = [card for card in held if ctx.branch and card.branch == ctx.branch]
+    if not here:
+        from .gitctx import trunk
+
+        name = trunk(ctx).name
+        here = [card for card in held if not card.branch or (name and card.branch == name)]
+    return here[0] if len(here) == 1 else None
+
+
+def named_by_a_waiting_card(ctx: GitContext, rels: list[str]) -> set[str]:
+    """Of `rels`, those a card waiting in `next` or `paused` names by its own path: that card's
+    work, to go on no card a session holds (card 0167). Not by a folder above it: waiting cards
+    name `docs` or `mobile/app`, and those would keep almost every file off every card."""
+    if not rels:
+        return set()
+    named = {posixpath.normpath(path.strip()) for state in (NEXT, PAUSED)
+             for card in load_all(ctx, state) for path in card.paths if path.strip()}
+    return {rel for rel in rels if posixpath.normpath(rel.strip()) in named}
 
 
 def held_by(ctx: GitContext, session_id: str, doing: list[Task] | None = None) -> list[Task]:
@@ -1884,14 +1928,34 @@ def covering(ctx: GitContext, session_id: str, paths: list[str]) -> Task | None:
     `mobile/src/components/product` was refused, and the refusal sent it to update the card a
     founder's reply had just opened, while the lead's card naming that directory waited in
     `next`, its claim lost behind `| tail -1` (#368).
+
+    Only the chat's own: in `next` a card it filed, in `paused` one it set down (`_the_chats`).
+    Another chat's card naming `tests` and `docs` was claimed for a planner's new test, the chat's
+    later writes went on it and its agents were briefed under it, while the card the planner had
+    filed for the work waited unclaimed (card 0151). A card with no record of who filed it is no
+    chat's; `claim` by its number still hands any of them over.
     """
     if not paths:
         return None
-    for state in (NEXT, PAUSED):
+    ours = _the_chats(ctx, session_id)
+    for state, whose in ((NEXT, "opened_by"), (PAUSED, "paused_by")):
         for card in load_all(ctx, state):
-            if carried_by(card, paths) and _claimable(ctx, card.id, session_id)[0] is not None:
+            if (ours(getattr(card, whose)) and carried_by(card, paths)
+                    and _claimable(ctx, card.id, session_id)[0] is not None):
                 return card
     return None
+
+
+def _the_chats(ctx: GitContext, session_id: str):
+    """Is an id this chat's: one this session has had, or any its harness id composed, in any
+    tree, or that harness id itself (a founder's message opens a card under it). The chat is its
+    lead and every agent it starts (`sessions.identities`), as `to_take_back` reads it."""
+    from . import hookio, sessions
+
+    harness = hookio.harness_of(session_id, str(ctx.worktree_root))
+    mine = sessions.identities(ctx, session_id)
+    return lambda who: bool(who) and (who in mine or (bool(harness) and (
+        who == harness or hookio.composed_from(who, harness))))
 
 
 # What a card the gate files for a session says it is done by: the founder's words are all that
@@ -1910,10 +1974,13 @@ def claim_for(ctx: GitContext, session_id: str, opener: str, statement: str,
     in a month: the gate does it instead and lets the write through (decision 0145). None where
     nothing can be claimed: no message to title a card from, or a card a live sibling holds.
     """
+    from .founder import words_of
+
     held = held_by(ctx, session_id)
     if held:
         return note_written(ctx, session_id, paths) or held[0]
-    said = _one_line(statement.strip().splitlines()[0])[:120] if statement.strip() else ""
+    statement = words_of(statement)
+    said = _one_line(statement.splitlines()[0])[:120] if statement else ""
     card = (next(filter(None, (to_take_back(ctx, session_id, path) for path in paths or [""])), None)
             or covering(ctx, session_id, paths)
             or _planned_for(ctx, opened_for(ctx, opener), said, paths))

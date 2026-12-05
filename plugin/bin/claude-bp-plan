@@ -66,9 +66,11 @@ def _text(value: str, flag: str) -> str:
 
 def cmd_add(ctx, title: str, body: str, paths: str = "", done_when: str = "",
             after: str = "", together: str = "") -> int:
+    # Who filed it, so the gate puts only this chat's writes on it (`plan.covering`, card 0151).
     task = plan.add(ctx, title, body, branch=ctx.branch,
                     paths=_list(paths), done_when=done_when,
-                    after=_list(after), together=_list(together))
+                    after=_list(after), together=_list(together),
+                    opened_by=hookio.current_session_id(str(ctx.worktree_root)))
     print(f"{task.id}  {task.title}")
     print(f"  {plan.named_for(ctx, task.path)}")
     if not body and not paths:
@@ -202,7 +204,8 @@ def cmd_park(ctx, title: str, paths: str, note: str, source: str = "",
         print(f"note: {', '.join(missing)} not in the tree yet")
 
     task = plan.park(ctx, title, body=note, branch=ctx.branch, paths=wanted, source=source,
-                     done_when=done_when, after=_list(after), together=_list(together))
+                     done_when=done_when, after=_list(after), together=_list(together),
+                     opened_by=hookio.current_session_id(str(ctx.worktree_root)))
     print(f"parked {task.id}  {task.title}")
     warning = _durability_warning(ctx)
     if warning:

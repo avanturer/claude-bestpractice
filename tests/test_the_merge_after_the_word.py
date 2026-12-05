@@ -39,11 +39,13 @@ class TestTheFoundersCommandAnswersForTheGatesRun(RepoCase):
         self.assertEqual("", evidence.red_problem(self.ctx()))
 
     def test_the_pre_push_hooks_green_does_it(self):
-        """What the hook calls once their `make test` has passed."""
+        """The hook's run of their `make test` (`run --push`, card 0166), passing."""
         self.configure(test_command=["make", "test"])
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "record-green", "make test"],
-                              capture_output=True, text=True, cwd=str(self.repo), timeout=120)
+        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "run", "--push"],
+                              capture_output=True, text=True, cwd=str(self.repo), timeout=300)
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("cleared the recorded failure", proc.stdout, proc.stdout + proc.stderr)
+        self.assertIsNone(evidence.red(self.ctx()))
 
     def test_the_refusal_names_their_command(self):
         """And the run that makes it, where this plugin watches it (#287)."""
