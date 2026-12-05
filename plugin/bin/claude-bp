@@ -136,10 +136,10 @@ def cmd_status(ctx) -> int:
         heading(f"HOUSEKEEPING — saved by the last session start{f', {ago}' if ago else ''}")
         for note in kept:
             print(f"  {note}")
-    live = board.live_housekeeping(ctx)
-    if live:
+    worked_out = board.live_housekeeping(ctx)
+    if worked_out:
         heading("HOUSEKEEPING — worked out now")
-        for note in live:
+        for note in worked_out:
             print(f"  {note}")
 
     # What only the founder can settle. A session start says it once (#427); this says it

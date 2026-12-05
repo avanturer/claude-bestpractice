@@ -6,9 +6,10 @@ date: 2026-12-05
 
 ## Decision
 **The trees nobody is in (`worktree.removable_line`) and a session's scratch TODO file
-(`migrate.line`) are worked out by `board.housekeeping`, when `claude-bp status` reads them, and
-never at a session start.** The rest of the start's housekeeping is still kept by the start
-(`board.keep_for_status`) and printed after the last start's notices under `HOUSEKEEPING`. Which
+(`migrate.line`) are worked out by `board.live_housekeeping`, which `claude-bp status` calls when
+it runs, and never at a session start.** The rest of the start's housekeeping is still kept by the
+start (`board.keep_for_status`) and read back by `board.saved_housekeeping`; status prints the
+saved notices and the lines worked out now each under its own `HOUSEKEEPING` heading (card 0161). Which
 trees are named (0054) and which TODO files count as a session's (0143) do not change; only when
 they are worked out. Revises 0054's "the check reads each candidate tree, once per start", made
 while the line was still injected; follows 0160, which took both lines out of what a start says.

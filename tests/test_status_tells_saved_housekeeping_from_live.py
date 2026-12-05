@@ -9,6 +9,7 @@ for removal a tree that had taken new work since (review of 0158, criterion 4: t
 
 from __future__ import annotations
 
+import re
 import unittest
 
 from test_a_start_reads_no_transcripts_and_no_trees import StartCase, left_alone
@@ -79,6 +80,30 @@ class TestASavedCopyOfALiveLineIsNotPrinted(StatusCase):
         said = self.status()
         self.assertIn("a note the last start kept", said, "precondition: the saved notices are read")
         self.assertNotIn("TODO-gone.md", said, "a saved copy named a scratch TODO file that is gone")
+
+
+class TestTheHealthLineCountsTheSessionsListed(StatusCase):
+    def test_the_live_session_count_is_the_sessions_listed_beside_live_housekeeping(self):
+        """Review of 0161: the worked-out lines were held in the name the session list was, and the
+        health line counted them instead ("0 live session(s)" under a listed session)."""
+        self.a_tree("done-here", merged="merge")
+        self.start("s8")
+        self.start("s9")
+
+        said = self.status()
+        self.assertIn("TREES NOBODY IS IN", said, "precondition: status worked a line out now")
+        lines = said.splitlines()
+        at = lines.index("SESSIONS")
+        listed = []
+        for line in lines[at + 1:]:
+            if not line.strip() or not line[0].isspace():
+                break
+            listed.append(line)
+        self.assertTrue(listed and "none live" not in listed[0], f"precondition: a session is listed:\n{said}")
+        counted = re.search(r"health: (\d+) live session\(s\)", said)
+        self.assertIsNotNone(counted, f"no health line:\n{said}")
+        self.assertEqual(len(listed), int(counted[1]),
+                         f"the health line counts other than the sessions listed:\n{said}")
 
 
 if __name__ == "__main__":
