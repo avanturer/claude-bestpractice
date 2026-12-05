@@ -36,6 +36,7 @@ own failure refuses every merge of a repository it cannot read.
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import subprocess
@@ -121,9 +122,10 @@ _THE_SESSIONS = (NOT_GREEN_AT_HEAD, LANE_TAKEN, UNREVIEWED)
 # `.gitattributes` (`_generated`).
 _TOOL_WRITTEN_NAMES = frozenset({"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "go.sum"})
 _TOOL_WRITTEN_SUFFIXES = (".lock", ".lockb", ".map", ".snap", "_snapshot.json")
-# What no line of runs, by its extension and wherever it lies: prose, data tables, SVG images.
-# A binary file changes no line git counts. `docs/` holds code too: fuddy's article tools.
-_NOT_CODE_SUFFIXES = sqlscan.PROSE_SUFFIXES | {".csv", ".tsv", ".svg"}
+# What no line of runs, by its extension and wherever it lies: prose, data tables (JSON Lines
+# among them), SVG images. A binary file changes no line git counts. `docs/` holds code too:
+# fuddy's article tools. A `.json` there may be a record or a config: the repository says which.
+_NOT_CODE_SUFFIXES = sqlscan.PROSE_SUFFIXES | {".csv", ".tsv", ".svg", ".jsonl", ".ndjson"}
 
 # A file that says it is generated, in the comments that open it: Go's `// Code generated … DO
 # NOT EDIT.`, `@generated` (Cargo, Poetry, Relay, Buck), and the `DO NOT EDIT` or `DO NOT
@@ -132,9 +134,28 @@ _NOT_CODE_SUFFIXES = sqlscan.PROSE_SUFFIXES | {".csv", ".tsv", ".svg"}
 _GENERATED_MARK = re.compile(r"@generated\b|\bDO NOT (?:EDIT|MODIFY)\b")
 _COMMENT_LINE = re.compile(r"\s*(?:$|//|#|/\*|\*|--|<!--|;|\"\"\"|''')")
 _HEADER_LINES = 40
-# Or the repository says so in `.gitattributes`: GitHub's `linguist-generated` and
-# `linguist-vendored`. One marked `-diff` needs no asking: git counts none of its lines.
-_ATTRIBUTES = ("linguist-generated", "linguist-vendored")
+# Or the repository says so in `.gitattributes`: GitHub's `linguist-generated`,
+# `linguist-vendored` and `linguist-documentation` (a recorded answer kept under `docs/`, #520).
+# One marked `-diff` needs no asking: git counts none of its lines.
+_ATTRIBUTES = ("linguist-generated", "linguist-vendored", "linguist-documentation")
+# The files a refusal over the short path may name an attribute for: a recorded answer's or a
+# table's suffix, never a source file's, for the session acts on what a refusal says (decision
+# 0014). The attribute named for 500 lines of `src/app.py` told it how to skip review for code.
+_RECORD_SUFFIXES = (".json", ".xml", ".txt", ".csv", ".tsv", ".svg")
+# Nor for a file at the repository's root or one these names call a config, wherever it is: a
+# config decides behaviour, and the hint called a root `package.json` data (review of 4dd1b4ac).
+_CONFIG_NAMES = ("package*.json", "tsconfig*.json", "*.config.json", "composer.json", "pom.xml",
+                 "androidmanifest.xml", "app.json", "eas.json", "manifest.json", "settings*.json")
+_CONFIG_DIRS = (".vscode",)
+_LEFT_OUT = ("{names} {verb} data: a `.gitattributes` line marking such a file `linguist-documentation` "
+             "or `linguist-generated` leaves it out, except from a pull request that adds the line "
+             "while the same pull request changes the file it marks, which is reviewed all the same")
+# What a refusal says of a pull request whose own `.gitattributes` change leaves out a file it changes.
+_SELF_LEFT_OUT = "its `.gitattributes` change leaves out a file it changes"
+# What it says where this git cannot tell: a git before 2.40 has no `check-attr --source`, and both
+# reads would be of the tree checked out, so a change leaving out its own code would pass unseen.
+_NOT_COMPARED = ("its `.gitattributes` change could not be compared with the trunk's: this git has "
+                 "no `check-attr --source` (git 2.40 on)")
 
 # The places a short change still takes the full path, by the words a path is made of: each
 # component split at `_ . -` and where camelCase turns, a word or its plural. A heuristic, and
@@ -351,10 +372,63 @@ def _current(ctx: GitContext, record: dict[str, Any]) -> dict[str, Any]:
 
 def logic_lines(ctx: GitContext, diff: _Diff) -> int:
     """The changed lines that are logic: not a test's, not prose, and not what a tool wrote."""
+    return sum(_logic_files(ctx, diff).values())
+
+
+def _logic_files(ctx: GitContext, diff: _Diff) -> dict[str, int]:
+    """Each changed file's lines that `logic_lines` counts, by path; a file it leaves out is not in it."""
     counted = {path: lines for path, lines in diff.changed.items()
                if lines and not testcount.a_test_path(path, ctx) and not _not_logic_by_name(path)}
     generated = _generated(ctx, diff, sorted(counted))
-    return sum(lines for path, lines in counted.items() if path not in generated)
+    return {path: lines for path, lines in counted.items() if path not in generated}
+
+
+def _most_lines(files: dict[str, int]) -> str:
+    """The three of `files` that gave the most lines, each with its count, most first."""
+    top = sorted(files.items(), key=lambda item: (-item[1], item[0]))[:3]
+    return ", ".join(f"{path} ({lines})" for path, lines in top)
+
+
+def _left_out_hint(files: dict[str, int]) -> str:
+    """`_LEFT_OUT` for those of the three of `files` with the most lines that are records
+    (`_a_record`); "" where none of them is."""
+    top = sorted(files.items(), key=lambda item: (-item[1], item[0]))[:3]
+    data = [path for path, _lines in top if _a_record(path)]
+    return _LEFT_OUT.format(names=", ".join(data), verb="is" if len(data) == 1 else "are") \
+        if data else ""
+
+
+def _its_own_markable(ctx: GitContext, diff: _Diff) -> list[str]:
+    """The files of `diff` its own `.gitattributes` change could leave out of the lines of logic;
+    none where it changes no `.gitattributes`."""
+    if not any(path == ".gitattributes" or path.endswith("/.gitattributes") for path in diff.changed):
+        return []
+    return sorted(path for path, lines in diff.changed.items() if lines
+                  and not testcount.a_test_path(path, ctx) and not _not_logic_by_name(path))
+
+
+def _a_record(path: str) -> bool:
+    """A data file by its suffix (`_RECORD_SUFFIXES`), below the repository's root, and no config
+    by its name or folder (`_CONFIG_NAMES`, `_CONFIG_DIRS`)."""
+    folders, _, name = path.lower().rpartition("/")
+    return bool(folders) and name.endswith(_RECORD_SUFFIXES) \
+        and not any(fnmatch.fnmatchcase(name, pattern) for pattern in _CONFIG_NAMES) \
+        and not set(folders.split("/")) & set(_CONFIG_DIRS)
+
+
+def _left_out_by_itself(ctx: GitContext, diff: _Diff) -> list[str]:
+    """Why the pull request's own `.gitattributes` change takes the full path, as a refusal says it:
+    the files it changes that the change leaves out of the lines of logic (marked at its head and
+    not where it left the trunk), or that this git cannot compare the two. A pull request does not
+    exempt itself from the review its lines would take."""
+    paths = _its_own_markable(ctx, diff)
+    if not paths:
+        return []
+    if not _attributes_at_a_revision(ctx):
+        return [_NOT_COMPARED]
+    left = (_git(ctx, ["merge-base", diff.trunk, diff.head]) or "").strip() or diff.trunk
+    hidden = sorted(_by_attributes(ctx, diff.head, paths) - _by_attributes(ctx, left, paths))
+    return [f"{_SELF_LEFT_OUT} ({', '.join(hidden[:3])})"] if hidden else []
 
 
 def _not_logic_by_name(path: str) -> bool:
@@ -384,9 +458,17 @@ def _by_attributes(ctx: GitContext, rev: str, paths: list[str]) -> set[str]:
     has no `--source`, and answers with the attributes of the tree checked out."""
     given = "".join(f"{path}\0" for path in paths)
     asked = ["check-attr", "-z", *_ATTRIBUTES, "--stdin"]
-    out = _git(ctx, [*asked[:2], f"--source={rev}", *asked[2:]], given=given)
+    out = _git(ctx, [*asked[:2], f"--source={rev}", *asked[2:]], given=given) \
+        if _attributes_at_a_revision(ctx) else None
     fields = (out if out is not None else _git(ctx, asked, given=given) or "").split("\0")
     return {path for path, value in zip(fields[0::3], fields[2::3]) if value in ("set", "true")}
+
+
+def _attributes_at_a_revision(ctx: GitContext) -> bool:
+    """Whether this git's `check-attr` takes `--source`, git 2.40 on; one that does not say its
+    version is taken to lack it."""
+    found = re.search(r"(\d+)\.(\d+)", _git(ctx, ["version"]) or "")
+    return bool(found) and (int(found.group(1)), int(found.group(2))) >= (2, 40)
 
 
 def _headers(ctx: GitContext, rev: str, paths: list[str]) -> dict[str, str]:
@@ -448,19 +530,28 @@ def _route(ctx: GitContext, record: dict[str, Any], diff: _Diff, branch: str, pa
     changed since (`_since_the_last_review`)."""
     if patch and patch in _named(ctx, branch):
         return
-    lines = logic_lines(ctx, diff)
-    places = risky_places(diff.changed, ctx)
-    tests = _tests_changed(ctx, branch, diff.trunk, diff.head, diff.changed)[0]
-    if lines <= FULL_PATH_LOGIC_LINES and not places and not tests:
+    why = _why_the_full_path(ctx, diff, branch)
+    if not why:
         return
-    why = [f"it changes {lines} lines of logic (the short path ends at "
-           f"{FULL_PATH_LOGIC_LINES})"] if lines > FULL_PATH_LOGIC_LINES else []
-    why += [f"it touches {kind} ({', '.join(paths[:3])})" for kind, paths in places.items()]
-    why += [f"it changes tests, which a reviewer reads at any size ({', '.join(list(tests)[:3])})"] \
-        if tests else []
     since = _since_the_last_review(ctx, record, branch, diff.head, patch)
     judged.problems.append(f"{UNREVIEWED}: {'; '.join(why)}. Such a change takes the full path: "
                            + _how_to_review(since, diff.head))
+
+
+def _why_the_full_path(ctx: GitContext, diff: _Diff, branch: str) -> list[str]:
+    """Each reason `diff` takes the full path, as a refusal says it; [] where it takes the short one."""
+    files = _logic_files(ctx, diff)
+    lines = sum(files.values())
+    hint = _left_out_hint(files)
+    why = [f"it changes {lines} lines of logic (the short path ends at "
+           f"{FULL_PATH_LOGIC_LINES}), most in {_most_lines(files)}" + (f": {hint}" if hint else "")] \
+        if lines > FULL_PATH_LOGIC_LINES else []
+    why += [f"it touches {kind} ({', '.join(paths[:3])})"
+            for kind, paths in risky_places(diff.changed, ctx).items()]
+    why += _left_out_by_itself(ctx, diff)
+    tests = _tests_changed(ctx, branch, diff.trunk, diff.head, diff.changed)[0]
+    return why + ([f"it changes tests, which a reviewer reads at any size ({', '.join(list(tests)[:3])})"]
+                  if tests else [])
 
 
 def _how_to_review(since: _Since | None, head: str, blocking: dict[str, Any] | None = None) -> str:

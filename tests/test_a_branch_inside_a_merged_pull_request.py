@@ -68,8 +68,9 @@ class TestABranchInsideAMergedPullRequest(TreeCase):
 
         self.assertEqual(["chore/never-sent"], self.named())
 
-    def test_one_whose_pull_request_branch_is_still_here_is_not_named_either(self):
-        """A record settled before the merged head was kept: the branch's own ref answers."""
+    def test_one_whose_record_kept_no_merged_head_is_still_named(self):
+        """A record settled before the merged head was kept: the branch's own ref is no answer, as
+        it may have moved since the merge (#523, card 0200), and the line still names it."""
         self.agents_merged_into("speed-0185", ["worktree-agent-a1"])
         pullrequest.opened(self.ctx(), "speed-0185", "main", "s1", number=512)
         path = store.tier_b(self.ctx(), pullrequest.PR_FILE)
@@ -77,7 +78,7 @@ class TestABranchInsideAMergedPullRequest(TreeCase):
         path.write_text("".join(json.dumps({**row, "state": "merged", "settled_at": time.time()})
                                 + "\n" for row in rows), encoding="utf-8")
 
-        self.assertEqual([], self.named())
+        self.assertEqual(["worktree-agent-a1"], self.named())
 
     def test_a_branch_inside_a_pull_request_closed_unmerged_is_still_named(self):
         self.agents_merged_into("feat/dropped", ["worktree-agent-a3"])

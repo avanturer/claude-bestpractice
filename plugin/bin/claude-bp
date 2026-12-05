@@ -865,26 +865,38 @@ def cmd_database(ctx) -> int:
     return 0 if done else 1
 
 
-def cmd_database_orphans(ctx) -> int:
+def cmd_database_orphans(ctx, python: str = "") -> int:
     """List the databases on the server that no tree here names: those this clone recorded, each
     with the statement that drops it (#513), then those only named like this clone's, with none —
     a second clone in a directory of the same name on the same server names its live trees'
     databases exactly so. Lists, never drops: decision 0022 drops only the name the plugin derived
     for a tree it is removing, and these trees are gone. Where there is no `psql`, the query that
-    lists them is given for the project's own driver, with the names this clone recorded."""
+    lists them is given for the project's own driver, with the names this clone recorded. With
+    `--python`, the listing goes through that interpreter's `psycopg` or `psycopg2`, and the
+    command naming the main checkout's virtualenv that has one is given where there is no `psql`
+    (#521)."""
+    import shlex
+
     from claude_bestpractice import worktree
 
-    found = worktree.orphaned_databases(ctx)
+    found = worktree.orphaned_databases(ctx, python=python)
     if found.why:
         print(f"could not list them: {found.why}.", file=sys.stderr)
+        driver = "" if python else worktree.python_with_a_driver(ctx)
+        if found.query and driver:
+            print("  This lists them through the project's own driver, with the drop command for "
+                  f"each:\n    claude-bp database --orphans --python {shlex.quote(driver)}",
+                  file=sys.stderr)
         if found.query:
             print("  Through the driver `worktree_setup` makes databases with, connected to the "
                   "server the main checkout's database is on, this lists the databases named like "
                   f"this clone's trees':\n    {found.query}", file=sys.stderr)
             if found.recorded:
-                print("  Of what it lists, only these were made for trees of this clone; any "
-                      f"other may be another clone's: {', '.join(found.recorded)}",
+                print("  Of what it lists, only these were made for trees of this clone, each "
+                      "dropped with the statement beside it; any other may be another clone's:",
                       file=sys.stderr)
+                for name in found.recorded:
+                    print(f"    {worktree.drop_statement(name)};", file=sys.stderr)
         return 1
     if not found.ours:
         print("no database on the server was made for a tree of this clone that is gone.")
@@ -979,6 +991,9 @@ def main() -> int:
     database.add_argument("--orphans", action="store_true",
                       help="list the databases of this clone's trees that are gone, with their drop "
                       "commands, and apart those only named like them")
+    database.add_argument("--python", default="", metavar="INTERPRETER",
+                          help="with --orphans: list through this interpreter's psycopg or "
+                          "psycopg2, where there is no psql")
     scoping = sub.add_parser(
         "rules", help="what each instruction file costs, and whether its scoping holds")
     scoping.add_argument("--since", default="",
@@ -1049,7 +1064,7 @@ def main() -> int:
     if args.command == "answer":
         return cmd_answer(ctx, args.id, args.text)
     if args.command == "database":
-        return cmd_database_orphans(ctx) if args.orphans else cmd_database(ctx)
+        return cmd_database_orphans(ctx, args.python) if args.orphans else cmd_database(ctx)
     if args.command == "safetynet":
         return cmd_safetynet(ctx)
     if args.command == "carry":

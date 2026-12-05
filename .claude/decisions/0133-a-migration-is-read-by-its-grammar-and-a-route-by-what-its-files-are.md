@@ -21,6 +21,9 @@ call generated**; no directory name counts. **Every `conftest.py` decides green.
 are a heuristic, said in code**: whole words of the path against a list, `security`, `session`,
 `middleware`, `wallet` added. **A verdict is the last one on a line of its own outside a quote
 or fence**. Revises 0120's route and 0125's "last `VERDICT`".
+Card 0196: `linguist-documentation` leaves a file out, `.jsonl`/`.ndjson` are data; the hint names it only
+for a record below the root, never a config; a PR's own `.gitattributes` leaving out a file it
+changes, or any `.gitattributes` change on git <2.40, takes the full path.
 
 ## Why
 > в целом в плагине не должно быть костыля
