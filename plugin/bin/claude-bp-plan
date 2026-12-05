@@ -388,7 +388,7 @@ def main() -> int:
     adopt.add_argument("--ignore", default="",
                        help="these documents are curated; leave them alone (comma separated)")
 
-    args = parser.parse_args()
+    args = parser.parse_args(hookio.cli_args(sys.argv[1:]))
     if hasattr(args, "paths"):
         args.paths = _paths(args.paths)
     if hasattr(args, "note"):

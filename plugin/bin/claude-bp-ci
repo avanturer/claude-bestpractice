@@ -77,7 +77,7 @@ def main() -> int:
         action="store_true",
         help="print the project's own test command, for the pre-push hook to run",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(hookio.cli_args(sys.argv[1:]))
     # `--off` belongs to `github`. Anywhere else it was dropped on the floor, and
     # `claude-bp-ci local --off` — asked, by any reading of it, to take the hook out —
     # installed it and said so.

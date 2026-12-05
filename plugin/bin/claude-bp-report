@@ -275,7 +275,7 @@ def main() -> int:
                             "reads it from stdin")
     filed.add_argument("--gate", default="",
                        help="which gate said it, if the refusal named one")
-    args = parser.parse_args()
+    args = parser.parse_args(hookio.cli_args(sys.argv[1:]))
 
     # Outside every repository too: a refusal names this command wherever the session stands,
     # and a folder that is no repository is an ordinary place to stand (#379). The reports made
