@@ -31,6 +31,6 @@ Both paid for lines no session is shown.
 
 ## Cost accepted
 `claude-bp status` pays what the start paid, about twelve git commands a tree and a read of the
-transcripts while such a TODO file stands, each time it runs. A status run between an upgrade and
-the next start prints the two lines twice, the kept copy and the one worked out; that start
-rewrites the kept notices whole.
+transcripts while such a TODO file stands, each time it runs. Status prints what the last start kept
+and what it works out under headings of their own, and leaves out a copy of either line that a start
+before this decision kept (card 0161); the next start rewrites the kept notices whole.
