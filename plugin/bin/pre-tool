@@ -1648,19 +1648,10 @@ def _moves_to(segment: str, here: Path | None, known: dict[str, str | None]) -> 
     if named is None:
         return None
     # One directory, and one this line can name. `cd` alone and `cd -` go where only the
-    # shell knows, and so does a `$DIR` set nowhere the gate can see: none of them is a place.
+    # shell knows, and so does a `$DIR` the line did not set: none of them is a place.
     if len(named) != 1 or "`" in named[0]:
         return None
-    if "$" not in named[0]:
-        return named[0]
-    # A variable the line did not set is read from this hook's own environment, which Claude
-    # Code gives `CLAUDE_PROJECT_DIR` and may give `CLAUDE_JOB_DIR`: taken as unknown,
-    # `cd $CLAUDE_PROJECT_DIR && echo hi > a.py` from the main checkout was no write to it
-    # (review of card 0216). What the line set, even to what only the shell knows, comes first.
-    # Not `PWD` or `OLDPWD`: those are the hook's, and the line's are where it stands.
-    inherited = {name: value for name, value in os.environ.items()
-                 if name not in ("PWD", "OLDPWD")}
-    return _expanded(named[0], here, {**inherited, **known})
+    return _expanded(named[0], here, known) if "$" in named[0] else named[0]
 
 
 def _resolve(base: Path | None, raw: str) -> Path | None:
