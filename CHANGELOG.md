@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.30.5
+
+- **A write after a `cd` the gate cannot follow is not a write to the main checkout** (card 0216, #529): with the shell in the main checkout, `cd $CLAUDE_JOB_DIR/tmp; cat > show.py` was refused as a main-checkout write and a worktree with a branch was made for it (seen in the fuddy check on 2.30.4). After a `cd` to an unset variable, `cd -` or a bare `cd`, a relative write names no place, as a path holding an unset variable already did (#244); absolute writes and writes after a later `cd` into the checkout are still caught.
+- **No cap on what the main session reads or writes itself** (decision 0189): an image budget with a Haiku looker, a refuse-once at the tenth code file, a "delegate" line and a main thread without Write/Edit were measured on four finished sessions and A/B runs and rejected; the decision records the numbers and when to reopen.
+
 ## v2.30.4
 
 Found by the fuddy check on 2.30.3 (05.12 17:45-17:56 MSK) and by audits of the ЮKassa chats and of the integrating session, then put through two rounds of independent plan review and cut to what a real incident showed.
