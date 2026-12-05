@@ -148,23 +148,57 @@ def final_directory(command: str, cwd: Path) -> Path | None:
     exactly where it was, and `cd -` goes somewhere only the shell knows; both return
     without a verdict rather than with a guess, because the caller REFUSES on this answer.
     """
-    here = cwd
+    here: Path | None = cwd
+    for _argv, here in _where_each_runs(command, cwd):
+        pass
+    return here
+
+
+def _where_each_runs(command: str, cwd: Path):
+    """Each command of the line with the directory the shell stands in once it has run;
+    None from a `cd` this cannot follow on."""
+    here: Path | None = cwd
     for argv in shellcmd.commands(command):
         # A subshell arrives as `['(', 'cd', '/repo']`, so the opening bracket is what
         # argv[0] holds and the test below skips it — which is the wanted answer, because
         # `(cd /repo && …)` leaves the parent shell exactly where it was. Written down
         # because a guard for it was tried here and no mutation could kill it: the check
         # that follows was already doing the work.
-        if not argv or argv[0] != "cd":
-            continue
-        # `-` and every other flag drop out here, which also disposes of `cd -`: the
-        # shell knows where it was last and this does not, so an empty target is the
-        # honest answer and the caller refuses nothing on it.
-        target = [token for token in argv[1:] if not token.startswith("-")]
-        if not target:
-            return None
-        here = Path(target[0]) if os.path.isabs(target[0]) else here / target[0]
-    return here
+        if argv and argv[0] == "cd" and here is not None:
+            # `-` and every other flag drop out here, which also disposes of `cd -`: the
+            # shell knows where it was last and this does not, so an empty target is the
+            # honest answer and the caller refuses nothing on it.
+            target = [token for token in argv[1:] if not token.startswith("-")]
+            here = (Path(target[0]) if os.path.isabs(target[0]) else here / target[0]) if target else None
+        yield argv, here
+
+
+# `git worktree add`'s options that take the next word as their value.
+_ADD_WITH_VALUE = frozenset({"-b", "-B", "--reason"})
+
+
+def trees_made(command: str, cwd: Path) -> list[Path]:
+    """The working trees this line makes with `git worktree add`, where git puts them.
+
+    Asked because git lists a tree only once it exists, and the hook runs before the line: a
+    `cd` into the tree the same line makes was judged a step into the directory around it.
+    """
+    made: list[Path] = []
+    for argv, here in _where_each_runs(command, cwd):
+        _pointed, verb, args = split_git(argv)
+        path = _added_path(args[1:]) if verb == "worktree" and args[:1] == ["add"] else None
+        if path is not None and here is not None:
+            # git takes each relative `-C` from the last, and the path from where it ends.
+            made.append(here.joinpath(*directory_moves(argv), path))
+    return made
+
+
+def _added_path(args: list[str]) -> str | None:
+    """The path of `git worktree add <args>`: its first word past the options."""
+    while args and args[0].startswith("-") and args[0] != "--":
+        args = args[2:] if args[0] in _ADD_WITH_VALUE else args[1:]
+    args = args[1:] if args[:1] == ["--"] else args
+    return args[0] if args else None
 
 
 def strands_the_shell(command: str, cwd: Path, ctx: GitContext) -> Path | None:
@@ -208,19 +242,20 @@ def strands_the_shell(command: str, cwd: Path, ctx: GitContext) -> Path | None:
         return None
     if not (here == guarded or guarded in here.parents):
         return None
-    return None if _in_a_nested_tree(ctx, here, guarded) else landing
+    return None if _in_a_nested_tree(ctx, here, guarded, tuple(trees_made(command, cwd))) else landing
 
 
-def _in_a_nested_tree(ctx: GitContext, here: Path, guarded: Path) -> bool:
+def _in_a_nested_tree(ctx: GitContext, here: Path, guarded: Path, made: tuple[Path, ...] = ()) -> bool:
     """Is `here` inside a working tree of this repository other than the main checkout, one
-    nested in the main checkout's directory? No where git cannot list the trees: the step is
-    then refused as one into the main checkout, which strands no shell."""
+    nested in the main checkout's directory? `made` are the trees the line itself makes,
+    which git cannot list yet. No where git cannot list the trees: the step is then refused
+    as one into the main checkout, which strands no shell."""
     from .gitctx import GitError
 
     try:
-        trees = working_trees(ctx)
+        trees = [*made, *working_trees(ctx)]
     except GitError:
-        return False
+        trees = list(made)
     for tree in trees:
         try:
             root = hostos.resolve(tree)

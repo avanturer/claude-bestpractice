@@ -677,6 +677,14 @@ def _reads_what_it_names(argv: list[str]) -> bool:
     return vouch.own_command(shlex.join(argv))
 
 
+def _only_looks_around(command: str) -> bool:
+    """Does every command of this line only read: a reader `shellcmd.only_reads` knows, or a
+    `find` with no action? Its redirections are other rules' to judge."""
+    return all(not argv or shellcmd.only_reads(argv) or (
+        shellcmd.program_name(argv[0]) == "find" and _reads_what_it_names(argv))
+        for argv in shellcmd.commands(command))
+
+
 def _json_tool_operands(words: list[str]) -> list[str]:
     """json.tool's operands, `[infile [outfile]]`: its flags out, and `--indent`'s value with it
     (argparse takes any unambiguous prefix, `--ind 2`)."""
@@ -2998,8 +3006,25 @@ def main() -> None:
     # undo that; what it can do is not let the session walk into it, and the step it
     # refuses was already against this plugin's own rule.
     if cfg.require_worktree and event.tool_name == "Bash":
-        stranded = gitpolicy.strands_the_shell(str(ti.get("command", "")), session_cwd, ctx)
-        if stranded is not None:
+        command_line = str(ti.get("command", ""))
+        stranded = gitpolicy.strands_the_shell(command_line, session_cwd, ctx)
+        # A subagent's shell strands nowhere: Claude Code's Bash tool skips recording where a
+        # command ended when the call carries an agent id (2.1.337), and tells every agent
+        # "Agent threads always have their cwd reset between bash calls". So its look around
+        # the checkout goes; three review agents were refused `cd <main> && find …`. What
+        # else the step carries stays refused, said as what it is (decision 0188): `touch`,
+        # `git add -A` and `git commit -am` after the `cd` meet no other rule here.
+        if stranded is not None and event.raw.get("agent_id"):
+            if not _only_looks_around(command_line):
+                deny(
+                    ctx, rec,
+                    f"claude-bestpractice: this line acts in {stranded}, which is the shared "
+                    f"checkout, and this session is isolated in {ctx.worktree_root}.\n"
+                    "  A subagent's look around there goes through; what it changes there is "
+                    f"another tree's. Run it from {ctx.worktree_root}.\n"
+                    + config.switch_advice("require_worktree", False)
+                )
+        elif stranded is not None:
             deny(
                 ctx, rec,
                 f"claude-bestpractice: this would leave the shell in {stranded}, which is the "
