@@ -19,11 +19,11 @@ line changed nothing (6/6 A/B); a refusal on the call was obeyed. Left to choose
 sweeps to fresh Opus agents ($4.68 a run vs $1.97); with the looker the total stays at baseline.
 
 ## Dropped: the refuse-once at the 10th code file (`own_code_files`)
-A/B (14 modules): without it 29-30 files by the main, $0.83; with it one run wrote all through
+A/B (14 modules): without it 29-30 files by the main, $0.83; with it one run (refused at its first write, a count bug) wrote all through
 Bash, the other re-sent 28 writes and added an Opus reviewer, $2.07.
 
 ## Rejected
-A "delegate" line (changed nothing); the agent left to the session (it chose Opus); an `if` on
+A start or per-turn "delegate" line for the main session (changed nothing); the agent left to the session (it chose Opus); an `if` on
 the handler (misses `.PNG`); a main thread without Write/Edit (`--agent`: its code is 4-16% of
 growth, it writes through Bash, hand-offs cost 2.6-5.9x tokens); capping subagent reports (they
 are what it reads); trimming the plugin's own text (1.1-1.8% of growth).
