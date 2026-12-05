@@ -498,7 +498,7 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
             return ""
     plan.amend(ctx, card.id, paths=list(dict.fromkeys([*card.paths, *loose])))
     shown = ", ".join(loose[:SHOWN]) + (f" (+{len(loose) - SHOWN} more)" if len(loose) > SHOWN else "")
-    return (f"claude-bestpractice: card {card.id} \"{card.title}\" now names what this session "
+    return (f"claude-bestpractice: card {card.id} \"{plan.shorten(card.title, 80)}\" now names what this session "
             f"wrote and no card of its own did: {shown}.")
 
 

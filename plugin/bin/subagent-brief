@@ -84,14 +84,15 @@ def the_card_it_works_under(ctx, session_id: str) -> str:
     held.sort(key=lambda card: card.branch != ctx.branch)
     lines = []
     for card in held[:CARDS_TOLD]:
-        said = f"The session that started this agent holds card {card.id}, \"{card.title}\""
+        said = (f"The session that started this agent holds card {card.id}, "
+                f"\"{plan.shorten(card.title, plan.MAX_TITLE_CHARS)}\"")
         if card.done_when:
             said += f", done when {card.done_when}"
         if card.paths:
             said += f". Its files: {', '.join(card.paths[:12])}; files beyond them count as drift"
         # After the cut, so a card of many files still says where its spec is: every role reads it
         # from this one place, and a definition that guessed one wrote docs/specs/*.md (#447).
-        lines.append(redact.scrub(redact.strip_control(said))[:CARD_CHARS]
+        lines.append(plan.shorten(redact.scrub(redact.strip_control(said)), CARD_CHARS)
                      + f". Its spec and handoff: claude-bp-plan show {card.id}")
     return "\n".join(lines)
 
