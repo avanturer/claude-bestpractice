@@ -712,24 +712,40 @@ def _in_its_own_group(argv: list[str], cwd: Path) -> int:
 
     env = {key: value for key, value in os.environ.items() if key not in GIT_RETARGETING}
     child: subprocess.Popen | None = None
+    held: list[int] = []
 
     def stop(signum: int, _frame: object) -> None:
-        # Where there are no process groups (Windows) the child is ended alone.
-        if child is not None and not hostos.kill_group(child.pid, force=False):
-            with contextlib.suppress(OSError):
-                child.terminate()
-        raise SystemExit(128 + signum)
+        # Until Popen hands the check over there is no group to stop, and raising here, inside
+        # Popen once the check has started, left it running in its own session (card 0162):
+        # the signal is held, and acted on once the check is held.
+        if child is None:
+            held.append(signum)
+            return
+        _end_check(child, signum)
 
     caught = [getattr(signal, name) for name in ("SIGTERM", "SIGINT", "SIGHUP")
               if hasattr(signal, name)]
     before = {signum: signal.signal(signum, stop) for signum in caught}
     try:
-        child = subprocess.Popen(argv, cwd=str(cwd), env=env, start_new_session=True)
+        try:
+            child = subprocess.Popen(argv, cwd=str(cwd), env=env, start_new_session=True)
+        finally:
+            if held:
+                _end_check(child, held[0])
         code = child.wait()
     finally:
         for signum, handler in before.items():
             signal.signal(signum, handler)
     return code if code >= 0 else 128 - code
+
+
+def _end_check(child: subprocess.Popen | None, signum: int) -> None:
+    """Stop a check's whole group, or the check alone where there are no process groups
+    (Windows), and exit as the hook's trap does."""
+    if child is not None and not hostos.kill_group(child.pid, force=False):
+        with contextlib.suppress(OSError):
+            child.terminate()
+    raise SystemExit(128 + signum)
 
 
 def stamped_version(ctx: GitContext) -> str:
