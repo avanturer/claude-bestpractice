@@ -9,8 +9,10 @@ in the main checkout is carried and the file put back to its commit, or named an
 
 from __future__ import annotations
 
+import errno
 import json
 import os
+from unittest import mock
 
 from helpers import RepoCase, git
 
@@ -314,6 +316,46 @@ class TestAMoveThatFails(MainAndTree):
         self.assertEqual([], list(folder.iterdir()))
         self.assertNotIn("nothing to carry", said)
         self.assertIn(f"moving it into this tree failed: {rel}", said)
+
+
+class TestATreeOnAnotherFilesystem(MainAndTree):
+    """Review of card 0163: one rename gets EXDEV on every record where the tree sits on another
+    filesystem (WSL /mnt/c and ~, a tmpfs). The stdlib's `os.replace` is made to say so."""
+
+    rel = f"{TIER_A}/attempts/0001-a-dead-end.md"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.source = self.write(self.rel, "# a dead end\n")
+        self.folder = self.tree / TIER_A / "attempts"
+
+    def across(self, refuse_the_copy: bool = False):
+        real = os.replace
+
+        def replace(src, dst, *args, **kwargs):
+            if os.fspath(src) == os.fspath(self.source):
+                raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+            if refuse_the_copy and os.fspath(dst) == os.fspath(self.tree / self.rel):
+                raise OSError(errno.EACCES, os.strerror(errno.EACCES))
+            return real(src, dst, *args, **kwargs)
+
+        return mock.patch.object(os, "replace", replace)
+
+    def test_the_record_is_copied_whole_staged_and_the_source_goes(self):
+        with self.across():
+            done = migrate.carry(resolve(self.tree))
+        self.assertFalse(self.source.exists())
+        self.assertEqual("# a dead end\n", (self.tree / self.rel).read_text(encoding="utf-8"))
+        self.assertEqual(["0001-a-dead-end.md"], sorted(p.name for p in self.folder.iterdir()))
+        self.assertIn(self.rel, git(["diff", "--cached", "--name-only"], self.tree).splitlines())
+        self.assertIn("moved 1 dead end(s)", "\n".join(migrate.carry_report(done)))
+
+    def test_a_copy_that_fails_leaves_the_source_and_nothing_in_the_tree(self):
+        with self.across(refuse_the_copy=True):
+            done = migrate.carry(resolve(self.tree))
+        self.assertEqual("# a dead end\n", self.source.read_text(encoding="utf-8"))
+        self.assertEqual([], list(self.folder.iterdir()))
+        self.assertIn(f"moving it into this tree failed: {self.rel}", "\n".join(migrate.carry_report(done)))
 
 
 class TestASetLandingMeanwhile(MainAndTree):

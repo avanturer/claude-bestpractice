@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import calendar
 import contextlib
+import errno
 import json
 import os
 import re
@@ -1269,7 +1270,40 @@ def _move(source: Path, target: Path) -> str:
             return "this tree took the name meanwhile"
         hostos.replace(source, target)
     except OSError as refused:
+        if refused.errno == errno.EXDEV:
+            return _move_across(source, target)
         return refused.strerror or type(refused).__name__
+    return ""
+
+
+def _move_across(source: Path, target: Path) -> str:
+    """`_move` where the tree sits on another filesystem (WSL's /mnt/c and ~, a tmpfs), which one
+    rename cannot cross: copied to a temporary name beside `target`, synced, renamed onto it, and
+    only then the source removed. A failure at any step leaves the source and nothing in the tree:
+    no partial copy under the real name, and no source lost. "" where it moved, else why not."""
+    import tempfile
+
+    temp = None
+    try:
+        data = source.read_bytes()
+        handle, name = tempfile.mkstemp(prefix=f".{target.name}.", dir=str(target.parent))
+        temp = Path(name)
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(temp, source.stat().st_mode & 0o777)
+        if hostos.exists(target):
+            return "this tree took the name meanwhile"
+        hostos.replace(temp, target)
+        temp = target  # removed again below where the source cannot go
+        hostos.unlink(source)
+        temp = None
+    except OSError as refused:
+        return refused.strerror or type(refused).__name__
+    finally:
+        if temp is not None:
+            hostos.unlink(temp)
     return ""
 
 
