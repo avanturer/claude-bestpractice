@@ -164,6 +164,17 @@ class TestAPushIsJudgedByItsCheckWhenItsRecordCannotLand(PushGateCase):
         self.assertNotIn("Traceback", out)
         self.assertIn("did not land", out)
 
+    def test_the_run_a_session_asks_for_fails_when_its_record_cannot_land(self):
+        """`claude-bp-ci run` exists for its record: one that did not land is no success."""
+        from claude_bestpractice import evidence
+
+        self.the_check(GREEN)
+        self.records_refused()
+        ran = self.cli("run")
+        self.assertIn("green-check", ran.stdout + ran.stderr, "precondition: the check ran")
+        self.assertNotEqual(0, ran.returncode, ran.stdout + ran.stderr)
+        self.assertIsNone(evidence.last_green(self.ctx()))
+
 
 if __name__ == "__main__":
     unittest.main()
