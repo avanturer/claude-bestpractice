@@ -956,6 +956,17 @@ def settled_at(ctx: GitContext, session_id: str) -> float:
     return latest
 
 
+def settled_since(ctx: GitContext, rec: SessionRecord) -> bool:
+    """Has a turn of `rec`'s chat ended with none of its agents at work since `rec` last wrote?
+
+    The record an agent's tool calls leave in its tree names the chat's CLI and reads live for
+    as long as that CLI runs. A settle after its last write says the agent reported back; the
+    chat's own Stop in that tree writes the record after settling, so never reads as one (card
+    0179).
+    """
+    return settled_at(ctx, rec.session_id) > float(rec.heartbeat_at or 0)
+
+
 def unregister(ctx: GitContext, session_id: str) -> None:
     hostos.unlink(_record_path(ctx, session_id))
     release_all(ctx, session_id)
