@@ -121,9 +121,10 @@ _THE_SESSIONS = (NOT_GREEN_AT_HEAD, LANE_TAKEN, UNREVIEWED)
 # `.gitattributes` (`_generated`).
 _TOOL_WRITTEN_NAMES = frozenset({"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "go.sum"})
 _TOOL_WRITTEN_SUFFIXES = (".lock", ".lockb", ".map", ".snap", "_snapshot.json")
-# What no line of runs, by its extension and wherever it lies: prose, data tables, SVG images.
-# A binary file changes no line git counts. `docs/` holds code too: fuddy's article tools.
-_NOT_CODE_SUFFIXES = sqlscan.PROSE_SUFFIXES | {".csv", ".tsv", ".svg"}
+# What no line of runs, by its extension and wherever it lies: prose, data tables (JSON Lines
+# among them), SVG images. A binary file changes no line git counts. `docs/` holds code too:
+# fuddy's article tools. A `.json` there may be a record or a config: the repository says which.
+_NOT_CODE_SUFFIXES = sqlscan.PROSE_SUFFIXES | {".csv", ".tsv", ".svg", ".jsonl", ".ndjson"}
 
 # A file that says it is generated, in the comments that open it: Go's `// Code generated … DO
 # NOT EDIT.`, `@generated` (Cargo, Poetry, Relay, Buck), and the `DO NOT EDIT` or `DO NOT
@@ -132,9 +133,13 @@ _NOT_CODE_SUFFIXES = sqlscan.PROSE_SUFFIXES | {".csv", ".tsv", ".svg"}
 _GENERATED_MARK = re.compile(r"@generated\b|\bDO NOT (?:EDIT|MODIFY)\b")
 _COMMENT_LINE = re.compile(r"\s*(?:$|//|#|/\*|\*|--|<!--|;|\"\"\"|''')")
 _HEADER_LINES = 40
-# Or the repository says so in `.gitattributes`: GitHub's `linguist-generated` and
-# `linguist-vendored`. One marked `-diff` needs no asking: git counts none of its lines.
-_ATTRIBUTES = ("linguist-generated", "linguist-vendored")
+# Or the repository says so in `.gitattributes`: GitHub's `linguist-generated`,
+# `linguist-vendored` and `linguist-documentation` (a recorded answer kept under `docs/`, #520).
+# One marked `-diff` needs no asking: git counts none of its lines.
+_ATTRIBUTES = ("linguist-generated", "linguist-vendored", "linguist-documentation")
+# What a refusal over the short path says leaves a file out, after the files that gave most lines.
+_LEFT_OUT = ("a `.gitattributes` line marking a file `linguist-generated` or "
+             "`linguist-documentation` leaves it out")
 
 # The places a short change still takes the full path, by the words a path is made of: each
 # component split at `_ . -` and where camelCase turns, a word or its plural. A heuristic, and
@@ -351,10 +356,21 @@ def _current(ctx: GitContext, record: dict[str, Any]) -> dict[str, Any]:
 
 def logic_lines(ctx: GitContext, diff: _Diff) -> int:
     """The changed lines that are logic: not a test's, not prose, and not what a tool wrote."""
+    return sum(_logic_files(ctx, diff).values())
+
+
+def _logic_files(ctx: GitContext, diff: _Diff) -> dict[str, int]:
+    """Each changed file's lines that `logic_lines` counts, by path; a file it leaves out is not in it."""
     counted = {path: lines for path, lines in diff.changed.items()
                if lines and not testcount.a_test_path(path, ctx) and not _not_logic_by_name(path)}
     generated = _generated(ctx, diff, sorted(counted))
-    return sum(lines for path, lines in counted.items() if path not in generated)
+    return {path: lines for path, lines in counted.items() if path not in generated}
+
+
+def _most_lines(files: dict[str, int]) -> str:
+    """The three of `files` that gave the most lines, each with its count, most first."""
+    top = sorted(files.items(), key=lambda item: (-item[1], item[0]))[:3]
+    return ", ".join(f"{path} ({lines})" for path, lines in top)
 
 
 def _not_logic_by_name(path: str) -> bool:
@@ -448,13 +464,15 @@ def _route(ctx: GitContext, record: dict[str, Any], diff: _Diff, branch: str, pa
     changed since (`_since_the_last_review`)."""
     if patch and patch in _named(ctx, branch):
         return
-    lines = logic_lines(ctx, diff)
+    files = _logic_files(ctx, diff)
+    lines = sum(files.values())
     places = risky_places(diff.changed, ctx)
     tests = _tests_changed(ctx, branch, diff.trunk, diff.head, diff.changed)[0]
     if lines <= FULL_PATH_LOGIC_LINES and not places and not tests:
         return
     why = [f"it changes {lines} lines of logic (the short path ends at "
-           f"{FULL_PATH_LOGIC_LINES})"] if lines > FULL_PATH_LOGIC_LINES else []
+           f"{FULL_PATH_LOGIC_LINES}), most in {_most_lines(files)}: {_LEFT_OUT}"] \
+        if lines > FULL_PATH_LOGIC_LINES else []
     why += [f"it touches {kind} ({', '.join(paths[:3])})" for kind, paths in places.items()]
     why += [f"it changes tests, which a reviewer reads at any size ({', '.join(list(tests)[:3])})"] \
         if tests else []

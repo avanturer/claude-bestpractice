@@ -21,6 +21,7 @@ call generated**; no directory name counts. **Every `conftest.py` decides green.
 are a heuristic, said in code**: whole words of the path against a list, `security`, `session`,
 `middleware`, `wallet` added. **A verdict is the last one on a line of its own outside a quote
 or fence**. Revises 0120's route and 0125's "last `VERDICT`".
+Card 0196 (#520): `linguist-documentation` leaves a file out too, and `.jsonl`/`.ndjson` are data tables.
 
 ## Why
 > в целом в плагине не должно быть костыля
