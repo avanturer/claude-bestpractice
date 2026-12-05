@@ -50,6 +50,9 @@ from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
 
 # `defect`'s words read from stdin: given as this, or not given at all.
 STDIN = "-"
+# How much of stdin `defect` reads: far more than a report keeps (`defects.MAX_OBSERVATION_CHARS`),
+# and a bound on what a runaway pipe can make it hold.
+MAX_READ_CHARS = 64 * 1024
 
 
 def newer_version(gh: str = "gh") -> str:
@@ -285,7 +288,7 @@ def main() -> int:
         print("defect reporting is off for this repository")
         return 0
     if args.command == "defect":
-        what = sys.stdin.read() if args.what == STDIN and not sys.stdin.isatty() else args.what
+        what = sys.stdin.read(MAX_READ_CHARS) if args.what == STDIN and not sys.stdin.isatty() else args.what
         if what == STDIN:
             print(f"the words go on stdin:\n{defects.HOW_TO_REPORT}", file=sys.stderr)
             return 2
