@@ -17,6 +17,7 @@ The reasoning behind the default is in `claude_bestpractice.ci`.
 from __future__ import annotations
 
 import argparse
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -61,10 +62,6 @@ def main() -> int:
     parser.add_argument(
         "ran", nargs="?", default="", help="with `record-green`, the command that passed"
     )
-    parser.add_argument(
-        "--ran-on", default=None,
-        help="with `record-green`, the tree hash the hook read as its run began (`tree-hash`)",
-    )
     parser.add_argument("--off", action="store_true", help="with `github`, switch it back off")
     parser.add_argument(
         "--print-test-command",
@@ -93,10 +90,11 @@ def main() -> int:
         # exactly how it was reported: "whether record-green is broken or whether I am
         # calling it wrong; that ambiguity is itself the report" (#152).
         ran = _argv(args.ran) or ["pre-push"]
-        # Stamped with the tree the hook read before its run: read now, a commit that landed
-        # during the run was recorded green unchecked. A hook body that names no start (one
-        # from before card 0159) stamps no tree, and its green spares no push.
-        cleared = evidence.record_green(ctx, ran, ran_on=args.ran_on or "")
+        # Stamped with the tree the hook read before its run, handed over in the environment:
+        # read now, a commit that landed during the run was recorded green unchecked. A hook
+        # body that names no start (one from before card 0159) stamps no tree, and its green
+        # spares no push.
+        cleared = evidence.record_green(ctx, ran, ran_on=os.environ.get(ci.RAN_ON_VARIABLE, ""))
         where = evidence._green_path(ctx)
         print(f"recorded green: {' '.join(ran)} on {ctx.branch}")
         print(f"  {where}")

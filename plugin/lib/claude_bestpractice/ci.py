@@ -64,6 +64,9 @@ FOUNDER_OS_DISPLACED_NAME = "pre-push.founder-os-original"
 # across the session start that would otherwise put the hook straight back.
 DECLINED_NAME = "pre-push-declined"
 CI_VARIABLE = "CLAUDE_BESTPRACTICE_CI"
+# The tree the hook read as its check began, handed to its `record-green`; unset, no tree is
+# stamped and the green spares no push (card 0159).
+RAN_ON_VARIABLE = "CLAUDE_BESTPRACTICE_RAN_ON"
 WORKFLOW = ".github/workflows/check.yml"
 
 # The verbs only the hook may call. `git push` starts the hook and the hook calls these once
@@ -81,13 +84,8 @@ _PROGRAM_NAMES = {"claude-bp-ci", "claude-bp-ci.cmd"}
 
 # For a line the tokeniser declines: the program and the first word after its flags.
 _VERB_IN_TEXT = re.compile(
-    r"claude-bp-ci(?:\.cmd)?[\"']?\s+(?:[\"']?-\S*\s+)*[\"']?(?P<verb>[a-z][a-z-]*)"
+    r"claude-bp-ci(?:\.cmd)?[\"']?\s+(?:-\S*\s+)*[\"']?(?P<verb>[a-z][a-z-]*)"
 )
-
-# The verbs a session may not run through this program, wherever they stand after it: the hook's
-# bookkeeping and the founder's switch. A flag that takes a value, `--ran-on H record-green`,
-# put the verb past the first plain word, which was read as the verb `H` (card 0159).
-_GUARDED = (*HOOK_ONLY, "off")
 
 
 def verbs_run(command: str) -> list[str]:
@@ -99,26 +97,16 @@ def verbs_run(command: str) -> list[str]:
     """
     from . import shellcmd
 
-    text = str(command)  # pre-tool hands over `str(tool_input.get("command", ""))`
-    if shellcmd.commands(text):
-        argvs = shellcmd.acting(text)
-    else:
-        # A `$(…)`, a backtick or a subshell: each command in it read as one, so only a command
-        # whose program is this one is judged, and `grep off` beside it is no verb (card 0159).
-        argvs = shellcmd.commands_in_any_shape(text)
-        if not argvs:
-            # A line bash itself rejects, which runs nothing: read from its text.
-            return [found["verb"] for found in _VERB_IN_TEXT.finditer(text)]
+    if not shellcmd.commands(command):
+        return [found["verb"] for found in _VERB_IN_TEXT.finditer(command or "")]
     verbs = []
-    for argv in argvs:
+    for argv in shellcmd.acting(command):
         named = [i for i, token in enumerate(argv)
                  if shellcmd.program_name(token) in _PROGRAM_NAMES]
         if named:
-            after = argv[named[0] + 1:]
-            rest = [token for token in after if not token.startswith("-")]
+            rest = [token for token in argv[named[0] + 1:] if not token.startswith("-")]
             # argparse's own default, so a bare `claude-bp-ci` reads as the look it is.
             verbs.append(rest[0] if rest else "status")
-            verbs += [token for token in after if token in _GUARDED]
     return verbs
 
 
@@ -419,10 +407,11 @@ def _recorder() -> str:
 
     recorder = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
     # The tree the hook read before its check ran (`_tree_reader`): stamped with the tree read
-    # after, a commit that landed during the run was recorded green unchecked (card 0159).
-    # Before the verb: argparse before 3.12 takes `record-green` and an empty `ran` ahead of a
-    # flag between them, then refuses the command after it, and the hook recorded no green.
-    return f'{quote(sys.executable)} {quote(str(recorder))} "--ran-on=$_cbp_ran_on" record-green'
+    # after, a commit that landed during the run was recorded green unchecked (card 0159). In the
+    # environment, not a flag: a flag's value before the verb was read as the verb by the gate
+    # that refuses a session's `record-green`, and after it argparse before 3.12 refused the run.
+    return (f'{RAN_ON_VARIABLE}="$_cbp_ran_on" '
+            f"{quote(sys.executable)} {quote(str(recorder))} record-green")
 
 
 def _run_recorder() -> str:

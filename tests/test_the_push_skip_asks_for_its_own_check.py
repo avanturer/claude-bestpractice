@@ -161,11 +161,10 @@ class TestTheHooksGreenIsOfTheTreeItRanOn(PushCase):
         self.assertEqual("", (evidence.last_green(self.ctx()) or {}).get("tree"))
 
 
-class TestAFlagsValueHidesNoVerb(RepoCase):
-    """`--ran-on` takes a value, and the first word after the program that is not a flag was
-    read as the verb: `claude-bp-ci --ran-on H record-green` read as `H`, so a session forged
-    the green that lets the push skip its check, and `--ran-on x off` passed the founder's
-    switch (decision 0006)."""
+class TestTheRecorderIsStillTheHooksAlone(RepoCase):
+    """The hook hands `record-green` the tree it read before its check in the environment, never
+    as a flag: a flag's value before the verb was read as the verb by the gate that refuses a
+    session's `record-green`. In the environment, the verb is still the first word."""
 
     def bash(self, command: str) -> subprocess.CompletedProcess:
         return self.run_hook("pre-tool", {
@@ -173,43 +172,24 @@ class TestAFlagsValueHidesNoVerb(RepoCase):
             "tool_name": "Bash", "tool_input": {"command": command},
         })
 
-    def test_the_spaced_form_is_refused(self):
-        proc = self.bash(f"{CLI} --ran-on 4b825dc642cb6eb9a060e54bf8d69288fbee4904 "
-                         "record-green 'make check'")
-        self.assertEqual("deny", self.hook_decision(proc))
-
-    def test_a_value_from_a_substitution_is_refused(self):
-        proc = self.bash(f"{CLI} --ran-on $(git rev-parse HEAD^{{tree}}) record-green 'make check'")
-        self.assertEqual("deny", self.hook_decision(proc))
-
-    def test_the_founders_switch_behind_a_flag_is_refused(self):
-        proc = self.bash(f"{CLI} --ran-on x off")
-        self.assertEqual("deny", self.hook_decision(proc))
-        self.assertIn("`pre_push off`", self.hook_reason(proc))
-
-    def test_a_command_inside_a_substitution_or_a_subshell_is_read_as_one(self):
+    def test_the_variable_in_front_of_it_is_refused(self):
         from claude_bestpractice import ci
 
-        for line, verb in (("claude-bp-ci --ran-on $(pwd) off", "off"),
-                           ("claude-bp-ci --ran-on `pwd` record-run x", "record-run"),
-                           ("(cd /tmp && claude-bp-ci --ran-on H record-green x)", "record-green")):
-            with self.subTest(line=line):
-                self.assertIn(verb, ci.verbs_run(line))
+        proc = self.bash(f"{ci.RAN_ON_VARIABLE}=H {CLI} record-green 'make check'")
+        self.assertEqual("deny", self.hook_decision(proc))
 
-    def test_looking_with_a_flag_is_still_allowed(self):
-        self.assertEqual("allow", self.hook_decision(self.bash(f"{CLI} --ran-on x status")))
-        self.assertEqual("allow", self.hook_decision(self.bash(f"{CLI} github --off")))
-
-
-class TestTheRecorderIsStillTheHooksAlone(unittest.TestCase):
-    def test_a_quoted_flag_before_the_verb_hides_no_record_green(self):
-        """The hook spells it `claude-bp-ci "--ran-on=…" record-green`, flags first for argparse
-        before 3.12. A line the tokeniser declines is read from its text, and a quoted flag there
-        hid the verb a session may not call."""
+    def test_the_variable_exported_before_it_is_refused(self):
         from claude_bestpractice import ci
 
-        line = 'claude-bp-ci "--ran-on=$x" record-green "make check" && echo $('
-        self.assertIn("record-green", ci.verbs_run(line))
+        proc = self.bash(f"export {ci.RAN_ON_VARIABLE}=H && {CLI} record-green 'make check'")
+        self.assertEqual("deny", self.hook_decision(proc))
+
+    def test_the_hook_hands_it_over_in_the_environment(self):
+        from claude_bestpractice import ci
+
+        body = ci.hook_body(self.ctx())
+        self.assertIn(f'{ci.RAN_ON_VARIABLE}="$_cbp_ran_on" ', body)
+        self.assertNotIn("--ran-on", body)
 
 
 if __name__ == "__main__":
