@@ -19,9 +19,7 @@ from claude_bestpractice import plan
 
 # The scenario card 0167's acceptance tests run: a clone whose trunk is main, the session's tree
 # on `HERE`, started; `holds` claims a card for a branch.
-from test_bookkeeping_never_interrupts_a_turn import HERE, BookkeepingCase
-
-TRUNK = "main"
+from test_bookkeeping_never_interrupts_a_turn import HERE, TRUNK, BookkeepingCase
 
 
 class TestTheOneCardTakesWhatTheSessionWrites(BookkeepingCase):
