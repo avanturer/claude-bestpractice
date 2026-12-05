@@ -260,7 +260,12 @@ _WORD = re.compile(r"[a-z0-9]+")
 
 
 # A path or a file name: `src/app.py`, `.claude/`, `.env.example`. Shared, it names the refusal.
-_PATH = re.compile(r"[\w.-]*[/.][\w./-]*\w")
+# Read as a run of path characters, trimmed to its last word character, that holds a `/` or a
+# `.`: the one pattern `[\w.-]*[/.][\w./-]*\w` it replaces matched the same, but backtracked
+# from every start of a long run with neither, and a 20 kB word took 1.7 s (card 0178).
+_PATH_RUN = re.compile(r"[\w./-]+")
+# How much of a report is read for the refusal it names: what the report keeps of it.
+MAX_MATCHED_CHARS = MAX_OBSERVATION_CHARS
 # How many distinctive words a report shares with a refusal it names without a path.
 NAMED_BY_WORDS = 2
 
@@ -270,8 +275,9 @@ def _stems(text: str) -> set[str]:
 
 
 def _paths(text: str) -> set[str]:
-    return {path for path in _PATH.findall(text.casefold())
-            if len(path) >= 4 and re.search("[a-z]", path)}
+    runs = (run.rstrip("./-") for run in _PATH_RUN.findall(text.casefold()))
+    return {path for path in runs
+            if len(path) >= 4 and ("/" in path or "." in path) and re.search("[a-z]", path)}
 
 
 def refusal_meant(what: str, said: list[str], fresh: bool = False) -> str:
@@ -284,7 +290,11 @@ def refusal_meant(what: str, said: list[str], fresh: bool = False) -> str:
     The words name a refusal by a path they share with it, or by `NAMED_BY_WORDS` distinctive
     words. One shared word carries only the newest, and only when it is `fresh` (the report came
     right after it): #503, about sweep keeping trees, shared "name" with a `.claude/` refusal
-    thirteen minutes older and went out titled "gate refused wrongly"."""
+    thirteen minutes older and went out titled "gate refused wrongly".
+
+    Only the words the report keeps (`MAX_MATCHED_CHARS`) are read: a refusal named past them
+    is named nowhere the report shows."""
+    what = _one_line(what)[:MAX_MATCHED_CHARS]
     wanted, paths = _stems(what), _paths(what)
     scored = []
     for at, line in enumerate(said):
