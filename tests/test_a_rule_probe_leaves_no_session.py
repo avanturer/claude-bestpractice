@@ -63,7 +63,9 @@ class SessionsCase(ScopeCase):
         return not path.exists() and not (path.parent / path.stem).exists()
 
 
-class TestAProbeRemovesWhatItRead(SessionsCase):
+class ProbeCase(SessionsCase):
+    """One scoped rule to probe, and a neighbour's session in the same project folder that stays."""
+
     def setUp(self) -> None:
         super().setUp()
         self.ctx_ = self.ctx()
@@ -71,6 +73,8 @@ class TestAProbeRemovesWhatItRead(SessionsCase):
         self.key = rulescope.re.sub(r"[^A-Za-z0-9]", "-", str(self.ctx_.worktree_root))
         self.neighbour = self.session(self.key, OTHER, transcript(prompt("hello")))
 
+
+class TestAProbeRemovesWhatItRead(ProbeCase):
     def probe(self) -> str:
         answer = subprocess.CompletedProcess([], 0, stdout=json.dumps({"session_id": PROBED}), stderr="")
         with mock.patch.object(rulescope.subprocess, "run", return_value=answer):

@@ -20,6 +20,7 @@ import json
 import os
 import re
 import subprocess
+import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -639,21 +640,28 @@ def _probed(rule: Rule, only: str) -> bool:
 
 
 def _probe_one(ctx: GitContext, rule: Rule, target: str, claude: str) -> str:
-    """One headless session reads `target`; whether `rule` reached it."""
+    """One headless session reads `target`; whether `rule` reached it.
+
+    The session's id is chosen here and passed as `--session-id`, so its transcript is removed
+    also when `claude -p` printed nothing to learn it from: killed at `PROBE_TIMEOUT` it had
+    already persisted, and only repair 0082 took it, once per clone."""
+    chosen = str(uuid.uuid4())
+    told = ""
     try:
-        ran = subprocess.run(
-            [claude, "-p", PROBE_PROMPT.format(file=target), "--output-format", "json",
-             "--allowedTools", "Read", "--max-turns", "3"],
-            cwd=ctx.worktree_root, capture_output=True, text=True, timeout=PROBE_TIMEOUT)
-    except FileNotFoundError:
-        return f"`{claude}` is not on PATH"
-    except subprocess.TimeoutExpired:
-        return f"no answer in {PROBE_TIMEOUT} s"
-    session = _session_of(ran.stdout)
-    try:
-        return _verdict(rule, _transcript(ctx.worktree_root, session) if session else None)
+        try:
+            ran = subprocess.run(
+                [claude, "-p", PROBE_PROMPT.format(file=target), "--output-format", "json",
+                 "--allowedTools", "Read", "--max-turns", "3", "--session-id", chosen],
+                cwd=ctx.worktree_root, capture_output=True, text=True, timeout=PROBE_TIMEOUT)
+        except FileNotFoundError:
+            return f"`{claude}` is not on PATH"
+        except subprocess.TimeoutExpired:
+            return f"no answer in {PROBE_TIMEOUT} s"
+        told = _session_of(ran.stdout)
+        session = told or chosen
+        return _verdict(rule, _transcript(ctx.worktree_root, session))
     finally:
-        if session:
+        for session in {chosen, told} - {""}:
             forget_session(session)
 
 
