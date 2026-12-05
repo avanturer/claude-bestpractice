@@ -82,6 +82,28 @@ class TestAKeywordHidesNoOtherCheck(TapeCase):
                             f"{{ cd {STATE}; rm -f config.json; }}",
                             f"while true; do cd {STATE} && rm -f config.json; break; done")
 
+    def test_a_cd_that_may_not_run_leaves_the_line_where_it_was_too(self):
+        """A `cd` behind a keyword or in a function body may never run: what follows is judged from
+        where the line stood and where the `cd` goes, refused from either (review of eea9c2d4)."""
+        tmp = "/tmp"
+        self.assert_refused(f"f() {{ cd {tmp}; }}; rm -f {CONFIG}",
+                            f"function f {{ cd {tmp}; }}; rm -f {CONFIG}",
+                            f"if [ -d /nope ]; then cd {tmp}; fi; rm -f {CONFIG}",
+                            f"if [ -d /nope ]; then cd {tmp}; fi; echo x > {CONFIG}",
+                            f"f() {{ cd {tmp}; }}; echo x > {CONFIG}",
+                            f"function f {{ cd {tmp}; }}; echo x > {CONFIG}",
+                            f"while false; do cd {tmp}; done; rm -f {CONFIG}",
+                            f"while false; do cd {tmp}; done; echo x > {CONFIG}",
+                            f"if true; then :; else cd {tmp}; fi; rm -f {CONFIG}",
+                            f"if true; then :; else cd {tmp}; fi; echo x > {CONFIG}",
+                            f"f() {{ :; cd {tmp}; }}; rm -f {CONFIG}",
+                            f"case a in b) cd {tmp};; esac; rm -f {CONFIG}",
+                            f"export TAPE={CONFIG}; if false; then cd {tmp}; fi; tar -c /tmp/x")
+
+    def test_a_cd_that_always_runs_still_moves_the_line_whole(self):
+        self.assert_let_through(f"if true; then cd {self.outside}; fi; cd {self.outside}; rm -f {CONFIG}",
+                                f"if true; then cd {STATE}; fi; cd {self.outside}; rm -f config.json")
+
     def test_a_read_behind_a_keyword_stays_a_read(self):
         self.assert_let_through(f"if true; then cat {CONFIG}; fi",
                                 f"{{ head {CONFIG}; }}",

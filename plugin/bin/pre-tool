@@ -163,7 +163,7 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path,
         spelled = _guarded_spelled_in(command)
         if spelled:
             return spelled
-    return _named_in(command, hostos.realpath(cwd), guarded, 0, _sets_tar_options(command))
+    return _named_in(command, (hostos.realpath(cwd),), guarded, 0, _sets_tar_options(command))
 
 
 def _guarded_spelled_in(command: str) -> str:
@@ -185,15 +185,23 @@ def _trees_of(common: Path) -> list[Path]:
     return [Path(line[len("worktree "):]) for line in out.splitlines() if line.startswith("worktree ")]
 
 
-def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth: int,
+def _named_in(text: str, heres: tuple, guarded: list[tuple[str, str]], depth: int,
               tar_told: bool, tape=None) -> str:
-    """`tar_told`: the whole line sets TAR_OPTIONS somewhere, which no `tar` on it is judged without.
+    """`heres`: every directory the line may stand in, None for one not known. A `cd` that may
+    not run (`_compound_depth`) adds where it goes to them, one that runs puts the line there.
+    `tar_told`: the whole line sets TAR_OPTIONS somewhere, which no `tar` on it is judged without.
     `tape`: the TAPE an earlier command exported, as typed, judged where each `tar` runs."""
     read = shellcmd.parse(text)
+    opened = 0
     for at, command in enumerate(read.commands):
         # A reserved word in front (`then`, `do`, `{`, `!`) is no program: what follows it is the
         # command, read as any other (card 0195).
-        words = command.words[_past_keywords(command.words):]
+        lead = _past_keywords(command.words)
+        words = command.words[lead:]
+        opens, closes = _compound_depth(command.words, lead)
+        opened += opens
+        may_not_run = opened > 0
+        opened = max(0, opened - closes)
         argv = [word.value for word in words]
         start = 0
         while start < len(argv) and _SETS_A_NAME.match(argv[start]):
@@ -203,7 +211,7 @@ def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth
         tape_here = _tape_set(words[:start], tape)
         if depth < _DEEPEST:
             for inner in shellcmd.lines_run_by(read, at):
-                found = _named_in(inner, here, guarded, depth + 1, tar_told, tape_here)
+                found = _named_in(inner, heres, guarded, depth + 1, tar_told, tape_here)
                 if found:
                     return found
         if not run or run[0].value in _DECLARES:
@@ -211,33 +219,65 @@ def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth
         elif run[0].value == "unset" and any(word.value == "TAPE" for word in run[1:]):
             tape = None
         if run and tape_here is not None and shellcmd.program_name(run[0].value) in _TARS \
-                and _is_guarded(tape_here, here, guarded):
+                and any(_is_guarded(tape_here, here, guarded) for here in heres):
             return tape_here.value
         if run and run[0].value in ("cd", "pushd"):
-            here = _moved(here, run[1:])
+            moved = tuple(_moved(here, run[1:]) for here in heres)
+            heres = tuple(dict.fromkeys(heres + moved if may_not_run else moved))[-_MOST_PLACES:]
             continue
-        moves, where = _git_moves(here, run)
-        # The shell opens a redirection before git moves, so from where the shell stands.
-        for found in command.redirections:
-            if found.writes() and _is_guarded(found.target, here, guarded):
-                return found.target.value
-        argv = [word.value for word in run]
-        if not run or _only_looks(argv):
-            continue
-        # A `-C` directory is resolved from where git starts, the rest from where it moves to. A
-        # `-C` is no act on its directory for a subcommand that leaves every file as it is.
-        acts_on = [] if moves and _reads_what_it_names(argv) else moves
-        written = _what_a_copy_writes(run, tar_told)
-        asked = run[1 + 2 * len(moves):] if written is None else written
-        # A word asked as it stands also has each value stuck to a short option in it asked (card
-        # 0194); a copy's words come split already.
-        said = [said for word in asked
-                for said in _as_said(word) + ([] if written is not None else _stuck_values(word))]
-        named = next((word.value for word, at in acts_on if _is_guarded(word, at, guarded)), "") or \
-            next((word.value for word in said if _is_guarded(word, where, guarded)), "")
-        if named:
-            return named
+        for here in heres:
+            found = _named_by(command, run, here, guarded, tar_told)
+            if found:
+                return found
     return ""
+
+
+# Where a line may stand after the `cd`s that may not run on it, past which the first are dropped.
+_MOST_PLACES = 16
+# The reserved words that open a compound command and close one. Inside one a `cd` may not run: a
+# branch not taken, a loop that never turns, a function body never called (`f() { cd /tmp; }`).
+# `for`, `select` and `case` open where a command starts, as `esac` closes; the words after them
+# are no command.
+_OPENS = frozenset({"if", "while", "until", "{"})
+_OPENS_AS_A_COMMAND = frozenset({"for", "select", "case"})
+_CLOSES = frozenset({"fi", "done", "}"})
+
+
+def _compound_depth(words: list, lead: int) -> tuple[int, int]:
+    """How many compound commands the reserved words in front of a command (`lead` of them) open,
+    and how many they close; the word the command starts with counts when it is `for`, `select`,
+    `case` or `esac`."""
+    keywords = [word.value for word in words[:lead]]
+    opens = sum(value in _OPENS for value in keywords)
+    closes = sum(value in _CLOSES for value in keywords)
+    if lead < len(words) and not words[lead].quoted:
+        opens += words[lead].value in _OPENS_AS_A_COMMAND
+        closes += words[lead].value == "esac"
+    return opens, closes
+
+
+def _named_by(command, run: list, here: str | None, guarded: list[tuple[str, str]],
+              tar_told: bool) -> str:
+    """The guarded word one command names, its words read from `here`; "" for none."""
+    moves, where = _git_moves(here, run)
+    # The shell opens a redirection before git moves, so from where the shell stands.
+    for found in command.redirections:
+        if found.writes() and _is_guarded(found.target, here, guarded):
+            return found.target.value
+    argv = [word.value for word in run]
+    if not run or _only_looks(argv):
+        return ""
+    # A `-C` directory is resolved from where git starts, the rest from where it moves to. A
+    # `-C` is no act on its directory for a subcommand that leaves every file as it is.
+    acts_on = [] if moves and _reads_what_it_names(argv) else moves
+    written = _what_a_copy_writes(run, tar_told)
+    asked = run[1 + 2 * len(moves):] if written is None else written
+    # A word asked as it stands also has each value stuck to a short option in it asked (card
+    # 0194); a copy's words come split already.
+    said = [said for word in asked
+            for said in _as_said(word) + ([] if written is not None else _stuck_values(word))]
+    return next((word.value for word, at in acts_on if _is_guarded(word, at, guarded)), "") or \
+        next((word.value for word in said if _is_guarded(word, where, guarded)), "")
 
 
 def _what_a_copy_writes(run: list, tar_told: bool) -> list | None:
