@@ -392,6 +392,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp verify` | 在插件看得到的地方执行能清除红色套件记录的那次运行：如果你声明了测试命令，就用你自己的 |
 | `claude-bp freeze` | 在写代码之前按 blob 冻结卡片的验收测试；测试必须先失败。之后的写入不再被拒绝：合并时由审查者阅读对冻结测试、主干已有测试或运行器配置段的任何修改，被削弱的测试会阻止合并 |
 | `claude-bp database` | 为这个 worktree 创建它自己的数据库（如果服务器上还没有；需要 `psql`，否则用 `worktree_setup`） |
+| `claude-bp database --orphans` | 列出服务器上按本克隆的 worktree 命名方式命名、且没有任何 worktree 使用的数据库，并给出每个的 `drop database` 语句；自身不删除任何数据库 |
 | `claude-bp rules` | 每个指令文件在每一轮中的开销（你的、`~/.claude/rules`、按加载部分计算的 MEMORY.md），以及作用范围的问题；`--since <commit>` 列出每一行消失或移动的内容，`--probe` 让无头会话验证每条限定范围的规则是否真的加载 |
 | `claude-bp set` | 修改你用自己的话要求过的 gate 开关 |
 | `claude-bp policy` | 告诉 auto mode 这个仓库是什么；指出已经不再生效的规则 |

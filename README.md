@@ -642,6 +642,7 @@ The skill packs and `curated`, which brought them to every session, left with 2.
 | `claude-bp verify` | Make, where the plugin watches it, the run that clears a red suite record: your own test command where you declared one |
 | `claude-bp freeze` | Freeze a card's acceptance tests by blob before the code; they must fail first. Nothing refuses a later write: at the merge a reviewer reads any change to a frozen test, a test the trunk had or a runner's section, and a weakened test blocks it |
 | `claude-bp database` | Create this worktree's own database, if the server has not got it (needs `psql`; otherwise `worktree_setup`) |
+| `claude-bp database --orphans` | List the databases on the server named the way this clone's trees are and that no tree here names, each with its `drop database` statement; drops none |
 | `claude-bp set` | Change a gate switch you asked for in your own words |
 | `claude-bp policy` | Tell auto mode what this repository is; name rules that no longer fire |
 | `claude-bp statusline` | The bridge that lets a session see the account's own limits |

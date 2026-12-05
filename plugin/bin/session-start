@@ -195,7 +195,7 @@ def _reclaimed_line(returned: list) -> str:
     )
 
 
-def _swept_line(removed: list) -> str:
+def _swept_line(removed: list, notes: list | None = None) -> str:
     """Say what was deleted. Deleting directories is the only destructive thing this
     plugin does on its own initiative, and it was the only one it did not report — while
     it announces every worktree it CREATES. Reported from a real run: the count went from
@@ -205,14 +205,16 @@ def _swept_line(removed: list) -> str:
     reads as lost work, so the line leads with the part that makes that false — and says
     it the way it is true. "Their branches are kept" was printed on every sweep while the
     sweep deleted every branch whose work was in the trunk. Empty on every session that
-    swept nothing, which is nearly all of them.
+    swept nothing, which is nearly all of them. `notes` is what went with them, and the
+    database one left on the server, named with why (#513).
     """
     if not removed:
         return ""
+    carried = f" With them: {'; '.join(notes)}." if notes else ""
     return (
         f"\nremoved {len(removed)} unused worktree(s) no live session was in — a branch went "
         "with its tree only where its work is already in the trunk, so nothing committed is "
-        "gone; `git branch` lists the rest."
+        f"gone; `git branch` lists the rest.{carried}"
     )
 
 
@@ -459,7 +461,9 @@ def main() -> None:
     # branch over an empty directory. Only trees it provisioned, only for sessions that are
     # gone, and only via `git worktree remove`, which refuses rather than destroys when
     # there is anything there — and a branch only where its work is already in the trunk.
-    swept = worktree.reap_unused(ctx, {rec.session_id for rec in others} | {me.session_id})
+    went_with: list[str] = []
+    swept = worktree.reap_unused(ctx, {rec.session_id for rec in others} | {me.session_id},
+                                 notes=went_with)
     leases = {rec.session_id: sessions.leases_held_by(ctx, rec.session_id) for rec in others}
 
     # Repairs are the plugin's own state and run themselves. Adoption rewrites files in
@@ -531,7 +535,7 @@ def main() -> None:
     # The trees nobody is in and a session's scratch TODO file are worked out where they are read,
     # by `claude-bp status` (`board.housekeeping`, decision 0182): here they read every transcript
     # and ran about twelve git commands per tree at every start, for lines no session is shown.
-    housekeeping = [_armed_line(ctx), _swept_line(swept), f"\n{leveled}" if leveled else "", changed,
+    housekeeping = [_armed_line(ctx), _swept_line(swept, went_with), f"\n{leveled}" if leveled else "", changed,
                     migrate.repaired_line(repaired)]
     # What `make ci` lacks, filed as cards once a day at most (decisions 0122, 0143); the
     # founder's global defaults, held by the plugin (decision 0117); once a week, every project's

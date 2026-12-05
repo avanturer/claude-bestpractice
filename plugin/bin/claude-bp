@@ -467,8 +467,9 @@ def cmd_sweep(ctx, salvage: str = "") -> int:
         return 2
     salvaged: list = []
     deleted: list = []
+    went_with: list[str] = []
     removed, kept, left = worktree.sweep_named(ctx, salvage=into, salvaged=salvaged,
-                                               deleted=deleted)
+                                               deleted=deleted, notes=went_with)
     for path, target, moved in salvaged:
         print(f"moved {', '.join(moved)} from {path} to {target}")
     for path in removed:
@@ -476,6 +477,9 @@ def cmd_sweep(ctx, salvage: str = "") -> int:
     for branch, sha in deleted:
         print(f"deleted the branch {branch} at {sha[:12]}, its work being in the trunk; "
               f"`git branch {branch} {sha[:12]}` puts it back")
+    # What went with the trees besides their branches, and a database left on the server (#513).
+    for note in went_with:
+        print(f"with them: {note}")
     for branch in kept:
         print(f"kept the branch {branch}: it carries work the trunk does not have")
     for path, why in left:
@@ -861,6 +865,35 @@ def cmd_database(ctx) -> int:
     return 0 if done else 1
 
 
+def cmd_database_orphans(ctx) -> int:
+    """List the databases on the server that follow this clone's per-tree naming and that no tree
+    here names, each with the statement that drops it (#513). Lists, never drops: decision 0022
+    drops only the name the plugin derived for a tree it is removing, and these trees and their
+    records are gone. Where there is no `psql`, the query that lists them is given for the
+    project's own driver."""
+    from claude_bestpractice import worktree
+
+    names, why, query = worktree.orphaned_databases(ctx)
+    if why:
+        print(f"could not list them: {why}.", file=sys.stderr)
+        if query:
+            print("  Through the driver `worktree_setup` makes databases with, connected to the "
+                  f"server the main checkout's database is on, this lists them:\n    {query}",
+                  file=sys.stderr)
+        return 1
+    if not names:
+        print("no database on the server follows this clone's per-tree naming without a tree "
+              "here naming it.")
+        return 0
+    print(f"{len(names)} database(s) on the server follow this clone's per-tree naming, and no "
+          "tree here names them. Nothing drops them on its own; each is dropped, connected to "
+          "the server's `postgres` database, with:")
+    for name in names:
+        print(f"  {worktree.drop_statement(name)};")
+    print("A server still connected to one refuses its drop: stop what holds it first.")
+    return 0
+
+
 def cmd_carry(ctx) -> int:
     """Move the records the main checkout holds and no commit has into this worktree, staged
     (card 0155, decision 0181). In the main checkout itself nothing it commits reaches `origin`."""
@@ -932,8 +965,10 @@ def main() -> int:
         "answer", help="answer a question another session put to this one")
     reply.add_argument("id", help="the id in the refusal, e.g. 3f2a9c1b")
     reply.add_argument("text", help="the answer, in your own words")
-    sub.add_parser(
+    database = sub.add_parser(
         "database", help="create this worktree's own database if the server has not got it")
+    database.add_argument("--orphans", action="store_true",
+                      help="list the databases of trees that are gone, with their drop commands")
     scoping = sub.add_parser(
         "rules", help="what each instruction file costs, and whether its scoping holds")
     scoping.add_argument("--since", default="",
@@ -1004,7 +1039,7 @@ def main() -> int:
     if args.command == "answer":
         return cmd_answer(ctx, args.id, args.text)
     if args.command == "database":
-        return cmd_database(ctx)
+        return cmd_database_orphans(ctx) if args.orphans else cmd_database(ctx)
     if args.command == "safetynet":
         return cmd_safetynet(ctx)
     if args.command == "carry":

@@ -988,12 +988,16 @@ def _finish_removals_done_by_hand(ctx: GitContext) -> str:
     """
     from . import worktree
 
-    cleaned = worktree.finish_removals(ctx)
+    # A database it could not drop is named, with why: it went quietly before (#513).
+    stays: list[str] = []
+    cleaned = worktree.finish_removals(ctx, notes=stays)
     if not cleaned:
         return ""
     shown = ", ".join(cleaned[:3])
     more = f" (+{len(cleaned) - 3} more)" if len(cleaned) > 3 else ""
-    return f"finished the cleanup of {len(cleaned)} item(s) left by a removed worktree: {shown}{more}"
+    left = "".join(f"; {line}" for line in stays)
+    return (f"finished the cleanup of {len(cleaned)} item(s) left by a removed worktree: "
+            f"{shown}{more}{left}")
 
 
 _CHECKPOINTS = f"{store.TIER_A_DIRNAME}/checkpoints"
