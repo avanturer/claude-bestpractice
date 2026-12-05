@@ -37,6 +37,10 @@ calls wrote to the project's own linter, once per file, on the file the whole ba
 they wrote, so one process per batch does what three per edit did (decision 0164). The edits
 have happened; this only says what the linter said.
 
+And the only one that sees a merge the gate let through has run, so it is where the clone's trunk
+follows it: one fetch, then a fast-forward of the local branch, and a line to the chat that merged
+where its trunk stays behind and why (decision 0185). `gh pr merge` fetches nothing.
+
 Fails open. A number that did not get learned costs a numbered merge its judgement and, once
 a `+merge` names the chat's pull requests, the word as well: the merge gate then says which
 pull request it could not place and names the merge that works. A hook that raised would
@@ -187,14 +191,19 @@ def main() -> None:
         # call's success where that is the merge's, on GitHub's word where the line's status is
         # something else's (decision 0145).
         merge = pullrequest.ran(ctx, str(event.raw.get("tool_use_id") or event.session_id))
+        said = ""
         if merge is not None and pullrequest.merged_as_held(ctx, event.tool_name, command, merge):
-            pullrequest.complete(ctx, event.session_id, merge, event.transcript_path,
-                                 str(event.raw.get("agent_id") or ""))
+            # Also brings the clone's trunk level with GitHub's, and says why where it cannot
+            # (decision 0185): `gh pr merge` fetches nothing.
+            said = pullrequest.complete(ctx, event.session_id, merge, event.transcript_path,
+                                        str(event.raw.get("agent_id") or ""))
         if merge is not None:
             # The lane back, and the `+migration` it was allowed on spent, once the call has run,
             # whether or not GitHub could confirm a merge whose line's status was another
             # command's: a word left standing would let the next destructive merge through.
             mergecheck.after_the_merge(ctx, merge)
+        if said:
+            hookio.emit_context("PostToolUse", said)
         hookio.emit_silent()
     if not pullrequest.opens_a_pull_request(event.tool_name, command):
         closed = pullrequest.closes(ctx, event.tool_name, command, event.tool_input,

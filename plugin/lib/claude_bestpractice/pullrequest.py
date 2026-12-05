@@ -3585,9 +3585,11 @@ def queues(tool_name: str, command: str) -> bool:
 
 
 def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript_path: str = "",
-             agent: str = "") -> None:
-    """Finish a merge that ran: the word spent, the pull request settled, the cards the merge
-    carried closed, and every other session told its baseline moved.
+             agent: str = "") -> str:
+    """Finish a merge that ran: the word spent, the clone's trunk brought level with GitHub's,
+    the pull request settled, the cards the merge carried closed, and every other session told
+    its baseline moved. What the chat that merged is told: why its local trunk stays behind, or
+    "" (decision 0185).
 
     An auto-merge has only been asked for. The word is spent on it, and the pull request stays
     open until its work is on the trunk, where `reconcile` settles it.
@@ -3601,10 +3603,11 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
     _note_used(ctx, str(merge.get("session") or session_id), merge)
     branch = str(merge.get("branch", ""))
     if merge.get("queued"):
-        return
+        return ""
     _merged_after_it_went(ctx, _as_number(merge.get("number")))
+    said = _follow(ctx, str(merge.get("session") or session_id), str(merge.get("base") or ""))
     if not branch:
-        return
+        return said
     settle(ctx, branch, MERGED)
     sender = str(merge.get("session", session_id))
     if config.load(ctx).require_task:
@@ -3623,6 +3626,32 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
         f"{branch} was merged. Your baseline is behind — take the base branch in before you "
         "finish, or your diff is measured from the wrong commit.",
     )
+    return said
+
+
+def _follow(ctx: GitContext, chat: str, base: str) -> str:
+    """Fast-forward the clone's trunk after a merge into it, under no session of another chat
+    than `chat`; what stops it, or "". A merge into another branch, a stack's base, moves
+    nothing. Fails open: a merge that ran is finished whatever git or the network says."""
+    from . import gitctx, hookio, sessions, worktree
+
+    try:
+        if base and base != gitctx.trunk(ctx).name:
+            return ""
+        records = sessions.live_sessions(ctx)
+
+        def harness(record: Any) -> str:
+            return hookio.harness_of(record.session_id, record.worktree)
+
+        # The merging chat's own records, in the main checkout it coordinates from as in its
+        # trees, are not another chat's (card 0172).
+        mine = next((harness(record) for record in records if record.session_id == chat), "") \
+            or hookio.harness_of(chat, str(ctx.worktree_root))
+        others = [record for record in records if record.session_id != chat
+                  and (not mine or harness(record) != mine)]
+        return worktree.follow_the_trunk(ctx, others)
+    except (OSError, subprocess.SubprocessError, gitctx.GitError):
+        return ""
 
 
 def _merged_after_it_went(ctx: GitContext, number: int) -> None:
