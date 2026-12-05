@@ -154,7 +154,7 @@ def _the_founder_answered(event: hookio.HookEvent) -> None:
     # answers named (decision 0066), this one names what the questions name by number.
     pullrequest.prompted(ctx, event.session_id, *founder.interjected(event.transcript_path))
     asked = founder.asked_in_a_dialog(event.tool_input, response)
-    pullrequest.shown(ctx, event.session_id, pullrequest.named_in_message(ctx, asked), named=True)
+    pullrequest.note_named(ctx, event.session_id, asked)
     said = time.time()
     founder.heard(ctx, approvals, event.session_id, at=said, source="question",
                   ident=f"question:{event.raw.get('tool_use_id') or said}")
