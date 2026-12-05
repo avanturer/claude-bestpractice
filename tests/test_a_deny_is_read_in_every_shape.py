@@ -14,6 +14,8 @@ The runner is stubbed where the module calls it, `_probe_one`: no real `claude -
 
 from __future__ import annotations
 
+import json
+import os
 import unittest
 from pathlib import Path, PureWindowsPath
 from unittest import mock
@@ -21,6 +23,7 @@ from unittest import mock
 from test_a_probe_reads_what_it_may_and_at_once import ProbeCase
 
 from claude_bestpractice import rulescope
+from claude_bestpractice.gitctx import resolve
 
 ENV, MAIN = "infra/.env.example", "infra/main.tf"
 
@@ -109,6 +112,78 @@ class TestWindowsPaths(ProbeCase):
     def test_a_home_rule(self) -> None:
         self.deny(self.home / "settings.json", f"Read(~/repo/{ENV})")
         self.assertEqual(MAIN, self.probe()[0][1])
+
+
+class TestAnAskIsUnanswered(ProbeCase):
+    """`claude -p` has no one to answer a prompt: a Read an ask rule covers is denied there, in every
+    mode, `--allowedTools Read` notwithstanding (permissions.md: deny, then ask, then allow;
+    permission-modes.md, "Actions no mode auto-approves"; headless.md)."""
+
+    def test_the_projects_ask_is_passed_over(self) -> None:
+        self.deny_as("ask", self.repo / ".claude/settings.json", "Read(./**/.env.*)")
+        self.assertEqual(MAIN, self.probe()[0][1])
+
+    def test_every_match_asked_is_said_and_no_session_starts(self) -> None:
+        self.deny_as("ask", self.home / "settings.json", "Read(infra/**)")
+        [(_shown, target, verdict)] = self.probe()
+        self.assertEqual("", target)
+        self.assertIn("permissions.ask", verdict)
+        self.assertEqual([], self.tried)
+
+    def test_an_ask_on_another_tool_keeps_the_file(self) -> None:
+        self.deny_as("ask", self.repo / ".claude/settings.json", "Edit(./**/.env.*)", "Bash(cat *)")
+        self.assertEqual(ENV, self.probe()[0][1])
+
+    def test_an_asks_carve_out_frees_what_it_matches(self) -> None:
+        self.deny_as("ask", self.repo / ".claude/settings.json", "Read(*.example)", "Read(!.env.example)")
+        self.assertEqual(ENV, self.probe()[0][1])
+
+    def deny_as(self, key: str, settings, *patterns: str) -> None:
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(json.dumps({"permissions": {key: list(patterns)}}))
+
+
+class TestTheLocalFileOfAWorktree(ProbeCase):
+    """settings.md, "Where Claude Code keeps the local file in a git repository": in a worktree the
+    local file is the main checkout's, its `/p` anchored at the session's own directory, and one
+    left in the starting directory by a version before 2.1.211 is read beside it. On Windows, with
+    the repository root at home, or a root not the founder's own, it stays beside settings.json."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.tree = self.add_worktree("wt")
+
+    def probe(self) -> list[tuple[str, str, str]]:
+        with mock.patch.object(rulescope, "_probe_one", self.runner):
+            return rulescope.probe(resolve(self.tree), only="prod")
+
+    def test_the_main_checkouts_local_file_is_read(self) -> None:
+        self.deny(self.repo / ".claude/settings.local.json", "Read(.env.example)")
+        self.assertEqual(MAIN, self.probe()[0][1])
+
+    def test_its_slash_rule_is_anchored_at_the_tree(self) -> None:
+        self.deny(self.repo / ".claude/settings.local.json", f"Read(/{ENV})")
+        self.assertEqual(MAIN, self.probe()[0][1])
+
+    def test_the_trees_own_local_file_is_read_beside_it(self) -> None:
+        self.deny(self.tree / ".claude/settings.local.json", "Read(.env.example)")
+        self.assertEqual(MAIN, self.probe()[0][1])
+
+    def test_on_windows_it_stays_in_the_tree(self) -> None:
+        self.deny(self.repo / ".claude/settings.local.json", "Read(.env.example)")
+        with mock.patch.object(rulescope.hostos, "windows", return_value=True):
+            self.assertEqual(ENV, self.probe()[0][1])
+
+    def test_with_the_root_at_home_it_stays_in_the_tree(self) -> None:
+        self.deny(self.repo / ".claude/settings.local.json", "Read(.env.example)")
+        with mock.patch.object(Path, "home", return_value=self.repo):
+            self.assertEqual(ENV, self.probe()[0][1])
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "ownership is a POSIX uid")
+    def test_with_a_root_not_the_founders_it_stays_in_the_tree(self) -> None:
+        self.deny(self.repo / ".claude/settings.local.json", "Read(.env.example)")
+        with mock.patch.object(rulescope.os, "getuid", return_value=os.getuid() + 1):
+            self.assertEqual(ENV, self.probe()[0][1])
 
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ from pathlib import Path
 
 from . import hostos, store
 from .gitctx import GitContext
+from .worktree import main_checkout
 
 RULES_DIR = ".claude/rules"
 # Claude Code truncates a path-scoped rule past 40,000 characters (at a 200K window).
@@ -611,7 +612,7 @@ PROBE_TIMEOUT = 240
 # Headless sessions at once. Fifteen in a row held fuddy's turn 3 min 39 s (#491); each is a model
 # call on the founder's account, so a few at a time, not all.
 PROBES_AT_ONCE = 4
-# `Read` alone, or `Read(pattern)`, in a `permissions.deny` list.
+# `Read` alone, or `Read(pattern)`, in a `permissions.deny` or `permissions.ask` list.
 _READ_DENIED = re.compile(r"Read(?:\((.*)\))?", re.DOTALL)
 
 
@@ -693,8 +694,13 @@ def _posix(path: Path) -> str:
 
 
 def _read_denied(ctx: GitContext) -> Callable[[str], bool]:
-    """Whether the founder's or the project's `permissions.deny` keeps `Read` from a tracked file
-    (code.claude.com/docs/en/permissions.md, "How path patterns match"). Where a pattern anchors:
+    """Whether the founder's or the project's `permissions.deny` or `permissions.ask` keeps `Read`
+    from a tracked file in the probe's `claude -p`. An ask rule outranks `--allowedTools Read` and
+    is auto-approved in no mode, and a headless run has no one to answer it, so it is denied there
+    (permissions.md, "Manage permissions"; permission-modes.md, "Actions no mode auto-approves";
+    headless.md). The local file is read where Claude Code reads it (`_local_settings`).
+
+    Patterns (code.claude.com/docs/en/permissions.md, "How path patterns match"). Where a pattern anchors:
     `//p` at the filesystem root, `~/p` at home, `/p` at its settings file's source (the config
     dir for the founder's, the project root for the project's and the local), `p` or `./p` at the
     current directory, the root here. Depth: a bare name matches at any depth (`.env` is
@@ -705,28 +711,57 @@ def _read_denied(ctx: GitContext) -> Callable[[str], bool]:
     `!`, and reopens nothing under a folder those rules block."""
     root = _posix(ctx.worktree_root)
     home = _posix(Path.home())
-    sources = ((_config_dir() / "settings.json", _posix(_config_dir())),
+    sources = [(_config_dir() / "settings.json", _posix(_config_dir())),
                (ctx.worktree_root / ".claude" / "settings.json", root),
-               (ctx.worktree_root / ".claude" / "settings.local.json", root))
-    each = [_denied_in(settings, root, home, source) for settings, source in sources]
+               *((local, root) for local in _local_settings(ctx))]
+    each = [_denied_in(settings, key, root, home, source)
+            for settings, source in sources for key in ("deny", "ask")]
     bare = root.lstrip("/")
     return lambda name: any(one.blocks(bare, name) for one in each)
 
 
-def _read_patterns(settings: Path) -> list[str]:
-    """The `Read` patterns of a settings file's `permissions.deny`, in order; "" for a bare `Read`."""
+def _local_settings(ctx: GitContext) -> list[Path]:
+    """Where Claude Code reads `.claude/settings.local.json` from (settings.md, "Where Claude Code
+    keeps the local file in a git repository"): the repository root, in a worktree the main
+    checkout's, and beside it a file a version before 2.1.211 left in the starting directory.
+    The file stays in the starting directory alone on Windows, with the repository root at home,
+    or where the root, its `.git` or its `.claude` is not the founder's own. A `/p` in either is
+    anchored at the session's directory, not the root (the caller passes it)."""
+    here = ctx.worktree_root / ".claude" / "settings.local.json"
+    top = main_checkout(ctx)
+    if (hostos.windows() or hostos.resolve(top) == hostos.resolve(Path.home())
+            or not _owned(top, top / ".git", top / ".claude")
+            or hostos.resolve(top) == hostos.resolve(ctx.worktree_root)):
+        return [here]
+    return [here, top / ".claude" / "settings.local.json"]
+
+
+def _owned(*entries: Path) -> bool:
+    """Every entry that exists belongs to this user; one not there is nobody else's."""
+    me = os.getuid()
+    for entry in entries:
+        try:
+            if os.lstat(entry).st_uid != me:
+                return False
+        except OSError:
+            continue
+    return True
+
+
+def _read_patterns(settings: Path, key: str) -> list[str]:
+    """The `Read` patterns of a settings file's `permissions.<key>`, in order; "" for a bare `Read`."""
     data = store.read_json(settings, default={})
     block = data.get("permissions") if isinstance(data, dict) else None
-    entries = block.get("deny") if isinstance(block, dict) else None
+    entries = block.get(key) if isinstance(block, dict) else None
     found = (_READ_DENIED.fullmatch(str(entry).strip())
              for entry in (entries if isinstance(entries, list) else ()))
     return [(one.group(1) or "").strip() for one in found if one]
 
 
-def _denied_in(settings: Path, root: str, home: str, source: str) -> _Denied:
+def _denied_in(settings: Path, key: str, root: str, home: str, source: str) -> _Denied:
     anchored: list[re.Pattern[str]] = []
     relative: list[tuple[re.Pattern[str], bool]] = []
-    for pattern in _read_patterns(settings):
+    for pattern in _read_patterns(settings, key):
         glob, where = _deny_glob(pattern, root, home, source)
         if where == "anchored":
             anchored.append(glob_regex(glob))
@@ -769,7 +804,8 @@ def _planned(rule: Rule, tracked: list[str], denied: Callable[[str], bool]) -> t
     if target:
         return target, ""
     return "", (f"all {len(matched)} tracked files its paths match are denied to Read by "
-                "permissions.deny, so none can be probed")
+                "permissions.deny, or held by permissions.ask, which a headless session cannot "
+                "answer, so none can be probed")
 
 
 def probe(ctx: GitContext, only: str = "", claude: str = "claude") -> list[tuple[str, str, str]]:
@@ -778,8 +814,8 @@ def probe(ctx: GitContext, only: str = "", claude: str = "claude") -> list[tuple
 
     The one check that does not take Claude Code's loading on trust. A rule whose globs match
     nothing tracked is named here as such, as `problems` names it. The file read is the first
-    tracked match `permissions.deny` lets a session read: a refused read attaches no rule, and
-    was reported "not loaded" (#491). `PROBES_AT_ONCE` sessions run at a time, in rule order.
+    tracked match `permissions.deny` and `permissions.ask` let a headless session read: a refused
+    read attaches no rule, and was reported "not loaded" (#491). `PROBES_AT_ONCE` sessions run at a time, in rule order.
     """
     tracked = _tracked(ctx)
     denied = _read_denied(ctx)
