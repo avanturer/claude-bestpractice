@@ -79,10 +79,11 @@ Found by reading two live chats on 05.12: you_kassa_mcp 00:08-00:46 MSK and fudd
   found by 0156's planner): `evidence.green_covers_tree` never compared commands, so a Stop's
   `pytest` green (or fuddy's `make test`) on the pushed tree spared the hook's `make check`, in
   fuddy skipping the mobile checks and the gitleaks secrets scan. A skip now requires a green of the
-  command the hook would run (`ci.push_check`). The push's pass is stamped with the tree read before its check
-  ran, so a commit landing during a push's run is no longer stamped green: the hook no longer hands
-  a tree to `record-green` at all (no flag, no environment variable), since card 0166 has its run
-  write its own record. `claude-bp-ci tree-hash` prints the tree a pass would be stamped with. **Greens recorded by an older version no longer spare a push**:
+  command the hook would run (`ci.push_check`). The push's pass is stamped with
+  the tree read before its check ran, so a commit landing during a push's run is no longer stamped
+  green: the hook hands no tree to `record-green` at all (no flag, no environment variable), since
+  card 0166 has the run that watched the check write its own record. **Greens recorded by an older
+  version no longer spare a push**:
   greens count only for the version that wrote them, so the first push of each branch after the
   upgrade runs its check once; `ci.refresh` rebakes the hook on the version change. No repair.
 - **The first merge refusal names everything one `+merge` answers** (card 0157): fuddy's #1354 was
@@ -121,14 +122,19 @@ Found by reading two live chats on 05.12: you_kassa_mcp 00:08-00:46 MSK and fudd
   (card 0163, found by the reviews of 0155; #493 one step later): once the trunk tracks
   `adoption-ignored.json`, a later `--ignore` in the main checkout left it modified (` M`), never
   carried, and blocking the fast-forward again. Now the decisions its commit lacks join the tree's
-  file and the main checkout's is put back to its commit; a decision the main checkout gave again
-  wins where the tree still holds the commit's value, and a change the tree made itself keeps the
-  tree's. One that does not read, or lacks a committed decision (the put-back would undo a removal),
-  is named and left; one with a staged edit (`M `, `MM`) is named with what to do (`git restore
-  --staged`, then carry again), and a start does not prompt for it, since nothing moves. Every rename
-  in the carry lands only on a name nothing holds (link then unlink), so an unreadable aside left
-  under `.carry-<pid>` is no longer overwritten when the pid comes round, nor a concurrent
-  `--ignore`. Decision 0181 records the joining rule.
+  file and the main checkout's is put back to its commit. What the tree changed itself is judged
+  against the merge base of the tree's HEAD and the main checkout's HEAD (the tree's HEAD where git
+  names none), so a tree branched before the trunk moved does not read as changed: a decision the
+  main checkout gave again wins where the tree still holds that base's value, and where the tree
+  changed the same entry itself, the clash is named and the main checkout's file left as it is, not
+  put back. One that does not read, or lacks a committed decision (the put-back would undo a
+  removal), is named and left; one with a staged edit (`M `, `MM`) is named with what to do (`git restore
+  --staged`, then carry again), and a start does not prompt for it, since nothing moves. The main
+  checkout's file goes aside in one rename onto a fresh `.carry-<uuid>` name, never a name a pid
+  repeats, so an unreadable aside an earlier carry left is never overwritten and stays under its
+  own name, named; the put-back creates the file exclusively and sets aside a `--ignore` that
+  landed first. A start does not name the command for an aside the carry would only name. Decision
+  0181 records the joining rule.
 - **Small corrections from the review of this release** (card 0164): the status line's plugin
   directory (card 0154) is written with forward slashes, which Git Bash's glob needs on Windows (no
   repair: repair 0078, which writes it, ships in this same release); tests now pin that
@@ -142,7 +148,12 @@ Found by reading two live chats on 05.12: you_kassa_mcp 00:08-00:46 MSK and fudd
   was read from the project root instead of the config dir, a `!pattern` carve-out was taken for a
   file name to deny, a Windows `C:/...` path was compared against `//c/...` rules, and a
   `certs/**` rule matched only at the root where Claude Code matches it at any depth, each giving a
-  false "not loaded". A file an `ask` rule holds is now unreadable to the probe like a denied one
+  false "not loaded". A relative deny or carve-out is now read as gitignore reads it: `dir/**` is
+  what is inside the folder, so `infra/**` then `!infra/.env.example` frees that file, as Claude
+  Code does, while `!secrets/public/**` reopens nothing under a `secrets/**` deny. Each pattern is
+  matched below its anchor (the project root, home or config dir), never with the anchor pasted into
+  the glob, where a project path holding glob characters (`re[p]o{a,b}`) matched nothing and turned
+  every deny off. A file an `ask` rule holds is now unreadable to the probe like a denied one
   (`claude -p` has no one to answer it), and a verdict where every match is held names both lists;
   the probe passes no permission mode. `settings.local.json` is read where Claude Code keeps it in
   a git repository: the repository root's, in a worktree the main checkout's, beside one an older
@@ -160,9 +171,10 @@ Found by reading two live chats on 05.12: you_kassa_mcp 00:08-00:46 MSK and fudd
   failed run; the push prints "recorded green", "recorded a FAILED run", "cleared the recorded
   failure" or what still REMAINS. A red push runs its check once. `record-green` and `record-run`
   record nothing, exit 1 and name `claude-bp-ci run`. Where the plugin's copy cannot run, the shell
-  tiers still run the check and record nothing. Under Claude Code (`CLAUDECODE` or `CLAUDE_PID`
-  set, or a registered CLI above it) `claude-bp-ci off` needs the founder's `pre_push off` and
-  spends it, in any line shape; the founder's own terminal needs no word, but an IDE terminal sets
+  tiers still run the check and record nothing. Under Claude Code `claude-bp-ci off` needs the founder's
+  `pre_push off` and spends it, in any line shape: under Claude Code means `CLAUDECODE` or
+  `CLAUDE_PID` is set, or, with neither set, a Claude Code CLI its registry lists is among the
+  command's ancestors; the founder's own terminal needs no word, but an IDE terminal sets
   `CLAUDECODE` and does. No repair step: **a hook an older version wrote heals on its own first
   push**: its `record-green`/`record-run` call replaces it (`ci.refresh`, now an atomic replace,
   never a write under the running shell), so that push records nothing and the next one records;
@@ -173,8 +185,9 @@ Found by reading two live chats on 05.12: you_kassa_mcp 00:08-00:46 MSK and fudd
   "card 0023 now names what this session wrote" into the session's own inbox, which arrived as a
   cross-session message: three turns in forty minutes, 24 such messages across four sessions here
   since 30.11, where the integrating session put every agent's file on the first of its sixteen
-  cards. That line now goes to the founder in the Stop's `systemMessage` on a Stop that lets the
-  turn end, never the inbox, and a refusing Stop says nothing of it. A file a card waiting in
+  cards. That line now goes to the founder in the Stop's `systemMessage`, never the inbox: it is
+  kept on the session's record until a Stop that lets the turn end, which shows it once, so a
+  refusing Stop, or one that asks for a merge, says nothing of it and no longer loses it. A file a card waiting in
   `next` or `paused` names by its own path is left to that card (a folder above it does not count);
   any other file goes on the one card held for this tree's branch, else the one held for the trunk,
   and on none where not exactly one answers (`plan.answering`), at the Stop and at each write
