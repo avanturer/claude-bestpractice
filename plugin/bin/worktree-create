@@ -43,12 +43,43 @@ _upgrade.handover(Path(__file__))
 from claude_bestpractice import hookio, worktree  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
 
+def _repositories_below(top: Path, depth: int = 2, cap: int = 8) -> list[str]:
+    """The repositories in `top` a session could `cd` into, at most `depth` levels down.
+
+    A chat started in a folder that holds repositories (`dovodchik`, `prep/live-run`) and is
+    none spawned an isolated agent and was told only "not inside a git repository"; it found
+    the `cd` by itself (card 0210). Named, not chosen: the tree goes where the session stands.
+    """
+    found: list[str] = []
+    level = [top]
+    for _ in range(depth):
+        deeper = []
+        for folder in level:
+            try:
+                entries = sorted(os.scandir(folder), key=lambda entry: entry.name)
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.name.startswith(".") or entry.name == "node_modules" or \
+                        not entry.is_dir(follow_symlinks=False):
+                    continue
+                if os.path.exists(os.path.join(entry.path, ".git")):
+                    found.append(os.path.relpath(entry.path, top))
+                else:
+                    deeper.append(Path(entry.path))
+        level = deeper
+    return found[:cap]
+
+
 def main() -> None:
     event = hookio.read_event()
     try:
         ctx = hookio.repo(event.cwd or os.getcwd())
     except hookio.NotApplicable as exc:
-        hookio.block(f"claude-bestpractice: no worktree was made: {exc}")
+        below = _repositories_below(Path(event.cwd or os.getcwd()))
+        hint = (f"Repositories in it: {', '.join(below)}. cd into the one this work is for, "
+                "then ask again." if below else "cd into the repository first, then ask again.")
+        hookio.block(f"claude-bestpractice: no worktree was made: {exc}. {hint}")
 
     requested = str(event.raw.get("path") or event.raw.get("worktreePath") or "")
     asked = str(event.raw.get("branch") or event.raw.get("ref") or "").strip()
