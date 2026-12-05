@@ -1246,8 +1246,10 @@ def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float
     — is a hundred and thirty-five processes on every session start.
 
     What it cannot know is a pull request opened on the website: nothing here calls the
-    network. So the line that reports this says "no pull request this clone has seen" and
-    names the command that asks GitHub, rather than asserting there is none.
+    network, and an open record older than `MAX_AGE_SECONDS` has left the log. So the line that
+    reports this says "no pull request recorded here" and names the command that asks GitHub,
+    rather than asserting there is none: fuddy's feat/mm-session-host, open as draft #1097, read
+    as one "this clone has seen" none of (#526).
 
     A branch a live session is standing on is never named, whatever its age. This line is
     about work nobody is coming back to, and somebody is on that one right now.
@@ -1281,11 +1283,31 @@ def _names_that_hide(ctx: GitContext) -> set[str]:
 
     Not a merged one's that kept its head: that hides its branch only while the tip is inside the
     head, which `_inside_a_pull_request` asks. By name, fix/ozon-link-card stayed off the line
-    with 12 commits made after #1044 merged under it (#526). One merged with no head kept still
-    hides by name: there is nothing to ask."""
-    return {name for branch, row in _records(ctx).items()
-            if not (row.get("state") == MERGED and _merged_head(row))
+    with 12 commits made after #1044 merged under it (#526). One merged with no head kept, or a
+    head git does not have, still hides by name: there is nothing to ask. GitHub's head is often
+    one never fetched here ("Update branch", then a squash), and the branch was listed though the
+    trunk had taken its pull request in. One git call, none where no merged record kept a head."""
+    records = _records(ctx)
+    present = _heads_git_has(ctx, {_merged_head(row) for row in records.values()
+                                   if row.get("state") == MERGED} - {""}) or set()
+    return {name for branch, row in records.items()
+            if not (row.get("state") == MERGED and _merged_head(row) in present)
             for name in (branch, str(row.get(LOCAL) or "")) if name}
+
+
+def _heads_git_has(ctx: GitContext, heads: set[str]) -> set[str] | None:
+    """Those of `heads` git has; None where git cannot say. No call for no heads."""
+    from .gitctx import _run
+
+    if not heads:
+        return set()
+    try:
+        # A head git does not have, its branch deleted and collected or never fetched, refuses
+        # the whole `for-each-ref` it would be handed to: only the ones git has are asked about.
+        return set(_run(["rev-list", "--no-walk", "--ignore-missing", *sorted(heads)],
+                        ctx.worktree_root, check=False).split())
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def _inside_a_pull_request(ctx: GitContext, branches: list[str]) -> set[str]:
@@ -1310,13 +1332,10 @@ def _inside_a_pull_request(ctx: GitContext, branches: list[str]) -> set[str]:
     heads = {_merged_head(row) for row in rows if _merged_head(row)} | set(_kept_merged_heads(ctx))
     if not heads:
         return set()
+    present = _heads_git_has(ctx, heads)
+    if not present:
+        return set()
     try:
-        # A head git no longer has, its branch deleted and collected, refuses the whole
-        # `for-each-ref`: only the heads git still has are asked about.
-        present = _run(["rev-list", "--no-walk", "--ignore-missing", *sorted(heads)],
-                       ctx.worktree_root, check=False).split()
-        if not present:
-            return set()
         listed = _run(["for-each-ref", "--format=%(refname:short)",
                        *(f"--merged={head}" for head in present), "refs/heads/"],
                       ctx.worktree_root, check=False)

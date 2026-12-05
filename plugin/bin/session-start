@@ -313,8 +313,8 @@ def _unfinished_line(ctx: GitContext, cfg) -> str:
              if (row[0], row[1]) not in named]
     if not branches and not stale:
         return ""
-    items = [f"{name} ({age / 24:.0f}d, no pull request this clone has seen)"
-             if age >= 48 else f"{name} ({age:.0f}h, no pull request this clone has seen)"
+    items = [f"{name} ({age / 24:.0f}d, no pull request recorded here)"
+             if age >= 48 else f"{name} ({age:.0f}h, no pull request recorded here)"
              for name, age in branches[:2]]
     # A number of 0 means the obligation was recorded before anything learned the number —
     # `gh pr create` in a shell this gate could not parse. "PR #0" is a lie the branch is not.
