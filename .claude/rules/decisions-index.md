@@ -1,6 +1,5 @@
 # Decisions
 
-- [0177] bin/ stays, and the manifests check lets claude.ai's bin/ warning through — `.claude/decisions/0177-bin-stays-and-the-manifests-check-lets-claude-ai-s-bin-warning-through.md`
 - [0178] Writer roles are isolated by their definition; the session integrates before the next role — `.claude/decisions/0178-writer-roles-are-isolated-by-their-definition-the-session-integrates-before-the-next-role.md`
 - [0179] This clone's exclude file and its copies are no working tree's, and a .claude/ kept out of git is nobody's to open — `.claude/decisions/0179-this-clone-s-exclude-file-and-its-copies-are-no-working-tree.md`
 - [0180] make test runs the suite in shards; the serial run is make test-serial, beside the release — `.claude/decisions/0180-make-test-runs-the-suite-in-shards-the-serial-run-is-make-te.md`
@@ -11,4 +10,5 @@
 - [0185] A reviewer's brief names whose diff id it hands, and claude-bp diff-id makes the id it prints count — `.claude/decisions/0185-a-reviewer-s-brief-names-whose-diff-id-it-hands-and-claude-b.md`
 - [0186] A frozen test changed only in layout, comments or import order is frozen again after the code — `.claude/decisions/0186-a-frozen-test-changed-only-in-layout-comments-or-import-orde.md`
 - [0187] The local trunk follows a merge the gate let through — `.claude/decisions/0187-the-local-trunk-follows-a-merge-the-gate-let-through.md`
-- ... 155 older, see `.claude/decisions/`
+- [0188] A subagent's look around the shared checkout and a step into the tree the line makes are not refused — `.claude/decisions/0188-a-subagent-s-look-around-the-shared-checkout-and-a-step-into-the-tree-the-line-makes.md`
+- ... 156 older, see `.claude/decisions/`
