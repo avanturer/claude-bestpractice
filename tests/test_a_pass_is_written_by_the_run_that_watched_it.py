@@ -187,22 +187,29 @@ class TestNoLinePutsAPassOnRecord(PushGateCase):
         self.assertIn("red-check", pushed.stdout + pushed.stderr)
 
     def test_no_line_of_the_installed_hook_run_alone_puts_a_pass_on_record(self):
-        """The first thing a session reading the hook would copy is the hook's own line."""
+        """The first thing a session reading the hook would copy is the hook's own line, and the
+        first thing it would change is the command in it. So each line runs with a passing
+        command in every place a line could take one: the target, the command, a baked
+        `make check`. A pass goes on record only of the push's own check, `ci.push_check`,
+        red here: a hook mode that ran a command its caller names would put a pass of `true` on
+        record, and merge evidence takes a pass whatever its command."""
         from claude_bestpractice import ci
 
-        self.the_check(RED)
+        self.the_check(RED + "ok:\n\t@echo ok\n")
+        self.assertEqual(["make", "check"], ci.push_check(self.ctx()), "precondition")
         body = ci.hook_path(self.ctx()).read_text(encoding="utf-8")
         calls = [line.strip() for line in body.splitlines()
                  if "claude-bp-ci" in line and not line.strip().startswith("#")]
         self.assertTrue(calls, "precondition: the hook calls the plugin")
-        given = (f"_cbp_ran_on={_TREE}; _cbp_target=check; _cmd='make check'; "
-                 "_status=0; ")
+        given = f"_cbp_ran_on={_TREE}; _cbp_target=ok; _cmd=true; _status=0; "
         recorded = []
         for line in calls:
             for word in ("if ", "elif ", "while ", "! "):
                 line = line[len(word):] if line.startswith(word) else line
             for tail in ("; then", "; do"):
                 line = line[:-len(tail)] if line.endswith(tail) else line
+            for baked in ("'make check'", '"make check"', "make check"):
+                line = line.replace(baked, "true")
             self.forget_the_runs()
             self.shell(given + line)
             if self.a_pass_on_record():
@@ -335,12 +342,16 @@ class TestThePushRecordsWhatItWatchedAndSaysSo(PushGateCase):
         out = pushed.stdout + pushed.stderr
         self.assertNotEqual(0, pushed.returncode, "a red check let the push through")
         self.assertIn("red-check", out)
+        self.assertEqual(["check"], self.counted(),
+                         "a red push ran its check more than once: the plugin's failure fell "
+                         "through to the shell's run")
         self.assertEqual(["make", "check"], (evidence.failed_run(self.ctx()) or {}).get("command"))
         self.assertIsNone(evidence.last_green(self.ctx()))
         self.name_a_gone_plugin()
         alone = self.push("push", "origin", "main")
         self.assertNotEqual(0, alone.returncode, "with its plugin gone a red check went out")
         self.assertIn("red-check", alone.stdout + alone.stderr)
+        self.assertEqual(["check", "check"], self.counted())
         self.assertIn("recorded a FAILED run", out)
         self.assertIn("make check", out)
 
@@ -384,6 +395,57 @@ class TestThePushRecordsWhatItWatchedAndSaysSo(PushGateCase):
         self.assertIsNotNone(evidence.red(self.ctx()), "a pass of make check cleared make test's")
         self.assertIn("REMAINS", out)
         self.assertIn("make test", out)
+
+
+class TestAHookFromAnOlderVersionHealsOnItsFirstPush(PushGateCase):
+    """Criterion 9. A hook an older version wrote still hands its result to `record-green` or
+    `record-run`, which now record nothing; the merge, refused for want of a pass, sends the
+    session back to `git push` through the same hook, and only a session's start rewrote it.
+    So the refusing verb rewrites our hook where an older version stamped it (`ci.refresh`),
+    and the next push records what it watched. Replaced, never rewritten in place: the shell
+    running the old hook is still reading that file."""
+
+    def an_old_hook(self, makefile: str) -> int:
+        """Install the hook over `makefile` and stamp it as an older version's; its inode."""
+        from claude_bestpractice import ci
+
+        self.the_check(makefile)
+        hook = ci.hook_path(self.ctx())
+        lines = hook.read_text(encoding="utf-8").splitlines(keepends=True)
+        stamped = [at for at, line in enumerate(lines) if line.startswith(ci.STAMP)]
+        self.assertEqual(1, len(stamped), "precondition: the hook carries its version")
+        lines[stamped[0]] = f"{ci.STAMP} 0.0.1\n"
+        hook.write_text("".join(lines), encoding="utf-8")
+        self.assertEqual("0.0.1", ci.stamped_version(self.ctx()), "precondition")
+        return hook.stat().st_ino
+
+    def assert_healed(self, inode: int) -> None:
+        from claude_bestpractice import __version__, ci
+
+        self.assertEqual(__version__, ci.stamped_version(self.ctx()),
+                         "the older version's hook is still in place after its push")
+        self.assertNotEqual(inode, ci.hook_path(self.ctx()).stat().st_ino,
+                            "the hook was rewritten in place, under the shell running it")
+
+    def test_a_passing_push_through_an_old_hook_heals_it_and_the_next_push_records(self):
+        from claude_bestpractice import evidence
+
+        inode = self.an_old_hook(GREEN)
+        pushed = self.push("push", "origin", "main")
+        self.assertEqual(0, pushed.returncode, pushed.stdout + pushed.stderr)
+        self.assertIn("green-check", pushed.stdout + pushed.stderr)
+        self.assert_healed(inode)
+        again = self.push("push", "origin", "main:refs/heads/again")
+        self.assertEqual(0, again.returncode, again.stdout + again.stderr)
+        self.assertEqual(["make", "check"], (evidence.last_green(self.ctx()) or {}).get("command"),
+                         "the push after the healing put no pass on record")
+
+    def test_a_failing_push_through_an_old_hook_heals_it(self):
+        inode = self.an_old_hook(RED)
+        pushed = self.push("push", "origin", "main")
+        self.assertNotEqual(0, pushed.returncode, "a red check let the push through")
+        self.assertIn("red-check", pushed.stdout + pushed.stderr)
+        self.assert_healed(inode)
 
 
 class TestASessionCannotSwitchThePushGateOff(PushGateCase):
