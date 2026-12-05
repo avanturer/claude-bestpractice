@@ -215,9 +215,12 @@ def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth
         acts_on = [] if moves and _reads_what_it_names(argv) else moves
         written = _what_a_copy_writes(run)
         asked = run[1 + 2 * len(moves):] if written is None else written
+        # A word asked as it stands also has each value stuck to a short option in it asked (card
+        # 0194); a copy's words come split already.
+        said = [said for word in asked
+                for said in _as_said(word) + ([] if written is not None else _stuck_values(word))]
         named = next((word.value for word, at in acts_on if _is_guarded(word, at, guarded)), "") or \
-            next((said.value for word in asked for said in _as_said(word)
-                  if _is_guarded(said, where, guarded)), "")
+            next((word.value for word in said if _is_guarded(word, where, guarded)), "")
         if named:
             return named
     return ""
@@ -399,6 +402,22 @@ def _as_said(word) -> list:
         return [word]
     glued = value.split("=", 1)[1]
     return [word, shellcmd.Word(glued, glued, word.quoted, word.expands, word.nested)]
+
+
+def _stuck_values(word) -> list:
+    """Each tail of a short option word after one of its letters (`-cHf<path>`: `Hf<path>`,
+    `f<path>`, `<path>`) as a word of its own: which letter takes a value is the program's to
+    say, and written spaced, the value is the next word (card 0194)."""
+    value = word.value
+    if not value.startswith("-") or value.startswith("--"):
+        return []
+    tails = []
+    for index in range(2, len(value)):
+        letter = value[index - 1]
+        if not (letter.isascii() and letter.isalnum()):
+            break
+        tails.append(_stuck(word, value[index:]))
+    return tails
 
 
 def _moved(here: str | None, words: list) -> str | None:
