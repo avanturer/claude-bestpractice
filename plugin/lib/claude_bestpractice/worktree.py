@@ -1039,7 +1039,9 @@ def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
     try:
         trunk = the_trunk(ctx).remote
         trees = _trees_as_git_lists_them(ctx) if trunk else []
-        skip = {hostos.resolve(Path(rec.worktree)) for rec in sessions.live_sessions(ctx)}
+        live = sessions.live_sessions(ctx)
+        spent = _left_by_finished_agents(ctx, live)
+        skip = {hostos.resolve(Path(rec.worktree)) for rec in live if rec.session_id not in spent}
         skip.add(hostos.resolve(main_checkout(ctx)))
     except Exception:  # noqa: BLE001 - a naming line must never be what fails a session start
         return []
@@ -1125,6 +1127,28 @@ def _held_by_git(main: Path, left: list) -> str:
                  "remove` refuses without `--force` — and `--force` also takes anything "
                  "uncommitted, so `git -C <path> status --porcelain` first.")
     return said
+
+
+def _left_by_finished_agents(ctx: GitContext, live: list) -> set[str]:
+    """The ids of `live` records that are only what a finished agent left in the tree
+    `worktree-create` made for it, which keep that tree from nobody.
+
+    Such a record names the chat's CLI, so it reads live all the while the chat runs. Decision
+    0077 removes the tree at the chat's Stop, before the agent's work has landed; afterwards
+    the record held it for good: 37 of 41 delivered trees on one clone, none swept (card 0179).
+    A process still in the tree keeps it all the same (`_why_it_stays`).
+    """
+    from . import hookio, sessions
+
+    made: dict[str, set[Path]] = {}
+    for body in _provisioned(ctx):
+        if body.get("path") and body.get("harness_id") and not body.get("session_id"):
+            made.setdefault(str(body["harness_id"]), set()).add(
+                hostos.resolve(Path(str(body["path"]))))
+    return {rec.session_id for rec in live
+            if hostos.resolve(Path(rec.worktree))
+            in made.get(hookio.harness_of(rec.session_id, rec.worktree), set())
+            and sessions.settled_since(ctx, rec)}
 
 
 def _what_git_says(ctx: GitContext, listed: tuple, trunk: str, skip: set) -> str | None:
