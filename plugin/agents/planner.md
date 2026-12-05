@@ -59,9 +59,11 @@ your context.
    your branch, or a branch that took it, merges. No write is refused: at the merge an
    `independent-reviewer` reads any change to a frozen test, to a test the trunk had or to a
    runner's section, and a weakened test blocks it. Until product code exists, amend them on a
-   review's findings and run the same freeze again; it again refuses tests that do not fail. Then
-   commit them on your branch: the session merges it into its own tree, which the implementer's
-   is cut from.
+   review's findings and run the same freeze again; it again refuses tests that do not fail. After
+   the code, a change that keeps what a test asserts (layout, comments, import order, as a linter
+   makes it) is frozen again by the same command; any other is refused there and goes to the
+   merge's reviewer. Then commit them on your branch: the session merges it into its own tree,
+   which the implementer's is cut from.
 
 ## Output
 

@@ -4,7 +4,9 @@
 them only where every one fails now (`_not_failing`): a test that passes before the code tests
 nothing the card adds. Failing on an import of a symbol the project does not have yet counts;
 failing on anything the code will not fix does not. A refactor's freeze asks the opposite: green
-on the baseline code, with no product file changed since the baseline.
+on the baseline code, with no product file changed since the baseline. A test this card's
+freeze holds, changed since only in layout, comments or import order (`_asserts`), is frozen
+again at its new blob without a run, after the code too (`_frozen_again`, decision 0186).
 
 The record, in Tier B, one per tree AND card (`record_path`, the only place a freeze file is
 named), holds each acceptance test's git blob, written into the object store, and the branch it
@@ -24,6 +26,7 @@ repository's own `make ci`.
 
 from __future__ import annotations
 
+import ast
 import configparser
 import hashlib
 import json
@@ -33,6 +36,7 @@ import shlex
 import subprocess
 import tempfile
 import time
+import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -486,9 +490,10 @@ def show(ctx: GitContext, session_id: str = "") -> tuple[int, list[str]]:
 def freeze(ctx: GitContext, card: str, named: list[str], refactor: bool,
            session_id: str) -> tuple[int, list[str]]:
     """Freeze `named` (or the tests changed since the baseline that no other card holds) for
-    `card`, once they fail now — or, with `refactor`, pass on the untouched baseline code. Writes
-    this card's file only; another card's freeze is never replaced. Nothing is written on
-    refusal."""
+    `card`, once they fail now — or, with `refactor`, pass on the untouched baseline code. Where
+    a standing freeze of `card`, in any tree, holds every one of them and each keeps what its
+    frozen version asserts, they are frozen again at their new blobs, unrun. Writes this card's
+    file only; another card's freeze is never replaced. Nothing is written on refusal."""
     task, others = _beside(ctx, card)
     if task is None:
         return 1, [f"no open card {card} is on the board. A freeze belongs to the card whose "
@@ -498,16 +503,162 @@ def freeze(ctx: GitContext, card: str, named: list[str], refactor: bool,
                    "branch it was made on: switch to the card's branch and freeze there."]
     baseline = _baseline(ctx, session_id)
     acceptance, why = _acceptance(ctx, named, baseline, others)
-    if not why and refactor:
-        why = _beyond_the_tests(ctx, baseline, acceptance)
+    standing = [] if why else _standing(ctx, task.id)
+    again = _frozen_again(ctx, acceptance, standing)
+    if again is not None:
+        store.write_json(record_path(ctx, task.id), again[0])
+        return 0, _again_lines(*again) + _no_spec(task)
     mode = "refactor" if refactor else "new"
-    outcome = {} if why else _judge(ctx, acceptance, mode)
-    why = why or "\n".join(outcome.get("problems") or [])
+    outcome: dict[str, Any] = {}
+    if not why:
+        why, outcome = _checked(ctx, task.id, baseline, acceptance, mode, standing)
     if why:
         return 1, [f"nothing frozen: {why}", *_no_spec(task)]
     record = _record(ctx, task.id, baseline, acceptance, mode, outcome)
     store.write_json(record_path(ctx, task.id), record)
     return 0, _frozen_lines(record) + _no_spec(task)
+
+
+def _checked(ctx: GitContext, card: str, baseline: str, acceptance: list[str], mode: str,
+             standing: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
+    """(Why the freeze of `acceptance` in `mode` is refused, or "", the run's outcome). A file
+    the card's freeze holds, changed since in what it asserts, is refused as read at the merge
+    (`_at_the_merge`), not with advice the next freeze refuses."""
+    moved = _moved(ctx, acceptance, standing)
+    beyond = _beyond_the_tests(ctx, baseline, acceptance) if mode == "refactor" else ""
+    if beyond:
+        return (_at_the_merge(card, moved) if moved else beyond), {}
+    outcome = _judge(ctx, acceptance, mode)
+    problems = outcome["problems"]
+    if problems and moved:
+        problems = [_at_the_merge(card, moved),
+                    *(problem for problem in problems if not problem.startswith(_PASSING))]
+    return "\n".join(problems), outcome
+
+
+def _again_lines(record: dict[str, Any], moved: list[str]) -> list[str]:
+    """What a freeze made again (`_frozen_again`) says."""
+    lines = _frozen_lines(record)
+    lines.insert(1, f"  frozen again, unrun: {', '.join(moved)}, changed since the freeze only in "
+                    "layout, comments or import order" if moved
+                 else "  unchanged since the freeze, kept as it was")
+    return lines
+
+
+def _standing(ctx: GitContext, card: str) -> list[dict[str, Any]]:
+    """Every standing freeze of `card`, an open card, in any tree of this clone: this tree's
+    first, then the newest first. A planner started afresh freezes in a tree of its own, after the
+    code merged in (decision 0178)."""
+    here = (_tree_id(ctx), ctx.worktree_root.as_posix())
+    return sorted((record for record in _all_live(ctx) if str(record["card"]) == card),
+                  key=lambda record: ((record.get("tree"), record.get("worktree")) == here,
+                                      float(record.get("at") or 0)), reverse=True)
+
+
+def _frozen_again(ctx: GitContext, acceptance: list[str], standing: list[dict[str, Any]]
+                  ) -> tuple[dict[str, Any], list[str]] | None:
+    """(This tree's record of the card `standing` holds, with `acceptance` at their new blobs, the
+    files of them that changed), where one standing freeze holds every file of `acceptance` and
+    each keeps what a version a standing freeze holds asserts; None otherwise. The record carries
+    the standing one's mode, baseline, verdict, test ids and every other file at its blob: the
+    tests ran when first frozen, and are not run again."""
+    base = next((record for record in standing if acceptance
+                 and all(rel in (record.get("paths") or {}) for rel in acceptance)), None)
+    if base is None:
+        return None
+    now = blob_hashes(ctx, acceptance)
+    if len(now) != len(acceptance) or _moved(ctx, acceptance, standing, now):
+        return None
+    moved = [rel for rel in acceptance if now[rel] != base["paths"][rel]]
+    record = {**base, "worktree": ctx.worktree_root.as_posix(), "tree": _tree_id(ctx),
+              "branch": ctx.branch, "at": time.time(),
+              "paths": {**base["paths"], **blob_hashes(ctx, acceptance, write=True)}}
+    return record, moved
+
+
+def _moved(ctx: GitContext, acceptance: list[str], standing: list[dict[str, Any]],
+           now: dict[str, str] | None = None) -> list[str]:
+    """The files of `acceptance` a standing freeze holds that changed since in what they assert:
+    each that keeps no version the freeze holds (`_asserts`)."""
+    if now is None:
+        now = blob_hashes(ctx, acceptance)
+    moved = []
+    for rel in acceptance:
+        held = {str(record["paths"][rel]) for record in standing
+                if rel in (record.get("paths") or {})}
+        if held and not _keeps(ctx, rel, now.get(rel, ""), held):
+            moved.append(rel)
+    return moved
+
+
+def _keeps(ctx: GitContext, rel: str, blob: str, held: set[str]) -> bool:
+    """Whether `rel`, at `blob`, keeps what one of the `held` versions asserts: it is one of
+    them, or, for a Python file, parses to the same `_asserts`. Another runner's file keeps it
+    only unchanged."""
+    if blob in held:
+        return True
+    if not blob or not rel.endswith(".py"):
+        return False
+    shape = _asserts(_read(ctx.worktree_root / rel))
+    if shape is None:
+        return False
+    for sha in sorted(held):
+        code, text = _git(ctx, ["cat-file", "-p", sha])
+        if code == 0 and _asserts(text) == shape:
+            return True
+    return False
+
+
+_IMPORTS = (ast.Import, ast.ImportFrom)
+
+
+def _asserts(text: str | None) -> str | None:
+    """What a Python file says, as a string two versions compare by: its syntax tree, which holds
+    no layout, comment or quote style, with each run of consecutive imports, in any statement list,
+    read as the set of names it imports, so that their order and grouping are set aside. A
+    docstring, an expression or an import added or removed is in it. None where it does not
+    parse."""
+    if text is None:
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    for node in list(ast.walk(tree)):
+        for field, value in ast.iter_fields(node):
+            if isinstance(value, list) and any(isinstance(item, _IMPORTS) for item in value):
+                setattr(node, field, _imports_as_sets(value))
+    return ast.dump(tree)
+
+
+def _imports_as_sets(statements: list[Any]) -> list[Any]:
+    """`statements` with each run of consecutive imports made one import of the sorted set of
+    (kind, module, name, alias, level) the run imports: no name an import can carry looks like it."""
+    out: list[Any] = []
+    run: list[Any] = []
+    for statement in [*statements, None]:
+        if isinstance(statement, _IMPORTS):
+            run.append(statement)
+            continue
+        if run:
+            names = sorted({json.dumps([type(each).__name__, getattr(each, "module", None),
+                                        alias.name, alias.asname, getattr(each, "level", 0)])
+                            for each in run for alias in each.names})
+            out.append(ast.Import(names=[ast.alias(name=name) for name in names]))
+            run = []
+        if statement is not None:
+            out.append(statement)
+    return out
+
+
+def _at_the_merge(card: str, moved: list[str]) -> str:
+    """The refusal of a freeze of tests `card`'s freeze holds, changed since in what they assert."""
+    return (f"{', '.join(moved)}: frozen for card {card}, and changed since in what it asserts, "
+            "not only in layout, comments or import order. Such a change is not frozen again once "
+            "the code exists: the merge's `independent-reviewer` reads it against the frozen "
+            "version, whatever the pull request's size.")
 
 
 def _no_branch(ctx: GitContext) -> str:
@@ -629,6 +780,10 @@ def _held_lines(record: dict[str, Any]) -> list[str]:
 # Running the acceptance tests at the freeze.
 
 
+# How a plain freeze's refusal of tests that pass now begins, in pytest's and go's words: what a
+# held test changed after the code is refused with instead (`_at_the_merge`).
+_PASSING = "these pass"
+
 _VERDICTS = {"refactor": "passed on the baseline code", "new": "failed before the code"}
 
 
@@ -701,7 +856,7 @@ def _not_failing(ctx: GitContext, cases: list[tuple[str, str, str]], code: int, 
         return f"pytest ran none of them (exit {code}): {_gist(said)}"
     passing = [ident for ident, state, _ in cases if state in ("pass", "skipped")]
     if passing:
-        return ("these pass or skip before any code is written, so they test nothing the card "
+        return (f"{_PASSING} or skip before any code is written, so they test nothing the card "
                 f"adds: {', '.join(passing)}. A test of behaviour that must stay is a refactor's: "
                 "`--refactor`.")
     wrong = [f"{ident} — {_gist(text)}" for ident, state, text in cases
@@ -778,7 +933,7 @@ def go_not_failing(said: str, code: int, names: list[str]) -> str:
     """Why this `go test -json` output is not every named test failing before the code, or ""."""
     passed = sorted(set(_go_events(said, "pass")) & set(names))
     if passed or code == 0:
-        return ("these pass before any code is written, so they test nothing the card adds: "
+        return (f"{_PASSING} before any code is written, so they test nothing the card adds: "
                 f"{', '.join(passed or names)}")
     if _go_events(said, "fail") or _GO_UNDEFINED.search(said):
         return ""
