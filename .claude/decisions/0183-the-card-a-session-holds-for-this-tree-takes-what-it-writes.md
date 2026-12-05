@@ -13,7 +13,8 @@ card waiting in `next` or `paused` names by its own path is that card's**: it go
 holds, and the waiting card is not touched (`plan.named_by_a_waiting_card`; a folder above it does
 not count). Holding no card, decision 0144's chain is unchanged. **The line saying so is the Stop's
 `systemMessage`** on the exits that let the turn end, never the session's inbox, which delivered it
-as another session's message; a refusing Stop says nothing of it. Repair 0080 drops such a line still
+as another session's message; a refusing Stop says nothing of it and keeps it on the session's record
+for the next Stop that lets the turn end, which says it once. Repair 0080 drops such a line still
 queued. Narrows 0144's "its card" and its "said in one line"; restores 0009 (the inbox carries facts
 between sessions).
 
