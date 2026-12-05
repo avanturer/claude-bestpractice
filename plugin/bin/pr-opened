@@ -39,7 +39,7 @@ have happened; this only says what the linter said.
 
 And the only one that sees a merge the gate let through has run, so it is where the clone's trunk
 follows it: one fetch, then a fast-forward of the local branch, and a line to the chat that merged
-where its trunk stays behind and why (decision 0185). `gh pr merge` fetches nothing.
+where its trunk stays behind and why (decision 0187). `gh pr merge` fetches nothing.
 
 Fails open. A number that did not get learned costs a numbered merge its judgement and, once
 a `+merge` names the chat's pull requests, the word as well: the merge gate then says which
@@ -194,7 +194,7 @@ def main() -> None:
         said = ""
         if merge is not None and pullrequest.merged_as_held(ctx, event.tool_name, command, merge):
             # Also brings the clone's trunk level with GitHub's, and says why where it cannot
-            # (decision 0185): `gh pr merge` fetches nothing.
+            # (decision 0187): `gh pr merge` fetches nothing.
             said = pullrequest.complete(ctx, event.session_id, merge, event.transcript_path,
                                         str(event.raw.get("agent_id") or ""))
         if merge is not None:

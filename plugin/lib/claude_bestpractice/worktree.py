@@ -660,7 +660,7 @@ def _lag(tree: Path, trunk: str) -> tuple[int, int]:
 
 
 # One fetch of the trunk after a merge, inside pr-opened's fifteen seconds, which may already have
-# spent ten asking GitHub whether the merge is its own (decision 0185).
+# spent ten asking GitHub whether the merge is its own (decision 0187).
 _FETCH_SECONDS = 4.0
 # The fast-forward itself: a merge's few files. Stopped with SIGTERM past it, so git drops its locks.
 _FOLLOW_SECONDS = 8.0

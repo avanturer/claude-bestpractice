@@ -3761,7 +3761,7 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
     """Finish a merge that ran: the word spent, the clone's trunk brought level with GitHub's,
     the pull request settled, the cards the merge carried closed, and every other session told
     its baseline moved. What the chat that merged is told: why its local trunk stays behind, or
-    "" (decision 0185).
+    "" (decision 0187).
 
     An auto-merge has only been asked for. The word is spent on it, and the pull request stays
     open until its work is on the trunk, where `reconcile` settles it.
