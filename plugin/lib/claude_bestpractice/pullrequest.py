@@ -39,7 +39,7 @@ import shlex
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from . import config, shellcmd, store
 from .gitctx import GitContext
@@ -3506,21 +3506,101 @@ def numbers_shown(ctx: GitContext, tool_name: str, command: str, tool_input: dic
     """The pull requests of this repository a call puts in front of the founder by number:
     `gh pr view|checks|diff <n>`, or the GitHub tool reading one. A listing shows none, and
     neither does a call about another repository, named outright or by where it runs."""
+    return [key for key in _keys_shown(ctx, tool_name, command, tool_input, cwd)
+            if isinstance(key, int)]
+
+
+def note_shown(ctx: GitContext, session_id: str, tool_name: str, command: str,
+               tool_input: dict[str, Any], cwd: str) -> None:
+    """Note the pull requests a call puts in front of the founder: this repository's by number,
+    and another repository's as `owner/repo#<n>`, which a merge of it there is matched by
+    (card 0207)."""
+    shown(ctx, session_id, _keys_shown(ctx, tool_name, command, tool_input, cwd))
+
+
+def _keys_shown(ctx: GitContext, tool_name: str, command: str,
+                tool_input: dict[str, Any], cwd: str) -> list[int | str]:
+    """What `note_shown` notes: this repository's numbers, another's `owner/repo#<n>`."""
     if _READS_TOOL.search(tool_name):
         number = _as_number(tool_input.get("pullNumber"))
-        return [number] if number > 0 and about_this_repository(ctx, tool_name, tool_input) \
-            else []
+        if number <= 0:
+            return []
+        if about_this_repository(ctx, tool_name, tool_input):
+            return [number]
+        return _keyed(_not_here(ctx, _repositories_named(tool_name, tool_input, "")), [number])
     if tool_name != "Bash" or "gh" not in command:
         return []
     return _shown_on_the_line(ctx, command, cwd)
 
 
-def _shown_on_the_line(ctx: GitContext, command: str, cwd: str) -> list[int]:
-    """This repository's pull requests a shell line shows by number, each `gh pr view|checks|
-    diff` placed where the `cd`s before it leave it."""
+def _keyed(repositories: set[str], numbers: list[int]) -> list[str]:
+    """Another repository's pull requests as the founder's word keeps them: `owner/repo#<n>`.
+    Their numbers are their own, and this clone's `#<n>` is a different pull request."""
+    return [f"{repository}#{number}" for repository in sorted(repositories) for number in numbers]
+
+
+# A pull request of another repository, as `_keyed` writes it.
+_FOREIGN = re.compile(r"[\w.-]+/[\w.-]+#\d+")
+
+
+def _not_here(ctx: GitContext, repositories: set[str]) -> set[str]:
+    """Those of `repositories` this clone's remotes say are not this one. None where its remotes
+    name nothing: such a clone cannot tell its own pull requests from another's."""
+    here = _remote_names(ctx) if repositories else set()
+    return repositories - here if here else set()
+
+
+def _repositories_elsewhere(ctx: GitContext, argv: list[str], command: str, moved: str,
+                            cwd: str) -> set[str]:
+    """The other repository one `gh` call is about: named outright and not this clone's, or
+    else named by none and run in another clone, `cwd` moved by `moved`, by that clone's
+    remotes. Empty for this repository, and where this cannot tell."""
+    named = _repositories_in(argv, command)
+    if named:
+        return _not_here(ctx, named)
+    if not moved or "$" in moved or "`" in moved:
+        return set()
+    from .gitctx import GitError, resolve
+
+    try:
+        there = resolve(os.path.join(cwd, moved))
+    except (GitError, OSError):
+        return set()
+    if there.repo_key == ctx.repo_key:
+        return set()
+    theirs = _remote_names(there)
+    # A clone of this repository too has this repository's numbers.
+    return _not_here(ctx, theirs) if theirs and not theirs & _remote_names(ctx) else set()
+
+
+def merged_elsewhere(ctx: GitContext, tool_name: str, tool_input: dict[str, Any], command: str,
+                     cwd: str, number: int) -> list[str]:
+    """The pull request of another repository a merge of `number` is, as `owner/repo#<n>`;
+    empty for this repository's. Named by `-R`, a URL, `GH_REPO` or the tool's owner and
+    repo, or merged after a `cd` into another clone.
+
+    `cd <its clone> && gh pr merge 48` was matched to this clone's #48: judged by its blockers,
+    covered by the word naming it, and settled as merged (card 0207)."""
+    if number <= 0:
+        return []
+    if tool_name != "Bash":
+        return _keyed(_not_here(ctx, _repositories_named(tool_name, tool_input, command)),
+                      [number])
     from . import shellcmd
 
-    found: list[int] = []
+    moved = _moved_to(command, "merge")
+    found: set[str] = set()
+    for argv in shellcmd.runs(command, "gh", "pr", "merge"):
+        found |= _repositories_elsewhere(ctx, argv, command, moved, cwd)
+    return _keyed(found, [number])
+
+
+def _shown_on_the_line(ctx: GitContext, command: str, cwd: str) -> list[int | str]:
+    """The pull requests a shell line shows by number, each `gh pr view|checks|diff` placed
+    where the `cd`s before it leave it: this repository's by number, another's keyed."""
+    from . import shellcmd
+
+    found: list[int | str] = []
     moved = ""
     for argv in shellcmd.commands(command):
         if argv[0] == "cd" and len(argv) > 1:
@@ -3529,6 +3609,8 @@ def _shown_on_the_line(ctx: GitContext, command: str, cwd: str) -> list[int]:
             numbers = _shown_by(shellcmd.without_redirections(argv[3:]))
             if numbers and _about_here(ctx, argv, command, moved, cwd):
                 found += numbers
+            elif numbers:
+                found += _keyed(_repositories_elsewhere(ctx, argv, command, moved, cwd), numbers)
     return found
 
 
@@ -3594,10 +3676,32 @@ def named_in_message(ctx: GitContext, text: str) -> list[int]:
     return sorted(found)
 
 
+def note_named(ctx: GitContext, session_id: str, text: str) -> None:
+    """Note the pull requests a message to the founder names, which their answer is about: this
+    repository's as `named_in_message` reads them, and another's by a link to it, as
+    `owner/repo#<n>`. Not by `owner/repo#<n>` in prose: nothing here records that repository's
+    pull requests, and an issue named so would take away the one merge (card 0207)."""
+    shown(ctx, session_id, [*named_in_message(ctx, text), *_linked_elsewhere(ctx, text)],
+          named=True)
+
+
+def _linked_elsewhere(ctx: GitContext, text: str) -> list[str]:
+    """Another repository's pull requests a text links to, keyed as `_keyed` does."""
+    if "/pull/" not in text:
+        return []
+    linked: dict[str, set[str]] = {}
+    for match in _LINKED.finditer(text):
+        linked.setdefault(f"{match['owner']}/{match['repo']}".lower(), set()).add(match["number"])
+    elsewhere = _not_here(ctx, set(linked))
+    return sorted(f"{repository}#{number}" for repository in elsewhere
+                  for number in linked[repository])
+
+
 def put_to_the_founder(ctx: GitContext, session_id: str, tool_name: str, command: str,
                        tool_input: dict[str, Any], cwd: str, number: int) -> None:
     """Note that a merge of `number` was refused where the founder reads it, so that the word
-    they answer with names it. Not another repository's, which has numbers of its own."""
+    they answer with names it. Another repository's by `owner/repo#<n>`: its numbers are its
+    own (card 0207)."""
     if number <= 0:
         return
     if tool_name == "Bash":
@@ -3607,8 +3711,8 @@ def put_to_the_founder(ctx: GitContext, session_id: str, tool_name: str, command
                    for argv in shellcmd.runs(command, "gh", "pr", "merge"))
     else:
         ours = about_this_repository(ctx, tool_name, tool_input)
-    if ours:
-        shown(ctx, session_id, [number])
+    shown(ctx, session_id, [number] if ours else
+          merged_elsewhere(ctx, tool_name, tool_input, command, cwd, number))
 
 
 def prompted(ctx: GitContext, session_id: str, *moments: float) -> None:
@@ -3627,13 +3731,15 @@ def prompted(ctx: GitContext, session_id: str, *moments: float) -> None:
     _rewrite_shown(ctx, session_id, note)
 
 
-def shown(ctx: GitContext, session_id: str, numbers: list[int], named: bool = False) -> None:
-    """Note that this chat showed the founder these pull requests, by number, now.
+def shown(ctx: GitContext, session_id: str, numbers: Sequence[int | str],
+          named: bool = False) -> None:
+    """Note that this chat showed the founder these pull requests, by number, now: another
+    repository's as `owner/repo#<n>`.
 
     `named` for the ones its message to them names. A draft among those is named by the word
     that answers the message (decision 0086); one only looked at is not (decision 0043).
     """
-    wanted = [number for number in numbers if number > 0]
+    wanted = [number for number in numbers if isinstance(number, str) or number > 0]
     if not wanted:
         return
     now = time.time()
@@ -3682,7 +3788,8 @@ def _note_used(ctx: GitContext, session_id: str, merge: dict[str, Any]) -> None:
     chats' words had left, and said it was said to them (#293)."""
     named = merge.get("named") if isinstance(merge.get("named"), dict) else {}
     number = _as_number(merge.get("number")) or _as_number(named.get("number"))
-    called = f"#{number}" if number else str(named.get("branch") or "")
+    called = f"#{number}" if number else \
+        str(named.get("branch") or next(iter(merge.get("foreign") or []), ""))
     if not called:
         return
     now = time.time()
@@ -3720,7 +3827,16 @@ def _shown_before(ctx: GitContext, session_id: str, said: float,
     drafts = {_as_number(record.get("number")) for record in still_open.values()
               if record.get("draft")}
     return {by_number.get(number, f"#{number}")
-            for number in (numbers - drafts | named) - _settled_numbers(ctx)}
+            for number in (numbers - drafts | named) - _settled_numbers(ctx)} \
+        | _shown_elsewhere(chat, since, said)
+
+
+def _shown_elsewhere(chat: dict[str, Any], since: float, said: float) -> set[str]:
+    """Another repository's pull requests a chat showed between `since` and `said`, as
+    `owner/repo#<n>`. Whether one is a draft is not known here."""
+    return {str(key) for kept_as in ("numbers", "named")
+            for key, when in chat.get(kept_as, {}).items()
+            if since < when <= said and _FOREIGN.fullmatch(str(key))}
 
 
 def _settled_numbers(ctx: GitContext) -> set[int]:
@@ -3741,8 +3857,9 @@ def _unsettled_numbers(ctx: GitContext) -> set[int]:
 def _may_still_merge(entry: str, still_open: dict[str, dict[str, Any]],
                      settled: set[int]) -> bool:
     """Does an entry of the pool name a pull request that can still merge: one recorded open,
-    or a number nothing here records as merged or closed?"""
-    if entry in still_open:
+    a number nothing here records as merged or closed, or another repository's, of which
+    nothing here records any?"""
+    if entry in still_open or _FOREIGN.fullmatch(entry):
         return True
     return entry.startswith("#") and entry[1:].isdigit() and int(entry[1:]) not in settled
 
@@ -3800,7 +3917,7 @@ def unplaced(ctx: GitContext, number: int, session_id: str) -> str:
 
 
 def uncovered(ctx: GitContext, record: dict[str, Any] | None, number: int,
-              session_id: str) -> str:
+              session_id: str, foreign: list[str] | None = None) -> str:
     """What the founder's word on record names, and why this merge is not among it. "" when no
     word naming pull requests is on record.
 
@@ -3812,9 +3929,15 @@ def uncovered(ctx: GitContext, record: dict[str, Any] | None, number: int,
     Once the word said in this chat has been used, that is what it says first: what it was used
     on, and what of this chat's it still names. The pool alone is the clone's, so a stack merged
     on one word was refused naming what other chats' words had left there, as said to them (#293).
+
+    `foreign`, another repository's pull request as `owner/repo#<n>`, is named alone: this
+    clone's pull requests say nothing of it, and were listed in its place (card 0207).
     """
     from . import founder
 
+    if foreign:
+        return (f"the founder's `+merge` on record does not name {', '.join(foreign)}."
+                if _pool(ctx) else "")
     said = founder.last_said(ctx, session_id, config.APPROVE_MERGE)
     used = _used_since(ctx, session_id, said)
     open_now = {_entry(row): row for row in outstanding(ctx)}
@@ -3918,24 +4041,28 @@ def _not_open(ctx: GitContext, number: int) -> str:
             f"{settled.get('branch')}, so nothing open carried it")
 
 
-def acceptance(ctx: GitContext, record: dict[str, Any] | None, number: int = 0) -> str:
+def acceptance(ctx: GitContext, record: dict[str, Any] | None, number: int = 0,
+               foreign: list[str] | None = None) -> str:
     """How the founder's word covers merging `record`, pull request `number`: `POOLED`, `ONCE`,
     or "" when it does not. A pull request shown to them by number and known here by nothing
-    else is pooled as `#<number>`."""
+    else is pooled as `#<number>`, and another repository's, `foreign`, as `owner/repo#<n>`."""
     pooled = _pool(ctx)
-    if (record is not None and _entry(record) in pooled) or (number > 0 and f"#{number}" in pooled):
+    if (record is not None and _entry(record) in pooled) or (number > 0 and f"#{number}" in pooled) \
+            or any(key in pooled for key in foreign or []):
         return POOLED
     return ONCE if config.approved(ctx, config.APPROVE_MERGE) else ""
 
 
-def spend(ctx: GitContext, record: dict[str, Any] | None, cover: str, number: int = 0) -> None:
-    """Take this merge off what the founder's word covers. Each pull request merges once."""
+def spend(ctx: GitContext, record: dict[str, Any] | None, cover: str, number: int = 0,
+          foreign: list[str] | None = None) -> None:
+    """Take this merge off what the founder's word covers. Each pull request merges once:
+    another repository's by its `owner/repo#<n>`, `foreign`."""
     if cover == ONCE:
         config.clear_switch(ctx, config.APPROVE_MERGE)
         return
-    if cover != POOLED or (record is None and number <= 0):
+    if cover != POOLED or (record is None and number <= 0 and not foreign):
         return
-    spent = {f"#{number}"} | ({_entry(record)} if record is not None else set())
+    spent = {f"#{number}", *(foreign or [])} | ({_entry(record)} if record is not None else set())
     left = [entry for entry in _pool(ctx) if entry not in spent]
     if left:
         config.record_switches(ctx, {config.MERGE_POOL: " ".join(left)})
@@ -4019,7 +4146,8 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
     """
     from . import inbox, plan, sessions, subagents
 
-    spend(ctx, merge.get("named"), str(merge.get("cover", "")), _as_number(merge.get("number")))
+    spend(ctx, merge.get("named"), str(merge.get("cover", "")), _as_number(merge.get("number")),
+          merge.get("foreign"))
     _note_used(ctx, str(merge.get("session") or session_id), merge)
     branch = str(merge.get("branch", ""))
     if merge.get("queued"):

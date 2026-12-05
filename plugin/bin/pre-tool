@@ -2236,8 +2236,8 @@ def main() -> None:
     # reads in a row were refused as one call repeated.
     if pullrequest.reads_one(event.tool_name):
         if cfg.manage_pull_requests:
-            pullrequest.shown(ctx, event.session_id, pullrequest.numbers_shown(
-                ctx, event.tool_name, "", event.tool_input, event.cwd or str(ctx.worktree_root)))
+            pullrequest.note_shown(ctx, event.session_id, event.tool_name, "", event.tool_input,
+                                   event.cwd or str(ctx.worktree_root))
         hookio.emit_silent()
 
     # A query is read by whoever runs the engine it goes to, so a credential in it is refused
@@ -2408,9 +2408,10 @@ def main() -> None:
         if stranded:
             deny(ctx, rec, stranded)
         # Looked at by number, it is in front of the founder, and their next `+merge` is an
-        # answer about it as well (#276). Another repository's numbers are not this one's.
-        pullrequest.shown(ctx, event.session_id, pullrequest.numbers_shown(
-            ctx, event.tool_name, command, ti, str(session_cwd)))
+        # answer about it as well (#276). Another repository's numbers are not this one's, and
+        # are noted as `owner/repo#<n>` (card 0207).
+        pullrequest.note_shown(ctx, event.session_id, event.tool_name, command, ti,
+                               str(session_cwd))
         number = pullrequest.merge_target(event.tool_name, command, ti)
         if number is not None:
             # Green is not accepted. The checks say the code works; they say nothing about
@@ -2443,8 +2444,11 @@ def main() -> None:
             current = pullrequest.about_current_branch(event.tool_name, command)
             # Another repository's pull request has numbers of its own, and this clone's record
             # of the same number is not it: `gh pr merge <its URL>` was judged by that record's
-            # blockers, covered by the word that named it, and settled it as merged.
-            elsewhere = pullrequest.elsewhere(ctx, event.tool_name, ti, command)
+            # blockers, covered by the word that named it, and settled it as merged. So was one
+            # merged after a `cd` into its clone; either is covered as `owner/repo#<n>` (card 0207).
+            foreign = pullrequest.merged_elsewhere(ctx, event.tool_name, ti, command,
+                                                   str(session_cwd), number)
+            elsewhere = bool(foreign) or pullrequest.elsewhere(ctx, event.tool_name, ti, command)
             ours = 0 if elsewhere else number
             named = None if elsewhere else pullrequest.named_by(here, number, current)
 
@@ -2452,7 +2456,7 @@ def main() -> None:
             # while the session was working reached it with no hook at all, and every merge
             # after it was refused as if they had said nothing (#251).
             cover = founder.awaited_word(ctx, event.session_id, event.transcript_path,
-                                         lambda: pullrequest.acceptance(here, named, ours))
+                                         lambda: pullrequest.acceptance(here, named, ours, foreign))
             if not cover:
                 # The word on record may cover it, under a number this clone never learned.
                 # That is not a word missing, and it is the session's to resolve (#241).
@@ -2465,7 +2469,7 @@ def main() -> None:
                                                ti, str(session_cwd), number)
                 # And it may name other pull requests and not this one, which the refusal
                 # called no word at all: #967 was refused that way after every `+merge` (#272).
-                why = pullrequest.uncovered(ctx, named, ours, event.session_id)
+                why = pullrequest.uncovered(ctx, named, ours, event.session_id, foreign)
                 waited = f"{config.acceptance_grace():.0f} seconds this gate waited for one"
                 # And what else stands in its way, put to the founder now, so the word they
                 # answer this refusal with answers it too: a change to the Makefile was named by
@@ -2515,7 +2519,8 @@ def main() -> None:
             # its cards, and they were asked for `+merge` again (#232, #243, #268).
             # The session that sends it, as it is here: the result can arrive from the tree a
             # `cd` left the shell in, under an identity this chat never started a session as.
-            merge: dict = {"named": named, "number": ours, "session": event.session_id}
+            merge: dict = {"named": named, "number": ours, "session": event.session_id,
+                           "foreign": foreign}
             if gated is None:
                 # Somebody else's pull request: nothing checked here is about it (#135).
                 # Still taken off what the word covers, once it has merged.
