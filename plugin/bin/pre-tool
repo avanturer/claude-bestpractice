@@ -186,21 +186,33 @@ def _trees_of(common: Path) -> list[Path]:
 
 
 def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth: int,
-              tar_told: bool) -> str:
-    """`tar_told`: the whole line sets TAR_OPTIONS somewhere, which no `tar` on it is judged without."""
+              tar_told: bool, tape=None) -> str:
+    """`tar_told`: the whole line sets TAR_OPTIONS somewhere, which no `tar` on it is judged without.
+    `tape`: the TAPE an earlier command exported, as typed, judged where each `tar` runs."""
     read = shellcmd.parse(text)
     for at, command in enumerate(read.commands):
-        if depth < _DEEPEST:
-            for inner in shellcmd.lines_run_by(read, at):
-                found = _named_in(inner, here, guarded, depth + 1, tar_told)
-                if found:
-                    return found
-        argv = [word.value for word in command.words]
+        # A reserved word in front (`then`, `do`, `{`, `!`) is no program: what follows it is the
+        # command, read as any other (card 0195).
+        words = command.words[_past_keywords(command.words):]
+        argv = [word.value for word in words]
         start = 0
         while start < len(argv) and _SETS_A_NAME.match(argv[start]):
             start += 1
         start = _past_what_stands_in_front(argv, start)
-        run = command.words[start:]
+        run = words[start:]
+        tape_here = _tape_set(words[:start], tape)
+        if depth < _DEEPEST:
+            for inner in shellcmd.lines_run_by(read, at):
+                found = _named_in(inner, here, guarded, depth + 1, tar_told, tape_here)
+                if found:
+                    return found
+        if not run or run[0].value in _DECLARES:
+            tape = _tape_set(run[1:], tape_here)
+        elif run[0].value == "unset" and any(word.value == "TAPE" for word in run[1:]):
+            tape = None
+        if run and tape_here is not None and shellcmd.program_name(run[0].value) in _TARS \
+                and _is_guarded(tape_here, here, guarded):
+            return tape_here.value
         if run and run[0].value in ("cd", "pushd"):
             here = _moved(here, run[1:])
             continue
@@ -238,7 +250,7 @@ def _what_a_copy_writes(run: list, tar_told: bool) -> list | None:
     program = shellcmd.program_name(run[0].value) if run else ""
     if program == "cp":
         return _cp_writes(run)
-    if program in ("tar", "gtar", "bsdtar"):
+    if program in _TARS:
         return None if tar_told else _tar_create_writes(run)
     return None
 
@@ -252,6 +264,47 @@ _TAR_OPTIONS = re.compile(r"\bTAR_OPTIONS\b")
 def _sets_tar_options(line: str) -> bool:
     """Whether the line names TAR_OPTIONS, its quotes and backslashes taken out."""
     return bool(_TAR_OPTIONS.search(re.sub(r"[\"'\\]", "", line)))
+
+
+# `tar` (GNU and bsdtar) with no `-f` writes its archive to the file TAPE names (card 0195). Set in
+# front of a `tar` (inline, after `env`) it is that `tar`'s; exported, declared or assigned alone it
+# is every later `tar`'s on the line, a relative value resolved where that `tar` runs.
+_TARS = ("tar", "gtar", "bsdtar")
+_TAPE = re.compile(r"TAPE(\+?)=")
+
+
+def _tape_set(words: list, tape):
+    """The TAPE these words leave, as a word of its own: `tape` when none of them assigns it, and
+    `TAPE+=` appended to it."""
+    for word in words:
+        found = _TAPE.match(word.value)
+        if found:
+            appended = bool(found.group(1)) and tape is not None
+            value = (tape.value if appended else "") + word.value[found.end():]
+            tape = shellcmd.Word(value, value, word.quoted, word.expands or appended and tape.expands,
+                                 word.nested)
+    return tape
+
+
+# The reserved words bash reads where a command starts: what follows one is the command, its
+# assignments first. `function NAME` and `coproc NAME {` name what they open.
+_KEYWORDS = frozenset({"{", "}", "!", "if", "then", "elif", "else", "fi", "while", "until", "do",
+                       "done", "coproc"})
+
+
+def _past_keywords(words: list) -> int:
+    """Where the command begins past the reserved words in front of it; a quoted one is a word."""
+    at = 0
+    while at < len(words) and not words[at].quoted:
+        value = words[at].value
+        if value == "function" or value == "coproc" and at + 2 < len(words) \
+                and words[at + 2].value == "{":
+            at += 2
+        elif value in _KEYWORDS:
+            at += 1
+        else:
+            break
+    return at
 
 
 def _stuck(word, value: str):
