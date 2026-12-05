@@ -61,7 +61,7 @@ def main() -> int:
     parser.add_argument(
         "command", nargs="?", default="status",
         choices=["status", "local", "github", "off", "record-green", "record-run",
-                 "green-covers-tree", "tree-hash", "run"],
+                 "green-covers-tree", "run"],
     )
     parser.add_argument(
         "ran", nargs="?", default="", help="with `record-green`, the command that passed"
@@ -133,15 +133,6 @@ def main() -> int:
         print(f"covered: `{spelled}` was observed green on this tree" if covered
               else f"not covered: `{spelled}` must run again on this tree")
         return 0 if covered else 1
-
-    if args.command == "tree-hash":
-        # The tree a run's green is stamped with, read before the run starts; nothing when
-        # uncommitted work is in it. A hook body from before card 0166 reads it; the current one
-        # leaves it to `run --push`.
-        from claude_bestpractice import evidence
-
-        print(evidence.tree_hash(ctx))
-        return 0
 
     if args.command == "run":
         return ci.run(ctx, push=args.push)

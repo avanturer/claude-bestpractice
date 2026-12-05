@@ -20,7 +20,6 @@ from __future__ import annotations
 import json
 import os
 import shlex
-import shutil
 import stat
 import subprocess
 import sys
@@ -107,10 +106,10 @@ class PushGateCase(RepoCase):
 
     def forget_the_runs(self) -> None:
         """No green and no run on record for any branch, so each line is judged alone."""
-        from claude_bestpractice import evidence, store
+        from claude_bestpractice import evidence, hostos, store
 
         for name in (evidence.GREEN_DIR, evidence.RUN_FILE):
-            shutil.rmtree(store.tier_b(self.ctx(), name), ignore_errors=True)
+            hostos.remove_tree(store.tier_b(self.ctx(), name))
 
     def a_pass_on_record(self) -> bool:
         """Whether any pass is on record for this branch, or the push would skip its check."""
