@@ -531,7 +531,7 @@ def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
         words = founder.words_of(said)
         title = words.splitlines()[0] if words and opens_a_card(said, rec.task_paths) \
             else f"work on {ctx.branch or 'this branch'}"
-        card = plan.add(ctx, title[:plan.MAX_TITLE_CHARS], branch=ctx.branch,
+        card = plan.add(ctx, title, branch=ctx.branch,
                         source=plan.FROM_THE_FOUNDER, opened_by=opener or rec.session_id)
     return plan.hold(ctx, card.id, rec.session_id, ctx.branch)
 

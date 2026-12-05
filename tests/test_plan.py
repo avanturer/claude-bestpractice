@@ -481,7 +481,7 @@ class TestCli(PlanCase):
         self.assertNotIn("Traceback", filed.stderr)
         [card] = plan.load_all(self.ctx())
         self.assertLessEqual(len(card.path.name), len("0001-.md") + plan.MAX_SLUG_CHARS)
-        self.assertEqual("x" * plan.MAX_TITLE_CHARS, card.title, "the slug's cap reached the title")
+        self.assertEqual("x" * 300, card.title, "the slug's cap reached the title")
 
 
 class TestClosingATaskSticksAcrossWorktrees(RepoCase):

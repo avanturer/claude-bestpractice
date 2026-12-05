@@ -118,7 +118,7 @@ def cmd_list(ctx, state: str) -> int:
             note = plan.activity(ctx, task) or (f"waiting: {task.blocker}" if task.blocker else "")
             order = plan.relations(ctx, task)
             both = "; ".join(part for part in (note, order) if part)
-            print(f"  {task.id}  {task.title[:90]}{'  [' + both + ']' if both else ''}")
+            print(f"  {task.id}  {plan.shorten(task.title, 90)}{'  [' + both + ']' if both else ''}")
     counts = plan.summary(ctx)
     # `ready` and not just `next`, because "what can I safely start right now" is the
     # question an implementing session opens with, and a flat count cannot answer it.
