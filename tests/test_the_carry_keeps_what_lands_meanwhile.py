@@ -95,16 +95,13 @@ class TestNoRenameLandsOnANameSomethingHolds(MainAndTree):
         self.assertEqual(["docs/a.md"], sorted(json.loads((self.tree / IGNORED).read_text(encoding="utf-8"))))
         self.assertIn("does not read as a JSON object", "\n".join(migrate.carry_report(done)))
 
-    def test_an_unreadable_aside_is_not_put_back_over_a_file_that_landed(self):
+    def test_an_unreadable_aside_stays_under_its_own_name_and_is_named(self):
+        """Put back under the file's own name, a `--ignore` would read it as none and write over it."""
         aside = self.write(f"{IGNORED}.carry-7", '{"kept": 1,}\n')
-        fresh = json.dumps({"docs/b.md": {"at": "y", "why": "kept"}}) + "\n"
-        self.write(IGNORED, fresh)
-        done = migrate.Carried()
-        migrate._leave_unreadable(self.repo, aside, done)
-        self.assertEqual(fresh, (self.repo / IGNORED).read_text(encoding="utf-8"))
+        done = migrate.carry(resolve(self.tree))
         self.assertEqual('{"kept": 1,}\n', aside.read_text(encoding="utf-8"))
+        self.assertFalse((self.repo / IGNORED).exists())
         self.assertEqual([f"{IGNORED}.carry-7"], done.unreadable)
-
 
 class TrackedOnTheTrunk(RepoCase):
     """After a carry's commit reached the trunk, the main checkout tracks the leave-alone file, and
@@ -153,13 +150,43 @@ class TestAnEditInTheMainCheckout(TrackedOnTheTrunk):
         merged = json.loads((self.tree / IGNORED).read_text(encoding="utf-8"))
         self.assertEqual("said again", merged["docs/a.md"]["why"])
 
-    def test_one_the_tree_changed_itself_keeps_the_trees(self):
+    def test_one_the_tree_changed_itself_keeps_the_trees_and_the_main_file_is_named_and_left(self):
         ours = {"docs/a.md": {"at": "z", "why": "the tree's"}}
         (self.tree / IGNORED).write_text(json.dumps(ours) + "\n", encoding="utf-8")
         migrate.ignore(resolve(self.repo), "docs/a.md", why="said again")
-        migrate.carry(resolve(self.tree))
+        mine = (self.repo / IGNORED).read_bytes()
+        self.assertEqual("", migrate.carry_line(resolve(self.tree)))
+        done = migrate.carry(resolve(self.tree))
         merged = json.loads((self.tree / IGNORED).read_text(encoding="utf-8"))
         self.assertEqual("the tree's", merged["docs/a.md"]["why"])
+        self.assertEqual(mine, (self.repo / IGNORED).read_bytes())
+        self.assertEqual([], sorted(p.name for p in (self.repo / TIER_A).glob("*.carry-*")))
+        said = "\n".join(migrate.carry_report(done))
+        self.assertIn("differ from this tree's own", said)
+        self.assertIn("docs/a.md", said)
+
+    def test_one_the_trees_branch_committed_keeps_the_trees_and_the_main_file_is_left(self):
+        ours = {"docs/a.md": {"at": "z", "why": "the tree's"}}
+        (self.tree / IGNORED).write_text(json.dumps(ours) + "\n", encoding="utf-8")
+        git(["commit", "-qam", "the tree's own"], self.tree)
+        migrate.ignore(resolve(self.repo), "docs/a.md", why="said again")
+        mine = (self.repo / IGNORED).read_bytes()
+        migrate.carry(resolve(self.tree))
+        self.assertEqual("the tree's", json.loads((self.tree / IGNORED).read_text(encoding="utf-8"))["docs/a.md"]["why"])
+        self.assertEqual(mine, (self.repo / IGNORED).read_bytes())
+
+    def test_a_tree_branched_before_the_trunk_changed_an_entry_takes_the_main_checkouts_new_one(self):
+        """Review round 3: the tree's value was judged against the MAIN checkout's commit, so a tree
+        branched before the trunk moved looked like it had changed the entry, and the founder's
+        new reason was dropped while the main file was put back."""
+        self.write(IGNORED, json.dumps({"docs/a.md": {"at": "2", "why": "v2"}}, indent=2, sort_keys=True) + "\n")
+        self.commit("the trunk moves on")
+        v2 = (self.repo / IGNORED).read_bytes()
+        migrate.ignore(resolve(self.repo), "docs/a.md", why="v3 founder")
+        done = migrate.carry(resolve(self.tree))
+        self.assertEqual("v3 founder", json.loads((self.tree / IGNORED).read_text(encoding="utf-8"))["docs/a.md"]["why"])
+        self.assertEqual(v2, (self.repo / IGNORED).read_bytes())
+        self.assertIn("put back to its commit", "\n".join(migrate.carry_report(done)))
 
     def test_an_edit_that_drops_a_committed_decision_is_named_and_left(self):
         dropped = json.dumps({"docs/b.md": {"at": "y", "why": "kept"}}) + "\n"
@@ -168,7 +195,9 @@ class TestAnEditInTheMainCheckout(TrackedOnTheTrunk):
         done = migrate.carry(resolve(self.tree))
         self.assertEqual(dropped, (self.repo / IGNORED).read_text(encoding="utf-8"))
         self.assertEqual(self.as_committed, (self.tree / IGNORED).read_bytes())
-        self.assertIn(IGNORED, "\n".join(migrate.carry_report(done)))
+        said = "\n".join(migrate.carry_report(done))
+        self.assertIn(IGNORED, said)
+        self.assertIn("its additions too", said)
 
     def test_an_edit_that_does_not_read_is_named_and_left(self):
         bad = '{"docs/a.md": {"why": "kept"},}\n'
@@ -197,6 +226,46 @@ class TestAnEditInTheMainCheckout(TrackedOnTheTrunk):
         self.assertEqual("", self.status())
         self.assertEqual(["docs/a.md", "docs/c.md"],
                          sorted(json.loads((self.tree / IGNORED).read_text(encoding="utf-8"))))
+
+
+class TestThePutBack(TrackedOnTheTrunk):
+    def test_a_ignore_that_landed_first_is_set_aside_and_the_commit_put_back(self):
+        folder = self.repo / TIER_A
+        landed = json.dumps({"docs/l.md": {"at": "l", "why": "landed"}}) + "\n"
+        self.write(IGNORED, landed)
+        self.assertTrue(migrate._put_back_decisions(folder, self.as_committed))
+        self.assertEqual(self.as_committed, (self.repo / IGNORED).read_bytes())
+        asides = list(folder.glob(f"{migrate.IGNORED}.carry-*"))
+        self.assertEqual([landed], [p.read_text(encoding="utf-8") for p in asides])
+        self.assertEqual([], [p.name for p in folder.iterdir() if p.name.startswith(".")])
+
+
+class TestAnUntrackedFileTheTreeAlreadyHolds(MainAndTree):
+    """Review round 3: moved aside, nothing joined, the aside deleted, and the carry said "nothing to
+    carry"."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.tree / IGNORED).write_text(json.dumps({"docs/a.md": {"at": "t", "why": "the tree's"}}) + "\n",
+                                         encoding="utf-8")
+
+    def test_the_removal_is_said(self):
+        (self.repo / IGNORED).write_text((self.tree / IGNORED).read_text(encoding="utf-8"), encoding="utf-8")
+        done = migrate.carry(resolve(self.tree))
+        self.assertFalse((self.repo / IGNORED).exists())
+        said = "\n".join(migrate.carry_report(done))
+        self.assertNotIn("nothing to carry", said)
+        self.assertIn("main checkout's copy removed", said)
+
+    def test_a_value_the_trees_won_over_is_named(self):
+        self.write(IGNORED, json.dumps({"docs/a.md": {"at": "m", "why": "the main checkout's"}}) + "\n")
+        done = migrate.carry(resolve(self.tree))
+        self.assertFalse((self.repo / IGNORED).exists())
+        self.assertEqual("the tree's", json.loads((self.tree / IGNORED).read_text(encoding="utf-8"))["docs/a.md"]["why"])
+        said = "\n".join(migrate.carry_report(done))
+        self.assertIn("main checkout's copy removed", said)
+        self.assertIn("docs/a.md", said)
+        self.assertIn("the main checkout's", said)
 
 
 class TestASetLandingMeanwhile(MainAndTree):
