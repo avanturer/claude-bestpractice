@@ -1186,9 +1186,11 @@ def _inside_a_pull_request(ctx: GitContext, branches: list[str]) -> set[str]:
     Agents' branches merged locally into one branch whose pull request was squash-merged stay
     `--no-merged` to the trunk for good, and the start named them as abandoned, advising a pull
     request for each (#514). A merged record's head is the one kept at its settling
-    (`MERGED_HEAD`), the branch's ref where it has none. Not an open one's: a branch standing on
-    an open pull request's commits has arrived nowhere yet, and the line still names it; nor one
-    closed unmerged, which carried nothing in.
+    (`MERGED_HEAD`); a record with none hides nothing. Its branch's ref is not the head the merge
+    took in: one that moved after the merge hid a branch cut from commits no pull request ever
+    held (#523). Not an open one's: a branch standing on an open pull request's commits has
+    arrived nowhere yet, and the line still names it; nor one closed unmerged, which carried
+    nothing in.
     Two git calls at most, none where no branch is asked about or no record has a head.
     """
     from .gitctx import _run
@@ -1197,10 +1199,9 @@ def _inside_a_pull_request(ctx: GitContext, branches: list[str]) -> set[str]:
         return set()
     rows = [row for row in _records(ctx).values() if row.get("state") == MERGED]
     heads = {str(row[MERGED_HEAD]) for row in rows if _SHA.fullmatch(str(row.get(MERGED_HEAD) or ""))}
+    if not heads:
+        return set()
     try:
-        heads |= set(_tips(ctx, [row for row in rows if not row.get(MERGED_HEAD)]).values())
-        if not heads:
-            return set()
         # A head git no longer has, its branch deleted and collected, refuses the whole
         # `for-each-ref`: only the heads git still has are asked about.
         present = _run(["rev-list", "--no-walk", "--ignore-missing", *sorted(heads)],
