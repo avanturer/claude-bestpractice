@@ -213,12 +213,151 @@ def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth
         # A `-C` directory is resolved from where git starts, the rest from where it moves to. A
         # `-C` is no act on its directory for a subcommand that leaves every file as it is.
         acts_on = [] if moves and _reads_what_it_names(argv) else moves
+        written = _what_a_copy_writes(run)
+        asked = run[1 + 2 * len(moves):] if written is None else written
         named = next((word.value for word, at in acts_on if _is_guarded(word, at, guarded)), "") or \
-            next((said.value for word in run[1 + 2 * len(moves):] for said in _as_said(word)
+            next((said.value for word in asked for said in _as_said(word)
                   if _is_guarded(said, where, guarded)), "")
         if named:
             return named
     return ""
+
+
+def _what_a_copy_writes(run: list) -> list | None:
+    """The words of a `cp` or a `tar -c` that are not only its sources, which it reads: its
+    destination, its archive, its options. None for any other command, and for one that also acts
+    on its sources (`cp` linking to them, `tar` deleting them or running a program), whose every
+    word is asked about (card 0186, #510: `cp -a .claude/claude-bestpractice/. <outside>`)."""
+    program = shellcmd.program_name(run[0].value) if run else ""
+    if program == "cp":
+        return _cp_writes(run)
+    if program in ("tar", "gtar", "bsdtar"):
+        return _tar_create_writes(run)
+    return None
+
+
+def _stuck(word, value: str):
+    """A value glued to its short option (`-t<dir>`) as a word of its own."""
+    return shellcmd.Word(value, value, word.quoted, word.expands, word.nested)
+
+
+# `cp`'s options that make its destination its source's other name, and its short ones that
+# take a value, stuck to them or as the next word.
+_CP_LINKS = ("--link", "--symbolic-link")
+_CP_LINK_LETTERS = "ls"
+_CP_VALUED_LETTERS = "tS"
+
+
+def _cp_writes(run: list) -> list | None:
+    """Every word of a `cp` but its sources: where `-t` points or its last operand, and its
+    options. None when it links rather than copies (`-l`, `-s`): a link is the file itself."""
+    asked, operands, into, at = [], [], False, 1
+    while at < len(run):
+        word, at = run[at], at + 1
+        value = word.value
+        if value == "--":
+            operands += run[at:]
+            break
+        if value.startswith("--"):
+            if shellcmd.is_door(value, _CP_LINKS):
+                return None
+            into = into or shellcmd.is_door(value, ("--target-directory",))
+            asked.append(word)
+            if "=" not in value and shellcmd.is_door(value, ("--target-directory", "--suffix")) \
+                    and at < len(run):
+                asked.append(run[at])
+                at += 1
+            continue
+        if not value.startswith("-") or value == "-":
+            operands.append(word)
+            continue
+        asked.append(word)
+        for index, letter in enumerate(value[1:], 2):
+            if letter in _CP_LINK_LETTERS:
+                return None
+            if letter in _CP_VALUED_LETTERS:
+                into = into or letter == "t"
+                if value[index:]:
+                    asked.append(_stuck(word, value[index:]))
+                elif at < len(run):
+                    asked.append(run[at])
+                    at += 1
+                break
+    return asked + ([] if into else operands[-1:])
+
+
+# `tar`'s short options that take a value; of those, the ones whose value it reads (`-C`,
+# `-T`, `-X`), and the ones that run a program (GNU `-I`, `-F`; bsdtar's `-I` is `-T`).
+_TAR_VALUED = "bCfFgHIKLNTVX"
+_TAR_READ_LETTERS = "CTX"
+_TAR_RUN_LETTERS = "IF"
+_TAR_MODE_LETTERS = "Acdrtux"
+_TAR_READS = ("--directory", "--files-from", "--exclude-from")
+_TAR_WRITES = ("--file", "--listed-incremental", "--index-file", "--volno-file")
+# What deletes its sources or runs a program, and every mode but create, by any prefix GNU takes.
+_TAR_ACTS = ("--remove-files", "--use-compress-program", "--info-script", "--new-volume-script",
+             "--to-command", "--checkpoint-action", "--rsh-command", "--rmt-command",
+             "--extract", "--get", "--list", "--append", "--update", "--catenate",
+             "--concatenate", "--delete", "--diff", "--compare", "--test-label")
+
+
+def _tar_create_writes(run: list) -> list | None:
+    """Every word of a `tar` that creates an archive but its members and the directories and lists
+    it reads them from: its archive, its snapshot, its options. None for any other mode, and for one
+    that deletes what it archives or runs a program."""
+    asked, operands, modes, at = [], [], set(), 1
+    # The old style's first word is a cluster with no dash, whose values follow it in order.
+    pending: list[str] = []
+    if at < len(run) and not run[at].value.startswith("-"):
+        letters, at = run[at].value, at + 1
+        modes.update(letter for letter in letters if letter in _TAR_MODE_LETTERS)
+        pending = [letter for letter in letters if letter in _TAR_VALUED]
+    for letter in pending:
+        if letter in _TAR_RUN_LETTERS:
+            return None
+        if at < len(run):
+            if letter not in _TAR_READ_LETTERS:
+                asked.append(run[at])
+            at += 1
+    while at < len(run):
+        word, at = run[at], at + 1
+        value = word.value
+        if value == "--":
+            operands += run[at:]
+            break
+        if value.startswith("--"):
+            if shellcmd.is_door(value, _TAR_ACTS):
+                return None
+            if shellcmd.is_door(value, ("--create",)):
+                modes.add("c")
+            read = shellcmd.is_door(value, _TAR_READS) and not shellcmd.is_door(value, _TAR_WRITES)
+            if not read:
+                asked.append(word)
+            if "=" not in value and shellcmd.is_door(value, _TAR_READS + _TAR_WRITES) \
+                    and at < len(run):
+                if not read:
+                    asked.append(run[at])
+                at += 1
+            continue
+        if not value.startswith("-") or value == "-":
+            operands.append(word)
+            continue
+        asked.append(word)
+        for index, letter in enumerate(value[1:], 2):
+            if letter in _TAR_MODE_LETTERS:
+                modes.add(letter)
+            if letter in _TAR_RUN_LETTERS:
+                return None
+            if letter in _TAR_VALUED:
+                if value[index:]:
+                    if letter not in _TAR_READ_LETTERS:
+                        asked.append(_stuck(word, value[index:]))
+                elif at < len(run):
+                    if letter not in _TAR_READ_LETTERS:
+                        asked.append(run[at])
+                    at += 1
+                break
+    return asked if modes == {"c"} else None
 
 
 def _as_said(word) -> list:
