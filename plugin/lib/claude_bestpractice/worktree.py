@@ -659,14 +659,19 @@ def _lag(tree: Path, trunk: str) -> tuple[int, int]:
     return int(numbers[0]), int(numbers[1])
 
 
-# One fetch of the trunk after a merge, inside pr-opened's fifteen seconds, which may already have
-# spent ten asking GitHub whether the merge is its own (decision 0187).
+# One fetch of the trunk after a merge, at most this long and never past the deadline pr-opened
+# passes down: its fifteen seconds may already have gone ten on asking GitHub whether the merge is
+# its own (decision 0187).
 _FETCH_SECONDS = 4.0
-# The fast-forward itself: a merge's few files. Stopped with SIGTERM past it, so git drops its locks.
+# The least time left before the deadline that a fast-forward is started with: a merge's few files.
+# One stopped part way, past the deadline, leaves part of the new trunk written over the old HEAD
+# and the next follow refused over the files it changed, so with less left none is started.
 _FOLLOW_SECONDS = 8.0
+# The clock the deadline is read on; tests patch it.
+_clock = time.monotonic
 
 
-def follow_the_trunk(ctx: GitContext, others: list) -> str:
+def follow_the_trunk(ctx: GitContext, others: list, deadline: float | None = None) -> str:
     """Bring the clone's trunk level with GitHub's after a merge the gate let through: one fetch
     of it, then a fast-forward of the local branch, in the tree that has it out or, where none
     has, of the ref alone. What stops it, for the chat that merged; "" where it followed, was
@@ -680,12 +685,19 @@ def follow_the_trunk(ctx: GitContext, others: list) -> str:
     Never over a commit the trunk lacks, never over a change to a tracked file, staged or not,
     and never over an untracked or ignored file the trunk would write. With GitHub out of reach
     the trunk followed is the one this clone last fetched.
+
+    `deadline`, on `_clock`, is when the hook that runs this must be done with it: the fetch gets
+    what is left of it, up to `_FETCH_SECONDS`, and a fast-forward in a tree is started only
+    with `_FOLLOW_SECONDS` left, and then gets all of it. None: the fetch's and the merge's own
+    times, from now.
     """
     found = the_trunk(ctx)
     name, remote = found.name, found.remote
     if not name or not remote:
         return ""
-    _fetch_the_trunk(ctx, name, remote)
+    if deadline is None:
+        deadline = _clock() + _FETCH_SECONDS + _FOLLOW_SECONDS
+    _fetch_the_trunk(ctx, name, remote, min(_FETCH_SECONDS, deadline - _clock()))
     ahead, behind = _branch_lag(main_checkout(ctx), name, remote)
     if not behind:
         return ""
@@ -697,20 +709,20 @@ def follow_the_trunk(ctx: GitContext, others: list) -> str:
                  if branch == name and state != _PRUNABLE), None)
     if tree is None:
         return _move_the_ref(ctx, name, remote, stays)
-    return _follow_in(ctx, tree, remote, stays, others)
+    return _follow_in(ctx, tree, remote, stays, others, deadline)
 
 
-def _fetch_the_trunk(ctx: GitContext, name: str, remote: str) -> None:
+def _fetch_the_trunk(ctx: GitContext, name: str, remote: str, seconds: float) -> None:
     """One fetch of the trunk into `remote`, from the main checkout, never prompting, stopped
-    with SIGTERM past `_FETCH_SECONDS` so git drops its locks. Whatever it answers, the trunk
-    followed is the one this clone then holds."""
+    with SIGTERM past `seconds` so git drops its locks; none with no time left. Whatever it
+    answers, the trunk followed is the one this clone then holds."""
     from . import mergecheck
 
     origin = remote[:-len(name) - 1] if remote.endswith("/" + name) else ""
     if origin:
         mergecheck._run(replace(ctx, worktree_root=main_checkout(ctx)),
                         ["git", "fetch", "-q", "--no-tags", origin,
-                         f"+refs/heads/{name}:refs/remotes/{remote}"], _FETCH_SECONDS, None)
+                         f"+refs/heads/{name}:refs/remotes/{remote}"], seconds, None)
 
 
 def _branch_lag(where: Path, name: str, remote: str) -> tuple[int, int]:
@@ -726,34 +738,50 @@ def _branch_lag(where: Path, name: str, remote: str) -> tuple[int, int]:
     return int(numbers[0]), int(numbers[1])
 
 
-def _follow_in(ctx: GitContext, tree: Path, remote: str, stays: str, others: list) -> str:
-    """Fast-forward `tree`, which has the trunk out, to `remote`; why not, or ""."""
-    from . import mergecheck
-
+def _follow_in(ctx: GitContext, tree: Path, remote: str, stays: str, others: list,
+               deadline: float) -> str:
+    """Fast-forward `tree`, which has the trunk out, to `remote` before `deadline`; why not,
+    or ""."""
     held = hostos.resolve(tree)
     there = [record.session_id for record in others if hostos.resolve(Path(record.worktree)) == held]
     if there:
         return (f"{stays}: another chat's session ({there[0]}) is in {tree}, which has it out, "
                 "and its files would change under it. A session starting there with none other "
                 "in it, or the next merge, brings it level.")
-    changed = _changed_tracked(tree)
+    command = f"`git -C {tree} merge --ff-only {remote}`"
+    late = (f"{stays}: too little of the merge hook's time was left to finish {command}, so it was "
+            "not started. Run it, or the next merge, or a session starting there with none other "
+            "in it, brings it level.")
+    changed = _changed_tracked(tree, deadline - _clock())
     if changed is None:
-        return ""
+        return late if _clock() >= deadline else ""
     if changed:
         return (f"{stays}: {tree} holds uncommitted changes to {', '.join(changed[:3])}"
                 f"{' and more' if len(changed) > 3 else ''}. Commit or set them aside, then "
                 f"`git -C {tree} merge --ff-only {remote}`.")
+    # Never started where it could not finish: the status above spent some of the time.
+    left = deadline - _clock()
+    if left < _FOLLOW_SECONDS:
+        return late
+    reason = _fast_forward(ctx, tree, remote, left)
+    return f"{stays}: {command} was refused: {reason}" if reason else ""
+
+
+def _fast_forward(ctx: GitContext, tree: Path, remote: str, seconds: float) -> str:
+    """`git merge --ff-only` of `remote` in `tree`, stopped with SIGTERM past `seconds`; why
+    git did not, or "" where it did."""
+    from . import mergecheck
+
     # `--no-overwrite-ignore`, as 0061: git writes over an ignored file the trunk now tracks
     # without a word, and refuses over an untracked one.
     merged = mergecheck._run(replace(ctx, worktree_root=Path(tree)),
                              ["git", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet",
-                              remote], _FOLLOW_SECONDS, None)
+                              remote], seconds, None)
     if merged is not None and merged.returncode == 0:
         return ""
     said = merged.stderr if merged is not None else ""
     reason = next((line for line in said.splitlines() if line.strip()), "it did not finish in time")
-    return (f"{stays}: `git -C {tree} merge --ff-only {remote}` was refused: "
-            f"{reason.strip()[:160]}")
+    return reason.strip()[:160]
 
 
 def _move_the_ref(ctx: GitContext, name: str, remote: str, stays: str) -> str:
@@ -778,14 +806,15 @@ def _move_the_ref(ctx: GitContext, name: str, remote: str, stays: str) -> str:
     return f"{stays}: `git update-ref refs/heads/{name}` was refused: {reason.strip()[:160]}"
 
 
-def _changed_tracked(tree: Path | str) -> list[str] | None:
+def _changed_tracked(tree: Path | str, seconds: float = 30.0) -> list[str] | None:
     """The tracked files `tree` holds a change to, staged or not, conflicted or deleted; None
-    where git cannot say. Untracked files are not counted: git refuses a fast-forward over one
-    it would write, and a main checkout carrying `.claude/` would otherwise never move."""
+    where git cannot say within `seconds`. Untracked files are not counted: git refuses a
+    fast-forward over one it would write, and a main checkout carrying `.claude/` would otherwise
+    never move."""
     try:
         proc = subprocess.run(["git", "status", "--porcelain", "-z", "--untracked-files=no"],
                               cwd=str(tree), capture_output=True, encoding="utf-8",
-                              errors="surrogateescape", timeout=30, env=quiet_env())
+                              errors="surrogateescape", timeout=seconds, env=quiet_env())
     except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:

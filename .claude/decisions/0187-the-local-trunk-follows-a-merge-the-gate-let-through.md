@@ -33,6 +33,15 @@ on code the trunk had replaced.
 - **A `migrate._REPAIRS` step.** What lags is the founder's committed files, which no repair
   rewrites; the next merge, or 0061 at the next start in the main checkout, brings it level.
 
+## Within the hook's time
+pr-opened hands down a deadline (`pullrequest.follow_deadline`: its start plus hooks.json's 15 s,
+less 2 s kept for what follows the follow). The fetch gets what is left of it, at most 4 s; a
+fast-forward in a tree is started only with 8 s left (`worktree._FOLLOW_SECONDS`), and then gets
+all of it, since one stopped part way leaves part of the new trunk over the old HEAD and the next
+follow refused over those files. With less left the chat is told the merge was not started. The
+ref alone, where no tree has the trunk out, is one atomic `update-ref` and moves whatever is left.
+
 ## Cost accepted
 The main checkout's files change at a merge, not only at a start there. A merge that spent ten
-seconds asking GitHub may run out of the hook's fifteen first; the trunk then follows later.
+seconds asking GitHub leaves too little for the fast-forward; the trunk then follows at the next
+merge, or at a session start in the main checkout.
