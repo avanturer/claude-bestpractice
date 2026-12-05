@@ -228,6 +228,24 @@ class TestAnEditInTheMainCheckout(TrackedOnTheTrunk):
                          sorted(json.loads((self.tree / IGNORED).read_text(encoding="utf-8"))))
 
 
+class TestAnAsideCarryWouldOnlyName(TrackedOnTheTrunk):
+    """An aside kept because the clash showed only after it was set aside: the start named
+    `claude-bp carry` at every start, and carry could not move it."""
+
+    def test_the_start_stays_quiet_and_the_carry_names_it(self):
+        ours = {"docs/a.md": {"at": "z", "why": "the tree's"}}
+        (self.tree / IGNORED).write_text(json.dumps(ours) + "\n", encoding="utf-8")
+        mine = json.dumps({"docs/a.md": {"at": "m", "why": "said again"}}) + "\n"
+        aside = self.write(f"{IGNORED}.carry-0123abcd", mine)
+        self.assertEqual("", migrate.carry_line(resolve(self.tree)))
+        done = migrate.carry(resolve(self.tree))
+        self.assertEqual(mine, aside.read_text(encoding="utf-8"))
+        self.assertEqual("the tree's", json.loads((self.tree / IGNORED).read_text(encoding="utf-8"))["docs/a.md"]["why"])
+        said = "\n".join(migrate.carry_report(done))
+        self.assertIn(f"{IGNORED}.carry-0123abcd (docs/a.md)", said)
+        self.assertEqual("", migrate.carry_line(resolve(self.tree)))
+
+
 class TestThePutBack(TrackedOnTheTrunk):
     def test_a_ignore_that_landed_first_is_set_aside_and_the_commit_put_back(self):
         folder = self.repo / TIER_A

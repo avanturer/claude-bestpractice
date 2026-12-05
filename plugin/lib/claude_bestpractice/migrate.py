@@ -1394,16 +1394,18 @@ def _main_decisions(main: Path, sides: _Sides) -> str:
 
 def _ignore_decisions_carriable(main: Path, tree: Path) -> bool:
     """Whether a carry would take anything of the main checkout's leave-alone decisions: its own
-    file is one to take, or some aside there reads, and this tree's own file, where it has one,
-    reads too."""
+    file is one to take, or some aside there reads and holds no change this tree changed too (one
+    that does, carry keeps and only names: the start would name the command at every start for
+    good), and this tree's own file, where it has one, reads too."""
     folder, own = main / store.TIER_A_DIRNAME, tree / store.TIER_A_DIRNAME / IGNORED
     record = _decisions_in(own) if hostos.exists(own) else {}
     if record is None:
         return False
-    if _main_decisions(main, _Sides(record, tree, main)) == "take":
+    sides = _Sides(record, tree, main)
+    if _main_decisions(main, sides) == "take":
         return True
-    return any(_decisions_in(path) is not None for path in folder.glob(f"{IGNORED}.carry-*")
-               if hostos.exists(path))
+    return any(_decisions_in(path) is not None and not sides.differing(path)
+               for path in folder.glob(f"{IGNORED}.carry-*") if hostos.exists(path))
 
 
 def _aside(folder: Path) -> None:
