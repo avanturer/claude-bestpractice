@@ -1613,6 +1613,23 @@ def _carried_lines(done: Carried) -> list[str]:
     return lines
 
 
+def _differing_lines(done: Carried) -> list[str]:
+    """What the carry left because the tree changed the same decision: the main checkout's file,
+    put back by `git checkout --` once settled; an aside, which git does not track and so refuses
+    that, deleted by hand."""
+    asides = [entry for entry in done.differing if ".carry-" in entry.split(" (")[0]]
+    files = [entry for entry in done.differing if entry not in asides]
+    said = "left as it is, decision(s) it changed differ from this tree's own changes to them"
+    lines = []
+    if files:
+        lines.append(f"{said}: {', '.join(files)}; settle each in this tree's copy, then "
+                     "`git checkout -- <path>` in the main checkout")
+    if asides:
+        lines.append(f"{said}: {', '.join(asides)}; settle each in this tree's copy, then delete "
+                     "that aside file by hand")
+    return lines
+
+
 def _left_lines(done: Carried) -> list[str]:
     """What the carry left, and why."""
     from . import config
@@ -1629,10 +1646,7 @@ def _left_lines(done: Carried) -> list[str]:
                      f"{', '.join(done.dropping)}; a removal reaches a commit only from a worktree: "
                      "make the removal, and its additions too, in this tree's copy, then "
                      "`git checkout -- <path>` in the main checkout")
-    if done.differing:
-        lines.append(f"left as it is, decision(s) it changed differ from this tree's own changes to "
-                     f"them: {', '.join(done.differing)}; settle each in this tree's copy, then "
-                     "`git checkout -- <path>` in the main checkout")
+    lines += _differing_lines(done)
     if done.staged_edit:
         lines.append(f"left as it is, an edit of it is staged in the main checkout: "
                      f"{', '.join(done.staged_edit)}; nothing committed there reaches a pull request: "

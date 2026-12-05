@@ -245,6 +245,16 @@ class TestAnAsideCarryWouldOnlyName(TrackedOnTheTrunk):
         self.assertIn(f"{IGNORED}.carry-0123abcd (docs/a.md)", said)
         self.assertEqual("", migrate.carry_line(resolve(self.tree)))
 
+    def test_the_hand_step_for_the_aside_is_to_delete_it_not_git_checkout(self):
+        """`git checkout --` refuses an untracked file: the aside is deleted by hand once settled."""
+        (self.tree / IGNORED).write_text(json.dumps({"docs/a.md": {"at": "z", "why": "the tree's"}}) + "\n",
+                                         encoding="utf-8")
+        self.write(f"{IGNORED}.carry-0123abcd", json.dumps({"docs/a.md": {"at": "m", "why": "again"}}) + "\n")
+        line = next(line for line in migrate.carry_report(migrate.carry(resolve(self.tree)))
+                    if ".carry-0123abcd" in line)
+        self.assertNotIn("git checkout", line)
+        self.assertIn("delete that aside file by hand", line)
+
 
 class TestThePutBack(TrackedOnTheTrunk):
     def test_a_ignore_that_landed_first_is_set_aside_and_the_commit_put_back(self):
