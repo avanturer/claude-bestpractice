@@ -129,11 +129,17 @@ def cmd_status(ctx) -> int:
 
     # The repository's housekeeping, never injected into a session (card 0101): what the last
     # session start here found, and the trees nobody is in and a session's scratch TODO file,
-    # worked out now (decision 0182).
-    kept = board.housekeeping(ctx)
+    # worked out now (decision 0182). Each under its own heading (card 0161): read under one, a
+    # notice true when the last start ran looked as current as one true now.
+    kept, ago = board.saved_housekeeping(ctx)
     if kept:
-        heading("HOUSEKEEPING")
+        heading(f"HOUSEKEEPING — saved by the last session start{f', {ago}' if ago else ''}")
         for note in kept:
+            print(f"  {note}")
+    live = board.live_housekeeping(ctx)
+    if live:
+        heading("HOUSEKEEPING — worked out now")
+        for note in live:
             print(f"  {note}")
 
     # What only the founder can settle. A session start says it once (#427); this says it
