@@ -178,6 +178,16 @@ class TestAnEditInTheMainCheckout(TrackedOnTheTrunk):
         self.assertEqual(bad, (self.repo / IGNORED).read_text(encoding="utf-8"))
         self.assertIn("does not read as a JSON object", "\n".join(migrate.carry_report(done)))
 
+    def test_an_edit_staged_in_the_main_checkout_is_named_and_left(self):
+        migrate.ignore(resolve(self.repo), "docs/b.md")
+        git(["add", "--", IGNORED], self.repo)
+        staged = (self.repo / IGNORED).read_bytes()
+        done = migrate.carry(resolve(self.tree))
+        self.assertEqual(staged, (self.repo / IGNORED).read_bytes())
+        self.assertEqual(f"M  {IGNORED}", git(["status", "--porcelain", "--", IGNORED], self.repo))
+        self.assertEqual(self.as_committed, (self.tree / IGNORED).read_bytes())
+        self.assertIn(f"staged in the main checkout: {IGNORED}", "\n".join(migrate.carry_report(done)))
+
     def test_a_clean_file_is_not_touched_by_a_carry_of_an_aside(self):
         self.write(f"{IGNORED}.carry-5", json.dumps({"docs/c.md": {"at": "c", "why": "kept"}}) + "\n")
         before = os.stat(self.repo / IGNORED)
