@@ -1766,12 +1766,17 @@ class Orphans(NamedTuple):
 # the statement go in its environment, never on a command line or in what is printed.
 _DRIVERS = ("psycopg", "psycopg2")
 _THROUGH_THE_DRIVER = (
-    "import os\n"
-    "try:\n    import psycopg as driver\nexcept ImportError:\n    import psycopg2 as driver\n"
-    "with driver.connect(os.environ['CLAUDE_BP_DSN'], connect_timeout=5) as connection:\n"
-    "    cursor = connection.cursor()\n"
-    "    cursor.execute(os.environ['CLAUDE_BP_SQL'])\n"
-    "    print('\\n'.join(str(row[0]) for row in cursor.fetchall()))\n")
+    "import os, sys\n"
+    "try:\n"
+    "    try:\n        import psycopg as driver\n    except ImportError:\n"
+    "        import psycopg2 as driver\n"
+    "    with driver.connect(os.environ['CLAUDE_BP_DSN'], connect_timeout=5) as connection:\n"
+    "        cursor = connection.cursor()\n"
+    "        cursor.execute(os.environ['CLAUDE_BP_SQL'])\n"
+    "        print('\\n'.join(str(row[0]) for row in cursor.fetchall()))\n"
+    # The exception's first line: a traceback's last is a continuation, or the URL itself.
+    "except Exception as exc:\n"
+    "    sys.exit((str(exc).strip().splitlines() or [type(exc).__name__])[0])\n")
 
 
 def python_with_a_driver(ctx: GitContext) -> str:
@@ -1795,7 +1800,7 @@ def python_with_a_driver(ctx: GitContext) -> str:
 
 def _through(python: str, dsn: str, sql: str) -> tuple[bool, str]:
     """Run one statement through `python`'s driver. (answered, what it printed or the last line
-    of what it said instead)."""
+    of what it said instead, `dsn`'s password taken out)."""
     try:
         done = subprocess.run(
             [python, "-c", _THROUGH_THE_DRIVER], capture_output=True,
@@ -1806,7 +1811,23 @@ def _through(python: str, dsn: str, sql: str) -> tuple[bool, str]:
         return False, str(exc)
     if done.returncode == 0:
         return True, done.stdout.strip()
-    return False, (done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]
+    return False, _without_password(
+        (done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1], dsn)
+
+
+def _without_password(text: str, dsn: str) -> str:
+    """`text` with `dsn`'s password, as written and decoded, taken out. Read up to the first `@`
+    and up to the last, since a URL the driver could not parse may hold one unescaped in either
+    (card 0202)."""
+    from urllib.parse import unquote
+
+    rest = dsn.partition("://")[2]
+    secrets = {found for userinfo in (rest.partition("@")[0], rest.rpartition("@")[0])
+               for password in [userinfo.partition(":")[2]] for found in (password, unquote(password))
+               if found}
+    for secret in sorted(secrets, key=len, reverse=True):
+        text = text.replace(secret, "***")
+    return text
 
 
 def orphaned_databases(ctx: GitContext, python: str = "") -> Orphans:
