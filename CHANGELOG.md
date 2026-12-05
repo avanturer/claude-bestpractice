@@ -14,6 +14,9 @@ Found by the final fuddy check on 2.30.1 and the you_kassa_mcp cleanup (05.12 13
 - **A gate message that reports a success carries no refusal footer** (card 0192, #518): removing the session's own tree said "done" and then "A GATE refused this"; it is no longer saved as a refusal either, and the processes it stopped are named with their pids.
 - **sweep prints every branch it deletes with its sha, and a tree a chat only visited does not stay silently** (card 0193, #515, #516).
 
+- **Review fixes before release:** an unknown long option after a `cp` destination (`--sparse always`, `--no-preserve mode`) or a tar letter GNU tar and bsdtar read apart (`H`, `L`, `s`) sends the line back to word-by-word judging, so a write into the state cannot hide behind it (card 0186); `claude-bp database --orphans` gives a drop command only for databases this clone has a record of (a Tier B list of names its trees carried), and lists other pattern matches as "may be another clone's" with none (card 0189).
+- **A value stuck to a short option is judged as the path it names** (card 0194, predates 2.30): `bsdtar -cHf<state>/config.json` and `cp -st<state>` wrote into the plugin's state unrefused; on the word-by-word path each tail after an option letter is now judged too (decision 0141 revised).
+
 ## v2.30.1
 
 Found by reading the you_kassa_mcp night chat (05.12 00:08-11:34 MSK, 60 agents) and by upgrading fuddy to 2.30.0 by hand (05.12 11:40 MSK on).
