@@ -49,6 +49,9 @@ BLOCK_SAID = "_last_block_said"
 LET_GO_TREE = "_let_go_tree"
 LET_GO_SAID = "_let_go_said"
 LET_GO_AT = "_let_go_at"
+# The line naming the card that now holds what the session wrote, kept until a Stop lets the turn
+# end and shows it: one that refuses says nothing of it (card 0167).
+BOARD_UNSHOWN = "_board_line_unshown"
 
 # How long a tree that was let go stays let go. The bound decision 0013 puts on a remembered
 # failure, for the same reason: a suite failing on something outside the tree — a database,
@@ -118,6 +121,24 @@ def _let_go(ctx, rec: sessions.SessionRecord, seen: str, said: str) -> None:
     rec.tool_signatures[LET_GO_SAID] = _as_remembered(said)
     rec.tool_signatures[LET_GO_AT] = time.time()
     sessions.touch(ctx, rec.session_id, tool_signatures=dict(rec.tool_signatures))
+
+
+def _keep_the_board_line(ctx, rec: sessions.SessionRecord, line: str) -> None:
+    """Keep `line` for the Stop that lets the turn end. Put on the board before this Stop knows
+    whether it refuses, it was lost on a refusal: the next Stop found nothing loose to say (card
+    0167, review). Kept on `rec` too, so a `_bump_blocks` later in this Stop writes it back."""
+    if not line:
+        return
+    kept = [said for said in str(rec.tool_signatures.get(BOARD_UNSHOWN) or "").splitlines()
+            if said and said != line]
+    rec.tool_signatures[BOARD_UNSHOWN] = "\n".join([*kept, line][-SHOWN:])
+    sessions.touch(ctx, rec.session_id, tool_signatures=dict(rec.tool_signatures))
+
+
+def _the_board_line(rec: sessions.SessionRecord) -> str:
+    """The lines kept for a turn that ends, taken off `rec`: the `_bump_blocks` every exit that
+    lets the turn end makes next writes the record without them, so each is said once."""
+    return str(rec.tool_signatures.pop(BOARD_UNSHOWN, "") or "")
 
 
 def _let_go_already(rec: sessions.SessionRecord, seen: str) -> bool:
@@ -240,7 +261,7 @@ def _closed_the_tree(ctx, rec: sessions.SessionRecord, cfg, shell: str) -> tuple
 
 
 def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
-           at_work: list | None = None, board: str = "") -> None:
+           at_work: list | None = None) -> None:
     """Let the turn end: reset the escalation counter and hand back the leases. `shell` is
     where the session's shell stands, for the tree removed from under it.
 
@@ -254,13 +275,14 @@ def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
     they write, and the tree is where they stand. Each is handed back at the finish after their
     reports (decision 0070).
 
-    `board` is the line saying which card now names what the session wrote: the founder's, in
-    `systemMessage`. Queued in the session's own inbox, it arrived as a message from another
-    session and cost a turn, 24 times in five days (card 0167, #494).
+    The line saying which card now names what the session wrote is the founder's, in
+    `systemMessage` (`_the_board_line`). Queued in the session's own inbox, it arrived as a
+    message from another session and cost a turn, 24 times in five days (card 0167, #494).
     """
+    board_line = _the_board_line(rec)
     if at_work:
         _bump_blocks(ctx, rec, 0, settled=False)
-        hookio.emit_silent(board)
+        hookio.emit_silent(board_line)
     _bump_blocks(ctx, rec, 0)
     sessions.release_all(ctx, rec.session_id)
     said, held = _closed_the_tree(ctx, rec, cfg, shell)
@@ -271,7 +293,7 @@ def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
             spent = worktree.release_agents_trees(ctx, opener, rec.session_id, Path(shell))
             if spent:
                 said = f"{said} Removed {len(spent)} finished agent tree(s).".strip()
-    shown = "\n".join(part for part in (said, board) if part)
+    shown = "\n".join(part for part in (said, board_line) if part)
     if held:
         # Held in a tree that is gone, its next git command is refused and so is the next
         # task's first, so it is asked to leave while the turn is still open (#271).
@@ -927,8 +949,6 @@ def main() -> None:
     written = _written_here(ctx, rec, changed)
 
     problems: list[str] = []
-    # Which card now names what the session wrote, for the founder where the turn ends.
-    board = ""
 
     # A question a sibling put to this session, unanswered. The same shape as an open pull
     # request: something somebody is waiting on that the session can otherwise walk straight
@@ -975,8 +995,10 @@ def main() -> None:
             # turn is not refused for it (decision 0144).
             # Said to the founder where the turn ends, never queued for the session: its own inbox
             # delivered it as another session's message, a turn spent on bookkeeping (card 0167).
+            # Kept until a Stop lets the turn end, which shows it (`_the_board_line`).
             with contextlib.suppress(Exception):
-                board = _put_on_the_board(ctx, rec, written, paused or unspared, opener)
+                _keep_the_board_line(ctx, rec, _put_on_the_board(
+                    ctx, rec, written, paused or unspared, opener))
 
         # Under any id this session has had: it claims in the main checkout and works in
         # its own tree (#131).
@@ -1105,7 +1127,7 @@ def main() -> None:
                 "claude-bestpractice: the founder wrote while the suite ran, so it was stopped "
                 "and the turn ends for their message. Nothing was verified: the suite runs at "
                 "the next finish, and a merge waits for it to pass.\n")
-            _allow(ctx, rec, cfg, opener, shell, board=board)
+            _allow(ctx, rec, cfg, opener, shell)
 
     if not problems:
         # A merge the founder's word covers, waiting only on a run this Stop just made pass:
@@ -1143,7 +1165,7 @@ def main() -> None:
             # more urgent to say, and one finishing UNVERIFIED proved nothing — asking either of
             # them for notes is the gate talking over itself.
             _ask_for_the_notes_once(ctx, rec, cfg, changed)
-        _allow(ctx, rec, cfg, opener, shell, at_work, board)
+        _allow(ctx, rec, cfg, opener, shell, at_work)
 
     reason = "\n\n".join(problems)
     tree = evidence.tree_hash(ctx)
@@ -1153,7 +1175,8 @@ def main() -> None:
         if at_work:
             # The ceiling ends a loop. It does not make a finish of a turn still waiting on its
             # agents, and what it refused is asked again at the finish after their reports.
-            _allow(ctx, rec, cfg, opener, shell, at_work, board)
+            _allow(ctx, rec, cfg, opener, shell, at_work)
+        board_line = _the_board_line(rec)
         _let_go(ctx, rec, seen, said)
         _bump_blocks(ctx, rec, 0)
         sys.stderr.write(
@@ -1163,7 +1186,7 @@ def main() -> None:
             "claude-bestpractice: finishing UNVERIFIED after "
             f"{blocked} blocked attempts.\n"
         )
-        hookio.emit_silent(board)
+        hookio.emit_silent(board_line)
 
     _bump_blocks(ctx, rec, blocked + 1, reason=reason, tree=tree,
                  seen=seen, said=said)
