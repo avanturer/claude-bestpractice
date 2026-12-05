@@ -162,6 +162,12 @@ def _records(ctx: GitContext) -> dict[str, dict[str, Any]]:
 # 0095).
 LOCAL = "local"
 
+# The commit a pull request's branch stood at when it was settled as merged: what it took in. A
+# squash leaves nothing of it in the trunk's history, and the branch goes with the sweep, while
+# the branches merged into it locally stay `--no-merged` and read as work that never arrived (#514).
+MERGED_HEAD = "merged_head"
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
 # How a record left the board, where that says nothing of GitHub: its branch went from this clone.
 SETTLED_BY = "settled_by"
 GONE = "branch gone"
@@ -463,11 +469,21 @@ def settle(ctx: GitContext, branch: str, state: str, by: str = "") -> None:
 
     record = _record_of(ctx, branch)
     if record and record.get("state") == OPEN:
+        head = _head_at_merge(ctx, record) if state == MERGED else ""
         _write(ctx, {**record, "state": state, "settled_at": time.time(),
-                     **({SETTLED_BY: by} if by else {})})
+                     **({SETTLED_BY: by} if by else {}), **({MERGED_HEAD: head} if head else {})})
         _close_hand_offs(ctx, {branch, local_branch(record)})
         if state == MERGED:
             freeze.merged(ctx, local_branch(record))
+
+
+def _head_at_merge(ctx: GitContext, record: dict[str, Any]) -> str:
+    """The commit `record`'s branch stands at as it is settled merged (`_tips`), "" where git has
+    none or cannot say: settling never fails on it."""
+    try:
+        return _tips(ctx, [record]).get(str(record.get("branch") or ""), "")
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 # How the board item the Stop gate files at a hand-off begins, the branch after it.
@@ -1159,7 +1175,44 @@ def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float
         if branch not in known and branch != found.name
         and (now - committed) / 3600.0 >= hours
     ]
-    return sorted(out, key=lambda row: row[1], reverse=True)
+    inside = _inside_a_pull_request(ctx, [branch for branch, _age in out])
+    return sorted([row for row in out if row[0] not in inside], key=lambda row: row[1], reverse=True)
+
+
+def _inside_a_pull_request(ctx: GitContext, branches: list[str]) -> set[str]:
+    """Those of `branches` whose tip is in the head of a pull request recorded here as merged:
+    work that arrived, never work nobody is coming back to.
+
+    Agents' branches merged locally into one branch whose pull request was squash-merged stay
+    `--no-merged` to the trunk for good, and the start named them as abandoned, advising a pull
+    request for each (#514). A merged record's head is the one kept at its settling
+    (`MERGED_HEAD`), the branch's ref where it has none. Not an open one's: a branch standing on
+    an open pull request's commits has arrived nowhere yet, and the line still names it; nor one
+    closed unmerged, which carried nothing in.
+    Two git calls at most, none where no branch is asked about or no record has a head.
+    """
+    from .gitctx import _run
+
+    if not branches:
+        return set()
+    rows = [row for row in _records(ctx).values() if row.get("state") == MERGED]
+    heads = {str(row[MERGED_HEAD]) for row in rows if _SHA.fullmatch(str(row.get(MERGED_HEAD) or ""))}
+    try:
+        heads |= set(_tips(ctx, [row for row in rows if not row.get(MERGED_HEAD)]).values())
+        if not heads:
+            return set()
+        # A head git no longer has, its branch deleted and collected, refuses the whole
+        # `for-each-ref`: only the heads git still has are asked about.
+        present = _run(["rev-list", "--no-walk", "--ignore-missing", *sorted(heads)],
+                       ctx.worktree_root, check=False).split()
+        if not present:
+            return set()
+        listed = _run(["for-each-ref", "--format=%(refname:short)",
+                       *(f"--merged={head}" for head in present), "refs/heads/"],
+                      ctx.worktree_root, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return set(listed.splitlines()) & set(branches)
 
 
 def _unmerged_branches(ctx: GitContext, trunk: str) -> list[tuple[str, float]]:
