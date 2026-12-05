@@ -167,6 +167,11 @@ LOCAL = "local"
 # the branches merged into it locally stay `--no-merged` and read as work that never arrived (#514).
 MERGED_HEAD = "merged_head"
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# The heads of merged pull requests no record here keeps: aged out of the log
+# (`SETTLED_KEPT_SECONDS`), or listed merged by GitHub with no record at all. A branch inside one
+# arrived however long ago, and the start named build/1.4.0, inside #963, as abandoned (#522).
+# Kept while git has them off the trunk: a squash's head goes with git's collection.
+MERGED_HEADS_FILE = "pull-requests-merged-heads.json"
 
 # How a record left the board, where that says nothing of GitHub: its branch went from this clone.
 SETTLED_BY = "settled_by"
@@ -207,18 +212,65 @@ def _write(ctx: GitContext, record: dict[str, Any]) -> None:
 
 def compact(ctx: GitContext, past_bytes: int = 0) -> int:
     """Rewrite the log as one row per branch it still has a use for, once it is larger than
-    `past_bytes`. How many rows went."""
-    return store.compact_jsonl(store.tier_b(ctx, PR_FILE), _of_use, past_bytes)
+    `past_bytes`. How many rows went. The head of a merged record that aged out stays behind in
+    `MERGED_HEADS_FILE`."""
+    aged: list[str] = []
+    went = store.compact_jsonl(store.tier_b(ctx, PR_FILE), lambda rows: _of_use(rows, aged),
+                               past_bytes)
+    if aged:
+        keep_merged_heads(ctx, aged)
+    return went
 
 
-def _of_use(rows: list[Any]) -> list[Any]:
-    """The latest row of each branch, unless it is past `_aged`."""
+def _of_use(rows: list[Any], aged_heads: list[str] | None = None) -> list[Any]:
+    """The latest row of each branch, unless it is past `_aged`; the head of each merged one
+    that is goes into `aged_heads`."""
     latest: dict[str, dict[str, Any]] = {}
     for row in rows:
         if isinstance(row, dict) and row.get("branch"):
             latest[str(row["branch"])] = row
     now = time.time()
-    return [row for row in latest.values() if not _aged(row, now)]
+    kept = []
+    for row in latest.values():
+        if not _aged(row, now):
+            kept.append(row)
+        elif aged_heads is not None and row.get("state") == MERGED and _merged_head(row):
+            aged_heads.append(_merged_head(row))
+    return kept
+
+
+def _merged_head(record: dict[str, Any]) -> str:
+    """The head `record` kept as it was settled merged, "" where it kept none."""
+    head = str(record.get(MERGED_HEAD) or "")
+    return head if _SHA.fullmatch(head) else ""
+
+
+def keep_merged_heads(ctx: GitContext, heads: list[str]) -> int:
+    """`heads` added to `MERGED_HEADS_FILE`, which then keeps only the heads git still has and
+    the trunk does not hold: a branch inside one the trunk holds is merged already. How many it
+    keeps. Two git calls."""
+    wanted = {head for head in [*_kept_merged_heads(ctx), *heads] if _SHA.fullmatch(head)}
+    off = _off_the_trunk(ctx, wanted)
+    kept = wanted & off if off is not None else wanted
+    store.write_json(store.tier_b(ctx, MERGED_HEADS_FILE), sorted(kept))
+    return len(kept)
+
+
+def _off_the_trunk(ctx: GitContext, heads: set[str]) -> set[str] | None:
+    """Every commit git has that `heads` reach and the trunk does not; None where git cannot say."""
+    from .gitctx import _run, trunk
+
+    try:
+        into = trunk(ctx).remote
+        return set(_run(["rev-list", "--ignore-missing", *sorted(heads),
+                         *(["--not", into] if into else [])], ctx.worktree_root, check=False).split())
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _kept_merged_heads(ctx: GitContext) -> list[str]:
+    kept = store.read_json(store.tier_b(ctx, MERGED_HEADS_FILE), default=[])
+    return [str(head) for head in kept if _SHA.fullmatch(str(head))] if isinstance(kept, list) else []
 
 
 def _aged(record: dict[str, Any], now: float) -> bool:
@@ -460,16 +512,19 @@ def _number_unheard(record: dict[str, Any]) -> bool:
             and not record.get("number_asked_at"))
 
 
-def settle(ctx: GitContext, branch: str, state: str, by: str = "") -> None:
+def settle(ctx: GitContext, branch: str, state: str, by: str = "", head: str = "") -> None:
     """Discharge the obligation — merged, or closed without merging. `by` says how, where that
     is not GitHub's word or the trunk's (`GONE`). Its hand-off leaves the board with it, and
     merged, the freezes of its branch (`freeze.merged`): by this gate, on GitHub's page or by
-    `--auto`."""
+    `--auto`. `head` is the one GitHub merged, kept over the branch's ref where it is given."""
     from . import freeze
 
     record = _record_of(ctx, branch)
     if record and record.get("state") == OPEN:
-        head = _head_at_merge(ctx, record) if state == MERGED else ""
+        if state != MERGED:
+            head = ""
+        elif not _SHA.fullmatch(head):
+            head = _head_at_merge(ctx, record)
         _write(ctx, {**record, "state": state, "settled_at": time.time(),
                      **({SETTLED_BY: by} if by else {}), **({MERGED_HEAD: head} if head else {})})
         _close_hand_offs(ctx, {branch, local_branch(record)})
@@ -698,13 +753,13 @@ def ask_github_once(ctx: GitContext) -> str:
     # Noted before the call: a Stop that cannot note what it asked would ask the same one forever.
     if not _note_asked(path, {**kept, str(number): time.time()}):
         return ""
-    said = _github_state(ctx, number)
+    said, head = _github_state(ctx, number)
     if said is None:
         _note_asked(path, {**kept, str(number): time.time(), _HUNG: time.time()})
     if said != "MERGED":
         return ""
     branch = str(record.get("branch") or "")
-    settle(ctx, branch, MERGED)
+    settle(ctx, branch, MERGED, head=head)
     # Merged where no merge of this gate spent the founder's word on it: the word names it no
     # longer, and a refusal stops saying it "still names #N".
     spend(ctx, record, POOLED, number)
@@ -754,13 +809,55 @@ def _the_remote_let_go_of(ctx: GitContext, record: dict[str, Any]) -> bool:
         and f"refs/remotes/origin/{record.get('branch')}" not in names
 
 
-def _github_state(ctx: GitContext, number: int) -> str | None:
-    """The state GitHub gives pull request `number` (`MERGED`, `OPEN`, `CLOSED`); "" where `gh` is
-    missing, fails or says nothing readable; None where it did not answer in time."""
-    said, hung = _gh_json(ctx, ["pr", "view", str(number), "--json", "state"])
+def _github_state(ctx: GitContext, number: int) -> tuple[str | None, str]:
+    """The state GitHub gives pull request `number` (`MERGED`, `OPEN`, `CLOSED`), "" where `gh` is
+    missing, fails or says nothing readable, None where it did not answer in time; and its head,
+    which a merge settled here once the branch is gone keeps (#522)."""
+    said, hung = _gh_json(ctx, ["pr", "view", str(number), "--json", "state,headRefOid"])
     if hung:
+        return None, ""
+    if not isinstance(said, dict):
+        return "", ""
+    return str(said.get("state") or ""), str(said.get("headRefOid") or "")
+
+
+def fill_merged_heads(ctx: GitContext) -> int | None:
+    """The head GitHub merged, kept on each merged record settled without one, and in
+    `MERGED_HEADS_FILE` for each merged pull request no record here has. How many records got
+    one. None where GitHub could not be asked, to be asked at a later start.
+
+    Card 0190 kept a head from 2.30.2 on, and read the branch's ref for a record without one:
+    on fuddy none of 386 merged records had one, and release/1.4.0, squashed as #963, was gone
+    with its remote branch, so build/1.4.0 inside it stayed under NOBODY IS COMING BACK (#522).
+    One `gh pr list`; nothing asked in a clone with no merged record or no remote.
+    """
+    from .gitctx import _run
+
+    merged = [row for row in _records(ctx).values() if row.get("state") == MERGED]
+    if not merged or not _run(["remote"], ctx.worktree_root, check=False).split():
+        return 0
+    heads = _merged_heads_on_github(ctx)
+    if heads is None:
         return None
-    return str(said.get("state") or "") if isinstance(said, dict) else ""
+    filled = 0
+    for row in merged:
+        head = heads.pop(_as_number(row.get("number")), "")
+        if head and not _merged_head(row):
+            _write(ctx, {**row, MERGED_HEAD: head})
+            filled += 1
+    keep_merged_heads(ctx, list(heads.values()))
+    return filled
+
+
+def _merged_heads_on_github(ctx: GitContext) -> dict[int, str] | None:
+    """{number: head} of the last thousand pull requests GitHub merged; None where it could not
+    be asked."""
+    listed = _gh_rows(ctx, ["pr", "list", "--state", "merged", "--limit", "1000",
+                            "--json", "number,headRefOid"])
+    if listed is None:
+        return None
+    heads = {_as_number(row.get("number")): str(row.get("headRefOid") or "") for row in listed}
+    return {number: head for number, head in heads.items() if number and _SHA.fullmatch(head)}
 
 
 def _gh_json(ctx: GitContext, args: list[str], empty: str = "null") -> tuple[Any, bool]:
@@ -1198,7 +1295,7 @@ def _inside_a_pull_request(ctx: GitContext, branches: list[str]) -> set[str]:
     if not branches:
         return set()
     rows = [row for row in _records(ctx).values() if row.get("state") == MERGED]
-    heads = {str(row[MERGED_HEAD]) for row in rows if _SHA.fullmatch(str(row.get(MERGED_HEAD) or ""))}
+    heads = {_merged_head(row) for row in rows if _merged_head(row)} | set(_kept_merged_heads(ctx))
     if not heads:
         return set()
     try:

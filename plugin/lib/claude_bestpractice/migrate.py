@@ -928,6 +928,20 @@ def _reopen_pull_requests_github_has_open(ctx: GitContext) -> str:
         "under the branch GitHub has them on" if reopened else ""
 
 
+def _keep_the_heads_of_merged_pull_requests(ctx: GitContext) -> str:
+    """Card 0199 (#522): each merged record settled before 2.30.2 kept heads gets the one GitHub
+    merged, and each merged pull request with no record left here (aged out) leaves its head, so
+    a branch inside one is not named as abandoned. One `gh pr list`; left to the next start while
+    GitHub cannot be asked, so it is never marked done without asking.
+    """
+    from . import pullrequest
+
+    filled = pullrequest.fill_merged_heads(ctx)
+    if filled is None:
+        raise Unfinished("")
+    return f"{filled} merged pull request(s) given the head GitHub merged" if filled else ""
+
+
 def _staged_by_a_move(tree: Path) -> list[str]:
     """Card paths staged as deleted in `tree` whose card a transition moved inside it."""
     from . import plan
@@ -3244,6 +3258,7 @@ _REPAIRS = {
         (1, _drop_the_queued_lines_of_what_a_card_names),
     "0081-put-back-attempts-0046-took": (1, _put_back_attempts_0046_took),
     "0082-take-out-the-sessions-rule-probes-left": (1, _take_out_the_sessions_rule_probes_left),
+    "0083-keep-the-heads-of-merged-pull-requests": (1, _keep_the_heads_of_merged_pull_requests),
 }
 
 
