@@ -40,8 +40,6 @@ file is exact, and needs no list of spellings.
 
 ## Cost accepted
 A path the line builds at run time (a variable, `$(…)`, a brace, a glob, an interpreter's code, a
-flag glued to it like `--out=…`) is not seen. *Revised 05.12.2026 (cards 0186, 0194): a value
-glued to a short option (`-f<path>`, `-cHf<path>`, `-t<path>`) is judged as the path it names; a
-`cp` or `tar` source is a read, only its destination and options are judged.* A read outside the
-short list, `sed -n`, `awk`, `find`, on a guarded file is refused; it goes through `cat`. The brace engine (`brace_expanded`,
+flag glued like `--out=…`) is not seen; *since 0186/0194 a `-f<path>` tail is, and a `cp`/`tar`
+source is a read.* Outside the short list, `sed -n`, `awk`, `find` on a guarded file are refused. The brace engine (`brace_expanded`,
 `can_spell`) is gone from `shellcmd`. No repair: no stored state changes.
