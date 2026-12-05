@@ -111,6 +111,18 @@ class TestAWriteIntoTheStateIsStillRefused(CopyCase):
             with self.subTest(flags=flags):
                 self.assertNotEqual("", self.named(f"tar -cf {out}/s.tar {flags} {STATE}"))
 
+    def test_a_tar_its_environment_tells_to_delete_what_it_reads_is_refused(self):
+        """GNU `tar` puts TAR_OPTIONS in front of its own words: `--remove-files` there deletes the
+        state it archives. A line that sets it anywhere asks every word of its `tar`."""
+        out = self.outside
+        for command in (f"TAR_OPTIONS=--remove-files tar -cf {out}/s.tar {STATE}",
+                        f"env TAR_OPTIONS=--remove-files tar -cf {out}/s.tar {STATE}",
+                        f"export TAR_OPTIONS=--remove-files; tar -cf {out}/s.tar {STATE}",
+                        f"export TAR_\"OPTIONS\"=--remove-files; tar -cf {out}/s.tar {STATE}",
+                        f"declare -x TAR_OPTIONS=--remove-files && bash -c 'tar -cf {out}/s.tar {STATE}'"):
+            with self.subTest(command=command):
+                self.assertNotEqual("", self.named(command))
+
 
 class TestTheIncidentLine(CopyCase):
     def test_the_line_510_was_refused_for_goes_through_the_gate(self):
