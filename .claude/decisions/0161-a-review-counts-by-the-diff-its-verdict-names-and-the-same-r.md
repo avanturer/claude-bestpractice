@@ -17,7 +17,10 @@ the call's: continued with SendMessage it comes under that call's id. **The next
 same reviewer, continued**; a new one only where it is gone. Revises 0120 ("Rejected: waiting at
 merge for a finished review"), 0125 (new code no longer clears a blocking verdict) and 0154
 ("Rejected: resuming the earlier reviewer"). No repair: what the old shape kept is read as it
-stands and harms nothing; rows kept before name no diff.
+stands and harms nothing; rows kept before name no diff. **Revised by card 0208** (also of 0125): a
+blocking verdict stops holding once a clean one naming its diff is heard after it, on its commit or
+one that takes it, and on the merging head or one the merge takes (`mergecheck._releases`); what
+came after is still asked for on the full path.
 
 ## Why
 A plan review in #461's tree blocked #461, a clean one would have passed as a code review, and

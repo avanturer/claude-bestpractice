@@ -1002,8 +1002,8 @@ def blocking_review(ctx: GitContext, record: dict[str, Any], branch: str) -> lis
     as one item of its blockers; none where it does not.
 
     The newest verdict about the diff the merge takes (`_about`): a blocking one holds until a
-    verdict of none naming the diff, or the founder's word; a fix committed after it is new code
-    no reviewer has read."""
+    verdict of none naming the diff, a clean one heard later on a commit between it and the merge
+    (`_releases`), or the founder's word; a fix committed after it is new code no reviewer has read."""
     from . import pullrequest
 
     held = store.read_json(_reviews_file(ctx, branch), default={}) if branch else {}
@@ -1012,11 +1012,33 @@ def blocking_review(ctx: GitContext, record: dict[str, Any], branch: str) -> lis
     patch = patch_of(ctx, record, head) if head else ""
     about = [row for row in verdicts if _about(ctx, row, head, patch)]
     latest = max(about, key=lambda row: float(row.get("at") or 0), default=None)
-    if latest is None or int(latest.get("blocking") or 0) <= 0:
+    if latest is None or not _holds(ctx, latest, verdicts, head):
         return []
     return [f"{pullrequest.REVIEW_BLOCKING}{int(latest['blocking'])} blocking issue(s) in the "
             f"diff it read ({str(latest.get('patch'))[:8]}). "
             + _how_to_review(None, head, blocking=latest)]
+
+
+def _holds(ctx: GitContext, latest: dict[str, Any], verdicts: list[dict[str, Any]], head: str) -> bool:
+    """Does `latest`, the newest verdict about the merge of `head`, block it? A blocking one does
+    until a clean one among `verdicts` releases it."""
+    return int(latest.get("blocking") or 0) > 0 and not any(
+        _releases(ctx, row, latest, head) for row in verdicts)
+
+
+def _releases(ctx: GitContext, row: dict[str, Any], blocking: dict[str, Any], head: str) -> bool:
+    """Does the clean verdict `row` release the `blocking` one at the merge of `head` (card 0208)?
+    Only one naming its diff, heard after it, on its commit or one that takes it, and on `head` or a
+    commit `head` takes: the merge takes the fix it read. What came after it is `_route`'s."""
+    then, now = str(blocking.get("head") or ""), str(row.get("head") or "")
+    return (int(row.get("blocking") or 0) <= 0 and bool(row.get(NAMED))
+            and float(row.get("at") or 0) > float(blocking.get("at") or 0)
+            and _takes(ctx, then, now) and _takes(ctx, now, head))
+
+
+def _takes(ctx: GitContext, then: str, head: str) -> bool:
+    """Is `then` the commit `head` or one `head` takes?"""
+    return bool(head and then) and (then == head or _code(ctx, ["merge-base", "--is-ancestor", then, head]) == 0)
 
 
 def _about(ctx: GitContext, row: dict[str, Any], head: str, patch: str) -> bool:
