@@ -624,13 +624,13 @@ def _asserts(text: str | None) -> str | None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             tree = ast.parse(text)
+        for node in list(ast.walk(tree)):
+            for field, value in ast.iter_fields(node):
+                if isinstance(value, list) and any(isinstance(item, _IMPORTS) for item in value):
+                    setattr(node, field, _imports_as_sets(value))
+        return ast.dump(tree)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
-    for node in list(ast.walk(tree)):
-        for field, value in ast.iter_fields(node):
-            if isinstance(value, list) and any(isinstance(item, _IMPORTS) for item in value):
-                setattr(node, field, _imports_as_sets(value))
-    return ast.dump(tree)
 
 
 def _imports_as_sets(statements: list[Any]) -> list[Any]:
