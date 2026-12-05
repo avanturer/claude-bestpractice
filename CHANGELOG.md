@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.30.1
+
+Found by reading the you_kassa_mcp night chat (05.12 00:08-11:34 MSK, 60 agents) and by upgrading fuddy to 2.30.0 by hand (05.12 11:40 MSK on).
+
+- **A reviewer's verdict names the diff of the tree it read** (card 0168, issue #495): reviewers started from the session tree but sent to other worktrees copied the brief's `dafd6394` (the session tree's diff), and their blocking verdicts held PR #58, whose own review was clean. The brief now names the tree whose diff id it hands and tells a reviewer sent elsewhere to run `claude-bp diff-id` there; `diff-id` records the diff it prints, so a verdict naming it counts for that tree's branch (decision 0185). A commit range or sha still counts for nothing.
+- **An agent's brief never calls the session's one card the agent's own** (card 0169, issue #497): 22 of 60 agents were told "This agent works under card 0023". One card is now said the way several are: "The session that started this agent holds card …".
+- **A merge refusal over the session's own blocking review says fix, push, re-review** (card 0170, issue #498): it said "Do NOT push" while the findings it listed could only be cleared by a push, and a reviewed fix sat unpushed ~3 h. "Do NOT push" now applies only to the founder's items.
+- **A frozen test changed only in layout, comments or import order is frozen again after the code** (card 0171, issue #499): a ruff import-order fix to a frozen test was a dead end (plain freeze: "these pass"; `--refactor`: "Freeze before changing product code"). Same syntax tree, imports compared as sets, is frozen again without a run; any other change is refused and left to the merge's reviewer (decision 0186, amends 0165).
+- **The local trunk follows a merge the gate let through** (card 0172, issue #500): dovodchik's `main` stayed at 8472f06 while 17 PRs merged on GitHub. After a merge `pr-opened` fetches the trunk (4 s) and fast-forwards it: `merge --ff-only --no-overwrite-ignore` where a tree has it out, else the ref alone; never over a commit of its own, a tracked change or another chat's session in that tree, each said to the merging chat (decision 0187, extends 0061).
+- **A pull request folded into another reads "superseded by #N"** (card 0173, issue #501): #58, #63 and #73 stayed "ready to merge" after #77 carried them. Status, the status line, the pane and the board line now say superseded with `gh pr close <n>`; it is not counted as waiting for `+merge`.
+- **Repair 0046 never carries an attempt git tracks; repair 0081 puts back what it took** (card 0175, issue #504): in fuddy 27 linked trees showed committed `attempts/0001-0004` as deleted since 12.11, which also kept `sweep` from removing them. 0081 restores them from each tree's index and drops the identical copy 0046 left in the main checkout.
+- **`claude-bp-plan` naming `.claude/` in its arguments is not a write to the plugin's state** (card 0176, issue #505): `claude-bp-plan add … --paths .claude/…` was refused; card commands are let through, a real write on the same line still is not.
+- **sweep does not keep a merged tree for links or Expo/Gradle state** (card 0177, issue #503): 13 of 14 merged fuddy trees were kept for a linked `node_modules` and `mobile/.expo/`. A link is never unique data; `.expo` beside `package.json` and `.gradle` beside a Gradle build regrow. Logs still keep a tree (decisions 0062, 0132).
+- **A defect report carries only the refusal it is about** (card 0178): #503 carried a 13-minute-old unrelated refusal on one shared word and was titled "gate refused wrongly". A refusal is attached when the report names it (a path or two distinctive words) or comes within 5 minutes of it.
+- **sweep removes a landed agent tree the chat holds only by record** (card 0179): in dovodchik 37 of 41 trees were delivered and none was swept, each held by its agent's record under the live chat's pid. A tree `worktree-create` made for the chat, whose chat has settled since the record last wrote, delivered, clean and left 2 h, is swept.
+- **A rule probe leaves no session behind** (card 0180): each `claude-bp rules --probe` probe was a persisted `claude -p` session, listed in the VS Code Sessions pane (31 on this machine). The probe now runs under its own `--session-id` and removes its transcript and folder after reading it, a timeout included; repair 0082 removes earlier probe transcripts (subprocess-started, first prompt exactly the probe's) and nothing else.
+- Issue #502 (a `cd` into the shared checkout) closed without a code change: decision 0167 holds (card 0174).
+
 ## v2.30.0
 
 Found by reading two live chats on 05.12: you_kassa_mcp 00:08-00:46 MSK and fuddy 00:11-00:49 MSK.
