@@ -1702,6 +1702,9 @@ _CACHEDIR_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
 # in the main checkout, compared up to this many files. Past that it is kept rather than read.
 _COMPARED_AT_MOST = 2_000
 
+# What Gradle runs a build from, beside which it keeps the project's `.gradle` cache.
+_GRADLE_SCRIPTS = ("settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts")
+
 
 def lost_with(ctx: GitContext, tree: Path) -> list[str] | None:
     """The gitignored entries in `tree` that removing it would destroy for good, or None
@@ -1712,7 +1715,9 @@ def lost_with(ctx: GitContext, tree: Path) -> list[str] | None:
     clean in `git status` went with 75 exported product photos in it that existed nowhere
     else. What may go is what comes back by itself — a directory its producing tool marked as
     one it makes again (`_made_again`), this plugin's own reports, a file the main checkout holds byte for byte (what `.worktreeinclude`
-    copied in), and the `.env` this plugin seeded. Anything else is somebody's data.
+    copied in), and the `.env` this plugin seeded — and a symbolic link, which is no content of
+    the tree: the removal unlinks it and leaves what it points at (#503: a `node_modules` linked
+    to another tree's kept a merged tree). Anything else is somebody's data.
 
     So is a tracked file changed under `--skip-worktree` or `--assume-unchanged`
     (`_changed_unseen`): git was told not to look at it, and the removal takes it the same way.
@@ -1730,7 +1735,8 @@ def lost_with(ctx: GitContext, tree: Path) -> list[str] | None:
     main = main_checkout(ctx)
     seeded = _seeded_envs(ctx, main, tree)
     return [rel for rel in listed
-            if not _regrows_in(tree, rel) and not rel.startswith(f"{store.TIER_A_DIRNAME}/")
+            if not hostos.is_symlink(tree / rel.rstrip("/")) and not _regrows_in(tree, rel)
+            and not rel.startswith(f"{store.TIER_A_DIRNAME}/")
             and not _held_in(main, tree, rel) and not _seeded_here(tree, rel, seeded)
             ] + [f"{rel} (changed, and marked for git not to show)" for rel in unseen] + [
         f"{card.relative_to(tree).as_posix()} (a card no other tree has, its number another's)"
@@ -1789,15 +1795,16 @@ def _git_said(tree: Path, args: list[str], stdin: str | None = None) -> str | No
 def _regrows_in(tree: Path, rel: str) -> bool:
     """Whether an ignored entry grows back: it lies in a directory its producing tool marked
     (`_made_again`), or it is a directory git reports whole, because nothing in it is
-    tracked, that holds no file outside such a directory. Read down to the first file that
-    is not, never into a directory that is."""
+    tracked, that holds no file outside such a directory but symbolic links, which point at
+    content and hold none. Read down to the first file that is not, never into a directory
+    that is."""
     parts = [part for part in rel.split("/") if part]
     if any(_made_again(tree.joinpath(*parts[:depth])) for depth in range(1, len(parts) + 1)):
         return True
     if not rel.endswith("/"):
         return False
     for where, dirs, files in os.walk(tree / rel):
-        if files:
+        if any(not hostos.is_symlink(Path(where) / name) for name in files):
             return False
         dirs[:] = [name for name in dirs if not _made_again(Path(where) / name)]
     return True
@@ -1810,14 +1817,20 @@ def _made_again(directory: Path) -> bool:
     what anybody may call their data, and a name list counted `exports/target/photo1.png` as a
     cache (card 0039). The marks are the tools' own: a `CACHEDIR.TAG` with its signature, the
     `pyvenv.cfg` at a virtual environment's root (PEP 405), the `package.json` that npm,
-    pnpm, yarn and bun all install `node_modules` beside (bun leaves nothing inside it),
-    bytecode alone in the `__pycache__` Python writes it to (PEP 3147), setuptools' `PKG-INFO`
-    in an `.egg-info`. A directory with none of them is data, and keeps its tree.
+    pnpm, yarn and bun all install `node_modules` beside (bun leaves nothing inside it), and
+    beside which Expo keeps its per-project `.expo` (often only the ESLint cache `expo lint`
+    writes there, nothing of Expo's own inside it), the Gradle build script beside which Gradle
+    keeps its project cache `.gradle` (moved only by `--project-cache-dir`, never by the build
+    script, unlike `build/`), bytecode alone in the `__pycache__` Python writes it to
+    (PEP 3147), setuptools' `PKG-INFO` in an `.egg-info`. A directory with none of them is
+    data, and keeps its tree.
     """
     if not hostos.is_dir(directory) or hostos.is_symlink(directory):
         return False
-    if directory.name == "node_modules":
+    if directory.name in ("node_modules", ".expo"):
         return hostos.is_file(directory.parent / "package.json")
+    if directory.name == ".gradle":
+        return any(hostos.is_file(directory.parent / script) for script in _GRADLE_SCRIPTS)
     if directory.name == "__pycache__":
         return _holds_only_bytecode(directory)
     if directory.name.endswith(".egg-info"):
