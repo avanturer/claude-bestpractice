@@ -1,12 +1,17 @@
-.PHONY: check check-gates test-part check-fast replay replay-if-gates refusals checkup test test-serial test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-gates test-part test-part-run check-fast check-fast-steps replay replay-run test-run test-serial-run test-release-python-run replay-if-gates refusals checkup test test-serial test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
 
 PY := python3
+
+# Every heavy target runs through this (card 0185): one at a time per working tree, a second one
+# told which runs and since when, waiting for it and then reusing what it left. Not $(PY), which the
+# suite's own tests stand a stub in for; the lock is the standard library's, on any python3.
+ONE_AT_A_TIME = python3 tools/one_at_a_time.py
 
 help:
 	@echo "make check   - everything CI runs: lint, tests, doctor, budget"
 	@echo "make test    - unit and end-to-end tests, across shards (tools/run_tests.py)"
 	@echo "make test-serial - the same tests in one process, where state leaking between tests shows"
-	@echo "make check-fast - every cheap check plus the sharded suite (~3 min, ~10 when a gate parser changed and the replay runs; not the gate)"
+	@echo "make check-fast - every cheap check plus the sharded suite (~3 min, more when a gate parser changed and the replay runs; not the gate)"
 	@echo "make replay     - this tree's gates vs the trunk's over the machine's real calls"
 	@echo "make refusals   - each gate's refusals in two weeks of real sessions, and how many look wrong"
 	@echo "make checkup    - live sessions of this tree on throwaway repos, before a release (a login, a few dollars)"
@@ -34,6 +39,8 @@ check-gates: lint docs slop polyglot knowledge shipped manifests doctor budget
 
 # One part of the suite, `PART=i/N`, sharded over this machine's CPUs: a release matrix job.
 test-part: needs-pytest
+	@$(ONE_AT_A_TIME) test-part -- $(MAKE) --no-print-directory test-part-run
+test-part-run:
 	@$(PY) -X utf8 tools/run_tests.py --part $(PART)
 
 # `claude plugin update` compares version strings and fetches nothing when they match, so
@@ -74,11 +81,15 @@ knowledge:
 # one process took twenty (card 0142). A failing shard prints its unittest log, which names the test
 # and its error, and the exit is 1.
 test: needs-pytest
+	@$(ONE_AT_A_TIME) test --passed $(SUITE_PASSED) -- $(MAKE) --no-print-directory test-run
+test-run:
 	@tree="$$($(CLEAN_TREE))"; $(PY) -X utf8 tools/run_tests.py && $(SUITE_PASSED_ON)
 
 # The suite in one process, the only run in which state leaking between tests shows. The release's
 # `serial` job runs it beside the tag (decision 0157); here, to chase a failure only it shows.
 test-serial: needs-pytest
+	@$(ONE_AT_A_TIME) test-serial -- $(MAKE) --no-print-directory test-serial-run
+test-serial-run:
 	@tree="$$($(CLEAN_TREE))"; $(PY) -X utf8 -m unittest discover -s tests -t tests && $(SUITE_PASSED_ON)
 
 # The suite once per tree (card 0138). A whole-suite run that passes on a tree with nothing
@@ -88,7 +99,8 @@ test-serial: needs-pytest
 # content, so one edit, an uncommitted or untracked file, or a commit landing while it ran, and it
 # runs again. A pass on any Python covers check-fast's run on the release's: the release workflow
 # runs the suite on that Python before it cuts a tag (decision 0157), and the card asks that a
-# green `make check` be enough to push. `make test` and `make test-serial` record and never skip.
+# green `make check` be enough to push. `make test` and `make test-serial` record and never skip,
+# but `make test` that waited for another heavy check of this tree reuses the pass it wrote.
 # Not the plugin's green record: that is what the plugin watched, and a pass a session reports is
 # never written there (decision 0013); this is the project's own, read by its own check.
 CLEAN_TREE = git status --porcelain 2>/dev/null | grep -q . || git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null
@@ -126,6 +138,8 @@ needs-pytest:
 # Through uv, which fetches that Python once; without uv on `python3`, and it says so.
 RELEASE_PY := $(shell sed -n 's/.*python-version: *"\([0-9.]*\)".*/\1/p' .github/workflows/release.yml | head -1)
 test-release-python:
+	@$(ONE_AT_A_TIME) test-release-python -- $(MAKE) --no-print-directory test-release-python-run
+test-release-python-run:
 	@tree="$$($(CLEAN_TREE))"; \
 	if [ -n "$$tree" ] && grep -qsx "$$tree" $(SUITE_PASSED); then \
 		echo "test-release-python: the suite already passed on this tree, skipped ('make test' runs it)"; \
@@ -155,15 +169,24 @@ test-mod:
 # here because it is the only typecheck of the hooks module (`claude plugin validate --strict`) and no
 # CI job has `claude`: #476 passed check-fast with a TS2367 in plugin/hooks/bestpractice.ts (card
 # 0123). Without `claude` on PATH it says "not checked" and passes, as `test-mod` does.
-check-fast: lint docs slop polyglot knowledge shipped manifests doctor replay-if-gates test-mod test-release-python
+# Held one at a time with every other heavy target of this tree (card 0185): a second check-fast, or a
+# `make replay` beside it, waits, then its replay and suite skip what this one passed.
+check-fast:
+	@$(ONE_AT_A_TIME) check-fast -- $(MAKE) --no-print-directory check-fast-steps
+check-fast-steps: lint docs slop polyglot knowledge shipped manifests doctor replay-if-gates test-mod test-release-python
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
 
 # This tree's gates against the trunk's, over every call this machine's sessions made in two
 # weeks, in every project: a call refused here that the trunk let through fails it. Reads the
 # transcripts under ~/.claude/projects and sends nothing anywhere; with none, as in CI, passes.
+# `--once` by default (card 0185): over sources that already passed, as right after a check-fast
+# that replayed them, it answers at once; `make replay REPLAY_ONCE=` runs it again.
+REPLAY_ONCE ?= --once
 replay:
-	@$(PY) tools/replay.py --sources $(REPLAY_WHEN)
+	@$(ONE_AT_A_TIME) replay -- $(MAKE) --no-print-directory replay-run
+replay-run:
+	@$(PY) tools/replay.py $(REPLAY_ONCE) --sources $(REPLAY_WHEN)
 
 # The founder's measure of a stable plugin: refusals per rule over two weeks of this machine's
 # sessions, and the share where the session retried the same call or the founder had to speak.

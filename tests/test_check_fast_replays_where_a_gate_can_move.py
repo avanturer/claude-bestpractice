@@ -63,8 +63,9 @@ class TestReplayIfGates(unittest.TestCase):
         self.assertIn("tools/replay.py", self._target())
 
     def test_check_fast_takes_the_conditional_replay(self) -> None:
+        # check-fast runs its steps under the lock of one heavy check a tree (card 0185).
         line = next(l for l in (ROOT / "Makefile").read_text().splitlines()
-                    if l.startswith("check-fast:"))
+                    if l.startswith("check-fast-steps:"))
         self.assertIn("replay-if-gates", line.split())
         self.assertNotIn("replay", line.split())
 

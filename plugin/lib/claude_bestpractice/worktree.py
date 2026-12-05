@@ -31,6 +31,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import NamedTuple
 
 from . import claude_process, hostos, store
 from .gitctx import GitContext, GitError, Trunk, quiet_env, resolve
@@ -471,7 +472,52 @@ def record(ctx: GitContext, slug: str, absolute: str, branch: str, trusted: bool
     if harness_id:
         body["harness_id"] = harness_id
     store.write_json(store.tier_b(ctx, "worktrees", f"{slug}.json"), body)
+    remember_database(ctx, body["database"])
     return body
+
+
+# Every database name a record of this clone named, kept after the record goes with its tree: the
+# evidence that a database on the server is this clone's. A name read off the server only LOOKS
+# like this clone's — a second clone in a directory of the same name, on the same dev server,
+# derives names of exactly that form for its own live trees (`orphaned_databases`).
+DATABASES_RECORDED = "databases-recorded.jsonl"
+DATABASES_RECORDED_MAX = 2000
+
+
+def remember_database(ctx: GitContext, name: str) -> None:
+    """Write down that this clone derived `name` for a tree of its own, once. Fails open: what is
+    not written down is later listed as "no record here", never dropped."""
+    if not name:
+        return
+    path = store.tier_b(ctx, DATABASES_RECORDED)
+    with contextlib.suppress(OSError, store.LockTimeout):
+        if name in _remembered(path):
+            return
+        store.append_jsonl(path, {"database": name, "at": time.time()}, locked=True)
+        store.compact_jsonl(path, lambda rows: rows[-DATABASES_RECORDED_MAX:],
+                            past_bytes=DATABASES_RECORDED_MAX * 64)
+
+
+def _remembered(path: Path) -> set[str]:
+    return {str(row.get("database") or "") for row in store.read_jsonl(path)
+            if isinstance(row, dict)} - {""}
+
+
+def recorded_databases(ctx: GitContext) -> set[str]:
+    """Every database name this clone has a record of: its trees' records, and the names those
+    records carried before they went (`remember_database`)."""
+    names = {str(body.get("database") or "") for body in _provisioned(ctx)}
+    return (names | _remembered(store.tier_b(ctx, DATABASES_RECORDED))) - {""}
+
+
+def _forget_record(ctx: GitContext, record_path: Path) -> None:
+    """Delete a tree's record, its database's name kept first: a record written before
+    `remember_database` existed carries the only trace of it."""
+    body = store.read_json(record_path, default={}) or {}
+    if isinstance(body, dict):
+        remember_database(ctx, str(body.get("database") or ""))
+    with contextlib.suppress(OSError):
+        record_path.unlink()
 
 
 def record_for(ctx: GitContext, tree: Path) -> tuple[Path, dict]:
@@ -948,8 +994,10 @@ def hide(ctx: GitContext) -> bool:
     return True
 
 
-def reap_unused(ctx: GitContext, live: set) -> list[str]:
-    """Remove trees this plugin made for sessions that are gone and that hold no work.
+def reap_unused(ctx: GitContext, live: set, notes: list[str] | None = None) -> list[str]:
+    """Remove trees this plugin made for sessions that are gone and that hold no work. `notes`
+    collects what went with them, and the database one left on the server (#513): computed
+    and dropped here, a session start removed the tree and said nothing of its database.
 
     They accumulated one per task phrasing and stayed even when the refusal was the only
     thing that ever happened in them — nine on one test repository in a single run, each
@@ -988,7 +1036,7 @@ def reap_unused(ctx: GitContext, live: set) -> list[str]:
         # it was applied to was the RECORDED one: a session that had switched to a small
         # fix, squash-merged, had its original branch force-deleted with unmerged work on
         # it, under a line saying the branches were kept.
-        if _release(ctx, tree, path):
+        if _release(ctx, tree, path, notes=notes):
             removed.append(tree[0])
     return removed
 
@@ -1040,7 +1088,7 @@ IGNORED = "ignored"
 _QUIET_SECONDS = 2 * 3600.0
 
 
-def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
+def needs_a_decision(ctx: GitContext, held: list | None = None) -> list[tuple[str, str, str]]:
     """Trees nobody is in that somebody has to decide about: (path, branch, what git says).
 
     Two kinds, and the empty branch is the second: a tree whose branch is already in the
@@ -1063,15 +1111,23 @@ def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
     was deleted by hand — `git worktree prune`, whatever its branch — and `SUBMODULES` for
     one git refuses without `--force`. A LOCKED tree is not named at all: Claude Code locks
     the tree of every agent it is running, and a lock set by hand says to leave it.
+
+    `held`, where given, collects (path, the chats) for each tree that would be named but for a
+    live chat's record there: the sweep says so, where it said nothing of such a tree (#516).
     """
     from . import sessions
     try:
         trunk = the_trunk(ctx).remote
         trees = _trees_as_git_lists_them(ctx) if trunk else []
         live = sessions.live_sessions(ctx)
-        spent = _left_by_finished_agents(ctx, live)
-        skip = {hostos.resolve(Path(rec.worktree)) for rec in live if rec.session_id not in spent}
-        skip.add(hostos.resolve(main_checkout(ctx)))
+        spent = _left_by_finished_agents(ctx, live) | _left_after_a_visit(ctx, live)
+        holders: dict[Path, set[str]] = {}
+        for rec in live:
+            if rec.session_id not in spent:
+                holders.setdefault(hostos.resolve(Path(rec.worktree)), set()).add(
+                    sessions.label(rec))
+        main = hostos.resolve(main_checkout(ctx))
+        skip = set(holders) | {main}
     except Exception:  # noqa: BLE001 - a naming line must never be what fails a session start
         return []
     out: list[tuple[str, str, str]] = []
@@ -1079,7 +1135,20 @@ def needs_a_decision(ctx: GitContext) -> list[tuple[str, str, str]]:
         said = _what_git_says(ctx, listed, trunk, skip)
         if said is not None:
             out.append((str(listed[0]), listed[1], said))
+        elif held is not None and _held_only_by_a_chat(ctx, listed, trunk, (holders, main)):
+            held.append((str(listed[0]), ", ".join(sorted(holders[hostos.resolve(listed[0])]))))
     return out
+
+
+def _held_only_by_a_chat(ctx: GitContext, listed: tuple, trunk: str,
+                         holders: tuple[dict, Path]) -> bool:
+    """Is a tree `needs_a_decision` left out kept only by a live chat's record in it?"""
+    chats, main = holders
+    try:
+        where = hostos.resolve(listed[0])
+    except OSError:
+        return False
+    return where in chats and where != main and _what_git_says(ctx, listed, trunk, {main}) is not None
 
 
 def removable_line(ctx: GitContext) -> str:
@@ -1147,7 +1216,8 @@ def _held_by_git(main: Path, left: list) -> str:
         said += (f" {len(kept)} holding gitignored files no other tree has ({', '.join(kept[:3])})"
                  " — `worktree remove` deletes those without a word, so `git -C <path> "
                  "ls-files --others --ignored --exclude-standard --directory` first, and copy "
-                 "out what is wanted.")
+                 "out what is wanted, or, the founder agreeing, `claude-bp sweep --salvage "
+                 "<dir>` moves them to `<dir>/<tree>/` and removes those trees.")
     if gone:
         said += (f" {len(gone)} whose directory is already gone ({', '.join(gone[:3])}) — "
                  f"`git -C {main} worktree prune` forgets them, and their branches stay.")
@@ -1156,6 +1226,40 @@ def _held_by_git(main: Path, left: list) -> str:
                  "remove` refuses without `--force` — and `--force` also takes anything "
                  "uncommitted, so `git -C <path> status --porcelain` first.")
     return said
+
+
+def _left_after_a_visit(ctx: GitContext, live: list) -> set[str]:
+    """The ids of `live` records a chat's shell left in a tree it only stood in: it wrote
+    nothing there, has written in another tree since, and a turn of it ended after that.
+
+    Such a record names the chat's CLI and read live for as long as the chat ran: one `cd` into
+    a tree cut from the trunk, and the sweep neither removed it nor said why (#516). A tree this
+    plugin made for the chat, or on the branch of a card it holds, stays its own (card 0179).
+    """
+    from . import sessions
+
+    out: set[str] = set()
+    for rec in live:
+        if rec.last_touched or not sessions.settled_since(ctx, rec):
+            continue
+        owners = sessions.identities(ctx, rec.session_id)
+        if any(other.session_id in owners and other.worktree != rec.worktree
+               and other.heartbeat_at > rec.heartbeat_at for other in live) \
+                and not _the_chats_own(ctx, rec, owners):
+            out.add(rec.session_id)
+    return out
+
+
+def _the_chats_own(ctx: GitContext, rec, owners: set[str]) -> bool:
+    """Is `rec`'s tree one this plugin made for the chat, or on a card's branch it holds?"""
+    from . import plan
+
+    tree = hostos.resolve(Path(rec.worktree))
+    if any(body.get("session_id") in owners and body.get("path")
+           and hostos.resolve(Path(str(body["path"]))) == tree for body in _provisioned(ctx)):
+        return True
+    branch = _branch_in(tree)
+    return bool(branch) and any(card.branch == branch for card in plan.held_by(ctx, rec.session_id))
 
 
 def _left_by_finished_agents(ctx: GitContext, live: list) -> set[str]:
@@ -1220,7 +1324,9 @@ def _delivered(tree: Path, trunk: str) -> bool:
     return not delivery.carries_its_own(here, trunk.split("/", 1)[-1])
 
 
-def sweep_named(ctx: GitContext) -> tuple[list[str], list[str], list[tuple[str, str]]]:
+def sweep_named(ctx: GitContext, salvage: Path | None = None, salvaged: list | None = None,
+                deleted: list | None = None, notes: list[str] | None = None,
+                ) -> tuple[list[str], list[str], list[tuple[str, str]]]:
     """Remove the trees `needs_a_decision` names as losing nothing, as the plugin removes its
     own: `git worktree remove` without `--force`, and a branch only on proof its work is in
     the trunk. Returns (trees removed, branches kept for work only they carry, trees left
@@ -1230,18 +1336,37 @@ def sweep_named(ctx: GitContext) -> tuple[list[str], list[str], list[tuple[str, 
     and decision 0019 leaves that call to whoever runs this. A tree the board named and this
     leaves is said with its reason: "nothing to remove" over six named trees told the founder
     nothing of the ignored files that kept every one of them (#285).
+
+    `salvage` is the directory the founder named with `claude-bp sweep --salvage` (card 0187):
+    a merged tree kept only for ignored files nothing else holds has them moved to
+    `<salvage>/<tree name>/` first and goes too, each recorded in `salvaged` as (tree, where
+    they went, what moved). 25 trees kept at every sweep for a test run's `data/board.json`
+    had no way out but `--force` by hand, one at a time (#511).
+
+    `deleted` collects (branch, sha) for every branch that went, the trees' own and the merged
+    ones beside them: `tmp/mm-queue` went with another tree and nothing said so (#515). A tree
+    kept only by a live chat's record is left with that chat named (#516). `notes` collects what
+    else went with the trees, and the database one left on the server (#513).
     """
     removed: list[str] = []
     kept: list[str] = []
     left: list[tuple[str, str]] = []
-    for path, branch, said in needs_a_decision(ctx):
+    held: list[tuple[str, str]] = []
+    for path, branch, said in needs_a_decision(ctx, held):
         why = _why_it_stays(ctx, Path(path), branch, said)
+        # Only a merged tree: a detached HEAD's commits go with the directory, files moved or not.
+        if salvage is not None and branch and why.startswith(HOLDS_IGNORED):
+            why = _salvage(ctx, (Path(path), branch), why, salvage, salvaged)
         if why:
             left.append((path, why))
-        elif _release(ctx, (path, branch), Path(), kept=kept):
+        elif _release(ctx, (path, branch), Path(), notes=notes, kept=kept, deleted=deleted):
             removed.append(path)
         else:
             left.append((path, f"git refused to remove it; `git -C {path} status` says why"))
+    left.extend((path, f"the live chat {chats} has a session record there: it stands there, "
+                       "worked there, or has not ended a turn elsewhere since; it is that "
+                       "chat's to remove, or the sweep's once the chat has ended")
+                for path, chats in held)
     return removed, kept, left
 
 
@@ -1298,6 +1423,54 @@ def _named_processes(working: dict[int, tuple[str, str]]) -> str:
     return named + (f" (+{len(working) - 6} more)" if len(working) > 6 else "")
 
 
+# How the sweep begins its reason for a tree kept for ignored files only it holds: what
+# `--salvage` can move out, and what `claude-bp sweep` offers that step for.
+HOLDS_IGNORED = "holds ignored files no other tree has"
+
+
+def _salvage(ctx: GitContext, tree: tuple[Path, str], why: str, into: Path,
+             salvaged: list | None) -> str:
+    """Move the ignored files only `tree` holds into `into/<its name>/`, the place the founder
+    named; "" once the removal takes nothing else, or why it stays.
+
+    Moved only when every entry the removal would lose is such a file, and over nothing: a
+    tracked edit git was told not to show, or a card only it holds, is not the salvage's to
+    move, and an entry already at the target keeps the tree with all of its files. A rename
+    on one filesystem, a copy then a delete across two (`shutil.move`)."""
+    path, branch = tree
+    plain = _ignored_lost(ctx, path)
+    if not plain or lost_with(ctx, path) != plain:
+        return why
+    target = into / path.name
+    taken = [rel for rel in plain if os.path.lexists(target / rel.rstrip("/"))]
+    if taken:
+        return (f"{why}; not moved, as {target / taken[0].rstrip('/')} is there already and the "
+                "salvage writes over nothing")
+    moved: list[str] = []
+    for rel in plain:
+        name = rel.rstrip("/")
+        try:
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(path / name), str(target / name))
+        except (OSError, shutil.Error) as err:
+            if moved and salvaged is not None:
+                salvaged.append((str(path), target, moved))
+            return f"{why}; moving {rel} to {target} failed ({err}), and the tree stays"
+        moved.append(rel)
+    if salvaged is not None:
+        salvaged.append((str(path), target, moved))
+    return _why_it_stays(ctx, path, branch, _what_removal_takes(ctx, path))
+
+
+def tree_holding(ctx: GitContext, path: Path) -> Path | None:
+    """The working tree of this clone that `path` is or lies in, or None: a salvage put there
+    is something a removal could take, or the main checkout's untracked clutter."""
+    for tree, _branch, _state in _trees_as_git_lists_them(ctx):
+        if hostos.resolve(path) == hostos.resolve(tree) or _within(path, tree):
+            return tree
+    return None
+
+
 def _why_it_stays(ctx: GitContext, tree: Path, branch: str, said: str) -> str:
     """Why the sweep leaves a tree the board names, by what is in it; "" for one it removes."""
     working = sessions_work_in(tree)
@@ -1306,7 +1479,7 @@ def _why_it_stays(ctx: GitContext, tree: Path, branch: str, said: str) -> str:
     if said == IGNORED:
         lost = lost_with(ctx, tree) or []
         more = f" (+{len(lost) - 3} more)" if len(lost) > 3 else ""
-        return ("holds ignored files no other tree has, which `worktree remove` would delete: "
+        return (f"{HOLDS_IGNORED}, which `worktree remove` would delete: "
                 f"{', '.join(lost[:3]) or 'git would not list them'}{more}")
     if said == SUBMODULES:
         return "holds a submodule, which `git worktree remove` refuses without --force"
@@ -1484,14 +1657,154 @@ def drop_database(url: str, database: str) -> str:
     the server refuses while anything is connected, so a dev server still holding it keeps
     it. Nothing here overrides that.
     """
+    return _drop(url, database)[0]
+
+
+def _drop(url: str, database: str) -> tuple[str, str]:
+    """(the name dropped, "") or ("", the line naming the database that stays and why); ("", "")
+    when it is not this plugin's to drop or the server never had it.
+
+    The drop is `psql`'s, and a project whose `worktree_setup` makes each tree's database
+    through its own driver has none: the tree, its branch and its record went, the database
+    stayed, and nothing said so — dozens on one dev server (#513).
+    """
     if not database or not is_postgres(url):
-        return ""
+        return "", ""
     head, name, query = split_dsn(url)
     if not name or name != database:
+        return "", ""
+    remedy = f"`drop database {_identifier(name)}`"
+    if not has_client():
+        return "", (f"the database {name} stays on the server: there is no `psql` on this "
+                    f"machine to drop it with; {remedy} through the driver `worktree_setup` "
+                    "made it with, or install `postgresql-client`")
+    reached, _out = _psql(f"{head}/{_MAINTENANCE}{query}", f"drop database {_identifier(name)}")
+    if reached:
+        return name, ""
+    present = database_present(url)
+    if present is False:
+        return "", ""
+    why = ("could not reach the server that holds it" if present is None else
+           "the server refused the drop, so something is still connected to it")
+    return "", f"the database {name} stays on the server: {why}; {remedy} once it can go"
+
+
+# The tail `derive_db_name` gives a tree's database, after the name of the tree the session that
+# made it stood in: an agent's tree as Claude Code names it (`agent-a` and 16 hex), and a
+# session's or a cut name's 8 hex (`session_slug`, `DB_NAME_MAX`). A tail of 8 digits is left
+# out, which is how a dated backup (`app_backup_20241201`) is named too.
+_DERIVED_TAIL = r"(?:agent_a[0-9a-f]{16}|[a-z0-9_]*_[0-9a-f]{8})"
+_DATED_TAIL = r"_[0-9]{8}$"
+
+
+def _sanitized(name: str) -> str:
+    return re.sub(r"[^a-z0-9_]", "_", name.lower())
+
+
+def _derived_pattern(ctx: GitContext) -> tuple[str, set[str]]:
+    """(the anchored pattern of a database name this plugin derives in this clone, the names a
+    tree here still names). The heads are the names of the trees a session could have made one
+    from: the main checkout, every tree here, and what each record this plugin keeps was made
+    under; a tree's database is `<the maker's tree>_<slug>` (`record`)."""
+    from . import gitpolicy
+
+    try:
+        trees = gitpolicy.working_trees(ctx)
+    except (OSError, GitError):
+        trees = [main_checkout(ctx)]
+    heads, used = _what_the_records_name(ctx)
+    heads |= {_sanitized(tree.name) for tree in [main_checkout(ctx), *trees]}
+    used |= {split_dsn(url)[1] for tree in trees for url in databases_of(tree)}
+    heads = {head for head in heads if head.strip("_")}
+    return f"^(?:{'|'.join(sorted(heads))})_{_DERIVED_TAIL}$", used
+
+
+def _what_the_records_name(ctx: GitContext) -> tuple[set[str], set[str]]:
+    """(the tree each record's database was made under, the databases of records whose tree
+    still stands)."""
+    heads: set[str] = set()
+    used: set[str] = set()
+    for body in _provisioned(ctx):
+        name = str(body.get("database") or "")
+        where = Path(str(body.get("path") or ""))
+        slug = _sanitized(where.name)
+        if name and slug and name.endswith(f"_{slug}"):
+            heads.add(name[:-len(slug) - 1])
+        if name and hostos.is_dir(where):
+            used.add(name)
+    return heads, used
+
+
+class Orphans(NamedTuple):
+    """What `orphaned_databases` read off the server, split by whether this clone recorded it."""
+
+    ours: list[str]          # recorded by this clone, and no tree here names it: its drop is given
+    unrecorded: list[str]    # named like this clone's, and no record here: maybe another clone's
+    why: str                 # why the server could not be asked, or ""
+    query: str               # what lists the candidates, for a driver where there is no `psql`
+    recorded: list[str]      # what this clone recorded and no tree here names: `ours` is of these
+
+
+def orphaned_databases(ctx: GitContext) -> Orphans:
+    """The databases on the server that no tree here names, split into those this clone has a
+    record of (`recorded_databases`) and those only named like its trees' (`_derived_pattern`).
+
+    A tree removed before its removal said what stayed (#513) left its database and lost its
+    record: dozens on one dev server. Listed, never dropped: only the name this plugin derived
+    is ever its to drop (decision 0022). And only a recorded name is called this clone's: the
+    pattern is made of directory names, so a second clone in a directory of the same name on
+    the same server derives exactly these names for its own live trees. Asked of the server the
+    main checkout's database is on, once, within `_PSQL_TIMEOUT`.
+    """
+    _key, shared = _shared_database(main_checkout(ctx))
+    if not is_postgres(shared):
+        return Orphans([], [], (f"no Postgres URL in {', '.join(DOTENV)} or "
+                                f"{', '.join(ENV_EXAMPLE)} of the main checkout, so there is no "
+                                "server to ask"), "", [])
+    pattern, used = _derived_pattern(ctx)
+    used.add(split_dsn(shared)[1])
+    recorded = recorded_databases(ctx) - used
+    kept = ", ".join(_literal(name) for name in sorted(used))
+    query = (f"select datname from pg_database where datname ~ {_literal(pattern)} "
+             f"and datname !~ {_literal(_DATED_TAIL)} and datname not in ({kept}) order by 1")
+    if not has_client():
+        return Orphans([], [], "there is no `psql` on this machine to ask the server with", query,
+                       sorted(recorded))
+    head, _name, extra = split_dsn(shared)
+    reached, out = _psql(f"{head}/{_MAINTENANCE}{extra}",
+                         "select datname from pg_database where not datistemplate order by 1")
+    if not reached:
+        return Orphans([], [], "could not reach the server the main checkout's database is on",
+                       query, sorted(recorded))
+    ours, unrecorded = _by_record(out.splitlines(), pattern, used, recorded)
+    return Orphans(ours, unrecorded, "", query, sorted(recorded))
+
+
+def _by_record(listed: list[str], pattern: str, used: set[str],
+               recorded: set[str]) -> tuple[list[str], list[str]]:
+    """(the names this clone recorded, those only named like its trees'), no tree's here."""
+    listed = [name for name in listed if name and name not in used]
+    return ([name for name in listed if name in recorded],
+            [name for name in listed if name not in recorded
+             and re.match(pattern, name) and not re.search(_DATED_TAIL, name)])
+
+
+def drop_statement(name: str) -> str:
+    """The statement that drops `name`, with no FORCE: a server still connected to it keeps it."""
+    return f"drop database {_identifier(name)}"
+
+
+def orphans_line(ctx: GitContext) -> str:
+    """One line naming the databases this clone recorded that `orphaned_databases` finds, for
+    `claude-bp status`. "" for none, and wherever the server cannot be asked. Those only named
+    like this clone's are not counted: they may be another clone's live trees'."""
+    names = orphaned_databases(ctx).ours
+    if not names:
         return ""
-    reached, _out = _psql(f"{head}/{_MAINTENANCE}{query}",
-                          f"drop database {_identifier(name)}")
-    return name if reached else ""
+    shown = ", ".join(names[:3]) + (f" (+{len(names) - 3} more)" if len(names) > 3 else "")
+    return (f"{len(names)} database(s) on the server were made for trees of this clone that are "
+            f"gone, and no tree here names them: {shown}. `claude-bp database --orphans` lists "
+            "each with its drop command; nothing drops them on its own")
 
 
 def _points_at(ctx: GitContext, url: str, exclude: Path) -> bool:
@@ -1607,7 +1920,8 @@ def _sweepable(branch: str, held: set, trunk: str) -> bool:
     return bool(branch) and branch not in held and branch != trunk
 
 
-def reap_merged_branches(ctx: GitContext, where: Path | None = None) -> list[str]:
+def reap_merged_branches(ctx: GitContext, where: Path | None = None,
+                         deleted: list | None = None) -> list[str]:
     """Delete local branches whose work is in the trunk and that no working tree holds.
 
     A session does not make one branch. It makes the one its tree stands on and then, over
@@ -1623,6 +1937,9 @@ def reap_merged_branches(ctx: GitContext, where: Path | None = None) -> list[str
     already identical there, which is what a squash merge leaves — asked of the trunk
     itself (`_delete_branch`). A branch any working tree is standing on is never touched,
     and git would refuse it anyway.
+
+    `deleted` collects (branch, sha) for each one taken, for the caller that says so: the sweep
+    took `tmp/mm-queue` with a tree beside it and named only the tree (#515).
     """
     # Every git call here runs in `where` and every path it needs comes from `where`.
     # `ctx` is the tree being removed on the caller that matters, and by the time this runs
@@ -1637,11 +1954,12 @@ def reap_merged_branches(ctx: GitContext, where: Path | None = None) -> list[str
         branch for branch in _git_lines(where, ["branch", "--format=%(refname:short)"])
         if _sweepable(branch, held, trunk.name)
     ]
-    return [branch for branch in candidates if _delete_branch(where, branch, trunk.ref)]
+    return [branch for branch in candidates if _delete_branch(where, branch, trunk.ref, deleted)]
 
 
 def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] | None = None,
-             force: bool = False, kept: list[str] | None = None) -> bool:
+             force: bool = False, kept: list[str] | None = None,
+             deleted: list | None = None) -> bool:
     """Hand a tree back to git, and its branch, its database and its siblings with it.
 
     False if git refused the removal, a process a session started still runs in the tree, or
@@ -1650,7 +1968,8 @@ def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] |
     one line the founder reads — the removal used to end at the directory, and everything
     it had created around that directory stayed (#224). `kept` collects the tree's branch
     when it stayed, because its work is not in the trunk: a caller that reports the branch
-    as gone without asking is reporting what it hoped for.
+    as gone without asking is reporting what it hoped for. `deleted` collects (branch, sha) for
+    each branch that went, its own and the merged ones beside it (`reap_merged_branches`).
 
     Run from the MAIN checkout, never from `ctx.worktree_root`: a session removing its own
     tree is removing the directory this process is standing in, and git obliges — it
@@ -1682,14 +2001,14 @@ def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] |
     # Never the trunk, as for the sweep: a tree a session had switched to `main` is no
     # licence to delete the clone's own `main`.
     trunk = _trunk_of(where)
-    if _sweepable(branch, set(), trunk.name) and not _delete_branch(where, branch, trunk.ref) \
-            and kept is not None:
+    if _sweepable(branch, set(), trunk.name) \
+            and not _delete_branch(where, branch, trunk.ref, deleted) and kept is not None:
         kept.append(branch)
     if record_path.name:
-        with contextlib.suppress(OSError):
-            record_path.unlink()
+        _forget_record(ctx, record_path)
 
-    _carry_the_rest(ctx, (where, standing), branch, ours, notes if notes is not None else [])
+    _carry_the_rest(ctx, (where, standing), branch, ours, notes if notes is not None else [],
+                    deleted)
     return True
 
 
@@ -1698,7 +2017,8 @@ STOP_GRACE_SECONDS = 5.0
 
 
 def stop_what_ran_in(tree: Path) -> list[str]:
-    """Stop the processes still running in a tree that was just removed. Their names.
+    """Stop the processes still running in a tree that was just removed. Each as "name (pid N)":
+    a name alone, "python3", left a session unable to tell which of its processes went (#518).
 
     A dev server started in a tree outlives `git worktree remove`: Metro, expo and uvicorn
     went on holding the tree's port and its database, serving code no longer on disk, until
@@ -1716,7 +2036,7 @@ def stop_what_ran_in(tree: Path) -> list[str]:
         time.sleep(0.1)
     for pid in [pid for pid in found if _alive(pid)]:
         hostos.stop(pid, force=True)
-    return sorted(set(found.values()))
+    return [f"{found[pid]} (pid {pid})" for pid in sorted(found)]
 
 
 def _running_in(tree: Path) -> dict[int, str]:
@@ -1815,7 +2135,7 @@ def _a_zombie(pid: int) -> bool:
 
 
 def _carry_the_rest(ctx: GitContext, trees: tuple[Path, Path], branch: str,
-                    ours: tuple | None, notes: list[str]) -> None:
+                    ours: tuple | None, notes: list[str], deleted: list | None = None) -> None:
     """Everything the tree was given that is not the tree: what still ran in it, the database,
     and the siblings. `trees` is the main checkout and the tree that went.
 
@@ -1823,12 +2143,16 @@ def _carry_the_rest(ctx: GitContext, trees: tuple[Path, Path], branch: str,
     where, gone = trees
     stopped = stop_what_ran_in(gone)
     if stopped:
-        notes.append(f"{len(stopped)} process(es) still running there: {', '.join(stopped[:4])}")
-    dropped = drop_database(*ours) if ours else ""
+        notes.append(f"stopped {len(stopped)} process(es) still running there: "
+                     f"{', '.join(stopped[:4])}")
+    dropped, stays = _drop(*ours) if ours else ("", "")
     if dropped:
         notes.append(f"the database {dropped}")
-    others = [name for name in reap_merged_branches(ctx, where) if name != branch]
-    if others:
+    if stays:
+        notes.append(stays)
+    others = [name for name in reap_merged_branches(ctx, where, deleted) if name != branch]
+    # A caller collecting `deleted` names every branch with its sha already (the sweep).
+    if others and deleted is None:
         notes.append(f"{len(others)} merged branch(es): {', '.join(others[:5])}")
 
 
@@ -1846,8 +2170,9 @@ def _database_of_ours(ctx: GitContext, tree: Path) -> tuple[str, str] | None:
     return url, owned
 
 
-def _delete_branch(where: Path, branch: str, trunk: str) -> bool:
-    """Take a branch whose work is provably in the trunk. False when it stays.
+def _delete_branch(where: Path, branch: str, trunk: str, deleted: list | None = None) -> bool:
+    """Take a branch whose work is provably in the trunk, added to `deleted` as (branch, the sha
+    it stood at), which is what brings it back. False when it stays.
 
     An unmerged branch is work somebody did, and the fact that its session died does not
     make it disposable. So the branch goes on one proof, asked of THIS branch against the
@@ -1865,10 +2190,14 @@ def _delete_branch(where: Path, branch: str, trunk: str) -> bool:
     if not trunk or not (_merged_into(where, branch, trunk)
                          or _delivers_the_same_bytes(where, branch, trunk)):
         return False
+    sha = next(iter(_git_lines(where, ["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"])),
+               "")
     done = subprocess.run(
         ["git", "branch", "-D", branch], cwd=str(where), capture_output=True,
         encoding="utf-8", errors="surrogateescape", timeout=60,
     )
+    if done.returncode == 0 and deleted is not None:
+        deleted.append((branch, sha.strip()))
     return done.returncode == 0
 
 
@@ -1924,21 +2253,29 @@ def lost_with(ctx: GitContext, tree: Path) -> list[str] | None:
     card's there (`plan.strays`). One it can take is not lost: every removal this plugin makes
     carries it there first (decision 0106).
     """
-    listed = _ignored_listing(tree)
+    ignored = _ignored_lost(ctx, tree)
     unseen = _changed_unseen(tree)
-    if listed is None or unseen is None:
+    if ignored is None or unseen is None:
         return None
     from . import plan
 
+    return ignored + [f"{rel} (changed, and marked for git not to show)" for rel in unseen] + [
+        f"{card.relative_to(tree).as_posix()} (a card no other tree has, its number another's)"
+        for card in plan.strays(ctx, tree)[1]]
+
+
+def _ignored_lost(ctx: GitContext, tree: Path) -> list[str] | None:
+    """The gitignored entries of `tree` that nothing gives back (`lost_with`), as git lists
+    them, a wholly ignored directory as one entry ending in `/`; None where git will not."""
+    listed = _ignored_listing(tree)
+    if listed is None:
+        return None
     main = main_checkout(ctx)
     seeded = _seeded_envs(ctx, main, tree)
     return [rel for rel in listed
             if not hostos.is_symlink(tree / rel.rstrip("/")) and not _regrows_in(tree, rel)
             and not rel.startswith(f"{store.TIER_A_DIRNAME}/")
-            and not _held_in(main, tree, rel) and not _seeded_here(tree, rel, seeded)
-            ] + [f"{rel} (changed, and marked for git not to show)" for rel in unseen] + [
-        f"{card.relative_to(tree).as_posix()} (a card no other tree has, its number another's)"
-        for card in plan.strays(ctx, tree)[1]]
+            and not _held_in(main, tree, rel) and not _seeded_here(tree, rel, seeded)]
 
 
 def _changed_unseen(tree: Path) -> list[str] | None:
@@ -2272,7 +2609,7 @@ def release_mine(ctx: GitContext, session_id: str) -> tuple[str, str, list[str]]
 
 
 def release_agents_trees(ctx: GitContext, harness_id: str, session_id: str = "",
-                         shell: Path | None = None) -> list[str]:
+                         shell: Path | None = None, notes: list[str] | None = None) -> list[str]:
     """Remove the trees `worktree-create` made for this chat's agents, once they are spent.
 
     Claude Code keeps the tree a WorktreeCreate hook made for a subagent with `isolation:
@@ -2286,7 +2623,8 @@ def release_agents_trees(ctx: GitContext, harness_id: str, session_id: str = "",
 
     The record an agent's own tool calls leave in its tree is this chat's, and is nobody
     standing in it: read as a sibling, it kept every tree an agent had worked in. The tree the
-    session's own shell (`shell`) stands in is never removed from under it.
+    session's own shell (`shell`) stands in is never removed from under it. `notes` collects
+    what went with them, and the database one left on the server (#513).
     """
     here = hostos.resolve(shell) if shell is not None else None
     gone: list[str] = []
@@ -2294,7 +2632,8 @@ def release_agents_trees(ctx: GitContext, harness_id: str, session_id: str = "",
         if _someone_in(ctx, hostos.resolve(tree), session_id, here):
             continue
         found = _in_the_trunk(tree)
-        if found and _nothing_left_in(ctx, tree) and _release(ctx, found, record_for(ctx, tree)[0]):
+        if found and _nothing_left_in(ctx, tree) and _release(ctx, found, record_for(ctx, tree)[0],
+                                                              notes=notes):
             gone.append(found[0])
     return gone
 
@@ -2387,8 +2726,9 @@ def way_out_of(where: Path) -> str:
     )
 
 
-def finish_removals(ctx: GitContext) -> list[str]:
-    """Finish the cleanups a tree removed by hand left half-done. What was cleaned up.
+def finish_removals(ctx: GitContext, notes: list[str] | None = None) -> list[str]:
+    """Finish the cleanups a tree removed by hand left half-done. What was cleaned up; `notes`
+    collects the line naming each database that stays on the server, and why (#513).
 
     A session that removed its own tree with plain `git worktree remove` got the directory
     and nothing else: git still holds the registration until something prunes it, the branch
@@ -2408,13 +2748,14 @@ def finish_removals(ctx: GitContext) -> list[str]:
     except OSError:
         return cleaned
     for record_path in records:
-        cleaned.extend(_finish_one_removal(ctx, where, record_path))
+        cleaned.extend(_finish_one_removal(ctx, where, record_path, notes))
     if cleaned:
         cleaned.extend(reap_merged_branches(ctx, where))
     return cleaned
 
 
-def _finish_one_removal(ctx: GitContext, where: Path, record_path: Path) -> list[str]:
+def _finish_one_removal(ctx: GitContext, where: Path, record_path: Path,
+                        notes: list[str] | None = None) -> list[str]:
     """What one record of an already-deleted tree still owns, given back. [] for the rest."""
     body = store.read_json(record_path, default={}) or {}
     path = _a_tree_that_is_gone(body)
@@ -2425,11 +2766,12 @@ def _finish_one_removal(ctx: GitContext, where: Path, record_path: Path) -> list
         encoding="utf-8", errors="surrogateescape", timeout=60,
     )
     cleaned: list[str] = []
-    dropped = _give_back_recorded_database(ctx, str(body.get("database") or ""), path)
+    dropped, stays = _give_back_recorded_database(ctx, str(body.get("database") or ""), path)
     if dropped:
         cleaned.append(dropped)
-    with contextlib.suppress(OSError):
-        record_path.unlink()
+    if stays and notes is not None:
+        notes.append(stays)
+    _forget_record(ctx, record_path)
     cleaned.append(str(path))
     return cleaned
 
@@ -2442,8 +2784,9 @@ def _a_tree_that_is_gone(body) -> Path | None:
     return None if not where or hostos.is_dir(Path(where)) else Path(where)
 
 
-def _give_back_recorded_database(ctx: GitContext, database: str, tree: Path) -> str:
-    """The database a vanished tree left behind, dropped. Its name, or "".
+def _give_back_recorded_database(ctx: GitContext, database: str, tree: Path) -> tuple[str, str]:
+    """The database a vanished tree left behind, dropped: (its name, "") or ("", the line naming
+    the one that stays and why), as `_drop` says it; ("", "") when it is not this plugin's.
 
     Its `.env` went with the directory, so the name comes from the record and the rest of
     the URL from the main checkout's own — which is where every tree's came from. The tree
@@ -2452,8 +2795,8 @@ def _give_back_recorded_database(ctx: GitContext, database: str, tree: Path) -> 
     """
     url = dsn_for(ctx, database) if database else ""
     if not url or _points_at(ctx, url, tree):
-        return ""
-    return drop_database(url, database)
+        return "", ""
+    return _drop(url, database)
 
 
 def mine(ctx: GitContext, session_id: str) -> Path | None:

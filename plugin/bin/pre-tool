@@ -163,7 +163,7 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path,
         spelled = _guarded_spelled_in(command)
         if spelled:
             return spelled
-    return _named_in(command, hostos.realpath(cwd), guarded, 0)
+    return _named_in(command, hostos.realpath(cwd), guarded, 0, _sets_tar_options(command))
 
 
 def _guarded_spelled_in(command: str) -> str:
@@ -185,12 +185,14 @@ def _trees_of(common: Path) -> list[Path]:
     return [Path(line[len("worktree "):]) for line in out.splitlines() if line.startswith("worktree ")]
 
 
-def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth: int) -> str:
+def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth: int,
+              tar_told: bool) -> str:
+    """`tar_told`: the whole line sets TAR_OPTIONS somewhere, which no `tar` on it is judged without."""
     read = shellcmd.parse(text)
     for at, command in enumerate(read.commands):
         if depth < _DEEPEST:
             for inner in shellcmd.lines_run_by(read, at):
-                found = _named_in(inner, here, guarded, depth + 1)
+                found = _named_in(inner, here, guarded, depth + 1, tar_told)
                 if found:
                     return found
         argv = [word.value for word in command.words]
@@ -213,12 +215,198 @@ def _named_in(text: str, here: str | None, guarded: list[tuple[str, str]], depth
         # A `-C` directory is resolved from where git starts, the rest from where it moves to. A
         # `-C` is no act on its directory for a subcommand that leaves every file as it is.
         acts_on = [] if moves and _reads_what_it_names(argv) else moves
+        written = _what_a_copy_writes(run, tar_told)
+        asked = run[1 + 2 * len(moves):] if written is None else written
+        # A word asked as it stands also has each value stuck to a short option in it asked (card
+        # 0194); a copy's words come split already.
+        said = [said for word in asked
+                for said in _as_said(word) + ([] if written is not None else _stuck_values(word))]
         named = next((word.value for word, at in acts_on if _is_guarded(word, at, guarded)), "") or \
-            next((said.value for word in run[1 + 2 * len(moves):] for said in _as_said(word)
-                  if _is_guarded(said, where, guarded)), "")
+            next((word.value for word in said if _is_guarded(word, where, guarded)), "")
         if named:
             return named
     return ""
+
+
+def _what_a_copy_writes(run: list, tar_told: bool) -> list | None:
+    """The words of a `cp` or a `tar -c` that are not only its sources, which it reads: its
+    destination, its archive, its options. None for any other command, and for one that also acts
+    on its sources (`cp` linking to them, `tar` deleting them or running a program), whose every
+    word is asked about (card 0186, #510: `cp -a .claude/claude-bestpractice/. <outside>`), as is
+    every word of a `tar` on a line that sets TAR_OPTIONS (`tar_told`). GNU `cp` reads no
+    variable that moves what it writes."""
+    program = shellcmd.program_name(run[0].value) if run else ""
+    if program == "cp":
+        return _cp_writes(run)
+    if program in ("tar", "gtar", "bsdtar"):
+        return None if tar_told else _tar_create_writes(run)
+    return None
+
+
+# GNU `tar` puts TAR_OPTIONS in front of its own words, so `TAR_OPTIONS=--remove-files tar -c`
+# deletes what it archives. Named anywhere on the line, in any quoting (`export TAR_"OPTIONS"=…`),
+# inline, after `env`, `export`ed or set in an earlier command, it asks every word of its `tar`.
+_TAR_OPTIONS = re.compile(r"\bTAR_OPTIONS\b")
+
+
+def _sets_tar_options(line: str) -> bool:
+    """Whether the line names TAR_OPTIONS, its quotes and backslashes taken out."""
+    return bool(_TAR_OPTIONS.search(re.sub(r"[\"'\\]", "", line)))
+
+
+def _stuck(word, value: str):
+    """A value glued to its short option (`-t<dir>`) as a word of its own."""
+    return shellcmd.Word(value, value, word.quoted, word.expands, word.nested)
+
+
+# `cp`'s options that make its destination its source's other name, and its short ones that
+# take a value, stuck to them or as the next word.
+_CP_LINKS = ("--link", "--symbolic-link")
+_CP_LINK_LETTERS = "ls"
+_CP_VALUED_LETTERS = "tS"
+# Its long options that take no next word, spelled whole. Any other long option with no "=" may
+# take the next word as its value (GNU `--sparse WHEN`, `--no-preserve ATTRS`) and GNU reorders
+# options after operands, so its last word may be that value: then every word is asked.
+_CP_FLAGS = frozenset(("--archive", "--attributes-only", "--backup", "--copy-contents", "--debug",
+                       "--dereference", "--force", "--interactive", "--keep-directory-symlink",
+                       "--no-clobber", "--no-dereference", "--no-target-directory",
+                       "--one-file-system", "--parents", "--preserve", "--recursive", "--reflink",
+                       "--remove-destination", "--strip-trailing-slashes", "--update", "--verbose",
+                       "--context"))
+
+
+def _cp_writes(run: list) -> list | None:
+    """Every word of a `cp` but its sources: where `-t` points or its last operand, and its
+    options. None when it links rather than copies (`-l`, `-s`): a link is the file itself."""
+    asked, operands, into, at = [], [], False, 1
+    while at < len(run):
+        word, at = run[at], at + 1
+        value = word.value
+        if value == "--":
+            operands += run[at:]
+            break
+        if value.startswith("--"):
+            if shellcmd.is_door(value, _CP_LINKS):
+                return None
+            into = into or shellcmd.is_door(value, ("--target-directory",))
+            asked.append(word)
+            if "=" in value or value in _CP_FLAGS:
+                continue
+            if not shellcmd.is_door(value, ("--target-directory", "--suffix")):
+                return None
+            if at < len(run):
+                asked.append(run[at])
+                at += 1
+            continue
+        if not value.startswith("-") or value == "-":
+            operands.append(word)
+            continue
+        asked.append(word)
+        for index, letter in enumerate(value[1:], 2):
+            if letter in _CP_LINK_LETTERS:
+                return None
+            if letter in _CP_VALUED_LETTERS:
+                into = into or letter == "t"
+                if value[index:]:
+                    asked.append(_stuck(word, value[index:]))
+                elif at < len(run):
+                    asked.append(run[at])
+                    at += 1
+                break
+    return asked + ([] if into else operands[-1:])
+
+
+# `tar`'s short options that take a value; of those, the ones whose value it reads (`-C`,
+# `-T`, `-X`), and the ones that run a program (GNU `-I`, `-F`; bsdtar's `-I` is `-T`).
+_TAR_VALUED = "bCfFgHIKLNTVX"
+_TAR_READ_LETTERS = "CTX"
+_TAR_RUN_LETTERS = "IF"
+# The letters GNU tar and bsdtar part on: GNU's `-H FORMAT`, `-L LENGTH` take a value, bsdtar's
+# `-H`, `-L` (follow links) none, and bsdtar's `-s PATTERN` one where GNU's takes none. Which
+# one runs is not known here, so a line with one of them asks every word.
+_TAR_UNSURE_LETTERS = "HLs"
+_TAR_MODE_LETTERS = "Acdrtux"
+_TAR_READS = ("--directory", "--files-from", "--exclude-from")
+_TAR_WRITES = ("--file", "--listed-incremental", "--index-file", "--volno-file")
+# What deletes its sources or runs a program, and every mode but create, by any prefix GNU takes.
+_TAR_ACTS = ("--remove-files", "--use-compress-program", "--info-script", "--new-volume-script",
+             "--to-command", "--checkpoint-action", "--rsh-command", "--rmt-command",
+             "--extract", "--get", "--list", "--append", "--update", "--catenate",
+             "--concatenate", "--delete", "--diff", "--compare", "--test-label")
+# Its long options that take no next word in GNU tar and bsdtar, spelled whole; any other long
+# option with no "=" may take one, which asks every word, as `cp` does.
+_TAR_FLAGS = frozenset(("--verbose", "--gzip", "--gunzip", "--bzip2", "--xz", "--zstd", "--lzma",
+                        "--lzip", "--lzop", "--compress", "--auto-compress", "--dereference",
+                        "--hard-dereference", "--one-file-system", "--numeric-owner",
+                        "--absolute-names", "--no-recursion", "--recursion", "--sparse", "--null",
+                        "--ignore-failed-read", "--acls", "--xattrs", "--selinux", "--no-acls",
+                        "--no-xattrs", "--no-selinux", "--exclude-vcs", "--exclude-vcs-ignores",
+                        "--exclude-backups", "--exclude-caches", "--exclude-caches-all",
+                        "--exclude-caches-under", "--check-links", "--posix", "--totals",
+                        "--preserve-permissions", "--same-permissions", "--same-owner",
+                        "--no-same-owner", "--atime-preserve", "--wildcards", "--no-wildcards"))
+
+
+def _tar_create_writes(run: list) -> list | None:
+    """Every word of a `tar` that creates an archive but its members and the directories and lists
+    it reads them from: its archive, its snapshot, its options. None for any other mode, and for one
+    that deletes what it archives or runs a program."""
+    asked, operands, modes, at = [], [], set(), 1
+    # The old style's first word is a cluster with no dash, whose values follow it in order.
+    pending: list[str] = []
+    if at < len(run) and not run[at].value.startswith("-"):
+        letters, at = run[at].value, at + 1
+        modes.update(letter for letter in letters if letter in _TAR_MODE_LETTERS)
+        pending = [letter for letter in letters if letter in _TAR_VALUED + _TAR_UNSURE_LETTERS]
+    for letter in pending:
+        if letter in _TAR_RUN_LETTERS + _TAR_UNSURE_LETTERS:
+            return None
+        if at < len(run):
+            if letter not in _TAR_READ_LETTERS:
+                asked.append(run[at])
+            at += 1
+    while at < len(run):
+        word, at = run[at], at + 1
+        value = word.value
+        if value == "--":
+            operands += run[at:]
+            break
+        if value.startswith("--"):
+            if shellcmd.is_door(value, _TAR_ACTS):
+                return None
+            if shellcmd.is_door(value, ("--create",)):
+                modes.add("c")
+            read = shellcmd.is_door(value, _TAR_READS) and not shellcmd.is_door(value, _TAR_WRITES)
+            if not read:
+                asked.append(word)
+            if "=" in value or value in _TAR_FLAGS or shellcmd.is_door(value, ("--create",)):
+                continue
+            if not shellcmd.is_door(value, _TAR_READS + _TAR_WRITES):
+                return None
+            if at < len(run):
+                if not read:
+                    asked.append(run[at])
+                at += 1
+            continue
+        if not value.startswith("-") or value == "-":
+            operands.append(word)
+            continue
+        asked.append(word)
+        for index, letter in enumerate(value[1:], 2):
+            if letter in _TAR_MODE_LETTERS:
+                modes.add(letter)
+            if letter in _TAR_RUN_LETTERS + _TAR_UNSURE_LETTERS:
+                return None
+            if letter in _TAR_VALUED:
+                if value[index:]:
+                    if letter not in _TAR_READ_LETTERS:
+                        asked.append(_stuck(word, value[index:]))
+                elif at < len(run):
+                    if letter not in _TAR_READ_LETTERS:
+                        asked.append(run[at])
+                    at += 1
+                break
+    return asked if modes == {"c"} else None
 
 
 def _as_said(word) -> list:
@@ -229,6 +417,22 @@ def _as_said(word) -> list:
         return [word]
     glued = value.split("=", 1)[1]
     return [word, shellcmd.Word(glued, glued, word.quoted, word.expands, word.nested)]
+
+
+def _stuck_values(word) -> list:
+    """Each tail of a short option word after one of its letters (`-cHf<path>`: `Hf<path>`,
+    `f<path>`, `<path>`) as a word of its own: which letter takes a value is the program's to
+    say, and written spaced, the value is the next word (card 0194)."""
+    value = word.value
+    if not value.startswith("-") or value.startswith("--"):
+        return []
+    tails = []
+    for index in range(2, len(value)):
+        letter = value[index - 1]
+        if not (letter.isascii() and letter.isalnum()):
+            break
+        tails.append(_stuck(word, value[index:]))
+    return tails
 
 
 def _moved(here: str | None, words: list) -> str | None:
@@ -745,7 +949,9 @@ def _lost_with_it(tree: Path, lost: list[str] | None) -> str:
     shown = ", ".join(lost[:6]) + (f" and {len(lost) - 6} more" if len(lost) > 6 else "")
     return (f"claude-bestpractice: removing {tree} would take files nothing else holds, which "
             f"`git worktree remove` deletes without a word, `--force` or not: {shown}. Move "
-            "what is worth keeping out of the tree, then remove it; what is left is listed by\n"
+            "what is worth keeping out of the tree, then remove it, or, the founder agreeing, "
+            "`claude-bp sweep --salvage <dir>` moves such files of every merged tree nobody is "
+            "in to <dir>/<tree>/ and removes those trees; what is left is listed by\n"
             f"  git -C {where} status --ignored --short")
 
 
@@ -2565,8 +2771,9 @@ def main() -> None:
                 )
                 # Where the shell stood in it, the way out is not `cd`: a session that entered
                 # with `EnterWorktree` is held there by Claude Code until it leaves (#271).
-                deny(
-                    ctx, rec,
+                # Not `deny`: this is a success, and a refusal's footer and record on it sent a
+                # session to file a defect about a removal that worked (#518).
+                hookio.done_instead(
                     f"claude-bestpractice: done — {what}"
                     f"{carried}\n"
                     "  It ran from the main checkout rather than from inside the tree: removing "

@@ -27,7 +27,8 @@ def _prerequisites(target: str) -> list[str]:
 class TestCheckFastRunsTheManifestsCheck(unittest.TestCase):
 
     def test_manifests_is_a_prerequisite_of_check_fast(self) -> None:
-        self.assertIn("manifests", _prerequisites("check-fast"))
+        # check-fast runs its steps under the lock of one heavy check a tree (card 0185).
+        self.assertIn("manifests", _prerequisites("check-fast-steps"))
 
     @unittest.skipIf(shutil.which("make") is None, "no make here")
     def test_without_claude_on_path_it_says_not_checked_and_passes(self) -> None:

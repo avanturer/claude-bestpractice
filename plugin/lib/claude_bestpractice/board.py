@@ -775,7 +775,10 @@ def live_housekeeping(ctx: GitContext) -> list[str]:
     """
     from . import migrate, worktree
 
-    return [note.strip() for note in (worktree.removable_line(ctx), migrate.line(ctx)) if note.strip()]
+    # The databases of trees that are gone (#513): one bounded call to the server, here and never
+    # at a session start, which opens no connection on a schedule.
+    notes = (worktree.removable_line(ctx), migrate.line(ctx), worktree.orphans_line(ctx))
+    return [note.strip() for note in notes if note.strip()]
 
 
 def housekeeping(ctx: GitContext) -> list[str]:

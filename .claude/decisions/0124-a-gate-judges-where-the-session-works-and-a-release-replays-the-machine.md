@@ -6,7 +6,10 @@ date: 2026-11-29
 
 ## Decision
 *Since card 0071 `check-fast` replays only where `pre-tool`, the library or the replay changed
-from `origin/main` (`REPLAY_WHEN` in the Makefile); `make replay` and the release run it whole.*
+from `origin/main` (`REPLAY_WHEN` in the Makefile); the release runs it whole. Since card 0185
+`make replay` skips (`--once`) over gate sources and a trunk commit a replay already passed;
+`make replay REPLAY_ONCE=` runs it whole. Each run judges both trees afresh, in parallel workers,
+against the trunk commit read once at its start; no verdict is kept between runs.*
 
 **A call is judged in a repository only where the session works**: the project it was started
 in (`CLAUDE_PROJECT_DIR`), a tree under that or holding it, or one the plugin is in use in, with

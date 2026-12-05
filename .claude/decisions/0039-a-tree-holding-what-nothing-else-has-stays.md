@@ -27,7 +27,10 @@ a moment earlier one that "loses nothing".
 ## Rejected
 - **`git status --ignored` empty as the condition.** Every tree that ran a build would stay.
 - **Moving the ignored files somewhere before removing.** A copy nobody asked for, of data the
-  plugin cannot tell from a cache, in a place nobody looks.
+  plugin cannot tell from a cache, in a place nobody looks. *Revised 05.12.2026 (card 0187, #511):
+  never on its own, but `claude-bp sweep --salvage <dir>` does it when the founder names the folder,
+  so a tree kept only for such files is not kept forever; a plain sweep still keeps it and names
+  that step.*
 
 ## Cost accepted
 A finished tree holding a scratch file nothing else has stays until somebody removes it, named on
