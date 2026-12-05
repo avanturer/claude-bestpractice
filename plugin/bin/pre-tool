@@ -2565,8 +2565,9 @@ def main() -> None:
                 )
                 # Where the shell stood in it, the way out is not `cd`: a session that entered
                 # with `EnterWorktree` is held there by Claude Code until it leaves (#271).
-                deny(
-                    ctx, rec,
+                # Not `deny`: this is a success, and a refusal's footer and record on it sent a
+                # session to file a defect about a removal that worked (#518).
+                hookio.done_instead(
                     f"claude-bestpractice: done — {what}"
                     f"{carried}\n"
                     "  It ran from the main checkout rather than from inside the tree: removing "

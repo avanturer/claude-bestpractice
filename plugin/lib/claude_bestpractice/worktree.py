@@ -1698,7 +1698,8 @@ STOP_GRACE_SECONDS = 5.0
 
 
 def stop_what_ran_in(tree: Path) -> list[str]:
-    """Stop the processes still running in a tree that was just removed. Their names.
+    """Stop the processes still running in a tree that was just removed. Each as "name (pid N)":
+    a name alone, "python3", left a session unable to tell which of its processes went (#518).
 
     A dev server started in a tree outlives `git worktree remove`: Metro, expo and uvicorn
     went on holding the tree's port and its database, serving code no longer on disk, until
@@ -1716,7 +1717,7 @@ def stop_what_ran_in(tree: Path) -> list[str]:
         time.sleep(0.1)
     for pid in [pid for pid in found if _alive(pid)]:
         hostos.stop(pid, force=True)
-    return sorted(set(found.values()))
+    return [f"{found[pid]} (pid {pid})" for pid in sorted(found)]
 
 
 def _running_in(tree: Path) -> dict[int, str]:
@@ -1823,7 +1824,8 @@ def _carry_the_rest(ctx: GitContext, trees: tuple[Path, Path], branch: str,
     where, gone = trees
     stopped = stop_what_ran_in(gone)
     if stopped:
-        notes.append(f"{len(stopped)} process(es) still running there: {', '.join(stopped[:4])}")
+        notes.append(f"stopped {len(stopped)} process(es) still running there: "
+                     f"{', '.join(stopped[:4])}")
     dropped = drop_database(*ours) if ours else ""
     if dropped:
         notes.append(f"the database {dropped}")
