@@ -1543,14 +1543,36 @@ def drop_database(url: str, database: str) -> str:
     the server refuses while anything is connected, so a dev server still holding it keeps
     it. Nothing here overrides that.
     """
+    return _drop(url, database)[0]
+
+
+def _drop(url: str, database: str) -> tuple[str, str]:
+    """(the name dropped, "") or ("", the line naming the database that stays and why); ("", "")
+    when it is not this plugin's to drop or the server never had it.
+
+    The drop is `psql`'s, and a project whose `worktree_setup` makes each tree's database
+    through its own driver has none: the tree, its branch and its record went, the database
+    stayed, and nothing said so — dozens on one dev server (#513).
+    """
     if not database or not is_postgres(url):
-        return ""
+        return "", ""
     head, name, query = split_dsn(url)
     if not name or name != database:
-        return ""
-    reached, _out = _psql(f"{head}/{_MAINTENANCE}{query}",
-                          f"drop database {_identifier(name)}")
-    return name if reached else ""
+        return "", ""
+    remedy = f"`drop database {_identifier(name)}`"
+    if not has_client():
+        return "", (f"the database {name} stays on the server: there is no `psql` on this "
+                    f"machine to drop it with; {remedy} through the driver `worktree_setup` "
+                    "made it with, or install `postgresql-client`")
+    reached, _out = _psql(f"{head}/{_MAINTENANCE}{query}", f"drop database {_identifier(name)}")
+    if reached:
+        return name, ""
+    present = database_present(url)
+    if present is False:
+        return "", ""
+    why = ("could not reach the server that holds it" if present is None else
+           "the server refused the drop, so something is still connected to it")
+    return "", f"the database {name} stays on the server: {why}; {remedy} once it can go"
 
 
 def _points_at(ctx: GitContext, url: str, exclude: Path) -> bool:
@@ -1885,9 +1907,11 @@ def _carry_the_rest(ctx: GitContext, trees: tuple[Path, Path], branch: str,
     if stopped:
         notes.append(f"stopped {len(stopped)} process(es) still running there: "
                      f"{', '.join(stopped[:4])}")
-    dropped = drop_database(*ours) if ours else ""
+    dropped, stays = _drop(*ours) if ours else ("", "")
     if dropped:
         notes.append(f"the database {dropped}")
+    if stays:
+        notes.append(stays)
     others = [name for name in reap_merged_branches(ctx, where) if name != branch]
     if others:
         notes.append(f"{len(others)} merged branch(es): {', '.join(others[:5])}")
@@ -2341,7 +2365,7 @@ def release_mine(ctx: GitContext, session_id: str) -> tuple[str, str, list[str]]
 
 
 def release_agents_trees(ctx: GitContext, harness_id: str, session_id: str = "",
-                         shell: Path | None = None) -> list[str]:
+                         shell: Path | None = None, notes: list[str] | None = None) -> list[str]:
     """Remove the trees `worktree-create` made for this chat's agents, once they are spent.
 
     Claude Code keeps the tree a WorktreeCreate hook made for a subagent with `isolation:
@@ -2355,7 +2379,8 @@ def release_agents_trees(ctx: GitContext, harness_id: str, session_id: str = "",
 
     The record an agent's own tool calls leave in its tree is this chat's, and is nobody
     standing in it: read as a sibling, it kept every tree an agent had worked in. The tree the
-    session's own shell (`shell`) stands in is never removed from under it.
+    session's own shell (`shell`) stands in is never removed from under it. `notes` collects
+    what went with them, and the database one left on the server (#513).
     """
     here = hostos.resolve(shell) if shell is not None else None
     gone: list[str] = []
@@ -2363,7 +2388,8 @@ def release_agents_trees(ctx: GitContext, harness_id: str, session_id: str = "",
         if _someone_in(ctx, hostos.resolve(tree), session_id, here):
             continue
         found = _in_the_trunk(tree)
-        if found and _nothing_left_in(ctx, tree) and _release(ctx, found, record_for(ctx, tree)[0]):
+        if found and _nothing_left_in(ctx, tree) and _release(ctx, found, record_for(ctx, tree)[0],
+                                                              notes=notes):
             gone.append(found[0])
     return gone
 
