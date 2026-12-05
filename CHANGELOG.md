@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.30.4
+
+Found by the fuddy check on 2.30.3 (05.12 17:45-17:56 MSK).
+
+- **A branch with commits past its merged pull request is listed** (card 0203, #526): a record under a branch's name kept it off NOBODY IS COMING BACK even when the branch had commits after the merge; fuddy's `fix/ozon-link-card` hid 12 commits no pull request held. A merged record that kept its head now hides its branch only when the tip is inside that head.
+- **Detached HEAD advice names a command that works** (card 0204, #527): the sweep, status and the worktree-remove refusal said `git branch <name>`, which leaves HEAD detached, so the sweep repeated it forever; they now say `git -C <tree> switch -c <name>`, and the refusal for a detached tree names it before `--salvage`.
+
 ## v2.30.3
 
 - **A recorded data file the repository marks as documentation is not lines of logic** (card 0196, #520): a pull request in you_kassa_mcp changing only documents and a 1115-line recorded `tools/list` answer under `docs/` was sent the full review path as "1115 lines of logic". A folder name still decides nothing (decision 0133, code lives under `docs/` in fuddy); `linguist-documentation` in `.gitattributes` now leaves a file out beside `linguist-generated`/`-vendored`, `.jsonl`/`.ndjson` are data tables, and the refusal names the three files that gave the most lines and, for data files only, the attribute line that leaves one out. A pull request whose own `.gitattributes` change leaves out a file it changes takes the full review path, and so does any `.gitattributes` change on a git older than 2.40, which cannot compare attributes across revisions. The hint is never given for a root or config file (`package.json`, `tsconfig.json`, `pom.xml`…).
