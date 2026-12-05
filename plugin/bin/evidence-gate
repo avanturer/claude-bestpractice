@@ -498,7 +498,7 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
             return ""
     plan.amend(ctx, card.id, paths=list(dict.fromkeys([*card.paths, *loose])))
     shown = ", ".join(loose[:SHOWN]) + (f" (+{len(loose) - SHOWN} more)" if len(loose) > SHOWN else "")
-    return (f"claude-bestpractice: card {card.id} \"{card.title}\" now names what this session "
+    return (f"claude-bestpractice: card {card.id} \"{plan.shorten(card.title, 80)}\" now names what this session "
             f"wrote and no card of its own did: {shown}.")
 
 
@@ -531,7 +531,7 @@ def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
         words = founder.words_of(said)
         title = words.splitlines()[0] if words and opens_a_card(said, rec.task_paths) \
             else f"work on {ctx.branch or 'this branch'}"
-        card = plan.add(ctx, title[:plan.MAX_TITLE_CHARS], branch=ctx.branch,
+        card = plan.add(ctx, title, branch=ctx.branch,
                         source=plan.FROM_THE_FOUNDER, opened_by=opener or rec.session_id)
     return plan.hold(ctx, card.id, rec.session_id, ctx.branch)
 
@@ -814,8 +814,7 @@ def main() -> None:
     if cfg.manage_pull_requests:
         message = event.raw.get("last_assistant_message")
         if isinstance(message, str) and message:
-            pullrequest.shown(ctx, event.session_id,
-                              pullrequest.named_in_message(ctx, message), named=True)
+            pullrequest.note_named(ctx, event.session_id, message)
 
     # Re-registered rather than allowed when missing: a missing record used to mean "finish
     # freely", which made the whole evidence requirement removable with `rm`. And stamped

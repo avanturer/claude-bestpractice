@@ -1199,7 +1199,7 @@ def _on_no_branch(left: list) -> str:
         " — whatever was committed there is on no branch and goes with the directory"
         + (f", and {files} of them hold gitignored files no other tree has, which no sweep "
            "moves off a detached HEAD" if files else "")
-        + ". `git -C <path> log --oneline -3` says what is in one; `git -C <path> branch "
+        + ". `git -C <path> log --oneline -3` says what is in one; `git -C <path> switch -c "
         "<name>` keeps it."
     )
 
@@ -1489,7 +1489,7 @@ def _why_it_stays(ctx: GitContext, tree: Path, branch: str, said: str) -> str:
             # Not HOLDS_IGNORED first: the salvage takes no detached tree, so none is offered (#524).
             return ("is on a detached HEAD, so what was committed there is on no branch, and it "
                     f"{HOLDS_IGNORED}, which `worktree remove` would delete: {files}; "
-                    f"`git -C {tree} branch <name>` gives it a branch, and the sweep then takes "
+                    f"`git -C {tree} switch -c <name>` puts it on a branch, and the sweep then takes "
                     "it as any tree on one")
         return f"{HOLDS_IGNORED}, which `worktree remove` would delete: {files}"
     if said == SUBMODULES:
@@ -1585,6 +1585,11 @@ def _holds_submodules(tree: Path) -> bool:
             if any((tree / value.strip()).iterdir()):
                 return True
     return False
+
+
+def on_detached_head(tree: Path) -> bool:
+    """Is this tree there and on a detached HEAD, which no sweep, salvage or not, removes?"""
+    return hostos.is_dir(tree) and not _branch_in(tree)
 
 
 def _branch_in(tree: Path) -> str:

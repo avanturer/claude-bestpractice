@@ -153,7 +153,11 @@ def _cut(text: str, most: int, task_id: str, what: str) -> str:
     the cut says where the rest is, or the head of a spec reads as all of it (decision 0119)."""
     if len(text) <= most:
         return text
-    return f"{text[:most]} […the whole {what}: `claude-bp-plan show {task_id}`]"
+    head = text[:most]
+    if not text[most].isspace():
+        # At the last word that fits, never inside one (card 0206).
+        head = head[:max(head.rfind(" "), head.rfind("\n"))] or head
+    return f"{head.rstrip()} […the whole {what}: `claude-bp-plan show {task_id}`]"
 
 
 def _card_lines(task, above: list) -> list:
@@ -166,7 +170,7 @@ def _card_lines(task, above: list) -> list:
     """
     from claude_bestpractice import plan
 
-    lines = [f"- CLAIMED BY THIS SESSION: {task.id} {task.title}"]
+    lines = [f"- CLAIMED BY THIS SESSION: {task.id} {plan.shorten(task.title, plan.MAX_TITLE_CHARS)}"]
     body = task.body.strip()
     if body and body != plan.NO_DETAIL:
         lines.append(f"  {_cut(body, 400, task.id, 'body')}")
@@ -240,11 +244,21 @@ def _what_the_summary_keeps(ctx, rec) -> str:
     except Exception:  # noqa: BLE001 - the instructions are a hint; the compaction runs anyway
         held = []
     for card in held[:MAX_CARDS_TOLD]:
-        line = f"In play: card {card.id} \"{card.title}\""
+        line = f"In play: card {card.id} \"{plan.shorten(card.title, plan.MAX_TITLE_CHARS)}\""
         if card.done_when:
             line += f", done when {card.done_when}"
-        told.append(redact.scrub(redact.strip_control(line))[:MAX_CARD_CHARS])
+        told.append(plan.shorten(redact.scrub(redact.strip_control(line)), MAX_CARD_CHARS))
     return "\n".join(told)
+
+
+def _shown(said: str) -> str:
+    """One of the founder's messages as the restore shows it: each paste one marked line, then
+    one line within `MAX_TURN_CHARS`. A head slice showed a paste's raw element and body, and
+    none of the words typed after it (card 0211)."""
+    from claude_bestpractice import plan
+
+    return plan.shorten(redact.scrub(redact.strip_control(founder.pastes_folded(said))),
+                        MAX_TURN_CHARS)
 
 
 def main() -> None:
@@ -282,14 +296,14 @@ def main() -> None:
         "",
         "## Opening request",
         "",
-        redact.scrub(redact.strip_control(opening))[:MAX_TURN_CHARS] or "(not captured)",
+        _shown(opening) or "(not captured)",
         "",
         "## Recent turns",
         "",
     ]
     if recent:
         for turn in recent:
-            lines.append(f"- {redact.scrub(redact.strip_control(turn))[:MAX_TURN_CHARS]}")
+            lines.append(f"- {_shown(turn)}")
     else:
         lines.append("- (no message of the founder's kept for this chat)")
 

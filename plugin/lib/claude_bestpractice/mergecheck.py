@@ -104,6 +104,9 @@ _BECAUSE_CHARS = 600
 # branch; the definition holds the instruction.
 DELTA_REVIEW = "Review only what changed since an earlier review"
 WHOLE_REVIEW = "Review the whole diff again after an earlier review"
+# What of one git call's command line `claude-bp diff-since` gives its file names: within the
+# 32,767 characters Windows allows a command line, with room for the rest.
+PATHS_CHARS = 16_000
 _FENCE = re.compile(r"\s*(?:```|~~~)")
 
 # How each item begins on a merge's list, which is how the refusal knows whose it is.
@@ -706,12 +709,39 @@ def _review_brief(since: _Since | None, findings_file: str = "") -> str:
 
 def _delta_command(since: _Since) -> str:
     """The command that shows what changed from `since.head` to HEAD in the files the pull
-    request changes at either head, measured from the trunk's commit: the files are listed by
-    git as it runs, not in the brief, so no count of them outgrows it (a list of ~120 filled the
-    whole brief and the fence cut it unsaid). `-z` and `xargs -0` keep any name whole and
-    split a list past the command line's limit; Git Bash on Windows runs it as bash does."""
-    return (f"{{ git diff --name-only -z {since.trunk}...{since.head}; "
-            f"git diff --name-only -z {since.trunk}...HEAD; }} | xargs -0 git diff {since.head} HEAD --")
+    request changes at either head, measured from the trunk's commit: the files are listed as it
+    runs (`diff_since_paths`), not in the brief, so no count of them outgrows it (a list of ~120
+    filled the whole brief and the fence cut it unsaid). One plain command, not git: Claude Code
+    refused the compound git line it replaced, `{ git diff …; git diff …; } | xargs -0 git diff …`,
+    as too complex to verify in an isolated agent's tree, ten times in three chats (card 0209)."""
+    return f"claude-bp diff-since {since.head} --trunk {since.trunk}"
+
+
+def diff_since_paths(ctx: GitContext, head: str, trunk: str) -> list[str] | None:
+    """The files the pull request changes at `head` or at HEAD, each measured from `trunk`, in
+    git's order: a base merge or a rebase brings in none of the trunk's own. None where git cannot
+    say, a commit this clone does not have."""
+    found: dict[str, None] = {}
+    for tip in (head, "HEAD"):
+        out = _git(ctx, ["diff", "--name-only", "-z", f"{trunk}...{tip}"])
+        if out is None:
+            return None
+        found.update(dict.fromkeys(path for path in out.split("\0") if path))
+    return list(found)
+
+
+def diff_since_calls(head: str, paths: list[str]) -> list[list[str]]:
+    """The git calls that diff `paths` from `head` to HEAD, their names split so no call's list
+    passes `PATHS_CHARS`, as `xargs` split it before."""
+    calls: list[list[str]] = []
+    size = 0
+    for path in paths:
+        if not calls or size + len(path) + 1 > PATHS_CHARS:
+            calls.append(["git", "--no-pager", "diff", head, "HEAD", "--"])
+            size = 0
+        calls[-1].append(path)
+        size += len(path) + 1
+    return calls
 
 
 def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> str:
@@ -1002,8 +1032,8 @@ def blocking_review(ctx: GitContext, record: dict[str, Any], branch: str) -> lis
     as one item of its blockers; none where it does not.
 
     The newest verdict about the diff the merge takes (`_about`): a blocking one holds until a
-    verdict of none naming the diff, or the founder's word; a fix committed after it is new code
-    no reviewer has read."""
+    verdict of none naming the diff, a clean one heard later on a commit between it and the merge
+    (`_releases`), or the founder's word; a fix committed after it is new code no reviewer has read."""
     from . import pullrequest
 
     held = store.read_json(_reviews_file(ctx, branch), default={}) if branch else {}
@@ -1012,11 +1042,33 @@ def blocking_review(ctx: GitContext, record: dict[str, Any], branch: str) -> lis
     patch = patch_of(ctx, record, head) if head else ""
     about = [row for row in verdicts if _about(ctx, row, head, patch)]
     latest = max(about, key=lambda row: float(row.get("at") or 0), default=None)
-    if latest is None or int(latest.get("blocking") or 0) <= 0:
+    if latest is None or not _holds(ctx, latest, verdicts, head):
         return []
     return [f"{pullrequest.REVIEW_BLOCKING}{int(latest['blocking'])} blocking issue(s) in the "
             f"diff it read ({str(latest.get('patch'))[:8]}). "
             + _how_to_review(None, head, blocking=latest)]
+
+
+def _holds(ctx: GitContext, latest: dict[str, Any], verdicts: list[dict[str, Any]], head: str) -> bool:
+    """Does `latest`, the newest verdict about the merge of `head`, block it? A blocking one does
+    until a clean one among `verdicts` releases it."""
+    return int(latest.get("blocking") or 0) > 0 and not any(
+        _releases(ctx, row, latest, head) for row in verdicts)
+
+
+def _releases(ctx: GitContext, row: dict[str, Any], blocking: dict[str, Any], head: str) -> bool:
+    """Does the clean verdict `row` release the `blocking` one at the merge of `head` (card 0208)?
+    Only one naming its diff, heard after it, on its commit or one that takes it, and on `head` or a
+    commit `head` takes: the merge takes the fix it read. What came after it is `_route`'s."""
+    then, now = str(blocking.get("head") or ""), str(row.get("head") or "")
+    return (int(row.get("blocking") or 0) <= 0 and bool(row.get(NAMED))
+            and float(row.get("at") or 0) > float(blocking.get("at") or 0)
+            and _takes(ctx, then, now) and _takes(ctx, now, head))
+
+
+def _takes(ctx: GitContext, then: str, head: str) -> bool:
+    """Is `then` the commit `head` or one `head` takes?"""
+    return bool(head and then) and (then == head or _code(ctx, ["merge-base", "--is-ancestor", then, head]) == 0)
 
 
 def _about(ctx: GitContext, row: dict[str, Any], head: str, patch: str) -> bool:

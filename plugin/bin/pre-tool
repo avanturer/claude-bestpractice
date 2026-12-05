@@ -628,6 +628,14 @@ def _reads_what_it_names(argv: list[str]) -> bool:
     return vouch.own_command(shlex.join(argv))
 
 
+def _only_looks_around(command: str) -> bool:
+    """Does every command of this line only read: a reader `shellcmd.only_reads` knows, or a
+    `find` with no action? Its redirections are other rules' to judge."""
+    return all(not argv or shellcmd.only_reads(argv) or (
+        shellcmd.program_name(argv[0]) == "find" and _reads_what_it_names(argv))
+        for argv in shellcmd.commands(command))
+
+
 def _json_tool_operands(words: list[str]) -> list[str]:
     """json.tool's operands, `[infile [outfile]]`: its flags out, and `--indent`'s value with it
     (argparse takes any unambiguous prefix, `--ind 2`)."""
@@ -1034,9 +1042,10 @@ def _listed_tree(ctx, target) -> bool:
         return False
 
 
-def _lost_with_it(tree: Path, lost: list[str] | None) -> str:
+def _lost_with_it(tree: Path, lost: list[str] | None, detached: bool = False) -> str:
     """Why a typed removal of `tree` is refused: it holds ignored files nothing else has, or git
-    will not list them (`lost` None)."""
+    will not list them (`lost` None). A `detached` tree is put on a branch before the salvage,
+    which takes no detached tree (#527)."""
     where = shlex.quote(str(tree))
     if lost is None:
         return (f"claude-bestpractice: git would not list what is ignored in {tree}, so whether "
@@ -1046,7 +1055,9 @@ def _lost_with_it(tree: Path, lost: list[str] | None) -> str:
     return (f"claude-bestpractice: removing {tree} would take files nothing else holds, which "
             f"`git worktree remove` deletes without a word, `--force` or not: {shown}. Move "
             "what is worth keeping out of the tree, then remove it, or, the founder agreeing, "
-            "`claude-bp sweep --salvage <dir>` moves such files of every merged tree nobody is "
+            + (f"`git -C {where} switch -c <name>` to put it on a branch first, as it is on a "
+               "detached HEAD, then " if detached else "")
+            + "`claude-bp sweep --salvage <dir>` moves such files of every merged tree nobody is "
             "in to <dir>/<tree>/ and removes those trees; what is left is listed by\n"
             f"  git -C {where} status --ignored --short")
 
@@ -2225,8 +2236,8 @@ def main() -> None:
     # reads in a row were refused as one call repeated.
     if pullrequest.reads_one(event.tool_name):
         if cfg.manage_pull_requests:
-            pullrequest.shown(ctx, event.session_id, pullrequest.numbers_shown(
-                ctx, event.tool_name, "", event.tool_input, event.cwd or str(ctx.worktree_root)))
+            pullrequest.note_shown(ctx, event.session_id, event.tool_name, "", event.tool_input,
+                                   event.cwd or str(ctx.worktree_root))
         hookio.emit_silent()
 
     # A query is read by whoever runs the engine it goes to, so a credential in it is refused
@@ -2397,9 +2408,10 @@ def main() -> None:
         if stranded:
             deny(ctx, rec, stranded)
         # Looked at by number, it is in front of the founder, and their next `+merge` is an
-        # answer about it as well (#276). Another repository's numbers are not this one's.
-        pullrequest.shown(ctx, event.session_id, pullrequest.numbers_shown(
-            ctx, event.tool_name, command, ti, str(session_cwd)))
+        # answer about it as well (#276). Another repository's numbers are not this one's, and
+        # are noted as `owner/repo#<n>` (card 0207).
+        pullrequest.note_shown(ctx, event.session_id, event.tool_name, command, ti,
+                               str(session_cwd))
         number = pullrequest.merge_target(event.tool_name, command, ti)
         if number is not None:
             # Green is not accepted. The checks say the code works; they say nothing about
@@ -2432,8 +2444,11 @@ def main() -> None:
             current = pullrequest.about_current_branch(event.tool_name, command)
             # Another repository's pull request has numbers of its own, and this clone's record
             # of the same number is not it: `gh pr merge <its URL>` was judged by that record's
-            # blockers, covered by the word that named it, and settled it as merged.
-            elsewhere = pullrequest.elsewhere(ctx, event.tool_name, ti, command)
+            # blockers, covered by the word that named it, and settled it as merged. So was one
+            # merged after a `cd` into its clone; either is covered as `owner/repo#<n>` (card 0207).
+            foreign = pullrequest.merged_elsewhere(ctx, event.tool_name, ti, command,
+                                                   str(session_cwd), number)
+            elsewhere = bool(foreign) or pullrequest.elsewhere(ctx, event.tool_name, ti, command)
             ours = 0 if elsewhere else number
             named = None if elsewhere else pullrequest.named_by(here, number, current)
 
@@ -2441,7 +2456,7 @@ def main() -> None:
             # while the session was working reached it with no hook at all, and every merge
             # after it was refused as if they had said nothing (#251).
             cover = founder.awaited_word(ctx, event.session_id, event.transcript_path,
-                                         lambda: pullrequest.acceptance(here, named, ours))
+                                         lambda: pullrequest.acceptance(here, named, ours, foreign))
             if not cover:
                 # The word on record may cover it, under a number this clone never learned.
                 # That is not a word missing, and it is the session's to resolve (#241).
@@ -2454,7 +2469,7 @@ def main() -> None:
                                                ti, str(session_cwd), number)
                 # And it may name other pull requests and not this one, which the refusal
                 # called no word at all: #967 was refused that way after every `+merge` (#272).
-                why = pullrequest.uncovered(ctx, named, ours, event.session_id)
+                why = pullrequest.uncovered(ctx, named, ours, event.session_id, foreign)
                 waited = f"{config.acceptance_grace():.0f} seconds this gate waited for one"
                 # And what else stands in its way, put to the founder now, so the word they
                 # answer this refusal with answers it too: a change to the Makefile was named by
@@ -2504,7 +2519,8 @@ def main() -> None:
             # its cards, and they were asked for `+merge` again (#232, #243, #268).
             # The session that sends it, as it is here: the result can arrive from the tree a
             # `cd` left the shell in, under an identity this chat never started a session as.
-            merge: dict = {"named": named, "number": ours, "session": event.session_id}
+            merge: dict = {"named": named, "number": ours, "session": event.session_id,
+                           "foreign": foreign}
             if gated is None:
                 # Somebody else's pull request: nothing checked here is about it (#135).
                 # Still taken off what the word covers, once it has merged.
@@ -2817,7 +2833,7 @@ def main() -> None:
                 # None is git refusing to list them, which every other reader takes as "keep".
                 lost = worktree.lost_with(ctx, path)
                 if lost != []:
-                    deny(ctx, rec, _lost_with_it(path, lost))
+                    deny(ctx, rec, _lost_with_it(path, lost, worktree.on_detached_head(path)))
         own = next((hostos.resolve(path) for path in removals
                     if worktree.removable_by(ctx, rec.session_id, path)), None)
         # A line that does more than the removal runs as written, git removing the tree in its
@@ -2946,8 +2962,25 @@ def main() -> None:
     # undo that; what it can do is not let the session walk into it, and the step it
     # refuses was already against this plugin's own rule.
     if cfg.require_worktree and event.tool_name == "Bash":
-        stranded = gitpolicy.strands_the_shell(str(ti.get("command", "")), session_cwd, ctx)
-        if stranded is not None:
+        command_line = str(ti.get("command", ""))
+        stranded = gitpolicy.strands_the_shell(command_line, session_cwd, ctx)
+        # A subagent's shell strands nowhere: Claude Code's Bash tool skips recording where a
+        # command ended when the call carries an agent id (2.1.337), and tells every agent
+        # "Agent threads always have their cwd reset between bash calls". So its look around
+        # the checkout goes; three review agents were refused `cd <main> && find …`. What
+        # else the step carries stays refused, said as what it is (decision 0188): `touch`,
+        # `git add -A` and `git commit -am` after the `cd` meet no other rule here.
+        if stranded is not None and event.raw.get("agent_id"):
+            if not _only_looks_around(command_line):
+                deny(
+                    ctx, rec,
+                    f"claude-bestpractice: this line acts in {stranded}, which is the shared "
+                    f"checkout, and this session is isolated in {ctx.worktree_root}.\n"
+                    "  A subagent's look around there goes through; what it changes there is "
+                    f"another tree's. Run it from {ctx.worktree_root}.\n"
+                    + config.switch_advice("require_worktree", False)
+                )
+        elif stranded is not None:
             deny(
                 ctx, rec,
                 f"claude-bestpractice: this would leave the shell in {stranded}, which is the "
@@ -3152,7 +3185,8 @@ def main() -> None:
                 "Put it in an environment variable and reference it. Post-hoc cleanup does "
                 "not work: the value is already on disk and in the transcript, which "
                 ".gitignore does not cover.\n"
-                "A value that is fake on purpose, in a test: mark its line `# gitleaks:allow`."
+                "A value that is fake on purpose, in a test or an example in docs or a CHANGELOG: "
+                "mark its line `# gitleaks:allow` in code, `<!-- gitleaks:allow -->` in Markdown."
             )
 
         # A write no card covers is put on one, and goes (decision 0145). Refused, the session ran
@@ -3265,7 +3299,7 @@ def main() -> None:
                                   rec.task_statement, to_claim)
             if card is not None:
                 noted.append(f"claude-bestpractice: {', '.join(to_claim) or 'this work'} is on "
-                             f"card {card.id} (\"{card.title[:80]}\"), claimed for this session; "
+                             f"card {card.id} (\"{plan.shorten(card.title, 80)}\"), claimed for this session; "
                              f"`claude-bp-plan update {card.id}` says it better.")
     # The card this session holds says the file, beside the files it named, so a sibling reading
     # it is told every file in flight (`plan.note_written`). Not a shell line's: its redirects

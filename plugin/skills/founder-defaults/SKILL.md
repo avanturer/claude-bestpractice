@@ -114,6 +114,9 @@ path in a tree with no tests frozen is told so once.
   these inputs or this action lead to a wrong result, a crash, a leak or lost data. Briefs to
   subagents and their reports are written in English; the main session answers the founder in the
   founder's language.
+- **A review loop stops at the first clean verdict** **[advisory]**: a VERDICT with 0 blocking
+  ends it, and its worth-fixing findings go into a card for the next release, not into another
+  round.
 - **Pull requests in order** **[advisory]**: a pull request merges into main before work that
   depends on it starts; where it cannot before the founder's word, the dependent cards go on one
   release branch with one pull request, not a stack. A final reviewer is for a release branch
@@ -179,6 +182,10 @@ path in a tree with no tests frozen is told so once.
 - **Criteria in Russian, as what they will see** («в письме приходит код из шести цифр»); a pull
   request body carries those criteria, never the chat. A dialog asks three questions at most,
   the default option first, marked "(Recommended)" **[count enforced]**.
+- **A prompt that says no questions** **[advisory]**: decide where you would ask, and report
+  what you decided; a question in plain text is still a question.
+- **Try the merge before asking for it** **[advisory]**: its refusal lists every blocker the
+  gate holds, so the founder is asked once, with all of them.
 
 ## When a gate here blocks you **[enforced]**
 

@@ -35,7 +35,7 @@ class TestTheSweepOffersNoSalvageItWouldNotDo(DetachedCase):
 
         self.assertEqual(0, out.returncode, out.stderr)
         self.assertIn(f"kept {tree}: is on a detached HEAD", out.stdout)
-        self.assertIn(f"git -C {tree} branch <name>", out.stdout)
+        self.assertIn(f"git -C {tree} switch -c <name>", out.stdout)
         self.assertIn("data/", out.stdout, "the files it holds are still named")
         self.assertNotIn("--salvage", out.stdout)
 

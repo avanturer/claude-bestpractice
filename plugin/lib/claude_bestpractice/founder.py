@@ -307,6 +307,40 @@ def words_of(statement: str) -> str:
     return _A_PASTE.sub("\n", statement).strip() or unwrapped(statement).strip()
 
 
+# How much of a paste's first line a view shows.
+_PASTE_HEAD = 60
+
+
+def pastes_folded(text: str) -> str:
+    """`text` with each paste as one marked line, `[paste, N chars: "first line…"]`, and the
+    words typed around it kept. For a view of the founder's words, never for the record agents
+    are handed: a restore carried a paste's whole body and lost what was typed after it (card 0211)."""
+    def fold(found: re.Match[str]) -> str:
+        body = found.group(1).strip()
+        head = next((line.strip() for line in body.splitlines() if line.strip()), "")[:_PASTE_HEAD]
+        return f'[paste, {len(body)} chars: "{head}{"…" if len(body) > len(head) else ""}"]'
+    return _A_PASTE.sub(fold, text)
+
+
+def pastes_shrunk(text: str, most: int) -> str:
+    """`text` within `most` characters by cutting inside its pastes, each keeping its head and a
+    note of what went, so the words typed around them stay; unchanged when it fits. Over `most`
+    still only where the typed words alone are: the caller cuts those (card 0211)."""
+    found = [match.span(1) for match in _A_PASTE.finditer(text)]
+    if len(text) <= most or not found:
+        return text
+    outside = len(text) - sum(end - start for start, end in found)
+    note = "\n[…{} chars of the paste cut]\n"
+    share = max((most - outside) // len(found) - len(note) - 10, 0)
+    out, cursor = [], 0
+    for start, end in found:
+        out.append(text[cursor:start])
+        cut = end - start - share
+        out.append(text[start:end] if cut <= 0 else text[start:start + share] + note.format(cut))
+        cursor = end
+    return "".join(out) + text[cursor:]
+
+
 def _harness_blocks(text: str, stored: bool) -> list[tuple[int, int, bool, bool]]:
     """(start, end, known, leading) of each harness-shaped element outside a paste, outermost
     only, in order. `leading`: only whitespace and such elements stand before it."""

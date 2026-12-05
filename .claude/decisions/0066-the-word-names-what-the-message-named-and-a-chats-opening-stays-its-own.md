@@ -19,6 +19,8 @@ says it was created, give or take two minutes of clocks.
 
 This retires decision 0043's first rejection.
 
+**Revised by card 0207:** a link to another repository's pull request names it too, as `owner/repo#<n>`; its `owner/repo#<n>` in prose still names nothing.
+
 ## Why
 > **Expected.** Both merges pass on one `+merge`. That is what the gate's own refusal text
 > promises.

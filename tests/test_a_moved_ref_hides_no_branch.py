@@ -73,7 +73,8 @@ class TestAMovedRefHidesNoBranch(TreeCase):
         self.assertTrue(pullrequest._records(self.ctx())["feat/a"].get(pullrequest.MERGED_HEAD),
                         "precondition: the settling kept the head the merge took in")
 
-        self.assertEqual(["chore/b"], self.named())
+        # `feat/a` itself has commits past its merged head, so it is named too (#526).
+        self.assertEqual(["chore/b", "feat/a"], self.named())
 
     def test_a_branch_inside_the_kept_merged_head_is_still_hidden(self):
         """What card 0190 fixed stays fixed: inside the head the merge really took in."""
@@ -84,7 +85,9 @@ class TestAMovedRefHidesNoBranch(TreeCase):
         self.squash_merged_and_kept("feat/a", 701)
         self.commit_on("feat/a", "src/later-1.py", hours_ago=30.0)
 
-        self.assertEqual([], self.named())
+        # The agent branch inside the head stays hidden; `feat/a`, with a commit past it, is
+        # named (#526).
+        self.assertEqual(["feat/a"], self.named())
 
 
 if __name__ == "__main__":

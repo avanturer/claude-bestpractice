@@ -100,11 +100,11 @@ class DiffCase(MergeCase):
 
     def delta_files(self, brief: str) -> set[str]:
         """The files the command a delta brief hands its reviewer shows a change in, run as the
-        reviewer runs it: by bash, in this tree."""
-        found = re.search(r"`(\{ git diff[^`]*)`", brief)
+        reviewer runs it: in this tree, `claude-bp` being the plugin's own (card 0209)."""
+        found = re.search(r"`claude-bp (diff-since [^`]*)`", brief)
         self.assertIsNotNone(found, brief)
-        shown = subprocess.run(["bash", "-c", found.group(1)], cwd=self.repo, capture_output=True,
-                               text=True, timeout=60)
+        shown = subprocess.run([sys.executable, str(BIN / "claude-bp"), *found.group(1).split()],
+                               cwd=self.repo, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, shown.returncode, shown.stderr)
         return set(re.findall(r"(?m)^diff --git a/(\S+) b/", shown.stdout))
 
@@ -609,7 +609,7 @@ class TestAReReviewReadsOnlyWhatChanged(DiffCase):
         self.assertIn("120 lines of logic", said)
         self.assertNotIn("only what changed since", said)
         brief = self.brief("a2")
-        self.assertNotIn("git diff", brief)
+        self.assertNotIn("diff-since", brief)
         self.assertIn(then, brief)
         self.assertIn(mergecheck.WHOLE_REVIEW, brief)
 

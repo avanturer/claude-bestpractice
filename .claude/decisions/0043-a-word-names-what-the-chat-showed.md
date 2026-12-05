@@ -16,6 +16,8 @@ as `#<number>`, kept by later words until it merges or is recorded closed.
 neither does a listing, a draft, or a pull request recorded as merged or closed. With nothing
 named the word is still the one merge. Reading one is let through uncounted.
 
+**Revised by card 0207:** another repository's pull request shown with `gh pr` or the tool, or refused, is named as `owner/repo#<n>` and covers only a merge of it there (`-R`, a URL, or after a `cd` into its clone).
+
 ## Why
 > The session checked #936, #941 and #967 and listed them. The founder replied `+merge`.
 > `gh pr merge 936` went through. The next `gh pr merge 941` was refused.
