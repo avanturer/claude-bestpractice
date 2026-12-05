@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.30.2
+
+Found by the final fuddy check on 2.30.1 and the you_kassa_mcp cleanup (05.12 13:50-14:10 MSK), plus the founder's ask that checks be several times faster.
+
+- **Checks several times faster, and never twice at once** (card 0185): `make replay` judged ~80k calls in one process per side and took 16-17 min; it now judges both trees in parallel workers against the trunk commit read once at the start, afresh each run (no verdict kept between runs): ~30 s. `make check-fast` ~3.5 min, was ~20. `check-fast`, `replay` and `test*` take a lock per tree: a second one says "already running: <target> pid <n> since <time>", waits, and reuses only the result the run it waited for wrote. `make replay` skips (`--once`) over gate sources a replay already passed; `REPLAY_ONCE=` runs it whole (decision 0124).
+- **A path that is only a cp or tar source is a read of the plugin's state** (card 0186, #510): `cp -a .claude/claude-bestpractice/. <outside>` was refused as a write. For cp and tar only the destination and the options are judged; a link-making cp, and tar modes that delete or run a program, are judged word by word as before. A value stuck to its short option (`cp -t<state>`, `tar -cf<state>/x`) is now read as a path and refused.
+- **`claude-bp sweep --salvage <dir>` moves a kept merged tree's unique ignored files out, then removes it** (card 0187, #511): 25 clean agent trees in dovodchik and 28 in fuddy were kept forever over `data/`, logs or build output. Never on its own: the founder names the folder; a plain sweep names the step, and so does the worktree-remove refusal (decision 0039 revised).
+- **`claude-bp help`** (and `help <command>`, for claude-bp, claude-bp-plan, claude-bp-ci, claude-bp-report) prints the help (card 0188, #512).
+- **A removed tree's database is dropped or named** (card 0189, #513): with no `psql` on the machine the drop failed silently and dozens of per-agent databases stayed on the dev server. Every removal (the Stop's agent trees, the session start, `claude-bp sweep`, repair 0017) now says which database stays and why, with the drop command; `claude-bp database --orphans` lists databases named like this clone's trees whose tree is gone, and never drops one (decision 0022).
+- **HOUSEKEEPING never calls a branch inside a merged pull request abandoned** (card 0190, #514): agent branches merged locally into a squash-merged PR were listed under NOBODY IS COMING BACK. A settled merge now keeps its head (`merged_head`) and a branch whose tip is inside it is not listed.
+- **A whole-host f-string field or a shell default naming a compose service is a variable host** (card 0191, #517): `{PGHOST}` and `${DB_HOST:-db}` with the user's name as password pass like `${PGHOST}`; a default that names a host, and any other password, are still refused (decision 0142).
+- **A gate message that reports a success carries no refusal footer** (card 0192, #518): removing the session's own tree said "done" and then "A GATE refused this"; it is no longer saved as a refusal either, and the processes it stopped are named with their pids.
+- **sweep prints every branch it deletes with its sha, and a tree a chat only visited does not stay silently** (card 0193, #515, #516).
+
 ## v2.30.1
 
 Found by reading the you_kassa_mcp night chat (05.12 00:08-11:34 MSK, 60 agents) and by upgrading fuddy to 2.30.0 by hand (05.12 11:40 MSK on).
