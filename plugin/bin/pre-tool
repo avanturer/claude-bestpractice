@@ -1034,9 +1034,10 @@ def _listed_tree(ctx, target) -> bool:
         return False
 
 
-def _lost_with_it(tree: Path, lost: list[str] | None) -> str:
+def _lost_with_it(tree: Path, lost: list[str] | None, detached: bool = False) -> str:
     """Why a typed removal of `tree` is refused: it holds ignored files nothing else has, or git
-    will not list them (`lost` None)."""
+    will not list them (`lost` None). A `detached` tree is put on a branch before the salvage,
+    which takes no detached tree (#527)."""
     where = shlex.quote(str(tree))
     if lost is None:
         return (f"claude-bestpractice: git would not list what is ignored in {tree}, so whether "
@@ -1046,7 +1047,9 @@ def _lost_with_it(tree: Path, lost: list[str] | None) -> str:
     return (f"claude-bestpractice: removing {tree} would take files nothing else holds, which "
             f"`git worktree remove` deletes without a word, `--force` or not: {shown}. Move "
             "what is worth keeping out of the tree, then remove it, or, the founder agreeing, "
-            "`claude-bp sweep --salvage <dir>` moves such files of every merged tree nobody is "
+            + (f"`git -C {where} switch -c <name>` to put it on a branch first, as it is on a "
+               "detached HEAD, then " if detached else "")
+            + "`claude-bp sweep --salvage <dir>` moves such files of every merged tree nobody is "
             "in to <dir>/<tree>/ and removes those trees; what is left is listed by\n"
             f"  git -C {where} status --ignored --short")
 
@@ -2817,7 +2820,7 @@ def main() -> None:
                 # None is git refusing to list them, which every other reader takes as "keep".
                 lost = worktree.lost_with(ctx, path)
                 if lost != []:
-                    deny(ctx, rec, _lost_with_it(path, lost))
+                    deny(ctx, rec, _lost_with_it(path, lost, worktree.on_detached_head(path)))
         own = next((hostos.resolve(path) for path in removals
                     if worktree.removable_by(ctx, rec.session_id, path)), None)
         # A line that does more than the removal runs as written, git removing the tree in its
