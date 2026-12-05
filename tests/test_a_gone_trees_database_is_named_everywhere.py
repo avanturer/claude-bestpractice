@@ -15,6 +15,7 @@ import io
 import json
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from helpers import gate_module, git
@@ -138,6 +139,9 @@ class TestTheSweepNamesIt(LandedAgentTree):
 # What the server holds, by why it is there.
 HEAD = "repo"
 AN_AGENTS = f"{HEAD}_agent_a0123456789abcdef"
+FROM_A_RECORD = "feature_x_agent_a2222222222222222"
+# Named exactly as this clone names its trees' databases, and recorded nowhere here: what a second
+# clone in a directory called `repo` on the same dev server names its own live trees' databases.
 A_SESSIONS = f"{HEAD}_fix_the_sheet_1a2b3c4d"
 FROM_A_GONE_TREE = "feature_x_agent_a3333333333333333"
 NOT_OURS = ["app_dev", f"{HEAD}_test", f"{HEAD}_backup_20241201",
@@ -154,10 +158,13 @@ class TestTheOrphansAreListed(TreeWithItsOwnDatabase):
         # all that is left of what that tree made.
         store.write_json(store.tier_b(self.ctx(), "worktrees", "agent-a2222222222222222.json"), {
             "path": str(self.tmp / "gone" / "agent-a2222222222222222"),
-            "database": "feature_x_agent_a2222222222222222",
+            "database": FROM_A_RECORD,
             "provisioned_by_plugin": True,
         })
-        self.server = [AN_AGENTS, A_SESSIONS, FROM_A_GONE_TREE, self.name, *NOT_OURS]
+        # A tree of this clone removed earlier, its record gone with it: only its name is kept.
+        worktree.remember_database(self.ctx(), AN_AGENTS)
+        self.server = [AN_AGENTS, FROM_A_RECORD, A_SESSIONS, FROM_A_GONE_TREE, self.name,
+                       *NOT_OURS]
         self.asked: list[str] = []
 
     def psql(self, _dsn, sql):
@@ -171,17 +178,23 @@ class TestTheOrphansAreListed(TreeWithItsOwnDatabase):
                 mock.patch.object(worktree, "_psql", side_effect=self.psql):
             return worktree.orphaned_databases(self.ctx())
 
-    def test_only_the_names_this_clone_derives_and_no_tree_names_are_listed(self):
-        names, why, _query = self.listed()
+    def test_only_the_names_this_clone_recorded_and_no_tree_names_are_its_own(self):
+        found = self.listed()
 
-        self.assertEqual("", why)
-        self.assertEqual(sorted([AN_AGENTS, A_SESSIONS, FROM_A_GONE_TREE]), sorted(names))
+        self.assertEqual("", found.why)
+        self.assertEqual(sorted([AN_AGENTS, FROM_A_RECORD]), sorted(found.ours))
+
+    def test_a_name_only_shaped_like_this_clones_is_listed_apart(self):
+        found = self.listed()
+
+        self.assertEqual(sorted([A_SESSIONS, FROM_A_GONE_TREE]), sorted(found.unrecorded))
+        self.assertFalse(set(found.unrecorded) & set(NOT_OURS + [self.name]))
 
     def test_nothing_is_dropped(self):
         self.listed()
         self.assertFalse([sql for sql in self.asked if "drop" in sql.lower()], self.asked)
 
-    def test_the_command_prints_each_with_its_drop_statement(self):
+    def test_the_command_prints_a_drop_only_for_what_this_clone_recorded(self):
         cli = gate_module("claude-bp")
         out = io.StringIO()
         with mock.patch.object(worktree, "has_client", return_value=True), \
@@ -192,7 +205,11 @@ class TestTheOrphansAreListed(TreeWithItsOwnDatabase):
         printed = out.getvalue()
         self.assertEqual(0, code)
         self.assertIn(f'drop database "{AN_AGENTS}";', printed)
-        self.assertIn(f'drop database "{FROM_A_GONE_TREE}";', printed)
+        self.assertIn(f'drop database "{FROM_A_RECORD}";', printed)
+        self.assertIn("may be another clone's", printed)
+        for name in (A_SESSIONS, FROM_A_GONE_TREE):
+            self.assertIn(f"  {name}\n", printed)
+            self.assertNotIn(f'drop database "{name}"', printed)
         self.assertNotIn(self.name, printed)
         self.assertFalse([sql for sql in self.asked if "drop" in sql.lower()], self.asked)
 
@@ -210,27 +227,33 @@ class TestTheOrphansAreListed(TreeWithItsOwnDatabase):
         # The tree still standing keeps its database out of the query, and the shared one too.
         self.assertIn(f"'{self.name}'", said)
         self.assertIn("'app_dev'", said)
+        # And it says which of what the query lists this clone recorded.
+        recorded = said.split("only these were made for trees of this clone", 1)[1]
+        self.assertIn(AN_AGENTS, recorded)
+        self.assertIn(FROM_A_RECORD, recorded)
+        self.assertNotIn(A_SESSIONS, recorded)
 
     def test_the_query_and_the_filter_are_one_pattern(self):
         """The query given to the driver is the filter applied here: the same pattern in both."""
         import re
 
-        _names, _why, query = self.listed()
-        pattern = re.search(r"datname ~ '([^']*)'", query).group(1)
-        kept = set(re.findall(r"'([^']*)'", query.split("not in", 1)[1]))
+        found = self.listed()
+        pattern = re.search(r"datname ~ '([^']*)'", found.query).group(1)
+        kept = set(re.findall(r"'([^']*)'", found.query.split("not in", 1)[1]))
         by_the_query = [name for name in self.server
                         if re.match(pattern, name) and not re.search(r"_[0-9]{8}$", name)
                         and name not in kept]
-        self.assertEqual(sorted([AN_AGENTS, A_SESSIONS, FROM_A_GONE_TREE]), sorted(by_the_query))
+        self.assertEqual(sorted(found.ours + found.unrecorded), sorted(by_the_query))
 
-    def test_status_housekeeping_mentions_them_once(self):
+    def test_status_housekeeping_counts_only_what_this_clone_recorded(self):
         with mock.patch.object(worktree, "has_client", return_value=True), \
                 mock.patch.object(worktree, "_psql", side_effect=self.psql):
             notes = board.live_housekeeping(self.ctx())
 
         about = [note for note in notes if "--orphans" in note]
         self.assertEqual(1, len(about), notes)
-        self.assertIn("3 database(s)", about[0])
+        self.assertIn("2 database(s)", about[0])
+        self.assertNotIn(A_SESSIONS, about[0])
 
     def test_a_server_out_of_reach_says_nothing_in_status(self):
         with mock.patch.object(worktree, "has_client", return_value=True), \
@@ -240,10 +263,97 @@ class TestTheOrphansAreListed(TreeWithItsOwnDatabase):
     def test_a_clone_with_no_postgres_asks_no_server(self):
         (self.repo / ".env").write_text("API=1\n", encoding="utf-8")
         with _patched(has_client=True):
-            names, why, _query = worktree.orphaned_databases(self.ctx())
+            found = worktree.orphaned_databases(self.ctx())
 
-        self.assertEqual([], names)
-        self.assertIn("no Postgres URL", why)
+        self.assertEqual([], found.ours)
+        self.assertIn("no Postgres URL", found.why)
+
+
+class TestAnotherCloneOfTheSameNameIsNotCalledOurs(TreeWithItsOwnDatabase):
+    """A second clone in a directory called `repo` on the same dev server: its live agents' trees
+    have databases named `repo_agent_a<16 hex>`, exactly as this clone's would be, and none of them
+    is this clone's to drop."""
+
+    THEIRS = [f"{HEAD}_agent_a{'f' * 16}", f"{HEAD}_agent_a{'e' * 16}"]
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.tree, _branch = self.a_tree_with_a_database()
+
+    def psql(self, _dsn, sql):
+        if "pg_database" in sql:
+            return True, "\n".join([*self.THEIRS, self.name, "app_dev"])
+        return False, ""
+
+    def server(self):
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(worktree, "has_client", return_value=True))
+        stack.enter_context(mock.patch.object(worktree, "_psql", side_effect=self.psql))
+        return stack
+
+    def test_none_of_them_is_called_this_clones(self):
+        with self.server():
+            found = worktree.orphaned_databases(self.ctx())
+
+        self.assertEqual([], found.ours)
+        self.assertEqual(sorted(self.THEIRS), sorted(found.unrecorded))
+
+    def test_status_says_nothing_of_them(self):
+        with self.server():
+            self.assertEqual("", worktree.orphans_line(self.ctx()))
+
+    def test_the_command_gives_no_drop_for_them(self):
+        cli = gate_module("claude-bp")
+        out = io.StringIO()
+        with self.server(), contextlib.redirect_stdout(out):
+            code = cli.cmd_database_orphans(self.ctx())
+
+        printed = out.getvalue()
+        self.assertEqual(0, code)
+        self.assertNotIn("drop database", printed)
+        self.assertIn("no record here: may be another clone's — check before dropping", printed)
+        for name in self.THEIRS:
+            self.assertIn(name, printed)
+
+
+class TestARemovedTreesDatabaseStaysOnRecord(TreeWithItsOwnDatabase):
+    """The record goes with its tree; the name of the database it carried is kept, so a database a
+    removal could not drop is later listed as this clone's."""
+
+    def psql(self, _dsn, sql):
+        if sql.startswith("select datname from pg_database where not"):
+            return True, "\n".join([self.name, "app_dev"])
+        return False, ""
+
+    def gone_and_listed(self):
+        with _patched(has_client=False):
+            removed = worktree.reap_unused(self.ctx(), live=set(), notes=[])
+        self.assertEqual([str(self.tree)], removed)
+        self.assertEqual((Path(""), {}), worktree.record_for(self.ctx(), self.tree))
+        with mock.patch.object(worktree, "has_client", return_value=True), \
+                mock.patch.object(worktree, "_psql", side_effect=self.psql):
+            return worktree.orphaned_databases(self.ctx())
+
+    def test_a_tree_made_now_is_listed_as_ours_after_it_goes(self):
+        self.tree, _branch = self.a_tree_with_a_database()
+
+        self.assertEqual([self.name], self.gone_and_listed().ours)
+
+    def test_a_record_written_before_the_list_is_kept_when_it_goes(self):
+        self.tree, _branch = self.a_tree_with_a_database()
+        # A clone upgraded with this tree already standing: its record was written before
+        # names were kept beside it.
+        store.tier_b(self.ctx(), worktree.DATABASES_RECORDED).unlink()
+
+        self.assertEqual([self.name], self.gone_and_listed().ours)
+
+    def test_a_name_is_kept_once(self):
+        for _ in range(3):
+            worktree.remember_database(self.ctx(), "repo_agent_a0000000000000000")
+        rows = store.read_jsonl(store.tier_b(self.ctx(), worktree.DATABASES_RECORDED))
+
+        self.assertEqual(1, len([row for row in rows
+                                 if row.get("database") == "repo_agent_a0000000000000000"]))
 
 
 if __name__ == "__main__":

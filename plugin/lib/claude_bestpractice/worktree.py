@@ -31,6 +31,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import NamedTuple
 
 from . import claude_process, hostos, store
 from .gitctx import GitContext, GitError, Trunk, quiet_env, resolve
@@ -471,7 +472,52 @@ def record(ctx: GitContext, slug: str, absolute: str, branch: str, trusted: bool
     if harness_id:
         body["harness_id"] = harness_id
     store.write_json(store.tier_b(ctx, "worktrees", f"{slug}.json"), body)
+    remember_database(ctx, body["database"])
     return body
+
+
+# Every database name a record of this clone named, kept after the record goes with its tree: the
+# evidence that a database on the server is this clone's. A name read off the server only LOOKS
+# like this clone's — a second clone in a directory of the same name, on the same dev server,
+# derives names of exactly that form for its own live trees (`orphaned_databases`).
+DATABASES_RECORDED = "databases-recorded.jsonl"
+DATABASES_RECORDED_MAX = 2000
+
+
+def remember_database(ctx: GitContext, name: str) -> None:
+    """Write down that this clone derived `name` for a tree of its own, once. Fails open: what is
+    not written down is later listed as "no record here", never dropped."""
+    if not name:
+        return
+    path = store.tier_b(ctx, DATABASES_RECORDED)
+    with contextlib.suppress(OSError, store.LockTimeout):
+        if name in _remembered(path):
+            return
+        store.append_jsonl(path, {"database": name, "at": time.time()}, locked=True)
+        store.compact_jsonl(path, lambda rows: rows[-DATABASES_RECORDED_MAX:],
+                            past_bytes=DATABASES_RECORDED_MAX * 64)
+
+
+def _remembered(path: Path) -> set[str]:
+    return {str(row.get("database") or "") for row in store.read_jsonl(path)
+            if isinstance(row, dict)} - {""}
+
+
+def recorded_databases(ctx: GitContext) -> set[str]:
+    """Every database name this clone has a record of: its trees' records, and the names those
+    records carried before they went (`remember_database`)."""
+    names = {str(body.get("database") or "") for body in _provisioned(ctx)}
+    return (names | _remembered(store.tier_b(ctx, DATABASES_RECORDED))) - {""}
+
+
+def _forget_record(ctx: GitContext, record_path: Path) -> None:
+    """Delete a tree's record, its database's name kept first: a record written before
+    `remember_database` existed carries the only trace of it."""
+    body = store.read_json(record_path, default={}) or {}
+    if isinstance(body, dict):
+        remember_database(ctx, str(body.get("database") or ""))
+    with contextlib.suppress(OSError):
+        record_path.unlink()
 
 
 def record_for(ctx: GitContext, tree: Path) -> tuple[Path, dict]:
@@ -1689,35 +1735,58 @@ def _what_the_records_name(ctx: GitContext) -> tuple[set[str], set[str]]:
     return heads, used
 
 
-def orphaned_databases(ctx: GitContext) -> tuple[list[str], str, str]:
-    """(databases on the server that follow this clone's per-tree naming and that no tree here
-    names, "", the query) or ([], why none could be listed, the query that lists them).
+class Orphans(NamedTuple):
+    """What `orphaned_databases` read off the server, split by whether this clone recorded it."""
+
+    ours: list[str]          # recorded by this clone, and no tree here names it: its drop is given
+    unrecorded: list[str]    # named like this clone's, and no record here: maybe another clone's
+    why: str                 # why the server could not be asked, or ""
+    query: str               # what lists the candidates, for a driver where there is no `psql`
+    recorded: list[str]      # what this clone recorded and no tree here names: `ours` is of these
+
+
+def orphaned_databases(ctx: GitContext) -> Orphans:
+    """The databases on the server that no tree here names, split into those this clone has a
+    record of (`recorded_databases`) and those only named like its trees' (`_derived_pattern`).
 
     A tree removed before its removal said what stayed (#513) left its database and lost its
-    record, so nothing here remembers it: dozens on one dev server. Listed, never dropped: only
-    the name this plugin derived is ever its to drop (decision 0022), and a name read off a
-    server is a guess at that. Asked of the server the main checkout's database is on, once,
-    within `_PSQL_TIMEOUT`.
+    record: dozens on one dev server. Listed, never dropped: only the name this plugin derived
+    is ever its to drop (decision 0022). And only a recorded name is called this clone's: the
+    pattern is made of directory names, so a second clone in a directory of the same name on
+    the same server derives exactly these names for its own live trees. Asked of the server the
+    main checkout's database is on, once, within `_PSQL_TIMEOUT`.
     """
     _key, shared = _shared_database(main_checkout(ctx))
     if not is_postgres(shared):
-        return [], (f"no Postgres URL in {', '.join(DOTENV)} or {', '.join(ENV_EXAMPLE)} of "
-                    "the main checkout, so there is no server to ask"), ""
+        return Orphans([], [], (f"no Postgres URL in {', '.join(DOTENV)} or "
+                                f"{', '.join(ENV_EXAMPLE)} of the main checkout, so there is no "
+                                "server to ask"), "", [])
     pattern, used = _derived_pattern(ctx)
     used.add(split_dsn(shared)[1])
+    recorded = recorded_databases(ctx) - used
     kept = ", ".join(_literal(name) for name in sorted(used))
     query = (f"select datname from pg_database where datname ~ {_literal(pattern)} "
              f"and datname !~ {_literal(_DATED_TAIL)} and datname not in ({kept}) order by 1")
     if not has_client():
-        return [], "there is no `psql` on this machine to ask the server with", query
+        return Orphans([], [], "there is no `psql` on this machine to ask the server with", query,
+                       sorted(recorded))
     head, _name, extra = split_dsn(shared)
     reached, out = _psql(f"{head}/{_MAINTENANCE}{extra}",
                          "select datname from pg_database where not datistemplate order by 1")
     if not reached:
-        return [], "could not reach the server the main checkout's database is on", query
-    names = [name for name in out.splitlines()
-             if re.match(pattern, name) and not re.search(_DATED_TAIL, name) and name not in used]
-    return names, "", query
+        return Orphans([], [], "could not reach the server the main checkout's database is on",
+                       query, sorted(recorded))
+    ours, unrecorded = _by_record(out.splitlines(), pattern, used, recorded)
+    return Orphans(ours, unrecorded, "", query, sorted(recorded))
+
+
+def _by_record(listed: list[str], pattern: str, used: set[str],
+               recorded: set[str]) -> tuple[list[str], list[str]]:
+    """(the names this clone recorded, those only named like its trees'), no tree's here."""
+    listed = [name for name in listed if name and name not in used]
+    return ([name for name in listed if name in recorded],
+            [name for name in listed if name not in recorded
+             and re.match(pattern, name) and not re.search(_DATED_TAIL, name)])
 
 
 def drop_statement(name: str) -> str:
@@ -1726,15 +1795,16 @@ def drop_statement(name: str) -> str:
 
 
 def orphans_line(ctx: GitContext) -> str:
-    """One line naming the databases `orphaned_databases` finds, for `claude-bp status`. "" for
-    none, and wherever the server cannot be asked."""
-    names, _why, _query = orphaned_databases(ctx)
+    """One line naming the databases this clone recorded that `orphaned_databases` finds, for
+    `claude-bp status`. "" for none, and wherever the server cannot be asked. Those only named
+    like this clone's are not counted: they may be another clone's live trees'."""
+    names = orphaned_databases(ctx).ours
     if not names:
         return ""
     shown = ", ".join(names[:3]) + (f" (+{len(names) - 3} more)" if len(names) > 3 else "")
-    return (f"{len(names)} database(s) on the server follow this plugin's per-tree naming and no "
-            f"tree here names them: {shown}. `claude-bp database --orphans` lists each with its "
-            "drop command; nothing drops them on its own")
+    return (f"{len(names)} database(s) on the server were made for trees of this clone that are "
+            f"gone, and no tree here names them: {shown}. `claude-bp database --orphans` lists "
+            "each with its drop command; nothing drops them on its own")
 
 
 def _points_at(ctx: GitContext, url: str, exclude: Path) -> bool:
@@ -1935,8 +2005,7 @@ def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] |
             and not _delete_branch(where, branch, trunk.ref, deleted) and kept is not None:
         kept.append(branch)
     if record_path.name:
-        with contextlib.suppress(OSError):
-            record_path.unlink()
+        _forget_record(ctx, record_path)
 
     _carry_the_rest(ctx, (where, standing), branch, ours, notes if notes is not None else [],
                     deleted)
@@ -2702,8 +2771,7 @@ def _finish_one_removal(ctx: GitContext, where: Path, record_path: Path,
         cleaned.append(dropped)
     if stays and notes is not None:
         notes.append(stays)
-    with contextlib.suppress(OSError):
-        record_path.unlink()
+    _forget_record(ctx, record_path)
     cleaned.append(str(path))
     return cleaned
 
