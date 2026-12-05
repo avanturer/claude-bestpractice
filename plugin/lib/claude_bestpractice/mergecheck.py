@@ -137,9 +137,15 @@ _HEADER_LINES = 40
 # `linguist-vendored` and `linguist-documentation` (a recorded answer kept under `docs/`, #520).
 # One marked `-diff` needs no asking: git counts none of its lines.
 _ATTRIBUTES = ("linguist-generated", "linguist-vendored", "linguist-documentation")
-# What a refusal over the short path says leaves a file out, after the files that gave most lines.
-_LEFT_OUT = ("a `.gitattributes` line marking a file `linguist-generated` or "
-             "`linguist-documentation` leaves it out")
+# The files a refusal over the short path may name an attribute for: a recorded answer's or a
+# table's suffix, never a source file's, for the session acts on what a refusal says (decision
+# 0014). The attribute named for 500 lines of `src/app.py` told it how to skip review for code.
+_RECORD_SUFFIXES = (".json", ".xml", ".txt", ".csv", ".tsv", ".svg")
+_LEFT_OUT = ("{names} {verb} data: a `.gitattributes` line marking such a file `linguist-documentation` "
+             "or `linguist-generated` leaves it out, and a pull request that adds the line is "
+             "reviewed all the same")
+# What a refusal says of a pull request whose own `.gitattributes` change leaves out a file it changes.
+_SELF_LEFT_OUT = "its `.gitattributes` change leaves out a file it changes"
 
 # The places a short change still takes the full path, by the words a path is made of: each
 # component split at `_ . -` and where camelCase turns, a word or its plural. A heuristic, and
@@ -373,6 +379,29 @@ def _most_lines(files: dict[str, int]) -> str:
     return ", ".join(f"{path} ({lines})" for path, lines in top)
 
 
+def _left_out_hint(files: dict[str, int]) -> str:
+    """`_LEFT_OUT` for those of the three of `files` with the most lines that are data
+    (`_RECORD_SUFFIXES`); "" where none of them is."""
+    top = sorted(files.items(), key=lambda item: (-item[1], item[0]))[:3]
+    data = [path for path, _lines in top if path.lower().endswith(_RECORD_SUFFIXES)]
+    return _LEFT_OUT.format(names=", ".join(data), verb="is" if len(data) == 1 else "are") \
+        if data else ""
+
+
+def _left_out_by_itself(ctx: GitContext, diff: _Diff) -> list[str]:
+    """The files the pull request changes that its own `.gitattributes` change leaves out of the
+    lines of logic: marked at its head and not where it left the trunk. A pull request does not
+    exempt itself from the review its lines would take."""
+    if not any(path == ".gitattributes" or path.endswith("/.gitattributes") for path in diff.changed):
+        return []
+    paths = sorted(path for path, lines in diff.changed.items() if lines
+                   and not testcount.a_test_path(path, ctx) and not _not_logic_by_name(path))
+    if not paths:
+        return []
+    left = (_git(ctx, ["merge-base", diff.trunk, diff.head]) or "").strip() or diff.trunk
+    return sorted(_by_attributes(ctx, diff.head, paths) - _by_attributes(ctx, left, paths))
+
+
 def _not_logic_by_name(path: str) -> bool:
     name = path.rsplit("/", 1)[-1]
     return name in _TOOL_WRITTEN_NAMES or name.endswith(_TOOL_WRITTEN_SUFFIXES) or _not_code(name)
@@ -464,21 +493,29 @@ def _route(ctx: GitContext, record: dict[str, Any], diff: _Diff, branch: str, pa
     changed since (`_since_the_last_review`)."""
     if patch and patch in _named(ctx, branch):
         return
-    files = _logic_files(ctx, diff)
-    lines = sum(files.values())
-    places = risky_places(diff.changed, ctx)
-    tests = _tests_changed(ctx, branch, diff.trunk, diff.head, diff.changed)[0]
-    if lines <= FULL_PATH_LOGIC_LINES and not places and not tests:
+    why = _why_the_full_path(ctx, diff, branch)
+    if not why:
         return
-    why = [f"it changes {lines} lines of logic (the short path ends at "
-           f"{FULL_PATH_LOGIC_LINES}), most in {_most_lines(files)}: {_LEFT_OUT}"] \
-        if lines > FULL_PATH_LOGIC_LINES else []
-    why += [f"it touches {kind} ({', '.join(paths[:3])})" for kind, paths in places.items()]
-    why += [f"it changes tests, which a reviewer reads at any size ({', '.join(list(tests)[:3])})"] \
-        if tests else []
     since = _since_the_last_review(ctx, record, branch, diff.head, patch)
     judged.problems.append(f"{UNREVIEWED}: {'; '.join(why)}. Such a change takes the full path: "
                            + _how_to_review(since, diff.head))
+
+
+def _why_the_full_path(ctx: GitContext, diff: _Diff, branch: str) -> list[str]:
+    """Each reason `diff` takes the full path, as a refusal says it; [] where it takes the short one."""
+    files = _logic_files(ctx, diff)
+    lines = sum(files.values())
+    hint = _left_out_hint(files)
+    why = [f"it changes {lines} lines of logic (the short path ends at "
+           f"{FULL_PATH_LOGIC_LINES}), most in {_most_lines(files)}" + (f": {hint}" if hint else "")] \
+        if lines > FULL_PATH_LOGIC_LINES else []
+    why += [f"it touches {kind} ({', '.join(paths[:3])})"
+            for kind, paths in risky_places(diff.changed, ctx).items()]
+    hidden = _left_out_by_itself(ctx, diff)
+    why += [f"{_SELF_LEFT_OUT} ({', '.join(hidden[:3])})"] if hidden else []
+    tests = _tests_changed(ctx, branch, diff.trunk, diff.head, diff.changed)[0]
+    return why + ([f"it changes tests, which a reviewer reads at any size ({', '.join(list(tests)[:3])})"]
+                  if tests else [])
 
 
 def _how_to_review(since: _Since | None, head: str, blocking: dict[str, Any] | None = None) -> str:

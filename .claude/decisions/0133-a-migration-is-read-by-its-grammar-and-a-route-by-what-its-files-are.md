@@ -22,6 +22,8 @@ are a heuristic, said in code**: whole words of the path against a list, `securi
 `middleware`, `wallet` added. **A verdict is the last one on a line of its own outside a quote
 or fence**. Revises 0120's route and 0125's "last `VERDICT`".
 Card 0196 (#520): `linguist-documentation` leaves a file out too, and `.jsonl`/`.ndjson` are data tables.
+A refusal names the attribute only for a data file among its biggest (decision 0014), and a pull
+request whose own `.gitattributes` change leaves out a file it changes takes the full path.
 
 ## Why
 > в целом в плагине не должно быть костыля
