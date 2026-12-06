@@ -1185,9 +1185,10 @@ def removable_line(ctx: GitContext) -> str:
     said = (
         f"\nTREES NOBODY IS IN: {len(merged)} whose branch is already in the trunk — "
         f"{shown}{more}; nothing in them is unmerged, so `claude-bp sweep` removes them "
-        f"and loses nothing, or one by one `git -C {main} worktree remove <path>`. Those under "
-        "`.claude/worktrees/` this plugin puts away on its own within the hour, once nothing runs in "
-        "them; the others wait for the sweep."
+        f"and loses nothing, or one by one `git -C {main} worktree remove <path>`. "
+        + ("Those under `.claude/worktrees/` this plugin puts away on its own within the hour, once "
+           "nothing runs in them; the others wait for the sweep." if hostos.has_proc() else
+           "Here no process in a tree can be seen, so none goes on its own: they wait for the sweep.")
     ) if merged else "\nTREES NOBODY IS IN:"
     return said + _on_no_branch(left) + _held_by_git(main, left)
 
