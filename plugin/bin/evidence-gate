@@ -303,6 +303,18 @@ def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
     hookio.emit_silent(shown)
 
 
+def _end_the_turn_under_lite(ctx, cfg, event, opener: str, shell: str) -> None:
+    """The Stop under lite (decision 0197): nothing judged, nothing run, nothing demanded, and the
+    session's record left as the start and the founder's messages wrote it (card 0222). What the
+    turn still owes is the trees its spent agents ran in (decision 0077), never while one works."""
+    said = ""
+    if cfg.remove_finished_trees and not _agents_at_work(event):
+        with contextlib.suppress(Exception):
+            spent = worktree.release_agents_trees(ctx, opener, event.session_id, Path(shell))
+            said = f"Removed {len(spent)} finished agent tree(s)." if spent else ""
+    hookio.emit_silent(said)
+
+
 def _cut(text: str, limit: int) -> str:
     """`text` cut at most `limit` characters long, at the last word that fits."""
     if len(text) <= limit:
@@ -807,6 +819,8 @@ def main() -> None:
     if not standing_down:
         sys.stderr.write(f"claude-bestpractice: standing down — {why}.\n")
         hookio.emit_silent()
+    if config.profile(ctx) == config.LITE:
+        _end_the_turn_under_lite(ctx, cfg, event, opener, shell)
 
     # The pull requests the message that ended this turn names, which is what the founder's
     # next `+merge` answers. Noted first, before anything slow: they may answer while this runs,

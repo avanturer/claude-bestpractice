@@ -10,7 +10,8 @@ included, leaves the call as it was, so a fault here costs a digest and never a 
   roster    -> {"text": what each other session on the repository is doing} or {}
   board     -> {"line": the founder's status line, "rows": the pane's lines} or {}
   settings  -> {"enabled", "compress_output": true or false,
-                "subagent_min_model": the least tier a subagent runs on, "" for none}
+                "subagent_min_model": the least tier a subagent runs on, "" for none,
+                "on_sonnet": the built-in agents run on Sonnet when the call names no model}
 
 Asked on the call it is about, never cached by the module, so `enabled off` and the
 `claude-bp set` switches hold from the next call on (decision 0016).
@@ -47,8 +48,11 @@ def _settings(ctx) -> dict:
     """Which of the module's behaviours the founder has left on here, and the subagent floor."""
     cfg = config.load(ctx) if ctx is not None else config.Config()
     on = ctx is None or config.enforcing(ctx)[0]
+    # By profile: lite's `compress_output` is already off in `cfg` (decision 0197).
+    profile = config.profile(ctx) if ctx is not None else config.FULL
     return {"enabled": bool(on), "compress_output": bool(on and cfg.compress_output),
-            "subagent_min_model": str(cfg.subagent_min_model or "") if on else ""}
+            "subagent_min_model": str(cfg.subagent_min_model or "") if on else "",
+            "on_sonnet": list(config.ON_SONNET[profile])}
 
 
 def _answer(asked: str, request: dict) -> dict:

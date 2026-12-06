@@ -383,6 +383,17 @@ PUSH_GATE = "pre_push"
 # stops every apply after it (decision 0117), so only `global_defaults off` from them opens it.
 GLOBAL_DEFAULTS = "global_defaults"
 
+# The clone's profile (decision 0197): `full`, everything this plugin does, or `lite`, its
+# orchestration without what costs time on every call and every Stop. In Tier B, one file for every
+# tree of the clone, so a branch checkout cannot flip it and an older plugin, which never reads it,
+# works as full. Switched by `claude-bp profile lite|full` on the founder's line `profile lite` or
+# `profile full`, read by `_stand_ins` as one more switch.
+PROFILE_FILE = "profile.json"
+PROFILE = "profile"
+LITE = "lite"
+FULL = "full"
+PROFILES = (LITE, FULL)
+
 # `leases_enabled off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
 # narrow: the key is a literal this plugin printed for them to repeat, so there is no
 # prose to interpret and no way for an agent to phrase its way into a match.
@@ -457,6 +468,10 @@ def _stand_ins(text: str) -> tuple[str, list[tuple[str, str]]]:
 
     def a_line(found: "re.Match[str]") -> str:
         key = found["key"].lower()
+        if key == PROFILE:
+            named = _spoken_value(key, found["value"]).lower()
+            return found["lead"] + stand_in(key, named) + found["end"] if named in PROFILES \
+                else found.group(0)
         if _EXPECTED.get(key) not in _SPOKEN_TYPES or key in EVIDENCE_KEYS:
             return found.group(0)
         return found["lead"] + stand_in(key, _spoken_value(key, found["value"])) + found["end"]
@@ -1010,6 +1025,9 @@ def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
 
     if not cfg.test_command:
         cfg.test_command = detect_test_command(ctx.worktree_root)
+    if profile(ctx) == LITE:
+        for key, value in _LITE_TAKES_OFF.items():
+            setattr(cfg, key, value)
     return cfg, complaints
 
 
@@ -1056,6 +1074,30 @@ def disabled_for_project(ctx: GitContext) -> str:
             if isinstance(raw, dict) and switched_off(raw.get("enabledPlugins")):
                 return _shown(ctx, root / rel)
     return ""
+
+
+def profile(ctx: GitContext) -> str:
+    """The clone's profile, `lite` or `full`, read from its file at every call so a running
+    session follows a switch at its next one. No file, one that does not parse, or any other name
+    is full: what every clone was before profiles existed."""
+    kept = store.read_json(store.tier_b(ctx, PROFILE_FILE), default={})
+    named = kept.get(PROFILE) if isinstance(kept, dict) else None
+    return LITE if named == LITE else FULL
+
+
+# The built-in agents the hooks module runs on Sonnet when the call names no model, by profile
+# (`claude-bp-mod settings`). Under lite a general-purpose agent runs on the founder's own model:
+# lite's main session hands its errands out rather than doing them, so they are the work itself.
+ON_SONNET = {FULL: ["Explore", "general-purpose"], LITE: ["Explore"]}
+
+
+# What lite takes off, whatever config.json pins: fuddy's file, written by an older `claude-bp set`
+# that saved the whole defaulted view, pins every one of these to its default, so a key the file
+# names could not outrank the profile without lite doing nothing there (decision 0197). The rest of
+# the file — test_command, release_commands, subagent_min_model — governs lite as it governs full.
+_LITE_TAKES_OFF = {"require_worktree": False, "protect_trunk": False, "leases_enabled": False,
+                   "block_unfinished_work": False, "compress_output": False,
+                   "notes_after_calls": 0, "max_tool_calls": 0}
 
 
 def enforcing(ctx: GitContext) -> tuple[bool, str]:
