@@ -28,7 +28,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
+from claude_bestpractice import background, board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -493,6 +493,11 @@ def main() -> None:
     # taken anything out of it, so `next` only ever grew. Set aside, not deleted: one
     # `claude-bp-plan resume` brings it straight back.
     plan.sweep_queue(ctx, cfg.task_queue_stale_days)
+    # Finished background sessions of this repository, out of `claude agents` and the Sessions
+    # pane by `claude rm` in a process nobody waits on (card 0217). Nothing of it is said here.
+    if cfg.remove_finished_background_sessions:
+        with contextlib.suppress(Exception):
+            background.hand_off(ctx)
 
     send_captured_defects(ctx)
 

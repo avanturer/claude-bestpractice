@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.30.6
+
+- **Finished background sessions of this repository leave the list by `claude rm`** (card 0217, #532): fuddy held nine in `claude agents` and the VS Code Sessions pane until each was removed by hand. A session start now hands every background session of this repository (its checkout, any of its trees, any folder below) that is done, or never got a prompt, and has been so for over two hours to plain `claude rm <id>`, one after another in one process nobody waits on, saying nothing; Claude Code keeps the conversation for `claude --resume` and keeps what is unsafe (unpushed work, an attached session), and a start asks about one it kept at most once in six hours. Blocked, working, failed and busy sessions, other kinds of job and other repositories' sessions are never touched. `claude-bp sweep` does the same at once and says per session removed, or kept with Claude Code's reason. `{"remove_finished_background_sessions": false}` stops the start's part. Read from `<config dir>/jobs/*/state.json`; nothing there is written or deleted. Nothing to repair: the first start after the upgrade hands off what accumulated before it.
+
 ## v2.30.5
 
 - **A write after a `cd` the gate cannot follow is not a write to the main checkout** (card 0216, #529): with the shell in the main checkout, `cd $CLAUDE_JOB_DIR/tmp; cat > show.py` was refused as a main-checkout write and a worktree with a branch was made for it (seen in the fuddy check on 2.30.4). After a `cd` to an unset variable, `cd -` or a bare `cd`, a relative write names no place, as a path holding an unset variable already did (#244); absolute writes and writes after a later `cd` into the checkout are still caught.

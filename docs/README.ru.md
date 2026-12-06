@@ -4,7 +4,7 @@
 
 **Память, координация и принуждение для разработки продукта в нескольких параллельных сессиях Claude Code.**
 
-[![version](https://img.shields.io/badge/version-2.30.5-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.30.6-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#проверено)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#проверено)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#требования)
@@ -333,6 +333,15 @@ Claude Code и после этого держит в нём и отказыва�
 удаляет те из них, в которых никто не стоит, `git status` пуст, а работа ветки уже в trunk, —
 тем же способом, без `--force`, ветку только по доказательству; `remove_finished_trees`
 выключает и это.
+
+Не удаляет он и фоновые сессии, которые запускают сессии (`claude --bg`): закончив, они остаются в
+`claude agents` и в панели Sessions VS Code. Старт сессии передаёт каждую такую сессию этого
+репозитория, которая завершена (`done`) или так и не получила промпт, через два часа после конца
+собственной команде Claude Code `claude rm <id>` — по одной, в процессе, которого никто не ждёт:
+разговор остаётся в `claude --resume`, а сессию с невыгруженной работой или ещё подключённую Claude
+Code оставляет, и старт спросит о ней снова через шесть часов. Заблокированные, работающие и
+упавшие сессии остаются. `claude-bp sweep` делает это сразу и пишет, что ушло, что оставлено и
+почему; `{"remove_finished_background_sessions": false}` выключает часть старта.
 
 Дерево, созданное не плагином, не удаляется никогда — это не его решение. Оно **называется**
 по имени, вместе с командой; так же называются ветка с коммитами, на которую этот клон не

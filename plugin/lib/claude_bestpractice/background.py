@@ -1,0 +1,224 @@
+"""Finished background sessions of this repository, handed to `claude rm` (card 0217, #532).
+
+Claude Code keeps each background session in `<config dir>/jobs/<id>/state.json` and lists it in
+`claude agents` and the VS Code Sessions pane until somebody runs `claude rm <id>`. fuddy, 06.12:
+nine there, six done and two never sent a prompt, each removed by hand. `claude rm` is Claude
+Code's own command for it: it keeps what is unsafe to take (unpushed work in the session's tree, a
+session still attached) and keeps the conversation for `claude --resume`, so this module decides
+only which sessions to ask about, as decision 0019 decides only which trees to ask git about.
+
+Read from the state files alone, never from `claude agents --json`: that is a CLI start at every
+session start, and it calls a session that never got a prompt "failed", which a real failure is
+too. Nothing under the jobs folder is written or deleted here.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import claude_process, hostos, sessions, store, worktree
+from .gitctx import GitContext
+
+# How long a finished session stays listed: the founder may still be reading its result, and a
+# session made a minute ago may be about to get its first prompt.
+GRACE_SECONDS = 2 * 3600.0
+# How long a start leaves a session it asked about alone. A refusal over unpushed work lasts, one
+# over an attached session clears within hours, and each ask is a CLI start (~150 MB, a second).
+COOLDOWN_SECONDS = 6 * 3600.0
+RM_TIMEOUT_SECONDS = 60
+# What 2.1.337 writes in `needs` for a session nobody has sent a prompt to.
+NEVER_PROMPTED = "send a prompt to start"
+# Tier B: {id: when a start last handed it to `claude rm`}.
+ASKED = "background-removals.json"
+JOB_KIND = "bg"
+
+
+def _jobs() -> Path:
+    return claude_process.config_dir() / "jobs"
+
+
+def _stamp(value: object) -> float | None:
+    """Epoch seconds of an ISO 8601 moment as Claude Code writes one ("...Z"); None for anything
+    else. Python 3.10 reads no trailing Z, so it is spelled as an offset first."""
+    if not isinstance(value, str) or not value:
+        return None
+    text = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return moment.timestamp() if moment.tzinfo is not None else None
+
+
+def _busy(state: dict) -> bool:
+    """A task of its own running, a prompt queued or a monitor on: any count above zero."""
+    flight = state.get("inFlight")
+    if not isinstance(flight, dict):
+        return False
+    return any(isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0
+               for n in flight.values())
+
+
+def _ended(state: dict) -> bool:
+    """Done, or never sent a prompt. Not `failed`: a real failure is the founder's to read."""
+    if state.get("state") == "done":
+        return True
+    return (state.get("state") == "working" and state.get("needs") == NEVER_PROMPTED
+            and state.get("firstTerminalAt") is None and state.get("output") is None)
+
+
+def _over(state: dict, now: float) -> bool:
+    """A background session, ended and idle for longer than the grace period."""
+    if state.get("template", JOB_KIND) != JOB_KIND or _busy(state) or not _ended(state):
+        return False
+    since = _stamp(state["updatedAt"] if "updatedAt" in state else state.get("createdAt"))
+    return since is not None and since <= now and now - since > GRACE_SECONDS
+
+
+def _candidates(now: float) -> list[tuple[str, dict]]:
+    """(id, state) of every job past the grace period, whichever repository it ran in."""
+    try:
+        entries = list(os.scandir(_jobs()))
+    except OSError:
+        return []
+    found = []
+    for entry in entries:
+        try:
+            if not entry.is_dir():
+                continue
+        except OSError:
+            continue
+        state = store.read_json(Path(entry.path) / "state.json", default=None)
+        if isinstance(state, dict) and _over(state, now) \
+                and isinstance(state.get("cwd"), str) and state["cwd"]:
+            found.append((entry.name, state))
+    return found
+
+
+def _parts(path: str) -> tuple[str, ...]:
+    return Path(os.path.normcase(hostos.realpath(path))).parts
+
+
+def _within(path: tuple[str, ...], roots: list[tuple[str, ...]]) -> bool:
+    """Is `path` one of `roots` or below one, component by component: never `fuddy-landing`
+    for `fuddy`, which a string prefix would take."""
+    return any(path[:len(root)] == root for root in roots if root)
+
+
+def _of_this_repository(ctx: GitContext, found: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    """The jobs whose folder is in this repository: the main checkout, a tree git lists, or below.
+    git is asked once, and only for a job outside the main checkout."""
+    roots = [_parts(str(worktree.main_checkout(ctx)))]
+    mine, rest = [], []
+    for job, state in found:
+        (mine if _within(_parts(state["cwd"]), roots) else rest).append((job, state))
+    if rest:
+        trees = [_parts(str(path)) for path, _branch, _state in worktree._trees_as_git_lists_them(ctx)]
+        mine += [(job, state) for job, state in rest if _within(_parts(state["cwd"]), trees)]
+    return mine
+
+
+def _finished_jobs(ctx: GitContext, now: float | None = None) -> list[tuple[str, dict]]:
+    try:
+        return _of_this_repository(ctx, _candidates(time.time() if now is None else now))
+    except Exception:  # noqa: BLE001 - a start must never fail for this
+        return []
+
+
+def finished(ctx: GitContext, now: float | None = None) -> list[str]:
+    """The ids of this repository's background sessions `claude rm` may take now, in no order.
+    Reads `<config dir>/jobs/*/state.json` and nothing else under it; ignores the cooldown."""
+    return [job for job, _state in _finished_jobs(ctx, now)]
+
+
+def _claude() -> str:
+    """The CLI, found as `sessions.running` finds it; "" under the suite's guard."""
+    if os.environ.get(sessions.NO_AGENTS_ENV):
+        return ""
+    return shutil.which("claude") or os.environ.get("CLAUDE_CODE_EXECPATH", "")
+
+
+def remove(cli: str, job: str) -> tuple[bool, str]:
+    """One plain `claude rm <id>`: (removed, what claude said). Never a forcing flag."""
+    try:
+        proc = subprocess.run([cli, "rm", job], stdin=subprocess.DEVNULL, capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=RM_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return False, f"claude rm did not answer in {RM_TIMEOUT_SECONDS} s"
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+    return proc.returncode == 0, f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
+
+
+def remove_each(jobs: list[str]) -> None:
+    """What the start's detached process runs: one `claude rm` after another, never two at once."""
+    cli = _claude()
+    for job in jobs if cli else []:
+        remove(cli, job)
+
+
+# What `hand_off` runs, handed this library's own directory so it imports this copy of the plugin.
+_REMOVE = ("import sys; sys.path.insert(0, sys.argv[1]); "
+           "from claude_bestpractice import background; background.remove_each(sys.argv[2:])")
+
+
+def _not_asked_lately(ctx: GitContext, jobs: list[str]) -> list[str]:
+    """The jobs no start asked about within the cooldown, written down as asked now under the
+    record's lock: two starts at once hand a session off once. Older entries are dropped."""
+    now = time.time()
+    path = store.tier_b(ctx, ASKED)
+    store.ensure_dir(path.parent)
+    with store.file_lock(path.with_suffix(".lock")):
+        asked = store.read_json(path, default={})
+        asked = {job: at for job, at in (asked.items() if isinstance(asked, dict) else ())
+                 if isinstance(at, (int, float)) and 0 <= now - at < COOLDOWN_SECONDS}
+        due = [job for job in jobs if job not in asked]
+        if due:
+            store.write_json(path, {**asked, **{job: now for job in due}})
+    return due
+
+
+def hand_off(ctx: GitContext) -> None:
+    """At a session start: hand the finished sessions not asked about within the cooldown to one
+    process nobody waits on. Says nothing; the start's context carries none of it."""
+    jobs = finished(ctx)
+    due = _not_asked_lately(ctx, jobs) if jobs and _claude() else []
+    if not due:
+        return
+    library = Path(__file__).resolve().parent.parent
+    # Not the hook's stdout: a child holding Claude Code's pipe keeps the start waiting for it.
+    flags = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+             | getattr(subprocess, "DETACHED_PROCESS", 0)) if hostos.windows() else 0
+    try:
+        subprocess.Popen([sys.executable, "-c", _REMOVE, str(library), *due],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True, creationflags=flags)
+    except (OSError, ValueError):
+        return
+
+
+def sweep_lines(ctx: GitContext) -> list[str]:
+    """`claude-bp sweep`: ask about every finished session now, whenever a start last asked, and
+    say per session what went and what Claude Code kept, in its words."""
+    jobs = _finished_jobs(ctx)
+    if not jobs:
+        return []
+    cli = _claude()
+    if not cli:
+        return [f"left {len(jobs)} finished background session(s) in the list: no `claude` on "
+                "PATH to run `claude rm` with"]
+    lines = []
+    for job, state in jobs:
+        named = f"{job} ({state['name']})" if isinstance(state.get("name"), str) and state["name"] \
+            else job
+        went, said = remove(cli, job)
+        why = " ".join(said.split()) or "claude rm refused"
+        lines.append(f"removed the background session {named}" if went
+                     else f"kept the background session {named}: {why}")
+    return lines
