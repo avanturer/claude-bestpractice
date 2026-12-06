@@ -4,7 +4,7 @@
 
 **为同时运行多个 Claude Code 会话的产品开发提供记忆、协同与强制约束。**
 
-[![version](https://img.shields.io/badge/version-2.30.5-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.30.6-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#已验证)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#已验证)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#运行要求)
@@ -164,6 +164,13 @@ health: 3 live session(s), 1 reaped, 4 open item(s), 1 stale (suppressed)
 `worktree-create` 为一个对话自己的代理创建的工作树，Claude Code 从不删除。当闸门放行一次完成、且该对话
 已没有代理仍在工作时，它会删除其中无人停留、`git status` 为空、分支的工作已在主干中的那些——方式相同：
 不加 `--force`，分支只在有证据时删除；`remove_finished_trees` 也会一并关闭这一项。
+
+会话启动的后台会话（`claude --bg`）结束后也会一直留在 `claude agents` 和 VS Code 的 Sessions 面板里。
+会话启动时，本仓库中已完成（`done`）或从未收到提示、且结束超过两小时的后台会话，会交给 Claude Code
+自己的 `claude rm <id>`，在一个无人等待的进程里逐个执行：对话仍保留在 `claude --resume` 中；有未推送
+工作或仍被连接的会话由 Claude Code 保留，启动六小时后才会再问一次。阻塞、运行中和失败的会话保持不动。
+`claude-bp sweep` 立即执行同样的操作，并逐个说明删除了什么、保留了什么及原因；
+`{"remove_finished_background_sessions": false}` 关闭启动时的这一部分。
 
 每个会话都以 `SendMessage` 寻址它的名字出现：在看板上、在 `claude-bp status` 里、作为
 卡片的持有者、在拉取请求那一行，以及每一条把一个会话指向另一个会话的拒绝里。名字在每次
