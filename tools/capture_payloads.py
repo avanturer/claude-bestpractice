@@ -6,7 +6,8 @@ reads against: run it after upgrading Claude Code, and a field the harness renam
 test instead of a gate in a founder's session. Field names only, never their values.
 
 It runs one headless session on a throwaway repository, with a probe plugin on every event that
-session reaches: it needs the founder's login and spends a few cents. Standard library only.
+session reaches: it needs the founder's login and spends a few cents. Standard library only. Every
+session it starts runs under an id it chose, and its transcript is removed after (card 0218).
 
 `--code-mode` measures again what decision 0116 recorded on 2.1.332: whether PostToolUse and a
 mod's `tool.call` reach a call a Code Mode script makes. Code Mode starts in no `-p`, no cloud session and no IDE
@@ -23,9 +24,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "plugin" / "lib"))
+from claude_bestpractice.rulescope import forget_session  # noqa: E402
 FIXTURE = ROOT / "tests" / "fixtures" / "hook-payloads.json"
 CODE_MODE_FIXTURE = ROOT / "tests" / "fixtures" / "code-mode-payloads.json"
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolBatch",
@@ -115,12 +119,14 @@ def _throwaway_repo(where: Path) -> Path:
     return repo
 
 
-def _session(where: Path, plugin: Path, log: Path, *args: str) -> str:
+def _session(where: Path, plugin: Path, log: Path, prompt: str, session: str, resume: str = "") -> str:
+    """One headless step under the id `session` names, or resuming `resume`; the id it printed."""
     repo = where / "repo"
+    named = ["--resume", resume] if resume else ["--session-id", session]
     env = {**os.environ, "PAYLOAD_LOG": str(log)}
     # The three calls the prompt asks for and nothing else: no permission is bypassed, and any
     # other tool the session reaches for is refused, as headless Claude Code refuses it.
-    proc = subprocess.run(["claude", "-p", *args, "--plugin-dir", str(plugin), "--model", "sonnet",
+    proc = subprocess.run(["claude", "-p", *named, prompt, "--plugin-dir", str(plugin), "--model", "sonnet",
                            "--allowedTools", "Bash(echo probe)", "Write", "Agent",
                            "--output-format", "json"],
                           cwd=str(repo), env=env, capture_output=True, text=True, timeout=600)
@@ -128,6 +134,22 @@ def _session(where: Path, plugin: Path, log: Path, *args: str) -> str:
         return str(json.loads(proc.stdout).get("session_id") or "")
     except ValueError:
         sys.exit(f"claude -p failed: {proc.stderr[-400:] or proc.stdout[-400:]}")
+
+
+def _capture(where: Path, plugin: Path, log: Path) -> dict:
+    """The headless session and its `/compact`, merged from the log; every transcript they left
+    is gone after, whatever happened (card 0218): each one is a chat in the founder's Sessions list."""
+    chosen = str(uuid.uuid4())
+    ran = {chosen}
+    try:
+        session = _session(where, plugin, log, PROMPT, chosen)
+        ran.add(session)
+        if session:
+            ran.add(_session(where, plugin, log, "/compact", chosen, resume=session))
+        return _merged(log)
+    finally:
+        for each in ran - {""}:
+            forget_session(each)
 
 
 def _merged(log: Path) -> dict:
@@ -208,11 +230,12 @@ def code_mode_refusal(version: str) -> str:
     return ""
 
 
-def code_mode_command(plugin: Path) -> list:
+def code_mode_command(plugin: Path, session: str = "") -> list:
     """The interactive session's command line: the prompt first, since `--allowedTools` takes
-    every word after it, and on 2.1.329 took the prompt as one more tool (the founder's run)."""
-    return ["claude", CODE_MODE_PROMPT, "--plugin-dir", str(plugin), "--model", "sonnet",
-            "--allowedTools", "Bash(echo probe)"]
+    every word after it, and on 2.1.329 took the prompt as one more tool (the founder's run).
+    Under the id `session` names (chosen here when it names none), for its transcript to go."""
+    return ["claude", CODE_MODE_PROMPT, "--session-id", session or str(uuid.uuid4()),
+            "--plugin-dir", str(plugin), "--model", "sonnet", "--allowedTools", "Bash(echo probe)"]
 
 
 def _code_mode(where: Path, repo: Path) -> int:
@@ -229,7 +252,11 @@ def _code_mode(where: Path, repo: Path) -> int:
           "When Claude has answered 'finished', type /exit.\n"
           f"If the prompt below did not arrive, paste it:\n  {CODE_MODE_PROMPT}\n", flush=True)
     env = {**os.environ, "PAYLOAD_LOG": str(log), "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"}
-    subprocess.run(code_mode_command(plugin), cwd=str(repo), env=env)
+    session = str(uuid.uuid4())
+    try:
+        subprocess.run(code_mode_command(plugin, session), cwd=str(repo), env=env)
+    finally:
+        forget_session(session)
     verdict = code_mode_verdict(_shapes(log))
     captured = {"claude_code": version, "verdict": verdict, "events": _merged(log)}
     CODE_MODE_FIXTURE.parent.mkdir(parents=True, exist_ok=True)
@@ -254,11 +281,8 @@ def main() -> int:
         repo = _throwaway_repo(where)
         if args.code_mode:
             return _code_mode(where, repo)
-        plugin, log = _probe_plugin(where), where / "payloads.jsonl"
-        session = _session(where, plugin, log, PROMPT)
-        if session:
-            _session(where, plugin, log, "--resume", session, "/compact")
-        captured = {"claude_code": _version(), "events": _merged(log)}
+        captured = {"claude_code": _version(), "events": _capture(where, _probe_plugin(where),
+                                                                  where / "payloads.jsonl")}
     FIXTURE.parent.mkdir(parents=True, exist_ok=True)
     FIXTURE.write_text(json.dumps(captured, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"{FIXTURE.relative_to(ROOT)}: {', '.join(sorted(captured['events']))}")

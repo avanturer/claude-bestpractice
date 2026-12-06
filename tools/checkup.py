@@ -19,8 +19,8 @@ leave must be there.
 It needs the founder's Claude login and spends a few dollars, so it is no part of `check-fast`
 or CI: RELEASING.md runs it before a release (decision 0130). At most `--jobs` sessions run at
 once, each under a timeout and a memory limit, in a process group of its own; only those groups,
-whose pids it recorded, are ever killed. The repositories are removed at the end; the logs are
-kept in the directory it names. Exits 1 when any scenario fails, 2 when it cannot start.
+whose pids it recorded, are ever killed. The repositories are removed at the end, and each
+session's transcript once its steps end (card 0218); the logs are kept in the directory it names. Exits 1 when any scenario fails, 2 when it cannot start.
 """
 
 from __future__ import annotations
@@ -37,12 +37,15 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
+sys.path.insert(0, str(PLUGIN / "lib"))
+from claude_bestpractice.rulescope import forget_session  # noqa: E402
 SCENARIOS = ROOT / "tools" / "checkup_scenarios.py"
 GH_STUB = ROOT / "tools" / "checkup_gh.py"
 # The installed copy off, so every hook a session meets is this tree's.
@@ -492,9 +495,12 @@ def session_env(base: dict, stubs: Path) -> dict:
     return env
 
 
-def command(prompt: str, resume: str, max_turns: int, model: str = "") -> list[str]:
-    """The prompt right after `-p`: `--allowedTools` takes every word after it, so it goes last."""
-    cmd = ["claude", "-p", prompt, *(["--resume", resume] if resume else []), "--plugin-dir", str(PLUGIN),
+def command(prompt: str, resume: str, max_turns: int, model: str = "", session: str = "") -> list[str]:
+    """The prompt right after `-p`: `--allowedTools` takes every word after it, so it goes last.
+    A first step runs under the id `session` names, chosen here when it names none, so its
+    transcript can be removed even when the step printed nothing (card 0218)."""
+    named = ["--resume", resume] if resume else ["--session-id", session or str(uuid.uuid4())]
+    cmd = ["claude", "-p", prompt, *named, "--plugin-dir", str(PLUGIN),
            "--settings", SETTINGS, "--permission-mode", "acceptEdits", "--output-format", "stream-json",
            "--verbose", "--max-turns", str(max_turns)]
     return cmd + (["--model", model] if model else []) + ["--allowedTools", "Bash"]
@@ -583,22 +589,33 @@ def _session(run: Run, place: Place, cmd: list[str], log: str) -> int | None:
 
 
 def _steps(run: Run, place: Place, steps: list[dict], name: str) -> list[Stream]:
-    """A session's steps in order, each after the first resuming the one before."""
-    streams, resume = [], ""
-    for number, step in enumerate(steps):
-        log = f"{name}.{number}"
-        code = _session(run, place, command(step["prompt"], resume, step.get("max_turns", MAX_TURNS),
-                                            run.args.model), log)
-        stream = read_stream((run.logs / f"{log}.jsonl").read_text(errors="replace").splitlines())
-        if code is None:
-            stream.errors.append(f"step {number} ran past {run.args.timeout}s and was stopped")
-        elif code:
-            said = _first((run.logs / f"{log}.err").read_text(errors="replace"))
-            stream.errors.append(f"claude exited {code} on step {number}: {said}")
-        streams.append(stream)
-        resume = stream.session_id
-        if not resume:
-            break
+    """A session's steps in order, each after the first resuming the one before.
+
+    Card 0218: its transcript goes once the steps end, stopped or not, under every id it ran as.
+    Each persisted session is a chat in the founder's VS Code Sessions list for good (112 of 114
+    headless ones on the machine were this repository's own checks); the stream-json log keeps
+    all a verdict reads."""
+    streams, resume, chosen = [], "", str(uuid.uuid4())
+    ran = {chosen}
+    try:
+        for number, step in enumerate(steps):
+            log = f"{name}.{number}"
+            code = _session(run, place, command(step["prompt"], resume, step.get("max_turns", MAX_TURNS),
+                                                run.args.model, session=chosen), log)
+            stream = read_stream((run.logs / f"{log}.jsonl").read_text(errors="replace").splitlines())
+            if code is None:
+                stream.errors.append(f"step {number} ran past {run.args.timeout}s and was stopped")
+            elif code:
+                said = _first((run.logs / f"{log}.err").read_text(errors="replace"))
+                stream.errors.append(f"claude exited {code} on step {number}: {said}")
+            streams.append(stream)
+            resume = stream.session_id
+            ran.add(resume)
+            if not resume:
+                break
+    finally:
+        for session in ran - {""}:
+            forget_session(session)
     return streams
 
 

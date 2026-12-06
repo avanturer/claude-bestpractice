@@ -103,6 +103,11 @@ never reached, the other asserted tolerance that a lower layer was already provi
    that scenario's `allowed_refusals`, with why); a missed one is a guard that let a call through, or a
    model that never tried it (the log says which). A task the founder's sessions met that no scenario
    covers goes into `tools/checkup_scenarios.py`. `make checkup ARGS="--only NAME"` reruns one.
+   Each session it starts is removed once its steps end (card 0218): one kept is a chat in the
+   founder's VS Code Sessions list for good. A live check run by hand leaves none either: headless,
+   it takes `--no-session-persistence`, or `--session-id` and its transcript removed after where it
+   must be resumed; run as a background session (`claude --bg`), it ends with `claude rm <id>`
+   once its result is read.
 5. **If the branch had to merge the trunk, run `make check-fast` again.** A green check before
    a conflict resolution says nothing about the tree after it. Resolving to "our" side is
    right only when our side is a superset — and it is not, whenever this branch *replaced*
