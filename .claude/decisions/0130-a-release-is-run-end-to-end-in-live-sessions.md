@@ -42,5 +42,6 @@ only a live session shows. Re-judged by this tool, those logs fail on exactly th
 
 ## Cost accepted
 About twenty minutes and a few dollars a release. A model may decline or reword an attempt; that
-shows as "never attempted", is read in the log, and is no proof of a bug. Throwaway sessions'
-transcripts stay under `~/.claude/projects`, where the replay reads them as real calls.
+shows as "never attempted", is read in the log, and is no proof of a bug. Revised 06.12 (card 0218,
+#533): each throwaway session's transcript is removed when its steps end, so the Sessions list stays
+clean; the stream-json log keeps what a verdict reads, and the replay loses these synthetic calls.
