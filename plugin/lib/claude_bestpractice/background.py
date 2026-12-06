@@ -90,7 +90,7 @@ def _candidates(now: float) -> list[tuple[str, dict]]:
     found = []
     for entry in entries:
         try:
-            if not entry.is_dir():
+            if not hostos.is_dir(entry.path):
                 continue
         except OSError:
             continue

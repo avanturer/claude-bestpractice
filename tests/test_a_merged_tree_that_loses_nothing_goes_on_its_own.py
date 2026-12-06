@@ -10,7 +10,6 @@ Synthetic fixtures only: throwaway repositories and the suite's sandbox HOME.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import time
 import unittest
@@ -19,7 +18,7 @@ from pathlib import Path
 from helpers import git, session_record_for
 from test_a_merged_tree_is_salvaged_on_its_own import PutAwayCase
 
-from claude_bestpractice import sessions, worktree
+from claude_bestpractice import hostos, sessions, worktree
 from claude_bestpractice.gitctx import resolve
 
 
@@ -29,7 +28,7 @@ class LosesNothingCase(PutAwayCase):
         """fuddy's tree without its CI logs: what is left is a copy of the main checkout's `.env`
         and a bytecode cache, neither of which the removal loses."""
         tree = self.finished_tree(name, squash=squash, home=home, merged=merged)
-        shutil.rmtree(tree / "backend" / "logs")
+        hostos.remove_tree(tree / "backend" / "logs")
         self.left_alone(tree)
         return tree
 

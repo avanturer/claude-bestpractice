@@ -1592,7 +1592,7 @@ def _fit_for_the_salvage(tree: Path, plain: list[str]) -> str:
     the plugin moved would sit where no working tree's rules reach, unasked; such a tree waits for
     `claude-bp sweep --salvage <dir>`, where the founder picks the place."""
     found = [rel for top in plain for rel in _everything_in(tree, top.rstrip("/"))]
-    named = next((rel for rel in found if _env_named(rel.rsplit("/", 1)[-1])), "")
+    named = next((rel for rel in found if _env_named(Path(rel).name)), "")
     if named:
         return f"{named} is named as a .env is, and no secret goes to the salvage unasked"
     files = [rel for rel in found if hostos.is_symlink(tree / rel) or not hostos.is_dir(tree / rel)]
@@ -1663,7 +1663,7 @@ def _expire_salvage(ctx: GitContext, now: float) -> list[Path]:
         except (ValueError, OverflowError):
             continue
         if now - made > SALVAGE_KEPT_SECONDS:
-            shutil.rmtree(entry, ignore_errors=True)
+            hostos.remove_tree(entry)
             gone.append(entry)
     return gone
 
