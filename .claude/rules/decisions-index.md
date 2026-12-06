@@ -11,4 +11,5 @@
 - [0190] A finished background session of this repository is removed by claude rm at a session start — `.claude/decisions/0190-a-finished-background-session-of-this-repository-is-removed.md`
 - [0191] A merged tree in the worktree home that nobody is in goes on its own, its own ignored files salvaged first — `.claude/decisions/0191-a-merged-tree-in-the-worktree-home-that-nobody-is-in-goes-on.md`
 - [0192] On Windows a session's CLI is the CLAUDE_PID Claude Code lists under its conversation — `.claude/decisions/0192-on-windows-a-session-s-cli-is-the-claude-pid-claude-code-lis.md`
+- [0193] A seeded .env is the plugin's by the hash it wrote, and a never-prompted background session is known by its structure — `.claude/decisions/0193-a-seeded-env-is-the-plugin-s-by-the-hash-it-wrote-and-a-neve.md`
 - ... 160 older, see `.claude/decisions/`

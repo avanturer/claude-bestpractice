@@ -66,6 +66,10 @@ def derive_db_name(repo_name: str, branch: str) -> str:
 
 
 ENV_FILE = ".env"
+# The record key holding the sha256 of the .env text this plugin seeded into a tree, as read back
+# (card 0224): that .env is the plugin's own at removal whatever the main checkout's says since.
+# A record without it is a tree seeded before 2.32.0, judged by `_seeded_envs` alone.
+SEEDED_ENV_SHA = "seeded_env_sha256"
 ENV_EXAMPLE = (".env.example", ".env.sample", ".env.template")
 # The dotenv files a framework loads in development, the nearest first: a key one of them sets is
 # not read from the ones after it (Next.js, Vite, dotenv-flow, Rails' dotenv). A database named
@@ -2786,19 +2790,42 @@ def _held_in(main: Path, tree: Path, rel: str) -> bool:
         return False
 
 
-def _seeded_envs(ctx: GitContext, main: Path, tree: Path) -> set[str]:
-    """Every `.env` body `isolate_database` could have written into this tree."""
+def _env_sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def _note_seeded_env(ctx: GitContext, tree: Path) -> None:
+    """Write the hash of the .env just seeded into the tree's own record. Of the text read back,
+    so a Windows text-mode write (CRLF on disk) hashes as `_read` will read it at removal."""
+    path, body = record_for(ctx, tree)
+    text = _read(tree / ENV_FILE)
+    # `Path("")` is no record: see `note_database` (#216).
+    if path.name and isinstance(body, dict) and text:
+        with contextlib.suppress(OSError):
+            store.write_json(path, {**body, SEEDED_ENV_SHA: _env_sha(text)})
+
+
+def _seeded_envs(ctx: GitContext, main: Path, tree: Path) -> tuple[set[str], str]:
+    """Every `.env` body `isolate_database` could have written into this tree from the main
+    checkout as it is now, and the hash of the one it did write ("" for a tree seeded before
+    2.32.0, or not by the plugin)."""
     _record, body = record_for(ctx, tree)
-    database = str(body.get("database") or "") if isinstance(body, dict) else ""
+    body = body if isinstance(body, dict) else {}
+    database = str(body.get("database") or "")
     url = dsn_for(ctx, database) if database else ""
     key, shared = _shared_database(main)
     seeds = [_read(main / ENV_FILE), *(_read(tree / name) for name in ENV_EXAMPLE)]
     return {text for seed in seeds if seed.strip()
-            for text in (seed, _with_database(seed, url, key, split_dsn(shared)[1]) if url else seed)}
+            for text in (seed, _with_database(seed, url, key, split_dsn(shared)[1]) if url else seed)
+            }, str(body.get(SEEDED_ENV_SHA) or "")
 
 
-def _seeded_here(tree: Path, rel: str, seeded: set[str]) -> bool:
-    return rel == ENV_FILE and _read(tree / ENV_FILE) in seeded
+def _seeded_here(tree: Path, rel: str, seeded: tuple[set[str], str]) -> bool:
+    if rel != ENV_FILE:
+        return False
+    texts, written = seeded
+    text = _read(tree / ENV_FILE)
+    return text in texts or bool(written) and _env_sha(text) == written
 
 
 def _status_of(tree: Path) -> list[tuple[str, str]] | None:
@@ -3530,8 +3557,8 @@ def furnish(ctx: GitContext, tree: Path, database: str, later: bool = False) -> 
 
     cfg = config.load(ctx)
     url = dsn_for(ctx, database) if cfg.isolate_databases else ""
-    if cfg.isolate_databases:
-        isolate_database(tree, url, seed_from=main_checkout(ctx))
+    if cfg.isolate_databases and isolate_database(tree, url, seed_from=main_checkout(ctx)):
+        _note_seeded_env(ctx, tree)
     if not later:
         settle(ctx, tree, url, cfg.worktree_setup)
     elif url or cfg.worktree_setup or _include_rules(main_checkout(ctx)):
