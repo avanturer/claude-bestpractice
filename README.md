@@ -436,7 +436,8 @@ with the rest.
 
 Nor does it remove the background sessions sessions start (`claude --bg`): finished, they stay in
 `claude agents` and the VS Code Sessions pane. A session start hands each one of this repository
-that is done, or never got a prompt, two hours after it finished, to Claude Code's own `claude rm
+that is done, or never got a prompt (known by its state and the absence of a transcript, not by
+the words Claude Code shows), two hours after it finished, to Claude Code's own `claude rm
 <id>`, one at a time in a process nobody waits on: the conversation stays in `claude --resume`,
 and Claude Code keeps a session with unpushed work or one still attached, which a start asks about
 again after six hours. Blocked, working and failed sessions stay. `claude-bp sweep` does it at

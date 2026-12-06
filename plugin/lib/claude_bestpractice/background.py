@@ -9,7 +9,9 @@ only which sessions to ask about, as decision 0019 decides only which trees to a
 
 Read from the state files alone, never from `claude agents --json`: that is a CLI start at every
 session start, and it calls a session that never got a prompt "failed", which a real failure is
-too. Nothing under the jobs folder is written or deleted here.
+too. Nothing under the jobs folder is written or deleted here. Besides them, only whether a
+transcript of a never-prompted one's session is under `<config dir>/projects/`: a stat, never
+opened, and only for a job already past the grace period (card 0224).
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import claude_process, hostos, sessions, store, worktree
+from . import claude_process, hostos, rulescope, sessions, store, worktree
 from .gitctx import GitContext, resolve
 
 # How long a finished session stays listed: the founder may still be reading its result, and a
@@ -39,8 +41,6 @@ RM_TIMEOUT_SECONDS = 60
 # (`ci.heavy_lock`), held around each `claude rm`; one waits this long for the one before it.
 RM_LOCK = "claude-rm.lock"
 RM_LOCK_WAIT_SECONDS = RM_TIMEOUT_SECONDS + 15.0
-# What 2.1.337 writes in `needs` for a session nobody has sent a prompt to.
-NEVER_PROMPTED = "send a prompt to start"
 # Tier B: {id: when a start last handed it to `claude rm`}.
 ASKED = "background-removals.json"
 JOB_KIND = "bg"
@@ -72,20 +72,36 @@ def _busy(state: dict) -> bool:
                for n in flight.values())
 
 
-def _ended(state: dict) -> bool:
-    """Done, or never sent a prompt. Not `failed`: a real failure is the founder's to read."""
-    if state.get("state") == "done":
-        return True
-    return (state.get("state") == "working" and state.get("needs") == NEVER_PROMPTED
-            and state.get("firstTerminalAt") is None and state.get("output") is None)
+def _no_turn_in_state(state: dict) -> bool:
+    """Working, and its state shows no turn: nothing ended, no output, no tokens spent, no
+    transcript read. By structure, not by the words `needs` shows (card 0224)."""
+    return (state.get("state") == "working" and state.get("firstTerminalAt") is None
+            and state.get("output") is None and not state.get("tokens")
+            and not state.get("linkScanPath") and not state.get("linkScanOffset"))
+
+
+def _no_transcript(state: dict) -> bool:
+    """No conversation of its session under `<config dir>/projects/`: Claude Code keeps one for
+    every session that got a prompt. A job naming no session or folder is not taken."""
+    session, cwd = state.get("sessionId"), state.get("cwd")
+    if not isinstance(session, str) or not isinstance(cwd, str) or not cwd \
+            or not rulescope.SESSION_ID.fullmatch(session):
+        return False
+    return rulescope.kept_transcript(Path(cwd), session) is None
 
 
 def _over(state: dict, now: float) -> bool:
-    """A background session, ended and idle for longer than the grace period."""
-    if state.get("template", JOB_KIND) != JOB_KIND or _busy(state) or not _ended(state):
+    """A background session, done or never sent a prompt, idle for longer than the grace period.
+    Not `failed`: a real failure is the founder's to read."""
+    if state.get("template", JOB_KIND) != JOB_KIND or _busy(state):
+        return False
+    done = state.get("state") == "done"
+    if not done and not _no_turn_in_state(state):
         return False
     since = _stamp(state["updatedAt"] if "updatedAt" in state else state.get("createdAt"))
-    return since is not None and since <= now and now - since > GRACE_SECONDS
+    if since is None or since > now or now - since <= GRACE_SECONDS:
+        return False
+    return done or _no_transcript(state)
 
 
 def _candidates(now: float) -> list[tuple[str, dict]]:
