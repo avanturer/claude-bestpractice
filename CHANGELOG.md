@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.32.0
+
+- **On Windows a closed session leaves OTHER LIVE SESSIONS at once** (card 0225, decision 0192): every Windows record was stamped with the hook's bash.exe, whose death proves nothing, so a closed chat stood on the board until the 36 h ceiling (the founder's Windows clone showed "OTHER LIVE SESSIONS (10)" on 28.11, ror2_mods "(2)" on 30.11). A hook there now records the CLI `CLAUDE_PID` names when Claude Code's registry lists it under this conversation (`CLAUDE_CODE_SESSION_ID`), with the start Windows gives it (GetProcessTimes' creation FILETIME, as Claude Code writes `procStart`) and on this machine (`pidDomain` `win32:<host lower-cased>`); anything unconfirmed stays as before, and where Windows will not answer nothing is declared dead. Linux, WSL and macOS unchanged. No repair: a running session's record takes its CLI at its next hook; ones gone before the upgrade age out at the ceiling.
+
 ## v2.31.0
 
 - **The plugin's own live checks leave no chat behind** (card 0218, #533): 112 of the 114 headless transcripts on this machine in 30 days came from this repository's own probes (`make checkup`, `tools/capture_payloads.py`) and cluttered the Sessions list. Each now runs under a `--session-id` it chose and removes that transcript when its steps end, stopped or failed, as the rule probe does; RELEASING step 4 says a hand-run headless check takes `--no-session-persistence` and a `claude --bg` check ends with `claude rm <id>`. No gate: a refusal that prints its own fix protects nothing (decision 0145). Repair 0084 removes the transcripts earlier checks left: only in a project folder named for a `claude-bp-checkup-*` or `payload-capture-*` directory of the temp directory, and only a session a subprocess started (`derived-from` says `via: subprocess`), with its folder beside it.

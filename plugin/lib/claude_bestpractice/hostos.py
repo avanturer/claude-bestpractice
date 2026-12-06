@@ -237,6 +237,39 @@ def _windows_pid_alive(pid: int) -> bool:
         kernel.CloseHandle(handle)
 
 
+def process_created(pid: int) -> str:
+    """When Windows started the process holding `pid`: GetProcessTimes' creation FILETIME (100 ns
+    since 1601-01-01 UTC) in decimal, which is how Claude Code writes `procStart` there (measured
+    on 2.1.337, card 0225). "" where this is not Windows, there is no kernel32, or Windows will not
+    say: no process holds the pid, or this user may not open it."""
+    if not windows():
+        return ""
+    import ctypes
+
+    kernel = kernel32()
+    if kernel is None:
+        return ""
+
+    class FileTime(ctypes.Structure):
+        _fields_ = [("dwLowDateTime", ctypes.c_uint32), ("dwHighDateTime", ctypes.c_uint32)]
+
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+    kernel.GetProcessTimes.argtypes = (ctypes.c_void_p,) + (ctypes.POINTER(FileTime),) * 4
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    handle = kernel.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+    if not handle:
+        return ""
+    try:
+        created, exited, in_kernel, in_user = (FileTime() for _ in range(4))
+        if not kernel.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited),
+                                      ctypes.byref(in_kernel), ctypes.byref(in_user)):
+            return ""
+        return str((created.dwHighDateTime << 32) | created.dwLowDateTime)
+    finally:
+        kernel.CloseHandle(handle)
+
+
 _KERNEL32: list[Any] = []
 
 

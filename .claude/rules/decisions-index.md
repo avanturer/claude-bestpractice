@@ -1,6 +1,5 @@
 # Decisions
 
-- [0181] A record the main checkout holds and no commit has is moved into a worktree by claude-bp carry — `.claude/decisions/0181-a-record-the-main-checkout-holds-and-no-commit-has-is-moved.md`
 - [0182] What a start keeps only for status is worked out when status reads it — `.claude/decisions/0182-what-a-start-keeps-only-for-status-is-worked-out-when-status.md`
 - [0183] The card a session holds for this tree takes what it writes, and the founder is told at the turn's end — `.claude/decisions/0183-the-card-a-session-holds-for-this-tree-takes-what-it-writes.md`
 - [0184] A pass is written only by the process that ran the check, and `claude-bp-ci off` asks for the word in any line shape — `.claude/decisions/0184-a-pass-is-written-by-the-run-that-watched-it-and-off-needs-the-word-in-any-shape.md`
@@ -11,4 +10,5 @@
 - [0189] The plugin puts no cap on what the main session reads or writes itself — `.claude/decisions/0189-the-plugin-puts-no-cap-on-what-the-main-session-reads-or-writes.md`
 - [0190] A finished background session of this repository is removed by claude rm at a session start — `.claude/decisions/0190-a-finished-background-session-of-this-repository-is-removed.md`
 - [0191] A merged tree in the worktree home that nobody is in goes on its own, its own ignored files salvaged first — `.claude/decisions/0191-a-merged-tree-in-the-worktree-home-that-nobody-is-in-goes-on.md`
-- ... 159 older, see `.claude/decisions/`
+- [0192] On Windows a session's CLI is the CLAUDE_PID Claude Code lists under its conversation — `.claude/decisions/0192-on-windows-a-session-s-cli-is-the-claude-pid-claude-code-lis.md`
+- ... 160 older, see `.claude/decisions/`
