@@ -1,0 +1,19 @@
+{
+  "branch": "lite-profile-2.32",
+  "command": [
+    "pytest"
+  ],
+  "declared": 5170,
+  "declared_in": [
+    ".py"
+  ],
+  "executed": 7735,
+  "first_seen": 1796586054.7437627,
+  "gate": "2.30.5",
+  "last_seen": 1796586054.743763,
+  "path": "",
+  "shared_with": "",
+  "tail": "ordIsKept::test_switches_asked_for_at_once_are_all_kept\ntests/test_offswitch.py::TestEveryChatsWordIsKept::test_switches_asked_for_at_once_are_all_kept\ntests/test_offswitch.py::TestEveryChatsWordIsKept::test_switches_asked_for_at_once_are_all_kept\ntests/test_offswitch.py::TestEveryChatsWordIsKept::test_switches_asked_for_at_once_are_all_kept\ntests/test_offswitch.py::TestEveryChatsWordIsKept::test_switches_asked_for_at_once_are_all_kept\ntests/test_offswitch.py::TestEveryChatsWordIsKept::test_switches_asked_for_at_once_are_all_kept\n  /home/hedge/.local/share/mise/installs/python/3.13.14/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=2717197) is multi-threaded, use of fork() may lead to deadlocks in the child.\n    self.pid = os.fork()\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED tests/test_lite_keeps_the_pipeline_and_drops_the_time_costs.py::TestTheStartSetsUpLessUnderLite::test_the_auto_mode_facts_go_at_a_lite_start_and_come_back_at_a_full_one\n1 failed, 5166 passed, 1 skipped, 62 warnings, 2568 subtests passed in 416.96s (0:06:56)",
+  "tree": "/home/hedge/dev/claude-bestpractice/.claude/worktrees/cleanup-2310",
+  "tree_hash": "9497d5b767c262550c065d274cd5140c54f2d373"
+}

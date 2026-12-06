@@ -340,25 +340,30 @@ class TestTheStartSetsUpLessUnderLite(LiteCase):
         elsewhere.mkdir()
         theirs = f"[claude-bestpractice {elsewhere.as_posix()}] another repository's fact"
         own = "The founder's own line about this machine."
+        # A home of this test's own: the settings file is per user, and a parallel run's other tests
+        # write their repositories' facts into a shared one.
+        home = self.tmp / "home"
+        home.mkdir()
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
 
         def written() -> list[str]:
-            settings = json.loads(policy.settings_path().read_text(encoding="utf-8"))
+            settings = json.loads(policy.settings_path(home).read_text(encoding="utf-8"))
             return settings.get("autoMode", {}).get("environment", [])
 
-        self.started()
+        self.started(env=env)
         self.assertEqual(4, len([entry for entry in written() if entry.startswith(mark)]),
                          "precondition: a full start writes them")
-        settings = json.loads(policy.settings_path().read_text(encoding="utf-8"))
+        settings = json.loads(policy.settings_path(home).read_text(encoding="utf-8"))
         settings["autoMode"]["environment"] += [theirs, own]
-        policy.settings_path().write_text(json.dumps(settings), encoding="utf-8")
+        policy.settings_path(home).write_text(json.dumps(settings), encoding="utf-8")
         self.lite()
 
-        self.started("T")
+        self.started("T", env=env)
 
         self.assertEqual([theirs, own], [entry for entry in written() if not entry.startswith(mark)])
         self.assertEqual([], [entry for entry in written() if entry.startswith(mark)])
         self.full()
-        self.started("U")
+        self.started("U", env=env)
         self.assertEqual(4, len([entry for entry in written() if entry.startswith(mark)]))
 
     def test_no_claude_bp_init_is_asked_for_and_what_git_cannot_see_still_is(self):
