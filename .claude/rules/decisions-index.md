@@ -14,3 +14,6 @@
 - [0193] A seeded .env is the plugin's by the hash it wrote, and a never-prompted background session is known by its structure — `.claude/decisions/0193-a-seeded-env-is-the-plugin-s-by-the-hash-it-wrote-and-a-neve.md`
 - [0194] An agent's brief carries no project rules and no git -C advice, and under lite the built-in Explore and Plan are not given the founder's words — `.claude/decisions/0194-an-agent-s-brief-carries-no-project-rules-and-no-git-c-advic.md`
 - ... 160 older, see `.claude/decisions/`
+- [0195] The empty-Poll guard waits while a script the session started this turn still runs — `.claude/decisions/0195-the-empty-poll-guard-waits-while-a-script-the-session-starte.md`
+- [0196] The digest leaves whole a Bash output a REPL script made — `.claude/decisions/0196-the-digest-leaves-whole-a-bash-output-a-repl-script-made.md`
+- ... 161 older, see `.claude/decisions/`

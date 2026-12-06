@@ -299,7 +299,7 @@ test('an older board answering after a newer one is not drawn over it', async ($
 // input has closed: the two answers that say a Poll after it is empty too.
 const NO_EVENTS = '(no pending events)'
 const NO_EVENTS_CLOSED = `${NO_EVENTS} No script or background task of this session is still due to report, and its input has closed, so no event can arrive.`
-const POLL_AGAIN = 'This Poll would return empty again: agent results and held messages reach you only after the turn ends. End the turn; they start the next one.'
+const POLL_AGAIN = 'The last Poll delivered nothing and no script this session started in this turn is still running: agent results and held messages reach you only after the turn ends. End the turn; they start the next one.'
 
 // Poll's answer as core gives it in 2.1.334: its record's `content` is the text the model reads,
 // which core also hands on as `text`.
