@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""SubagentStart: hand a subagent the constraints it cannot inherit.
+"""SubagentStart: hand a subagent what the session knows and it cannot read for itself.
 
-Non-fork subagents inherit the project rule hierarchy — except the built-in Explore
-and Plan agents, which skip it, and there is no setting that changes that. Output
-styles and auto memory never reach any non-fork subagent at all.
+The plugin's own lines (how to delegate, how to run git, how to reply), the card the session
+holds, and to an agent that makes or judges the work the founder's words.
 
-With several sessions each spawning Explore and Plan, a large share of all agent turns
-run with zero project rules loaded. Hooks and permission rules still apply inside them
-— enforcement inherits — but awareness does not. This closes that gap with the
-smallest possible payload.
+No project rules (card 0223, decision 0194): every agent but the built-in Explore and Plan
+inherits them from Claude Code, and the session that starts an Explore or a Plan has them.
+Under the lite profile the built-in Explore and Plan are not given the founder's words either.
 
 Fails open: a subagent starting without a brief is worse than one that never starts.
 """
@@ -27,11 +25,12 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import hookio, knowledge, mergecheck  # noqa: E402
+from claude_bestpractice import hookio, mergecheck  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
 
-# Deliberately small. This is re-paid on every spawn, and at several parallel sessions
-# it is the dominant recurring cost in the whole design.
+# Deliberately small. This is re-paid on every spawn, and at several parallel sessions it is the
+# dominant recurring cost in the whole design. The room of the plugin's lines and the card; the
+# project rules it once held are no longer handed (card 0223).
 BRIEF_CHAR_BUDGET = 2_000
 
 # Said to every agent, nested ones included, first and outside the fence: the plugin's own words.
@@ -43,9 +42,10 @@ DELEGATION = ("Delegate only a question you cannot answer by reading: one agent 
               "a search is Explore's.")
 
 # Said after it, to every agent too (card 0209): Claude Code refused 239 compound git lines of
-# isolated agents in three chats (`cd … &&`, pipes, loops, `$(…)`), and ran a single
-# `git -C <path> …` line 154 times of 154.
-GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your tree or `git -C <path> …`: "
+# isolated agents in three chats (`cd … &&`, pipes, loops, `$(…)`). It names no `git -C` (card
+# 0223): Claude Code refuses an isolated agent's `git -C` aimed at the shared checkout ("redirects
+# git to the shared checkout via -C"), 164 refusals in 9 chats, 07.11-06.12.2026.
+GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your tree: "
              "never after `cd … &&` or `;`, inside `$(…)`, a pipe or a loop, which Claude Code "
              "refuses an isolated agent.")
 # Said last, to every agent but the reviewer, whose reply is the gate's record and the next
@@ -73,9 +73,12 @@ def hears_the_founder(ctx, kind: str) -> bool:
     A fork has the chat's own context, the words in it. A built-in searcher is sent to find
     something, not to make or judge the change: the founder's words are not its to hold the work
     to, and it would pay for them on every search. One that reads no tree is sent to the web
-    (decision 0107)."""
-    from claude_bestpractice import subagents
+    (decision 0107). Under lite the built-in Plan is not told them either (card 0223): lite is
+    fast work through many small agents, and the words are the largest part of a brief."""
+    from claude_bestpractice import config, subagents
 
+    if subagents.plans(kind) and config.profile(ctx) == config.LITE:
+        return False
     return not (subagents.is_a_fork(kind) or subagents.searches(kind)
                 or subagents.reads_no_tree(ctx, kind))
 
@@ -127,8 +130,7 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
     scope = mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""),
                                      str(event.raw.get("agent_id") or ""))
 
-    lead = lead_for(str(event.raw.get("agent_type") or ""))
-    parts = [scope, knowledge.subagent_brief(ctx, max_chars=BRIEF_CHAR_BUDGET - len(lead) - 1)]
+    parts = [scope]
     try:
         parts.append(the_card_it_works_under(ctx, event.session_id))
     except Exception:  # noqa: BLE001 - the card is a hint; never fail a spawn over one

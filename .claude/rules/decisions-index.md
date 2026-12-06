@@ -12,4 +12,5 @@
 - [0191] A merged tree in the worktree home that nobody is in goes on its own, its own ignored files salvaged first — `.claude/decisions/0191-a-merged-tree-in-the-worktree-home-that-nobody-is-in-goes-on.md`
 - [0192] On Windows a session's CLI is the CLAUDE_PID Claude Code lists under its conversation — `.claude/decisions/0192-on-windows-a-session-s-cli-is-the-claude-pid-claude-code-lis.md`
 - [0193] A seeded .env is the plugin's by the hash it wrote, and a never-prompted background session is known by its structure — `.claude/decisions/0193-a-seeded-env-is-the-plugin-s-by-the-hash-it-wrote-and-a-neve.md`
+- [0194] An agent's brief carries no project rules and no git -C advice, and under lite the built-in Explore and Plan are not given the founder's words — `.claude/decisions/0194-an-agent-s-brief-carries-no-project-rules-and-no-git-c-advic.md`
 - ... 160 older, see `.claude/decisions/`

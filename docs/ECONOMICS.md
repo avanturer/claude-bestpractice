@@ -94,7 +94,7 @@ it no longer carries an expiry to plan around.
 | `SKILL.md` body | ≤ 5,000 tokens | The per-skill re-injection cap after compaction. Most important instructions first — truncation keeps the start |
 | **Total plugin tax** | **≤ 3,000 tokens/session** | Under half the ~7.5–8 k startup baseline, ~1.5 % of a 200 k window |
 | Per turn | ≤ 200 tokens | Turn-specific content only; a shared wrapper measures and drops above the cap |
-| Per subagent spawn | ~1,600 tokens | Product non-goals plus entities, injected verbatim. **At 3–8 parallel sessions this is the dominant recurring cost, and it is the actual reason for the 2,600-token ceiling** |
+| Per subagent spawn | ~1,600 tokens | The plugin's lines, the session's card and, for an agent that makes or judges the work, the founder's words; no project rules since 2.32.0 (every agent but Explore and Plan inherits them). **At 3–8 parallel sessions this is the dominant recurring cost, and it is the actual reason for the 2,600-token ceiling** |
 | Per gate failure | ≤ 500 tokens | Budgeted at ~5 failures/session ≈ 2,500 tokens |
 
 Enforce the plugin tax in CI by parsing the always-on line from `claude plugin details`. It is
