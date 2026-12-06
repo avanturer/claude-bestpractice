@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.32.0
+
+- **The empty-Poll guard waits while a script of this turn still runs** (card 0226, decision 0195, revises 0171): in 82 of the 94 refusals of 02-06.12 a script of the session was still running, and the Poll after the refusal delivered events 54 times. The hooks module now keeps the scripts `REPL` dispatched in this turn (`asyncDispatched`/`evalId`) and forgets each at its `repl-eval` end (`settled` or `lost`), read from Poll's answer (nonce-checked) and from the queue message Claude Code appends at every script end; a Poll after an empty one is refused only when none is left. The refusal says only what was checked. A new turn forgets the scripts. Nothing on disk, no repair.
+- **A Bash output a REPL script made is never digested** (card 0227, decision 0196, revises 0116 for the digest only): a digest broke a script's JSON parse in you_kassa on 04.12 and cut a probe's records on 06.12. A call whose `tool_use_id` starts with `repl_` (8,857 of 8,857 script calls in 02-06.12) comes back to the script whole, saved-file path kept; direct calls are digested as before. Nothing on disk, no repair.
+
 ## v2.31.0
 
 - **The plugin's own live checks leave no chat behind** (card 0218, #533): 112 of the 114 headless transcripts on this machine in 30 days came from this repository's own probes (`make checkup`, `tools/capture_payloads.py`) and cluttered the Sessions list. Each now runs under a `--session-id` it chose and removes that transcript when its steps end, stopped or failed, as the rule probe does; RELEASING step 4 says a hand-run headless check takes `--no-session-persistence` and a `claude --bg` check ends with `claude rm <id>`. No gate: a refusal that prints its own fix protects nothing (decision 0145). Repair 0084 removes the transcripts earlier checks left: only in a project folder named for a `claude-bp-checkup-*` or `payload-capture-*` directory of the temp directory, and only a session a subprocess started (`derived-from` says `via: subprocess`), with its folder beside it.
