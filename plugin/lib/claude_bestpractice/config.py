@@ -1114,18 +1114,6 @@ def enforcing(ctx: GitContext) -> tuple[bool, str]:
     return True, ""
 
 
-# The clone's profile (card 0220): one Tier B file, so every tree of the clone reads the same one
-# and no committed file changes. No file, a file that is not JSON, or any other name is full.
-PROFILE_FILE = "profile.json"
-LITE, FULL = "lite", "full"
-
-
-def profile(ctx: GitContext) -> str:
-    """`LITE` or `FULL`, read afresh on every call so a running session follows a switch."""
-    found = store.read_json(store.tier_b(ctx, PROFILE_FILE), default={})
-    return LITE if isinstance(found, dict) and found.get("profile") == LITE else FULL
-
-
 def save(ctx: GitContext, cfg: Config) -> Path:
     path = config_path(ctx)
     store.write_json(path, cfg.to_dict(), mode=0o644)
