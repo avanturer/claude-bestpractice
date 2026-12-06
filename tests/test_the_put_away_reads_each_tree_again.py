@@ -152,6 +152,42 @@ class TestAnyProcessKeepsTheTree(ReadAgainCase):
         self.assertIsNone(started[0].poll(), "the put-away ended a process it did not start")
 
 
+class TestTheRunStopsNothingAndReadsItsOwnMove(ReadAgainCase):
+    """Two paths of `_put_away` that mutation testing found unguarded."""
+
+    def test_the_removal_never_reaches_the_stopping_path(self):
+        # `_release` stops what still runs in a removed tree unless told `stop=False`; the
+        # automatic run checks for processes itself and must never call that path, even with
+        # nothing found there (`claude-bp sweep` does).
+        tree = self.finished_tree()
+
+        with mock.patch.object(worktree, "stop_what_ran_in", return_value=[]) as stopping, \
+                mock.patch.object(worktree.hostos, "stop") as kill:
+            worktree.put_away_merged(self.ctx())
+
+        self.assert_salvaged(tree)
+        stopping.assert_not_called()
+        kill.assert_not_called()
+
+    def test_files_moved_off_the_trees_top_do_not_make_it_look_touched(self):
+        # Moving an entry at the tree's top level rewrites the top directory's mtime; the second
+        # reading must take the tree's quiet off its HEAD and reflog alone, or the run's own move
+        # keeps every such tree.
+        with (self.repo / ".git" / "info" / "exclude").open("a", encoding="utf-8") as handle:
+            handle.write("/run-*.log\n")
+        tree = self.finished_tree("logs-at-the-top")
+        (tree / "run-1.log").write_bytes(LOG)
+        self.left_alone(tree)
+        self.assert_named_for_its_ignored_files(tree, tree.name)
+        before = tree.stat().st_mtime
+
+        worktree.put_away_merged(self.ctx())
+
+        entry = self.assert_salvaged(tree)
+        self.assertEqual(LOG, (entry / "run-1.log").read_bytes())
+        self.assertLess(before, time.time() - worktree._QUIET_SECONDS, "precondition: the top was quiet")
+
+
 class TestASecretNameKeepsTheTree(ReadAgainCase):
     """Review finding 3: by name, beside the credential scan, at any depth, file or directory."""
 

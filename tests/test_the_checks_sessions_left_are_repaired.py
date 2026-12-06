@@ -10,12 +10,14 @@ in 30 days. Repair 0084 removes those, and only those a subprocess started (`der
 
 from __future__ import annotations
 
+import os
 import re
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
-from test_a_rule_probe_leaves_no_session import SessionsCase, derived, prompt, transcript
+from test_a_rule_probe_leaves_no_session import SessionsCase, derived, prompt, record, transcript
 
 from claude_bestpractice import migrate, rulescope
 
@@ -26,6 +28,20 @@ ROOT = Path(__file__).resolve().parent.parent
 def folder(path: str) -> str:
     """The project folder Claude Code keeps a session started in `path` under."""
     return re.sub(r"[^A-Za-z0-9]", "-", path)
+
+
+def aged(path: Path, seconds: float = 2 * 3600) -> Path:
+    """`path` last written `seconds` ago: the repair spares a transcript touched in the last hour,
+    which a running checkup may still resume."""
+    then = time.time() - seconds
+    os.utime(path, (then, then))
+    return path
+
+
+def sdk_cli(text: str, entrypoint: str = "sdk-cli") -> str:
+    """A transcript as Claude Code 2.1.332 writes one for `claude -p`: no `derived-from` record, and
+    its records say which entry point started it."""
+    return record("user", entrypoint=entrypoint, message={"role": "user", "content": text})
 
 
 class TestTheRepairTakesOnlyTheChecksSessions(SessionsCase):
@@ -51,6 +67,8 @@ class TestTheRepairTakesOnlyTheChecksSessions(SessionsCase):
             self.session(folder(f"{temp}/claude-bp-checkupX"), "alike", transcript(derived(), prompt("x"))),
             self.session(folder(f"{temp}/other-claude-bp-checkup-1"), "inside", transcript(derived(), prompt("x"))),
         ]
+        for path in gone + kept:
+            aged(path)
         memory = self.projects() / checkup / "memory" / "MEMORY.md"
         memory.parent.mkdir(parents=True)
         memory.write_text("kept\n", encoding="utf-8")
@@ -61,6 +79,34 @@ class TestTheRepairTakesOnlyTheChecksSessions(SessionsCase):
         self.assertEqual([], [p.name for p in kept if not p.exists() or not (p.parent / p.stem).exists()])
         self.assertTrue(memory.is_file(), "something other than a transcript went")
         self.assertIn("3", said)
+
+    def test_a_checkups_sdk_cli_session_with_no_derived_from_goes(self):
+        checkup = folder(f"{tempfile.gettempdir()}/claude-bp-checkup-d4e5/a-scenario")
+        session = aged(self.session(checkup, "sdk", transcript(sdk_cli("do the scenario"))))
+
+        said = self.repair()
+
+        self.assertTrue(self.gone(session), "a checkup's sdk-cli transcript stayed")
+        self.assertIn("1", said)
+
+    def test_a_transcript_touched_minutes_ago_stays(self):
+        checkup = folder(f"{tempfile.gettempdir()}/claude-bp-checkup-f6a7/a-scenario")
+        recent = [aged(self.session(checkup, "running", transcript(derived(), prompt("x"))), 300),
+                  aged(self.session(checkup, "running-sdk", transcript(sdk_cli("x"))), 300)]
+
+        self.assertEqual("", self.repair())
+
+        self.assertEqual([], [p.name for p in recent if not p.exists() or not (p.parent / p.stem).exists()],
+                         "a transcript a running checkup may resume went")
+
+    def test_a_cli_session_with_no_derived_from_stays(self):
+        checkup = folder(f"{tempfile.gettempdir()}/claude-bp-checkup-b8c9/a-scenario")
+        person = aged(self.session(checkup, "person", transcript(sdk_cli("look at this", entrypoint="cli"))))
+
+        self.assertEqual("", self.repair())
+
+        self.assertTrue(person.exists() and (person.parent / person.stem).exists(),
+                        "a person's interactive session went")
 
     def test_nothing_to_take(self):
         self.assertEqual("", self.repair())
