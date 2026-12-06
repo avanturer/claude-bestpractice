@@ -35,8 +35,10 @@ const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
 // branch is written by the `implementer`, on Opus (decision 0153). A model the call names is kept;
 // the founder's floor still applies. One the founder defined in .claude/agents comes as `provider`
 // `project` or `user` (2.1.333), and its definition's model is not in the event: a model set
-// here would replace it, so that one is left to Claude Code.
-const ON_SONNET = new Set(['Explore', 'general-purpose'])
+// here would replace it, so that one is left to Claude Code. The list is the library's, by profile
+// (`on_sonnet` in `claude-bp-mod settings`): under lite a general-purpose runs on the founder's
+// model (decision 0197). This one is what an answer without it gets: an older library, a failed ask.
+const ON_SONNET = ['Explore', 'general-purpose']
 const BUILT_IN = 'engine'
 const UNNAMED_MODEL = 'sonnet'
 // The pane the founder opens with `/sessions`, and how often the board is read again besides the
@@ -51,10 +53,14 @@ const BOARD_EVERY_MS = 60_000
 const NO_EVENTS = '(no pending events)'
 const EMPTY_POLLS = new Set([NO_EVENTS,
   `${NO_EVENTS} No script or background task of this session is still due to report, and its input has closed, so no event can arrive.`])
-const POLL_AGAIN = 'This Poll would return empty again: agent results and held messages reach you only after the turn ends. End the turn; they start the next one.'
+const POLL_AGAIN = 'The last Poll delivered nothing and no script this session started in this turn is still running: agent results and held messages reach you only after the turn ends. End the turn; they start the next one.'
 // The loops (`loopOf`) whose last call was a Poll that delivered nothing. Any other call of the
 // loop, a new turn of it, or the one refusal takes it off, so a misfire costs one error result.
 const emptyPolled = new Set<string>()
+// The scripts each loop dispatched in this turn (REPL answered "(dispatched #N)") whose end has not
+// been seen. While one runs, a Poll after an empty one goes through: in 82 of the 94 refusals of
+// 02-06.12 a script was still running, and 77 of them ended in that turn (card 0226).
+const scripts = new Map<string, Set<number>>()
 
 type BashRecord = {
   stdout?: string
@@ -115,6 +121,26 @@ function loopOf(e: { agentId?: string }): string {
   return e.agentId ?? ''
 }
 
+// Takes off `loop`'s scripts every repl-eval event in `text` ends: status settled or lost, as
+// Claude Code 2.1.337 writes it; "late" is output after the end. `nonces`, when given, are the
+// only ones that mark a delivered event; any other event-shaped text is quoted inside a body.
+function forgetEnded(loop: string, text: string, nonces?: ReadonlySet<string>): void {
+  const running = scripts.get(loop)
+  if (running === undefined) return
+  for (const tag of text.matchAll(/<event\b([^>]*)>/g)) {
+    const attrs = new Map([...(tag[1] ?? '').matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]]))
+    if (nonces !== undefined && !nonces.has(attrs.get('nonce') ?? '')) continue
+    if (attrs.get('kind') !== 'repl-eval' || !['settled', 'lost'].includes(attrs.get('status') ?? '')) continue
+    running.delete(Number(attrs.get('eval')))
+  }
+}
+
+// The nonces Poll's answer names on its first line for the events it delivered.
+function noncesOf(text: string): Set<string> {
+  const line = /authentic event nonces for this delivery: ([^<\n—]*)/.exec(text)?.[1] ?? ''
+  return new Set(line.split(/[\s,]+/).filter((nonce) => nonce !== ''))
+}
+
 // Reads the board again and shows it: the status line under the prompt, and the pane's rows if it
 // is open. An empty answer, which is what `enabled off` and a directory outside every repository
 // give, clears the line. A read that failed leaves the board as it was: drawn, it said nothing was
@@ -134,6 +160,9 @@ async function showTheBoard($: EngineInterface): Promise<void> {
 
 export const register: Register = (on) => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    // A REPL script's call (Claude Code 2.1.337 gives it a `repl_` id) reads its output as data,
+    // `.json()` included: a digest in its place broke a parse (card 0227, decision 0116 revised).
+    if ((e as { tool_use_id?: string }).tool_use_id?.startsWith('repl_')) return next(e)
     const ran = await next(e)
     if (!succeeded(ran)) return ran
     const out = (ran as { result: BashRecord }).result
@@ -158,10 +187,12 @@ export const register: Register = (on) => {
     // nine of its agents ran, one slept on their output files, and its parent was woken three
     // times more by the turns their results then started.
     if (loop !== '') return next(e)
-    if (emptyPolled.delete(loop)) return { deny: POLL_AGAIN }
+    if (emptyPolled.delete(loop) && (scripts.get(loop)?.size ?? 0) === 0) return { deny: POLL_AGAIN }
     const ran = await next(e)
     // Core's `text` is what the model read: Poll's record carries it as `content`, beside counts.
-    if (!ran.isError && EMPTY_POLLS.has(ran.text ?? '')) emptyPolled.add(loop)
+    const text = ran.text ?? ''
+    if (!ran.isError) forgetEnded(loop, text, noncesOf(text))
+    if (!ran.isError && EMPTY_POLLS.has(text)) emptyPolled.add(loop)
     return ran
   }).catch(async ($, e, next) => next(e))
 
@@ -173,12 +204,30 @@ export const register: Register = (on) => {
   }).catch(async ($, e, next) => next(e))
   // Claude Code 2.1.334's table of tool names leaves REPL out, though its docs name this matcher.
   on('tool.call', { tool: 'REPL' } as never, async ($, e, next) => {
-    emptyPolled.delete(loopOf(e))
+    const loop = loopOf(e)
+    emptyPolled.delete(loop)
+    const ran = await next(e)
+    const record = (ran as { result?: { asyncDispatched?: boolean, evalId?: number } }).result
+    const dispatched = /^\(dispatched #(\d+)\)/.exec(ran.text ?? '')?.[1]
+    const id = record?.asyncDispatched === true ? record.evalId : dispatched === undefined ? undefined : Number(dispatched)
+    if (id !== undefined) scripts.set(loop, (scripts.get(loop) ?? new Set<number>()).add(id))
+    return ran
+  }).catch(async ($, e, next) => next(e))
+
+  // Every script's end, mid-turn ones no Poll delivers included, reaches the session as a message
+  // Claude Code queues (door "queue"). It names no agent, so it ends the main loop's scripts.
+  on('session.append', async ($, e, next) => {
+    const appended = e as { door?: string, message?: { content?: unknown } }
+    const content = appended.message?.content
+    const parts = typeof content === 'string' ? [content]
+      : Array.isArray(content) ? content.map((part) => (part as { text?: unknown }).text) : []
+    if (appended.door === 'queue') for (const text of parts) if (typeof text === 'string') forgetEnded('', text)
     return next(e)
   }).catch(async ($, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {
     emptyPolled.delete(loopOf(e))
+    scripts.delete(loopOf(e))
     return next(e)
   }).catch(async ($, e, next) => next(e))
 
@@ -222,8 +271,10 @@ export const register: Register = (on) => {
 
   on('agent.spawn', async ($, e, next) => {
     if (e.fork) return next(e)
-    const floor = String((await ask($, 'settings', {})).subagent_min_model ?? '')
-    const builtIn = ON_SONNET.has(e.subagentType) && e.provider?.plugin === BUILT_IN
+    const settings = await ask($, 'settings', {})
+    const floor = String(settings.subagent_min_model ?? '')
+    const onSonnet = Array.isArray(settings.on_sonnet) ? settings.on_sonnet.map(String) : ON_SONNET
+    const builtIn = onSonnet.includes(e.subagentType) && e.provider?.plugin === BUILT_IN
     const asked = e.model || (builtIn ? UNNAMED_MODEL : e.model)
     const named = asked ? tierOf(asked) : -1
     const model = named >= 0 && named < TIERS.indexOf(floor) ? floor : asked

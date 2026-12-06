@@ -17,7 +17,6 @@ The reasoning behind the default is in `claude_bestpractice.ci`.
 from __future__ import annotations
 
 import argparse
-import os
 import shlex
 import sys
 from pathlib import Path
@@ -30,21 +29,8 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, ci, config, hookio  # noqa: E402
+from claude_bestpractice import __version__, ci, claude_process, config, hookio  # noqa: E402
 from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
-
-
-def _under_claude_code() -> bool:
-    """Whether a Claude Code session started this command: its variables are on the environment,
-    or a CLI its registry lists is above this process (`claude_process`). `CLAUDECODE` alone
-    counts too, though an IDE sets it in its own terminals: there the founder says `pre_push off`
-    once, the safe direction. A session that strips both and reparents itself away is the
-    escape card 0166 names and does not close."""
-    from claude_bestpractice import claude_process
-
-    if os.environ.get("CLAUDECODE") or os.environ.get(claude_process.PID_ENV):
-        return True
-    return any(claude_process.registered(pid) for pid in claude_process.ancestors(os.getpid()) or ())
 
 
 def main() -> int:
@@ -162,7 +148,7 @@ def main() -> int:
         # `pre-tool` reads the plain spelling only, and `v=off; claude-bp-ci $v`, `bash -c`,
         # `xargs` or an interpreter's subprocess took the gate out with no word (card 0166). Their
         # own terminal, with no Claude Code above the command, needs none (decision 0006).
-        if _under_claude_code() and config.asked_for(ctx, config.PUSH_GATE) != "off":
+        if claude_process.under_claude_code() and config.asked_for(ctx, config.PUSH_GATE) != "off":
             print(ci.OFF_REFUSAL, file=sys.stderr)
             return 1
         _, note = ci.remove(ctx)

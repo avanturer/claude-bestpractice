@@ -311,12 +311,13 @@ class TestSubagentHook(KnowledgeCase):
             timeout=60,
         )
 
-    def test_injects_the_brief(self):
+    def test_injects_the_brief_without_the_rules(self):
+        """Card 0223: the agent's brief no longer carries the non-goals and entities."""
         self.seed()
         proc = self.hook()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Payroll", body)
+        self.assertNotIn("Payroll", body)
 
     def test_says_only_how_to_delegate_when_there_is_nothing_else_to_say(self):
         """Nothing of the repository, so no fenced block: the agent is told the plugin's own lines
@@ -350,7 +351,6 @@ class TestEveryAgentIsToldHowToDelegate(KnowledgeCase):
             with self.subTest(kind):
                 said = self.brief(kind)
                 self.assertTrue(said.startswith(line + "\n"), said[:300])
-                self.assertIn("Payroll", said)
 
     def test_it_says_what_was_measured(self):
         from helpers import gate_module

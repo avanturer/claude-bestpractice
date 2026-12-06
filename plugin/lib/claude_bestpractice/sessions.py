@@ -835,6 +835,14 @@ def without_the_goal_command(text: str) -> str:
     return "" if condition.lower() in GOAL_CLEARED else condition
 
 
+def as_read(ctx: GitContext, session_id: str) -> SessionRecord:
+    """The session's record as the disk has it, or an unsaved blank one: what a gate under lite
+    reads, writing nothing (decision 0197). The start and the founder's messages keep it."""
+    return get(ctx, session_id) or SessionRecord(
+        session_id=session_id, pid=0, worktree=str(ctx.worktree_root), branch=ctx.branch,
+        baseline_commit="", started_at=0.0, heartbeat_at=0.0)
+
+
 def get(ctx: GitContext, session_id: str) -> SessionRecord | None:
     raw = store.read_json(_record_path(ctx, session_id))
     if not isinstance(raw, dict) or not raw.get("session_id"):

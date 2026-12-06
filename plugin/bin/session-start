@@ -430,6 +430,9 @@ def main() -> None:
     if event.raw.get("agent_id"):
         hookio.emit_silent()
     ctx = hookio.repo(event.cwd or os.getcwd())
+    # Lite sets up less and says less (decision 0197): no pre-push hook, no safety-net cards, no
+    # auto-mode facts, no `claude-bp init` request, nothing of held files or of what was tried.
+    lite = config.profile(ctx) == config.LITE
 
     store.ensure_dir(store.tier_b(ctx))
     # What Claude Code says is running, asked once: the name each session answers to (#253).
@@ -464,7 +467,8 @@ def main() -> None:
     went_with: list[str] = []
     swept = worktree.reap_unused(ctx, {rec.session_id for rec in others} | {me.session_id},
                                  notes=went_with)
-    leases = {rec.session_id: sessions.leases_held_by(ctx, rec.session_id) for rec in others}
+    leases = {} if lite else {rec.session_id: sessions.leases_held_by(ctx, rec.session_id)
+                              for rec in others}
 
     # Repairs are the plugin's own state and run themselves. Adoption rewrites files in
     # the founder's repository and does not — it is surfaced by `_knowledge_line` and
@@ -511,7 +515,7 @@ def main() -> None:
     # What only the founder can settle — no knowledge layer, a Tier A git cannot see — said at
     # the first start that has it, once per clone (#427, decision 0143).
     with contextlib.suppress(Exception):
-        body += board.founders_todo_line(ctx)
+        body += board.founders_todo_line(ctx, lite)
     # Records Claude Code still loads from the rules: the exact move, for this session to ship.
     body += knowledge.records_to_move_line(ctx)
     # The plugin's own records the main checkout holds and no commit has: the command that moves
@@ -521,7 +525,9 @@ def main() -> None:
     # Brought up to date here rather than named as a command, because the command was
     # refused by the classifier it exists to inform (#116). Writes nothing when nothing
     # moved, which is every session after the first.
-    changed, standing = policy.refresh(ctx, cfg.test_command)
+    # Under lite this repository's facts come out, which also takes out a block left from when the
+    # plugin ran here as full; a full start writes them back.
+    changed, standing = (policy.withdraw(ctx), "") if lite else policy.refresh(ctx, cfg.test_command)
     body += standing
     line = _worktree_line(ctx, cfg, event.session_id, str(event.raw.get("source") or ""))
     body += line
@@ -540,13 +546,14 @@ def main() -> None:
     # The trees nobody is in and a session's scratch TODO file are worked out where they are read,
     # by `claude-bp status` (`board.housekeeping`, decision 0182): here they read every transcript
     # and ran about twelve git commands per tree at every start, for lines no session is shown.
-    housekeeping = [_armed_line(ctx), _swept_line(swept, went_with), f"\n{leveled}" if leveled else "", changed,
+    housekeeping = ["" if lite else _armed_line(ctx), _swept_line(swept, went_with), f"\n{leveled}" if leveled else "", changed,
                     migrate.repaired_line(repaired)]
     # What `make ci` lacks, filed as cards once a day at most (decisions 0122, 0143); the
     # founder's global defaults, held by the plugin (decision 0117); once a week, every project's
     # spend replayed at lower ceilings.
-    with contextlib.suppress(Exception):
-        housekeeping.append(safetynet.line(ctx))
+    if not lite:
+        with contextlib.suppress(Exception):
+            housekeeping.append(safetynet.line(ctx))
     with contextlib.suppress(Exception):
         housekeeping.append(globalsettings.line(globalsettings.apply(project=ctx.worktree_root)))
     with contextlib.suppress(Exception):
@@ -571,7 +578,7 @@ def main() -> None:
     # under `BOARD_FLOOR` it is cut rather than lose its sessions block.
     budget = board.SESSION_START_BYTES - board.size(hookio.fence("", hookio.MAX_ADDITIONAL_CONTEXT_CHARS))
     room = max(board.BOARD_FLOOR, min(board.BOARD_BYTES, budget - board.size(body)))
-    body = board.render(ctx, me, others, len(reaped), leases, budget=room) + body
+    body = board.render(ctx, me, others, len(reaped), leases, budget=room, lite=lite) + body
     # After compaction only, with a ceiling of its own: it is the work in flight, not a notice.
     body += _restored_line(ctx, event)
 

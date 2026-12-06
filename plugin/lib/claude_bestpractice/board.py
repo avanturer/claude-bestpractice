@@ -241,7 +241,7 @@ def health_line(ctx: GitContext, live_count: int, reaped: int) -> str:
 
 
 def _sessions_block(ctx: GitContext, others: list[SessionRecord], leases: dict,
-                    now: float) -> list[str]:
+                    now: float, lite: bool = False) -> list[str]:
     """Who else is live, what they hold, and what they are doing — each by the name
     `SendMessage` takes, so writing to the one that holds a file needs nothing else (#253)."""
     if not others:
@@ -252,9 +252,11 @@ def _sessions_block(ctx: GitContext, others: list[SessionRecord], leases: dict,
     # A lease holds in its own tree (`sessions.lease_key`, #163): the same file written in
     # another tree is a merge to come. "Refused to every other session" was believed, and
     # two trees' pull requests on one file were each taken as safe to merge.
-    out = [f"OTHER LIVE SESSIONS ({len(others)}) — a file one holds is refused to a session in "
-           "the same tree; written in another tree, it is a merge to come. SendMessage reaches "
-           "each by the name its row starts with:"]
+    # Under lite no file is held, so nothing is said of one (decision 0197).
+    held_rule = "" if lite else (" a file one holds is refused to a session in the same tree; "
+                                 "written in another tree, it is a merge to come.")
+    out = [f"OTHER LIVE SESSIONS ({len(others)}) —{held_rule} SendMessage reaches each by the "
+           "name its row starts with:"]
     for rec in sorted(others, key=lambda r: r.heartbeat_at, reverse=True):
         out.append(
             f"  - {sessions.label(rec)} on {rec.branch} "
@@ -477,6 +479,7 @@ def render(
     reaped: int,
     leases: dict[str, list[str]] | None = None,
     budget: int = BOARD_BYTES,
+    lite: bool = False,
 ) -> str:
     """Build the board, health footer last and guaranteed present, in `budget` bytes.
 
@@ -497,11 +500,12 @@ def render(
     # to touch. Keyed on subject, so a billing dead end never reaches a landing-page turn.
     from . import attempts
 
-    tried = attempts.render_for_board(ctx, me.last_touched + me.task_paths)
+    # Not under lite, which reads no dead ends at a start (decision 0197).
+    tried = "" if lite else attempts.render_for_board(ctx, me.last_touched + me.task_paths)
     if tried:
         parts["tried"] = ["", tried]
 
-    parts["sessions"] = ["", *_sessions_block(ctx, others, leases, now), *agents_line(agents)]
+    parts["sessions"] = ["", *_sessions_block(ctx, others, leases, now, lite), *agents_line(agents)]
 
     # Suppressed, not deleted. A claim whose subject was rewritten underneath it is
     # usually still mostly right, and stale context is measurably worse than none —
@@ -714,10 +718,13 @@ def unhide_command(ctx: GitContext) -> str:
             f"{shlex.quote(hostos.resolve(exclude).as_posix())}")
 
 
-def founders_todo_line(ctx: GitContext) -> str:
+def founders_todo_line(ctx: GitContext, lite: bool = False) -> str:
     """The founder's to-do, once per clone for each item, at the first start that has it; ""
-    otherwise. `claude-bp status` lists it until it is done."""
+    otherwise. `claude-bp status` lists it until it is done. Under lite no `claude-bp init` is
+    asked for (decision 0197); left unsaid, it is said at the first full start after."""
     todo = founders_todo(ctx)
+    if lite:
+        todo.pop("knowledge", None)
     fresh = said_once(ctx, todo)
     if not fresh:
         return ""

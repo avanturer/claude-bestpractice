@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-2.31.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.32.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#verified)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#verified)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
@@ -436,7 +436,8 @@ with the rest.
 
 Nor does it remove the background sessions sessions start (`claude --bg`): finished, they stay in
 `claude agents` and the VS Code Sessions pane. A session start hands each one of this repository
-that is done, or never got a prompt, two hours after it finished, to Claude Code's own `claude rm
+that is done, or never got a prompt (known by its state and the absence of a transcript, not by
+the words Claude Code shows), two hours after it finished, to Claude Code's own `claude rm
 <id>`, one at a time in a process nobody waits on: the conversation stays in `claude --resume`,
 and Claude Code keeps a session with unpushed work or one still attached, which a start asks about
 again after six hours. Blocked, working and failed sessions stay. `claude-bp sweep` does it at
@@ -653,6 +654,7 @@ The skill packs and `curated`, which brought them to every session, left with 2.
 | `claude-bp database` | Create this worktree's own database, if the server has not got it (needs `psql`; otherwise `worktree_setup`) |
 | `claude-bp database --orphans` | List the databases on the server this clone recorded for trees that are gone, each with its `drop database` statement, and apart, with none, those only named the way this clone's trees are (a clone of the same name on the same server names its own so); drops none. With no `psql`, `--python <interpreter>` lists through that interpreter's `psycopg` or `psycopg2`, and the command naming the virtualenv that has one is given |
 | `claude-bp set` | Change a gate switch you asked for in your own words |
+| `claude-bp profile [lite\|full]` | Show the clone's profile, or switch it (below) |
 | `claude-bp policy` | Tell auto mode what this repository is; name rules that no longer fire |
 | `claude-bp statusline` | The bridge that lets a session see the account's own limits |
 | `claude-bp doctor` | Prove each gate by attempting a known-bad action |
@@ -677,7 +679,7 @@ In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:r
 | `prompt-capture` | UserPromptSubmit | fails open | Records the verbatim task. **Injects nothing** |
 | `pre-tool` | PreToolUse | **fails closed**, even when it cannot start (`onFailure`) | Call ceiling, loop break, secret pre-write scan, leases, migration and deploy gating, no founder's word in a scheduled prompt or message |
 | `worktree-create` | WorktreeCreate | **fails closed**: a path, or exit 2 and why | Names it, makes it one at a time in a clone, seeds trust, derives a private port and database |
-| `subagent-brief` | SubagentStart | fails open | Non-goals, entities, its card and the founder's words to agents that inherit no rules |
+| `subagent-brief` | SubagentStart | fails open | How to delegate, run git and reply, its card, and the founder's words to agents that make or judge the work (not to Explore; under lite not to Plan) |
 | `checkpoint` | PreCompact | fails open | Extractive checkpoint, zero model calls, secrets scrubbed; tells the summary what to keep. **Never refuses a compaction** — a refusal there reaches the founder, never the model (decision 0021) |
 | `evidence-gate` | Stop | **fails closed** | Test evidence; files a session wrote that no card of its own names go on its card; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`, and `Bash` if it runs `gh pr` | fails open | Files the pull request just opened and learns its number, so the merge gate can tell its own from somebody else's; settles one closed through the tool; finishes a merge once it has run |
@@ -832,6 +834,30 @@ Everything else the plugin knows is loaded on demand: skills only when their tri
 fires, the board only at session start, the work ledger only when asked for. The budget
 exists because the cost is itemised in your own usage view while the benefit is
 counterfactual and invisible, which is a trade a founder should get to audit.
+
+---
+
+## Lite and full
+
+One profile a clone, every tree of it, kept in `.git/claude-bestpractice/profile.json`; no file is
+full, which is everything above. **Lite** keeps the orchestration — cards claimed on a write, the
+board, the planner and its frozen tests, the implementer in its own tree, the secret scan — and drops
+what costs time: no checks or demands at the Stop, no merge gate or `protect_trunk`, no worktree for
+the main session, no leases or session-record writes on a call, no pre-push hook, no safety-net
+cards, no auto-mode facts, no output digest. Switching changes that one file, so the cards, trees and
+pull requests are where they were when you switch back.
+
+```
+claude-bp profile            # profile: full
+claude-bp profile lite       # in a session, say `profile lite` first
+claude-bp profile full
+```
+
+From your own terminal `claude-bp` is not on the PATH; run the installed copy:
+`python3 ~/.claude/plugins/cache/claude-bestpractice/bestpractice/<version>/bin/claude-bp profile lite`,
+on Windows `%USERPROFILE%\.claude\plugins\cache\claude-bestpractice\bestpractice\<version>\bin\claude-bp.cmd profile lite`.
+There it needs no word, and where the plugin is off for the project none is asked either, so a
+project can be switched to lite before the plugin is turned on there.
 
 ---
 

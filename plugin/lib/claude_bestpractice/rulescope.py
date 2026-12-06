@@ -622,10 +622,10 @@ _READ_DENIED = re.compile(r"Read(?:\((.*)\))?", re.DOTALL)
 # Lines of a transcript's head read for its first prompt; a probe's is its tenth.
 _HEAD_LINES = 64
 # A session id as `claude -p` prints it: nothing a glob or a path would read otherwise.
-_SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 
-def _transcript(cwd: Path, session: str) -> Path | None:
+def kept_transcript(cwd: Path, session: str) -> Path | None:
     projects = _config_dir() / "projects"
     for key in (re.sub(r"[^A-Za-z0-9]", "-", str(cwd)), str(cwd).replace("/", "-")):
         found = projects / key / f"{session}.jsonl"
@@ -661,7 +661,7 @@ def _probe_one(ctx: GitContext, rule: Rule, target: str, claude: str) -> str:
             return f"no answer in {PROBE_TIMEOUT} s"
         told = _session_of(ran.stdout)
         session = told or chosen
-        return _verdict(rule, _transcript(ctx.worktree_root, session))
+        return _verdict(rule, kept_transcript(ctx.worktree_root, session))
     finally:
         for session in {chosen, told} - {""}:
             forget_session(session)
@@ -682,7 +682,7 @@ def forget_session(session: str) -> None:
     extension's Sessions as the founder's own, and stayed there for good (31, about 800 KB each). Every
     copy goes, with the folder beside it: one probe's transcript stood under the tree's project folder
     and the main checkout's, byte for byte. `--no-session-persistence` would leave nothing to read."""
-    if not _SESSION_ID.fullmatch(session):
+    if not SESSION_ID.fullmatch(session):
         return
     for project in (_config_dir() / "projects").glob("*"):
         if hostos.is_dir(project):

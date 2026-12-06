@@ -1,0 +1,39 @@
+---
+title: A clone runs lite or full, and lite keeps the orchestration and drops what costs time
+paths: plugin/lib/claude_bestpractice/config.py,plugin/bin/claude-bp,plugin/bin/pre-tool,plugin/bin/evidence-gate,plugin/bin/session-start,plugin/bin/setup,plugin/bin/claude-bp-mod,plugin/hooks/bestpractice.ts,plugin/lib/claude_bestpractice/board.py,plugin/lib/claude_bestpractice/policy.py,plugin/lib/claude_bestpractice/sessions.py,plugin/lib/claude_bestpractice/claude_process.py
+date: 2026-12-06
+---
+
+## Decision
+**One profile a clone, `lite` or `full`, in Tier B `profile.json`** (`config.profile`, read at every hook
+call; no file, bad JSON or another name is full). `claude-bp profile lite|full` writes that file only; under
+Claude Code with the plugin on it needs the founder's line `profile lite|full`, spent on use (0006). "Under
+Claude Code" is 0184's test, shared with `claude-bp-ci off` (`claude_process.under_claude_code`). pre-tool
+refuses the spellings `shellcmd` reads early (`profiles_switched`); `profile.json` is guarded Tier B state.
+The switch to lite names the open pull requests it leaves without the merge gate (card 0220).
+**Lite keeps full's orchestration** (cards claimed on a write, the board, planner and frozen tests, the
+implementer's furnished agent tree, the planner-first line, secret scan, plugin state, `+release`,
+`+migration`) **and drops what costs time**: the Stop judges nothing (agents' spent trees still go); no merge
+gate, `protect_trunk`, main-session worktree, conflict markers, "already tried", held-file wording, safety
+net, vouch, digest or init request; no auto-mode facts (a lite start takes this repository's out); no pre-push
+hook installed (one already installed stays); a general-purpose agent runs on the founder's model
+(`on_sonnet`). Nothing is added (card 0221). Under lite pre-tool and the Stop read the session record and
+write none of it, and take no lease; every gate still fails closed on a crash (card 0222). The profile
+outranks config.json for what lite drops (`config._LITE_TAKES_OFF`).
+
+## Why
+The founder, 06.12: «просто должна быть такая же оркестрация как в full без траты времени на лишнее»; «в fuddy
+мы буквально оставляем все что есть сейчас». The hackathon's agent spawns came from the card pipeline, not a
+line (0189). A Windows PreToolUse took ~0.7 s, each a locked rewrite of record and lease; ror2_mods' one crash
+(#439) was such a write. fuddy's config.json pins every default. Tier B: a committed file flips with a checkout.
+
+## Rejected
+- **A `profile` key in config.json**: a checkout flips it. **config.json outranking the profile**: lite does
+  nothing in fuddy. **A roles line**: 0189 measured it ignored 6/6. **Fail-open under lite**: lite writes
+  nothing that can fail. **The word from every terminal**: with the plugin off no hook records it.
+
+## Cost accepted
+Closed at review: a stripped `CLAUDECODE`, a name built at run time, a script file, `python3 -c` or a direct
+write of `profile.json`. Still open, as for `claude-bp-ci off` (0184): on Linux `env -u CLAUDECODE -u
+CLAUDE_PID setsid -f …`; on Windows, with no /proc to find the parent, stripping both variables is enough.
+Leases taken under full stand until their TTL. Merges under lite are the founder's to judge.

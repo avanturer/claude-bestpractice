@@ -4,7 +4,7 @@
 
 **为同时运行多个 Claude Code 会话的产品开发提供记忆、协同与强制约束。**
 
-[![version](https://img.shields.io/badge/version-2.31.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.32.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#已验证)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#已验证)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#运行要求)
@@ -402,6 +402,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp database --orphans` | 列出服务器上本克隆为已删除的 worktree 记录过的数据库，并给出每个的 `drop database` 语句；另行列出仅按本克隆命名方式命名、本地无记录的数据库（同名克隆在同一服务器上也这样命名），不给删除语句；自身不删除任何数据库。没有 `psql` 时，`--python <解释器>` 通过该解释器的 `psycopg` 或 `psycopg2` 列出，并直接给出指向装有驱动的 virtualenv 的命令 |
 | `claude-bp rules` | 每个指令文件在每一轮中的开销（你的、`~/.claude/rules`、按加载部分计算的 MEMORY.md），以及作用范围的问题；`--since <commit>` 列出每一行消失或移动的内容，`--probe` 让无头会话验证每条限定范围的规则是否真的加载 |
 | `claude-bp set` | 修改你用自己的话要求过的 gate 开关 |
+| `claude-bp profile [lite\|full]` | 显示或切换本克隆的 profile：lite 保留编排，去掉耗时的部分 |
 | `claude-bp policy` | 告诉 auto mode 这个仓库是什么；指出已经不再生效的规则 |
 | `claude-bp statusline` | 让会话看到账号自身用量上限的桥梁 |
 | `claude-bp doctor` | 通过尝试一个已知的坏动作来证明每个 gate 有效 |
@@ -426,7 +427,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `prompt-capture` | UserPromptSubmit | 失败放行 | 逐字记录任务。**不注入任何东西** |
 | `pre-tool` | PreToolUse | **失败拦截**，无法启动时也拦截（`onFailure`） | 调用上限、循环打断、写入前密钥扫描、租约、迁移与部署管控、排定的提示或消息中不得有创始人的词 |
 | `worktree-create` | WorktreeCreate | **失败拦截**：给出路径，或以 exit 2 说明原因 | 命名、同一克隆内逐个创建、播种信任、推导私有端口与数据库 |
-| `subagent-brief` | SubagentStart | 失败放行 | 把非目标、实体、卡片和创始人的原话交给不继承任何规则的子智能体 |
+| `subagent-brief` | SubagentStart | 失败放行 | 如何委派、运行 git 与回复，卡片，以及交给制作或评判工作的子智能体的创始人原话（不给 Explore；lite 下不给 Plan） |
 | `checkpoint` | PreCompact | 失败放行 | 抽取式检查点，零模型调用，密钥已清洗；告诉摘要要保留什么。**从不拒绝压缩** —— 该事件上的拒绝只有创始人看得到，模型看不到（决策 0021） |
 | `evidence-gate` | Stop | **失败拦截** | 测试证据；会话写下而它自己的卡片都没有列出的文件会记到它的卡片上；就只有这个上下文窗口知道的东西索要一次记录；收走已完成的 worktree；会话自己的代理还在工作时等待 |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`，以及运行 `gh pr` 的 `Bash` | 失败放行 | 登记刚打开的 pull request 并记下它的编号，让合并门区分自己的和别人的；通过工具关闭的会被结清；合并真正完成后才收尾 |
