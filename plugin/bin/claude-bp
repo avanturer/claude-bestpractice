@@ -729,13 +729,17 @@ def cmd_profile(ctx, name: str) -> int:
     it needs no word. Under Claude Code, where the plugin is on, the founder's own line `profile
     lite` or `profile full` is the key, spent by the switch it allowed, as `claude-bp set` spends
     a switch's: lite takes the Stop gate off, which is the session's to want and the founder's to
-    give. `CLAUDECODE` is the sign, though an IDE's own terminal carries it too: there the founder
-    says the line once. Where the plugin is off, nothing is enforced, so nothing is asked for.
+    give. "Under Claude Code" is `claude_process.under_claude_code`, the test `claude-bp-ci off`
+    makes (decision 0184): a line that strips `CLAUDECODE`, builds the name at run time or runs a
+    script file is still below the CLI. Where the plugin is off, nothing is enforced, so nothing
+    is asked for.
     """
+    from claude_bestpractice import claude_process
+
     if not name:
         print(f"profile: {config.profile(ctx)}")
         return 0
-    if os.environ.get("CLAUDECODE") and config.enforcing(ctx)[0] \
+    if claude_process.under_claude_code() and config.enforcing(ctx)[0] \
             and config.asked_for(ctx, config.PROFILE) != name:
         print(f"the founder has not asked for profile {name}.", file=sys.stderr)
         print(f"  Ask them, and one line back is enough: `profile {name}`.", file=sys.stderr)

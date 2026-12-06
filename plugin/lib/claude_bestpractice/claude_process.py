@@ -138,6 +138,19 @@ def keeps_a_registry(under: Path | None = None) -> bool:
     return hostos.is_dir(registry_dir(under))
 
 
+def under_claude_code() -> bool:
+    """Whether a Claude Code session started this command: its variables are on the environment,
+    or a CLI its registry lists is above this process. A line can strip the variables, rename the
+    command or run it from a script file, and the CLI is still above it; only a line that strips
+    both and reparents itself away (`env -u CLAUDECODE -u CLAUDE_PID setsid -f …`) is not seen,
+    the escape decision 0184 names. `CLAUDECODE` alone counts too, though an IDE sets it in its own
+    terminals: there the founder says the switch's line once, the safe direction. The founder's
+    switches that a session must not turn (`claude-bp-ci off`, `claude-bp profile`) ask it."""
+    if os.environ.get("CLAUDECODE") or os.environ.get(PID_ENV):
+        return True
+    return any(registered(pid) for pid in ancestors(os.getpid()) or ())
+
+
 def cli_of_this_process() -> int:
     """The pid of the Claude Code CLI this process runs under, as that CLI said it in
     `CLAUDE_PID`; 0 where none did, or where the one named is no longer above this process

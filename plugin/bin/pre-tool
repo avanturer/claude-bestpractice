@@ -80,9 +80,9 @@ def profiles_switched(command: str) -> list[str]:
     shell reader knows: behind `env -u CLAUDECODE` and the other wrappers, in a group, an `if` or a
     subshell, and in a line `bash -c`, `eval` or a substitution runs (`shellcmd.lines_inside`),
     `MAX_DEPTH` lines deep; a line past that, or one the reader cannot read whole, by its words.
-    `claude-bp profile` with no name only prints. The command itself asks for the founder's line
-    only where CLAUDECODE is set, and a session can strip that, so the word is asked for here,
-    where every line a session runs passes and the founder's own terminal never does."""
+    `claude-bp profile` with no name only prints. An early refusal of the spellings it can read:
+    a name built at run time or a script file is not read here, and the command refuses those
+    itself (`claude_process.under_claude_code`, decision 0184)."""
     names: list[str] = []
     lines, seen = [command], {command}
     for _ in range(shellcmd.MAX_DEPTH + 1):
