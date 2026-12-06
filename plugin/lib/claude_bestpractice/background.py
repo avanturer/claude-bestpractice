@@ -14,6 +14,7 @@ too. Nothing under the jobs folder is written or deleted here.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import claude_process, hostos, sessions, store, worktree
-from .gitctx import GitContext
+from .gitctx import GitContext, resolve
 
 # How long a finished session stays listed: the founder may still be reading its result, and a
 # session made a minute ago may be about to get its first prompt.
@@ -32,6 +33,12 @@ GRACE_SECONDS = 2 * 3600.0
 # over an attached session clears within hours, and each ask is a CLI start (~150 MB, a second).
 COOLDOWN_SECONDS = 6 * 3600.0
 RM_TIMEOUT_SECONDS = 60
+# At most one `claude rm` on the machine at a time, whichever repository asks and whether a start's
+# run or `claude-bp sweep` does (review of 2.31.0): each is a CLI start (~150 MB), and every
+# repository's sessions are in the one jobs folder. A lock beside the machine's heavy-run lock
+# (`ci.heavy_lock`), held around each `claude rm`; one waits this long for the one before it.
+RM_LOCK = "claude-rm.lock"
+RM_LOCK_WAIT_SECONDS = RM_TIMEOUT_SECONDS + 15.0
 # What 2.1.337 writes in `needs` for a session nobody has sent a prompt to.
 NEVER_PROMPTED = "send a prompt to start"
 # Tier B: {id: when a start last handed it to `claude rm`}.
@@ -156,16 +163,48 @@ def remove(cli: str, job: str) -> tuple[bool, str]:
     return proc.returncode == 0, f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
 
 
-def remove_each(jobs: list[str]) -> None:
-    """What the start's detached process runs: one `claude rm` after another, never two at once."""
+def _rm_lock() -> Path:
+    from . import ci
+
+    return ci.heavy_lock().with_name(RM_LOCK)
+
+
+def remove_alone(cli: str, job: str) -> tuple[bool, str] | None:
+    """`remove` once no other `claude rm` on this machine runs; None when the one before it held
+    the machine's lock past `RM_LOCK_WAIT_SECONDS`, or there is no lock to be had."""
+    try:
+        with store.file_lock(_rm_lock(), timeout=RM_LOCK_WAIT_SECONDS):
+            return remove(cli, job)
+    except (store.LockTimeout, OSError):
+        return None
+
+
+def remove_each(jobs: list[str], root: str = "") -> None:
+    """What the start's detached process runs: one `claude rm` after another, never two at once on
+    the machine. Where the lock cannot be had, this one and the rest are given back to the next
+    start of the repository at `root`, their cooldown unspent."""
     cli = _claude()
-    for job in jobs if cli else []:
-        remove(cli, job)
+    for at, job in enumerate(jobs if cli else []):
+        if remove_alone(cli, job) is None:
+            if root:
+                with contextlib.suppress(Exception):
+                    _ask_again(resolve(root), jobs[at:])
+            return
 
 
-# What `hand_off` runs, handed this library's own directory so it imports this copy of the plugin.
+def _ask_again(ctx: GitContext, jobs: list[str]) -> None:
+    """Forget that a start asked about `jobs`, under the record's lock: the next start asks."""
+    path = store.tier_b(ctx, ASKED)
+    with store.file_lock(path.with_suffix(".lock")):
+        asked = store.read_json(path, default={})
+        if isinstance(asked, dict):
+            store.write_json(path, {job: at for job, at in asked.items() if job not in jobs})
+
+
+# What `hand_off` runs, handed this library's own directory so it imports this copy of the plugin,
+# and the repository it asks for, to give back what it could not ask.
 _REMOVE = ("import sys; sys.path.insert(0, sys.argv[1]); "
-           "from claude_bestpractice import background; background.remove_each(sys.argv[2:])")
+           "from claude_bestpractice import background; background.remove_each(sys.argv[3:], sys.argv[2])")
 
 
 def _not_asked_lately(ctx: GitContext, jobs: list[str]) -> list[str]:
@@ -196,7 +235,7 @@ def hand_off(ctx: GitContext) -> None:
     flags = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
              | getattr(subprocess, "DETACHED_PROCESS", 0)) if hostos.windows() else 0
     try:
-        subprocess.Popen([sys.executable, "-c", _REMOVE, str(library), *due],
+        subprocess.Popen([sys.executable, "-c", _REMOVE, str(library), str(ctx.worktree_root), *due],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True, creationflags=flags)
     except (OSError, ValueError):
@@ -217,7 +256,9 @@ def sweep_lines(ctx: GitContext) -> list[str]:
     for job, state in jobs:
         named = f"{job} ({state['name']})" if isinstance(state.get("name"), str) and state["name"] \
             else job
-        went, said = remove(cli, job)
+        went, said = remove_alone(cli, job) or (False, (
+            f"another `claude rm` on this machine held it past {int(RM_LOCK_WAIT_SECONDS)} s; "
+            "`claude-bp sweep` asks again"))
         why = " ".join(said.split()) or "claude rm refused"
         lines.append(f"removed the background session {named}" if went
                      else f"kept the background session {named}: {why}")
