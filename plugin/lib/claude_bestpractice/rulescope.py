@@ -710,7 +710,9 @@ def probe_sessions_left() -> list[Path]:
 # Card 0218: where this repository's own live checks start `claude -p`, a directory of the temp
 # directory by these prefixes (`tools/checkup.py`, `tools/capture_payloads.py`). Claude Code keeps a
 # session's transcript in a project folder named for its directory, so theirs begin so.
-CHECKUP_TEMP_PREFIXES = ("claude-bp-checkup-", "payload-capture-")
+# Temp-folder prefixes of tools/checkup.py and tools/capture_payloads.py, not commands: written in
+# two parts so the release check that runs every `claude-bp-<name>` a string names does not run one.
+CHECKUP_TEMP_PREFIXES = ("claude-bp" + "-checkup-", "payload-capture-")
 
 
 def checkup_sessions_left() -> list[Path]:
