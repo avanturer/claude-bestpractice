@@ -1517,7 +1517,9 @@ def put_away_soon(ctx: GitContext, now: float | None = None) -> bool:
     No tree is read here (decision 0182: about twelve git commands a tree, 75% of a start in a
     clone of 50): a start pays one lock and one small read, and a start that claims the run one
     process launch more."""
-    if os.environ.get(PUT_AWAY_OFF_ENV) or not _put_away_due(ctx, now):
+    # Where no process can be read (no /proc: Windows, macOS) a tree someone works in looks
+    # empty, so nothing is put away unasked there; `claude-bp sweep` still is.
+    if os.environ.get(PUT_AWAY_OFF_ENV) or not hostos.has_proc() or not _put_away_due(ctx, now):
         return False
     library = Path(__file__).resolve().parent.parent
     code = ("import sys; sys.path.insert(0, sys.argv[1]); "

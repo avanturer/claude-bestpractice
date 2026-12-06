@@ -39,4 +39,4 @@ ask." A merged tree that loses nothing goes too (doubt D3): the safer tree waiti
 ## Cost accepted
 Two quiet hours, up to an hour, then a start. Salvage goes after 30 days, said only by `claude-bp status`;
 Tier B can be reset (0168). Trees over the cap, outside the home, with a process in them or a secret-named
-file wait for `claude-bp sweep --salvage <dir>`. Without `/proc` (macOS, Windows) no process is seen.
+file wait for `claude-bp sweep --salvage <dir>`. Without `/proc` (macOS, Windows) no process can be seen, so no run starts there; the sweep still works.
