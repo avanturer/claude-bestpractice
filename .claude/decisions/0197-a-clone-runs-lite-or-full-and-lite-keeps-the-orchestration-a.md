@@ -7,7 +7,10 @@ date: 2026-12-06
 ## Decision
 **One profile a clone, `lite` or `full`, in Tier B `profile.json`** (`config.profile`, read at every hook
 call; no file, bad JSON or another name is full). `claude-bp profile lite|full` writes that file only;
-under `CLAUDECODE` with the plugin on it needs the founder's line `profile lite|full`, spent on use (0006);
+under `CLAUDECODE` with the plugin on it needs the founder's line `profile lite|full`, spent on use (0006),
+and pre-tool asks for the same line of any session line that runs `claude-bp profile <name>` in any shape
+`shellcmd` reads (`env -u CLAUDECODE`, `bash -c`, a subshell: `profiles_switched`), while `profile.json` is
+guarded Tier B state no Write, `echo >` or `rm` reaches;
 the switch to lite names the open pull requests it leaves without the merge gate (card 0220).
 **Lite keeps full's orchestration** (cards claimed on a write, the board, planner and frozen tests, the
 implementer's furnished agent tree, the planner-first line, secret scan, plugin state, `+release`,
@@ -35,5 +38,7 @@ missing file being full leaves every clone today as it was.
 - **The word from every terminal**: with the plugin off (ror2_mods) no hook records the line.
 
 ## Cost accepted
-A session that strips `CLAUDECODE` switches unasked (the escape card 0166 names). Leases taken under full
+Closed at integration: a session that stripped `CLAUDECODE`, or wrote `profile.json` itself, switched unasked;
+pre-tool now refuses both, and the founder's terminal, which no hook sees, needs nothing. A path built at run
+time is still not seen (0141). Leases taken under full
 stand until their TTL. Merges under lite are the founder's to judge.

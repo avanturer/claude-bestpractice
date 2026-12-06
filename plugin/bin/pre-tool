@@ -63,7 +63,45 @@ GUARDED_TIER_B = {
     mergecheck.REVIEWS_DIR: "the reviews a merge needs",
     evidence.NONCE_DIR: "the token that turns the Stop gate off inside its own run",
     sessions.SESSIONS_DIR: "each session's baseline, which its diff is measured from (#32)",
+    config.PROFILE_FILE: "the clone's profile: lite, and the Stop judges nothing and no merge is "
+                         "gated (decision 0197)",
 }
+
+
+# The command whose `profile <name>` switches which gates run (decision 0197), as Claude Code's shell
+# and Windows' launcher name it.
+_PROFILE_SWITCH = frozenset({"claude-bp", "claude-bp.cmd"})
+# Its words, for a line the shell reader cannot read whole.
+_PROFILE_IN_TEXT = re.compile(r"(?<![\w.-])claude-bp(?:\.cmd)?\s+profile\s+([^\s;&|()]+)")
+
+
+def profiles_switched(command: str) -> list[str]:
+    """The profile each `claude-bp profile <name>` this line runs switches to, in every shape the
+    shell reader knows: behind `env -u CLAUDECODE` and the other wrappers, in a group, an `if` or a
+    subshell, and in a line `bash -c`, `eval` or a substitution runs (`shellcmd.lines_inside`),
+    `MAX_DEPTH` lines deep; a line past that, or one the reader cannot read whole, by its words.
+    `claude-bp profile` with no name only prints. The command itself asks for the founder's line
+    only where CLAUDECODE is set, and a session can strip that, so the word is asked for here,
+    where every line a session runs passes and the founder's own terminal never does."""
+    names: list[str] = []
+    lines, seen = [command], {command}
+    for _ in range(shellcmd.MAX_DEPTH + 1):
+        deeper: list[str] = []
+        for line in lines:
+            if not shellcmd.parse(line).complete:
+                names += _PROFILE_IN_TEXT.findall(line)
+                continue
+            for argv in shellcmd.commands_in_any_shape(line):
+                at = next((i for i, word in enumerate(argv)
+                           if shellcmd.program_name(word) in _PROFILE_SWITCH), None)
+                rest = [] if at is None or shellcmd.only_reads(argv) else \
+                    [word for word in argv[at + 1:] if not word.startswith("-")]
+                if rest[:1] == ["profile"] and len(rest) > 1:
+                    names.append(rest[1])
+            deeper += [inner for inner in shellcmd.lines_inside(line) if inner not in seen]
+            seen.update(deeper)
+        lines = deeper
+    return names + [name for line in lines for name in _PROFILE_IN_TEXT.findall(line)]
 
 
 def _protected_absolute(ctx) -> list:
@@ -3100,6 +3138,19 @@ def main() -> None:
             deny(ctx, rec, ci.forged_refusal(forged[0], cfg.test_command))
         if "off" in verbs and config.asked_for(ctx, config.PUSH_GATE) != "off":
             deny_for_founder(ctx, rec, ci.OFF_REFUSAL)
+        # The profile decides which gates run, so the session they judge does not switch it: only
+        # on the founder's line, `profile lite` or `profile full`, which the switch then spends.
+        unasked = [name for name in profiles_switched(str(ti.get("command", "")))
+                   if config.asked_for(ctx, config.PROFILE) != name]
+        if unasked:
+            deny_for_founder(
+                ctx, rec,
+                f"claude-bestpractice: the founder has not asked for profile {unasked[0]}. The "
+                "profile decides which gates run, so it is the founder's to switch, not this "
+                "session's, whatever the line strips from its environment.\n"
+                f"  Ask them, and one line back is enough: `profile {unasked[0]}`. Then run "
+                f"`claude-bp profile {unasked[0]}`."
+            )
         if "push" in str(ti.get("command", "")):
             _replace_older_hooks(str(ti.get("command", "")), session_cwd)
 
