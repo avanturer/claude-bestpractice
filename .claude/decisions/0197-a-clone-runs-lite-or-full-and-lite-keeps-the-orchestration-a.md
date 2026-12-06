@@ -6,41 +6,34 @@ date: 2026-12-06
 
 ## Decision
 **One profile a clone, `lite` or `full`, in Tier B `profile.json`** (`config.profile`, read at every hook
-call; no file, bad JSON or another name is full). `claude-bp profile lite|full` writes that file only;
-under Claude Code with the plugin on it needs the founder's line `profile lite|full`, spent on use (0006);
-"under Claude Code" is 0184's test, shared with `claude-bp-ci off` (`claude_process.under_claude_code`:
-`CLAUDECODE` or `CLAUDE_PID` set, or a CLI the registry lists above the command). pre-tool refuses the
-spellings `shellcmd` reads early (`profiles_switched`), and `profile.json` is guarded Tier B state no
-Write, `echo >` or `rm` reaches;
-the switch to lite names the open pull requests it leaves without the merge gate (card 0220).
+call; no file, bad JSON or another name is full). `claude-bp profile lite|full` writes that file only; under
+Claude Code with the plugin on it needs the founder's line `profile lite|full`, spent on use (0006). "Under
+Claude Code" is 0184's test, shared with `claude-bp-ci off` (`claude_process.under_claude_code`). pre-tool
+refuses the spellings `shellcmd` reads early (`profiles_switched`); `profile.json` is guarded Tier B state.
+The switch to lite names the open pull requests it leaves without the merge gate (card 0220).
 **Lite keeps full's orchestration** (cards claimed on a write, the board, planner and frozen tests, the
 implementer's furnished agent tree, the planner-first line, secret scan, plugin state, `+release`,
-`+migration`) **and drops what costs time**: the Stop judges nothing (agents' spent trees still go), no
-merge gate, `protect_trunk`, main-session worktree, conflict markers, "already tried", held-file wording,
-safety net, auto-mode facts (lite installs no pre-push hook and leaves an installed one in place) (a lite start takes this repository's out), vouch, digest or
-init request; a general-purpose agent runs on the founder's model (`on_sonnet`). Nothing is added
-(card 0221). Under lite pre-tool and the Stop read the session record (`sessions.as_read`) and write none
-of it, and take no lease; every gate still fails closed on a crash (card 0222). The profile outranks
-config.json for what lite drops (`config._LITE_TAKES_OFF` in `load_checked`).
+`+migration`) **and drops what costs time**: the Stop judges nothing (agents' spent trees still go); no merge
+gate, `protect_trunk`, main-session worktree, conflict markers, "already tried", held-file wording, safety
+net, vouch, digest or init request; no auto-mode facts (a lite start takes this repository's out); no pre-push
+hook installed (one already installed stays); a general-purpose agent runs on the founder's model
+(`on_sonnet`). Nothing is added (card 0221). Under lite pre-tool and the Stop read the session record and
+write none of it, and take no lease; every gate still fails closed on a crash (card 0222). The profile
+outranks config.json for what lite drops (`config._LITE_TAKES_OFF`).
 
 ## Why
-The founder, 06.12: «просто должна быть такая же оркестрация как в full без траты времени на лишнее»; «в
-fuddy мы буквально оставляем все что есть сейчас». The hackathon's agent spawns came from the card
-pipeline, not a line (0189). A PreToolUse on Windows took ~0.7 s, each a locked rewrite of record and
-lease; ror2_mods' one crash (#439) was such a write. fuddy's config.json pins every default, so a profile
-config.json could outrank would do nothing there. Tier B: a committed file flips with a checkout, and a
-missing file being full leaves every clone today as it was.
+The founder, 06.12: «просто должна быть такая же оркестрация как в full без траты времени на лишнее»; «в fuddy
+мы буквально оставляем все что есть сейчас». The hackathon's agent spawns came from the card pipeline, not a
+line (0189). A Windows PreToolUse took ~0.7 s, each a locked rewrite of record and lease; ror2_mods' one crash
+(#439) was such a write. fuddy's config.json pins every default. Tier B: a committed file flips with a checkout.
 
 ## Rejected
-- **A `profile` key or lite defaults in config.json**: a checkout flips it; switching back rewrites it.
-- **config.json outranking the profile**: lite would do nothing in fuddy-shaped repositories.
-- **A roles line to make lite orchestrate**: 0189 measured a delegate line ignored 6/6.
-- **Fail-open under lite**: withdrawn; lite simply writes nothing that can fail.
-- **The word from every terminal**: with the plugin off (ror2_mods) no hook records the line.
+- **A `profile` key in config.json**: a checkout flips it. **config.json outranking the profile**: lite does
+  nothing in fuddy. **A roles line**: 0189 measured it ignored 6/6. **Fail-open under lite**: lite writes
+  nothing that can fail. **The word from every terminal**: with the plugin off no hook records it.
 
 ## Cost accepted
-Closed at integration and review: a session that stripped `CLAUDECODE`, built the name at run time, ran a
-script file or `python3 -c`, or wrote `profile.json` itself, switched unasked; the command and the guard now
-refuse all of them, and the founder's terminal (none of the three signs) needs nothing. Still open, as for
-`claude-bp-ci off`, only what 0184 names: `env -u CLAUDECODE -u CLAUDE_PID setsid -f …`. Leases taken under full
-stand until their TTL. Merges under lite are the founder's to judge.
+Closed at review: a stripped `CLAUDECODE`, a name built at run time, a script file, `python3 -c` or a direct
+write of `profile.json`. Still open, as for `claude-bp-ci off` (0184): on Linux `env -u CLAUDECODE -u
+CLAUDE_PID setsid -f …`; on Windows, with no /proc to find the parent, stripping both variables is enough.
+Leases taken under full stand until their TTL. Merges under lite are the founder's to judge.
