@@ -2990,6 +2990,20 @@ def _take_out_the_sessions_rule_probes_left(_ctx: GitContext) -> str:
             "Code's session list") if left else ""
 
 
+def _take_out_the_sessions_the_checkups_left(_ctx: GitContext) -> str:
+    """Card 0218: every session this repository's own live checks (`make checkup`,
+    `tools/capture_payloads.py`) left in `<config>/projects/*/` before they removed their own: 112 of
+    the 114 headless chats in the founder's Sessions list in 30 days. Only what
+    `rulescope.checkup_sessions_left` names, with its folder; nothing else."""
+    from . import rulescope
+
+    left = rulescope.checkup_sessions_left()
+    for transcript in left:
+        rulescope.remove_transcript(transcript)
+    return (f"removed {len(left)} session(s) earlier live checks of this plugin left in Claude "
+            "Code's session list") if left else ""
+
+
 def _hide_the_checkpoints(ctx: GitContext) -> str:
     """Card 0131: the rule that keeps the compaction checkpoints out of `git status`, written into
     this clone's `.git/info/exclude` as `worktree.hide` writes it for a new clone. A git-dir
@@ -3259,6 +3273,7 @@ _REPAIRS = {
     "0081-put-back-attempts-0046-took": (1, _put_back_attempts_0046_took),
     "0082-take-out-the-sessions-rule-probes-left": (1, _take_out_the_sessions_rule_probes_left),
     "0083-keep-the-heads-of-merged-pull-requests": (1, _keep_the_heads_of_merged_pull_requests),
+    "0084-take-out-the-sessions-the-checkups-left": (1, _take_out_the_sessions_the_checkups_left),
 }
 
 

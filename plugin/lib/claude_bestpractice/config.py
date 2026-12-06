@@ -131,6 +131,13 @@ class Config:
     # trees standing over a merged pull request (#220). Off leaves the tree and the naming
     # line that reports it.
     remove_finished_trees: bool = True
+    # A background session of this repository that is done, or never got a prompt, two hours
+    # after it finished is handed to `claude rm` at a session start. That keeps the conversation
+    # in `claude --resume` and refuses what is unsafe (card 0217, #532). fuddy held nine in the
+    # Sessions pane until each was removed by hand. Off leaves them listed; `claude-bp sweep`
+    # still removes them when asked. Its own switch: a founder who keeps trees is not assumed to
+    # want the Sessions list full.
+    remove_finished_background_sessions: bool = True
     # Hours a branch may carry commits with no pull request before the board names it. Half
     # a day: long enough that work in progress is not nagged about, short enough that it is
     # still the same day somebody could say what the branch was for. A branch found at 126
@@ -211,6 +218,7 @@ class Config:
             "max_tool_calls": self.max_tool_calls,
             "require_worktree": self.require_worktree,
             "remove_finished_trees": self.remove_finished_trees,
+            "remove_finished_background_sessions": self.remove_finished_background_sessions,
             "branch_without_pr_hours": self.branch_without_pr_hours,
             "pull_request_idle_days": self.pull_request_idle_days,
             "task_idle_hours": self.task_idle_hours,
@@ -326,6 +334,7 @@ _EXPECTED: dict[str, type] = {
     "max_tool_calls": int,
     "require_worktree": bool,
     "remove_finished_trees": bool,
+    "remove_finished_background_sessions": bool,
     "branch_without_pr_hours": float,
     "pull_request_idle_days": float,
     "task_idle_hours": float,

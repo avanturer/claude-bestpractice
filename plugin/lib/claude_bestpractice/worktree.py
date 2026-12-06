@@ -1115,18 +1115,10 @@ def needs_a_decision(ctx: GitContext, held: list | None = None) -> list[tuple[st
     `held`, where given, collects (path, the chats) for each tree that would be named but for a
     live chat's record there: the sweep says so, where it said nothing of such a tree (#516).
     """
-    from . import sessions
     try:
         trunk = the_trunk(ctx).remote
         trees = _trees_as_git_lists_them(ctx) if trunk else []
-        live = sessions.live_sessions(ctx)
-        spent = _left_by_finished_agents(ctx, live) | _left_after_a_visit(ctx, live)
-        holders: dict[Path, set[str]] = {}
-        for rec in live:
-            if rec.session_id not in spent:
-                holders.setdefault(hostos.resolve(Path(rec.worktree)), set()).add(
-                    sessions.label(rec))
-        main = hostos.resolve(main_checkout(ctx))
+        holders, main = _holders(ctx)
         skip = set(holders) | {main}
     except Exception:  # noqa: BLE001 - a naming line must never be what fails a session start
         return []
@@ -1138,6 +1130,21 @@ def needs_a_decision(ctx: GitContext, held: list | None = None) -> list[tuple[st
         elif held is not None and _held_only_by_a_chat(ctx, listed, trunk, (holders, main)):
             held.append((str(listed[0]), ", ".join(sorted(holders[hostos.resolve(listed[0])]))))
     return out
+
+
+def _holders(ctx: GitContext) -> tuple[dict[Path, set[str]], Path]:
+    """The trees a live chat's record holds, each with those chats, less the records a finished
+    agent or a passing visit left (`_left_by_finished_agents`, `_left_after_a_visit`); and the main
+    checkout. Every path resolved."""
+    from . import sessions
+
+    live = sessions.live_sessions(ctx)
+    spent = _left_by_finished_agents(ctx, live) | _left_after_a_visit(ctx, live)
+    holders: dict[Path, set[str]] = {}
+    for rec in live:
+        if rec.session_id not in spent:
+            holders.setdefault(hostos.resolve(Path(rec.worktree)), set()).add(sessions.label(rec))
+    return holders, hostos.resolve(main_checkout(ctx))
 
 
 def _held_only_by_a_chat(ctx: GitContext, listed: tuple, trunk: str,
@@ -1154,9 +1161,10 @@ def _held_only_by_a_chat(ctx: GitContext, listed: tuple, trunk: str,
 def removable_line(ctx: GitContext) -> str:
     """Trees standing over a branch that is already in, that this plugin may not remove.
 
-    It removes its OWN the moment the work in them lands (`worktree.release_mine`), and it
-    will not touch a directory another tool made — so what is left is named. Fifteen of the
-    thirty-eight trees on the reporting repository were in exactly this state, with a
+    It removes its OWN the moment the work in them lands (`worktree.release_mine`), and the run a
+    session start sets off at most once an hour (`put_away_merged`) takes those under
+    `.claude/worktrees/` quiet for two hours; one made elsewhere is another tool's, so it is named.
+    Fifteen of the thirty-eight trees on the reporting repository were in exactly this state, with a
     project rule that said to remove them and nothing that did (#220).
 
     Empty once the trees are the plugin's own, which is the steady state it is now driving
@@ -1177,8 +1185,10 @@ def removable_line(ctx: GitContext) -> str:
     said = (
         f"\nTREES NOBODY IS IN: {len(merged)} whose branch is already in the trunk — "
         f"{shown}{more}; nothing in them is unmerged, so `claude-bp sweep` removes them "
-        f"and loses nothing, or one by one `git -C {main} worktree remove <path>`. This plugin "
-        "removes the trees IT made and leaves these to be asked for."
+        f"and loses nothing, or one by one `git -C {main} worktree remove <path>`. "
+        + ("Those under `.claude/worktrees/` this plugin puts away on its own within the hour, once "
+           "nothing runs in them; the others wait for the sweep." if hostos.has_proc() else
+           "Here no process in a tree can be seen, so none goes on its own: they wait for the sweep.")
     ) if merged else "\nTREES NOBODY IS IN:"
     return said + _on_no_branch(left) + _held_by_git(main, left)
 
@@ -1289,8 +1299,10 @@ def _left_by_finished_agents(ctx: GitContext, live: list) -> set[str]:
             and sessions.settled_since(ctx, rec)}
 
 
-def _what_git_says(ctx: GitContext, listed: tuple, trunk: str, skip: set) -> str | None:
-    """`needs_a_decision`'s third field for one listed tree, or None when it is not named."""
+def _what_git_says(ctx: GitContext, listed: tuple, trunk: str, skip: set,
+                   top: bool = True) -> str | None:
+    """`needs_a_decision`'s third field for one listed tree, or None when it is not named.
+    `top` false: the tree's quiet is read off its HEAD and reflog alone (`_left_alone`)."""
     from .gitctx import is_ancestor
 
     tree, branch, state = listed
@@ -1303,7 +1315,7 @@ def _what_git_says(ctx: GitContext, listed: tuple, trunk: str, skip: set) -> str
         return GONE
     # Somebody's, whatever the branch says: touched lately, or holding work git would refuse
     # to remove. Neither is a tree "nobody is in", and the line says removing it loses nothing.
-    if not _left_alone(tree):
+    if not _left_alone(tree, top):
         return None
     if branch and not is_ancestor(ctx, branch, trunk) and not _delivered(tree, trunk):
         return None
@@ -1337,8 +1349,10 @@ def sweep_named(ctx: GitContext, salvage: Path | None = None, salvaged: list | N
     the trunk. Returns (trees removed, branches kept for work only they carry, trees left
     with why).
 
-    Run when somebody asks for it, never by a session start: the trees are another tool's,
-    and decision 0019 leaves that call to whoever runs this. A tree the board named and this
+    Run when somebody asks for it. The run a session start sets off (`put_away_merged`, decision
+    0191) takes the trees under `.claude/worktrees/` on its own, under rules of its own: no process
+    in them, no secret salvaged, none over the cap. Every other tree is another tool's, and decision
+    0019 leaves that call to whoever runs this. A tree the board named and this
     leaves is said with its reason: "nothing to remove" over six named trees told the founder
     nothing of the ignored files that kept every one of them (#285).
 
@@ -1434,37 +1448,320 @@ HOLDS_IGNORED = "holds ignored files no other tree has"
 
 
 def _salvage(ctx: GitContext, tree: tuple[Path, str], why: str, into: Path,
-             salvaged: list | None) -> str:
-    """Move the ignored files only `tree` holds into `into/<its name>/`, the place the founder
-    named; "" once the removal takes nothing else, or why it stays.
+             salvaged: list | None, suffix: str = "", vet=None) -> str:
+    """Move the ignored files only `tree` holds into `into/<its name><suffix>/`, the place the
+    founder named; "" once the removal takes nothing else, or why it stays.
 
     Moved only when every entry the removal would lose is such a file, and over nothing: a
     tracked edit git was told not to show, or a card only it holds, is not the salvage's to
     move, and an entry already at the target keeps the tree with all of its files. A rename
-    on one filesystem, a copy then a delete across two (`shutil.move`)."""
+    on one filesystem, a copy then a delete across two (`shutil.move`). `vet`, where given, is
+    asked about the tree and its files before anything moves, and a reason it gives keeps the
+    tree with all of them (`put_away_merged`: the cap and the secrets)."""
     path, branch = tree
     plain = _ignored_lost(ctx, path)
     if not plain or lost_with(ctx, path) != plain:
         return why
-    target = into / path.name
+    refused = vet(path, plain) if vet else ""
+    if refused:
+        return f"{why}; not moved, as {refused}"
+    target = into / f"{path.name}{suffix}"
     taken = [rel for rel in plain if os.path.lexists(target / rel.rstrip("/"))]
     if taken:
         return (f"{why}; not moved, as {target / taken[0].rstrip('/')} is there already and the "
                 "salvage writes over nothing")
+    moved, failed = _move_each(path, plain, target)
+    if moved and salvaged is not None:
+        salvaged.append((str(path), target, moved))
+    if failed:
+        return f"{why}; {failed}"
+    return _why_it_stays(ctx, path, branch, _what_removal_takes(ctx, path))
+
+
+def _move_each(tree: Path, plain: list[str], target: Path) -> tuple[list[str], str]:
+    """Move each entry `plain` names from `tree` to the same path under `target`, in order:
+    (those moved, why the next one could not be, or "")."""
     moved: list[str] = []
     for rel in plain:
         name = rel.rstrip("/")
         try:
             (target / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(path / name), str(target / name))
+            shutil.move(str(tree / name), str(target / name))
         except (OSError, shutil.Error) as err:
-            if moved and salvaged is not None:
-                salvaged.append((str(path), target, moved))
-            return f"{why}; moving {rel} to {target} failed ({err}), and the tree stays"
+            return moved, f"moving {rel} to {target} failed ({err}), and the tree stays"
         moved.append(rel)
-    if salvaged is not None:
-        salvaged.append((str(path), target, moved))
-    return _why_it_stays(ctx, path, branch, _what_removal_takes(ctx, path))
+    return moved, ""
+
+
+# Card 0219 (#534): a merged tree in the worktree home kept only for ignored files no other tree
+# has is put away on its own, by a process a session start sets off and does not wait for.
+# The most the salvage takes from one tree unasked, by apparent size, inclusive: hundreds of MB
+# of unique ignored data is likelier a dataset than logs, and across filesystems a move is a copy.
+SALVAGE_CAP_BYTES = 200 * 1024 * 1024
+# A clone sets off at most one run in this many seconds, claimed under a lock.
+PUT_AWAY_EVERY_SECONDS = 3600.0
+# Set, a session start sets nothing off: the suite sets it (tests/helpers.py) so no fixture of
+# another test has its trees put away under it.
+PUT_AWAY_OFF_ENV = "CLAUDE_BESTPRACTICE_NO_PUT_AWAY"
+# An entry `<tree>-<YYYYMMDD-HHMM>` goes this long after the minute in its name.
+SALVAGE_KEPT_SECONDS = 30 * 86_400.0
+SALVAGE_DIR = "salvage"
+# The run's stamp and lock, in Tier B beside the salvage, never in it: status counts its entries.
+_PUT_AWAY_STATE = "put-away.json"
+_STAMP_FORMAT = "%Y%m%d-%H%M"
+_STAMPED_ENTRY = re.compile(r"^.+-(?P<stamp>\d{8}-\d{4})$")
+
+
+def put_away_soon(ctx: GitContext, now: float | None = None) -> bool:
+    """Set `put_away_merged` off in a process nobody waits on, when a run is due; whether one was.
+
+    No tree is read here (decision 0182: about twelve git commands a tree, 75% of a start in a
+    clone of 50): a start pays one lock and one small read, and a start that claims the run one
+    process launch more."""
+    # Where no process can be read (no /proc: Windows, macOS) a tree someone works in looks
+    # empty, so nothing is put away unasked there; `claude-bp sweep` still is.
+    if os.environ.get(PUT_AWAY_OFF_ENV) or not hostos.has_proc() or not _put_away_due(ctx, now):
+        return False
+    library = Path(__file__).resolve().parent.parent
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+            "from claude_bestpractice import gitctx, worktree; "
+            "worktree.put_away_merged(gitctx.resolve(sys.argv[2]))")
+    with contextlib.suppress(OSError):
+        subprocess.Popen(
+            [sys.executable, "-c", code, str(library), str(ctx.worktree_root)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    return True
+
+
+def _put_away_due(ctx: GitContext, now: float | None) -> bool:
+    """Whether a run may start now, claimed when it may: the run's start is stamped under the
+    lock, so two sessions starting together set off one."""
+    path = store.tier_b(ctx, _PUT_AWAY_STATE)
+    moment = time.time() if now is None else now
+    with store.file_lock(path.with_suffix(".lock")):
+        state = store.read_json(path, default={})
+        try:
+            last = float(state.get("started_at") or 0) if isinstance(state, dict) else 0.0
+        except (TypeError, ValueError):
+            last = 0.0
+        if 0 <= moment - last < PUT_AWAY_EVERY_SECONDS:
+            return False
+        store.write_json(path, {"started_at": moment})
+    return True
+
+
+def put_away_merged(ctx: GitContext, now: float | None = None) -> list[tuple[str, Path | None, list[str]]]:
+    """What a run `put_away_soon` set off does: (tree, its salvage entry or None, what moved)
+    for each tree that went.
+
+    First the salvage entries past `SALVAGE_KEPT_SECONDS` go. Then, unless the config's
+    `remove_finished_trees` is false, each tree `needs_a_decision` names under the worktree home
+    on a branch whose work is in the trunk goes as `claude-bp sweep` removes it: one that loses
+    nothing on removal as it is, and one the sweep keeps only for ignored files no other tree has
+    once `_salvage` has moved them to `<salvage>/<tree>-<YYYYMMDD-HHMM>/` under
+    `_fit_for_the_salvage`'s cap and secret rules. A tree made by hand elsewhere is the founder's
+    (decision 0019), and a detached HEAD's commits go with its directory: both stay.
+    """
+    from . import config
+
+    moment = time.time() if now is None else now
+    _expire_salvage(ctx, moment)
+    if not config.load(ctx).remove_finished_trees:
+        return []
+    home = home_of(ctx)
+    into = store.tier_b(ctx, SALVAGE_DIR)
+    stamp = time.strftime(_STAMP_FORMAT, time.localtime(moment))
+    named = [(path, branch, said) for path, branch, said in needs_a_decision(ctx)
+             if branch and said in (IGNORED, "") and _within(Path(path), home)]
+    went = [_put_away(ctx, listed, into, stamp) for listed in named]
+    return [one for one in went if one is not None]
+
+
+def _put_away(ctx: GitContext, listed: tuple[str, str, str], into: Path,
+              stamp: str) -> tuple[str, Path | None, list[str]] | None:
+    """One tree `put_away_merged` takes, removed as the sweep removes it once its own ignored
+    files are in `into/<tree>-<stamp>/`: (tree, the entry or None, what moved), or None where
+    it stays."""
+    path, branch, said = listed
+    tree = Path(path)
+    # The list is the run's start, and a tree may have been taken since: each is read again,
+    # before its files move and once more right before the removal (independent review, 2.31.0).
+    why = _why_it_stays(ctx, tree, branch, said) if _still_to_put_away(ctx, tree, branch, said) \
+        else "changed since the run listed it"
+    salvaged: list = []
+    if said == IGNORED and why.startswith(HOLDS_IGNORED):
+        why = _salvage(ctx, (tree, branch), why, into, salvaged, suffix=f"-{stamp}",
+                       vet=_fit_for_the_salvage)
+    if why or not _still_to_put_away(ctx, tree, branch, "", moved=bool(salvaged)) \
+            or not _release(ctx, (path, branch), Path(), notes=[], kept=[], deleted=[], stop=False):
+        return None
+    return (path, salvaged[0][1], salvaged[0][2]) if salvaged else (path, None, [])
+
+
+def _still_to_put_away(ctx: GitContext, tree: Path, branch: str, said: str, moved: bool = False) -> bool:
+    """Is `tree` still one `put_away_merged` takes, read again now: listed by git on `branch`, not
+    locked, no live chat's record in it, no process of anyone's running in it, and named by
+    `needs_a_decision`'s rules as `said` (quiet two hours, its branch in the trunk, nothing git would
+    refuse, and what its removal takes). `moved`: its own ignored files have just gone to the
+    salvage, which touched its top, so its quiet is read off its HEAD and reflog alone; anything
+    written there since is in what the removal takes, or is what git refuses."""
+    try:
+        where = hostos.resolve(tree)
+        listed = next((one for one in _trees_as_git_lists_them(ctx)
+                       if hostos.resolve(one[0]) == where), None)
+        if listed is None or listed[1] != branch or _running_in(where, everyone=True):
+            return False
+        trunk = the_trunk(ctx).remote
+        holders, main = _holders(ctx)
+        return bool(trunk) and _what_git_says(ctx, listed, trunk, set(holders) | {main},
+                                              top=not moved) == said
+    except Exception:  # noqa: BLE001 - a tree that cannot be read again is left where it is
+        return False
+
+
+# What a secret is kept in by name, read in any case (independent review, 2.31.0): `.env`-shaped
+# names alone let `.envrc`, `credentials.json`, `id_rsa` and `secrets.yaml` into the salvage.
+_SECRET_FILES = frozenset({".envrc", ".dev.vars", ".netrc", ".npmrc", ".pypirc"})
+_SECRET_KEY_FILES = ("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")
+_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx")
+_SECRET_WORDS = ("secret", "credential", "token", "password", "passwd", "apikey", "api_key", "private")
+
+
+def _secret_named(name: str) -> bool:
+    """Is a file or directory called `name` where a secret is kept, by its name alone: `.env`,
+    `.env.<anything>`, `<anything>.env`, a dotfile of keys (`.envrc`, `.netrc`, `.npmrc`…), an SSH
+    key, a certificate or key store, or a name holding `secret`, `token`, `password` and the like."""
+    low = name.lower()
+    return (low == ENV_FILE or low.startswith(f"{ENV_FILE}.") or low.endswith(ENV_FILE)
+            or low in _SECRET_FILES or low.startswith(_SECRET_KEY_FILES)
+            or low.endswith(_SECRET_SUFFIXES) or any(word in low for word in _SECRET_WORDS))
+
+
+def _fit_for_the_salvage(tree: Path, plain: list[str]) -> str:
+    """Why the files `plain` names in `tree` stay where they are rather than go to the salvage
+    unasked, or "": a file or directory named as a secret is kept (`_secret_named`) at any depth, a total over
+    `SALVAGE_CAP_BYTES`, or a file the credential scan flags or that cannot be read. A secret
+    the plugin moved would sit where no working tree's rules reach, unasked; such a tree waits for
+    `claude-bp sweep --salvage <dir>`, where the founder picks the place."""
+    found = [rel for top in plain for rel in _everything_in(tree, top.rstrip("/"))]
+    named = next((rel for rel in found if _secret_named(Path(rel).name)), "")
+    if named:
+        return f"{named} is named as a secret is kept, and no secret goes to the salvage unasked"
+    files = [rel for rel in found if hostos.is_symlink(tree / rel) or not hostos.is_dir(tree / rel)]
+    return _over_the_cap(tree, files) or _a_secret_in(
+        tree, [rel for rel in files if not hostos.is_symlink(tree / rel)])
+
+
+def _over_the_cap(tree: Path, files: list[str]) -> str:
+    """Why `files` in `tree` are too big to move unasked: over `SALVAGE_CAP_BYTES` by apparent
+    size, which a move across filesystems copies, or of a size that cannot be read; "" if not."""
+    try:
+        size = sum(os.lstat(tree / rel).st_size for rel in files)
+    except OSError as err:
+        return f"one of them could not be read ({err})"
+    if size > SALVAGE_CAP_BYTES:
+        return (f"they total {_in_units(size)}, over the {_in_units(SALVAGE_CAP_BYTES)} the salvage "
+                "takes unasked")
+    return ""
+
+
+def _everything_in(tree: Path, name: str) -> list[str]:
+    """`name` and, for a directory that is no link, every directory and file below it, as paths
+    relative to `tree`."""
+    found = [name]
+    if hostos.is_symlink(tree / name) or not hostos.is_dir(tree / name):
+        return found
+    for where, dirs, names in os.walk(tree / name):
+        base = Path(where).relative_to(tree).as_posix()
+        found += [f"{base}/{each}" for each in (*dirs, *names)]
+    return found
+
+
+def _a_secret_in(tree: Path, files: list[str]) -> str:
+    """Why one of `files` in `tree` is kept from the salvage: it holds what `redact.find` flags,
+    a mark that allows it counting for nothing in a file leaving a working tree, or it cannot be
+    read; "" for none."""
+    from . import redact
+
+    for rel in files:
+        try:
+            text = (tree / rel).read_bytes().decode("utf-8", errors="replace")
+        except OSError as err:
+            return f"{rel} could not be read ({err})"
+        flagged = redact.find(text, rel, honour_mark=False)
+        if flagged:
+            return (f"{rel} holds what the credential scan flags ({', '.join(flagged)}), and no "
+                    "secret goes to the salvage unasked")
+    return ""
+
+
+def _expire_salvage(ctx: GitContext, now: float) -> list[Path]:
+    """Delete the salvage entries whose name's minute is past `SALVAGE_KEPT_SECONDS`; those gone.
+    Anything not named `<tree>-<YYYYMMDD-HHMM>` stays, and so does every folder the founder named
+    for `claude-bp sweep --salvage <dir>`: only the plugin's own folder is read."""
+    folder = store.tier_b(ctx, SALVAGE_DIR)
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return []
+    gone: list[Path] = []
+    for name in names:
+        match = _STAMPED_ENTRY.match(name)
+        entry = folder / name
+        if not match or hostos.is_symlink(entry) or not hostos.is_dir(entry):
+            continue
+        try:
+            made = time.mktime(time.strptime(match["stamp"], _STAMP_FORMAT))
+        except (ValueError, OverflowError):
+            continue
+        if now - made > SALVAGE_KEPT_SECONDS:
+            hostos.remove_tree(entry)
+            gone.append(entry)
+    return gone
+
+
+def salvage_line(ctx: GitContext) -> str:
+    """For `claude-bp status`: the plugin's salvage folder, how many entries it holds and their
+    size; "" when it is missing or empty. Said best-effort: it is Tier B, which decision 0168
+    resets whole on a clone left past its repairs, and each entry goes after 30 days."""
+    folder = store.tier_b(ctx, SALVAGE_DIR)
+    try:
+        held = os.listdir(folder)
+    except OSError:
+        return ""
+    if not held:
+        return ""
+    size = sum(_apparent_size(folder / name) for name in held)
+    count = f"{len(held)} entr{'y' if len(held) == 1 else 'ies'}"
+    return (f"SALVAGE: {count}, {_in_units(size)} in {folder} (best-effort: Tier B, which a clone "
+            "past its repairs loses whole; each entry goes 30 days after the time in its name). "
+            "The ignored files of merged trees put away on their own.")
+
+
+def _apparent_size(path: Path) -> int:
+    """Bytes in `path` by `lstat`, every file below it counted when it is a directory."""
+    try:
+        if hostos.is_symlink(path) or not hostos.is_dir(path):
+            return os.lstat(path).st_size
+    except OSError:
+        return 0
+    total = 0
+    for where, _dirs, names in os.walk(path):
+        for name in names:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(where, name)).st_size
+    return total
+
+
+def _in_units(size: float) -> str:
+    """`812 bytes`, `3.0 MiB`: a size as a person reads it."""
+    for unit in ("bytes", "KiB", "MiB"):
+        if size < 1024:
+            return f"{int(size)} bytes" if unit == "bytes" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} GiB"
 
 
 def tree_holding(ctx: GitContext, path: Path) -> Path | None:
@@ -1508,9 +1805,9 @@ def _what_removal_takes(ctx: GitContext, tree: Path) -> str:
     return IGNORED if lost_with(ctx, tree) != [] else ""
 
 
-def _left_alone(tree: Path) -> bool:
+def _left_alone(tree: Path, top: bool = True) -> bool:
     """Has nothing — a checkout, a commit, a new entry at its top — touched this tree for
-    `_QUIET_SECONDS`?
+    `_QUIET_SECONDS`? `top` false: its HEAD and reflog alone, not its top directory.
 
     Not the index: `git status` refreshes it, and so does this plugin's own upkeep of every
     tree at session start, so it says only that somebody looked. The reflog moves when work
@@ -1520,7 +1817,7 @@ def _left_alone(tree: Path) -> bool:
 
     meta = _gitdir_of(tree)
     newest = 0.0
-    for path in (tree, *((meta / "HEAD", meta / "logs" / "HEAD") if meta else ())):
+    for path in ((tree,) if top else ()) + ((meta / "HEAD", meta / "logs" / "HEAD") if meta else ()):
         with contextlib.suppress(OSError):
             newest = max(newest, path.stat().st_mtime)
     return time.time() - newest > _QUIET_SECONDS
@@ -2031,7 +2328,7 @@ def reap_merged_branches(ctx: GitContext, where: Path | None = None,
 
 def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] | None = None,
              force: bool = False, kept: list[str] | None = None,
-             deleted: list | None = None) -> bool:
+             deleted: list | None = None, stop: bool = True) -> bool:
     """Hand a tree back to git, and its branch, its database and its siblings with it.
 
     False if git refused the removal, a process a session started still runs in the tree, or
@@ -2041,7 +2338,8 @@ def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] |
     it had created around that directory stayed (#224). `kept` collects the tree's branch
     when it stayed, because its work is not in the trunk: a caller that reports the branch
     as gone without asking is reporting what it hoped for. `deleted` collects (branch, sha) for
-    each branch that went, its own and the merged ones beside it (`reap_merged_branches`).
+    each branch that went, its own and the merged ones beside it (`reap_merged_branches`). `stop`
+    false: what still runs in the tree is left running (`put_away_merged` stops nothing).
 
     Run from the MAIN checkout, never from `ctx.worktree_root`: a session removing its own
     tree is removing the directory this process is standing in, and git obliges — it
@@ -2080,7 +2378,7 @@ def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] |
         _forget_record(ctx, record_path)
 
     _carry_the_rest(ctx, (where, standing), branch, ours, notes if notes is not None else [],
-                    deleted)
+                    deleted, stop)
     return True
 
 
@@ -2111,8 +2409,9 @@ def stop_what_ran_in(tree: Path) -> list[str]:
     return [f"{found[pid]} (pid {pid})" for pid in sorted(found)]
 
 
-def _running_in(tree: Path) -> dict[int, str]:
-    """This user's processes whose directory is `tree` or under it, by pid, with their names."""
+def _running_in(tree: Path, everyone: bool = False) -> dict[int, str]:
+    """This user's processes whose directory is `tree` or under it, by pid, with their names, less
+    Claude Code's CLIs; `everyone`: every process whose directory can be read, those CLIs among them."""
     procs = hostos.proc()
     if not hostos.is_dir(procs):
         return {}
@@ -2121,18 +2420,25 @@ def _running_in(tree: Path) -> dict[int, str]:
     for entry in procs.iterdir():
         if not entry.name.isdigit() or int(entry.name) in spared:
             continue
-        try:
-            if entry.stat().st_uid != os.getuid():
-                continue
-            where = os.readlink(entry / "cwd").removesuffix(" (deleted)")
-            name = (entry / "comm").read_text(encoding="utf-8", errors="replace").strip()
-        except OSError:
-            continue
+        seen = _where_and_what(entry, everyone)
         # A CLI is the one Claude Code lists, never one by its name: a server started as
         # `exec -a claude` kept the tree, and a CLI started by its real path was stopped.
-        if Path(where).is_relative_to(tree) and claude_process.registered(int(entry.name)) is None:
-            found[int(entry.name)] = name
+        if seen and Path(seen[0]).is_relative_to(tree) and (
+                everyone or claude_process.registered(int(entry.name)) is None):
+            found[int(entry.name)] = seen[1]
     return found
+
+
+def _where_and_what(entry: Path, everyone: bool) -> tuple[str, str] | None:
+    """A process's directory and name off `/proc/<pid>`; None where they cannot be read, and for
+    another user's process unless `everyone`."""
+    try:
+        if not everyone and entry.stat().st_uid != os.getuid():
+            return None
+        return (os.readlink(entry / "cwd").removesuffix(" (deleted)"),
+                (entry / "comm").read_text(encoding="utf-8", errors="replace").strip())
+    except OSError:
+        return None
 
 
 # What Claude Code puts in the environment of what it starts, by its env-vars reference: the
@@ -2207,13 +2513,15 @@ def _a_zombie(pid: int) -> bool:
 
 
 def _carry_the_rest(ctx: GitContext, trees: tuple[Path, Path], branch: str,
-                    ours: tuple | None, notes: list[str], deleted: list | None = None) -> None:
+                    ours: tuple | None, notes: list[str], deleted: list | None = None,
+                    stop: bool = True) -> None:
     """Everything the tree was given that is not the tree: what still ran in it, the database,
     and the siblings. `trees` is the main checkout and the tree that went.
 
-    What ran there goes first: a server holding the database keeps it from being dropped."""
+    What ran there goes first, unless `stop` is false: a server holding the database keeps it from
+    being dropped."""
     where, gone = trees
-    stopped = stop_what_ran_in(gone)
+    stopped = stop_what_ran_in(gone) if stop else []
     if stopped:
         notes.append(f"stopped {len(stopped)} process(es) still running there: "
                      f"{', '.join(stopped[:4])}")

@@ -1,7 +1,5 @@
 # Decisions
 
-- [0179] This clone's exclude file and its copies are no working tree's, and a .claude/ kept out of git is nobody's to open — `.claude/decisions/0179-this-clone-s-exclude-file-and-its-copies-are-no-working-tree.md`
-- [0180] make test runs the suite in shards; the serial run is make test-serial, beside the release — `.claude/decisions/0180-make-test-runs-the-suite-in-shards-the-serial-run-is-make-te.md`
 - [0181] A record the main checkout holds and no commit has is moved into a worktree by claude-bp carry — `.claude/decisions/0181-a-record-the-main-checkout-holds-and-no-commit-has-is-moved.md`
 - [0182] What a start keeps only for status is worked out when status reads it — `.claude/decisions/0182-what-a-start-keeps-only-for-status-is-worked-out-when-status.md`
 - [0183] The card a session holds for this tree takes what it writes, and the founder is told at the turn's end — `.claude/decisions/0183-the-card-a-session-holds-for-this-tree-takes-what-it-writes.md`
@@ -11,4 +9,6 @@
 - [0187] The local trunk follows a merge the gate let through — `.claude/decisions/0187-the-local-trunk-follows-a-merge-the-gate-let-through.md`
 - [0188] A subagent's look around the shared checkout and a step into the tree the line makes are not refused — `.claude/decisions/0188-a-subagent-s-look-around-the-shared-checkout-and-a-step-into-the-tree-the-line-makes.md`
 - [0189] The plugin puts no cap on what the main session reads or writes itself — `.claude/decisions/0189-the-plugin-puts-no-cap-on-what-the-main-session-reads-or-writes.md`
-- ... 157 older, see `.claude/decisions/`
+- [0190] A finished background session of this repository is removed by claude rm at a session start — `.claude/decisions/0190-a-finished-background-session-of-this-repository-is-removed.md`
+- [0191] A merged tree in the worktree home that nobody is in goes on its own, its own ignored files salvaged first — `.claude/decisions/0191-a-merged-tree-in-the-worktree-home-that-nobody-is-in-goes-on.md`
+- ... 159 older, see `.claude/decisions/`

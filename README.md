@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-2.30.5-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.31.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#verified)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#verified)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
@@ -433,6 +433,15 @@ gate lets a finish through with none of that chat's agents still at work, it rem
 nobody stands in whose `git status` is empty and whose work is in the trunk — the same way,
 without `--force`, the branch only on proof — and `remove_finished_trees` switches that off
 with the rest.
+
+Nor does it remove the background sessions sessions start (`claude --bg`): finished, they stay in
+`claude agents` and the VS Code Sessions pane. A session start hands each one of this repository
+that is done, or never got a prompt, two hours after it finished, to Claude Code's own `claude rm
+<id>`, one at a time in a process nobody waits on: the conversation stays in `claude --resume`,
+and Claude Code keeps a session with unpushed work or one still attached, which a start asks about
+again after six hours. Blocked, working and failed sessions stay. `claude-bp sweep` does it at
+once and says what went and what was kept, and why; `{"remove_finished_background_sessions":
+false}` stops the start's part.
 
 A tree another tool created is never removed, because that is not a plugin's call. It is
 **named** instead, with the command — as is a branch carrying commits that no pull request

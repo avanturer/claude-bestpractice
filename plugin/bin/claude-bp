@@ -446,7 +446,8 @@ def _instruction_cost(ctx, theirs: list) -> list[str]:
 
 
 def cmd_sweep(ctx, salvage: str = "") -> int:
-    """Remove the trees nobody is in whose work is in the trunk, as the board names them.
+    """Remove the trees nobody is in whose work is in the trunk, as the board names them, then this
+    repository's finished background sessions by `claude rm`, one line each (card 0217).
 
     The trees are other tools' — Claude Code's own for its agents, a session's `git worktree
     add` — so no session start removes them (decision 0019). Asked for, they go the way the
@@ -484,7 +485,13 @@ def cmd_sweep(ctx, salvage: str = "") -> int:
         print(f"kept the branch {branch}: it carries work the trunk does not have")
     for path, why in left:
         print(f"kept {path}: {why}")
-    if not removed and not left:
+    # This repository's finished background sessions, whenever a start last asked (card 0217).
+    from claude_bestpractice import background
+
+    sessions_said = background.sweep_lines(ctx)
+    for line in sessions_said:
+        print(line)
+    if not removed and not left and not sessions_said:
         print("nothing to remove: every tree is in use, holds work, or was touched lately")
     if into is None and any(why.startswith(worktree.HOLDS_IGNORED) for _path, why in left):
         print("\nAsk the founder first: `claude-bp sweep --salvage <dir>` moves the ignored files "
@@ -977,7 +984,8 @@ def main() -> int:
     adopt.add_argument("--dry-run", action="store_true", help="report without changing anything")
     adopt.add_argument("--restore", action="store_true", help="undo a previous adopt")
     swept = sub.add_parser(
-        "sweep", help="remove the trees nobody is in whose work is already in the trunk")
+        "sweep", help="remove the trees nobody is in whose work is already in the trunk, and "
+                      "this repository's finished background sessions by `claude rm`")
     swept.add_argument("--salvage", default="", metavar="DIR",
                        help="first move what a merged tree alone holds of its ignored files to "
                             "DIR/<tree>/, outside every working tree, so it goes too")

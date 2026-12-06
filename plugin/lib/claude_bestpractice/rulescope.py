@@ -20,6 +20,8 @@ import json
 import os
 import re
 import subprocess
+import tempfile
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -704,6 +706,42 @@ def probe_sessions_left() -> list[Path]:
     asked = re.compile(re.escape(before) + r"[^\n]+" + re.escape(after))
     projects = _config_dir() / "projects"
     return [path for path in sorted(projects.glob("*/*.jsonl")) if _probe_left(path, asked)]
+
+
+# Card 0218: where this repository's own live checks start `claude -p`, a directory of the temp
+# directory by these prefixes (`tools/checkup.py`, `tools/capture_payloads.py`). Claude Code keeps a
+# session's transcript in a project folder named for its directory, so theirs begin so.
+# Temp-folder prefixes of tools/checkup.py and tools/capture_payloads.py, not commands: written in
+# two parts so the release check that runs every `claude-bp-<name>` a string names does not run one.
+CHECKUP_TEMP_PREFIXES = ("claude-bp" + "-checkup-", "payload-capture-")
+
+
+def checkup_sessions_left() -> list[Path]:
+    """Card 0218: every transcript this repository's live checks left in a project folder before they
+    removed their own, for repair 0084. Only in a folder whose name begins with a
+    `CHECKUP_TEMP_PREFIXES` directory of the temp directory, encoded as Claude Code names it, and
+    only a session a subprocess started (its `derived-from` record says `via: subprocess`, or, before
+    Claude Code wrote that record, its first records say `entrypoint: sdk-cli`), and not touched in
+    the last hour: a running checkup resumes its own transcript. A person's session there stays."""
+    temp = tempfile.gettempdir()
+    starts = tuple(re.sub(r"[^A-Za-z0-9]", "-", os.path.join(where, prefix))
+                   for where in sorted({temp, hostos.realpath(temp)}) for prefix in CHECKUP_TEMP_PREFIXES)
+    projects = _config_dir() / "projects"
+    return [path for path in sorted(projects.glob("*/*.jsonl"))
+            if path.parent.name.startswith(starts) and _quiet_for_an_hour(path)
+            and _started_by_a_subprocess(path)]
+
+
+def _quiet_for_an_hour(path: Path) -> bool:
+    try:
+        return time.time() - path.stat().st_mtime > 3600
+    except OSError:
+        return False
+
+
+def _started_by_a_subprocess(path: Path) -> bool:
+    return any((entry.get("type") == "derived-from" and _by_subprocess(entry))
+               or entry.get("entrypoint") == "sdk-cli" for entry in _head_of(path))
 
 
 def _probe_left(path: Path, asked: re.Pattern[str]) -> bool:
