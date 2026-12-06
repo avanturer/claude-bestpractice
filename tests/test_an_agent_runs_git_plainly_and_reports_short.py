@@ -39,7 +39,8 @@ class TestEveryAgentIsToldToRunGitPlainly(RepoCase):
 
     def test_the_git_line_names_the_shape_that_runs_and_those_refused(self):
         line = gate_module("subagent-brief").GIT_PLAIN
-        for words in ("git -C", "cd", "$(", "loop"):
+        # No `git -C` (card 0223): Claude Code refuses one aimed at the shared checkout.
+        for words in ("one plain command", "cd", "$(", "loop"):
             self.assertIn(words, line)
         self.assertNotIn("\n", line)
 

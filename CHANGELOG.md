@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.32.0
+
+- **An agent's brief carries no project rules and no `git -C` advice; under lite the built-in Plan is not given the founder's words** (card 0223, decision 0194): every agent but the built-in Explore and Plan inherits the project rules from Claude Code and the session that starts those two has them, so the non-goals and entities are no longer handed at an agent's start (`claude-bp-knowledge brief` still prints them). The plain-git line names no `git -C`: Claude Code refused 164 of them from isolated agents aimed at the shared checkout. Under the lite profile (Tier B `profile.json`) the built-in Plan, like Explore always, starts without the founder's words; every other agent's brief is what full gives. Nothing stored, nothing to repair.
+
 ## v2.31.0
 
 - **The plugin's own live checks leave no chat behind** (card 0218, #533): 112 of the 114 headless transcripts on this machine in 30 days came from this repository's own probes (`make checkup`, `tools/capture_payloads.py`) and cluttered the Sessions list. Each now runs under a `--session-id` it chose and removes that transcript when its steps end, stopped or failed, as the rule probe does; RELEASING step 4 says a hand-run headless check takes `--no-session-persistence` and a `claude --bg` check ends with `claude rm <id>`. No gate: a refusal that prints its own fix protects nothing (decision 0145). Repair 0084 removes the transcripts earlier checks left: only in a project folder named for a `claude-bp-checkup-*` or `payload-capture-*` directory of the temp directory, and only a session a subprocess started (`derived-from` says `via: subprocess`), with its folder beside it.

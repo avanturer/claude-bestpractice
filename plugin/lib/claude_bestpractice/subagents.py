@@ -55,6 +55,11 @@ def searches(subagent_type: str) -> bool:
     return READ_ONLY_BUILTINS.get(_builtin(subagent_type)) == SEARCHES
 
 
+def plans(subagent_type: str) -> bool:
+    """Is this the built-in Plan agent?"""
+    return READ_ONLY_BUILTINS.get(_builtin(subagent_type)) == PLANS
+
+
 def _definitions(ctx: GitContext, subagent_type: str, home: Path | None = None) -> list[str]:
     """The text of each file that can define `subagent_type`, nearest first."""
     plugin, _, name = (subagent_type or "").strip().rpartition(":")
