@@ -92,6 +92,13 @@ from claude_bestpractice import safetynet as _safetynet  # noqa: E402
 
 _os.environ[_safetynet.OFF_ENV] = "1"
 
+# And no run that puts merged trees away (card 0219): a start would set one off in a process
+# nobody waits on, removing a fixture's trees under the test that made them.
+# `test_a_merged_tree_is_salvaged_on_its_own.py` takes this away.
+from claude_bestpractice import worktree as _worktree  # noqa: E402
+
+_os.environ[_worktree.PUT_AWAY_OFF_ENV] = "1"
+
 # And no word with GitHub. The Stop gate asks `gh` whether a branch already has a pull
 # request before it demands one (#239), and a `gh` logged in where the suite runs would
 # answer about whatever repository a fixture's remote names. With no token (the sandbox drops

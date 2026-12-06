@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.30.6
+
+- **A merged tree nobody is in goes on its own, its own ignored files salvaged first** (card 0219, #534, decision 0191): fuddy's `test-card-probe-plan`, squash-merged, stood for its CI logs until `claude-bp sweep --salvage <dir>` was run by hand; bp-2300 counted 13 such trees. At most once an hour a session start sets off a process it does not wait for. A tree under `.claude/worktrees/` on a branch in the trunk, quiet for two hours, with no session, process or lock in it, goes as the sweep removes it; ignored files only it holds (200 MB at most, none `.env`-named, none the credential scan flags) move first to `<git common dir>/claude-bestpractice/salvage/<tree>-<YYYYMMDD-HHMM>/`, deleted after 30 days. A merged tree that loses nothing goes the same way. `claude-bp status` names the salvage folder, its size and entries; `remove_finished_trees: false` turns it off. No repair step: the first run after the upgrade takes the trees standing today, and no file the founder commits changes.
+
 ## v2.30.5
 
 - **A write after a `cd` the gate cannot follow is not a write to the main checkout** (card 0216, #529): with the shell in the main checkout, `cd $CLAUDE_JOB_DIR/tmp; cat > show.py` was refused as a main-checkout write and a worktree with a branch was made for it (seen in the fuddy check on 2.30.4). After a `cd` to an unset variable, `cd -` or a bare `cd`, a relative write names no place, as a path holding an unset variable already did (#244); absolute writes and writes after a later `cd` into the checkout are still caught.

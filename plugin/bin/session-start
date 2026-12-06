@@ -553,6 +553,10 @@ def main() -> None:
         housekeeping.append(selfupdate.line())
         selfupdate.start([ctx.worktree_root, worktree.main_checkout(ctx),
                           *[Path(p) for p in [os.environ.get("CLAUDE_PROJECT_DIR", "")] if p]])
+    # Merged trees in the worktree home that nobody is in go, their own ignored files moved to
+    # the salvage first, in a process nobody waits on, at most once an hour (card 0219, #534).
+    with contextlib.suppress(Exception):
+        worktree.put_away_soon(ctx)
     housekeeping += [_stranded_line(ctx), _unfinished_line(ctx, cfg),
                      limits.line(ctx), _knowledge_line(ctx), _stale_rules_line(ctx),
                      knowledge.rules_growth(ctx)]
