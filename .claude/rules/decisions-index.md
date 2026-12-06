@@ -11,4 +11,5 @@
 - [0188] A subagent's look around the shared checkout and a step into the tree the line makes are not refused — `.claude/decisions/0188-a-subagent-s-look-around-the-shared-checkout-and-a-step-into-the-tree-the-line-makes.md`
 - [0189] The plugin puts no cap on what the main session reads or writes itself — `.claude/decisions/0189-the-plugin-puts-no-cap-on-what-the-main-session-reads-or-writes.md`
 - [0190] A finished background session of this repository is removed by claude rm at a session start — `.claude/decisions/0190-a-finished-background-session-of-this-repository-is-removed.md`
+- [0191] A merged tree in the worktree home that nobody is in goes on its own, its own ignored files salvaged first — `.claude/decisions/0191-a-merged-tree-in-the-worktree-home-that-nobody-is-in-goes-on.md`
 - ... 158 older, see `.claude/decisions/`
