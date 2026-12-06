@@ -654,6 +654,7 @@ The skill packs and `curated`, which brought them to every session, left with 2.
 | `claude-bp database` | Create this worktree's own database, if the server has not got it (needs `psql`; otherwise `worktree_setup`) |
 | `claude-bp database --orphans` | List the databases on the server this clone recorded for trees that are gone, each with its `drop database` statement, and apart, with none, those only named the way this clone's trees are (a clone of the same name on the same server names its own so); drops none. With no `psql`, `--python <interpreter>` lists through that interpreter's `psycopg` or `psycopg2`, and the command naming the virtualenv that has one is given |
 | `claude-bp set` | Change a gate switch you asked for in your own words |
+| `claude-bp profile [lite\|full]` | Show the clone's profile, or switch it (below) |
 | `claude-bp policy` | Tell auto mode what this repository is; name rules that no longer fire |
 | `claude-bp statusline` | The bridge that lets a session see the account's own limits |
 | `claude-bp doctor` | Prove each gate by attempting a known-bad action |
@@ -833,6 +834,30 @@ Everything else the plugin knows is loaded on demand: skills only when their tri
 fires, the board only at session start, the work ledger only when asked for. The budget
 exists because the cost is itemised in your own usage view while the benefit is
 counterfactual and invisible, which is a trade a founder should get to audit.
+
+---
+
+## Lite and full
+
+One profile a clone, every tree of it, kept in `.git/claude-bestpractice/profile.json`; no file is
+full, which is everything above. **Lite** keeps the orchestration — cards claimed on a write, the
+board, the planner and its frozen tests, the implementer in its own tree, the secret scan — and drops
+what costs time: no checks or demands at the Stop, no merge gate or `protect_trunk`, no worktree for
+the main session, no leases or session-record writes on a call, no pre-push hook, no safety-net
+cards, no auto-mode facts, no output digest. Switching changes that one file, so the cards, trees and
+pull requests are where they were when you switch back.
+
+```
+claude-bp profile            # profile: full
+claude-bp profile lite       # in a session, say `profile lite` first
+claude-bp profile full
+```
+
+From your own terminal `claude-bp` is not on the PATH; run the installed copy:
+`python3 ~/.claude/plugins/cache/claude-bestpractice/bestpractice/<version>/bin/claude-bp profile lite`,
+on Windows `%USERPROFILE%\.claude\plugins\cache\claude-bestpractice\bestpractice\<version>\bin\claude-bp.cmd profile lite`.
+There it needs no word, and where the plugin is off for the project none is asked either, so a
+project can be switched to lite before the plugin is turned on there.
 
 ---
 

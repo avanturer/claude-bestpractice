@@ -149,7 +149,7 @@ class TestTheDoorTheModuleAsksThrough(RepoCase):
         self.configure(compress_output=False, subagent_min_model="opus")
         said = self.door("settings", {})
         self.assertEqual({"enabled": True, "compress_output": False,
-                          "subagent_min_model": "opus"}, said)
+                          "subagent_min_model": "opus", "on_sonnet": ["Explore", "general-purpose"]}, said)
 
     def test_with_the_plugin_off_it_changes_nothing(self):
         self.configure(enabled=False)

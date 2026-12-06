@@ -1233,6 +1233,9 @@ def remember_refusal(ctx, rec, reason: str) -> None:
     another: #422 and #423 went out quoting a card refusal that came later, the only one the
     report could see. `claude-bp-report` carries the one its words name (`defects.refusal_meant`).
     """
+    # Under lite no Stop asks about it, and the record is the start's alone (decision 0197).
+    if config.profile(ctx) == config.LITE:
+        return
     said = reason.strip().splitlines()[0][:160]
     current = sessions.get(ctx, rec.session_id) or rec
     kept = [line for line in (current.refusals or []) if line != said]
@@ -2231,6 +2234,10 @@ def main() -> None:
     event = hookio.placed(heard, functools.partial(_written, heard))
     ctx = hookio.repo(event.place)
     cfg = config.load(ctx)
+    # Lite keeps the orchestration and takes off what costs time on every call (decision 0197):
+    # no record written, no lease, no merge gate, no conflict markers, no approvals of its own.
+    # What it keeps — the secret scan, the plugin's state, the cards — runs as under full.
+    lite = config.profile(ctx) == config.LITE
 
     # Off means off, on this call rather than after a restart. The harness reads
     # `enabledPlugins` when a session starts and keeps running the hooks it loaded, so a
@@ -2312,7 +2319,8 @@ def main() -> None:
     # a restart, or the chat's CLI from before a resume, is this session's all the same: its
     # own hook is running. Left as it was, every sibling read the live chat as dead and its
     # card as theirs to take, and the chat read its own tree as another process's (#312).
-    rec = sessions.own_record(ctx, event.session_id, event.transcript_path)
+    rec = sessions.as_read(ctx, event.session_id) if lite else \
+        sessions.own_record(ctx, event.session_id, event.transcript_path)
 
     # What another session needed this one to know, delivered into this session's own
     # inbox before the call it is about to make. The board is injected once at session
@@ -2374,7 +2382,8 @@ def main() -> None:
     # closer to a wall it would then hit for having been refused. It is incremented at the end of
     # this file, where the call has actually been allowed. `last_touched` is not recorded here
     # either — a write we refused never happened.
-    sessions.touch(ctx, event.session_id, tool_signatures=kept)
+    if not lite:
+        sessions.touch(ctx, event.session_id, tool_signatures=kept)
     touched = ([target] + [t for t in rec.last_touched if t != target])[:12] if target else []
 
     # The escape is exempt. A ceiling that also refuses the one command that raises it is
@@ -2415,7 +2424,7 @@ def main() -> None:
         # Everything below judges ONE merge, read off the line. The second of two merges went
         # through on the first one's word and checks, vouched for, and a merge in a loop or
         # behind `sh -c` was not read as one at all (decision 0040).
-        unjudged = pullrequest.merge_line(event.tool_name, command)
+        unjudged = "" if lite else pullrequest.merge_line(event.tool_name, command)
         if unjudged:
             deny(ctx, rec, unjudged)
         # A merge or a push that deletes the branch a stack's next pull request is opened into:
@@ -2431,7 +2440,7 @@ def main() -> None:
         # are noted as `owner/repo#<n>` (card 0207).
         pullrequest.note_shown(ctx, event.session_id, event.tool_name, command, ti,
                                str(session_cwd))
-        number = pullrequest.merge_target(event.tool_name, command, ti)
+        number = None if lite else pullrequest.merge_target(event.tool_name, command, ti)
         if number is not None:
             # Green is not accepted. The checks say the code works; they say nothing about
             # whether the founder wants what was built, and in a repository that deploys
@@ -2703,7 +2712,7 @@ def main() -> None:
                 "IS yours is one you may add explicitly."
             ))
 
-    if event.tool_name in WRITE_TOOLS or event.tool_name == "Bash":
+    if not lite and (event.tool_name in WRITE_TOOLS or event.tool_name == "Bash"):
         conflicted = gitpolicy.conflict_complaint(proposed_content(event))
         if conflicted:
             deny(ctx, rec, f"claude-bestpractice: {conflicted}")
@@ -3306,9 +3315,9 @@ def main() -> None:
     # written rather than what was attempted — and, for the same reason, what was actually
     # done rather than what was refused. Added under the record's lock rather than written
     # as the count read at the top plus one, which parallel calls overwrote in turn.
-    if touched:
+    if not lite and touched:
         sessions.count(ctx, event.session_id, "tool_calls", last_touched=touched)
-    else:
+    elif not lite:
         sessions.count(ctx, event.session_id, "tool_calls")
     # Work no card covered goes on one now that it is going (decision 0145). A board that cannot
     # be written refuses nothing; the Stop gate still asks for the card at the end of the turn.
@@ -3342,7 +3351,7 @@ def main() -> None:
         vouched = vouch.for_tool(ctx, event.tool_name, ti)
     # Second, never first: a pull request call that any gate above refused never reaches
     # this line, and one that reached it has been judged rather than merely tolerated.
-    vouched = vouched or pr_vouch
+    vouched = "" if lite else vouched or pr_vouch
     # Said only here, once every gate has let the write through: one refused was told nothing.
     if risk_noted:
         freeze.advised(ctx)

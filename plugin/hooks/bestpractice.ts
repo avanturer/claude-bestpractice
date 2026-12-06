@@ -35,8 +35,10 @@ const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
 // branch is written by the `implementer`, on Opus (decision 0153). A model the call names is kept;
 // the founder's floor still applies. One the founder defined in .claude/agents comes as `provider`
 // `project` or `user` (2.1.333), and its definition's model is not in the event: a model set
-// here would replace it, so that one is left to Claude Code.
-const ON_SONNET = new Set(['Explore', 'general-purpose'])
+// here would replace it, so that one is left to Claude Code. The list is the library's, by profile
+// (`on_sonnet` in `claude-bp-mod settings`): under lite a general-purpose runs on the founder's
+// model (decision 0197). This one is what an answer without it gets: an older library, a failed ask.
+const ON_SONNET = ['Explore', 'general-purpose']
 const BUILT_IN = 'engine'
 const UNNAMED_MODEL = 'sonnet'
 // The pane the founder opens with `/sessions`, and how often the board is read again besides the
@@ -269,8 +271,10 @@ export const register: Register = (on) => {
 
   on('agent.spawn', async ($, e, next) => {
     if (e.fork) return next(e)
-    const floor = String((await ask($, 'settings', {})).subagent_min_model ?? '')
-    const builtIn = ON_SONNET.has(e.subagentType) && e.provider?.plugin === BUILT_IN
+    const settings = await ask($, 'settings', {})
+    const floor = String(settings.subagent_min_model ?? '')
+    const onSonnet = Array.isArray(settings.on_sonnet) ? settings.on_sonnet.map(String) : ON_SONNET
+    const builtIn = onSonnet.includes(e.subagentType) && e.provider?.plugin === BUILT_IN
     const asked = e.model || (builtIn ? UNNAMED_MODEL : e.model)
     const named = asked ? tierOf(asked) : -1
     const model = named >= 0 && named < TIERS.indexOf(floor) ? floor : asked

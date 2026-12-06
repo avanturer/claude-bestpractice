@@ -347,6 +347,26 @@ def apply(ctx: GitContext, test_command: list[str], home: Path | None = None) ->
     return found
 
 
+def withdraw(ctx: GitContext, home: Path | None = None) -> str:
+    """Take this repository's facts out of the founder's settings: what a start under lite does
+    (decision 0197), and the repair for a block left from when the plugin ran here as full. Only
+    entries carrying this repository's marker; another repository's block and the founder's own
+    lines are carried through. A full start writes them back. "" when there was nothing to take."""
+    settings = for_update(home)
+    auto = (settings or {}).get("autoMode")
+    if settings is None or not isinstance(auto, dict) or _would_be_an_accident(ctx, home):
+        return ""
+    mark = marker(ctx)
+    entries = _entries(settings, ENVIRONMENT)
+    kept = [line for line in entries if not line.startswith(mark)]
+    if len(kept) == len(entries):
+        return ""
+    auto[ENVIRONMENT] = kept
+    write(settings, home)
+    return (f"\nauto-mode policy: took out {len(entries) - len(kept)} fact(s) about this repository; "
+            "lite keeps none, and a full start writes them back.")
+
+
 def refresh(ctx: GitContext, test_command: list[str], home: Path | None = None) -> tuple[str, str]:
     """Bring the generated facts up to date here, and say what changed. Usually silent.
 

@@ -27,7 +27,7 @@ from claude_bestpractice import hostos  # noqa: E402
 _upgrade.handover(Path(__file__))
 
 from claude_bestpractice import __version__, board, ci, conflicts, defects, delivery, hookio, knowledge, onboard, pullrequest  # noqa: E402
-from claude_bestpractice import config, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, spend, startup, upgrade, vouch  # noqa: E402
+from claude_bestpractice import config, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, spend, startup, store, upgrade, vouch  # noqa: E402
 from claude_bestpractice.gitctx import GitError, resolve, resolve_for_cli  # noqa: E402
 
 BOLD = "\033[1m" if sys.stdout.isatty() else ""
@@ -721,6 +721,44 @@ def cmd_set(ctx, key: str, value: str) -> int:
     return 0
 
 
+def cmd_profile(ctx, name: str) -> int:
+    """Show the clone's profile, or switch it to `name` (decision 0197).
+
+    One Tier B file and nothing else: config.json, the cards, the trees and the pull requests stay
+    as they are, so switching back finds them where they were. From a terminal the founder types in
+    it needs no word. Under Claude Code, where the plugin is on, the founder's own line `profile
+    lite` or `profile full` is the key, spent by the switch it allowed, as `claude-bp set` spends
+    a switch's: lite takes the Stop gate off, which is the session's to want and the founder's to
+    give. `CLAUDECODE` is the sign, though an IDE's own terminal carries it too: there the founder
+    says the line once. Where the plugin is off, nothing is enforced, so nothing is asked for.
+    """
+    if not name:
+        print(f"profile: {config.profile(ctx)}")
+        return 0
+    if os.environ.get("CLAUDECODE") and config.enforcing(ctx)[0] \
+            and config.asked_for(ctx, config.PROFILE) != name:
+        print(f"the founder has not asked for profile {name}.", file=sys.stderr)
+        print(f"  Ask them, and one line back is enough: `profile {name}`.", file=sys.stderr)
+        print("  The profile decides which gates run, so it is the founder's to switch, not this "
+              "session's.", file=sys.stderr)
+        return 1
+    store.write_json(store.tier_b(ctx, config.PROFILE_FILE), {config.PROFILE: name})
+    config.clear_switch(ctx, config.PROFILE)
+    print(f"profile: {name}")
+    if name == config.LITE:
+        left = sorted((row for row in pullrequest._records(ctx).values()
+                       if row.get("state") == pullrequest.OPEN),
+                      key=lambda row: str(row.get("branch") or ""))
+        for row in left:
+            number = f"#{row['number']}" if row.get("number") else "(no number yet)"
+            print(f"  {number} {row.get('branch') or ''}: no merge gate under lite; merging it is "
+                  "the founder's")
+        print("  lite: no worktree for the main session, no checks or demands at the Stop, no merge "
+              "gate. Cards, the planner, frozen tests and agent trees stay. `claude-bp profile "
+              "full` brings the rest back.")
+    return 0
+
+
 def cmd_statusline(install: bool) -> int:
     """Show, or wire in, the one route by which this session learns its own limits.
 
@@ -1050,6 +1088,10 @@ def main() -> int:
                       "worktree, staged for its next commit")
     sub.add_parser(
         "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
+    profiled = sub.add_parser(
+        "profile", help="show the clone's profile, or switch it: lite keeps the orchestration and "
+                        "drops what costs time, full is everything")
+    profiled.add_argument("name", nargs="?", default="", choices=("", "lite", "full"))
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")
     switch.add_argument("key", help="a config key, e.g. leases_enabled")
@@ -1108,6 +1150,8 @@ def main() -> int:
         return cmd_rules(ctx, args.since, args.accept_dropped, args.probe, args.rule)
     if args.command == "set":
         return cmd_set(ctx, args.key, args.value)
+    if args.command == "profile":
+        return cmd_profile(ctx, args.name)
     if args.command == "policy":
         return cmd_policy(ctx, args.apply)
     return cmd_status(ctx)

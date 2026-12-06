@@ -45,13 +45,15 @@ def main() -> None:
     # budget that three to eight parallel sessions spend like a small team. `ensure`, not
     # `install`: a founder who switched the gate off in this clone said so, and `install`
     # clears that — a repository set up again is not one that asked for the hook back.
-    hook_installed, hook_note = ci.ensure(ctx)
+    # Under lite neither is set up (decision 0197): no pre-push hook, no auto-mode facts.
+    lite = config.profile(ctx) == config.LITE
+    hook_installed, hook_note = (False, "") if lite else ci.ensure(ctx)
 
     # Told to auto mode once, here, because this is the derivation moment for everything
     # else too. Facts about this repository only — never a grant — so this cannot widen
     # what may proceed unattended, and the founder's own rules are carried through
     # untouched (#113).
-    written_policy = policy.apply(ctx, config.load(ctx).test_command)
+    written_policy = policy.Delta() if lite else policy.apply(ctx, config.load(ctx).test_command)
 
     lines = ["claude-bestpractice is set up."]
     if hook_installed:

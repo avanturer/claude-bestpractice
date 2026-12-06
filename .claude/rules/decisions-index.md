@@ -17,3 +17,5 @@
 - [0195] The empty-Poll guard waits while a script the session started this turn still runs — `.claude/decisions/0195-the-empty-poll-guard-waits-while-a-script-the-session-starte.md`
 - [0196] The digest leaves whole a Bash output a REPL script made — `.claude/decisions/0196-the-digest-leaves-whole-a-bash-output-a-repl-script-made.md`
 - ... 161 older, see `.claude/decisions/`
+- [0197] A clone runs lite or full, and lite keeps the orchestration and drops what costs time — `.claude/decisions/0197-a-clone-runs-lite-or-full-and-lite-keeps-the-orchestration-a.md`
+- ... 160 older, see `.claude/decisions/`

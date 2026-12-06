@@ -402,6 +402,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp database --orphans` | 列出服务器上本克隆为已删除的 worktree 记录过的数据库，并给出每个的 `drop database` 语句；另行列出仅按本克隆命名方式命名、本地无记录的数据库（同名克隆在同一服务器上也这样命名），不给删除语句；自身不删除任何数据库。没有 `psql` 时，`--python <解释器>` 通过该解释器的 `psycopg` 或 `psycopg2` 列出，并直接给出指向装有驱动的 virtualenv 的命令 |
 | `claude-bp rules` | 每个指令文件在每一轮中的开销（你的、`~/.claude/rules`、按加载部分计算的 MEMORY.md），以及作用范围的问题；`--since <commit>` 列出每一行消失或移动的内容，`--probe` 让无头会话验证每条限定范围的规则是否真的加载 |
 | `claude-bp set` | 修改你用自己的话要求过的 gate 开关 |
+| `claude-bp profile [lite\|full]` | 显示或切换本克隆的 profile：lite 保留编排，去掉耗时的部分 |
 | `claude-bp policy` | 告诉 auto mode 这个仓库是什么；指出已经不再生效的规则 |
 | `claude-bp statusline` | 让会话看到账号自身用量上限的桥梁 |
 | `claude-bp doctor` | 通过尝试一个已知的坏动作来证明每个 gate 有效 |
