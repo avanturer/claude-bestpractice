@@ -4,7 +4,7 @@
 
 **为同时运行多个 Claude Code 会话的产品开发提供记忆、协同与强制约束。**
 
-[![version](https://img.shields.io/badge/version-2.32.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.32.1-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#已验证)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#已验证)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#运行要求)
@@ -417,6 +417,10 @@ claude-bp-ci off        # 移除 pre-push 钩子
 | `claude-bp-report` | 本仓库里这个插件的缺陷；`defect "…"` 记录一次拦错的门禁 |
 
 在会话中：`/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:review`
+
+每个项目的主会话都运行插件的 **Orchestrator** 输出样式（`plugin/output-styles/orchestrator.md`，强制启用，
+保留编码指令）：主会话负责主导与整合，具体工作交给 planner、implementer、independent reviewer、`Explore`
+和 web-researcher（决策 0198）。每次请求约 560 tokens，与 400 的上限分开计算。
 
 ## 各个 Gate
 

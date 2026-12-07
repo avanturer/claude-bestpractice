@@ -3,9 +3,9 @@
 The founder, 06.12.2026: «главное правило в лайт режиме просто повысить QoL и качество в целом с
 помощью аркестрации и самыз базовых идей который в плагине, нагараживать туда все не нужно»; «реши
 без опыта блен просто должна быть такая же оркестрация как в full без траты времени на лишнее, ведь в
-фул как то все само вызывается и главная сессия сама оркестрирует». Lite keeps the cards (claimed on
-a write), the ledger on the board, the planner and its frozen tests, the implementer, the subagent
-brief (card 0223 holds what changes in it) and the planner-first line on a risky path, and every
+фул как то все само вызывается и главная сессия сама оркестрирует». Lite keeps the cards (made and
+claimed by the session or the planner; since card 0230 a write claims none), the ledger on the
+board, the planner and its frozen tests, the implementer, the subagent brief (card 0223 holds what changes in it) and the planner-first line on a risky path, and every
 agent tree as full furnishes it. It takes away the Stop gate's judging (no run of the checks, nothing
 demanded), the merge gate and `protect_trunk`, the main session's own worktree and the held-file
 wording (its leases are card 0222's), conflict markers, what was tried, the safety net, the pre-push
@@ -168,7 +168,7 @@ class TestTheMainSessionUnderLite(LiteCase):
         under_full = self.before_it_writes("src/app.py", "S")
         self.assertEqual("deny", self.hook_decision(under_full), under_full.stdout)
 
-    def test_it_writes_in_the_main_checkout_on_a_card_and_hears_of_the_planner_on_a_risky_path(self):
+    def test_it_writes_in_the_main_checkout_on_no_card_and_hears_of_the_planner_on_a_risky_path(self):
         self.lite()
         said = self.started()
         self.asked("Add a login screen")
@@ -178,7 +178,9 @@ class TestTheMainSessionUnderLite(LiteCase):
         self.assertNotIn(WORKTREE_LINE, said)
         self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout)
         told = context_of(proc)
-        self.assertIn("is on card", told, "the write was put on no card")
+        # The founder, 07.12: «Зачем карточки вообще в lite? Почини» — a write claims no card (card 0230).
+        self.assertNotIn("is on card", told, "the write was put on a card")
+        self.assertEqual([], plan.load_all(self.ctx()), "a card was made for the write")
         self.assertIn("bestpractice:planner", told, "the planner-first line was not said")
         self.assertEqual([], self.made_for_sessions())
 

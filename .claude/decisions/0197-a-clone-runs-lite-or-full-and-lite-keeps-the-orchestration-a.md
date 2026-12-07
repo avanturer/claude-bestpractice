@@ -9,17 +9,19 @@ date: 2026-12-06
 call; no file, bad JSON or another name is full). `claude-bp profile lite|full` writes that file only; under
 Claude Code with the plugin on it needs the founder's line `profile lite|full`, spent on use (0006). "Under
 Claude Code" is 0184's test, shared with `claude-bp-ci off` (`claude_process.under_claude_code`). pre-tool
-refuses the spellings `shellcmd` reads early (`profiles_switched`); `profile.json` is guarded Tier B state.
+refuses the spellings `shellcmd` reads early (`profiles_switched`), where only `config.PROFILES` name a
+profile, read past redirections: `profile 2>&1` or `| head` is a look (card 0229). `profile.json` is guarded.
 The switch to lite names the open pull requests it leaves without the merge gate (card 0220).
-**Lite keeps full's orchestration** (cards claimed on a write, the board, planner and frozen tests, the
-implementer's furnished agent tree, the planner-first line, secret scan, plugin state, `+release`,
-`+migration`) **and drops what costs time**: the Stop judges nothing (agents' spent trees still go); no merge
-gate, `protect_trunk`, main-session worktree, conflict markers, "already tried", held-file wording, safety
-net, vouch, digest or init request; no auto-mode facts (a lite start takes this repository's out); no pre-push
-hook installed (one already installed stays); a general-purpose agent runs on the founder's model
-(`on_sonnet`). Nothing is added (card 0221). Under lite pre-tool and the Stop read the session record and
-write none of it, and take no lease; every gate still fails closed on a crash (card 0222). The profile
-outranks config.json for what lite drops (`config._LITE_TAKES_OFF`).
+**Lite keeps full's orchestration** (cards, made and claimed by the session or planner, the board, frozen
+tests, the implementer's furnished agent tree, the planner-first line, secret scan, plugin state, `+release`,
+`+migration`) **and drops what costs time**: a write claims no card (card 0230, the founder 07.12: «Зачем
+карточки вообще в lite?»); the Stop judges nothing (agents' spent trees still go); no merge gate,
+`protect_trunk`, main-session worktree, conflict markers, "already tried", held-file wording, safety net,
+vouch, digest or init request; no auto-mode facts (a lite start takes this repository's out); no pre-push hook
+installed (one already installed stays); a general-purpose agent runs on the founder's model (`on_sonnet`).
+Both profiles carry the Orchestrator output style (decision 0198), the one thing added. Under lite pre-tool and the Stop read the session record and write none of it,
+and take no lease; every gate still fails closed on a crash (card 0222). The profile outranks config.json for
+what lite drops (`config._LITE_TAKES_OFF`).
 
 ## Why
 The founder, 06.12: «просто должна быть такая же оркестрация как в full без траты времени на лишнее»; «в fuddy
