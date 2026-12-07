@@ -3277,8 +3277,9 @@ def main() -> None:
         # `claim` and wrote again, 154 times in a month; the gate claims instead, once the call has
         # passed every gate below: the card it holds names the path, else the card the founder's
         # message opened, else one titled from that message. A git command that changes the
-        # repository and writes no file is work the same way, on the whole tree.
-        if cfg.require_task and rec.task_statement:
+        # repository and writes no file is work the same way, on the whole tree. Not under lite: there
+        # cards are made and claimed by the session or the planner, never by a write (card 0230).
+        if cfg.require_task and rec.task_statement and not lite:
             if writing_now or _lands_beside(ctx, absolute):
                 to_claim = _owed_a_card(ctx, event.session_id, absolute) or None
             if to_claim is None and event.tool_name == "Bash" \

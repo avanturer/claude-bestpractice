@@ -55,6 +55,18 @@ class LiteCards(LiteCase):
 
 class TestAWriteUnderLite(LiteCards):
 
+    def test_a_write_after_the_founders_ask_claims_no_card(self):
+        self.started(SESSION)
+        self.asked("Add a login screen", SESSION)
+
+        proc = self.before_it_writes("app/core.py", SESSION)
+
+        self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout)
+        self.assertNotIn("is on card", context_of(proc), proc.stdout)
+        self.assertEqual([], plan.load_all(self.ctx()), "a card was made for the write")
+        self.write("app/core.py", "def old():\n    return 3\n")
+        self.assertNotIn("card", self.stopped().stdout.lower())
+
     def test_a_write_with_no_card_is_not_refused_and_nothing_asks_for_one(self):
         self.started(SESSION)
         proc = self.before_it_writes("app/core.py", SESSION)
