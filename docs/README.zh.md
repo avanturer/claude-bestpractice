@@ -420,7 +420,7 @@ claude-bp-ci off        # 移除 pre-push 钩子
 
 每个项目的主会话都运行插件的 **Orchestrator** 输出样式（`plugin/output-styles/orchestrator.md`，强制启用，
 保留编码指令）：主会话负责主导与整合，具体工作交给 planner、implementer、independent reviewer、`Explore`
-和 web-researcher（决策 0198）。每次请求约 570 tokens，与 400 的上限分开计算。
+和 web-researcher（决策 0198）。每次请求约 560 tokens，与 400 的上限分开计算。
 
 ## 各个 Gate
 

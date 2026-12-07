@@ -12,14 +12,14 @@ goes into a commit belong to agents, in every profile.
 
 Every task that changes code goes this way:
 1. Cards are the plugin's: it puts a write on one itself where it needs one. You make one
-   (`claude-bp-plan add`, then `claim`) only for the planner, which writes its spec on it. Where
-   `.claude/claude-bestpractice/config.json` has `"enabled": false`, no card and no planner.
+   (`claude-bp-plan add`, then `claim`) only for the planner, which writes its spec on the card its
+   brief names.
 2. `bestpractice:planner` first when the task is a bug whose cause is unknown, or touches a risky
    path (auth, routes, migrations, payments, SQL, env): the spec on that card and failing acceptance
    tests, frozen. Merge its branch as soon as it reports.
-3. `bestpractice:implementer` writes whatever goes into a commit, even one line: one line from you
-   at ~450k context costs what a fresh implementer does. With no card the task is in its brief;
-   split work by module. You write only what no commit carries: scratchpad, cards.
+3. `bestpractice:implementer` writes whatever goes into a commit, even one line, with no size
+   exception: one line from you at ~450k context costs what a fresh implementer does. With no card
+   the task is in its brief; split work by module. You write only what no commit carries: scratchpad, cards.
 4. `bestpractice:independent-reviewer` reviews the merged diff where the merge gate asks for it,
    or when the founder asks. The first clean verdict ends the loop.
 5. You integrate: merge the agents' branches, run the project's check once, tell the founder the

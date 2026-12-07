@@ -3,7 +3,6 @@
 ## v2.32.2
 
 - **The implementer takes its brief as the spec when no card is named** (card 0233): `plugin/agents/implementer.md` reads a card first when the brief names one; with none, the brief is the spec, as the Orchestrator style (decision 0198) briefs it unless the planner ran. Model and effort stay opus/high. Nothing stored, no repair.
-- **The Orchestrator style makes no card and runs no planner where the plugin is off** (card 0232 review, decision 0016): where `.claude/claude-bestpractice/config.json` has `"enabled": false`, step 1 says no card and no planner; the agents still do the work. The start block is the same under `enabled off`, so the style names the file. ~570 tokens a request. Nothing stored, no repair.
 
 ## v2.32.1
 
