@@ -129,6 +129,17 @@ class TestNoCommandReadsTheTranscript(unittest.TestCase):
                     wrong.setdefault(str(path.relative_to(REPO_ROOT)), []).append(node.lineno)
         self.assertEqual({}, wrong, "hand a reader event.transcript_path or transcript_path")
 
+    def test_a_reader_let_off_returns_no_text(self):
+        """Each entry of `NOT_A_FOUNDER_WORD_READER` names a function that exists and returns a
+        place and a time, so an entry cannot outlive what made it safe."""
+        from claude_bestpractice import hookio
+
+        self.assertEqual(("", 0.0), hookio.last_place(""))
+        for module, name in NOT_A_FOUNDER_WORD_READER:
+            self.assertEqual("tuple[str, float]",
+                             getattr(__import__(f"claude_bestpractice.{module}",
+                                                fromlist=[name]), name).__annotations__["return"])
+
     def test_only_a_hook_gate_names_the_events_transcript(self):
         gates = _hook_gates()
         self.assertIn("pre-tool", gates)
@@ -146,14 +157,23 @@ def _hook_gates() -> set[str]:
     return gates | ({"evidence-gate"} if "evidence-gate-after-the-turn" in gates else set())
 
 
+# Readers of a transcript that never read a founder's word, each with the decision that says why.
+# A forged transcript cannot speak for the founder through these: what they return is no text.
+NOT_A_FOUNDER_WORD_READER = {
+    ("hookio", "last_place"): "decision 0199: returns only a cwd and a time, for where a chat's "
+                              "shell is; found by the chat's id, it says nothing the founder said",
+}
+
+
 def _transcript_readers() -> dict[tuple[str, str], int]:
     """(module, function) -> the position of its `transcript_path` parameter, for every function
-    of the library that takes one (a class: its constructor's, `self` not counted)."""
+    of the library that takes one (a class: its constructor's, `self` not counted), but the ones
+    `NOT_A_FOUNDER_WORD_READER` names."""
     readers = {}
     for path in sorted((REPO_ROOT / "plugin" / "lib").rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = _parameters(node)
-            if "transcript_path" in names:
+            if "transcript_path" in names and (path.stem, node.name) not in NOT_A_FOUNDER_WORD_READER:
                 readers[(path.stem, node.name)] = names.index("transcript_path")
     return readers
 
