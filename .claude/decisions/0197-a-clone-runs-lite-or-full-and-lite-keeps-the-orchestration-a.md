@@ -9,7 +9,8 @@ date: 2026-12-06
 call; no file, bad JSON or another name is full). `claude-bp profile lite|full` writes that file only; under
 Claude Code with the plugin on it needs the founder's line `profile lite|full`, spent on use (0006). "Under
 Claude Code" is 0184's test, shared with `claude-bp-ci off` (`claude_process.under_claude_code`). pre-tool
-refuses the spellings `shellcmd` reads early (`profiles_switched`); `profile.json` is guarded Tier B state.
+refuses the spellings `shellcmd` reads early (`profiles_switched`), where only `config.PROFILES` name a
+profile, read past redirections: `profile 2>&1` or `| head` is a look (card 0229). `profile.json` is guarded.
 The switch to lite names the open pull requests it leaves without the merge gate (card 0220).
 **Lite keeps full's orchestration** (cards claimed on a write, the board, planner and frozen tests, the
 implementer's furnished agent tree, the planner-first line, secret scan, plugin state, `+release`,

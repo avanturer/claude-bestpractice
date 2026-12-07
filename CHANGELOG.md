@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.32.1
+
+- **A redirect or a pipe after `claude-bp profile` is not a profile name** (card 0229, decision 0197): a fuddy session's `(claude-bp profile 2>&1 || ls …/bin | head); cat .git/claude-bestpractice/profile.json` was refused on 06.12 (~23:58 мск) with "the founder has not asked for profile 2": the shell reader hands `2>&1` on as `2`, `>&`, `1`, and pre-tool took the first word after `profile` for a name. Only `lite` and `full` now name a profile, read from the words the program receives (redirections and their targets gone), and in the by-words reading of a line the shell reader cannot parse, only as a whole word. A look at the profile however redirected or piped passes; `claude-bp profile lite` in every shape, redirected or piped too, still needs the founder's line. Nothing stored, no repair.
+
 ## v2.32.0
 
 - **On Windows a closed session leaves OTHER LIVE SESSIONS at once** (card 0225, decision 0192): every Windows record was stamped with the hook's bash.exe, whose death proves nothing, so a closed chat stood on the board until the 36 h ceiling (the founder's Windows clone showed "OTHER LIVE SESSIONS (10)" on 28.11, ror2_mods "(2)" on 30.11). A hook there now records the CLI `CLAUDE_PID` names when Claude Code's registry lists it under this conversation (`CLAUDE_CODE_SESSION_ID`), with the start Windows gives it (GetProcessTimes' creation FILETIME, as Claude Code writes `procStart`) and on this machine (`pidDomain` `win32:<host lower-cased>`); anything unconfirmed stays as before, and where Windows will not answer nothing is declared dead. Linux, WSL and macOS unchanged. No repair: a running session's record takes its CLI at its next hook; ones gone before the upgrade age out at the ceiling.
