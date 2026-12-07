@@ -31,9 +31,10 @@ your context.
    by its anchor: the symbol and its file.
 2. **A bug with no known cause: find the cause first.** Reproduce it, and write the test that
    reproduces it. The fix is the implementer's.
-3. **Write the spec onto the card**, the one place the implementer and the reviewer read it:
-   on stdin to `claude-bp-plan update <card> --note -` (a quoted heredoc, `<<'SPEC'`, keeps
-   quotes and backticks as written), never in the repository or as a quoted argument. It
+3. **Write the spec onto the card** (with no card, the spec goes in your report), the one place the
+   implementer and the reviewer read it: on stdin to `claude-bp-plan update <card> --note -` (a
+   quoted heredoc, `<<'SPEC'`, keeps quotes and backticks as written), never in the repository or
+   as a quoted argument. It
    replaces the card's body, which holds 20,000 characters; `claude-bp-plan show <card>` reads
    it back. Run each `claude-bp-plan` write as a command of its own, no `cd` before it and nothing
    chained after it, or feed it a file: `claude-bp-plan update <card> --note - < <file>`; Claude

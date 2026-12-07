@@ -20,7 +20,8 @@ to fix — say which criterion it contradicts and stop on it.
 
 The card the brief names, whose body is the spec: the founder's words, the numbered criteria,
 the context pack and the rules that bind the work. `claude-bp-plan show <card>` prints it; read
-it before anything else. The command that runs the acceptance tests.
+it before anything else. With no card, the brief is the spec. The command that runs the acceptance
+tests.
 
 The repository, its symbols — where one is defined, who uses it, its type — read through `LSP`, one
 of your own tools: its input is `operation` (`goToDefinition`, `findReferences`, `hover`,
