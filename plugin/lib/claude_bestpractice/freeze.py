@@ -226,13 +226,18 @@ def unplanned_risk(ctx: GitContext, writing: list[str]) -> str:
     """What a write of `writing` (this tree's paths) to a risky place, as `mergecheck.risky_places`
     names one, is told where no freeze stands in the tree and the tree was not told before; ""
     otherwise. Advisory: the founder's defaults put `bestpractice:planner` first there, and
-    nothing refuses a session that writes the code itself (#428)."""
-    from . import mergecheck
+    nothing refuses a session that writes the code itself (#428). Under lite, which keeps no cards
+    and no freeze, it names the planner alone (card 0236)."""
+    from . import config, mergecheck
 
     places = mergecheck.risky_places(dict.fromkeys(writing, 0), ctx)
     if not places or _advised(ctx) or records(ctx):
         return ""
     kind, paths = next(iter(places.items()))
+    if config.profile(ctx) == config.LITE:
+        return (f"{paths[0]} is a risky path ({kind}). On a risky path the founder's defaults put "
+                "`bestpractice:planner` before the code: the spec from their words, the criteria and "
+                "failing acceptance tests. Said once for this tree; nothing is refused.")
     return (f"{paths[0]} is a risky path ({kind}), and no acceptance tests are frozen in this "
             "tree. On a risky path the founder's defaults put `bestpractice:planner` before the "
             "code: the spec from their words, the criteria and failing acceptance tests, frozen "
@@ -487,13 +492,22 @@ def show(ctx: GitContext, session_id: str = "") -> tuple[int, list[str]]:
     return 0, lines
 
 
+LITE_FREEZES_NOTHING = ("nothing frozen: lite keeps no frozen tests, since the merge gate that reads "
+                        "them is off")
+
+
 def freeze(ctx: GitContext, card: str, named: list[str], refactor: bool,
            session_id: str) -> tuple[int, list[str]]:
     """Freeze `named` (or the tests changed since the baseline that no other card holds) for
     `card`, once they fail now — or, with `refactor`, pass on the untouched baseline code. Where
     a standing freeze of `card`, in any tree, holds every one of them and each keeps what its
     frozen version asserts, they are frozen again at their new blobs, unrun. Writes this card's
-    file only; another card's freeze is never replaced. Nothing is written on refusal."""
+    file only; another card's freeze is never replaced. Nothing is written on refusal, nor under
+    lite, whose merge gate, the one reader of a freeze, is off (card 0236)."""
+    from . import config
+
+    if config.profile(ctx) == config.LITE:
+        return 0, [LITE_FREEZES_NOTHING]
     task, others = _beside(ctx, card)
     if task is None:
         return 1, [f"no open card {card} is on the board. A freeze belongs to the card whose "

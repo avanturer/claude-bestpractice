@@ -2,6 +2,7 @@
 
 ## v2.32.2
 
+- **Lite keeps no cards** (card 0236, decision 0197): the founder, 07.12: «lite режим без карточек». Under lite `claude-bp-plan add` makes no card and says in one line that the task goes in the agent's brief; `claude-bp freeze <card> …` freezes nothing and says in one line that its reader, the merge gate, is off (both exit 0); the risky-path line names `bestpractice:planner` without card or freeze words; `plugin/agents/planner.md` puts the spec in its report when there is no card. Cards and freezes made under full stay, and the other plan commands work on them, for a switch back. Full is byte-identical. Nothing stored, no repair.
 - **The implementer takes its brief as the spec when no card is named** (card 0233): `plugin/agents/implementer.md` reads a card first when the brief names one; with none, the brief is the spec, as the Orchestrator style (decision 0198) briefs it unless the planner ran. Model and effort stay opus/high. Nothing stored, no repair.
 
 ## v2.32.1
