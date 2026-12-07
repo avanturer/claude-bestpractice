@@ -731,7 +731,9 @@ def _act_place(line: str) -> str:
     if entry.get("type") == "assistant":
         return _calls_place(entry)
     items = _content_kinds(entry)
-    if entry.get("type") == "user" and not entry.get("isMeta") and items and "tool_result" not in items:
+    # A compaction's summary (`isCompactSummary`, auto or `/compact`) is Claude Code's, not the chat's.
+    if entry.get("type") == "user" and not entry.get("isMeta") and not entry.get("isCompactSummary") \
+            and items and "tool_result" not in items:
         return _where_the_shell_is(entry["cwd"])
     return ""
 
@@ -751,21 +753,44 @@ def _calls_place(entry: dict) -> str:
 
 
 def acted_in(event: HookEvent) -> str:
-    """Where a call acts, read off the call: the tree of the file a write tool names, else where
-    the `cd`s its shell line starts with take it, else the shell's directory, each in a
-    repository a session works in (`placed`'s own readings); "" for none. `placed` asks the
-    shell first, for the rules of the tree it stands in judge the call; this asks what the call
-    touches first, for the transcript's `cwd` on a REPL script's call is the chat's, whatever
-    directory that call's hooks were handed."""
+    """Where a call acts, read off the call: the tree of the first path it writes or deletes
+    (`written_by`) or a `git -C` points git at, else where the `cd`s its shell line starts with
+    take it, else the shell's directory, each in a repository a session works in (`placed`'s own
+    readings); "" for none. `placed` asks the shell first, for the rules of the tree it stands in
+    judge the call; this asks what the call touches first, for the transcript's `cwd` on a REPL
+    script's call is the chat's, whatever directory that call's hooks were handed."""
+    from . import shellwrites
+
     cwd = event.cwd
-    named = str(event.tool_input.get("file_path") or "") if event.tool_name in WRITE_TOOLS else ""
-    target = Path(cwd, os.path.expanduser(named))
-    if named and target.is_absolute():
-        written = _where_it_writes([target])
-        if written:
-            return written
+    if not cwd:
+        return ""
+    touched = written_by(event, cwd)
+    if event.tool_name == "Bash":
+        touched += shellwrites.git_directories(str(event.tool_input.get("command") or ""), Path(cwd))
     moved = _moved_to(event, cwd)
-    return (moved and _where_the_shell_is(moved)) or _where_the_shell_is(cwd)
+    return _where_it_writes(touched) or (moved and _where_the_shell_is(moved)) or \
+        _where_the_shell_is(cwd)
+
+
+def written_by(event: HookEvent, cwd: str) -> list[Path]:
+    """The absolute paths this call writes or deletes, as pre-tool's rules read them: a write
+    tool's `file_path`, a shell line's redirects, `tee`, `sed -i`, removals, copies and moves
+    (`shellwrites.writes`). From outside every repository, the first of them in one places the
+    call there (`placed`).
+
+    Read off the shell alone, a session left standing in `/home/user` was outside every rule:
+    `rm <tree>/.claude/claude-bestpractice/failing-suite.json` went through, and a merge with the
+    GitHub tool was judged by nothing, which is how 2.4.1's own release merged over a red record.
+    """
+    from . import shellwrites
+
+    given = event.tool_input
+    if event.tool_name in WRITE_TOOLS and given.get("file_path"):
+        target = shellwrites.resolve(Path(cwd), str(given["file_path"]))
+        return [target] if target else []
+    if event.tool_name == "Bash":
+        return shellwrites.writes(str(given.get("command", "")), Path(cwd))[0]
+    return []
 
 
 def _content_kinds(entry: dict) -> set[str]:

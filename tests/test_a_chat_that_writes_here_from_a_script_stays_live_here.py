@@ -80,6 +80,33 @@ class TestAScriptThatWritesHereKeepsItLiveHere(ScriptLines):
         self.delivered(self.own, self.after + 0.002)
         self.assertIn(self.rec.session_id, self.live())
 
+    def test_a_shell_line_that_writes_here_by_path(self):
+        """A redirect, `tee`, a copy, a move: pre-tool's reading of where a shell line writes."""
+        for command in (f"echo x > {self.repo / 'out.txt'}", f"date | tee {self.repo / 'out.txt'}",
+                        f"cp notes.txt {self.repo / 'notes.txt'}", f"mv a.txt {self.repo}/b.txt"):
+            with self.subTest(command=command):
+                self.its_call(self.own, self.after, "Bash", {"command": command})
+                self.delivered(self.own, self.after + 0.002)
+                self.assertIn(self.rec.session_id, self.live())
+
+    def test_git_pointed_here_with_dash_c(self):
+        self.its_call(self.own, self.after, "Bash", {"command": f"git -C {self.repo} commit -qm x"})
+        self.delivered(self.own, self.after + 0.002)
+        self.assertIn(self.rec.session_id, self.live())
+
+    def test_a_compaction_summary_is_no_act(self):
+        """Claude Code's summary after a compaction, auto or `/compact`, is a user line it marks
+        `isCompactSummary` (measured in chats 808dde12 and 8c1fb747 on 2.1.337): not the chat's
+        prompt, whatever the shell's directory on it."""
+        self.its_call(self.own, self.after, "Write",
+                      {"file_path": str(self.repo / "work.py"), "content": "x = 1\n"})
+        self.line(self.own, self.after + 1, "system", subtype="compact_boundary",
+                  compactMetadata={"trigger": "auto"})
+        self.line(self.own, self.after + 1.1, "user", isCompactSummary=True,
+                  isVisibleInTranscriptOnly=True, message={
+                      "role": "user", "content": "This session is being continued from a previous one."})
+        self.assertIn(self.rec.session_id, self.live())
+
     def test_its_next_script_is_no_act_before_its_calls(self):
         """The next REPL call and its Poll name no place: what the script does is its act."""
         self.its_call(self.own, self.after, "Write",

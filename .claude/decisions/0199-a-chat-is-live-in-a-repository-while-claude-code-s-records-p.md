@@ -9,12 +9,12 @@ A record of repository X that every earlier test finds live is **not live** (`se
 `is_live`) when all three hold: the registry entry speaking for the chat (`_entry_of`: the record's pid's, else by
 the chat's id a live CLI's, else the newest `updatedAt`: Claude Code leaves dead CLIs' entries) names no project in
 X's trees (`git worktree list`); the newest act of the chat in a repository (`hookio._act_place`: a tool call or a
-prompt, never delivered events, a call's result, hook lines, model text or the turn's end) in its main transcript
+prompt, never delivered events, a compaction's summary, a call's result, hook lines, model text) in its main transcript
 (newest copy, last 1 MiB, `hookio.last_place`) is newer than the record's heartbeat and outside X's trees; no agent
 whose `agent-<id>.meta.json` lacks `"finished": true` has its newest in-repository `cwd` in X's trees. A call is
-placed by what it touches (`hookio.acted_in`: a write tool's `file_path`, a leading `cd`, else the line's `cwd`):
-Claude Code writes a REPL script's calls (`repl_…`) and their delivery at its end, after pre-tool's heartbeat, with
-the chat's `cwd`; the REPL and Poll calls place nothing. Paths compare through `hostos.within`. `reap` takes such a
+placed by what it touches (`hookio.acted_in`: what it writes as pre-tool reads it, `written_by`; a `git -C`; a
+leading `cd`; else the line's `cwd`): Claude Code writes a REPL script's calls (`repl_…`) and their delivery at its
+end, after pre-tool's heartbeat, with the chat's `cwd`; the REPL and Poll calls place nothing. Paths compare through `hostos.within`. `reap` takes such a
 record as dead; `adopt` gives a returning chat its baseline, instruction and cards back (card 0231).
 
 ## Why

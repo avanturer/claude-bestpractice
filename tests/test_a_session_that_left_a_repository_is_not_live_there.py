@@ -80,10 +80,13 @@ class ElsewhereCase(RepoCase):
         }), encoding="utf-8")
 
     def says(self, where: Path, at: float) -> None:
-        """One more transcript line, written with the chat's shell in `where` at `at`."""
-        line = {"parentUuid": None, "isSidechain": False, "type": "attachment",
-                "attachment": {"type": "poll_events", "deliveredVia": "poll_tool",
-                               "envelopes": [], "kinds": []},
+        """One more transcript line, written with the chat's shell in `where` at `at`: a call of the
+        chat's that its shell runs there. A delivery of events to the chat is no act of it (the
+        final review of card 0231), so it says nothing of where the chat works."""
+        line = {"parentUuid": None, "isSidechain": False, "type": "assistant",
+                "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": f"toolu_{uuid.uuid4().hex[:12]}", "name": "Bash",
+                     "input": {"command": "git status"}}]},
                 "uuid": str(uuid.uuid4()), "timestamp": stamped(at), "userType": "external",
                 "entrypoint": "cli", "cwd": str(where), "sessionId": self.chat,
                 "version": "2.1.337", "gitBranch": "main"}
