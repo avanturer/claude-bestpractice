@@ -303,9 +303,9 @@ def _gone_elsewhere(rec: SessionRecord, trees: set[str]) -> bool:
     A chat of one repository that ran commands with its shell in another was registered there,
     and its live CLI kept that record live: fuddy's merge of #1364 told a claude-bestpractice
     chat its baseline was behind (07.12, card 0231). Out only on a positive word, all three:
-    its project (the registry entry of its CLI) is in none of `trees`; the newest line of its
-    transcript naming a directory in a repository was written after the record and names one
-    outside them; no agent of it Claude Code has not marked finished has its shell in them.
+    its project (any registry entry Claude Code keeps for the chat) is in none of `trees`; the
+    newest line of its transcript that is its own act (a tool call or a prompt, `hookio._an_act`)
+    naming a directory in a repository was written after the record and names one outside them; no agent of it Claude Code has not marked finished has its shell in them.
     Where the records say nothing (no harness id, no transcript, no such line, git listing no
     trees), the chat is judged as before. No timeout: the records decide (decision 0199).
     """
@@ -334,16 +334,24 @@ def _newest_line(projects: Path, harness: str) -> tuple[str, float]:
         return "", 0.0
     copies = [path for path in projects.glob(f"*/{glob.escape(harness)}.jsonl")
               if hostos.is_file(path)]
-    return _last_place(max(copies, key=_mtime)) if copies else ("", 0.0)
+    return _last_place(max(copies, key=_mtime), acts=True) if copies else ("", 0.0)
 
 
 def _project(rec: SessionRecord, harness: str, roots: list[Path]) -> bool:
-    """Does the registry entry of `rec`'s CLI, holding this chat, name a project in `roots`?"""
-    if rec.pid_trust != PID_TRUST_OWNER:
+    """Does a registry entry holding this chat name a project in `roots`? Found by the chat's id,
+    not by `rec`'s pid: where the pid was never confirmed as the CLI (no /proc on macOS, an
+    unconfirmed one on Windows, decision 0192), the project still keeps a chat of X that looks
+    elsewhere with a `cd`. An entry a crashed CLI left only keeps the chat in, as before."""
+    try:
+        entries = list(claude_process.registry_dir(_config_dir(rec)).glob("*.json"))
+    except OSError:
         return False
-    entry = claude_process.registered(rec.pid, _config_dir(rec))
-    project = entry.get("cwd") if entry and entry.get("sessionId") == harness else None
-    return isinstance(project, str) and _inside(project, roots)
+    for path in entries:
+        entry = store.read_json(path)
+        if isinstance(entry, dict) and entry.get("sessionId") == harness \
+                and isinstance(entry.get("cwd"), str) and _inside(entry["cwd"], roots):
+            return True
+    return False
 
 
 def _an_agent_runs(projects: Path, harness: str, roots: list[Path]) -> bool:
@@ -371,19 +379,19 @@ def _finished(meta: Path) -> bool:
 
 
 # One read of a transcript's end per pass: a chat has a record in each tree it touched.
-_PLACES: dict[tuple[str, int, int], tuple[str, float]] = {}
+_PLACES: dict[tuple[str, int, int, bool], tuple[str, float]] = {}
 
 
-def _last_place(transcript: Path) -> tuple[str, float]:
+def _last_place(transcript: Path, acts: bool = False) -> tuple[str, float]:
     try:
         stat = transcript.stat()
     except OSError:
         return "", 0.0
-    key = (str(transcript), stat.st_size, stat.st_mtime_ns)
+    key = (str(transcript), stat.st_size, stat.st_mtime_ns, acts)
     if key not in _PLACES:
         if len(_PLACES) > 64:
             _PLACES.clear()
-        _PLACES[key] = hookio.last_place(str(transcript))
+        _PLACES[key] = hookio.last_place(str(transcript), acts)
     return _PLACES[key]
 
 

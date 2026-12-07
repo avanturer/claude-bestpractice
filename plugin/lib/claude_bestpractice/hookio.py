@@ -678,10 +678,11 @@ def _last_worked_in(transcript_path: str) -> str:
     return last_place(transcript_path)[0]
 
 
-def last_place(transcript_path: str) -> tuple[str, float]:
+def last_place(transcript_path: str, acts: bool = False) -> tuple[str, float]:
     """(the last directory in a repository the transcript names, the "timestamp" of its line):
     ("", 0.0) where its last `_LAST_CWD_BYTES` name none or it cannot be read, 0.0 where the line
-    has no time. Never more of the transcript than its end."""
+    has no time. Never more of the transcript than its end. With `acts`, only a line of the
+    chat's own doing counts (`_an_act`): a tool call, a prompt, a Poll's delivery."""
     try:
         with open(transcript_path, "rb") as handle:
             handle.seek(max(os.path.getsize(transcript_path) - _LAST_CWD_BYTES, 0))
@@ -694,9 +695,47 @@ def last_place(transcript_path: str) -> tuple[str, float]:
                 place = json.loads(f'"{raw}"')
             except ValueError:
                 continue
-            if _tree_holding(place):
+            if _tree_holding(place) and (not acts or _an_act(line)):
                 return place, _stamp_of(line)
     return "", 0.0
+
+
+def _an_act(line: str) -> bool:
+    """Is this transcript line the chat acting anew: a tool call, the founder's prompt, events its
+    Poll delivered? Not what follows a call by itself (its result, its hooks' lines, the turn's
+    end, the model's text): a chat whose shell is in Y writes X by its path, and the lines after
+    that call say Y without the chat having done anything since (card 0231). A line of a kind not
+    known here is no act: a format change leaves the chat where it was."""
+    try:
+        entry = json.loads(line)
+    except ValueError:
+        return False
+    if not isinstance(entry, dict):
+        return False
+    kind = entry.get("type")
+    if kind == "attachment":
+        return _attached_act(entry.get("attachment"))
+    items = _content_kinds(entry)
+    if kind == "assistant":
+        return "tool_use" in items
+    return kind == "user" and not entry.get("isMeta") and bool(items) and "tool_result" not in items
+
+
+def _attached_act(held: object) -> bool:
+    """A prompt queued mid-turn, or the events the chat's own Poll call delivered."""
+    return isinstance(held, dict) and (held.get("type") == "queued_command" or (
+        held.get("type") == "poll_events" and held.get("deliveredVia") == "poll_tool"))
+
+
+def _content_kinds(entry: dict) -> set[str]:
+    """The kinds of what a message line holds: "text" for a plain string, each item's type for a
+    list; empty for a line with no message."""
+    message = entry.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, str):
+        return {"text"} if content else set()
+    return {str(item.get("type")) for item in content if isinstance(item, dict)} \
+        if isinstance(content, list) else set()
 
 
 def _stamp_of(line: str) -> float:

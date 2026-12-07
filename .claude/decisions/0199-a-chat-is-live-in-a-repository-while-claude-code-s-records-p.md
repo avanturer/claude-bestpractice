@@ -6,19 +6,19 @@ date: 2026-12-07
 
 ## Decision
 A record of repository X that every earlier test finds live is **not live** (`sessions._gone_elsewhere`, last in
-`is_live`) when all three hold: the registry entry of its CLI holding this chat names no project within X's
-trees (`git worktree list`); the newest line of the chat's main transcript (`<config>/projects/*/<chat>.jsonl`,
-newest copy by mtime, last 1 MiB only, `hookio.last_place`) whose `cwd` lies in a repository was written after
-the record's heartbeat and names a place outside X's trees; no agent of the chat whose `agent-<id>.meta.json`
-lacks `"finished": true` has the newest in-repository `cwd` of its transcript within X's trees. Paths compare
-through `hostos.within`. Not live everywhere `is_live` is read; `reap` takes it like a dead record. `sessions.adopt`
-gives a chat that comes back its baseline and instruction (reap log) and cards (`plan.reclaim`) (card 0231).
+`is_live`) when all three hold: no registry entry holding this chat (found by its id, not the record's pid, which
+macOS and an unconfirmed Windows CLI never confirm) names a project within X's trees (`git worktree list`); the
+newest act of the chat (`hookio._an_act`: a tool call, a prompt, a Poll's delivery; never a call's result, hook
+lines, model text or the turn's end, which follow an X call made by path from Y) in its main transcript (newest
+copy, last 1 MiB, `hookio.last_place`) with a `cwd` in a repository is newer than the record's heartbeat and
+outside X's trees; no agent whose `agent-<id>.meta.json` lacks `"finished": true` has its newest in-repository
+`cwd` in X's trees. Paths compare through `hostos.within`. Not live everywhere `is_live` is read; `reap` takes
+it as dead. `adopt` gives a returning chat its baseline, instruction and cards back (card 0231).
 
 ## Why
 07.12: a claude-bestpractice chat got fuddy's #1364 merge notice; its record from its shell's visit to fuddy stood
-live while its CLI ran. The founder: «что за привязка зачем она». The transcript's `cwd` follows a `cd` and EnterWorktree; the registry `cwd` (the project)
-follows only EnterWorktree, so it keeps a chat of X that only looks elsewhere with a `cd`. Agents start with the
-chat's shell and work there until done. Only a positive word takes a chat out: no transcript, no line naming a
+live while its CLI ran. The founder: «что за привязка зачем она». A transcript `cwd` follows `cd` and EnterWorktree,
+the registry `cwd` (project) only EnterWorktree: it keeps a chat of X that looks elsewhere with a `cd`. Only a positive word takes a chat out: no transcript, no line naming a
 repository, a shell outside every repository, a record newer than the line, or git listing no trees leave the
 record judged as before. No new field and no migrate step: the next reap in each repository is the repair.
 
