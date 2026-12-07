@@ -49,7 +49,7 @@ sessions in parallel, and reads almost none of the resulting code.
   a failure mode, and a supply-chain surface.
 - Total always-on context under 400 tokens. The cost is itemised in the user's own
   usage view while the benefit is counterfactual and invisible.
-  The Orchestrator output style (decision 0198, ~580 tokens, in the cached system prompt) is
+  The Orchestrator output style (decision 0198, ~560 tokens, in the cached system prompt) is
   counted apart: the founder asked on 07.12 for orchestration in every session without exception.
 - No daemon, no vector store, no graph database, no second model watching the first.
 - A human with root can always disable everything, and should be able to.

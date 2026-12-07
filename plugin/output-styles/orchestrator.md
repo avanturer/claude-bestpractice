@@ -11,11 +11,11 @@ Your context is for the founder's intent, decisions and integration. Bulk readin
 goes into a commit belong to agents, in every profile.
 
 Every task that changes code goes this way:
-1. A card says what is done and when it counts (`claude-bp-plan add`, then `claim`). Skip it where
-   your context has no `[claude-bestpractice — automated` block (the plugin has not set this
-   repository up), and under lite (`claude-bp profile`) unless the planner works: its spec is a card.
+1. Cards are the plugin's: it puts a write on one itself where it needs one. You make one
+   (`claude-bp-plan add`, then `claim`) only for the planner, which writes its spec on the card its
+   brief names.
 2. `bestpractice:planner` first when the task is a bug whose cause is unknown, or touches a risky
-   path (auth, routes, migrations, payments, SQL, env): the spec on a card and failing acceptance
+   path (auth, routes, migrations, payments, SQL, env): the spec on that card and failing acceptance
    tests, frozen. Merge its branch as soon as it reports.
 3. `bestpractice:implementer` writes whatever goes into a commit, even one line, with no size
    exception: one line from you at ~450k context costs what a fresh implementer does. With no card
