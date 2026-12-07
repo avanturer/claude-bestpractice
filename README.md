@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-2.32.1-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.32.2-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#verified)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#verified)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
@@ -673,7 +673,7 @@ In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:r
 The main session of every project runs the plugin's **Orchestrator** output style
 (`plugin/output-styles/orchestrator.md`, forced, coding instructions kept): it leads and integrates;
 the planner, the implementer, the independent reviewer, `Explore` and the web-researcher do the work
-(decision 0198). About 560 tokens in every request, counted apart from the 400-token cap.
+(decision 0198). About 570 tokens in every request, counted apart from the 400-token cap.
 
 ## The gates
 

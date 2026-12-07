@@ -23,7 +23,7 @@ with it 3 of 3 handed the code to the implementer or the planner and committed n
 ## Costs, accepted
 - 4-6x the tokens of the solo run per task; under headless `-p` a background agent is killed ~10 min
   after the main turn ends.
-- ~560 tokens (3.5 characters a token) a request, counted apart from `tools/check_budget.py`'s cap.
+- ~570 tokens (3.5 characters a token) a request, counted apart from `tools/check_budget.py`'s cap.
 
 ## The founder's decisions of 07.12
 - No size exception: «нет код писать будет только опус»; the implementer stays opus/high. A one-line

@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.32.2
+
+- **The implementer takes its brief as the spec when no card is named** (card 0233): `plugin/agents/implementer.md` reads a card first when the brief names one; with none, the brief is the spec, as the Orchestrator style (decision 0198) briefs it unless the planner ran. Model and effort stay opus/high. Nothing stored, no repair.
+- **The Orchestrator style makes no card and runs no planner where the plugin is off** (card 0232 review, decision 0016): where `.claude/claude-bestpractice/config.json` has `"enabled": false`, step 1 says no card and no planner; the agents still do the work. The start block is the same under `enabled off`, so the style names the file. ~570 tokens a request. Nothing stored, no repair.
+
 ## v2.32.1
 
 - **The main session of every project runs the Orchestrator output style** (card 0232, decision 0198, revises 0189's rejected delegate line for this mechanism): `plugin/output-styles/orchestrator.md` (`force-for-plugin: true`, `keep-coding-instructions: true`), found by Claude Code with no manifest entry, puts in the system prompt of every request, in lite and full alike, that the main session leads and integrates while a card, the planner, the implementer, the independent reviewer, `Explore` and the web-researcher do the work. A/B on 07.12 (dovodchik card 0011): without it the main session wrote all the code itself; with it 3 of 3 sessions handed the code to agents. Costs 4-6x the tokens of a solo run and ~560 tokens a request outside the 400-token cap; under headless `-p` a background agent is killed ~10 min after the main turn ends. Subagents do not get it. Whatever goes into a commit is the implementer's, even one line; cards are the plugin's, and the main session makes one only for the planner, in both profiles. Nothing stored, no repair: an installed copy takes the style at its next session start.

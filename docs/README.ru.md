@@ -4,7 +4,7 @@
 
 **Память, координация и принуждение для разработки продукта в нескольких параллельных сессиях Claude Code.**
 
-[![version](https://img.shields.io/badge/version-2.32.1-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-2.32.2-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#проверено)
 [![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#проверено)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#требования)
@@ -578,7 +578,7 @@ claude-bp-ci off        # снять pre-push хук
 Главная сессия каждого проекта работает в стиле вывода плагина **Orchestrator**
 (`plugin/output-styles/orchestrator.md`, принудительно, инструкции по коду сохранены): она ведёт и
 собирает работу, а делают её planner, implementer, independent reviewer, `Explore` и web-researcher
-(решение 0198). Около 560 токенов в каждом запросе, считаются отдельно от потолка в 400.
+(решение 0198). Около 570 токенов в каждом запросе, считаются отдельно от потолка в 400.
 
 ## Гейты
 
