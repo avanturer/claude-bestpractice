@@ -670,6 +670,11 @@ The skill packs and `curated`, which brought them to every session, left with 2.
 
 In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:review`
 
+The main session of every project runs the plugin's **Orchestrator** output style
+(`plugin/output-styles/orchestrator.md`, forced, coding instructions kept): it leads and integrates;
+the planner, the implementer, the independent reviewer, `Explore` and the web-researcher do the work
+(decision 0198). About 500 tokens in every request, counted apart from the 400-token cap.
+
 ## The gates
 
 | Gate | Event | Posture | Does |

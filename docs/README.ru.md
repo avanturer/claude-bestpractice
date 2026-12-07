@@ -575,6 +575,11 @@ claude-bp-ci off        # снять pre-push хук
 
 В сессии: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:review`
 
+Главная сессия каждого проекта работает в стиле вывода плагина **Orchestrator**
+(`plugin/output-styles/orchestrator.md`, принудительно, инструкции по коду сохранены): она ведёт и
+собирает работу, а делают её planner, implementer, independent reviewer, `Explore` и web-researcher
+(решение 0198). Около 500 токенов в каждом запросе, считаются отдельно от потолка в 400.
+
 ## Гейты
 
 | Гейт | Событие | Поведение при сбое | Что делает |
