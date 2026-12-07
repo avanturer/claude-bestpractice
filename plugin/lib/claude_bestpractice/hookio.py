@@ -585,9 +585,6 @@ def _where_it_writes(targets: Iterable[Path]) -> str:
 
 _PLUGIN_STATE = re.compile(r"/\.(?:claude|git)/claude-bestpractice(?:/|$)")
 
-# The tools that write the file their `file_path` names.
-WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
-
 
 def judged_at(path: str) -> bool:
     """Whether a call acting at `path` is this plugin's to judge there: outside every repository,
@@ -685,7 +682,7 @@ def last_place(transcript_path: str, acts: bool = False) -> tuple[str, float]:
     """(the last directory in a repository the transcript names, the "timestamp" of its line):
     ("", 0.0) where its last `_LAST_CWD_BYTES` name none or it cannot be read, 0.0 where the line
     has no time. Never more of the transcript than its end. With `acts`, only a line of the
-    chat's own doing counts, placed where it acts (`_act_place`): a tool call, a prompt."""
+    chat's own doing counts (`_an_act`): a tool call, a prompt, a Poll's delivery."""
     try:
         with open(transcript_path, "rb") as handle:
             handle.seek(max(os.path.getsize(transcript_path) - _LAST_CWD_BYTES, 0))
@@ -693,104 +690,41 @@ def last_place(transcript_path: str, acts: bool = False) -> tuple[str, float]:
     except (OSError, ValueError):
         return "", 0.0
     for line in reversed(tail.split("\n")):
-        if acts:
-            place = _act_place(line)
-            if place:
-                return place, _stamp_of(line)
-            continue
         for raw in reversed(_CWD_FIELD.findall(line)):
             try:
                 place = json.loads(f'"{raw}"')
             except ValueError:
                 continue
-            if _tree_holding(place):
+            if _tree_holding(place) and (not acts or _an_act(line)):
                 return place, _stamp_of(line)
     return "", 0.0
 
 
-# Calls whose line names no place of their own: a REPL script's calls are written as lines of
-# their own (`repl_…` ids, their real input), and a Poll only waits for what is delivered.
-_NO_PLACE_OF_ITS_OWN = frozenset({"REPL", "Poll"})
-
-
-def _act_place(line: str) -> str:
-    """Where this transcript line is the chat acting anew, in a repository; "" where it is no act
-    or acts outside every one. An act is a tool call or the founder's prompt. Not what follows a
-    call by itself (its result, its hooks' lines, the turn's end, the model's text), and not
-    events delivered to the chat: a chat whose shell is in Y writes X by its path, and the lines
-    after that call say Y without the chat having done anything since (card 0231). A call is
-    placed by what it touches (`acted_in`), not by the line's `cwd`: Claude Code writes a REPL
-    script's calls when it ends, with the shell's directory. A line of a kind not known here is
-    no act: a format change leaves the chat where it was."""
+def _an_act(line: str) -> bool:
+    """Is this transcript line the chat acting anew: a tool call, the founder's prompt, events its
+    Poll delivered? Not what follows a call by itself (its result, its hooks' lines, the turn's
+    end, the model's text): a chat whose shell is in Y writes X by its path, and the lines after
+    that call say Y without the chat having done anything since (card 0231). A line of a kind not
+    known here is no act: a format change leaves the chat where it was."""
     try:
         entry = json.loads(line)
     except ValueError:
-        return ""
-    if not isinstance(entry, dict) or not isinstance(entry.get("cwd"), str):
-        return ""
-    if entry.get("type") == "assistant":
-        return _calls_place(entry)
+        return False
+    if not isinstance(entry, dict):
+        return False
+    kind = entry.get("type")
+    if kind == "attachment":
+        return _attached_act(entry.get("attachment"))
     items = _content_kinds(entry)
-    # A compaction's summary (`isCompactSummary`, auto or `/compact`) is Claude Code's, not the chat's.
-    if entry.get("type") == "user" and not entry.get("isMeta") and not entry.get("isCompactSummary") \
-            and items and "tool_result" not in items:
-        return _where_the_shell_is(entry["cwd"])
-    return ""
+    if kind == "assistant":
+        return "tool_use" in items
+    return kind == "user" and not entry.get("isMeta") and bool(items) and "tool_result" not in items
 
 
-def _calls_place(entry: dict) -> str:
-    """Where the first call of an assistant line that places itself acts (`acted_in`); "" for none."""
-    message = entry.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
-    for call in content if isinstance(content, list) else ():
-        if isinstance(call, dict) and call.get("type") == "tool_use" \
-                and call.get("name") not in _NO_PLACE_OF_ITS_OWN:
-            place = acted_in(HookEvent({"cwd": entry["cwd"], "tool_name": call.get("name"),
-                                        "tool_input": call.get("input")}))
-            if place:
-                return place
-    return ""
-
-
-def acted_in(event: HookEvent) -> str:
-    """Where a call acts, read off the call: the tree of the first path it writes or deletes
-    (`written_by`) or a `git -C` points git at, else where the `cd`s its shell line starts with
-    take it, else the shell's directory, each in a repository a session works in (`placed`'s own
-    readings); "" for none. `placed` asks the shell first, for the rules of the tree it stands in
-    judge the call; this asks what the call touches first, for the transcript's `cwd` on a REPL
-    script's call is the chat's, whatever directory that call's hooks were handed."""
-    from . import shellwrites
-
-    cwd = event.cwd
-    if not cwd:
-        return ""
-    touched = written_by(event, cwd)
-    if event.tool_name == "Bash":
-        touched += shellwrites.git_directories(str(event.tool_input.get("command") or ""), Path(cwd))
-    moved = _moved_to(event, cwd)
-    return _where_it_writes(touched) or (moved and _where_the_shell_is(moved)) or \
-        _where_the_shell_is(cwd)
-
-
-def written_by(event: HookEvent, cwd: str) -> list[Path]:
-    """The absolute paths this call writes or deletes, as pre-tool's rules read them: a write
-    tool's `file_path`, a shell line's redirects, `tee`, `sed -i`, removals, copies and moves
-    (`shellwrites.writes`). From outside every repository, the first of them in one places the
-    call there (`placed`).
-
-    Read off the shell alone, a session left standing in `/home/user` was outside every rule:
-    `rm <tree>/.claude/claude-bestpractice/failing-suite.json` went through, and a merge with the
-    GitHub tool was judged by nothing, which is how 2.4.1's own release merged over a red record.
-    """
-    from . import shellwrites
-
-    given = event.tool_input
-    if event.tool_name in WRITE_TOOLS and given.get("file_path"):
-        target = shellwrites.resolve(Path(cwd), str(given["file_path"]))
-        return [target] if target else []
-    if event.tool_name == "Bash":
-        return shellwrites.writes(str(given.get("command", "")), Path(cwd))[0]
-    return []
+def _attached_act(held: object) -> bool:
+    """A prompt queued mid-turn, or the events the chat's own Poll call delivered."""
+    return isinstance(held, dict) and (held.get("type") == "queued_command" or (
+        held.get("type") == "poll_events" and held.get("deliveredVia") == "poll_tool"))
 
 
 def _content_kinds(entry: dict) -> set[str]:
