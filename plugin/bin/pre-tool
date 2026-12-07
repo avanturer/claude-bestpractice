@@ -39,7 +39,7 @@ from claude_bestpractice import ci, config, defects, evidence, founder, freeze, 
 from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError  # noqa: E402
 
-WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+WRITE_TOOLS = hookio.WRITE_TOOLS
 
 # What a session may not write or delete: each a file whose write or deletion lets a session SKIP
 # a check, where deleting anything else of the plugin's state only makes a gate run it again, since

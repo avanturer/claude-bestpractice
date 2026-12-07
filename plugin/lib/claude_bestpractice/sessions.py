@@ -303,9 +303,10 @@ def _gone_elsewhere(rec: SessionRecord, trees: set[str]) -> bool:
     A chat of one repository that ran commands with its shell in another was registered there,
     and its live CLI kept that record live: fuddy's merge of #1364 told a claude-bestpractice
     chat its baseline was behind (07.12, card 0231). Out only on a positive word, all three:
-    its project (any registry entry Claude Code keeps for the chat) is in none of `trees`; the
-    newest line of its transcript that is its own act (a tool call or a prompt, `hookio._an_act`)
-    naming a directory in a repository was written after the record and names one outside them; no agent of it Claude Code has not marked finished has its shell in them.
+    its project (`_project`) is in none of `trees`; the newest line of its transcript that is its
+    own act in a repository (a tool call, placed by what it touches, or a prompt:
+    `hookio._act_place`) was written after the record and is outside them; no agent of it Claude
+    Code has not marked finished has its shell in them.
     Where the records say nothing (no harness id, no transcript, no such line, git listing no
     trees), the chat is judged as before. No timeout: the records decide (decision 0199).
     """
@@ -338,20 +339,42 @@ def _newest_line(projects: Path, harness: str) -> tuple[str, float]:
 
 
 def _project(rec: SessionRecord, harness: str, roots: list[Path]) -> bool:
-    """Does a registry entry holding this chat name a project in `roots`? Found by the chat's id,
-    not by `rec`'s pid: where the pid was never confirmed as the CLI (no /proc on macOS, an
-    unconfirmed one on Windows, decision 0192), the project still keeps a chat of X that looks
-    elsewhere with a `cd`. An entry a crashed CLI left only keeps the chat in, as before."""
+    """Does the registry entry that speaks for this chat (`_entry_of`) name a project in `roots`?"""
+    entry = _entry_of(rec, harness)
+    return entry is not None and isinstance(entry.get("cwd"), str) and _inside(entry["cwd"], roots)
+
+
+def _entry_of(rec: SessionRecord, harness: str) -> dict | None:
+    """The registry entry of a running CLI holding the chat, else of those holding it the newest
+    by `updatedAt`; None where none holds it. `rec`'s pid is read first, one file where it is
+    the CLI; else the chat is found by its id, for a pid never confirmed as the CLI (no /proc on
+    macOS, an unconfirmed one on Windows, decision 0192). Claude Code leaves the entry of a CLI
+    that died (61 entries, 2 alive on 07.12; one chat listed in two projects), and taken as the
+    chat's word, a dead entry in X kept a chat that works in Y live in X."""
+    config = _config_dir(rec)
+    entry = claude_process.registered(rec.pid, config)
+    if entry and entry.get("sessionId") == harness:
+        return entry
+    held = _holding(harness, config)
+    for path, entry in held:
+        if path.stem.isdigit() and claude_process.registered(int(path.stem), config):
+            return entry
+    return max((entry for _path, entry in held), key=_updated, default=None)
+
+
+def _holding(harness: str, config: Path | None) -> list[tuple[Path, dict]]:
+    """Every registry entry, live or left behind, that holds the chat `harness`."""
     try:
-        entries = list(claude_process.registry_dir(_config_dir(rec)).glob("*.json"))
+        paths = list(claude_process.registry_dir(config).glob("*.json"))
     except OSError:
-        return False
-    for path in entries:
-        entry = store.read_json(path)
-        if isinstance(entry, dict) and entry.get("sessionId") == harness \
-                and isinstance(entry.get("cwd"), str) and _inside(entry["cwd"], roots):
-            return True
-    return False
+        return []
+    return [(path, entry) for path, entry in ((path, store.read_json(path)) for path in paths)
+            if isinstance(entry, dict) and entry.get("sessionId") == harness]
+
+
+def _updated(entry: dict) -> float:
+    stamp = entry.get("updatedAt")
+    return float(stamp) if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) else 0.0
 
 
 def _an_agent_runs(projects: Path, harness: str, roots: list[Path]) -> bool:
