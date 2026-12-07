@@ -21,7 +21,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, hookio, plan, sessions, store  # noqa: E402
+from claude_bestpractice import __version__, config, hookio, plan, sessions, store  # noqa: E402
 from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
 
 
@@ -397,6 +397,11 @@ def main() -> int:
         args.body = _text(args.body, "--body")
     ctx = resolve_for_cli()
 
+    if args.command == "add" and config.profile(ctx) == config.LITE:
+        # Card 0236, the founder 07.12: «lite режим без карточек». The other commands still read and
+        # change the cards that exist: a switch back to full keeps them (decision 0197).
+        print("nothing added: lite keeps no cards, so the task goes in the agent's brief")
+        return 0
     if args.command == "add":
         return cmd_add(ctx, args.title, args.body, args.paths, args.done_when,
                        args.after, args.together)

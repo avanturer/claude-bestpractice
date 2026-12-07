@@ -4,8 +4,12 @@ Measured 06.12-07.12 in ror2_mods (lite, Windows, 2.32.0): the main session wrot
 was ever claimed. The founder, 07.12: under lite a write claims no card on its own; the session or
 the planner makes and claims one (`claude-bp-plan add`/`claim`, the planner's spec on the card), and
 nothing demands a card for a write. So under lite a write without a card is let through, the Stop
-asks for none and the start nudges toward none, and the planner's flow — add, claim, freeze a
-failing test, show — works as under full.
+asks for none and the start nudges toward none.
+
+Card 0236 reverses the planner's flow under lite, by the founder's word on 07.12: «lite режим без
+карточек». Under lite `claude-bp-plan add` makes no card and `claude-bp freeze` freezes nothing, each
+saying so in one line and exiting 0; under full the flow — add, claim, freeze a failing test, show —
+works as before.
 """
 
 from __future__ import annotations
@@ -81,18 +85,38 @@ class TestAWriteUnderLite(LiteCards):
         self.assertNotIn("no card covers", said, said)
 
 
-@unittest.skipUnless(_pytest_runs(), "the freeze runs the acceptance tests with python3's pytest")
 class TestThePlannersFlowUnderLite(LiteCards):
 
-    def test_add_claim_freeze_and_show_work(self):
+    def test_add_makes_no_card_and_freeze_freezes_nothing(self):
         self.started(SESSION)
         for line in ('claude-bp-plan add "The new symbol" --paths app/core.py,tests/test_new.py '
-                     '--done-when "new() is 2"',
-                     "claude-bp-plan claim 0001", "claude-bp freeze 0001 tests/test_new.py",
-                     "claude-bp-plan show 0001"):
+                     '--done-when "new() is 2"', "claude-bp freeze 0001 tests/test_new.py"):
             proc = self.call("Bash", {"command": line}, SESSION)
             self.assertNotEqual("deny", self.hook_decision(proc), f"{line}: {proc.stdout}")
 
+        added = self.cli("claude-bp-plan", "add", "The new symbol", "--paths", "app/core.py,tests/test_new.py",
+                         "--done-when", "new() is 2")
+        self.assertEqual(0, added.returncode, added.stdout + added.stderr)
+        self.assertEqual(1, len(added.stdout.strip().splitlines()), added.stdout)
+        self.assertEqual([], plan.load_all(self.ctx()), "lite made a card")
+
+        self.write("tests/test_new.py", NEW_SYMBOL)
+        frozen = self.cli("claude-bp", "freeze", "0001", "tests/test_new.py")
+        self.assertEqual(0, frozen.returncode, frozen.stdout + frozen.stderr)
+        self.assertEqual(1, len(frozen.stdout.strip().splitlines()), frozen.stdout)
+        shown = self.cli("claude-bp", "freeze")
+        self.assertNotIn("frozen for card", shown.stdout, shown.stdout + shown.stderr)
+
+
+@unittest.skipUnless(_pytest_runs(), "the freeze runs the acceptance tests with python3's pytest")
+class TestThePlannersFlowUnderFull(LiteCards):
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.full()
+
+    def test_add_claim_freeze_and_show_work(self):
+        self.started(SESSION)
         added = self.cli("claude-bp-plan", "add", "The new symbol", "--paths", "app/core.py,tests/test_new.py",
                          "--done-when", "new() is 2")
         self.assertEqual(0, added.returncode, added.stdout + added.stderr)
