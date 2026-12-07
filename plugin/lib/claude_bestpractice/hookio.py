@@ -669,45 +669,23 @@ _LAST_CWD_BYTES = 1024 * 1024
 _CWD_FIELD = re.compile(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
 
 
-_TIMESTAMP_FIELD = re.compile(r'"timestamp"\s*:\s*"([^"]*)"')
-
-
 def _last_worked_in(transcript_path: str) -> str:
     """The last directory in a repository the transcript says this session worked in. "" when
     it says none, or cannot be read: its format is the harness's own."""
-    return last_place(transcript_path)[0]
-
-
-def last_place(transcript_path: str) -> tuple[str, float]:
-    """(the last directory in a repository the transcript names, the "timestamp" of its line):
-    ("", 0.0) where its last `_LAST_CWD_BYTES` name none or it cannot be read, 0.0 where the line
-    has no time. Never more of the transcript than its end."""
     try:
         with open(transcript_path, "rb") as handle:
             handle.seek(max(os.path.getsize(transcript_path) - _LAST_CWD_BYTES, 0))
             tail = handle.read().decode("utf-8", errors="replace")
     except (OSError, ValueError):
-        return "", 0.0
-    for line in reversed(tail.split("\n")):
-        for raw in reversed(_CWD_FIELD.findall(line)):
-            try:
-                place = json.loads(f'"{raw}"')
-            except ValueError:
-                continue
-            if _tree_holding(place):
-                return place, _stamp_of(line)
-    return "", 0.0
-
-
-def _stamp_of(line: str) -> float:
-    """The line's "timestamp" in epoch seconds, 0.0 where it has none that reads as one."""
-    from datetime import datetime
-
-    found = _TIMESTAMP_FIELD.search(line)
-    try:
-        return datetime.fromisoformat(found.group(1).replace("Z", "+00:00")).timestamp() if found else 0.0
-    except ValueError:
-        return 0.0
+        return ""
+    for raw in reversed(_CWD_FIELD.findall(tail)):
+        try:
+            place = json.loads(f'"{raw}"')
+        except ValueError:
+            continue
+        if _tree_holding(place):
+            return place
+    return ""
 
 
 def _one_of_our_gates() -> bool:

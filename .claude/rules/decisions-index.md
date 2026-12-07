@@ -12,5 +12,3 @@
 - [0197] A clone runs lite or full, and lite keeps the orchestration and drops what costs time — `.claude/decisions/0197-a-clone-runs-lite-or-full-and-lite-keeps-the-orchestration-a.md`
 - [0198] The plugin forces its Orchestrator output style on every project's main session — `.claude/decisions/0198-the-plugin-forces-its-orchestrator-output-style-on-every-pro.md`
 - ... 166 older, see `.claude/decisions/`
-- [0199] A chat is live in a repository while Claude Code's records put its project, its shell or a running agent's there — `.claude/decisions/0199-a-chat-is-live-in-a-repository-while-claude-code-s-records-p.md`
-- ... 167 older, see `.claude/decisions/`

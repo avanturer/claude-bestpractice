@@ -21,7 +21,7 @@ import signal
 import stat
 import sys
 import time
-from pathlib import Path, PurePath
+from pathlib import Path
 from typing import Any, Callable
 
 
@@ -157,15 +157,6 @@ def resolve(path: str | os.PathLike) -> Path:
         return Path(path).resolve()
     except (OSError, ValueError, RuntimeError):
         return Path(os.path.abspath(path))
-
-
-def within(path: str | os.PathLike, root: str | os.PathLike) -> bool:
-    """Is `path` `root` or under it? A string is this system's path (on Windows either separator
-    and any case); a PurePath is compared by its own flavour. Nothing is resolved here: callers
-    pass `resolve`d paths."""
-    inner = path if isinstance(path, PurePath) else Path(path)
-    outer = root if isinstance(root, PurePath) else Path(root)
-    return inner == outer or outer in inner.parents
 
 
 def nameable(path: str | os.PathLike) -> bool:
