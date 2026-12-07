@@ -71,8 +71,9 @@ GUARDED_TIER_B = {
 # The command whose `profile <name>` switches which gates run (decision 0197), as Claude Code's shell
 # and Windows' launcher name it.
 _PROFILE_SWITCH = frozenset({"claude-bp", "claude-bp.cmd"})
-# Its words, for a line the shell reader cannot read whole.
-_PROFILE_IN_TEXT = re.compile(r"(?<![\w.-])claude-bp(?:\.cmd)?\s+profile\s+([^\s;&|()]+)")
+# Its words, for a line the shell reader cannot read whole: a name only as a whole word, so the `2` of
+# `profile 2>&1` and the target of `profile >lite` are no name (card 0229).
+_PROFILE_IN_TEXT = re.compile(r"(?<![\w.-])claude-bp(?:\.cmd)?\s+profile\s+['\"]?([^\s;&|()<>'\"]+)['\"]?(?=$|[\s;&|()<>])")
 
 
 def profiles_switched(command: str) -> list[str]:
@@ -80,7 +81,9 @@ def profiles_switched(command: str) -> list[str]:
     shell reader knows: behind `env -u CLAUDECODE` and the other wrappers, in a group, an `if` or a
     subshell, and in a line `bash -c`, `eval` or a substitution runs (`shellcmd.lines_inside`),
     `MAX_DEPTH` lines deep; a line past that, or one the reader cannot read whole, by its words.
-    `claude-bp profile` with no name only prints. An early refusal of the spellings it can read:
+    `claude-bp profile` with no name only prints. Only `config.PROFILES` name a profile, read from the
+    words the program receives: `profile 2>&1`, `>out` or `| head` is a look (card 0229, the
+    fuddy line refused as "profile 2"). An early refusal of the spellings it can read:
     a name built at run time or a script file is not read here, and the command refuses those
     itself (`claude_process.under_claude_code`, decision 0184)."""
     names: list[str] = []
@@ -95,13 +98,15 @@ def profiles_switched(command: str) -> list[str]:
                 at = next((i for i, word in enumerate(argv)
                            if shellcmd.program_name(word) in _PROFILE_SWITCH), None)
                 rest = [] if at is None or shellcmd.only_reads(argv) else \
-                    [word for word in argv[at + 1:] if not word.startswith("-")]
+                    [word for word in shellcmd.without_redirections(argv[at + 1:])
+                     if not word.startswith("-")]
                 if rest[:1] == ["profile"] and len(rest) > 1:
                     names.append(rest[1])
             deeper += [inner for inner in shellcmd.lines_inside(line) if inner not in seen]
             seen.update(deeper)
         lines = deeper
-    return names + [name for line in lines for name in _PROFILE_IN_TEXT.findall(line)]
+    names += [name for line in lines for name in _PROFILE_IN_TEXT.findall(line)]
+    return [name for name in names if name in config.PROFILES]
 
 
 def _protected_absolute(ctx) -> list:
