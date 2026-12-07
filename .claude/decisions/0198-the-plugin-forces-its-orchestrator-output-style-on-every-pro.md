@@ -15,22 +15,25 @@ manifest entry: Claude Code finds `output-styles/` itself.
 
 ## Why
 The founder, 07.12: the plugin must set the ЮKassa orchestration always and without exception.
-0189's line was a reminder and was ignored 6/6. A forced style is different in kind: its text is in
-the system prompt of every request, not a reminder; it survives compaction; subagents do not get
-it, so they do not spawn agents of their own. Measured 07.12, A/B on dovodchik card 0011: without it
-the main session wrote all the code itself (0 agents, 0 of 1); with it 3 of 3 sessions handed the
-code to the implementer or the planner and committed nothing they wrote themselves; the debug log
-says "Using forced plugin output style: bestpractice:Orchestrator".
+A forced style is not a reminder (0189's line was ignored 6/6): its text is in the system prompt of
+every request, it survives compaction, and subagents do not get it, so they spawn none of their own.
+A/B 07.12, dovodchik card 0011: without it the main session wrote all the code (0 agents, 0 of 1);
+with it 3 of 3 handed the code to the implementer or the planner and committed nothing of their own.
 
 ## Costs, accepted
-- 4-6x the tokens of the solo run per task.
-- Under headless `-p` a background agent is killed ~10 min after the main turn ends.
-- ~500 tokens (`make budget`'s 3.5 characters a token) in every request, outside the 400-token
-  always-on cap `tools/check_budget.py` holds, which counts what the plugin lists (skills, agents,
-  commands), not a style's body. Counted apart, as the search servers are.
+- 4-6x the tokens of the solo run per task; under headless `-p` a background agent is killed ~10 min
+  after the main turn ends.
+- ~580 tokens (3.5 characters a token) a request, counted apart from `tools/check_budget.py`'s cap.
+
+## The founder's decisions of 07.12
+- No size exception: «нет код писать будет только опус»; the implementer stays opus/high. A one-line
+  edit by a main session at ~450k context costs about what a fresh implementer does (≈$0.4 each), and
+  «что такое мелкие правки … может сессия начнет кучу файлов читать» has no line a session can see.
+- No card where the plugin has not set the repository up (no `[claude-bestpractice — automated` block
+  in context), and under lite («Зачем карточки вообще в lite?») none unless the planner writes its
+  spec on one; the implementer then gets the task in its brief. The start names no profile, so the
+  style points at `claude-bp profile`.
 
 ## Rejected
-- **A start or per-turn delegate line**: a reminder, ignored 6/6 (0189).
-- **A main thread without Write/Edit** (`--agent`): writes through Bash (0189).
-- **Lite without the style**: 0 agents in the last ror2_mods chat; the founder wants the same
-  orchestration in both profiles.
+- **A delegate line** (a reminder, ignored 6/6) and **a main thread without Write/Edit** (0189).
+- **Lite without the style**: 0 agents in the last ror2_mods chat.

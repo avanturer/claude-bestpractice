@@ -19,7 +19,7 @@ tests, the implementer's furnished agent tree, the planner-first line, secret sc
 `protect_trunk`, main-session worktree, conflict markers, "already tried", held-file wording, safety net,
 vouch, digest or init request; no auto-mode facts (a lite start takes this repository's out); no pre-push hook
 installed (one already installed stays); a general-purpose agent runs on the founder's model (`on_sonnet`).
-Nothing is added (card 0221). Under lite pre-tool and the Stop read the session record and write none of it,
+Both profiles carry the Orchestrator output style (decision 0198), the one thing added. Under lite pre-tool and the Stop read the session record and write none of it,
 and take no lease; every gate still fails closed on a crash (card 0222). The profile outranks config.json for
 what lite drops (`config._LITE_TAKES_OFF`).
 
