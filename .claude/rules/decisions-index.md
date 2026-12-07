@@ -1,5 +1,7 @@
 # Decisions
 
+- [0187] The local trunk follows a merge the gate let through — `.claude/decisions/0187-the-local-trunk-follows-a-merge-the-gate-let-through.md`
+- [0188] A subagent's look around the shared checkout and a step into the tree the line makes are not refused — `.claude/decisions/0188-a-subagent-s-look-around-the-shared-checkout-and-a-step-into-the-tree-the-line-makes.md`
 - [0189] The plugin puts no cap on what the main session reads or writes itself — `.claude/decisions/0189-the-plugin-puts-no-cap-on-what-the-main-session-reads-or-writes.md`
 - [0190] A finished background session of this repository is removed by claude rm at a session start — `.claude/decisions/0190-a-finished-background-session-of-this-repository-is-removed.md`
 - [0191] A merged tree in the worktree home that nobody is in goes on its own, its own ignored files salvaged first — `.claude/decisions/0191-a-merged-tree-in-the-worktree-home-that-nobody-is-in-goes-on.md`
@@ -12,3 +14,4 @@
 - [0198] The plugin forces its Orchestrator output style on every project's main session — `.claude/decisions/0198-the-plugin-forces-its-orchestrator-output-style-on-every-pro.md`
 - [0199] A chat is live in a repository while Claude Code's records put its project, its shell or a running agent's there — `.claude/decisions/0199-a-chat-is-live-in-a-repository-while-claude-code-s-records-p.md`
 - ... 167 older, see `.claude/decisions/`
+- ... 165 older, see `.claude/decisions/`

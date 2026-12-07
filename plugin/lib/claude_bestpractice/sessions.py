@@ -28,8 +28,6 @@ it was obtained, and one that was never resolved to the CLI is not evidence of a
 
 from __future__ import annotations
 
-import contextlib
-import glob
 import json
 import os
 import platform
@@ -292,99 +290,7 @@ def is_live(ctx: GitContext, rec: SessionRecord, known_worktrees: set[str] | Non
     # An empty set means `git worktree list` failed; do not reap on a failed probe.
     if known_worktrees and rec.worktree not in known_worktrees:
         return False
-    if _resumed_past(rec, load_all(ctx) if records is None else records):
-        return False
-    return not _gone_elsewhere(rec, known_worktrees)
-
-
-def _gone_elsewhere(rec: SessionRecord, trees: set[str]) -> bool:
-    """Do Claude Code's own records say `rec`'s chat works outside this clone (`trees`) now?
-
-    A chat of one repository that ran commands with its shell in another was registered there,
-    and its live CLI kept that record live: fuddy's merge of #1364 told a claude-bestpractice
-    chat its baseline was behind (07.12, card 0231). Out only on a positive word, all three:
-    its project (the registry entry of its CLI) is in none of `trees`; the newest line of its
-    transcript naming a directory in a repository was written after the record and names one
-    outside them; no agent of it Claude Code has not marked finished has its shell in them.
-    Where the records say nothing (no harness id, no transcript, no such line, git listing no
-    trees), the chat is judged as before. No timeout: the records decide (decision 0199).
-    """
-    harness = hookio.harness_of(rec.session_id, rec.worktree)
-    if not trees or not harness:
-        return False
-    roots = [Path(tree) for tree in trees]
-    if _project(rec, harness, roots):
-        return False
-    projects = (_config_dir(rec) or claude_process.config_dir()) / "projects"
-    place, at = _newest_line(projects, harness)
-    if not place or at <= rec.heartbeat_at or _inside(place, roots):
-        return False
-    return not _an_agent_runs(projects, harness, roots)
-
-
-def _inside(place: str, roots: list[Path]) -> bool:
-    """Is `place` within one of `roots` (`hostos.within`, as this system compares paths)?"""
-    return bool(place) and any(hostos.within(hostos.resolve(place), root) for root in roots)
-
-
-def _newest_line(projects: Path, harness: str) -> tuple[str, float]:
-    """`hookio.last_place` of the chat's main transcript, the newest of the copies Claude Code
-    links into each project folder the chat was in; ("", 0.0) where there is none."""
-    if "/" in harness or "\\" in harness:
-        return "", 0.0
-    copies = [path for path in projects.glob(f"*/{glob.escape(harness)}.jsonl")
-              if hostos.is_file(path)]
-    return _last_place(max(copies, key=_mtime)) if copies else ("", 0.0)
-
-
-def _project(rec: SessionRecord, harness: str, roots: list[Path]) -> bool:
-    """Does the registry entry of `rec`'s CLI, holding this chat, name a project in `roots`?"""
-    if rec.pid_trust != PID_TRUST_OWNER:
-        return False
-    entry = claude_process.registered(rec.pid, _config_dir(rec))
-    project = entry.get("cwd") if entry and entry.get("sessionId") == harness else None
-    return isinstance(project, str) and _inside(project, roots)
-
-
-def _an_agent_runs(projects: Path, harness: str, roots: list[Path]) -> bool:
-    """Has an agent of the chat that Claude Code has not marked finished its shell in `roots`?"""
-    for meta in projects.glob(f"*/{glob.escape(harness)}/subagents/agent-*.meta.json"):
-        if _finished(meta):
-            continue
-        place, _ = _last_place(meta.with_name(meta.name[:-len(".meta.json")] + ".jsonl"))
-        if _inside(place, roots):
-            return True
-    return False
-
-
-def _mtime(path: Path) -> float:
-    try:
-        return path.stat().st_mtime
-    except OSError:
-        return 0.0
-
-
-def _finished(meta: Path) -> bool:
-    """Has Claude Code marked this agent finished? An unreadable meta has not."""
-    raw = store.read_json(meta)
-    return isinstance(raw, dict) and raw.get("finished") is True
-
-
-# One read of a transcript's end per pass: a chat has a record in each tree it touched.
-_PLACES: dict[tuple[str, int, int], tuple[str, float]] = {}
-
-
-def _last_place(transcript: Path) -> tuple[str, float]:
-    try:
-        stat = transcript.stat()
-    except OSError:
-        return "", 0.0
-    key = (str(transcript), stat.st_size, stat.st_mtime_ns)
-    if key not in _PLACES:
-        if len(_PLACES) > 64:
-            _PLACES.clear()
-        _PLACES[key] = hookio.last_place(str(transcript))
-    return _PLACES[key]
+    return not _resumed_past(rec, load_all(ctx) if records is None else records)
 
 
 def _registered(ctx: GitContext) -> set[str]:
@@ -843,33 +749,20 @@ def adopt(ctx: GitContext, session_id: str, transcript: str = "") -> SessionReco
     baseline is the snapshot session-start takes (`gitctx.stash_baseline`), set on the newest
     commit made before the chat began (`began_on`, its `transcript`), and on the branch
     point where no transcript says when: the chat's own commits stay its work.
-
-    A chat reaped here while it worked elsewhere (`_gone_elsewhere`) and acting here again gets
-    back what the reap took, as session-start gives a resumed one: the baseline and the
-    instruction from the reap log, its cards through `plan.reclaim` (card 0231).
     """
-    from . import plan
-
     pid, trust = resolve_owner()
-    remembered = reaped_memory(ctx, session_id) if session_id else {}
-    kept = str(remembered.get("baseline_commit") or "")
     rec = SessionRecord(
         session_id=session_id or f"anon-{pid}",
         pid=pid,
         pid_trust=trust,
         worktree=ctx.worktree_root.as_posix(),
         branch=ctx.branch,
-        baseline_commit=kept or _snapshot(ctx, transcript),
-        task_statement=str(remembered.get("task_statement") or ""),
-        task_paths=list(remembered.get("task_paths") or []),
+        baseline_commit=_snapshot(ctx, transcript),
         started_at=time.time(),
         heartbeat_at=time.time(),
-        snapshot=bool(remembered.get("snapshot")) if kept else True,
+        snapshot=True,
     )
     register(ctx, rec)
-    if remembered:
-        with contextlib.suppress(OSError):  # a card left in `next` costs one claim by hand
-            plan.reclaim(ctx, rec.session_id)
     return _with_its_instruction(ctx, rec)
 
 
