@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.32.3
+
+- **A chat is live in a repository only while its project or an unfinished agent's tree is there** (card 0231, decision 0199, #1364): a claude-bestpractice chat whose shell visited fuddy once (06.12) stayed live there while its CLI ran and got fuddy's merge notice on 07.12. `sessions.is_live` now takes a record out when the chat's project (the `cwd` of Claude Code's registry entry: the record's own CLI's, else a running CLI's for the chat, else the newest) is in another repository by git common dir, and no agent of the chat without `"finished": true` has its `worktreePath` in this one. A worktree outside the clone is the clone's. No registry entry naming a project in a repository: judged as before. No transcript is read. Such a record is reaped like a dead one, and `sessions.adopt` gives the chat acting there again its baseline, instruction and cards from the reap log; its calls there are gated as before. No stored field changed; the next session start's reap is the repair, under lite and full alike.
+
 ## v2.32.2
 
 - **Lite keeps no cards** (card 0236, decision 0197): the founder, 07.12: «lite режим без карточек». Under lite `claude-bp-plan add` makes no card and says in one line that the task goes in the agent's brief; `claude-bp freeze <card> …` freezes nothing and says in one line that its reader, the merge gate, is off (both exit 0); the risky-path line names `bestpractice:planner` without card or freeze words; `plugin/agents/planner.md` puts the spec in its report when there is no card. Cards and freezes made under full stay, and the other plan commands work on them, for a switch back. Full is byte-identical. Nothing stored, no repair.

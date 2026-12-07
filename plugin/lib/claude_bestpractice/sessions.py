@@ -28,6 +28,8 @@ it was obtained, and one that was never resolved to the CLI is not evidence of a
 
 from __future__ import annotations
 
+import contextlib
+import glob
 import json
 import os
 import platform
@@ -290,7 +292,98 @@ def is_live(ctx: GitContext, rec: SessionRecord, known_worktrees: set[str] | Non
     # An empty set means `git worktree list` failed; do not reap on a failed probe.
     if known_worktrees and rec.worktree not in known_worktrees:
         return False
-    return not _resumed_past(rec, load_all(ctx) if records is None else records)
+    if _resumed_past(rec, load_all(ctx) if records is None else records):
+        return False
+    return not _of_another_repository(ctx, rec)
+
+
+def _of_another_repository(ctx: GitContext, rec: SessionRecord) -> bool:
+    """Is `rec`'s chat a session of another repository, with no agent of it running in this one?
+
+    A chat of claude-bestpractice ran commands with its shell in fuddy once; its hooks registered
+    it there, and its live CLI kept that record live: fuddy's merge of #1364 told it its baseline
+    was behind (card 0231). A chat is a session of the repository its project (`_project`) is in,
+    compared by git common dir, so a worktree outside the clone is the clone's. A chat of another
+    project stays live here only while an agent of it Claude Code has not marked finished has its
+    tree here. No registry entry naming a project in a repository: judged as before. Its calls
+    here are still gated; this decides the board, the notices, the leases and the reap (0199).
+    """
+    harness = hookio.harness_of(rec.session_id, rec.worktree)
+    if not harness:
+        return False
+    config = _config_dir(rec) or claude_process.config_dir()
+    project = _project(rec, harness, config)
+    theirs = hookio.common_dir_of(project) if project else None
+    if theirs is None:
+        return False
+    here = hostos.resolve(ctx.common_dir)
+    if hostos.resolve(theirs) == here:
+        return False
+    return not any(_in(tree, here) for tree in _agent_trees(config, harness))
+
+
+def _in(place: str, common: Path) -> bool:
+    """Is `place` in the repository whose git common directory is `common`?"""
+    theirs = hookio.common_dir_of(place)
+    return theirs is not None and hostos.resolve(theirs) == common
+
+
+def _project(rec: SessionRecord, harness: str, config: Path) -> str:
+    """The chat's project: the `cwd` Claude Code's registry gives the CLI holding it, which
+    EnterWorktree moves and a `cd` does not. The entry of `rec`'s own CLI where it holds this
+    chat; "" where that CLI runs and is not listed (a `claude -p` sharing the chat's id, an older
+    Claude Code). Else, by the chat's id, the entry of a CLI still running, then the newest."""
+    own = _own_entry(rec, harness, config)
+    if own is not None:
+        return own
+    entries = [entry for entry in _registry(config) if entry.get("sessionId") == harness
+               and isinstance(entry.get("cwd"), str)]
+    running = [entry for entry in entries if isinstance(entry.get("pid"), int)
+               and claude_process.registered(entry["pid"], config) is not None]
+    newest = max(running or entries, key=_updated, default=None)
+    return newest["cwd"] if newest else ""
+
+
+def _own_entry(rec: SessionRecord, harness: str, config: Path) -> str | None:
+    """The project the entry of `rec`'s own CLI gives, "" for none where that CLI runs unlisted,
+    and None where `rec`'s pid was never resolved to a CLI or its entry holds another chat."""
+    if rec.pid_trust != PID_TRUST_OWNER:
+        return None
+    own = claude_process.registered(rec.pid, config)
+    if own is None:
+        return "" if _pid_proves_life(rec) else None
+    if own.get("sessionId") != harness:
+        return None
+    return own["cwd"] if isinstance(own.get("cwd"), str) else ""
+
+
+def _registry(config: Path) -> list[dict]:
+    try:
+        paths = list(claude_process.registry_dir(config).glob("*.json"))
+    except OSError:
+        return []
+    return [entry for entry in map(store.read_json, paths) if isinstance(entry, dict)]
+
+
+def _updated(entry: dict) -> float:
+    written = entry.get("updatedAt")
+    return float(written) if isinstance(written, (int, float)) else 0.0
+
+
+def _agent_trees(config: Path, harness: str) -> list[str]:
+    """The trees of the chat's agents Claude Code has not marked finished (`agent-*.meta.json`
+    without `"finished": true`), where an isolated one's `worktreePath` still is. An agent
+    without one has no tree of its own, and nothing but its transcript says where its shell is."""
+    if "/" in harness or "\\" in harness:
+        return []
+    metas = (config / "projects").glob(f"*/{glob.escape(harness)}/subagents/agent-*.meta.json")
+    trees = []
+    for meta in metas:
+        raw = store.read_json(meta)
+        if isinstance(raw, dict) and raw.get("finished") is not True \
+                and isinstance(raw.get("worktreePath"), str) and hostos.is_dir(raw["worktreePath"]):
+            trees.append(raw["worktreePath"])
+    return trees
 
 
 def _registered(ctx: GitContext) -> set[str]:
@@ -749,20 +842,33 @@ def adopt(ctx: GitContext, session_id: str, transcript: str = "") -> SessionReco
     baseline is the snapshot session-start takes (`gitctx.stash_baseline`), set on the newest
     commit made before the chat began (`began_on`, its `transcript`), and on the branch
     point where no transcript says when: the chat's own commits stay its work.
+
+    A chat reaped here while it was a session of another repository (`_of_another_repository`)
+    and acting here again gets back what the reap took, as session-start gives a resumed one: the
+    baseline and the instruction from the reap log, its cards through `plan.reclaim` (card 0231).
     """
+    from . import plan
+
     pid, trust = resolve_owner()
+    remembered = reaped_memory(ctx, session_id) if session_id else {}
+    kept = str(remembered.get("baseline_commit") or "")
     rec = SessionRecord(
         session_id=session_id or f"anon-{pid}",
         pid=pid,
         pid_trust=trust,
         worktree=ctx.worktree_root.as_posix(),
         branch=ctx.branch,
-        baseline_commit=_snapshot(ctx, transcript),
+        baseline_commit=kept or _snapshot(ctx, transcript),
+        task_statement=str(remembered.get("task_statement") or ""),
+        task_paths=list(remembered.get("task_paths") or []),
         started_at=time.time(),
         heartbeat_at=time.time(),
-        snapshot=True,
+        snapshot=bool(remembered.get("snapshot")) if kept else True,
     )
     register(ctx, rec)
+    if remembered:
+        with contextlib.suppress(OSError):  # a card left in `next` costs one claim by hand
+            plan.reclaim(ctx, rec.session_id)
     return _with_its_instruction(ctx, rec)
 
 
