@@ -634,6 +634,14 @@ def _common_dir(root: Path) -> Path | None:
         return None
 
 
+def common_dir_of(place: str) -> Path | None:
+    """The git common directory of the repository `place` is in, as `_common_dir` reads it off
+    the tree holding it; None outside every repository. Two trees of one clone, one of them
+    outside it, give one directory."""
+    tree = _tree_holding(place)
+    return _common_dir(Path(tree)) if tree else None
+
+
 def _tree_holding(place: str) -> str:
     """The working tree `place` belongs to, whether it exists yet or not: the nearest directory
     at or above it that holds a `.git` git would read, and never one inside `.git`. "" for none.
