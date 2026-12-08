@@ -135,6 +135,12 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
         parts.append(the_card_it_works_under(ctx, event.session_id))
     except Exception:  # noqa: BLE001 - the card is a hint; never fail a spawn over one
         pass
+    # Under lite a tree that starts on the session's uncommitted work says how its commits go back:
+    # `git merge` refuses over those files, and the ror2_mods chat hand-merged them call by call.
+    from claude_bestpractice import config, worktree
+
+    if config.profile(ctx) == config.LITE:
+        parts.append(worktree.carried_line(ctx))
     # What was asked, last: its room is counted in the limit below, so the fence leaves it whole.
     if hears_the_founder(ctx, str(event.raw.get("agent_type") or "")):
         from claude_bestpractice import verbatim

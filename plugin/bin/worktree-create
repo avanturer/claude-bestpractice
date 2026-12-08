@@ -40,7 +40,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import hookio, worktree  # noqa: E402
+from claude_bestpractice import config, hookio, worktree  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
 
 def _repositories_below(top: Path, depth: int = 2, cap: int = 8) -> list[str]:
@@ -103,8 +103,12 @@ def main() -> None:
     # only the parent, so `isolation: "worktree"` could not start an agent at all. A tree
     # git would not make is said, with git's words: this exited 0 with nothing on stdout,
     # and the agent failed with no reason given (decision 0104).
+    # Under lite the tree starts on a commit of the asking tree's uncommitted work: lite sessions
+    # never commit, and a tree cut from HEAD lacked everything they had written (ror2_mods, 07.12:
+    # three implementers copied ~418 files by hand).
     target, refused = worktree.make_tree(ctx, slug, branch, requested,
-                                         wait=worktree.HOOK_WAIT_SECONDS)
+                                         wait=worktree.HOOK_WAIT_SECONDS,
+                                         carry=config.profile(ctx) == config.LITE)
     if refused or target is None:
         where = f" at {target}" if target else ""
         hookio.block(f"claude-bestpractice: no worktree was made for `{branch}`{where}: "

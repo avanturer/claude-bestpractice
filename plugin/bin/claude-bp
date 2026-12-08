@@ -1002,6 +1002,16 @@ def cmd_carry(ctx) -> int:
     return 0
 
 
+def cmd_take(ctx, branch: str) -> int:
+    """Bring an agent's branch, whose tree started on this tree's uncommitted work, back into this
+    tree's files: only its own commits, uncommitted (`worktree.take`)."""
+    from claude_bestpractice import worktree
+
+    code, said = worktree.take(ctx, branch)
+    print(said, file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
 def cmd_safetynet(ctx) -> int:
     """Each safety-net piece: whether it applies here, whether `make ci` has it, its card. Files
     nothing: a session start does that (decisions 0122, 0143)."""
@@ -1090,6 +1100,10 @@ def main() -> int:
     sub.add_parser(
         "carry", help="move the records the main checkout holds and no commit has into this "
                       "worktree, staged for its next commit")
+    taken = sub.add_parser(
+        "take", help="bring back an agent's branch whose tree carried this tree's uncommitted work: "
+                     "only its own commits, onto the files as they are now, uncommitted")
+    taken.add_argument("branch", help="the agent's branch, as its report or brief names it")
     sub.add_parser(
         "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
     profiled = sub.add_parser(
@@ -1146,6 +1160,8 @@ def main() -> int:
         return cmd_safetynet(ctx)
     if args.command == "carry":
         return cmd_carry(ctx)
+    if args.command == "take":
+        return cmd_take(ctx, args.branch)
     if args.command == "diff-id":
         return cmd_diff_id(ctx)
     if args.command == "diff-since":
