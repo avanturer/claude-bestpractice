@@ -1630,14 +1630,17 @@ def _still_to_put_away(ctx: GitContext, tree: Path, branch: str, said: str, move
 # names alone let `.envrc`, `credentials.json`, `id_rsa` and `secrets.yaml` into the salvage.
 _SECRET_FILES = frozenset({".envrc", ".dev.vars", ".netrc", ".npmrc", ".pypirc"})
 _SECRET_KEY_FILES = ("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")
-_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx")
-_SECRET_WORDS = ("secret", "credential", "token", "password", "passwd", "apikey", "api_key", "private")
+# `.p8`: an App Store Connect key (`AuthKey_<id>.p8`); `service-account`: a cloud service account's JSON key.
+_SECRET_SUFFIXES = (".pem", ".key", ".p8", ".p12", ".pfx", ".jks", ".keystore", ".kdbx")
+_SECRET_WORDS = ("secret", "credential", "token", "password", "passwd", "apikey", "api_key", "private",
+                 "service-account", "service_account", "serviceaccount")
 
 
 def _secret_named(name: str) -> bool:
     """Is a file or directory called `name` where a secret is kept, by its name alone: `.env`,
     `.env.<anything>`, `<anything>.env`, a dotfile of keys (`.envrc`, `.netrc`, `.npmrc`…), an SSH
-    key, a certificate or key store, or a name holding `secret`, `token`, `password` and the like."""
+    key, a certificate or key store (`.p8` included), or a name holding `secret`, `token`,
+    `password`, `service-account` and the like."""
     low = name.lower()
     return (low == ENV_FILE or low.startswith(f"{ENV_FILE}.") or low.endswith(ENV_FILE)
             or low in _SECRET_FILES or low.startswith(_SECRET_KEY_FILES)
@@ -3849,7 +3852,8 @@ CARRY_MOST_BYTES = 256 * 1024 * 1024
 def snapshot(root: Path, parent: str, always: bool = False) -> str:
     """A commit on `parent` of the tree at `root` as it is on disk: tracked changes, staged or
     not, and the untracked files its ignore rules let through, save a nested repository and a file
-    named like a secret (`_secret_named`), which a commit would carry to wherever the branch goes.
+    named like a secret or under a folder that is (`_secret_named`, any part of its path), which a
+    commit would carry to wherever the branch goes.
     "" where the tree holds nothing over HEAD (unless `always`), more than `CARRY_MOST_FILES` or
     `CARRY_MOST_BYTES` untracked, or git would not build it.
 
@@ -3881,8 +3885,9 @@ def _left_out(root: Path, env: dict[str, str], always: bool) -> list[str] | None
                  if entry.startswith(b"?? ")]
     if _past_the_carry_caps(root, untracked):
         return None
+    # Every part of the path, not its last: `.secrets/fuddy_vps` is a secret by its folder (2.32.4 review).
     return [name.rstrip("/") for name in untracked
-            if name.endswith("/") or _secret_named(Path(name).name)]
+            if name.endswith("/") or any(_secret_named(part) for part in Path(name).parts)]
 
 
 def _past_the_carry_caps(root: Path, untracked: list[str]) -> bool:
