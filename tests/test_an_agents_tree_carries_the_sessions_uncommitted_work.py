@@ -94,6 +94,22 @@ class TestTheTreeCarriesTheWork(CarryCase):
         self.assertEqual(staged, git(["diff", "--cached"], self.repo))
         self.assertEqual(self.head, git(["rev-parse", "HEAD"], self.repo))
 
+    def test_a_secret_at_any_depth_or_in_a_key_format_is_not_committed(self):
+        """Review of 2.32.4: only the last part of a path was asked, so `.secrets/fuddy_vps` went into
+        the agent's branch; an App Store key and a service-account key were not secret names at all."""
+        self.lite()
+        secrets = (".secrets/fuddy_vps", "deploy/gcp-service-account.json", "keys/AuthKey_ABC.p8")
+        for relpath in secrets:
+            self.write(relpath, "a key would be here\n")
+
+        tree = self.an_agents_tree()
+
+        self.assertEqual("the plan\n", self.read(tree, "notes/new.md"))
+        for relpath in secrets:
+            with self.subTest(path=relpath):
+                self.assertFalse((tree / relpath).exists(), f"{relpath} was committed")
+                self.assertEqual("", git(["log", "--all", "--format=%h", "--", relpath], self.repo))
+
     def test_a_clean_tree_is_cut_as_before(self):
         self.lite()
         git(["add", "-A"], self.repo)
