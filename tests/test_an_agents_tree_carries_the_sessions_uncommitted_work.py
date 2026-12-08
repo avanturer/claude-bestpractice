@@ -110,6 +110,21 @@ class TestTheTreeCarriesTheWork(CarryCase):
                 self.assertFalse((tree / relpath).exists(), f"{relpath} was committed")
                 self.assertEqual("", git(["log", "--all", "--format=%h", "--", relpath], self.repo))
 
+    def test_an_ordinary_folder_or_file_with_a_secret_word_in_its_name_is_carried(self):
+        """Delta review of 2.32.4: the substring words asked of every folder dropped whole ordinary
+        folders, a Next.js route group and a module of design tokens among them."""
+        self.lite()
+        ordinary = ("app/(private)/page.tsx", "src/tokens/refresh.ts", "docs/service-accounts.md",
+                    "service_account.py")
+        for relpath in ordinary:
+            self.write(relpath, f"// {relpath}\n")
+
+        tree = self.an_agents_tree()
+
+        for relpath in ordinary:
+            with self.subTest(path=relpath):
+                self.assertEqual(f"// {relpath}\n", self.read(tree, relpath))
+
     def test_a_clean_tree_is_cut_as_before(self):
         self.lite()
         git(["add", "-A"], self.repo)
@@ -161,6 +176,27 @@ class TestTheAgentIsToldHowItComesBack(CarryCase):
         branch = git(["branch", "--show-current"], tree)
 
         self.assertIn(f"claude-bp take {branch}", self.brief(tree))
+
+    def test_what_was_left_out_is_counted_for_the_agent(self):
+        self.lite()
+        for relpath in (".secrets/fuddy_vps", "deploy/gcp-service-account.json", "keys/AuthKey_ABC.p8"):
+            self.write(relpath, "a key would be here\n")
+        tree = self.an_agents_tree()
+
+        said = self.brief(tree)
+
+        # The three above and the fixture's `api_token.txt`.
+        self.assertIn("4 untracked file(s) named like a secret were not carried", said)
+
+    def test_nothing_left_out_is_not_mentioned(self):
+        self.lite()
+        (self.repo / "api_token.txt").unlink()
+        tree = self.an_agents_tree()
+
+        said = self.brief(tree)
+
+        self.assertIn("claude-bp take", said)
+        self.assertNotIn("not carried", said)
 
     def test_a_tree_that_carries_nothing_says_nothing_of_it(self):
         tree = self.an_agents_tree()
