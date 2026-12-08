@@ -10,8 +10,10 @@ date: 2026-12-07
 profiles** (card 0232; revises decision 0189's rejected "start or per-turn delegate line" for this
 mechanism only). It says the main session leads and integrates; a card only for the planner, which it runs on an
 unknown-cause bug or a risky path, the implementer for whatever goes into a commit, the independent
-reviewer where the merge gate asks, `Explore` for searches, the web-researcher for the web. No
-manifest entry: Claude Code finds `output-styles/` itself.
+reviewer where the merge gate asks, `Explore` for searches, the web-researcher for the web; that a
+brief names files relative to the root, as the planner and the implementer work in trees of their
+own (ror2_mods 07-08.12: 9 of 9 briefs named the shared checkout, 20 isolation refusals). No manifest
+entry: Claude Code finds `output-styles/` itself.
 
 ## Why
 The founder, 07.12: the plugin must set the ЮKassa orchestration always and without exception.
@@ -21,9 +23,8 @@ A/B 07.12, dovodchik card 0011: without it the main session wrote all the code (
 with it 3 of 3 handed the code to the implementer or the planner and committed nothing of their own.
 
 ## Costs, accepted
-- 4-6x the tokens of the solo run per task; under headless `-p` a background agent is killed ~10 min
-  after the main turn ends.
-- ~560 tokens (3.5 characters a token) a request, counted apart from `tools/check_budget.py`'s cap.
+- 4-6x the tokens of the solo run per task; under `-p` a background agent dies ~10 min after the turn.
+- ~610 tokens (3.5 characters a token) a request, counted apart from `tools/check_budget.py`'s cap.
 
 ## The founder's decisions of 07.12
 - No size exception: «нет код писать будет только опус»; the implementer stays opus/high. A one-line
