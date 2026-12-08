@@ -148,6 +148,14 @@ class TestTheProfileReadEarly(HooksCase):
         self.assertFalse(quick.lite(quick.common_dir(str(self.repo))))
         self.assertEqual(config.FULL, config.profile(self.ctx()))
 
+    def test_json_nested_past_its_bound_is_left_to_the_library(self):
+        deep = "[" * 100_000 + "]" * 100_000
+        self.assertIsNone(quick._loads(deep))
+        self.assertEqual({"a": "[[[{{{"}, quick._loads('{"a": "[[[{{{"}'))
+        proc = self.timed("pr-opened", {"session_id": "S", "hook_event_name": "PostToolBatch",
+                                        "tool_calls": [{"tool_name": "Bash", "tool_input": deep}]})
+        self.assertNotIn("Traceback", proc.stderr)
+
     def test_its_names_are_the_librarys(self):
         self.assertEqual((config.PROFILE_FILE, config.PROFILE, config.LITE),
                          (quick.PROFILE_FILE, quick.PROFILE, quick.LITE))

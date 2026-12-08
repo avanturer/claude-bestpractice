@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sys
 from typing import Any, NoReturn
 
@@ -33,10 +34,7 @@ def payload() -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     sys.stdin = io.StringIO(text)
-    try:
-        raw = json.loads(text)
-    except (ValueError, RecursionError):
-        return {}
+    raw = _loads(text)
     return raw if isinstance(raw, dict) else {}
 
 
@@ -138,6 +136,28 @@ def _read(path: str) -> Any:
     """A JSON file as `store.read_json` reads it, None for one absent or torn."""
     try:
         with open(path, encoding="utf-8-sig") as kept:
-            return json.load(kept)
-    except (OSError, ValueError, RecursionError):
+            return _loads(kept.read())
+    except (OSError, ValueError):
+        return None
+
+
+# How deep this module reads JSON. `json` reads nesting by recursion and has no depth of its own to set
+# (#437); a hook event is a few levels deep, so anything deeper goes to the library, which reads it as it
+# always did (`hookio.read_event`).
+MAX_NESTING = 64
+_STRING = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"')
+_BRACKET = re.compile(r"[\[\]{}]")
+
+
+def _loads(text: str) -> Any:
+    """`text` parsed, or None where it does not parse or nests past `MAX_NESTING`: counted over its
+    brackets with its strings taken out, before `json` recurses into it."""
+    depth = 0
+    for bracket in _BRACKET.findall(_STRING.sub("", text)):
+        depth += 1 if bracket in "[{" else -1
+        if depth > MAX_NESTING:
+            return None
+    try:
+        return json.loads(text)
+    except ValueError:
         return None
