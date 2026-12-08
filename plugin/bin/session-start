@@ -47,7 +47,6 @@ def send_captured_defects(ctx) -> None:
 
 def build_record(ctx: GitContext, event: hookio.HookEvent) -> sessions.SessionRecord:
     now = time.time()
-    baseline = stash_baseline(ctx)
     pid, pid_trust = sessions.resolve_owner()
 
     # A resume or post-compaction restart keeps its identity, its task statement and its
@@ -70,6 +69,9 @@ def build_record(ctx: GitContext, event: hookio.HookEvent) -> sessions.SessionRe
     # gone. Recover what it knew rather than starting from HEAD, which would silently
     # place every commit it had already made outside the gate's reach.
     remembered = sessions.reaped_memory(ctx, event.session_id)
+    # Taken only for a record made here: a resume or a compaction keeps the one it had, and `git stash
+    # create` with the untracked files hashed was the slowest part of a Windows resume (decision 0197).
+    baseline = str(remembered.get("baseline_commit") or "") or stash_baseline(ctx)
 
     fresh = sessions.SessionRecord(
         session_id=event.session_id or f"anon-{os.getpid()}",
@@ -77,7 +79,7 @@ def build_record(ctx: GitContext, event: hookio.HookEvent) -> sessions.SessionRe
         pid_trust=pid_trust,
         worktree=ctx.worktree_root.as_posix(),
         branch=ctx.branch,
-        baseline_commit=str(remembered.get("baseline_commit") or baseline),
+        baseline_commit=baseline,
         task_statement=str(remembered.get("task_statement") or ""),
         task_paths=list(remembered.get("task_paths") or []),
         started_at=now,
@@ -455,7 +457,8 @@ def main() -> None:
     # reaper correctly released this session's claim and it comes back owning nothing —
     # after which the first Stop refuses the turn and tells it to file a NEW task for work
     # already on the board (#131). Only what is still free is taken back.
-    returned = plan.reclaim(ctx, me.session_id)
+    # Not under lite, which keeps no cards and leaves those from full as they were (decision 0197).
+    returned = [] if lite else plan.reclaim(ctx, me.session_id)
 
     others = sessions.live_sessions(ctx, exclude=me.session_id)
 
@@ -475,28 +478,31 @@ def main() -> None:
     # applied by one command.
     repaired = migrate.repair(ctx)
     # Every start, not once per clone: a tree added or pulled since the upgrade can track the
-    # ledger again, and its next transition put it back into git (decision 0018).
-    kept_out = migrate.keep_the_ledger_out(ctx)
+    # ledger again, and its next transition put it back into git (decision 0018). Under lite no
+    # transition is made, so nothing can put it back.
+    kept_out = "" if lite else migrate.keep_the_ledger_out(ctx)
     repaired += [f"ledger: {kept_out}"] if kept_out else []
 
     # Settled before the board names them. A pull request closed on the website, or merged
     # there with its branch deleted, was read out at every session start for thirty days,
     # because only the Stop gate and the status line ever reconciled one.
     pullrequest.reconcile(ctx, ctx.branch)
-    # Written on every run, one per branch, and removed by nothing else.
-    evidence.forget_gone_branches(ctx)
+    # Written on every run, one per branch, and removed by nothing else. Under lite no run writes one.
+    if not lite:
+        evidence.forget_gone_branches(ctx)
 
     cfg, complaints = config.load_checked(ctx)
     # Work that stopped moving. `reap` covers the session that DIED; this covers the
     # commoner case — a live chat that claimed 0007, moved on, and left it reading `doing`
     # on every board for the rest of the week. Before the board is rendered, because the
     # point is that the board's account of what is in flight is true when it is read.
-    if cfg.task_idle_hours > 0:
+    if cfg.task_idle_hours > 0 and not lite:
         plan.sweep_idle(ctx, cfg.task_idle_hours)
     # The other half. `sweep_idle` returns stalled work TO the queue and nothing has ever
     # taken anything out of it, so `next` only ever grew. Set aside, not deleted: one
     # `claude-bp-plan resume` brings it straight back.
-    plan.sweep_queue(ctx, cfg.task_queue_stale_days)
+    if not lite:
+        plan.sweep_queue(ctx, cfg.task_queue_stale_days)
     # Finished background sessions of this repository, out of `claude agents` and the Sessions
     # pane by `claude rm` in a process nobody waits on (card 0217). Nothing of it is said here.
     if cfg.remove_finished_background_sessions:

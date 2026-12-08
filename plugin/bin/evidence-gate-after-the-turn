@@ -18,5 +18,12 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
+# A lite turn judges nothing and owes only its spent agents' trees: with none of this chat's on disk it
+# ends here, before the gate and the library load (decision 0197).
+from claude_bestpractice import quick  # noqa: E402
+
+if quick.a_lite_turn_with_no_tree_to_put_away(quick.payload()):
+    quick.silent()
+
 sys.argv[1:] = ["--after-the-turn"]
 runpy.run_path(str(Path(__file__).resolve().with_name("evidence-gate")), run_name="__main__")
