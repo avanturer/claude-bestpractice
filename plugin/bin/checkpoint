@@ -53,7 +53,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import founder, hookio, redact, sessions, store  # noqa: E402
+from claude_bestpractice import config, founder, hookio, redact, sessions, store  # noqa: E402
 from claude_bestpractice.gitctx import changed_files, resolve  # noqa: E402
 
 MAX_TURN_CHARS = 300
@@ -229,15 +229,21 @@ def _carried(ctx, rec) -> list:
     return kept
 
 
-def _what_the_summary_keeps(ctx, rec) -> str:
+# What KEEP says of cards, which lite keeps none of (decision 0197).
+CARDS_IN_PLAY = "the task card ids and titles in play, "
+
+
+def _what_the_summary_keeps(ctx, rec, lite: bool = False) -> str:
     """The instructions for this compaction: what any window keeps, and this one's cards.
 
     The summary is the stronger carrier. Context put back at the next session start is read
     beside a summary that has already decided what the work was, and a card the summary never
-    named is the one a session goes on to file a second time.
+    named is the one a session goes on to file a second time. Under lite, nothing of cards.
     """
     from claude_bestpractice import plan
 
+    if lite:
+        return KEEP.replace(CARDS_IN_PLAY, "")
     told = [KEEP]
     try:
         held = plan.held_by(ctx, rec.session_id) if rec else []
@@ -310,7 +316,11 @@ def main() -> None:
     # Before the file list, never after it. The file list is the one unbounded section
     # here, and the restore that reads this back is sliced from the head — so whatever
     # follows it is what a busy session loses.
-    lines.extend(_carried(ctx, rec))
+    # Under lite, which keeps no cards, the section that carries them is left out: it said "this session
+    # held no card" at every compaction (decision 0197).
+    lite = config.profile(ctx) == config.LITE
+    if not lite:
+        lines.extend(_carried(ctx, rec))
 
     lines += ["", "## Files changed since baseline", ""]
     if changed:
@@ -331,7 +341,7 @@ def main() -> None:
     store.atomic_write(path, "\n".join(lines) + "\n", mode=0o644)
     store.prune_checkpoints(ctx, event.session_id)
 
-    hookio.instruct_the_compaction(_what_the_summary_keeps(ctx, rec))
+    hookio.instruct_the_compaction(_what_the_summary_keeps(ctx, rec, lite))
 
 
 if __name__ == "__main__":

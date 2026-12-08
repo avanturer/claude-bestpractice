@@ -266,7 +266,7 @@ def _sessions_block(ctx: GitContext, others: list[SessionRecord], leases: dict,
         held = leases.get(rec.session_id, [])
         if held:
             out.append(f"      holds: {', '.join(held[:5])}")
-        task = doing(ctx, rec)
+        task = doing(ctx, rec, lite=lite)
         if task:
             out.append(f"      task: {task[:120]}")
     return out
@@ -383,16 +383,17 @@ def _numbered(row: dict[str, Any]) -> str:
     return f"#{row['number']}" if row.get("number") else str(row.get("branch") or "?")
 
 
-def doing(ctx: GitContext, rec: SessionRecord, cards: list[Any] | None = None) -> str:
+def doing(ctx: GitContext, rec: SessionRecord, cards: list[Any] | None = None,
+          lite: bool = False) -> str:
     """What a session is doing: the card it holds, or what it was last told when it holds
     none. The last message alone was the answer, typos and all, while the session's own card
     said what it had actually taken on (#253). `cards`, the ledger's `doing` loaded once by a
-    reader that asks of every session."""
+    reader that asks of every session. Under lite, which keeps no cards, what it was told."""
     from . import plan
 
     from .founder import words_of
 
-    held = plan.held_by(ctx, rec.session_id, cards)
+    held = [] if lite else plan.held_by(ctx, rec.session_id, cards)
     return f"{held[0].id} {plan.shorten(held[0].title, plan.MAX_TITLE_CHARS)}" if held \
         else words_of(rec.task_statement)
 
@@ -492,8 +493,9 @@ def render(
     others = sessions.one_per_session([rec for rec in _siblings(ctx, me, others)
                                        if rec not in agents])
     now = time.time()
+    # Under lite no card is named, the ones left from full included (decision 0197).
     head = [f"repo {ctx.worktree_root.name} | branch {me.branch} | baseline {me.baseline_commit[:12] or 'unborn'}",
-            *_alerts(ctx), *_held_lines(ctx, me)]
+            *_alerts(ctx), *([] if lite else _held_lines(ctx, me))]
     parts: dict[str, list[str]] = {}
 
     # Before anything else this session might redo: dead ends on the files it is about
@@ -516,7 +518,7 @@ def render(
 
     from . import plan
 
-    ledger = plan.render_for_board(ctx)
+    ledger = "" if lite else plan.render_for_board(ctx)
     if ledger:
         parts["ledger"] = ["", ledger]
 

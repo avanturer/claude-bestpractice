@@ -1,6 +1,6 @@
 ---
 title: A clone runs lite or full, and lite keeps the orchestration and drops what costs time
-paths: plugin/lib/claude_bestpractice/config.py,plugin/bin/claude-bp,plugin/bin/pre-tool,plugin/bin/evidence-gate,plugin/bin/session-start,plugin/bin/setup,plugin/bin/claude-bp-mod,plugin/hooks/bestpractice.ts,plugin/lib/claude_bestpractice/board.py,plugin/lib/claude_bestpractice/policy.py,plugin/lib/claude_bestpractice/sessions.py,plugin/lib/claude_bestpractice/claude_process.py,plugin/bin/claude-bp-plan,plugin/lib/claude_bestpractice/freeze.py
+paths: plugin/lib/claude_bestpractice/config.py,plugin/bin/claude-bp,plugin/bin/pre-tool,plugin/bin/evidence-gate,plugin/bin/session-start,plugin/bin/setup,plugin/bin/claude-bp-mod,plugin/hooks/bestpractice.ts,plugin/lib/claude_bestpractice/board.py,plugin/lib/claude_bestpractice/policy.py,plugin/lib/claude_bestpractice/sessions.py,plugin/lib/claude_bestpractice/claude_process.py,plugin/bin/claude-bp-plan,plugin/lib/claude_bestpractice/freeze.py,plugin/lib/claude_bestpractice/quick.py,plugin/bin/pr-opened,plugin/bin/evidence-gate-after-the-turn,plugin/bin/checkpoint
 date: 2026-12-06
 ---
 
@@ -15,19 +15,22 @@ The switch to lite names the open pull requests it leaves without the merge gate
 **Lite keeps full's orchestration** (the board, the implementer's furnished agent tree, the planner-first line,
 secret scan, plugin state, `+release`, `+migration`) **and drops what costs time**: no cards (card 0236, the
 founder 07.12: «lite режим без карточек»): `claude-bp-plan add` makes none (the task goes in the agent's brief,
-the planner's spec in its report), `claude-bp freeze` freezes none (the merge gate that reads one is off), and
-those from full stay for a switch back; a write claims no card (card 0230); the Stop judges nothing; no merge
-gate, `protect_trunk`, main-session worktree, conflict markers, "already tried", held-file wording, safety net,
+the planner's spec in its report), `claude-bp freeze` freezes none (the merge gate that reads one is off),
+those from full stay for a switch back and no board or restore names them; a write claims none (card 0230);
+the Stop judges nothing; no merge gate, `protect_trunk`, main-session worktree, conflict markers, "already tried", held-file wording, safety net,
 vouch, digest, init request, auto-mode facts or pre-push hook; a general-purpose agent runs on the founder's
 model (`on_sonnet`). Both profiles carry the Orchestrator style (0198). Under lite pre-tool and the Stop read
 the session record, write none and take no lease; every gate fails closed on a crash (card 0222). The profile
-outranks config.json for what lite drops (`config._LITE_TAKES_OFF`).
+outranks config.json for what lite drops (`config._LITE_TAKES_OFF`). A hook with nothing to do leaves before
+the library (`quick`): `pr-opened` at a batch with no edit (either profile), and the lite Stop with no agent
+tree of the chat on disk. A lite start runs no card work; a resume or compaction takes no new baseline.
 
 ## Why
 The founder, 06.12: «просто должна быть такая же оркестрация как в full без траты времени на лишнее»; «в fuddy
 мы буквально оставляем все что есть сейчас». The hackathon's agent spawns came from the card pipeline, not a
 line (0189). A Windows PreToolUse took ~0.7 s, each a locked rewrite of record and lease; ror2_mods' one crash
 (#439) was such a write. fuddy's config.json pins every default. Tier B: a committed file flips with a checkout.
+ror2_mods, lite on Windows, 06-08.12: `pr-opened` ran at 2,290 batches, 0.3 s each, and no pull request; a resume 10.2 s.
 
 ## Rejected
 - **A `profile` key in config.json**: a checkout flips it. **config.json outranking the profile**: lite does

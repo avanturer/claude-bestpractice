@@ -3,9 +3,8 @@
 The founder, 06.12.2026: «главное правило в лайт режиме просто повысить QoL и качество в целом с
 помощью аркестрации и самыз базовых идей который в плагине, нагараживать туда все не нужно»; «реши
 без опыта блен просто должна быть такая же оркестрация как в full без траты времени на лишнее, ведь в
-фул как то все само вызывается и главная сессия сама оркестрирует». Lite keeps the cards (made and
-claimed by the session or the planner; since card 0230 a write claims none), the ledger on the
-board, the planner and its frozen tests, the implementer, the subagent brief (card 0223 holds what changes in it) and the planner-first line on a risky path, and every
+фул как то все само вызывается и главная сессия сама оркестрирует». Lite keeps no cards (card 0236:
+none is made, and those left from full are not on its board or in its restore), the planner, the implementer, the subagent brief (card 0223 holds what changes in it) and the planner-first line on a risky path, and every
 agent tree as full furnishes it. It takes away the Stop gate's judging (no run of the checks, nothing
 demanded), the merge gate and `protect_trunk`, the main session's own worktree and the held-file
 wording (its leases are card 0222's), conflict markers, what was tried, the safety net, the pre-push
@@ -124,7 +123,7 @@ class AStartWithCards(LiteCase):
 
 class TestTheStartUnderLite(AStartWithCards):
 
-    def test_it_keeps_the_cards_and_the_sessions_and_drops_what_was_tried_and_the_held_files(self):
+    def test_it_keeps_the_sessions_and_drops_the_cards_what_was_tried_and_the_held_files(self):
         whole = normal(self.started())
         self.lite()
         said = normal(self.started())
@@ -134,9 +133,12 @@ class TestTheStartUnderLite(AStartWithCards):
         header = next((line for line in said.splitlines() if line.startswith("OTHER LIVE SESSIONS (2)")), "")
         self.assertTrue(header, said)
         self.assertEqual([], [words for words in HELD_FILES if words in header], header)
-        for kept in ("this session holds 0001 Held card HELD-MARK", "IN FLIGHT:", "PAUSED:", "NEXT:",
-                     "the ask of O", "the ask of P"):
+        for kept in ("the ask of O", "the ask of P"):
             self.assertIn(kept, said)
+        # Lite keeps no cards (card 0236), and the ones left from full are not said (decision 0197).
+        for card in ("this session holds 0001 Held card HELD-MARK", "IN FLIGHT:", "PAUSED:", "NEXT:"):
+            self.assertIn(card, whole, "precondition: full says it")
+            self.assertNotIn(card, said)
         self.assertNotIn("ALREADY TRIED", said)
         self.assertNotIn("TRIED-MARK", said)
         self.assertEqual([], [line for line in said.splitlines()
