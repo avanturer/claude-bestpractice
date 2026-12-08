@@ -9,8 +9,7 @@ Under lite (0197) the WorktreeCreate hook cuts an agent's tree from `worktree.sn
 holds anything over HEAD: one commit on HEAD of the files as they are on disk, tracked changes staged or not and
 the untracked files the ignore rules let through, built in a copy of the tree's index (its index, files and HEAD
 untouched), by the plugin's identity, trailer `Carried-by: claude-bestpractice`. Left out: nested repositories,
-untracked secrets (`_a_secrets_path`: the file's name by `_secret_named`, a folder by form alone, so
-`.secrets/` goes and `src/tokens/` stays), counted to the agent as `Not-carried`; and everything past 5,000 untracked files or 256 MB, where
+untracked files named like a secret (`_secret_named`), and everything past 5,000 untracked files or 256 MB, where
 the tree is cut as before. `claude-bp take <branch>` brings the agent's work back: this tree snapshotted again on
 the oldest carried commit HEAD lacks, `git merge-tree` of that with the branch, and the difference applied to the
 files, uncommitted, HEAD and index kept; a file both sides changed keeps git's markers, exit 1, both named. The

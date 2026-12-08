@@ -1630,14 +1630,10 @@ def _still_to_put_away(ctx: GitContext, tree: Path, branch: str, said: str, move
 # names alone let `.envrc`, `credentials.json`, `id_rsa` and `secrets.yaml` into the salvage.
 _SECRET_FILES = frozenset({".envrc", ".dev.vars", ".netrc", ".npmrc", ".pypirc"})
 _SECRET_KEY_FILES = ("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")
-# `.p8`: an App Store Connect key (`AuthKey_<id>.p8`).
+# `.p8`: an App Store Connect key (`AuthKey_<id>.p8`); `service-account`: a cloud service account's JSON key.
 _SECRET_SUFFIXES = (".pem", ".key", ".p8", ".p12", ".pfx", ".jks", ".keystore", ".kdbx")
-_SECRET_WORDS = ("secret", "credential", "token", "password", "passwd", "apikey", "api_key", "private")
-# A cloud service account's key is a JSON file named for it (`gcp-service-account.json`); the words
-# alone are a module's or a doc's name too (`service_account.py`, `service-accounts.md`).
-_SERVICE_ACCOUNT_WORDS = ("service-account", "service_account", "serviceaccount")
-# The dot-folders tools keep keys in, whatever their files are called.
-_SECRET_DIRS = frozenset({".ssh", ".aws", ".gnupg"})
+_SECRET_WORDS = ("secret", "credential", "token", "password", "passwd", "apikey", "api_key", "private",
+                 "service-account", "service_account", "serviceaccount")
 
 
 def _secret_named(name: str) -> bool:
@@ -1645,24 +1641,10 @@ def _secret_named(name: str) -> bool:
     `.env.<anything>`, `<anything>.env`, a dotfile of keys (`.envrc`, `.netrc`, `.npmrc`…), an SSH
     key, a certificate or key store (`.p8` included), or a name holding `secret`, `token`,
     `password`, `service-account` and the like."""
-    return _secret_by_form(name) or any(word in name.lower() for word in _SECRET_WORDS)
-
-
-def _secret_by_form(name: str) -> bool:
-    """`_secret_named` without the words anywhere in a name: an exact name, a key file, a key
-    suffix, a service account's JSON key, or a dot-folder of keys (`.ssh`, or one with a word in
-    it, `.secrets`). What a FOLDER is asked: `app/(private)/` and `src/tokens/` hold code."""
     low = name.lower()
     return (low == ENV_FILE or low.startswith(f"{ENV_FILE}.") or low.endswith(ENV_FILE)
             or low in _SECRET_FILES or low.startswith(_SECRET_KEY_FILES)
-            or low.endswith(_SECRET_SUFFIXES) or _a_key_folder_or_account(low))
-
-
-def _a_key_folder_or_account(low: str) -> bool:
-    """A lower-cased name of a dot-folder of keys or of a service account's JSON key."""
-    if low.startswith("."):
-        return low in _SECRET_DIRS or any(word in low for word in _SECRET_WORDS)
-    return low.endswith(".json") and any(word in low for word in _SERVICE_ACCOUNT_WORDS)
+            or low.endswith(_SECRET_SUFFIXES) or any(word in low for word in _SECRET_WORDS))
 
 
 def _fit_for_the_salvage(tree: Path, plain: list[str]) -> str:
@@ -3855,9 +3837,7 @@ GATE_WAIT_SECONDS = 5.0
 # baseline's commits, so a machine with no identity configured still makes it.
 CARRIED_TRAILER = "Carried-by: claude-bestpractice"
 _CARRIED_MESSAGE = ("The session's uncommitted work, carried into an agent's tree\n\n"
-                    "Its own commits come back with `claude-bp take <branch>`.\n\n")
-# The trailer that counts the untracked files named like a secret the commit left out.
-NOT_CARRIED = "Not-carried"
+                    "Its own commits come back with `claude-bp take <branch>`.\n\n" + CARRIED_TRAILER)
 _CARRIED_IDENTITY = {
     "GIT_AUTHOR_NAME": "claude-bestpractice", "GIT_AUTHOR_EMAIL": "carried@claude-bestpractice",
     "GIT_COMMITTER_NAME": "claude-bestpractice",
@@ -3872,8 +3852,8 @@ CARRY_MOST_BYTES = 256 * 1024 * 1024
 def snapshot(root: Path, parent: str, always: bool = False) -> str:
     """A commit on `parent` of the tree at `root` as it is on disk: tracked changes, staged or
     not, and the untracked files its ignore rules let through, save a nested repository and a file
-    named like a secret (`_a_secrets_path`), which a commit would carry to wherever the branch
-    goes; how many of those is the commit's `Not-carried` trailer.
+    named like a secret or under a folder that is (`_secret_named`, any part of its path), which a
+    commit would carry to wherever the branch goes.
     "" where the tree holds nothing over HEAD (unless `always`), more than `CARRY_MOST_FILES` or
     `CARRY_MOST_BYTES` untracked, or git would not build it.
 
@@ -3887,16 +3867,13 @@ def snapshot(root: Path, parent: str, always: bool = False) -> str:
     tree = _tree_on_disk(root, parent, env, left) if left is not None else ""
     if not tree or (not always and tree == _object(root, ["rev-parse", "HEAD^{tree}"], env)):
         return ""
-    secrets = sum(not name.endswith("/") for name in left)
-    told = f"{NOT_CARRIED}: {secrets}\n" if secrets else ""
     return _object(root, ["commit-tree", "--no-gpg-sign", tree, "-p", parent,
-                          "-m", _CARRIED_MESSAGE + told + CARRIED_TRAILER], env)
+                          "-m", _CARRIED_MESSAGE], env)
 
 
 def _left_out(root: Path, env: dict[str, str], always: bool) -> list[str] | None:
-    """The untracked paths `snapshot` leaves out, a nested repository's with its trailing `/`, or
-    None where it takes none at all: a clean tree (unless `always`), one past the caps, or a status
-    git would not give."""
+    """The untracked paths `snapshot` leaves out, or None where it takes none at all: a clean
+    tree (unless `always`), one past the caps, or a status git would not give."""
     try:
         listed = subprocess.run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
                                 cwd=str(root), env=env, capture_output=True, timeout=60)
@@ -3908,14 +3885,9 @@ def _left_out(root: Path, env: dict[str, str], always: bool) -> list[str] | None
                  if entry.startswith(b"?? ")]
     if _past_the_carry_caps(root, untracked):
         return None
-    return [name for name in untracked if name.endswith("/") or _a_secrets_path(name)]
-
-
-def _a_secrets_path(name: str) -> bool:
-    """Is the untracked file `name` a secret's: its own name by `_secret_named`, or a folder on its
-    way by `_secret_by_form` (`.secrets/fuddy_vps`), never by a word alone (2.32.4 reviews)."""
-    *folders, own = Path(name).parts
-    return _secret_named(own) or any(_secret_by_form(part) for part in folders)
+    # Every part of the path, not its last: `.secrets/fuddy_vps` is a secret by its folder (2.32.4 review).
+    return [name.rstrip("/") for name in untracked
+            if name.endswith("/") or any(_secret_named(part) for part in Path(name).parts)]
 
 
 def _past_the_carry_caps(root: Path, untracked: list[str]) -> bool:
@@ -3938,7 +3910,7 @@ def _tree_on_disk(root: Path, parent: str, env: dict[str, str], left: list[str])
                             capture_output=True, timeout=60).returncode != 0:
             return ""
         added = subprocess.run(["git", "add", "-A", "--", ".",
-                                *(f":(exclude,literal){name.rstrip('/')}" for name in left)],
+                                *(f":(exclude,literal){name}" for name in left)],
                                cwd=str(root), env=own, capture_output=True, timeout=300)
         return _object(root, ["write-tree"], own) if added.returncode == 0 else ""
 
@@ -3959,16 +3931,11 @@ def own_tip(where: Path, rev: str) -> str:
 
 def carried_line(ctx: GitContext) -> str:
     """What an agent whose tree starts on a carried commit is told of it, or ""."""
-    told = _git_lines(ctx.worktree_root, ["log", "-1", "--format=%B", "HEAD", "--"])
-    if not ctx.branch or CARRIED_TRAILER not in told:
+    if not ctx.branch or own_tip(ctx.worktree_root, "HEAD") == "HEAD":
         return ""
-    left = next((line.split(":", 1)[1].strip() for line in told
-                 if line.startswith(f"{NOT_CARRIED}:")), "")
-    unseen = (f" {left} untracked file(s) named like a secret were not carried: ask the session "
-              f"if the work needs one.") if left else ""
     return (f"Your tree starts at {ctx.head[:9]}, a commit of the session's uncommitted work: commit "
             f"your own on top of it. The session takes back only your commits with "
-            f"`claude-bp take {ctx.branch}`: say so in your report, never `git merge`.{unseen}")
+            f"`claude-bp take {ctx.branch}`: say so in your report, never `git merge`.")
 
 
 def take(ctx: GitContext, branch: str) -> tuple[int, str]:
