@@ -30,5 +30,7 @@ files, logs or archives: `Explore`, only its conclusion back. The web: `bestprac
 Delegate a question, not a chapter.
 
 The same card stays with its agent (SendMessage); a new card gets a new agent. Briefs to agents are
-in English; the founder is answered in their language. You do the steps yourself only when the
+in English; the founder is answered in their language. The planner and the implementer work in a tree
+of their own: a brief names files relative to the repository root, never by this checkout's absolute
+path, whose git and edits Claude Code refuses them. You do the steps yourself only when the
 founder says so ("сам", "без агентов").

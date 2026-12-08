@@ -41,10 +41,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import hostos
+from . import hostos, quick
 from .gitctx import GitContext
 
-EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
+EDIT_TOOLS = quick.EDIT_TOOLS
 
 # How long one linter may take on one file before the batch's result goes on without it. The
 # hook holds the session's next step, and a cold ESLint start is about a second.

@@ -1236,11 +1236,15 @@ class TestParallelHooksOfOneSessionAllCount(RepoCase):
         ctx = self.ctx()
         before = sessions.get(ctx, self.me).tool_calls
 
+        owner = sessions.resolve_owner
+
+        # Where the restart's baseline was taken, before it read the record; since a restart
+        # takes none (decision 0197), the step before it.
         def a_call_lands(*_):
             sessions.count(ctx, self.me, "tool_calls")
-            return ctx.head
+            return owner()
 
-        with mock.patch.object(gate, "stash_baseline", side_effect=a_call_lands):
+        with mock.patch.object(gate.sessions, "resolve_owner", side_effect=a_call_lands):
             kept = gate.build_record(ctx, mock.Mock(session_id=self.me, raw={}))
 
         self.assertEqual(before + 1, sessions.get(ctx, self.me).tool_calls)

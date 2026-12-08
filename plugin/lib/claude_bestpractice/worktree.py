@@ -28,6 +28,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -1321,7 +1322,7 @@ def _what_git_says(ctx: GitContext, listed: tuple, trunk: str, skip: set,
     # to remove. Neither is a tree "nobody is in", and the line says removing it loses nothing.
     if not _left_alone(tree, top):
         return None
-    if branch and not is_ancestor(ctx, branch, trunk) and not _delivered(tree, trunk):
+    if branch and not is_ancestor(ctx, own_tip(tree, branch), trunk) and not _delivered(tree, trunk):
         return None
     if not _nothing_but_ledger_copies(ctx, tree):
         return None
@@ -1629,14 +1630,17 @@ def _still_to_put_away(ctx: GitContext, tree: Path, branch: str, said: str, move
 # names alone let `.envrc`, `credentials.json`, `id_rsa` and `secrets.yaml` into the salvage.
 _SECRET_FILES = frozenset({".envrc", ".dev.vars", ".netrc", ".npmrc", ".pypirc"})
 _SECRET_KEY_FILES = ("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")
-_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx")
-_SECRET_WORDS = ("secret", "credential", "token", "password", "passwd", "apikey", "api_key", "private")
+# `.p8`: an App Store Connect key (`AuthKey_<id>.p8`); `service-account`: a cloud service account's JSON key.
+_SECRET_SUFFIXES = (".pem", ".key", ".p8", ".p12", ".pfx", ".jks", ".keystore", ".kdbx")
+_SECRET_WORDS = ("secret", "credential", "token", "password", "passwd", "apikey", "api_key", "private",
+                 "service-account", "service_account", "serviceaccount")
 
 
 def _secret_named(name: str) -> bool:
     """Is a file or directory called `name` where a secret is kept, by its name alone: `.env`,
     `.env.<anything>`, `<anything>.env`, a dotfile of keys (`.envrc`, `.netrc`, `.npmrc`…), an SSH
-    key, a certificate or key store, or a name holding `secret`, `token`, `password` and the like."""
+    key, a certificate or key store (`.p8` included), or a name holding `secret`, `token`,
+    `password`, `service-account` and the like."""
     low = name.lower()
     return (low == ENV_FILE or low.startswith(f"{ENV_FILE}.") or low.endswith(ENV_FILE)
             or low in _SECRET_FILES or low.startswith(_SECRET_KEY_FILES)
@@ -2571,7 +2575,7 @@ def _delete_branch(where: Path, branch: str, trunk: str, deleted: list | None = 
     GitHub stayed for as long as the main checkout lagged `origin/main` — the pile #220
     measured, rebuilding itself.
     """
-    if not trunk or not (_merged_into(where, branch, trunk)
+    if not trunk or not (_merged_into(where, own_tip(where, branch), trunk)
                          or _delivers_the_same_bytes(where, branch, trunk)):
         return False
     sha = next(iter(_git_lines(where, ["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"])),
@@ -2955,7 +2959,7 @@ def _in_the_trunk(tree: Path) -> tuple[str, str] | None:
     found = the_trunk(here)
     if not branch or branch == found.name:
         return None
-    if (found.remote and is_ancestor(here, branch, found.remote)) \
+    if (found.remote and is_ancestor(here, own_tip(tree, branch), found.remote)) \
             or pullrequest.landed(here, {"branch": branch, "base": found.name}):
         return str(tree), branch
     return None
@@ -3828,13 +3832,183 @@ HOOK_WAIT_SECONDS = 45.0
 GATE_WAIT_SECONDS = 5.0
 
 
+# The commit an agent's tree starts on under lite, holding the session's uncommitted work: the
+# trailer finds it again (`carried_on`, `own_tip`), and the identity is the plugin's, as for the
+# baseline's commits, so a machine with no identity configured still makes it.
+CARRIED_TRAILER = "Carried-by: claude-bestpractice"
+_CARRIED_MESSAGE = ("The session's uncommitted work, carried into an agent's tree\n\n"
+                    "Its own commits come back with `claude-bp take <branch>`.\n\n" + CARRIED_TRAILER)
+_CARRIED_IDENTITY = {
+    "GIT_AUTHOR_NAME": "claude-bestpractice", "GIT_AUTHOR_EMAIL": "carried@claude-bestpractice",
+    "GIT_COMMITTER_NAME": "claude-bestpractice",
+    "GIT_COMMITTER_EMAIL": "carried@claude-bestpractice",
+}
+# Past these an agent's tree is cut from HEAD as under full: a folder of data nobody ignored would
+# hold the WorktreeCreate hook past its sixty seconds, and the agent would not start at all.
+CARRY_MOST_FILES = 5_000
+CARRY_MOST_BYTES = 256 * 1024 * 1024
+
+
+def snapshot(root: Path, parent: str, always: bool = False) -> str:
+    """A commit on `parent` of the tree at `root` as it is on disk: tracked changes, staged or
+    not, and the untracked files its ignore rules let through, save a nested repository and a file
+    named like a secret or under a folder that is (`_secret_named`, any part of its path), which a
+    commit would carry to wherever the branch goes.
+    "" where the tree holds nothing over HEAD (unless `always`), more than `CARRY_MOST_FILES` or
+    `CARRY_MOST_BYTES` untracked, or git would not build it.
+
+    Plumbing: `commit-tree` runs no hook, and `--no-gpg-sign` keeps a signing prompt from
+    holding the hook.
+    """
+    from .gitctx import _object
+
+    env = {**quiet_env(), **_CARRIED_IDENTITY}
+    left = _left_out(root, env, always)
+    tree = _tree_on_disk(root, parent, env, left) if left is not None else ""
+    if not tree or (not always and tree == _object(root, ["rev-parse", "HEAD^{tree}"], env)):
+        return ""
+    return _object(root, ["commit-tree", "--no-gpg-sign", tree, "-p", parent,
+                          "-m", _CARRIED_MESSAGE], env)
+
+
+def _left_out(root: Path, env: dict[str, str], always: bool) -> list[str] | None:
+    """The untracked paths `snapshot` leaves out, or None where it takes none at all: a clean
+    tree (unless `always`), one past the caps, or a status git would not give."""
+    try:
+        listed = subprocess.run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+                                cwd=str(root), env=env, capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if listed.returncode != 0 or (not listed.stdout and not always):
+        return None
+    untracked = [os.fsdecode(entry[3:]) for entry in listed.stdout.split(b"\0")
+                 if entry.startswith(b"?? ")]
+    if _past_the_carry_caps(root, untracked):
+        return None
+    # Every part of the path, not its last: `.secrets/fuddy_vps` is a secret by its folder (2.32.4 review).
+    return [name.rstrip("/") for name in untracked
+            if name.endswith("/") or any(_secret_named(part) for part in Path(name).parts)]
+
+
+def _past_the_carry_caps(root: Path, untracked: list[str]) -> bool:
+    """More untracked files than `snapshot` takes, by count or by size on disk."""
+    return len(untracked) > CARRY_MOST_FILES or \
+        sum(_apparent_size(root / name) for name in untracked) > CARRY_MOST_BYTES
+
+
+def _tree_on_disk(root: Path, parent: str, env: dict[str, str], left: list[str]) -> str:
+    """The tree object of `root` as `add -A` sees it, `left` aside, or "". In a copy of the
+    tree's own index, so only what changed is hashed and the tree's index is never touched."""
+    from .gitctx import _object
+
+    with tempfile.TemporaryDirectory() as scratch:
+        own = {**env, "GIT_INDEX_FILE": str(Path(scratch) / "index")}
+        index = _object(root, ["rev-parse", "--git-path", "index"], env)
+        if index and hostos.exists(root / index):
+            shutil.copyfile(root / index, own["GIT_INDEX_FILE"])
+        elif subprocess.run(["git", "read-tree", parent], cwd=str(root), env=own,
+                            capture_output=True, timeout=60).returncode != 0:
+            return ""
+        added = subprocess.run(["git", "add", "-A", "--", ".",
+                                *(f":(exclude,literal){name}" for name in left)],
+                               cwd=str(root), env=own, capture_output=True, timeout=300)
+        return _object(root, ["write-tree"], own) if added.returncode == 0 else ""
+
+
+def _carried(where: Path, rev: str) -> list[str]:
+    """The carried commits on `rev` that HEAD has not, newest first."""
+    return _git_lines(where, ["rev-list", "--fixed-strings", f"--grep={CARRIED_TRAILER}",
+                              rev, "--not", "HEAD", "--"])
+
+
+def own_tip(where: Path, rev: str) -> str:
+    """`rev`, or its parent where `rev` is a carried commit: the tip of an agent that committed
+    nothing on the session's work is that work, which is the session's and not the agent's."""
+    return f"{rev}^" if _git_lines(where, ["rev-list", "-n", "1", "--fixed-strings",
+                                           f"--grep={CARRIED_TRAILER}", "--no-walk", rev, "--"]) \
+        else rev
+
+
+def carried_line(ctx: GitContext) -> str:
+    """What an agent whose tree starts on a carried commit is told of it, or ""."""
+    if not ctx.branch or own_tip(ctx.worktree_root, "HEAD") == "HEAD":
+        return ""
+    return (f"Your tree starts at {ctx.head[:9]}, a commit of the session's uncommitted work: commit "
+            f"your own on top of it. The session takes back only your commits with "
+            f"`claude-bp take {ctx.branch}`: say so in your report, never `git merge`.")
+
+
+def take(ctx: GitContext, branch: str) -> tuple[int, str]:
+    """Bring an agent's own commits into this tree's files as they are now, uncommitted: (exit
+    status, what to say).
+
+    The agent's tree started on `snapshot` of this one (S), and `git merge` refuses the branch
+    over every file S holds, since they are this tree's own uncommitted changes. So this tree is
+    snapshotted again on S (C), `git merge-tree` merges C with the branch from S, and the
+    difference from C to that is applied to the files: what the agent changed and nothing that was
+    already here. HEAD and the index stay; a file both sides changed is left with git's markers.
+    """
+    root = ctx.worktree_root
+    found = _carried(root, branch)
+    if not found:
+        return 1, (f"claude-bestpractice: {branch} carries no work of this tree's: "
+                   f"`git merge {branch}` takes it.")
+    now = snapshot(root, found[-1], always=True)
+    if not now:
+        return 1, "claude-bestpractice: git would not take a snapshot of this tree; nothing changed."
+    result, conflicted, refused = _merged_with(root, now, branch)
+    files, refused = ([], refused) if refused else _applied(root, now, result)
+    if refused:
+        return 1, f"claude-bestpractice: {refused}; nothing changed."
+    took = f"Took {len(files)} file(s) of {branch}'s own commits, uncommitted"
+    shown = f": {', '.join(files[:SHOWN_FILES])}" + (" …" if len(files) > SHOWN_FILES else "")
+    back = f" This tree before it is commit {now[:12]}: `git checkout {now[:12]} -- <file>` puts one back."
+    if conflicted:
+        return 1, (f"claude-bestpractice: {took}{shown}. Both sides changed "
+                   f"{', '.join(conflicted)}: resolve git's markers there.{back}")
+    return 0, f"claude-bestpractice: {took}{shown}.{back}"
+
+
+def _merged_with(root: Path, now: str, branch: str) -> tuple[str, list[str], str]:
+    """(the merged tree, the paths both sides changed, why git could not) of `now` and `branch`."""
+    merged = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "-z",
+                             "--no-messages", now, branch],
+                            cwd=str(root), env=quiet_env(), capture_output=True, timeout=300)
+    fields = [os.fsdecode(part) for part in merged.stdout.split(b"\0") if part]
+    if merged.returncode not in (0, 1) or not fields:
+        return "", [], (f"git could not merge {branch}: "
+                        f"{merged.stderr.decode(errors='replace').strip()}")
+    return fields[0], list(dict.fromkeys(fields[1:])), ""
+
+
+def _applied(root: Path, now: str, result: str) -> tuple[list[str], str]:
+    """(the files changed, why git refused) applying the difference from `now` to `result` to the
+    files at `root`, which are `now` unless something wrote since; `git apply` takes all or none."""
+    patch = subprocess.run(["git", "diff", "--binary", "--no-renames", "--full-index", now, result],
+                           cwd=str(root), env=quiet_env(), capture_output=True, timeout=300)
+    if patch.returncode != 0:
+        return [], "git could not diff the merge"
+    if patch.stdout:
+        applied = subprocess.run(["git", "apply", "--whitespace=nowarn", "-"], input=patch.stdout,
+                                 cwd=str(root), env=quiet_env(), capture_output=True, timeout=300)
+        if applied.returncode != 0:
+            return [], (f"the files changed while it was taken, and git refused: "
+                        f"{applied.stderr.decode(errors='replace').strip()}")
+    return _git_lines(root, ["diff", "--name-only", "--no-renames", now, result]), ""
+
+
+# How many of the files a take changed it names.
+SHOWN_FILES = 12
+
+
 def make_tree(ctx: GitContext, slug: str, branch: str, requested: str = "",
-              wait: float = GATE_WAIT_SECONDS) -> tuple[Path | None, str]:
+              wait: float = GATE_WAIT_SECONDS, carry: bool = False) -> tuple[Path | None, str]:
     """Choose a new tree's path and make it there, one at a time in a clone.
 
     (the path, "") once a tree stands there, a directory already at the path included, so a
     session refused twice is sent to the same place. Otherwise what stopped it, git's own
-    words where git refused, and the path when it was chosen.
+    words where git refused, and the path when it was chosen. `carry`: the new tree starts on
+    `snapshot` of the asking tree, where that holds anything over HEAD.
     """
     try:
         with store.file_lock(store.tier_b(ctx, ADD_LOCK), timeout=wait):
@@ -3844,13 +4018,14 @@ def make_tree(ctx: GitContext, slug: str, branch: str, requested: str = "",
             hide(ctx)
             if hostos.is_dir(target):
                 return target, ""
-            return target, add_tree(ctx, str(target), branch)
+            start = snapshot(ctx.worktree_root, "HEAD") if carry and ctx.head else ""
+            return target, add_tree(ctx, str(target), branch, start)
     except store.LockTimeout:
         return None, (f"the trees asked for before it in this clone were still being made "
                       f"after {wait:g}s; ask for it again once they are")
 
 
-def add_tree(ctx: GitContext, absolute: str, branch: str) -> str:
+def add_tree(ctx: GitContext, absolute: str, branch: str, start: str = "") -> str:
     """`git worktree add`, with the one recoverable failure handled. What git said refusing
     it, or "" once the tree is there. Called under `make_tree`'s lock, never beside it.
 
@@ -3859,9 +4034,9 @@ def add_tree(ctx: GitContext, absolute: str, branch: str) -> str:
     the agent with "the hook must create the directory before echoing its path", and
     `isolation: "worktree"` could not start at all (#148).
 
-    Cut from `_base_of`, not from wherever HEAD happens to be.
+    Cut from `_base_of`, not from wherever HEAD happens to be; from `start` where one is given.
     """
-    base = _base_of(ctx)
+    base = start or _base_of(ctx)
     cut = ["--no-track", "-b", branch, absolute, base] if base else ["-b", branch, absolute]
     made = _worktree_add(ctx, cut)
     if not made:
