@@ -57,7 +57,8 @@ class TestTheSessionStartNamesIt(TreeWithItsOwnDatabase):
 
 
 class TestTheRepairNamesIt(TreeWithItsOwnDatabase):
-    """Repair 0017: a tree removed by hand, its record still here, its database still there."""
+    """What repair 0017 did, now `migrate.settle`'s: a tree removed by hand, its record still here,
+    its database still there."""
 
     def removed_by_hand(self):
         tree, branch = self.a_tree_with_a_database()
@@ -78,7 +79,7 @@ class TestTheRepairNamesIt(TreeWithItsOwnDatabase):
     def test_the_upgrade_line_says_it(self):
         self.removed_by_hand()
         with _patched(has_client=False):
-            said = migrate._finish_removals_done_by_hand(self.ctx())
+            said = " ".join(migrate.settle(self.ctx()))
 
         self.assertIn(f"the database {self.name} stays on the server", said)
 

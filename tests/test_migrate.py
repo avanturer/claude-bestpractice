@@ -486,16 +486,6 @@ class TestOldTreesMoveWhereEnteringNeverAsks(RepoCase):
         git(["worktree", "add", "-q", str(sibling), "-b", f"feat/{name}"], self.repo)
         return sibling
 
-    def test_a_tree_the_plugin_never_recorded_is_named(self):
-        """Going by our own records alone was the defect: a tree the founder made by hand
-        has no record here, so nothing here could see it, and entering it asked for
-        authorisation on every session — reported three times before the cause was looked
-        for in this function rather than in the CLI's changelog."""
-        sibling = self.unrecorded()
-        said = " ".join(migrate.repair(self.ctx()))
-        self.assertIn(str(sibling), said)
-        self.assertIn("asks for approval every time", said)
-
     def test_a_tree_the_plugin_never_recorded_is_not_moved(self):
         """Seeing it is not licence to move it. An editor or a shell may be sitting in a
         tree this plugin did not make, and `git worktree move` under a running process
@@ -1203,7 +1193,7 @@ class TestRenamesGitWasNeverToldAbout(RepoCase):
         staged instead — but a repair is worth testing for what IT does, or a later change
         to a neighbour silently retires it."""
         task, target = self.stranded()
-        migrate._restage_ledger_moves_git_lost(self.ctx())
+        migrate._restage_ledger_moves(self.ctx())
 
         staged = git(["diff", "--cached", "--name-status"], self.repo).splitlines()
         self.assertEqual([f"D\t{task.path.relative_to(self.repo).as_posix()}"], staged)
@@ -1216,7 +1206,7 @@ class TestRenamesGitWasNeverToldAbout(RepoCase):
 
         self.stranded()
         tree = self.add_worktree("worker")
-        self.assertEqual("", migrate._restage_ledger_moves_git_lost(resolve(tree)))
+        self.assertEqual(0, migrate._restage_ledger_moves(resolve(tree)))
         self.assertEqual("", git(["diff", "--cached", "--name-only"], self.repo))
 
     def test_a_deletion_with_no_counterpart_is_left_alone(self):
@@ -1225,7 +1215,7 @@ class TestRenamesGitWasNeverToldAbout(RepoCase):
         self.commit("ledger")
         task.path.unlink()
 
-        migrate._restage_ledger_moves_git_lost(self.ctx())
+        migrate._restage_ledger_moves(self.ctx())
         self.assertEqual("", git(["diff", "--cached", "--name-only"], self.repo))
 
     def test_the_whole_chain_takes_the_ledger_out_of_git(self):

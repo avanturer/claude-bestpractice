@@ -25,7 +25,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import ci, config, hookio, onboard, plan, policy, store  # noqa: E402
+from claude_bestpractice import ci, config, hookio, migrate, onboard, plan, policy, store  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
 
 
@@ -36,6 +36,10 @@ def main() -> None:
     store.ensure_dir(store.tier_b(ctx))
     for state in plan.STATES:
         store.ensure_dir(plan.plan_dir(ctx, state))
+
+    # Before anything writes the config: an old version's set aside is put back only where
+    # nothing took its place. Lite too; a session start runs it once on a clone setup missed.
+    settled = migrate.settle(ctx)
 
     written = onboard.write(ctx)
     gaps = onboard.unanswered(ctx)
@@ -81,6 +85,8 @@ def main() -> None:
             f"{len(written_policy.dead)} rule(s) in permissions.allow no longer do anything "
             "here — `claude-bp policy` names them; deleting them is yours."
         )
+    if settled:
+        lines.append("Brought up to date: " + "; ".join(line.split(": ", 1)[-1] for line in settled))
     if written:
         lines.append("Derived from your code: " + ", ".join(written))
     if gaps:

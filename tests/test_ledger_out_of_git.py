@@ -52,7 +52,7 @@ class TestTheLedgerIsKeptOutOfGit(RepoCase):
         task = self.a_committed_card()
         self.assertEqual(1, len(self.tracked()), "precondition: the card is tracked")
 
-        said = migrate._untrack_the_ledger(self.ctx())
+        said = migrate.keep_the_ledger_out(self.ctx())
 
         self.assertEqual([], self.tracked())
         self.assertTrue(task.path.is_file(), "the card left the disk")
@@ -61,18 +61,18 @@ class TestTheLedgerIsKeptOutOfGit(RepoCase):
     def test_what_it_leaves_behind_is_one_staged_deletion(self):
         """Reversible on purpose: `git restore --staged` puts the index back."""
         self.a_committed_card()
-        migrate._untrack_the_ledger(self.ctx())
+        migrate.keep_the_ledger_out(self.ctx())
         staged = git(["diff", "--cached", "--name-status"], self.repo)
         self.assertTrue(staged.startswith("D"), staged)
 
     def test_the_board_still_reads_the_same(self):
         task = self.a_committed_card()
-        migrate._untrack_the_ledger(self.ctx())
+        migrate.keep_the_ledger_out(self.ctx())
         self.assertEqual([task.id], [t.id for t in plan.load_all(self.ctx())])
 
     def test_a_clone_with_nothing_tracked_is_left_alone(self):
         plan.add(self.ctx(), "never committed", paths=["src/a.py"], done_when="stated")
-        self.assertEqual("", migrate._untrack_the_ledger(self.ctx()))
+        self.assertEqual("", migrate.keep_the_ledger_out(self.ctx()))
         self.assertEqual("", git(["diff", "--cached", "--name-only"], self.repo))
 
     def test_a_sibling_trees_index_is_left_to_that_tree(self):
@@ -80,7 +80,7 @@ class TestTheLedgerIsKeptOutOfGit(RepoCase):
         the index of sessions live in theirs, and their next commit carried it."""
         self.a_committed_card()
         sibling = self.add_worktree("sibling")
-        migrate._untrack_the_ledger(self.ctx())
+        migrate.keep_the_ledger_out(self.ctx())
 
         self.assertEqual("", git(["diff", "--cached", "--name-only"], sibling))
         self.assertNotEqual("", git(["ls-files", LEDGER], sibling))
@@ -89,7 +89,7 @@ class TestTheLedgerIsKeptOutOfGit(RepoCase):
         """One key, one directory. Everything else in their repository stays theirs."""
         self.write("src/app.py", "x = 1\n")
         self.a_committed_card()
-        migrate._untrack_the_ledger(self.ctx())
+        migrate.keep_the_ledger_out(self.ctx())
         self.assertIn("src/app.py", git(["ls-files", "src"], self.repo))
 
     def test_an_index_git_would_not_write_is_tried_again_next_time(self):
@@ -99,21 +99,20 @@ class TestTheLedgerIsKeptOutOfGit(RepoCase):
         self.a_committed_card()
         store.write_json(store.tier_b(self.ctx(), migrate.LEDGER), {
             name: {"revision": revision} for name, (revision, _) in migrate._REPAIRS.items()
-            if name != "0015-untrack-the-ledger"
         })
         busy = self.repo / ".git" / "index.lock"
         busy.write_text("", encoding="utf-8")
         migrate.repair(self.ctx())
-        self.assertEqual(["0015-untrack-the-ledger"], migrate.pending(self.ctx()))
+        self.assertLess(migrate._ran_at(self.ctx(), migrate.SETTLED), 0)
 
         busy.unlink()
         migrate.repair(self.ctx())
         self.assertEqual([], self.tracked())
-        self.assertEqual([], migrate.pending(self.ctx()))
+        self.assertEqual(1, migrate._ran_at(self.ctx(), migrate.SETTLED))
 
     def test_a_clone_where_it_was_recorded_over_a_refusal_gets_it_again(self):
-        """Revision 1 recorded itself done whatever git said, so those clones still carry
-        their ledger in git; the next revision reaches them."""
+        """Revision 1 of repair 0015 recorded itself done whatever git said, so those clones
+        still carry their ledger in git; `settle`, which retired it, reaches them."""
         self.a_committed_card()
         store.write_json(store.tier_b(self.ctx(), migrate.LEDGER), {
             name: {"revision": 1 if name == "0015-untrack-the-ledger" else revision}
