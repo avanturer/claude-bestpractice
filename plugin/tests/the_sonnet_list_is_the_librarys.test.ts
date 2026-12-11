@@ -1,5 +1,6 @@
 // Card 0221: the built-in agents put on Sonnet are the library's list, by profile (`on_sonnet` in
-// `claude-bp-mod settings`); the module's own list is only for an answer without one.
+// `claude-bp-mod settings`); the module's own list is only for an answer without one. Both profiles
+// list Explore and general-purpose; the answer below leaves general-purpose out to show whose list rules.
 import { expect, test } from 'claude-code/testing'
 
 type On = (event: string, ...rest: unknown[]) => unknown
@@ -25,7 +26,7 @@ function modelOf(on: On): () => string {
   return () => started
 }
 
-test('under lite a general-purpose agent that names no model runs on the founder\'s model, and Explore on Sonnet', async ($, on) => {
+test('a general-purpose agent the library\'s list leaves out runs on the founder\'s model, and Explore on Sonnet', async ($, on) => {
   on('process.run', answering({ enabled: true, subagent_min_model: '', on_sonnet: ['Explore'] }))
   const started = modelOf(on as On)
   await $.agent.spawn(aBuiltIn('general-purpose'))

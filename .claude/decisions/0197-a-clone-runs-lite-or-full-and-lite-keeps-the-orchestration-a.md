@@ -10,16 +10,16 @@ call; no file, bad JSON or another name is full). `claude-bp profile lite|full` 
 Claude Code with the plugin on it needs the founder's line `profile lite|full`, spent on use (0006). "Under
 Claude Code" is 0184's test, shared with `claude-bp-ci off` (`claude_process.under_claude_code`). pre-tool
 refuses the spellings `shellcmd` reads early (`profiles_switched`), where only `config.PROFILES` name a
-profile, read past redirections: `profile 2>&1` or `| head` is a look (card 0229). `profile.json` is guarded.
-The switch to lite names the open pull requests it leaves without the merge gate (card 0220).
+profile, read past redirections: `profile 2>&1` or `| head` is a look (card 0229). `profile.json` is guarded. The switch to lite names the open pull requests it leaves without the merge gate (card 0220).
 **Lite keeps full's orchestration** (the board, the implementer's furnished agent tree, the planner-first line,
 secret scan, plugin state, `+release`, `+migration`) **and drops what costs time**: no cards (card 0236, the
 founder 07.12: «lite режим без карточек»): `claude-bp-plan add` makes none (the task goes in the agent's brief,
 the planner's spec in its report), `claude-bp freeze` freezes none (the merge gate that reads one is off),
 those from full stay for a switch back and no board or restore names them; a write claims none (card 0230);
 the Stop judges nothing; no merge gate, `protect_trunk`, main-session worktree, conflict markers, "already tried", held-file wording, safety net,
-vouch, digest, init request, auto-mode facts or pre-push hook; a general-purpose agent runs on the founder's
-model (`on_sonnet`). Both profiles carry the Orchestrator style (0198). Under lite pre-tool and the Stop read
+vouch, digest, init request, auto-mode facts or pre-push hook. General-purpose, like Explore, runs on Sonnet as
+under full (`on_sonnet`): the founder reversed lite's own-model exception 12.12.2026 («Агент general-purpose
+везде де сонет должен быть»): the model is cost, not overhead. Both profiles carry the Orchestrator style (0198). Under lite pre-tool and the Stop read
 the session record, write none and take no lease; every gate fails closed on a crash (card 0222). The profile
 outranks config.json for what lite drops (`config._LITE_TAKES_OFF`). A hook with nothing to do leaves before
 the library (`quick`): `pr-opened` at a batch with no edit (either profile), and the lite Stop with no agent

@@ -6,6 +6,9 @@
 - This repository's `.claude/settings.json` drops `autoCompactWindow: 600000`: a project key outranks the user file.
 - web-researcher `autoCompactWindow` 200,000 -> 300,000 (19 compactions at 151–201k, 11 after research ended; citations 27 vs 41, n.s.; decision 0153). Other roles stay at 300,000.
 - Test fixtures: the template repository turns off git auto-maintenance and auto-gc, so no detached `git maintenance run` writes into it while tests copy it (card 0253, release run 48874398992).
+## Unreleased
+
+- A general-purpose agent that names no model runs on Sonnet under lite too, as under full (`config.ON_SONNET`; the founder 12.12.2026, decision 0197 amended); read live at each spawn, so no repair.
 
 ## v3.3.1
 
