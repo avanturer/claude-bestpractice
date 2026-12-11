@@ -5,15 +5,13 @@
 - Owned `autoCompactWindow` 600,000 -> 400,000 (Claude Code's 1M-model default since 2.1.334; decision 0117 amended). 11.12 data, two independent reviews (78k turns, 144 compactions + external benchmarks): quality flat to ~700k Opus / ~900k Fable, ~16% cheaper per turn compacting near 367k than 567k, Opus multi-hop drops past 256k. Installs whose file still holds the plugin's 600k move on the next start (`_due` vs the record's `written`); a value the founder set since is kept and said. Per-model `modelSettings` untouched.
 - This repository's `.claude/settings.json` drops `autoCompactWindow: 600000`: a project key outranks the user file.
 - web-researcher `autoCompactWindow` 200,000 -> 300,000 (19 compactions at 151–201k, 11 after research ended; citations 27 vs 41, n.s.; decision 0153). Other roles stay at 300,000.
+- Test fixtures: the template repository turns off git auto-maintenance and auto-gc, so no detached `git maintenance run` writes into it while tests copy it (card 0253, release run 48874398992).
 
 ## v3.3.1
 
 - The Stop gate no longer demands a pull request from a tree on a detached HEAD (card 0244).
 - config keys written once: to_dict and _EXPECTED derived from Config; each key commented (card 0248).
 - pre-push refuses a pushed commit that is not HEAD without a green on record for its tree (card 0245); tests/helpers.add_origin seeds its remote with --no-verify.
-## Unreleased
-
-- Test fixtures: the template repository turns off git auto-maintenance and auto-gc, so no detached `git maintenance run` writes into it while tests copy it (card 0253, release run 48874398992).
 
 ## v3.3.0
 
