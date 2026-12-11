@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The output digest is gone (decision 0203, supersedes 0048 and 0196): over 157k Bash calls it never reached its target (0 of 132 direct test/build runs hit 6k) and its 8 firings, all past Claude Code's own ~30k spill, traded a ~2.2k preview for a ~2.15k excerpt. No Bash hook, `digest.py`/`outputs.py` deleted, `compress_output` a retired key read past in silence; repair `0086-drop-the-kept-outputs` removes `.claude/claude-bestpractice/out/` from every tree.
+
 ## v3.4.0
 
 - Owned `autoCompactWindow` 600,000 -> 400,000 (Claude Code's 1M-model default since 2.1.334; decision 0117 amended). 11.12 data, two independent reviews (78k turns, 144 compactions + external benchmarks): quality flat to ~700k Opus / ~900k Fable, ~16% cheaper per turn compacting near 367k than 567k, Opus multi-hop drops past 256k. Installs whose file still holds the plugin's 600k move on the next start (`_due` vs the record's `written`); a value the founder set since is kept and said. Per-model `modelSettings` untouched.

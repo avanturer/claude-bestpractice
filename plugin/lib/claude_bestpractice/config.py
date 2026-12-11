@@ -77,10 +77,6 @@ class Config:
     # workers of up to 0.9 GB each, beside six to twelve other sessions doing the same (#267).
     # Four is a gate's share of a machine several sessions finish on at once, not a build's.
     witness_cpus: int = 4
-    # A long successful test, build or install output reaches the model as a digest, the
-    # whole of it kept on disk where the session can read it (decision 0048). Off hands every
-    # output over as Claude Code would.
-    compress_output: bool = True
     # An `Edit`, `Write` or `MultiEdit` is followed by the project's own linter on that file, and
     # its findings on the lines the edit wrote reach the session with the result (decision
     # 0112). Off leaves an edit's result as Claude Code made it.
@@ -868,13 +864,14 @@ def is_set(ctx: GitContext, key: str) -> bool:
 # Keys of a feature that is gone, read past in silence: the founder's committed file is never
 # rewritten by a repair. `loop_detect` (card 0107), `artifact_globs` (card 0104),
 # `witness_timeout_seconds` (#158), the Stop refusals' switches (decision 0144), the stage's
-# (0143), the cut gates' (0145).
+# (0143), the cut gates' (0145), the output digest's `compress_output` (0203).
 RETIRED_KEYS = frozenset({
     "loop_detect", "artifact_globs", "witness_timeout_seconds",
     "compare_dependencies", "scope_drift_block",
     "stage_override", "clean_rerun",
     "rules_in_context", "route_search", "commit_conventions", "max_repeat_signature",
     "subagent_fanout", "research_fanout",
+    "compress_output",
 })
 
 
@@ -980,7 +977,7 @@ ON_SONNET = {FULL: ["Explore", "general-purpose"], LITE: ["Explore", "general-pu
 # names could not outrank the profile without lite doing nothing there (decision 0197). The rest of
 # the file — test_command, release_commands, subagent_min_model — governs lite as it governs full.
 _LITE_TAKES_OFF = {"require_worktree": False, "protect_trunk": False, "leases_enabled": False,
-                   "block_unfinished_work": False, "compress_output": False,
+                   "block_unfinished_work": False,
                    "notes_after_calls": 0, "max_tool_calls": 0}
 
 

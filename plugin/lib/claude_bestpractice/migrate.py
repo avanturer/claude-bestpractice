@@ -2673,6 +2673,18 @@ def _keep_each_word_by_its_chat(ctx: GitContext) -> str:
     return "; ".join(said)
 
 
+# Where the retired output digest kept the whole of each output it cut (decision 0203).
+_KEPT_OUTPUTS = "out"
+
+
+def _drop_the_kept_outputs(ctx: GitContext) -> str:
+    """Decision 0203: the whole outputs the retired digest kept under Tier A `out/`, in every tree
+    of the clone, removed. Git-hidden and plugin-written; what git tracks there stays."""
+    gone = sum(1 for root in _trees_of(ctx)
+               if drop_untracked(root, [root / store.TIER_A_DIRNAME / _KEPT_OUTPUTS]))
+    return f"removed the outputs the retired digest kept, in {gone} tree(s)" if gone else ""
+
+
 def _hide_the_checkpoints(ctx: GitContext) -> str:
     """Card 0131: the rule that keeps the compaction checkpoints out of `git status`, written into
     this clone's `.git/info/exclude` as `worktree.hide` writes it for a new clone. A git-dir
@@ -2934,6 +2946,7 @@ _REPAIRS = {
     "0083-keep-the-heads-of-merged-pull-requests": (1, _keep_the_heads_of_merged_pull_requests),
     "0084-take-out-the-sessions-the-checkups-left": (1, _take_out_the_sessions_the_checkups_left),
     "0085-keep-each-word-by-its-chat": (1, _keep_each_word_by_its_chat),
+    "0086-drop-the-kept-outputs": (1, _drop_the_kept_outputs),
 }
 
 

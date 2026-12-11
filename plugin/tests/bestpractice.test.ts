@@ -37,21 +37,19 @@ async function settled(done: () => boolean) {
   for (let turn = 0; turn < 1_000 && !done(); turn += 1) await Promise.resolve()
 }
 
-test('a long successful run reaches the model as the digest the library wrote', async ($, on) => {
-  inASession(on as On)
-  on('process.run', library({ digest: { stdout: '[digest] 10153 passed' } }))
-  on('tool.call', { tool: 'Bash' }, async () => ({ result: { stdout: LONG, stderr: '', interrupted: false } }))
-  const ran = await $.tool.call({ tool: 'Bash', command: 'pytest -v' })
-  expect((ran as { result: { stdout: string } }).result.stdout).toBe('[digest] 10153 passed')
-})
-
-test('a short run is never sent to the library', async ($, on) => {
+// Decision 0203: no Bash result is rewritten. A long run, and one Claude Code saved to a file,
+// reach the model as Claude Code made them, and no call costs a process.
+test('a long run, or one Claude Code saved, comes back as it was and the library is never asked', async ($, on) => {
   inASession(on as On)
   let asked = 0
-  on('process.run', async () => { asked += 1; return { value: { exitCode: 0, stdout: '{}', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
-  on('tool.call', { tool: 'Bash' }, async () => ({ result: { stdout: 'ok\n', stderr: '', interrupted: false } }))
-  const ran = await $.tool.call({ tool: 'Bash', command: 'pytest -q' })
-  expect((ran as { result: { stdout: string } }).result.stdout).toBe('ok\n')
+  on('process.run', async () => { asked += 1; return { value: { exitCode: 0, stdout: JSON.stringify({ stdout: '[digest]' }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
+  const saved = '/home/u/.claude/projects/p/tool-results/b1.txt'
+  on('tool.call', { tool: 'Bash' }, async () =>
+    ({ result: { stdout: LONG, stderr: '', interrupted: false, persistedOutputPath: saved, persistedOutputSize: 90_000 } }))
+  const ran = await $.tool.call({ tool: 'Bash', command: 'pytest -v' })
+  const result = (ran as { result: { stdout: string, persistedOutputPath?: string } }).result
+  expect(result.stdout).toBe(LONG)
+  expect(result.persistedOutputPath).toBe(saved)
   expect(asked).toBe(0)
 })
 

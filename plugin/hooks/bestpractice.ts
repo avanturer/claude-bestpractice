@@ -1,7 +1,6 @@
 // The hooks module of claude-bestpractice: the part of the plugin that runs inside Claude Code.
 //
-// It changes what the model reads, which no settings hook can: a long successful command result
-// becomes a digest with the whole kept on disk (decision 0048), a listing of the agents a session
+// It changes what the model reads, which no settings hook can: a listing of the agents a session
 // can message says what each session on the repository is doing (decision 0050), a subagent runs
 // no lower than the founder's floor (decision 0051) and an Explore or a general-purpose that names
 // no model on Sonnet,
@@ -14,8 +13,6 @@
 // `bin/claude-bp-mod`; whatever goes wrong here leaves the call as Claude Code made it.
 import type { EngineInterface, Register, RenderElement, RenderNode, ToolCallResult } from 'claude-code'
 
-// Below this a Bash result is not worth a process: `digest.MIN_CHARS` in the library.
-const MIN_CHARS = 6_000
 // How long one question to the library may take before the result goes on as it was.
 const ASK_MS = 20_000
 // How Python is started where `python3` is not a program, as `bin/*.cmd` start it on Windows.
@@ -61,16 +58,6 @@ const emptyPolled = new Set<string>()
 // been seen. While one runs, a Poll after an empty one goes through: in 82 of the 94 refusals of
 // 02-06.12 a script was still running, and 77 of them ended in that turn (card 0226).
 const scripts = new Map<string, Set<number>>()
-
-type BashRecord = {
-  stdout?: string
-  stderr?: string
-  interrupted?: boolean
-  isImage?: boolean
-  backgroundTaskId?: string
-  persistedOutputPath?: string
-  persistedOutputSize?: number
-}
 
 type Answer = Record<string, unknown>
 
@@ -159,27 +146,6 @@ async function showTheBoard($: EngineInterface): Promise<void> {
 }
 
 export const register: Register = (on) => {
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    // A REPL script's call (Claude Code 2.1.337 gives it a `repl_` id) reads its output as data,
-    // `.json()` included: a digest in its place broke a parse (card 0227, decision 0116 revised).
-    if ((e as { tool_use_id?: string }).tool_use_id?.startsWith('repl_')) return next(e)
-    const ran = await next(e)
-    if (!succeeded(ran)) return ran
-    const out = (ran as { result: BashRecord }).result
-    const printed = (out.stdout ?? '').length + (out.stderr ?? '').length
-    if (out.interrupted || out.isImage || out.backgroundTaskId) return ran
-    if (printed < MIN_CHARS && !out.persistedOutputPath) return ran
-    const answer = await ask($, 'digest', {
-      command: e.command, stdout: out.stdout ?? '', stderr: out.stderr ?? '',
-      persisted: out.persistedOutputPath ?? '',
-    })
-    if (typeof answer.stdout !== 'string' || answer.stdout === '') return ran
-    const digested: BashRecord = { ...out, stdout: answer.stdout, stderr: '' }
-    delete digested.persistedOutputPath
-    delete digested.persistedOutputSize
-    return { result: digested }
-  }).catch(async ($, e, next) => next(e))
-
   on('tool.call', { tool: 'Poll' }, async ($, e, next) => {
     const loop = loopOf(e)
     // A subagent's loop is never refused (card 0136). Its own agents' results reach it within its

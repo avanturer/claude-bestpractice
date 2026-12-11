@@ -199,7 +199,7 @@ def hidden_from_git(ctx: GitContext) -> str:
     """Where Tier A is being hidden from git, verbatim, or "" when git can see it.
 
     Tier A is committed (decision 0001), all but what `worktree.hide` keeps out of git on
-    purpose: the trees, the ledger, the checkpoints, the reports, the kept outputs. An ignore rule
+    purpose: the trees, the ledger, the checkpoints, the reports. An ignore rule
     over the rest voids that in silence, and only `git status` disagrees. Reported as issue #66 by
     a repository where thirty migrated records turned out to be invisible to git.
 

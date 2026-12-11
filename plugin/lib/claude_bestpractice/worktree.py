@@ -897,9 +897,6 @@ _LEDGER_EXCLUDE = "/.claude/claude-bestpractice/plan/"
 # uncommitted work to every check that asks git, and the merge was refused over one (#261).
 _REPORTS_EXCLUDE = "/.claude/claude-bestpractice/test-reports/"
 
-# The whole outputs a digest stands for (`outputs.keep`), kept for the session to read.
-_OUTPUTS_EXCLUDE = "/.claude/claude-bestpractice/out/"
-
 # The compaction checkpoints (`store.checkpoint_dir`): written into the main checkout by every
 # session, read back only by the session that wrote it, pruned after `store.CHECKPOINT_DAYS`, and
 # committed by nothing. Without a rule each one was untracked work in the main checkout's
@@ -911,7 +908,6 @@ _EXCLUDED = (
     (_EXCLUDE_LINE, "worktrees this plugin provisions"),
     (_LEDGER_EXCLUDE, "the task ledger, written by every session and committed by none"),
     (_REPORTS_EXCLUDE, "the test reports the Stop gate asks for and reads"),
-    (_OUTPUTS_EXCLUDE, "the whole outputs the digests a session read stand for"),
     (CHECKPOINTS_EXCLUDE, "the checkpoints a compaction writes and only its session reads"),
 )
 
