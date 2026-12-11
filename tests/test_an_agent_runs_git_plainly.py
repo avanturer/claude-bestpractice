@@ -1,9 +1,9 @@
-"""Agents run git plainly, report short, and a delta reviewer's command is one plain line (card 0209).
+"""Agents run git plainly, and a delta reviewer's command is one plain line (card 0209).
 
 Claude Code refuses an isolated agent's git it cannot verify stays in the tree: in three chats it
 refused 239 compound git lines, ten of them the delta command this plugin handed every delta
 reviewer (`{ git diff …; git diff …; } | xargs -0 git diff …`), while a single `git -C <path> …`
-line ran 154 times of 154. Agent reports of 4-10k characters each filled the session's context.
+line ran 154 times of 154.
 """
 
 from __future__ import annotations
@@ -43,16 +43,6 @@ class TestEveryAgentIsToldToRunGitPlainly(RepoCase):
         for words in ("one plain command", "cd", "$(", "loop"):
             self.assertIn(words, line)
         self.assertNotIn("\n", line)
-
-    def test_every_agent_but_the_reviewer_is_asked_for_a_short_reply(self):
-        """The reviewer's reply is the gate's record and the next reviewer's findings (0154)."""
-        module = gate_module("subagent-brief")
-        for kind in ("Explore", "general-purpose", "bestpractice:implementer", "Plan"):
-            with self.subTest(kind):
-                self.assertIn(module.SHORT_REPORT, self.brief(kind))
-        for kind in (REVIEWER, "independent-reviewer"):
-            with self.subTest(kind):
-                self.assertNotIn(module.SHORT_REPORT, self.brief(kind))
 
 
 class TestTheDeltaCommandIsOnePlainLine(RepoCase):

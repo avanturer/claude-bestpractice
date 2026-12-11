@@ -16,7 +16,7 @@ The founder-message block for Explore and Plan under lite: «3: yes» to "no fou
 Explore/Plan in lite". Over 1024 agent starts in ten days that block was 2.14M of the briefs' 4.30M
 characters. Explore is not given it under full either, as today; Plan still is under full.
 
-Everything else stays: the delegation line, the plain-git line, the short-reply line, the card the
+Everything else stays: the delegation line, the plain-git line, the card the
 session holds, and under lite every agent but Explore and Plan gets the brief full gives.
 
 The profile is set as card 0220 keeps it: one file of the clone's Tier B, `PROFILE_FILE`, holding
@@ -185,7 +185,7 @@ class TestUnderLiteExploreAndPlanAreNotGivenTheFoundersMessages(BriefCase):
         module = gate_module("subagent-brief")
         lite = self.brief("Plan", "lite")
         self.assertNotIn("FOUNDER-MARK", lite)
-        for kept in (module.DELEGATION, module.GIT_PLAIN, module.SHORT_REPORT, *CARD_MARKS):
+        for kept in (module.DELEGATION, module.GIT_PLAIN, *CARD_MARKS):
             self.assertIn(kept, lite)
 
     def test_explore_and_plan_are_not_given_them_under_lite(self):

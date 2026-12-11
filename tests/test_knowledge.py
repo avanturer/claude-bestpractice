@@ -327,7 +327,7 @@ class TestSubagentHook(KnowledgeCase):
         proc = self.hook()
         self.assertEqual(proc.returncode, 0)
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertEqual(gate_module("subagent-brief").lead_for("Explore"), body)
+        self.assertEqual(gate_module("subagent-brief").LEAD, body)
 
 
 class TestEveryAgentIsToldHowToDelegate(KnowledgeCase):
