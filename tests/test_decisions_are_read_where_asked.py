@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 import subprocess
 import sys
 import tempfile
@@ -141,7 +142,7 @@ class TestTheReviewerIsToldWhichRecordsToRead(DecisionCase):
 
     def test_the_reviewers_definition_points_at_the_new_directory(self):
         text = (REPO_ROOT / "plugin" / "agents" / "independent-reviewer.md").read_text()
-        step = text.split("3. **Read the decision records**", 1)[1].split("\n4.", 1)[0]
+        step = re.split(r"\n\d\.", text.split("**Read the decision records**", 1)[1], maxsplit=1)[0]
         self.assertIn(".claude/decisions/", step)
 
 

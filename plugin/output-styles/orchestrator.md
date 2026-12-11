@@ -25,8 +25,7 @@ Every task that changes code goes this way:
 5. You integrate: merge the agents' branches, run the project's check once, tell the founder the
    outcome.
 
-Reading: one symbol or one file, yourself (LSP, one script; Grep checks an empty answer). A search
-whose path is unknown, many files, logs or archives: `Explore`, only its conclusion back. The web:
+Reading: one symbol or one file, yourself (LSP, one script; Grep checks an empty answer). The web:
 `bestpractice:web-researcher`. Delegate a question, not a chapter.
 
 A task, on a card or (lite) in a brief, stays with its agent (SendMessage); a new one gets a new
