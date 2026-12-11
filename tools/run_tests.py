@@ -48,6 +48,8 @@ UNMEASURED_SHARD_KB = 256 * 1024
 # The share of the memory free at start that the shards may take together. The machine is
 # shared with other sessions, emulators and builds; the rest stays theirs.
 MEMORY_SHARE = 0.6
+# A shard count set by hand, for a run that `-j` cannot reach (pytest's `-n auto`, a make target).
+JOBS_ENV = "CLAUDE_BP_TEST_JOBS"
 
 
 def shard_env() -> dict:
@@ -182,14 +184,22 @@ def only_part(parser: argparse.ArgumentParser, counts: dict[str, int], text: str
     return {name: n for name, n in counts.items() if name in mine}
 
 
-def default_jobs(cpus: int, available_kb: int, shard_kb: int) -> int:
-    """One shard per CPU this process may use, fewer when memory would not hold them.
+def default_jobs(cpus: int, available_kb: int, shard_kb: int, load: float = 0.0) -> int:
+    """One shard per CPU this process may use and nothing else is using, fewer when memory
+    would not hold them.
 
     `cpus` is the affinity mask's count, so whatever narrows this process to some cores
-    narrows the run with it. The memory bound keeps the shards together under
-    MEMORY_SHARE of what was available at start; unknown memory (0) bounds nothing.
+    narrows the run with it. `load` is the 1-minute load average (`machine_load`): the
+    machine is shared with other sessions, and a shard on a CPU they hold only slows both.
+    However busy the machine, the load leaves half the CPUs, and two at least (fewer only where
+    the mask has fewer): on 11.12 the other sessions held the load at 28-31 on 24 CPUs for half
+    an hour, a floor of two shards ran the suite past 24 minutes where 19 shards took 172s, and
+    the scheduler gives a run its share by how many processes it has. The memory bound keeps the shards together under MEMORY_SHARE of what was
+    available at start; unknown memory (0) bounds nothing.
     """
     jobs = max(1, cpus)
+    if load > 0:
+        jobs = max(min(max(2, jobs // 2), jobs), jobs - round(load))
     if available_kb > 0 and shard_kb > 0:
         jobs = min(jobs, int(available_kb * MEMORY_SHARE // shard_kb))
     return max(1, jobs)
@@ -199,6 +209,35 @@ def usable_cpus() -> int:
     if hasattr(os, "sched_getaffinity"):
         return len(os.sched_getaffinity(0))
     return os.cpu_count() or 1
+
+
+def machine_load(loadavg: Path = Path("/proc/loadavg")) -> float:
+    """The 1-minute load average, or 0 where the system does not say (macOS, Windows)."""
+    try:
+        return max(float(loadavg.read_text(encoding="ascii").split()[0]), 0.0)
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def requested_jobs(flag: int | None) -> int | None:
+    """`-j`, else CLAUDE_BP_TEST_JOBS: a count asked for by hand wins over what the machine
+    suggests. Named as a suite switch (`CLAUDE_BP_`), which tests/helpers.py's sandbox keeps."""
+    if flag:
+        return flag
+    try:
+        return int(os.environ.get(JOBS_ENV, "")) or None
+    except ValueError:
+        return None
+
+
+def free_jobs(shard_kb: int = UNMEASURED_SHARD_KB) -> tuple[int, str]:
+    """The shard count this machine has room for now, and the line that says why."""
+    cpus = usable_cpus()
+    free = available_kb()
+    load = machine_load()
+    jobs = default_jobs(cpus, free, shard_kb, load)
+    return jobs, (f"{cpus} CPU(s), load {load:.1f}, {shard_kb // 1024} MB a shard, "
+                  f"{free // 1024} MB available")
 
 
 def available_kb(meminfo: Path = Path("/proc/meminfo")) -> int:
@@ -342,20 +381,17 @@ def keep_times(path: Path, measured: list[dict]) -> bool:
 
 def choose_jobs(requested: int | None, record: dict) -> tuple[int, str]:
     """The shard count and the line that says where it came from."""
-    if requested:
-        return max(1, requested), "-j"
-    cpus = usable_cpus()
-    free = available_kb()
-    shard = int(record.get("shard_peak_kb") or UNMEASURED_SHARD_KB)
-    jobs = default_jobs(cpus, free, shard)
-    return jobs, f"{cpus} CPU(s), {shard // 1024} MB a shard, {free // 1024} MB available"
+    asked = requested_jobs(requested)
+    if asked:
+        return max(1, asked), "-j" if requested else JOBS_ENV
+    return free_jobs(int(record.get("shard_peak_kb") or UNMEASURED_SHARD_KB))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-j", type=int, default=None,
-                        help="shards to run at once (default: one per usable CPU, fewer if "
-                             "memory would not hold them)")
+                        help="shards to run at once (default: CLAUDE_BP_TEST_JOBS, else one per usable CPU "
+                             "the load leaves free, fewer if memory would not hold them)")
     parser.add_argument("--part", default=None,
                         help="run only part i of N (i/N), split by test count so every "
                              "runner of a matrix computes the same split")
