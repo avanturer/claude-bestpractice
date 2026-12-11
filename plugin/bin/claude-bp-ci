@@ -59,6 +59,13 @@ def main() -> int:
              "with no tree",
     )
     parser.add_argument(
+        "--commit", default="",
+        help="with `green-covers-tree`, a pushed commit to ask of instead of this tree",
+    )
+    parser.add_argument(
+        "--ref", default="", help="with --commit, the local ref git pushes it from",
+    )
+    parser.add_argument(
         "--print-test-command",
         action="store_true",
         help="print the project's own test command, for the pre-push hook to run",
@@ -73,6 +80,8 @@ def main() -> int:
                      "claude-bp-ci off")
     if args.push and args.command != "run":
         parser.error(f"--push goes with `run` (the pre-push hook's run), not with `{args.command}`")
+    if (args.commit or args.ref) and args.command != "green-covers-tree":
+        parser.error(f"--commit and --ref go with `green-covers-tree`, not with `{args.command}`")
     try:
         ctx = resolve_for_cli()
     except Exception as unread:  # noqa: BLE001 - the hook's run refuses; never a push unchecked
@@ -103,22 +112,7 @@ def main() -> int:
         return 1
 
     if args.command == "green-covers-tree":
-        # Exit 0 only when the suite was observed green on EXACTLY this tree. The hook
-        # skips on 0 and runs on anything else, so every uncertain answer — no record, a
-        # dirty tree, an unreadable stamp — costs a run rather than granting a pass.
-        from claude_bestpractice import evidence
-
-        # Says which way it went. The exit code alone reads as success in both directions
-        # to anyone checking `echo $?` — 0 means covered, and 0 is also what a command
-        # that did nothing returns.
-        # Green of the push's OWN check (card 0159): a Stop's `pytest` green of this tree let
-        # the hook skip its `make check`.
-        check = ci.push_check(ctx)
-        covered = evidence.green_covers_tree(ctx, command=check)
-        spelled = shlex.join(check) or "the push's check"
-        print(f"covered: `{spelled}` was observed green on this tree" if covered
-              else f"not covered: `{spelled}` must run again on this tree")
-        return 0 if covered else 1
+        return ci.green_covers(ctx, args.commit, args.ref)
 
     if args.command == "run":
         return ci.run(ctx, push=args.push)
