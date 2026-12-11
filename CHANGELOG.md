@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.33.0
+
+- **A chat's own earlier conversation in the same CLI is not another live session on the board, the roster or the glance**: on Windows after `/resume` the new CLI wrote its startup record under a new harness id and its resume record under the old one, one OWNER pid and one start time, and the board listed the chat as its own sibling. `board._not_this_session`, `sessions.identities(..., its_past=True)`, is now the one listing behind `render`, `roster` and `glance`; the last two drop their harness-id filter and name the asking session by its record in the cwd's tree (every record of the harness id where it wrote none there). A `claude -p` the chat started (its own CLI pid) is now listed by the roster and the glance too, as the board already listed it; an unresolved pid is judged by the tree registry, as the board judged it. Identity itself and decision 0028 are unchanged: the earlier conversation's cards are still not this one's. Nothing stored, no repair.
+
 ## v2.32.4
 
 From an audit of the ror2_mods chat run under lite on Windows, 06-08.12 (Claude Code 2.1.337).

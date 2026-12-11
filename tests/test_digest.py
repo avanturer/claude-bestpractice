@@ -161,8 +161,13 @@ class TestWhoIsDoingWhat(RepoCase):
     def test_a_listing_names_each_other_session_with_its_card(self):
         ctx = self.ctx()
         mine, theirs = sid(self.repo, "harness-me"), sid(self.repo, "harness-them")
-        for session_id, name in ((mine, "repo-me"), (theirs, "repo-them")):
-            rec = self.session_record(session_id)
+        # Two sessions are two CLIs: one pid under two harness ids is one CLI that moved to
+        # another conversation, and is listed once, as itself (`board._not_this_session`).
+        other_cli = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(other_cli.wait)
+        self.addCleanup(other_cli.kill)
+        for session_id, name, pid in ((mine, "repo-me", None), (theirs, "repo-them", other_cli.pid)):
+            rec = self.session_record(session_id, pid)
             rec.name = name
             sessions.register(ctx, rec)
         card = plan.add(ctx, "OTA banner on the home screen", paths=["app/home.tsx"], done_when="shown")

@@ -282,12 +282,12 @@ def roster(ctx: GitContext, harness_id: str) -> str:
     Asked fresh here, names included, and only then: `claude agents --json` takes a third of a
     second, which a listing can afford and a tool call cannot (decision 0028).
     """
-    from . import hookio, plan
+    from . import plan
 
     running = sessions.running()
     sessions.learn_names(ctx, running)
-    others = [rec for rec in sessions.one_per_session(sessions.live_sessions(ctx))
-              if not harness_id or hookio.harness_of(rec.session_id, rec.worktree) != harness_id]
+    live = sessions.live_sessions(ctx)
+    others = sessions.one_per_session(_not_this_session(ctx, live, _chat_ids(ctx, live, harness_id)))
     if not others:
         return ""
     cards = plan.load_all(ctx, plan.DOING)
@@ -315,10 +315,10 @@ def glance(ctx: GitContext, harness_id: str) -> dict[str, Any]:
     Live by pid, as the reaper reads them, never by `claude agents --json`, which this would ask
     every minute of every session.
     """
-    from . import evidence, hookio, plan, pullrequest
+    from . import evidence, plan, pullrequest
 
-    others = [rec for rec in sessions.one_per_session(sessions.live_sessions(ctx))
-              if not harness_id or hookio.harness_of(rec.session_id, rec.worktree) != harness_id]
+    live = sessions.live_sessions(ctx)
+    others = sessions.one_per_session(_not_this_session(ctx, live, _chat_ids(ctx, live, harness_id)))
     others.sort(key=lambda rec: rec.heartbeat_at, reverse=True)
     waiting = [row for row in pullrequest.outstanding(ctx) if not row.get("draft")]
     folded = pullrequest.superseded(ctx, waiting)
@@ -443,8 +443,38 @@ def _siblings(ctx: GitContext, me: SessionRecord, others: list[SessionRecord]) -
     Dropped where the board is written and nowhere earlier: the caller's list is also the live
     set the tree sweep reads, and a tree whose session is missing from it is swept as nobody's.
     """
-    mine = sessions.identities(ctx, me.session_id)
-    return [rec for rec in others if rec.session_id not in mine]
+    return _not_this_session(ctx, others, [me.session_id])
+
+
+def _not_this_session(ctx: GitContext, records: list[SessionRecord],
+                      session_ids: list[str]) -> list[SessionRecord]:
+    """`records` less every id the session behind `session_ids` has been registered under.
+
+    The one listing `render`, `roster` and `glance` share. With `its_past`: after `/resume`
+    the CLI wrote its startup record under a new harness id and its resume record under the old
+    one, one pid and one start time, and every listing named the chat's own earlier conversation
+    as another live session; `roster` and `glance`, filtering by harness id, did too. A
+    `claude -p` the chat started is its own process, and stays listed. Its past's cards are still
+    not this conversation's: that is the ledger's question, not this one (decision 0028).
+    """
+    mine: set[str] = set()
+    for one in session_ids:
+        mine |= sessions.identities(ctx, one, its_past=True)
+    return [rec for rec in records if rec.session_id not in mine]
+
+
+def _chat_ids(ctx: GitContext, records: list[SessionRecord], harness_id: str) -> list[str]:
+    """The ids `harness_id` names the asking session by: its record in this tree, or, where it
+    wrote none here (lite writes none on a call), every record of the harness id."""
+    from . import hookio
+
+    if not harness_id:
+        return []
+    here = hookio.compose_session_id(harness_id, str(ctx.worktree_root))
+    if sessions.get(ctx, here) is not None:
+        return [here]
+    return [rec.session_id for rec in records
+            if hookio.harness_of(rec.session_id, rec.worktree) == harness_id]
 
 
 def this_chats_agents(ctx: GitContext, me: SessionRecord,
