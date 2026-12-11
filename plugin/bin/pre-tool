@@ -2526,8 +2526,13 @@ def main() -> None:
             # Their word as the hook heard it, or else as the harness wrote it down: one sent
             # while the session was working reached it with no hook at all, and every merge
             # after it was refused as if they had said nothing (#251).
-            cover = founder.awaited_word(ctx, event.session_id, event.transcript_path,
-                                         lambda: pullrequest.acceptance(here, named, ours, foreign))
+            # Asked of `ctx`, the tree the chat stands in, which names the chat: a word is kept by
+            # the chat it was said to, and covers no other's merge (decision 0201). `here` is a
+            # tree of this clone and shares its record.
+            cover = founder.awaited_word(
+                ctx, event.session_id, event.transcript_path,
+                lambda: pullrequest.acceptance(ctx, named, ours, foreign,
+                                               session_id=event.session_id))
             if not cover:
                 # The word on record may cover it, under a number this clone never learned.
                 # That is not a word missing, and it is the session's to resolve (#241).
@@ -2591,11 +2596,11 @@ def main() -> None:
             # The session that sends it, as it is here: the result can arrive from the tree a
             # `cd` left the shell in, under an identity this chat never started a session as.
             merge: dict = {"named": named, "number": ours, "session": event.session_id,
-                           "foreign": foreign}
+                           "foreign": foreign, "word": cover}
             if gated is None:
                 # Somebody else's pull request: nothing checked here is about it (#135).
                 # Still taken off what the word covers, once it has merged.
-                merge["cover"] = pullrequest.bind(ctx, named, cover)
+                merge["cover"] = pullrequest.bind(ctx, named, cover, event.session_id)
             else:
                 base = str(gated.get("base") or "") or gitctx.trunk(here).name or "main"
                 # The pull request's own head, not the tree this session is standing in, as this
@@ -2624,7 +2629,7 @@ def main() -> None:
                 # Bound to this pull request once its blockers are judged, and never before:
                 # the refusal above promises the merge "as soon as the list is empty", so a
                 # merge refused over them keeps the word exactly as it was.
-                merge["cover"] = pullrequest.bind(ctx, named, cover)
+                merge["cover"] = pullrequest.bind(ctx, named, cover, event.session_id)
                 # Judged, and nothing found. Carried to the vouch at the end of this file
                 # rather than allowed here, because `allow_tool` ends the permission
                 # pipeline and every gate below this line still has its say.
@@ -2795,7 +2800,7 @@ def main() -> None:
                 "  Rollback stays automatic; promotion does not."
             )
         if deploying:
-            config.clear_switch(ctx, config.APPROVE_RELEASE)
+            config.spend_word(ctx, config.APPROVE_RELEASE, founder.chat_of(ctx, event.session_id))
     if event.tool_name in WRITE_TOOLS or event.tool_name == "Bash":
         # Bash reaches migrations the same way it reaches everything else. Denying
         # `DROP TABLE` through Write while allowing the identical bytes through
@@ -2831,7 +2836,8 @@ def main() -> None:
             # Spent here rather than after the call: a PreToolUse hook never sees
             # the result, and a write that failed is re-authorised by the founder
             # rather than by its own retry.
-            config.clear_switch(ctx, config.APPROVE_MIGRATION)
+            config.spend_word(ctx, config.APPROVE_MIGRATION,
+                              founder.chat_of(ctx, event.session_id))
 
     # Before any write is examined: may this session write HERE at all? Writes only, so
     # reads, searches and `git worktree add` itself stay free — a rule that blocks the

@@ -15,6 +15,13 @@ Three checks, all pure AST plus git, no model involved:
 
 3. NARRATION — `# Step 1:`, commented-out code, unqualified TODOs.
 
+4. DEAD REFERENCES (`--refs`) — a backticked snake_case name or `Name.attr` in a plugin
+   docstring or in `docs/*.md` that names nothing in `plugin/`, `tools/` or `tests/`: no AST
+   name, no identifier-shaped string constant, no file of the repository. A reader acts on the
+   name; one that a rename left behind sends it looking for code that is gone. Decision records
+   are history and are not read. A name that lives outside this repository is listed, once, in
+   `EXTERNAL_NAMES`.
+
 Run against a diff by default. `--all` scans everything, which is what a first
 adoption pass wants.
 
@@ -57,6 +64,30 @@ BARE_TODO = re.compile(r"(?i)#\s*(?:TODO|FIXME|XXX)\b(?!\s*\()")
 COMMENTED_CODE = re.compile(
     r"(?m)^\s*#\s*(?:def |class |return |import |from \w+ import|if .*:|for .*:|while .*:)"
 )
+
+
+# Names the docs cite that live outside this repository's code, each with where it lives. Only
+# such names go here: a name that moved in this repository is corrected where it is cited.
+EXTERNAL_NAMES = frozenset({
+    "update_pull_request",      # a tool of the GitHub MCP server
+    "exceeds_200k_tokens",      # a field of Claude Code's status-line JSON
+    "worktree.bgIsolation",     # a Claude Code setting
+    "commit.gpgSign",           # a git config key
+    "get_main_worktree",        # a function of git's own C source
+    "fnmatch_ex",               # a pytest function
+    "os.availableParallelism",  # a Node.js API
+    "search.parallel.ai",       # Parallel's hosts
+    "mcp.parallel.ai",
+    "py.exe",                   # Windows' Python launchers
+    "python3.exe",
+    "EXCLUDE.bak",              # a file a session leaves in .git/info, by another case
+    "_cbp_run",                 # the shell function ci.py writes into the git hook
+})
+
+_SPAN = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
+_SNAKE = re.compile(r"_*[a-z][a-z0-9]*(?:_[a-z0-9]+)+")
+_DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
+_IDENTIFIER_STRING = re.compile(r"[A-Za-z_][\w.-]*")
 
 
 class Problem:
@@ -219,6 +250,109 @@ def _comment_problems(path: pathlib.Path, text: str) -> list[Problem]:
     return problems
 
 
+def _repo_files() -> list[str]:
+    return git(["ls-files", "--cached", "--others", "--exclude-standard"]).splitlines()
+
+
+def _is_python(path: pathlib.Path) -> bool:
+    if path.suffix == ".py":
+        return True
+    if path.suffix:
+        return False
+    try:
+        with path.open("rb") as handle:
+            first = handle.readline(200)
+    except OSError:
+        return False
+    return first.startswith(b"#!") and b"python" in first
+
+
+def _python_trees(files: list[str], tops: tuple[str, ...]) -> list[tuple[pathlib.Path, ast.AST]]:
+    out: list[tuple[pathlib.Path, ast.AST]] = []
+    for rel in files:
+        path = ROOT / rel
+        if not rel.startswith(tops) or not path.is_file() or not _is_python(path):
+            continue
+        try:
+            out.append((path, ast.parse(path.read_text(encoding="utf-8"))))
+        except (SyntaxError, UnicodeDecodeError, OSError):
+            continue
+    return out
+
+
+def known_names(trees: list[tuple[pathlib.Path, ast.AST]], files: list[str]) -> set[str]:
+    """Every name the code has: what it defines, binds, reads, imports and keys by string, and
+    every file of the repository by its path, its name and its stem."""
+    names: set[str] = set(EXTERNAL_NAMES)
+    for rel in files:
+        path = pathlib.PurePosixPath(rel)
+        names.update((rel, path.name, path.stem))
+    for _, tree in trees:
+        for node in ast.walk(tree):
+            names.update(_names_of(node))
+    return names
+
+
+_NAME_FIELD = {ast.FunctionDef: "name", ast.AsyncFunctionDef: "name", ast.ClassDef: "name",
+               ast.Name: "id", ast.Attribute: "attr", ast.arg: "arg", ast.keyword: "arg"}
+
+
+def _names_of(node: ast.AST) -> list[str]:
+    field = _NAME_FIELD.get(type(node))
+    if field:
+        return [getattr(node, field) or ""]
+    if isinstance(node, ast.alias):
+        return [*node.name.split("."), *(node.asname or "").split(".")]
+    value = getattr(node, "value", None) if isinstance(node, ast.Constant) else None
+    return [value] if isinstance(value, str) and _IDENTIFIER_STRING.fullmatch(value) else []
+
+
+def cited_names(text: str) -> list[tuple[int, str]]:
+    """(line offset, name) for each backticked snake_case name or `Name.attr` in `text`."""
+    out: list[tuple[int, str]] = []
+    for match in _SPAN.finditer(text):
+        name = match.group(1).strip().removesuffix("()")
+        if _SNAKE.fullmatch(name) or _DOTTED.fullmatch(name):
+            out.append((text.count("\n", 0, match.start()), name))
+    return out
+
+
+def _resolves(name: str, names: set[str]) -> bool:
+    return name in names or ("." in name and name.rsplit(".", 1)[1] in names)
+
+
+def _cited_texts(trees: list[tuple[pathlib.Path, ast.AST]],
+                 files: list[str]) -> list[tuple[pathlib.Path, int, str]]:
+    """(file, first line, text) for each plugin docstring and each `docs/*.md`."""
+    texts: list[tuple[pathlib.Path, int, str]] = []
+    for path, tree in trees:
+        if not path.relative_to(ROOT).as_posix().startswith("plugin/"):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                doc = ast.get_docstring(node, clean=False)
+                if doc:
+                    texts.append((path, node.body[0].lineno, doc))
+    for rel in sorted(files):
+        if rel.startswith("docs/") and rel.count("/") == 1 and rel.endswith(".md"):
+            texts.append((ROOT / rel, 1, (ROOT / rel).read_text(encoding="utf-8")))
+    return texts
+
+
+def check_references() -> list[Problem]:
+    files = _repo_files()
+    trees = _python_trees(files, ("plugin/", "tools/", "tests/"))
+    names = known_names(trees, files)
+    return [
+        Problem(path, start + offset, f"`{name}` names nothing in plugin/, tools/ or tests/. "
+                "Correct it to the name it means; list it in EXTERNAL_NAMES only when it lives "
+                "outside this repository.")
+        for path, start, text in _cited_texts(trees, files)
+        for offset, name in cited_names(text)
+        if not _resolves(name, names)
+    ]
+
+
 def target_files(base: str | None, scan_all: bool) -> list[pathlib.Path]:
     if scan_all:
         return [
@@ -235,7 +369,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="LLM-first documentation gate.")
     parser.add_argument("--since", default="HEAD", help="git ref to diff against")
     parser.add_argument("--all", action="store_true", help="scan the whole tree")
+    parser.add_argument("--refs", action="store_true",
+                        help="check backticked names in plugin docstrings and docs/*.md")
     args = parser.parse_args()
+
+    if args.refs:
+        dead = check_references()
+        for problem in dead:
+            print(f"  {problem}")
+        print(f"docstrings: {len(dead)} dead reference(s)" if dead
+              else "docstrings: every backticked name resolves")
+        return 1 if dead else 0
 
     files = target_files(args.since, args.all)
     if not files:

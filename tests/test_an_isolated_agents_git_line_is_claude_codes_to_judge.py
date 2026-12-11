@@ -8,7 +8,8 @@ carries what only the shell knows when it runs: `$?`, `$(...)`, a variable, a lo
 a `{a,b}` list, a heredoc or a subshell. Counted over 23.11-07.12.2026: 85 such refusals in fuddy and
 the hackathon, every one of them one of those forms. `cd <own tree> && git ...`, `git -C <own tree> ...`,
 a pipe into head, grep, tail or wc, `2>&1`, `;` and `&& ... || ...` ran from an isolated agent as
-written.
+written. Measured again on 2.1.345 through the REPL's `tools.Bash`: 10 line shapes, among them git in a
+loop, `$(git …)`, pipes, `;`, braces and a heredoc, and none refused; direct Bash and Windows untested.
 
 So the plugin's side is three things, pinned here with lines taken from those chats: the forms Claude
 Code runs are not refused by this plugin's gate; a line Claude Code refuses reaches it as the agent

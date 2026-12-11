@@ -91,18 +91,24 @@ def _blocks(rec: sessions.SessionRecord) -> int:
 
 def _bump_blocks(ctx, rec: sessions.SessionRecord, value: int,
                  reason: str = "", tree: str = "",
-                 seen: str = "", said: str = "", settled: bool = True) -> None:
+                 seen: str = "", said: str = "", settled: bool = True,
+                 transcript_path: str = "") -> None:
     """Count the block, and remember WHAT it was about: the next refusal is compared with it
     (`_asked_and_answered`).
 
     `settled` is False for a turn let end while its agents still work: the streak is over,
     and the turn is not, so a card it closed is still judged at the finish after them.
+
+    A settle is also kept with the Stop of `transcript_path`, which is what a merge reads: a
+    `claude -p` child inherits the chat's session id, and its settle is not the chat's.
     """
     payload = dict(rec.tool_signatures)
     payload[BLOCK_COUNTER] = value
     payload[BLOCK_AT] = time.time()
     if not value and settled:
         payload[SETTLED_AT] = payload[BLOCK_AT]
+        with contextlib.suppress(Exception):
+            subagents.note_settled(ctx, rec.session_id, transcript_path, payload[BLOCK_AT])
     if reason:
         payload[BLOCK_REASON] = _as_remembered(reason)
         payload[BLOCK_TREE] = tree
@@ -261,7 +267,7 @@ def _closed_the_tree(ctx, rec: sessions.SessionRecord, cfg, shell: str) -> tuple
 
 
 def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
-           at_work: list | None = None) -> None:
+           at_work: list | None = None, transcript_path: str = "") -> None:
     """Let the turn end: reset the escalation counter and hand back the leases. `shell` is
     where the session's shell stands, for the tree removed from under it.
 
@@ -283,7 +289,7 @@ def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
     if at_work:
         _bump_blocks(ctx, rec, 0, settled=False)
         hookio.emit_silent(board_line)
-    _bump_blocks(ctx, rec, 0)
+    _bump_blocks(ctx, rec, 0, transcript_path=transcript_path)
     sessions.release_all(ctx, rec.session_id)
     said, held = _closed_the_tree(ctx, rec, cfg, shell)
     # And the trees this chat's agents ran in, which Claude Code leaves to the hook that made
@@ -393,7 +399,8 @@ def _notes_demand(ctx, rec: sessions.SessionRecord, changed: list) -> str:
     )
 
 
-def _ask_for_the_notes_once(ctx, rec: sessions.SessionRecord, cfg, changed: list) -> None:
+def _ask_for_the_notes_once(ctx, rec: sessions.SessionRecord, cfg, changed: list,
+                            transcript_path: str = "") -> None:
     """Ask, once in a session's life, for the material a new window cannot recover.
 
     Three conditions, and each one is the cost of getting it wrong. ENOUGH WORK first:
@@ -423,7 +430,7 @@ def _ask_for_the_notes_once(ctx, rec: sessions.SessionRecord, cfg, changed: list
     if not _nothing_written_down(ctx, rec):
         return
     rec.tool_signatures = {**rec.tool_signatures, NOTES_ASKED: 1}
-    _bump_blocks(ctx, rec, 0)
+    _bump_blocks(ctx, rec, 0, transcript_path=transcript_path)
     sessions.release_all(ctx, rec.session_id)
     hookio.ask(_notes_demand(ctx, rec, changed))
 
@@ -582,7 +589,7 @@ def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list]:
     return everything, changed
 
 
-def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list):
+def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list, transcript_path: str = ""):
     """The card this session's turn ends by pausing, or None where it ends any other way.
 
     A pause is a stop the founder asked for, or a blocker the session cannot clear, and it
@@ -595,6 +602,9 @@ def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list):
     flight is work still claimed. Nothing was closed since the last turn ended: a closed
     card is a finish, whatever else was paused. And no file in the diff was written after
     the pause: such a write is work no card covers.
+
+    "The last turn" is this transcript's last settle (`subagents.settled_at`): a `claude -p`
+    child inherits the session id, and its settle on the shared record is not the chat's.
     """
     from claude_bestpractice import plan
 
@@ -603,8 +613,7 @@ def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list):
     paused = plan.paused_by(ctx, rec.session_id)
     if not paused:
         return None
-    settled = rec.tool_signatures.get(SETTLED_AT)
-    since = settled if isinstance(settled, (int, float)) else 0.0
+    since = subagents.settled_at(ctx, rec.session_id, transcript_path)
     if any(plan.moved_at(card) > since for card in plan.closed_by(ctx, rec.session_id)):
         return None
     last = max(paused, key=plan.moved_at)
@@ -706,12 +715,12 @@ def _keep_the_pauses_agents(ctx, event, rec, card, chat: str) -> None:
     what it was sent to do, for a `SendMessage` to resume it with its own context.
 
     Only a pause set down since that turn ended: under a card paused before it, the agents are
-    work the founder asked for since, and the stops are of those.
+    work the founder asked for since, and the stops are of those. That turn is this transcript's
+    (`subagents.settled_at`), never a `claude -p` child's settle on the shared record.
     """
     from claude_bestpractice import plan
 
-    settled = rec.tool_signatures.get(SETTLED_AT)
-    since = settled if isinstance(settled, (int, float)) else rec.started_at
+    since = subagents.settled_at(ctx, rec.session_id, event.transcript_path) or rec.started_at
     if plan.moved_at(card) < int(since):
         return
     still = subagents.running(event.raw.get("background_tasks"))
@@ -789,6 +798,9 @@ def _weigh_the_suite(ctx, spent_before: float, ran) -> None:
 
 def main() -> None:
     event = hookio.read_event()
+    # The moment of this Stop, before anything slow: what `background_tasks` lists is what ran
+    # then, and a spawn of a turn the founder starts while this runs is after it.
+    stopped_at = time.time()
     # Claude Code runs this gate once the turn is over (`asyncRewake` in hooks.json), so the
     # founder can write while it checks: a client that takes no message while a hook holds the
     # turn kept them out for the whole suite. A refusal or a question then wakes the session.
@@ -819,6 +831,12 @@ def main() -> None:
     if not standing_down:
         sys.stderr.write(f"claude-bestpractice: standing down — {why}.\n")
         hookio.emit_silent()
+    # What still runs for this chat, by Claude Code's own list, kept for the readers of the
+    # transcript no Stop reaches: a merge closing cards, a compaction naming the agents. An agent
+    # this list leaves out has ended, though its notification never reached the transcript.
+    with contextlib.suppress(Exception):
+        subagents.note_the_stop(ctx, event.session_id, event.raw.get("background_tasks"), stopped_at,
+                                event.transcript_path)
     if config.profile(ctx) == config.LITE:
         _end_the_turn_under_lite(ctx, cfg, event, opener, shell)
 
@@ -849,7 +867,7 @@ def main() -> None:
     everything, changed = _the_changes(ctx, rec, cfg)
     # Asked before the ceiling: a turn that ends on a pause is not a finish, and the ceiling
     # would let it go UNVERIFIED.
-    paused = _ends_on_a_pause(ctx, rec, changed)
+    paused = _ends_on_a_pause(ctx, rec, changed, event.transcript_path)
     # Unless nothing says the pause is the founder's, and it is the first answer to a refusal.
     unspared = None
     if paused is not None and not _spares_the_finish(ctx, event, rec, paused, blocked):
@@ -866,9 +884,9 @@ def main() -> None:
         # the live loop — so it carries the same detail the other one always did.
         _let_go(ctx, rec, str(rec.tool_signatures.get(BLOCK_SEEN) or ""),
                 str(rec.tool_signatures.get(BLOCK_SAID) or ""))
-        _bump_blocks(ctx, rec, 0)
+        _bump_blocks(ctx, rec, 0, transcript_path=event.transcript_path)
         sys.stderr.write("claude-bestpractice: finishing UNVERIFIED — continuation ceiling reached.\n")
-        _allow(ctx, rec, cfg, opener, shell)
+        _allow(ctx, rec, cfg, opener, shell, transcript_path=event.transcript_path)
     # A pull request this session opened and then walked away from. Checked before an empty
     # change list lets the turn go, because the whole failure is a turn that ends with
     # nothing left to do and a PR still sitting there — `changed` is empty in exactly that
@@ -915,13 +933,14 @@ def main() -> None:
             founder.catch_up(ctx, event.session_id, event.transcript_path)
         if waiting is not None:
             handing_off = True
-            blocking = pullrequest.blockers(ctx, str(waiting.get("base") or "main"))
+            blocking = pullrequest.blockers(ctx, str(waiting.get("base") or "main"),
+                                            session_id=event.session_id)
             pullrequest.hand_off(ctx, waiting, blocking, event.session_id)
             pullrequest.post_hand_off(ctx, ctx.branch, blocking, rec.session_id)
             # What only a run clears is not put to anybody: the run is this Stop's own, below,
             # and a pass the founder's word covers is said as the merge to make (#381, #382).
             said = pullrequest.stop_demand(
-                waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting)))
+                waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting, session_id=event.session_id)))
             if said and not pullrequest.the_sessions_to_clear(blocking):
                 hookio.tell(said + pullrequest.collision_note(ctx, ctx.branch))
         elif lacking is not None and not pullrequest.declined(ctx, opener):
@@ -940,7 +959,7 @@ def main() -> None:
                 subject_paths=[],
             )
             hookio.tell(pullrequest.open_demand(
-                ctx.branch, base, asked, accepted=bool(pullrequest.acceptance(ctx, None))
+                ctx.branch, base, asked, accepted=bool(pullrequest.acceptance(ctx, None, session_id=event.session_id))
             ))
         else:
             # Handed off once, and read by the founder's status line from then on: what blocked
@@ -953,7 +972,7 @@ def main() -> None:
                 hookio.tell(newer + pullrequest.collision_note(ctx, ctx.branch))
 
     if not changed:
-        _allow(ctx, rec, cfg, opener, shell, at_work)
+        _allow(ctx, rec, cfg, opener, shell, at_work, transcript_path=event.transcript_path)
 
     # Which suites answer for these files. In a single-project repository this is the one
     # command the repository has always had; in a repository with two projects it is only
@@ -1147,7 +1166,7 @@ def main() -> None:
                 "claude-bestpractice: the founder wrote while the suite ran, so it was stopped "
                 "and the turn ends for their message. Nothing was verified: the suite runs at "
                 "the next finish, and a merge waits for it to pass.\n")
-            _allow(ctx, rec, cfg, opener, shell)
+            _allow(ctx, rec, cfg, opener, shell, transcript_path=event.transcript_path)
 
     if not problems:
         # A merge the founder's word covers, waiting only on a run this Stop just made pass:
@@ -1155,10 +1174,10 @@ def main() -> None:
         # by it, and nothing else wakes the session to make the merge (#381, #382).
         verified = (paused is None and not at_work and not let_go and not unverified_reason
                     and not narrowed)
-        waiting_merge = (pullrequest.merge_waiting_on_the_run(ctx, ctx.branch)
+        waiting_merge = (pullrequest.merge_waiting_on_the_run(ctx, ctx.branch, event.session_id)
                          if verified and cfg.manage_pull_requests else "")
         if waiting_merge:
-            _bump_blocks(ctx, rec, 0)
+            _bump_blocks(ctx, rec, 0, transcript_path=event.transcript_path)
             hookio.tell(waiting_merge)
         if paused is not None:
             sys.stderr.write(
@@ -1184,8 +1203,8 @@ def main() -> None:
             # Last, and only where the work stands up. A turn being refused has something
             # more urgent to say, and one finishing UNVERIFIED proved nothing — asking either of
             # them for notes is the gate talking over itself.
-            _ask_for_the_notes_once(ctx, rec, cfg, changed)
-        _allow(ctx, rec, cfg, opener, shell, at_work)
+            _ask_for_the_notes_once(ctx, rec, cfg, changed, event.transcript_path)
+        _allow(ctx, rec, cfg, opener, shell, at_work, transcript_path=event.transcript_path)
 
     reason = "\n\n".join(problems)
     tree = evidence.tree_hash(ctx)
@@ -1195,10 +1214,10 @@ def main() -> None:
         if at_work:
             # The ceiling ends a loop. It does not make a finish of a turn still waiting on its
             # agents, and what it refused is asked again at the finish after their reports.
-            _allow(ctx, rec, cfg, opener, shell, at_work)
+            _allow(ctx, rec, cfg, opener, shell, at_work, transcript_path=event.transcript_path)
         board_line = _the_board_line(rec)
         _let_go(ctx, rec, seen, said)
-        _bump_blocks(ctx, rec, 0)
+        _bump_blocks(ctx, rec, 0, transcript_path=event.transcript_path)
         sys.stderr.write(
             "claude-bestpractice: finishing UNVERIFIED — the same refusal over a tree "
             "nothing has changed since; asking again cannot answer it differently.\n"

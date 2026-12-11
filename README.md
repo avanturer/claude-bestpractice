@@ -4,15 +4,10 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-2.32.4-black)](https://github.com/avanturer/claude-bestpractice/releases)
-[![tests](https://img.shields.io/badge/tests-3017%20passing-2ea44f)](#verified)
-[![doctor](https://img.shields.io/badge/doctor-36%20checks-2ea44f)](#verified)
+[![version](https://img.shields.io/badge/version-3.0.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
-[![context](https://img.shields.io/badge/always--on%20context-247%20tokens-blue)](#context-cost)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
-
-**English** · [Русский](docs/README.ru.md) · [中文](docs/README.zh.md)
 
 </div>
 

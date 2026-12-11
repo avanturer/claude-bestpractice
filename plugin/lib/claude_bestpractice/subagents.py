@@ -9,11 +9,14 @@ what each spawn came back with for the Stop gate and the merge.
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import os
 import re
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 from . import founder, hostos, redact, search, store
 from .gitctx import GitContext
@@ -173,6 +176,14 @@ def _agents_of(root: Path) -> list[Path]:
 # `toolUseResult` saying `async_launched` with the agent's id, and the agent reports back as a
 # `queue-operation` `enqueue` of a `<task-notification>` naming the call's `<tool-use-id>`, the
 # moment it ends, whether the turn is running or not.
+#
+# Not every notification is that end. Measured on a 97 MB transcript (December 2026): an agent that
+# stops while background work of its own still runs is notified `completed` too, with a `<note>`
+# that it "stopped with background work of its own still running" and that "the result below may
+# be interim"; 13 of 40 agents got one, and each was counted back while it still ran, which let a
+# merge settle a card under it (the failure of #318). So only a final `<status>` the harness wrote
+# outside the agent's own `<result>`, with no word of an interim result beside it, ends an agent;
+# a status that cannot be read leaves it at work.
 AT_WORK = "at work"
 NEVER_STARTED = "never started"
 BACK = "back"
@@ -181,24 +192,72 @@ _A_SPAWN = re.compile(rb'"name":"(?:Agent|Task)"')
 _REPORTED = re.compile(rf"<{founder.TOOL_USE_ID}>([^<\s]+)</{founder.TOOL_USE_ID}>")
 _NOTIFICATION = f"<{founder.TASK_NOTIFICATION}>"
 _A_REPORT = f"<{founder.TOOL_USE_ID}>".encode()
+_FINAL = frozenset({"completed", "failed", "killed", "stopped"})
+_STATUS = re.compile(r"<status>\s*([^<\s]*)\s*</status>")
+# The agent's own words, which may say anything; the harness's elements are the rest.
+_ITS_RESULT = re.compile(r"<result>.*</result>", re.S)
+_INTERIM = ("may be interim", "has not reported yet", "waiting on its own background work")
 
 
-def standing(transcript_path: str, since: float = 0.0) -> dict[str, tuple[str, str, str]]:
+def _final(notification: str) -> bool:
+    """Does this `<task-notification>` say its agent has ended, and not only paused for work of
+    its own? Read off the harness's elements alone, never the agent's `<result>`."""
+    harness = _ITS_RESULT.sub("", notification)
+    status = _STATUS.search(harness)
+    if status is None or status.group(1).strip().lower() not in _FINAL:
+        return False
+    lowered = harness.lower()
+    return not any(marker in lowered for marker in _INTERIM)
+
+
+class Stop(NamedTuple):
+    """What a Stop's `background_tasks` said still ran for the chat, and when: the ids of the
+    work under way and what each was sent to do (`note_the_stop`)."""
+    at: float
+    running: frozenset[str]
+    said: frozenset[str]
+
+
+def standing(transcript_path: str, since: float = 0.0,
+             stop: Stop | None = None) -> dict[str, tuple[str, str, str]]:
     """Each spawn the chat's transcript holds from `since` on, by its call's id: how it stands
     (`AT_WORK`, `NEVER_STARTED`, `BACK`), what it was sent to do, and the agent's id once it went
     to the background. Empty where the transcript cannot be read: its format is Claude Code's to
-    change, and a spawn nothing here can read stands as it did before this was asked."""
-    calls: dict[str, dict[str, str]] = {}
-    reported: set[str] = set()
+    change, and a spawn nothing here can read stands as it did before this was asked.
+
+    `stop` is the chat's last Stop (`last_stop`): an agent sent off before it that it did not
+    list as running had ended, whether or not its notification ever reached the transcript.
+
+    Only the last 64 MiB of the transcript are read (`founder.lines`): a spawn further back is
+    not seen at all, neither at work nor back, and a notification there ends nothing. In a chat
+    that long, an agent sent off before that stretch and still running is not counted; a Stop
+    since then that listed nothing running has settled it anyway (`since`)."""
+    calls: dict[str, dict] = {}
+    # Whether each call's latest notification was final: an interim one after a final one is an
+    # agent at work again, and one whose latest is interim no Stop's list releases.
+    latest: dict[str, bool] = {}
     for raw in founder.lines(transcript_path):
         if b'"tool_use"' in raw and _A_SPAWN.search(raw):
             _note_spawns(_decoded(raw), since, calls)
         elif calls and b'"tool_result"' in raw:
             _note_results(_decoded(raw), calls)
         elif b'"queue-operation"' in raw and _A_REPORT in raw:
-            reported.update(_reports(_decoded(raw)))
-    return {call: (_how(row, call in reported), row["said"], row["agent"])
+            latest.update(_notifications(_decoded(raw)))
+    return {call: (BACK if _released(row, stop, latest.get(call)) else
+                   _how(row, latest.get(call) is True), row["said"], row["agent"])
             for call, row in calls.items()}
+
+
+def _released(row: dict, stop: Stop | None, final: bool | None = None) -> bool:
+    """Has the chat's last Stop said this spawn's agent no longer runs? Only of one sent before
+    it, and known there by its id; one it cannot be told apart from runs on while anything does.
+    Never of one whose latest notification was interim: its own task may be listed as ended while
+    work it started runs on, and only a final notification after it ends it."""
+    if stop is None or final is False or row["result"] == NEVER_STARTED or row["at"] > stop.at:
+        return False
+    if row["agent"]:
+        return row["agent"] not in stop.running and row["said"] not in stop.said
+    return not stop.running
 
 
 def _decoded(raw: bytes) -> dict:
@@ -215,18 +274,23 @@ def _blocks(entry: dict) -> list[dict]:
     return [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
 
 
-def _note_spawns(entry: dict, since: float, calls: dict[str, dict[str, str]]) -> None:
-    if entry.get("type") != "assistant" or founder.moment(entry.get("timestamp")) < since:
+def _one_line(text: str) -> str:
+    """What an agent was sent to do, as it is named and compared: one line, scrubbed, bounded."""
+    return redact.scrub(" ".join(redact.strip_control(text).split()))[:DESCRIPTION_CHARS]
+
+
+def _note_spawns(entry: dict, since: float, calls: dict[str, dict]) -> None:
+    at = founder.moment(entry.get("timestamp"))
+    if entry.get("type") != "assistant" or at < since:
         return
     for block in _blocks(entry):
         if block.get("type") == "tool_use" and block.get("name") in SPAWN_TOOLS and block.get("id"):
             sent = block.get("input") if isinstance(block.get("input"), dict) else {}
-            said = str(sent.get("description") or sent.get("subagent_type") or "an agent")
-            said = redact.scrub(" ".join(redact.strip_control(said).split()))[:DESCRIPTION_CHARS]
-            calls[str(block["id"])] = {"said": said, "result": "", "agent": ""}
+            said = _one_line(str(sent.get("description") or sent.get("subagent_type") or "an agent"))
+            calls[str(block["id"])] = {"said": said, "result": "", "agent": "", "at": at}
 
 
-def _note_results(entry: dict, calls: dict[str, dict[str, str]]) -> None:
+def _note_results(entry: dict, calls: dict[str, dict]) -> None:
     returned = entry.get("toolUseResult") if isinstance(entry.get("toolUseResult"), dict) else {}
     for block in _blocks(entry):
         row = calls.get(str(block.get("tool_use_id") or ""))
@@ -240,15 +304,26 @@ def _note_results(entry: dict, calls: dict[str, dict[str, str]]) -> None:
             row["result"] = BACK
 
 
-def _reports(entry: dict) -> list[str]:
-    """The calls a task's notification says have ended, as the harness queued it."""
+def _final_notification(entry: dict) -> str:
+    """The `<task-notification>` this queue entry files, if it is one that ends its agent
+    (`_final`), or "": never one whose result may be interim, nor the queue taking one off."""
     said = str(entry.get("content") or "")
     if entry.get("operation") != "enqueue" or not said.lstrip().startswith(_NOTIFICATION):
-        return []
-    return _REPORTED.findall(said)
+        return ""
+    return said if _final(said) else ""
 
 
-def _how(row: dict[str, str], reported: bool) -> str:
+def _notifications(entry: dict) -> dict[str, bool]:
+    """The calls a queued task notification names, each with whether it says its agent ended
+    (`_final`) or only paused, interim or with a status that cannot be read."""
+    said = str(entry.get("content") or "")
+    if entry.get("operation") != "enqueue" or not said.lstrip().startswith(_NOTIFICATION):
+        return {}
+    final = _final(said)
+    return {call: final for call in _REPORTED.findall(_ITS_RESULT.sub("", said))}
+
+
+def _how(row: dict, reported: bool) -> str:
     """No result yet is an agent still running beside the turn; launched, it is at work until it
     reports. A notification can be filed before the result that launched it."""
     if row["result"] == NEVER_STARTED:
@@ -256,12 +331,136 @@ def _how(row: dict[str, str], reported: bool) -> str:
     return BACK if reported or row["result"] == BACK else AT_WORK
 
 
-def at_work(transcript_path: str, since: float = 0.0, but: str = "") -> list[str]:
+def at_work(transcript_path: str, since: float = 0.0, but: str = "",
+            stop: Stop | None = None) -> list[str]:
     """What each agent the chat sent off from `since` on and that has not reported back was sent
     to do: the question the Stop gate asks of `background_tasks`, asked where no event carries
-    them (#318). `but` is the agent asking, which is not waiting on itself."""
-    return [said for how, said, agent in standing(transcript_path, since).values()
+    them (#318). `but` is the agent asking, which is not waiting on itself; `stop` the chat's
+    last Stop, whose list of what still runs releases what it leaves out (`standing`)."""
+    return [said for how, said, agent in standing(transcript_path, since, stop).values()
             if how == AT_WORK and not (but and agent == but)]
+
+
+def chat_at_work(ctx: GitContext, session_id: str, transcript_path: str, but: str = "") -> list[str]:
+    """`at_work` for this chat: from the last turn that ended with none at work, and with what
+    its last Stop said still ran."""
+    from . import sessions
+
+    return at_work(transcript_path, settled_at(ctx, session_id, transcript_path), but,
+                   last_stop(ctx, session_id, transcript_path))
+
+
+def chat_agents(ctx: GitContext, session_id: str,
+                transcript_path: str) -> tuple[list[str], list[str]] | None:
+    """What this chat's agents still at work and those that ended since the last turn that ended
+    with none at work were sent to do, or None where the transcript cannot be read: a compaction
+    then asks the summary to keep them instead (`checkpoint`)."""
+    from . import sessions
+
+    if not transcript_path or not hostos.is_file(transcript_path):
+        return None
+    found = standing(transcript_path, settled_at(ctx, session_id, transcript_path),
+                     last_stop(ctx, session_id, transcript_path))
+    return ([said for how, said, _ in found.values() if how == AT_WORK],
+            [said for how, said, _ in found.values() if how == BACK])
+
+
+# ---------------------------------------------------------------------------------------------
+# What each Stop said still ran: Claude Code's own list, kept for the readers no Stop reaches.
+
+STOPS_DIR = "agents-at-stop"
+# How long a chat's kept Stop and its roster of stopped agents outlive their last write, as the
+# founder's words do (`verbatim.KEPT_DAYS`): one file per chat, and chats never end otherwise.
+KEPT_DAYS = 14
+
+
+def _stop_file(ctx: GitContext, session_id: str, transcript_path: str) -> Path:
+    """One file per (session id, transcript): a `claude -p` child inherits the chat's session id
+    and keeps its own transcript, and its Stop lists none of the chat's agents."""
+    tag = hashlib.sha256(transcript_path.encode("utf-8", "replace")).hexdigest()[:12]
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)[:120]
+    return store.tier_b(ctx, STOPS_DIR, f"{name}-{tag}.json")
+
+
+def note_the_stop(ctx: GitContext, session_id: str, tasks: object, at: float | None = None,
+                  transcript_path: str = "") -> None:
+    """Keep what a Stop's `background_tasks` lists as under way for this chat, and when. Nothing
+    where the Stop carries no list or no transcript: an older Claude Code's says nothing either
+    way, and a Stop is read only by the transcript it was written for. Tier B, so it holds under
+    lite, which writes no session record at a Stop (card 0222)."""
+    moment = time.time() if at is None else at
+    _forget_over(ctx, moment)
+    if not session_id or not transcript_path or not isinstance(tasks, list):
+        return
+    under_way = [task for task in tasks if _is_under_way(task)]
+    store.write_json(_stop_file(ctx, session_id, transcript_path), {
+        **_kept(ctx, session_id, transcript_path), "at": moment, "transcript": transcript_path,
+        "running": _named_by(under_way, lambda task: str(task.get("id") or "").strip()),
+        "said": _named_by(under_way, lambda task: _one_line(str(task.get("description") or ""))),
+    })
+
+
+def _forget_over(ctx: GitContext, now: float) -> None:
+    """Drop the kept Stops and rosters nothing wrote for `KEPT_DAYS`."""
+    for directory in (STOPS_DIR, ROSTER_DIR):
+        for path in store.tier_b(ctx, directory).glob("*.json"):
+            with contextlib.suppress(OSError):
+                if now - path.stat().st_mtime > KEPT_DAYS * 86_400:
+                    path.unlink()
+
+
+def _is_under_way(task: object) -> bool:
+    return isinstance(task, dict) and str(task.get("status") or "").strip().lower() in UNDER_WAY
+
+
+def _named_by(tasks: list[dict], name) -> list[str]:
+    return sorted({name(task) for task in tasks} - {""})
+
+
+def last_stop(ctx: GitContext, session_id: str, transcript_path: str) -> Stop | None:
+    """The latest Stop this chat noted for this transcript under any id it has had, or None."""
+    from . import sessions
+
+    noted = [stop for stop in (_read_stop(ctx, identity, transcript_path) for identity in
+                                sessions.identities(ctx, session_id) | {session_id}) if stop]
+    return max(noted, key=lambda stop: stop.at) if noted else None
+
+
+def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: float) -> None:
+    """Keep, beside this transcript's Stop, that the Stop gate let its turn end with none of its
+    agents at work (`sessions.SETTLED_AT`): a `claude -p` child inherits the chat's session id,
+    and its settle on the session record made a merge take the chat's agents for back (#318)."""
+    if session_id and transcript_path:
+        store.write_json(_stop_file(ctx, session_id, transcript_path), {
+            **_kept(ctx, session_id, transcript_path), "transcript": transcript_path, "settled": at})
+
+
+def settled_at(ctx: GitContext, session_id: str, transcript_path: str) -> float:
+    """When a turn of this transcript last settled (`note_settled`), under any id the chat has
+    had; 0.0 where none has."""
+    from . import sessions
+
+    kept = [_kept(ctx, identity, transcript_path).get("settled")
+            for identity in sessions.identities(ctx, session_id) | {session_id}]
+    return max([float(at) for at in kept if isinstance(at, (int, float))], default=0.0)
+
+
+def _kept(ctx: GitContext, session_id: str, transcript_path: str) -> dict:
+    """What is kept for this (session id, transcript), {} where nothing is."""
+    found = (store.read_json(_stop_file(ctx, session_id, transcript_path), default={})
+             if session_id and transcript_path else {})
+    return found if isinstance(found, dict) and found.get("transcript") == transcript_path else {}
+
+
+def _read_stop(ctx: GitContext, session_id: str, transcript_path: str) -> Stop | None:
+    found = _kept(ctx, session_id, transcript_path)
+    if not isinstance(found.get("at"), (int, float)):
+        return None
+    return Stop(float(found["at"]), _strings(found.get("running")), _strings(found.get("said")))
+
+
+def _strings(listed: object) -> frozenset[str]:
+    return frozenset(str(item) for item in listed if item) if isinstance(listed, list) else frozenset()
 
 
 # ---------------------------------------------------------------------------------------------
@@ -335,8 +534,8 @@ def _notified(entry: dict, calls: set[str],
               agents: set[str] | frozenset[str] = frozenset()) -> list[tuple[str, str, float]]:
     """The reply a background agent of `calls`, or one of `agents` by its id, ended with, as its
     notification carries it."""
-    text = str(entry.get("content") or "")
-    if entry.get("operation") != "enqueue" or not text.lstrip().startswith(_NOTIFICATION):
+    text = _final_notification(entry)
+    if not text:
         return []
     called = [call for call in _REPORTED.findall(text) if call in calls]
     agent, reply = _NOTIFIED_AGENT.search(text), _NOTIFIED_RESULT.search(text)

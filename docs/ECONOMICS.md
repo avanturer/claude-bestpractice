@@ -60,16 +60,21 @@ definitions, or an MCP server. Corollaries, each a lint or a hook:
 
 Subscription auth gets a **one-hour** cache TTL; drawing on usage credits drops it to **five
 minutes**. The transcript exposes which: on the measured session `ephemeral_1h_input_tokens` was
-231,807 against `ephemeral_5m` at 0. Five-minute writes appearing is still the signal that the
-founder is spending cash and that the reprocessing frequency of every injected token has multiplied
+231,807 against `ephemeral_5m_input_tokens` at 0. Five-minute writes appearing is still the
+signal that the founder is spending cash and that the reprocessing frequency of every injected token has multiplied
 by roughly an order of magnitude.
 
 **Since Claude Code 2.1.243 that drop is a setting, not a verdict.** `promptCacheTtl` and
 `subagentPromptCacheTtl` let API-key and cloud-provider users hold the main conversation at one hour
 while subagents stay at five minutes — which is the right split rather than a compromise. The main
-conversation is where the cached prefix is long-lived and re-read on every turn; a subagent is a
-short spawn that will never see a second cache read, so paying an hour of write cost for it buys
-nothing. Set both explicitly; the defaults follow the funding mode and change under you.
+conversation is where the cached prefix is long-lived and re-read on every turn. A subagent is no
+short spawn — implementers run 200+ turns — but its turns come close together, and a one-hour write
+costs 60% more than a five-minute one. Measured on ror2_mods (December 2026, Windows settings without
+`subagentPromptCacheTtl`, so subagents wrote 5m while the main session wrote 1h): 29 full rewrites
+after idle gaps of five minutes or more cost $24, 9.6% of implementer spend; replayed with a one-hour
+TTL for every subagent, the same work would have cost $22 more (+7%). So main 1h / subagents 5m is
+right, and the cost to remove is the idle wait: an agent queued on a lock or on a long run. Set both
+explicitly; the defaults follow the funding mode and change under you.
 
 That retires half of the old advice. Suppressing optional injection still pays. **"Stop background
 subagents" no longer follows from a five-minute TTL** — the TTL is now the wrong reason to stop

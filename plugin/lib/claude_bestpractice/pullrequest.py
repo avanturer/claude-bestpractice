@@ -1513,7 +1513,7 @@ def _told(record: dict[str, Any]) -> dict[str, Any]:
     return {str(text): at for text, at in told.items()} if isinstance(told, dict) else {}
 
 
-def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
+def blockers(ctx: GitContext, base: str, head: str = "", session_id: str = "") -> list[str]:
     """Everything standing between this branch and a merge, in plain language: what the merge
     gate holds of its own head and diff (`mergecheck.judge`) and the `independent-reviewer`'s
     blocking verdict, without what the founder's word after seeing it took off.
@@ -1523,6 +1523,9 @@ def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
     tree, an UNVERIFIED finish, a review finding of the commit reviewer and a migration number
     were listed too, and in thirty days stood in front of 50 merges, 3 of them rightly
     (decision 0144). The suite passing on the commit the merge takes is what decides green.
+
+    `session_id` is the chat asking: its `+migration` takes a migration that loses data off the
+    list, as the merge gate's does (decision 0201). Asked for no chat, the item stays.
     """
     from . import mergecheck
 
@@ -1533,7 +1536,7 @@ def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
     if branch == base:
         return []
     record = _record_of(ctx, branch) or {"branch": branch, "base": base}
-    problems = mergecheck.judge(ctx, record, base, branch).problems
+    problems = mergecheck.judge(ctx, record, base, branch, session_id).problems
     problems += mergecheck.blocking_review(ctx, record, branch)
     return _not_merged_past(ctx, branch, problems)
 
@@ -1794,7 +1797,7 @@ def _waiting_on_a_run(ctx: GitContext, branch: str) -> dict[str, Any] | None:
     return record if refused and float(record.get(WOKEN) or 0) < refused else None
 
 
-def merge_waiting_on_the_run(ctx: GitContext, branch: str) -> str:
+def merge_waiting_on_the_run(ctx: GitContext, branch: str, session_id: str = "") -> str:
     """What a finish whose suite just passed says, once, about the pull request of `branch` whose
     merge was refused, or which was handed off, before it: "" where none waits, the founder's
     word does not cover it, or anything still stands in its way.
@@ -1802,11 +1805,14 @@ def merge_waiting_on_the_run(ctx: GitContext, branch: str) -> str:
     The run a refused merge waits for is the Stop gate's, after the turn, and a green one woke
     nobody: the founder's `+merge` stood, and the merge waited for them to write again, which
     stops the next run if it comes while one runs (#382).
+
+    `session_id` is the finishing chat's: a `+merge` said in another chat covers nothing here
+    (decision 0201).
     """
     record = _waiting_on_a_run(ctx, branch)
     number = _as_number((record or {}).get("number"))
-    if record is None or not acceptance(ctx, record, number) or blockers(
-            ctx, str(record.get("base") or "main"), branch):
+    if record is None or not acceptance(ctx, record, number, session_id=session_id) or blockers(
+            ctx, str(record.get("base") or "main"), branch, session_id):
         return ""
     _write(ctx, {**record, WOKEN: time.time()})
     named = f"#{number}" if number else f"the pull request of {branch}"
@@ -1834,7 +1840,8 @@ def final_check(ctx: GitContext, here: GitContext, record: dict[str, Any], base:
     # Their word on a finding may be in the transcript and nowhere else: sent while the session
     # worked, it reached no hook, and the word already on record covered this merge, so
     # `covered` never read it back (#268, #283).
-    if findings_in(problems := blockers(here, base, branch)) or awaits_the_founder(problems):
+    if findings_in(problems := blockers(here, base, branch, session_id)) \
+            or awaits_the_founder(problems):
         founder.catch_up(ctx, session_id, transcript_path)
     # And what the pull request's own head and diff say: green on that commit, its base, the
     # word against its diff, its size and places, its migrations (decision 0120). `judge` reads
@@ -1842,7 +1849,7 @@ def final_check(ctx: GitContext, here: GitContext, record: dict[str, Any], base:
     # again after it (found reviewing 2.25.0); once each, since it reads the review and what
     # decides green too.
     judged = mergecheck.judge(here, record, base, branch, session_id, transcript_path)
-    problems = blockers(here, base, branch)
+    problems = blockers(here, base, branch, session_id)
     problems += [problem for problem in judged.problems if problem not in problems]
     return problems, judged
 
@@ -3438,6 +3445,21 @@ def accept_merges(ctx: GitContext, approvals: dict[str, str],
     return {**rest, config.MERGE_POOL: " ".join(sorted(kept | named))}
 
 
+def take_merged_off_the_pool(ctx: GitContext) -> int:
+    """Take off the pool every entry naming a pull request recorded merged, by its
+    `branch@opened_at` or its `#<n>`: it can never merge again, and a refusal listing it said the
+    word still named it (#293). A closed one stays, carried to the pull request its branch opens
+    next (`_carried`, #279), as do a number not on record and another repository's. How many went."""
+    rows = [row for row in store.read_jsonl(store.tier_b(ctx, PR_FILE))
+            if isinstance(row, dict) and row.get("branch") and row.get("state") == MERGED]
+    merged = {_entry(row) for row in rows} | {f"#{number}" for number in
+                                              (_as_number(row.get("number")) for row in rows) if number}
+    gone = set(_pool(ctx)) & merged
+    if gone:
+        config.drop_tokens(ctx, config.MERGE_POOL, gone)
+    return len(gone)
+
+
 def _note_the_commits(ctx: GitContext, named: set[str],
                       still_open: dict[str, dict[str, Any]]) -> None:
     """Record, on each pull request the founder's word names, the commit its branch is at as
@@ -3766,9 +3788,9 @@ def _rewrite_shown(ctx: GitContext, session_id: str,
 def _chat_key(ctx: GitContext, session_id: str) -> str:
     """Whose notes these are: the chat by its harness id, or the identity itself where it has
     none to give. Every anonymous session shared the one unnamed chat's notes."""
-    from . import hookio
+    from . import founder
 
-    return hookio.harness_of(session_id, str(ctx.worktree_root)) or f"id:{session_id}"
+    return founder.chat_of(ctx, session_id)
 
 
 def _chat(ctx: GitContext, session_id: str) -> dict[str, Any]:
@@ -4042,23 +4064,38 @@ def _not_open(ctx: GitContext, number: int) -> str:
 
 
 def acceptance(ctx: GitContext, record: dict[str, Any] | None, number: int = 0,
-               foreign: list[str] | None = None) -> str:
+               foreign: list[str] | None = None, *, session_id: str = "") -> str:
     """How the founder's word covers merging `record`, pull request `number`: `POOLED`, `ONCE`,
     or "" when it does not. A pull request shown to them by number and known here by nothing
-    else is pooled as `#<number>`, and another repository's, `foreign`, as `owner/repo#<n>`."""
+    else is pooled as `#<number>`, and another repository's, `foreign`, as `owner/repo#<n>`.
+
+    `ONCE` only for the chat of `session_id`, which holds a `+merge` that named nothing, and only
+    for a pull request that chat opened or no session here did: never another chat's (decision
+    0201). Asked for no chat, it never answers `ONCE`."""
     pooled = _pool(ctx)
     if (record is not None and _entry(record) in pooled) or (number > 0 and f"#{number}" in pooled) \
             or any(key in pooled for key in foreign or []):
         return POOLED
-    return ONCE if config.approved(ctx, config.APPROVE_MERGE) else ""
+    return ONCE if _the_one_merge(ctx, record, session_id) else ""
+
+
+def _the_one_merge(ctx: GitContext, record: dict[str, Any] | None, session_id: str) -> bool:
+    """Does the one merge `session_id`'s chat holds cover `record`: one that chat opened, or one
+    no session here opened? Never for no chat, never another chat's (decision 0201)."""
+    if not session_id or not config.holds_word(ctx, config.APPROVE_MERGE,
+                                               _chat_key(ctx, session_id)):
+        return False
+    opener = (record or {}).get("session_id")
+    return not opener or _the_chats(ctx, session_id)(opener)
 
 
 def spend(ctx: GitContext, record: dict[str, Any] | None, cover: str, number: int = 0,
-          foreign: list[str] | None = None) -> None:
+          foreign: list[str] | None = None, session_id: str = "") -> None:
     """Take this merge off what the founder's word covers. Each pull request merges once:
-    another repository's by its `owner/repo#<n>`, `foreign`."""
+    another repository's by its `owner/repo#<n>`, `foreign`. The one merge is `session_id`'s
+    chat's, and other chats' stand."""
     if cover == ONCE:
-        config.clear_switch(ctx, config.APPROVE_MERGE)
+        config.spend_word(ctx, config.APPROVE_MERGE, _chat_key(ctx, session_id))
         return
     if cover != POOLED or (record is None and number <= 0 and not foreign):
         return
@@ -4081,18 +4118,18 @@ PENDING = "merges-pending.json"
 _PENDING_SECONDS = 24 * 3600.0
 
 
-def bind(ctx: GitContext, record: dict[str, Any] | None, cover: str) -> str:
+def bind(ctx: GitContext, record: dict[str, Any] | None, cover: str, session_id: str = "") -> str:
     """Put the founder's word on the pull request it is being used for. The cover it is now.
 
     Held until the merge is known to have run, the single merge a word allows when it named
     nothing would cover any other merge in the meantime. Moved onto this pull request, its
-    own retry is still covered and nothing else is.
+    own retry is still covered and nothing else is. The word moved is `session_id`'s chat's.
     """
     if cover != ONCE or record is None:
         return cover
     pooled = " ".join(sorted({*_pool(ctx), _entry(record)}))
     config.record_switches(ctx, {config.MERGE_POOL: pooled})
-    config.clear_switch(ctx, config.APPROVE_MERGE)
+    config.spend_word(ctx, config.APPROVE_MERGE, _chat_key(ctx, session_id))
     return POOLED
 
 
@@ -4146,9 +4183,11 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
     """
     from . import inbox, plan, sessions, subagents
 
+    merger = str(merge.get("session") or session_id)
     spend(ctx, merge.get("named"), str(merge.get("cover", "")), _as_number(merge.get("number")),
-          merge.get("foreign"))
-    _note_used(ctx, str(merge.get("session") or session_id), merge)
+          merge.get("foreign"), merger)
+    _log_the_spend(ctx, merger, merge)
+    _note_used(ctx, merger, merge)
     branch = str(merge.get("branch", ""))
     if merge.get("queued"):
         return ""
@@ -4165,9 +4204,10 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
         # Nor while an agent the chat sent off is still at work, as the Stop gate closes none
         # then: a merge of other files closed the card a subagent was writing under, and its
         # next write was refused as work no card claimed (#318). No event but Stop names the
-        # agents at work, so the transcript does, from the last turn that ended with none.
+        # agents at work, so the transcript does, from the last turn that ended with none, less
+        # what the chat's last Stop no longer listed as running.
         away = [f"an agent at work ({said})" for said in
-                subagents.at_work(transcript_path, sessions.settled_at(ctx, sender), agent)]
+                subagents.chat_at_work(ctx, sender, transcript_path, agent)]
         plan.settle_delivered(ctx, sender, list(merge.get("delivered", [])),
                               f"the merge of {head}", lambda card: carrying(card) + away)
     inbox.broadcast(
@@ -4214,6 +4254,19 @@ def _follow(ctx: GitContext, chat: str, base: str, deadline: float | None = None
         return worktree.follow_the_trunk(ctx, others, deadline)
     except (OSError, subprocess.SubprocessError, gitctx.GitError):
         return ""
+
+
+def _log_the_spend(ctx: GitContext, session_id: str, merge: dict[str, Any]) -> None:
+    """Write a merge the founder's word allowed, once it ran, into the log of their words: which
+    chat merged and which pull request (decision 0201)."""
+    from . import founder
+
+    cover = str(merge.get("word") or merge.get("cover") or "")
+    if cover not in (ONCE, POOLED):
+        return
+    named = merge.get("named") if isinstance(merge.get("named"), dict) else {}
+    number = _as_number(merge.get("number")) or _as_number(named.get("number"))
+    founder.spent(ctx, config.APPROVE_MERGE, _chat_key(ctx, session_id), number, cover)
 
 
 def _merged_after_it_went(ctx: GitContext, number: int) -> None:

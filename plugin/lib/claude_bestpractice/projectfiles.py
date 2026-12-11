@@ -2,8 +2,8 @@
 
 What reads the repository's shape reads it here, so two readers cannot disagree about what the
 project is: the write-time migration gate in `pre-tool` and the merge gate by
-`is_migration_path`, the safety net and the freeze by `project_dirs` and `migration_dirs`,
-and `migration_numbers` by `MIGRATION_DIR`. Nothing here starts a process.
+`is_migration_path`, the safety net and the freeze by `project_dirs` and `migration_dirs`;
+`MIGRATION_DIR` is read here alone, by `MIGRATION_PATH`. Nothing here starts a process.
 """
 
 from __future__ import annotations

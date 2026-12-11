@@ -1106,7 +1106,7 @@ def _founders_word_on(ctx: GitContext, record: dict[str, Any], diff: _Diff, sess
     if ci_files:
         _what_decides_green(ctx, record, ci_files, judged)
     if losing:
-        _losing_data(ctx, losing, judged)
+        _losing_data(ctx, losing, session_id, judged)
 
 
 def _what_decides_green(ctx: GitContext, record: dict[str, Any], ci_files: list[str],
@@ -1121,9 +1121,14 @@ def _what_decides_green(ctx: GitContext, record: dict[str, Any], ci_files: list[
         judged.problems.append(item)
 
 
-def _losing_data(ctx: GitContext, losing: list[str], judged: Judged) -> None:
-    """The migrations that lose data, allowed on `+migration` and on the list without it."""
-    if config.approved(ctx, config.APPROVE_MIGRATION):
+def _losing_data(ctx: GitContext, losing: list[str], session_id: str, judged: Judged) -> None:
+    """The migrations that lose data, allowed on `+migration` and on the list without it: the
+    `+migration` of the chat `session_id` is, never another chat's, and nobody's for no chat
+    (decision 0201). The Stop's list and the merge gate ask with that chat, so they agree."""
+    from . import founder
+
+    chat = founder.chat_of(ctx, session_id) if session_id else ""
+    if config.holds_word(ctx, config.APPROVE_MIGRATION, chat):
         judged.migration_word = True
     else:
         judged.problems.append(
@@ -1198,7 +1203,10 @@ def after_the_merge(ctx: GitContext, merge: dict[str, Any]) -> None:
     _give_back_the_lane(ctx, str(merge.get("session") or ""))
     held = merge.get("mergecheck") if isinstance(merge.get("mergecheck"), dict) else {}
     if held.get("migration_word"):
-        config.clear_switch(ctx, config.APPROVE_MIGRATION)
+        from . import founder
+
+        config.spend_word(ctx, config.APPROVE_MIGRATION,
+                          founder.chat_of(ctx, str(merge.get("session") or "")))
 
 
 # ---------------------------------------------------------------------------------------------

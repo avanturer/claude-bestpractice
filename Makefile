@@ -69,6 +69,7 @@ ratchet:
 
 docs:
 	@$(PY) tools/check_docstrings.py --all
+	@$(PY) tools/check_docstrings.py --refs
 
 # Validates caps, entity anchors and decision records, then refreshes the index. The
 # anchor check is what makes a rename fail loudly instead of leaving the layer
@@ -117,7 +118,7 @@ SUITE_PASSED_ON = { if [ -n "$$tree" ] && [ "$$($(CLEAN_TREE))" = "$$tree" ]; th
 # a suite that never ran from one that failed: said any other way, a missing pytest was filed
 # as a red `make test` that no later run in this repository could clear.
 #
-# pytest-xdist too: `pytest.ini` runs the suite with `-n 4`, and a pytest without xdist refuses
+# pytest-xdist too: `pytest.ini` runs the suite with `-n auto`, and a pytest without xdist refuses
 # that option, so `$(PY) -m pytest tests/test_x.py` by hand would fail on an unknown argument.
 needs-pytest:
 	@$(PY) -c "import pytest" 2>/dev/null || { \
@@ -125,7 +126,7 @@ needs-pytest:
 		echo "      $(PY) -m pip install pytest pytest-xdist" >&2; \
 		exit 1; }
 	@$(PY) -c "import xdist" 2>/dev/null || { \
-		echo "pytest-xdist: not found — pytest.ini runs the suite with \`-n 4\`, which pytest without it refuses." >&2; \
+		echo "pytest-xdist: not found — pytest.ini runs the suite with \`-n auto\`, which pytest without it refuses." >&2; \
 		echo "      $(PY) -m pip install pytest-xdist" >&2; \
 		exit 1; }
 

@@ -3004,6 +3004,20 @@ def _take_out_the_sessions_the_checkups_left(_ctx: GitContext) -> str:
             "Code's session list") if left else ""
 
 
+def _keep_each_word_by_its_chat(ctx: GitContext) -> str:
+    """Card 0241, decision 0201: a `+merge`, `+release` or `+migration` an older version kept for
+    the clone (`config.ANY_CHAT`) is taken out, since no chat may spend it now, and the pool of
+    pull requests the founder's words named lets go of those recorded merged. Tier B only."""
+    from . import config, pullrequest
+
+    words = [key for key in config.CHATS_WORDS
+             if config.drop_tokens(ctx, key, {config.ANY_CHAT})]
+    merged = pullrequest.take_merged_off_the_pool(ctx)
+    said = ([f"forgot the clone-wide {', '.join(words)} no chat held"] if words else []) \
+        + ([f"took {merged} merged pull request(s) off the founder's word"] if merged else [])
+    return "; ".join(said)
+
+
 def _hide_the_checkpoints(ctx: GitContext) -> str:
     """Card 0131: the rule that keeps the compaction checkpoints out of `git status`, written into
     this clone's `.git/info/exclude` as `worktree.hide` writes it for a new clone. A git-dir
@@ -3274,6 +3288,7 @@ _REPAIRS = {
     "0082-take-out-the-sessions-rule-probes-left": (1, _take_out_the_sessions_rule_probes_left),
     "0083-keep-the-heads-of-merged-pull-requests": (1, _keep_the_heads_of_merged_pull_requests),
     "0084-take-out-the-sessions-the-checkups-left": (1, _take_out_the_sessions_the_checkups_left),
+    "0085-keep-each-word-by-its-chat": (1, _keep_each_word_by_its_chat),
 }
 
 

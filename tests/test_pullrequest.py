@@ -1409,6 +1409,8 @@ class TestTheFoundersWordIsWhatTheyTyped(PRCase):
     """
 
     def says(self, prompt: str) -> dict:
+        """What the founder's message granted, as recorded: a `+merge` kept by chat s1, the chat
+        it was said to (decision 0201)."""
         self.gate("prompt-capture", {
             "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": prompt,
         })
@@ -1423,7 +1425,7 @@ class TestTheFoundersWordIsWhatTheyTyped(PRCase):
 
     def test_the_founders_word_after_a_whole_hunk_still_carries(self):
         said = "the change:\n@@ -1 +1,2 @@\n split\n+more\nlooks good\n+merge"
-        self.assertEqual({"approve:merge": "yes"}, self.says(said))
+        self.assertEqual({"approve:merge:chats": "s1"}, self.says(said))
 
     def test_a_fenced_block_grants_nothing(self):
         fence = "`" * 3
@@ -1449,7 +1451,7 @@ class TestTheFoundersWordIsWhatTheyTyped(PRCase):
     def test_the_founders_word_beside_the_harnesss_blocks_still_carries(self):
         said = ('<ide_opened_file>The user opened src/a.py</ide_opened_file>\nlooks good\n+merge\n'
                 '<pasted_content id="2">\nsome log\n</pasted_content id="2">')
-        self.assertEqual({"approve:merge": "yes"}, self.says(said))
+        self.assertEqual({"approve:merge:chats": "s1"}, self.says(said))
 
     def test_the_founders_word_under_a_pasted_refusal_still_carries(self):
         """Dropping every message that opened in this plugin's voice dropped this one, and
@@ -1457,7 +1459,7 @@ class TestTheFoundersWordIsWhatTheyTyped(PRCase):
         said = ("claude-bestpractice: this pull request has not been accepted by the founder "
                 "yet.\n  Their word is read from their own message; nothing you write can "
                 "stand in for it.\nlooks fine to me\n+merge")
-        self.assertEqual({"approve:merge": "yes"}, self.says(said))
+        self.assertEqual({"approve:merge:chats": "s1"}, self.says(said))
 
     def test_nothing_this_plugin_prints_has_a_line_that_grants(self):
         """What makes a refusal's closing lines safe to read: the plugin never writes one
@@ -3408,8 +3410,9 @@ class TestTheWordNamesWhatTheChatShowed(PRCase):
                                      **where})
 
     def covers(self, number: int) -> str:
-        """How the word on record covers a merge of `number`, known here by nothing else."""
-        return pullrequest.acceptance(self.ctx(), None, number)
+        """How the word on record covers a merge of `number`, known here by nothing else, in chat
+        s1: the one merge is the chat's the word was said to (decision 0201)."""
+        return pullrequest.acceptance(self.ctx(), None, number, session_id=sid(self.repo, "s1"))
 
     def view(self, number: int, session_id: str = "s1") -> None:
         self.tool("Bash", {"command": f"gh pr view {number} --json title,mergeable"}, session_id)

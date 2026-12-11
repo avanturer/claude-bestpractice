@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers import REPO_ROOT
 
@@ -140,6 +141,33 @@ class TestItRunsAsWideAsTheMachineHolds(unittest.TestCase):
         if not hasattr(os, "sched_getaffinity"):
             self.skipTest("no affinity mask on this platform")
         self.assertEqual(len(os.sched_getaffinity(0)), runner().usable_cpus())
+
+    def test_the_load_takes_the_cpus_other_work_is_using(self):
+        """Load 7 on 24 CPUs: 17 shards, and memory still bounds what is left."""
+        self.assertEqual(17, runner().default_jobs(24, 40_000_000, 300_000, 7.2))
+        self.assertEqual(6, runner().default_jobs(24, 1_000_000, 100_000, 7.2))
+
+    def test_the_load_never_leaves_fewer_than_half_the_cpus_or_two(self):
+        self.assertEqual(12, runner().default_jobs(24, 40_000_000, 300_000, 40.0))
+        self.assertEqual(2, runner().default_jobs(3, 40_000_000, 300_000, 40.0))
+        self.assertEqual(1, runner().default_jobs(1, 40_000_000, 300_000, 40.0))
+
+    def test_an_unreadable_load_bounds_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = runner()
+            self.assertEqual(0.0, module.machine_load(Path(tmp) / "absent"))
+            garbled = Path(tmp) / "loadavg"
+            garbled.write_text("")
+            self.assertEqual(0.0, module.machine_load(garbled))
+            garbled.write_text("6.86 6.89 9.75 8/693 2376735\n")
+            self.assertEqual(6.86, module.machine_load(garbled))
+        self.assertEqual(24, module.default_jobs(24, 40_000_000, 300_000, 0.0))
+
+    def test_a_count_asked_for_wins_over_the_machine(self):
+        module = runner()
+        with mock.patch.dict(os.environ, {module.JOBS_ENV: "3"}):
+            self.assertEqual(3, module.choose_jobs(None, {})[0])
+            self.assertEqual(5, module.choose_jobs(5, {})[0])
 
     def test_available_memory_is_read_from_meminfo(self):
         with tempfile.TemporaryDirectory() as tmp:
