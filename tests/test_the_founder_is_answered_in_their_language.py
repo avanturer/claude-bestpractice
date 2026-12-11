@@ -10,8 +10,12 @@ Code blocks, backtick spans and paths are not prose. No setting, nothing checked
 from __future__ import annotations
 
 import json
+import time
+import unittest
 
 from test_lite_keeps_the_pipeline_and_drops_the_time_costs import LiteCase
+
+from claude_bestpractice import quick
 
 SILENT = json.dumps({"continue": True, "suppressOutput": True})
 ENGLISH = ("PR 542 merged, and the release workflow on GitHub is running now. I started all three "
@@ -31,9 +35,9 @@ class TheReplyIsInTheFoundersLanguage(LiteCase):
     def speaks(self, language: str) -> None:
         self.write(".claude/settings.local.json", json.dumps({"language": language}))
 
-    def turn_ends(self, said: str):
+    def turn_ends(self, said: str, continued: bool = False):
         return self.run_hook("evidence-gate-after-the-turn", {
-            "session_id": "S", "hook_event_name": "Stop", "stop_hook_active": False,
+            "session_id": "S", "hook_event_name": "Stop", "stop_hook_active": continued,
             "last_assistant_message": said})
 
     def test_a_reply_in_their_language_ends_the_turn(self):
@@ -62,3 +66,41 @@ class TheReplyIsInTheFoundersLanguage(LiteCase):
     def test_no_language_setting_checks_nothing(self):
         proc = self.turn_ends(ENGLISH)
         self.assertEqual((0, SILENT), (proc.returncode, proc.stdout), proc.stderr)
+
+    def test_nothing_goes_back_where_the_plugin_is_off_or_claude_code_already_continued(self):
+        self.speaks("russian")
+        continued = self.turn_ends(ENGLISH, continued=True)
+        self.assertEqual((0, SILENT), (continued.returncode, continued.stdout), continued.stderr)
+        self.configure(enabled=False)
+        off = self.turn_ends(ENGLISH)
+        self.assertEqual(0, off.returncode, off.stderr)
+        self.assertNotIn("russian", off.stderr + off.stdout)
+
+    def test_under_full_an_english_reply_goes_back_before_the_gate_judges(self):
+        self.full()
+        self.speaks("russian")
+        proc = self.turn_ends(ENGLISH)
+        self.assertEqual(2, proc.returncode, proc.stdout)
+        self.assertIn('"russian"', proc.stderr)
+
+
+class WhatTheCheckReads(unittest.TestCase):
+    """The prose and the language name, read without a gate."""
+
+    def test_quoted_and_indented_lines_are_not_prose(self):
+        quoted = "\n".join(["> " + ENGLISH, "    " + ENGLISH, "\t" + ENGLISH, "Коротко: всё готово."])
+        self.assertFalse(quick.not_in_the_language(quoted, quick.script_of("russian")))
+        self.assertTrue(quick.not_in_the_language(ENGLISH, quick.script_of("russian")))
+
+    def test_the_names_a_setting_carries(self):
+        for name in ("Simplified Chinese", "Traditional Chinese", "zh-TW", "Serbian", "русский", "ja"):
+            self.assertTrue(quick.script_of(name), name)
+        for name in ("English (UK)", "Serbian (Latin)", "french", ""):
+            self.assertFalse(quick.script_of(name), name)
+
+    def test_a_long_word_is_read_in_linear_time(self):
+        # A quadratic reading of one 200,000-letter word takes minutes; a linear one, milliseconds.
+        started = time.monotonic()
+        for word in ("a" * 200_000, "`" * 200_000, "a/" * 100_000):
+            quick.not_in_the_language(word, quick.script_of("russian"))
+        self.assertLess(time.monotonic() - started, 5.0)

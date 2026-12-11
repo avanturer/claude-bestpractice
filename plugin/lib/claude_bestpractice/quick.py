@@ -148,10 +148,11 @@ def _read(path: str) -> Any:
 _CYRILLIC = ((0x0400, 0x052F),)
 _SCRIPTS: dict[str, tuple[tuple[int, int], ...]] = {
     **{name: _CYRILLIC for name in ("russian", "ukrainian", "belarusian", "bulgarian", "macedonian", "kazakh",
-                                    "kyrgyz", "tajik", "mongolian", "ru", "uk", "be", "bg", "kk")},
+                                    "kyrgyz", "tajik", "mongolian", "serbian", "tatar", "bashkir", "cyrillic", "ru",
+                                    "uk", "be", "bg", "kk", "sr")},
     **{name: ((0x0370, 0x03FF),) for name in ("greek", "el")},
     **{name: ((0x3040, 0x30FF), (0x4E00, 0x9FFF)) for name in ("japanese", "ja")},
-    **{name: ((0x4E00, 0x9FFF),) for name in ("chinese", "mandarin", "cantonese", "zh")},
+    **{name: ((0x4E00, 0x9FFF),) for name in ("chinese", "mandarin", "cantonese", "hanzi", "zh")},
     **{name: ((0xAC00, 0xD7AF), (0x1100, 0x11FF)) for name in ("korean", "ko")},
     **{name: ((0x0600, 0x06FF),) for name in ("arabic", "persian", "farsi", "urdu", "ar", "fa")},
     **{name: ((0x0590, 0x05FF),) for name in ("hebrew", "he")},
@@ -162,8 +163,13 @@ _SCRIPTS: dict[str, tuple[tuple[int, int], ...]] = {
 }
 # The last code point of the Latin blocks (Basic Latin to Latin Extended-B).
 _LATIN_END = 0x024F
-# What the founder reads as prose: code blocks, backtick spans, links and paths are not, whatever they say.
-_NOT_PROSE = re.compile(r"(```|~~~)[\s\S]*?(?:\1|\Z)|`[^`\n]*`|\S*[/\\]\S*")
+# What the founder reads as prose: code blocks (fenced or indented), quoted lines and backtick spans are
+# not, whatever they say; nor is a word holding a slash, a link or a path (`_IS_A_PATH`). Every branch is
+# matched in time linear in the reply, which every Stop reads before the lite exit.
+_NOT_PROSE = re.compile(r"(```|~~~)[\s\S]*?(?:\1|\Z)|^(?: {4}|\t| {0,3}>).*$|`[^`\n]*`", re.M)
+_WORD = re.compile(r"\S+")
+# A two-letter code names the language only as the setting's first word: "English (UK)" is not Ukrainian.
+_CODE_LENGTH = 2
 # A reply this many Latin letters long, and under this share of the founder's script, goes back once.
 REPLY_LATIN_FLOOR = 200
 REPLY_SCRIPT_SHARE = 0.30
@@ -198,11 +204,15 @@ def _project_root(cwd: str) -> str:
 
 
 def script_of(language: str) -> tuple[tuple[int, int], ...]:
-    """The code point ranges `language` is written in; () for a Latin-script or unknown one. A name
-    written in its own script ("русский", "日本語") is read by that script."""
+    """The code point ranges `language` is written in; () for a Latin-script or unknown one. Any word of
+    the name counts ("Simplified Chinese", "zh-TW"), and one written in its own script ("русский", "日本語")
+    is read by that script; a name saying "Latin" ("Serbian (Latin)") is not checked."""
     words = re.findall(r"\w+", language.lower())
-    if words and words[0] in _SCRIPTS:
-        return _SCRIPTS[words[0]]
+    if "latin" in words:
+        return ()
+    for place, word in enumerate(words):
+        if word in _SCRIPTS and (place == 0 or len(word) > _CODE_LENGTH):
+            return _SCRIPTS[word]
     return next((spans for spans in _SCRIPTS.values()
                  if any(_within(char, spans) for char in language)), ())
 
@@ -214,7 +224,8 @@ def _within(char: str, spans: tuple[tuple[int, int], ...]) -> bool:
 def not_in_the_language(text: str, spans: tuple[tuple[int, int], ...]) -> bool:
     """Whether the prose of `text` is mostly Latin letters where the founder reads `spans`: at least
     `REPLY_LATIN_FLOOR` of them, and under `REPLY_SCRIPT_SHARE` of its letters in that script."""
-    prose = _NOT_PROSE.sub(" ", text)
+    prose = _WORD.sub(lambda word: " " if "/" in word[0] or "\\" in word[0] else word[0],
+                      _NOT_PROSE.sub(" ", text))
     latin = sum(1 for char in prose if char.isalpha() and ord(char) <= _LATIN_END)
     theirs = sum(1 for char in prose if _within(char, spans))
     return latin >= REPLY_LATIN_FLOOR and theirs < REPLY_SCRIPT_SHARE * (latin + theirs)
