@@ -826,7 +826,8 @@ def main() -> None:
     # transcript no Stop reaches: a merge closing cards, a compaction naming the agents. An agent
     # this list leaves out has ended, though its notification never reached the transcript.
     with contextlib.suppress(Exception):
-        subagents.note_the_stop(ctx, event.session_id, event.raw.get("background_tasks"), stopped_at)
+        subagents.note_the_stop(ctx, event.session_id, event.raw.get("background_tasks"), stopped_at,
+                                str(event.transcript_path or ""))
     if config.profile(ctx) == config.LITE:
         _end_the_turn_under_lite(ctx, cfg, event, opener, shell)
 

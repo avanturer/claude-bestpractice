@@ -9,6 +9,8 @@ what each spawn came back with for the Stop gate and the merge.
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import os
 import re
@@ -231,23 +233,27 @@ def standing(transcript_path: str, since: float = 0.0,
     that long, an agent sent off before that stretch and still running is not counted; a Stop
     since then that listed nothing running has settled it anyway (`since`)."""
     calls: dict[str, dict] = {}
-    reported: set[str] = set()
+    # Whether each call's latest notification was final: an interim one after a final one is an
+    # agent at work again, and one whose latest is interim no Stop's list releases.
+    latest: dict[str, bool] = {}
     for raw in founder.lines(transcript_path):
         if b'"tool_use"' in raw and _A_SPAWN.search(raw):
             _note_spawns(_decoded(raw), since, calls)
         elif calls and b'"tool_result"' in raw:
             _note_results(_decoded(raw), calls)
         elif b'"queue-operation"' in raw and _A_REPORT in raw:
-            reported.update(_reports(_decoded(raw)))
-    return {call: (BACK if _released(row, stop) else _how(row, call in reported),
-                   row["said"], row["agent"])
+            latest.update(_notifications(_decoded(raw)))
+    return {call: (BACK if _released(row, stop, latest.get(call)) else
+                   _how(row, latest.get(call) is True), row["said"], row["agent"])
             for call, row in calls.items()}
 
 
-def _released(row: dict, stop: Stop | None) -> bool:
+def _released(row: dict, stop: Stop | None, final: bool | None = None) -> bool:
     """Has the chat's last Stop said this spawn's agent no longer runs? Only of one sent before
-    it, and known there by its id; one it cannot be told apart from runs on while anything does."""
-    if stop is None or row["result"] == NEVER_STARTED or row["at"] > stop.at:
+    it, and known there by its id; one it cannot be told apart from runs on while anything does.
+    Never of one whose latest notification was interim: its own task may be listed as ended while
+    work it started runs on, and only a final notification after it ends it."""
+    if stop is None or final is False or row["result"] == NEVER_STARTED or row["at"] > stop.at:
         return False
     if row["agent"]:
         return row["agent"] not in stop.running and row["said"] not in stop.said
@@ -307,9 +313,14 @@ def _final_notification(entry: dict) -> str:
     return said if _final(said) else ""
 
 
-def _reports(entry: dict) -> list[str]:
-    """The calls a task's notification says have ended, as the harness queued it."""
-    return _REPORTED.findall(_ITS_RESULT.sub("", _final_notification(entry)))
+def _notifications(entry: dict) -> dict[str, bool]:
+    """The calls a queued task notification names, each with whether it says its agent ended
+    (`_final`) or only paused, interim or with a status that cannot be read."""
+    said = str(entry.get("content") or "")
+    if entry.get("operation") != "enqueue" or not said.lstrip().startswith(_NOTIFICATION):
+        return {}
+    final = _final(said)
+    return {call: final for call in _REPORTED.findall(_ITS_RESULT.sub("", said))}
 
 
 def _how(row: dict, reported: bool) -> str:
@@ -336,7 +347,7 @@ def chat_at_work(ctx: GitContext, session_id: str, transcript_path: str, but: st
     from . import sessions
 
     return at_work(transcript_path, sessions.settled_at(ctx, session_id), but,
-                   last_stop(ctx, session_id))
+                   last_stop(ctx, session_id, transcript_path))
 
 
 def chat_agents(ctx: GitContext, session_id: str,
@@ -348,7 +359,8 @@ def chat_agents(ctx: GitContext, session_id: str,
 
     if not transcript_path or not hostos.is_file(transcript_path):
         return None
-    found = standing(transcript_path, sessions.settled_at(ctx, session_id), last_stop(ctx, session_id))
+    found = standing(transcript_path, sessions.settled_at(ctx, session_id),
+                     last_stop(ctx, session_id, transcript_path))
     return ([said for how, said, _ in found.values() if how == AT_WORK],
             [said for how, said, _ in found.values() if how == BACK])
 
@@ -357,24 +369,44 @@ def chat_agents(ctx: GitContext, session_id: str,
 # What each Stop said still ran: Claude Code's own list, kept for the readers no Stop reaches.
 
 STOPS_DIR = "agents-at-stop"
+# How long a chat's kept Stop and its roster of stopped agents outlive their last write, as the
+# founder's words do (`verbatim.KEPT_DAYS`): one file per chat, and chats never end otherwise.
+KEPT_DAYS = 14
 
 
-def _stop_file(ctx: GitContext, session_id: str) -> Path:
-    return store.tier_b(ctx, STOPS_DIR, re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)[:120] + ".json")
+def _stop_file(ctx: GitContext, session_id: str, transcript_path: str) -> Path:
+    """One file per (session id, transcript): a `claude -p` child inherits the chat's session id
+    and keeps its own transcript, and its Stop lists none of the chat's agents."""
+    tag = hashlib.sha256(transcript_path.encode("utf-8", "replace")).hexdigest()[:12]
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)[:120]
+    return store.tier_b(ctx, STOPS_DIR, f"{name}-{tag}.json")
 
 
-def note_the_stop(ctx: GitContext, session_id: str, tasks: object, at: float | None = None) -> None:
+def note_the_stop(ctx: GitContext, session_id: str, tasks: object, at: float | None = None,
+                  transcript_path: str = "") -> None:
     """Keep what a Stop's `background_tasks` lists as under way for this chat, and when. Nothing
-    where the Stop carries no list: an older Claude Code's says nothing either way. Tier B, so it
-    holds under lite, which writes no session record at a Stop (card 0222)."""
-    if not session_id or not isinstance(tasks, list):
+    where the Stop carries no list or no transcript: an older Claude Code's says nothing either
+    way, and a Stop is read only by the transcript it was written for. Tier B, so it holds under
+    lite, which writes no session record at a Stop (card 0222)."""
+    moment = time.time() if at is None else at
+    _forget_over(ctx, moment)
+    if not session_id or not transcript_path or not isinstance(tasks, list):
         return
     under_way = [task for task in tasks if _is_under_way(task)]
-    store.write_json(_stop_file(ctx, session_id), {
-        "at": time.time() if at is None else at,
+    store.write_json(_stop_file(ctx, session_id, transcript_path), {
+        "at": moment, "transcript": transcript_path,
         "running": _named_by(under_way, lambda task: str(task.get("id") or "").strip()),
         "said": _named_by(under_way, lambda task: _one_line(str(task.get("description") or ""))),
     })
+
+
+def _forget_over(ctx: GitContext, now: float) -> None:
+    """Drop the kept Stops and rosters nothing wrote for `KEPT_DAYS`."""
+    for directory in (STOPS_DIR, ROSTER_DIR):
+        for path in store.tier_b(ctx, directory).glob("*.json"):
+            with contextlib.suppress(OSError):
+                if now - path.stat().st_mtime > KEPT_DAYS * 86_400:
+                    path.unlink()
 
 
 def _is_under_way(task: object) -> bool:
@@ -385,18 +417,20 @@ def _named_by(tasks: list[dict], name) -> list[str]:
     return sorted({name(task) for task in tasks} - {""})
 
 
-def last_stop(ctx: GitContext, session_id: str) -> Stop | None:
-    """The latest Stop this chat noted under any id it has had, or None."""
+def last_stop(ctx: GitContext, session_id: str, transcript_path: str) -> Stop | None:
+    """The latest Stop this chat noted for this transcript under any id it has had, or None."""
     from . import sessions
 
-    noted = [stop for stop in (_read_stop(ctx, identity) for identity in
+    noted = [stop for stop in (_read_stop(ctx, identity, transcript_path) for identity in
                                 sessions.identities(ctx, session_id) | {session_id}) if stop]
     return max(noted, key=lambda stop: stop.at) if noted else None
 
 
-def _read_stop(ctx: GitContext, session_id: str) -> Stop | None:
-    found = store.read_json(_stop_file(ctx, session_id), default={}) if session_id else {}
-    if not isinstance(found, dict) or not isinstance(found.get("at"), (int, float)):
+def _read_stop(ctx: GitContext, session_id: str, transcript_path: str) -> Stop | None:
+    found = (store.read_json(_stop_file(ctx, session_id, transcript_path), default={})
+             if session_id and transcript_path else {})
+    if not isinstance(found, dict) or found.get("transcript") != transcript_path \
+            or not isinstance(found.get("at"), (int, float)):
         return None
     return Stop(float(found["at"]), _strings(found.get("running")), _strings(found.get("said")))
 

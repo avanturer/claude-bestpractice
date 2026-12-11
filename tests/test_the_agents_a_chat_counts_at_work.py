@@ -17,6 +17,7 @@ went wrong:
 from __future__ import annotations
 
 import json
+import os
 import time
 import unittest
 import tempfile
@@ -153,8 +154,33 @@ class AStopSaysWhichAgentsStillRun(GateCase):
 
     def test_a_stop_that_says_nothing_of_its_tasks_releases_nothing_by_them(self):
         """An older Claude Code sends no `background_tasks`: no list, no authority."""
-        subagents.note_the_stop(self.ctx(), sid(self.repo, "s1"), None)
+        subagents.note_the_stop(self.ctx(), sid(self.repo, "s1"), None,
+                                transcript_path=str(self.transcript))
         self.assertEqual(["fix the parser", "write the docs"], self.at_work())
+
+    def test_a_stop_from_another_transcript_with_the_same_session_releases_nothing(self):
+        """A `claude -p` child inherits the chat's session id and has its own transcript."""
+        child = a_transcript(self.tmp / "child.jsonl")
+        self.stop(transcript_path=str(child), background_tasks=[running("a9", "its own work")])
+        self.assertEqual(["fix the parser", "write the docs"], self.at_work())
+
+    def test_an_agent_whose_latest_notification_is_interim_is_not_released_by_a_stop(self):
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(notified("c1", self.sent + 1, "a1", interim=True)) + "\n")
+        ended = {**running("a1", "fix the parser"), "status": "completed"}
+        self.stop(transcript_path=str(self.transcript),
+                  background_tasks=[ended, running("a2", "write the docs")])
+        self.assertEqual(["fix the parser", "write the docs"], self.at_work())
+
+    def test_old_stop_and_roster_files_are_dropped(self):
+        old = time.time() - 30 * 86_400
+        kept = [store.tier_b(self.ctx(), subagents.STOPS_DIR, "gone.json"),
+                store.tier_b(self.ctx(), subagents.ROSTER_DIR, "gone.json")]
+        for path in kept:
+            store.write_json(path, {})
+            os.utime(path, (old, old))
+        subagents.note_the_stop(self.ctx(), sid(self.repo, "s1"), [], transcript_path="t.jsonl")
+        self.assertEqual([False, False], [path.exists() for path in kept])
 
     def test_under_lite_the_stop_is_kept_too(self):
         store.write_json(store.tier_b(self.ctx(), "profile.json"), {"profile": "lite"})
