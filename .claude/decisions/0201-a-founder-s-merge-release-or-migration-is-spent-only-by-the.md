@@ -6,14 +6,16 @@ date: 2026-12-11
 
 ## Decision
 A `+merge` that named no pull request, a `+release` and a `+migration` are kept by the chat they were said to:
-one token per chat in `approve:merge` / `approve:release` / `approve:migration` (`config.pool_word`), the chat
+one token per chat under `approve:merge:chats` / `approve:release:chats` / `approve:migration:chats` (`config.pool_word`;
+keys no version before 3.0.0 reads, since one running in the same clone takes any value under the old key for the
+clone-wide word and its `clear_switch` spends every chat's), the chat
 being `founder.chat_of` (the harness id, which a `--resume` keeps; `id:<identity>` where there is none). Only that
 chat spends it (`config.holds_word` / `spend_word`), and the one merge covers only a pull request that chat opened
 or that no session here opened (`pullrequest.acceptance(..., session_id=)`); a reader asked for no chat never answers
-`ONCE`. A token naming no chat (`config.ANY_CHAT`, "yes", what versions before 3.0.0 wrote) covers nothing, also
+`ONCE`, and `pullrequest.blockers` judges a migration's drop with the asking chat, so the Stop's list and the gate agree. A token naming no chat (`config.ANY_CHAT`, "yes", what versions before 3.0.0 wrote) covers nothing, also
 when an older version in the same clone writes it after the upgrade. Each merge the word allowed is logged once it ran
 in `founder-words.jsonl` as `{"spent", "cover", "harness", "number", "at"}`, with no `kinds` or `id`, so it is never
-read as a word said. Repair `0085-keep-each-word-by-its-chat` drops the "yes" tokens and takes pull requests recorded
+read as a word said. Repair `0085-keep-each-word-by-its-chat` drops the "yes" tokens of the old keys and takes pull requests recorded
 MERGED off `approve:merge:pool` (CLOSED stay: `_carried`, #279).
 
 Revises the one-merge part of 0010 and 0023: "with none open, one merge" is now "one merge, of that chat".

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 
+from helpers import sid
 from test_a_bare_merge_is_spent_only_by_its_chat import ChatsCase
 
 from claude_bestpractice import config
@@ -99,7 +100,36 @@ class TestTheUpgradeForgetsTheseWordsNoChatSaid(ReleaseCase):
         config.record_switches(self.ctx(), {config.APPROVE_RELEASE: config.ANY_CHAT})
         self.not_released(self.deploying("chatB"), "chat B's promotion")
 
-    def test_the_upgrade_keeps_a_word_a_chat_holds(self):
-        config.record_switches(self.ctx(), {config.APPROVE_RELEASE: f"{config.ANY_CHAT} chatA"})
+    def test_a_chats_word_is_kept_where_an_older_version_never_reads(self):
+        """A session still running 2.32.x in this clone reads any value under the old key as the
+        clone-wide word, merges on it, and its `clear_switch` spends every chat's."""
+        self.start("chatA")
+        self.said_in("chatA", "+merge +release +migration")
+        for key in (config.APPROVE_MERGE, config.APPROVE_RELEASE, config.APPROVE_MIGRATION):
+            self.assertIsNone(config.asked_for(self.ctx(), key), key)
+        config.record_switches(self.ctx(), {config.APPROVE_RELEASE: config.ANY_CHAT})
+        config.clear_switch(self.ctx(), config.APPROVE_RELEASE)
+        self.released(self.deploying("chatA"), "chat A's promotion, after an older version's spend")
+
+
+class TestTheListAndTheGateAskTheSameChat(ReleaseCase):
+    """Final review of 3.0.0: `blockers` judged the migration with no chat, so another chat's
+    `+migration` took it off the Stop's list and `merge_waiting_on_the_run` said "Merge it now"
+    to a chat whose merge the gate then refused."""
+
+    def test_another_chats_migration_word_leaves_the_drop_on_this_chats_list(self):
+        from test_pullrequest import drop_a_table
+
+        from claude_bestpractice import mergecheck, pullrequest
+
+        self.start("chatA")
         self.start("chatB")
-        self.assertEqual("chatA", config.asked_for(self.ctx(), config.APPROVE_RELEASE))
+        drop_a_table(self)
+        self.said_in("chatA", "nothing reads that table.\n+migration")
+
+        def listed(chat: str) -> bool:
+            return any(problem.startswith(mergecheck.DESTRUCTIVE) for problem in
+                       pullrequest.blockers(self.ctx(), "main", "feat/x", session_id=sid(self.repo, chat)))
+
+        self.assertTrue(listed("chatB"), "chat A's +migration took the drop off chat B's list")
+        self.assertFalse(listed("chatA"), "chat A's own +migration")

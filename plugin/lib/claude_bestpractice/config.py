@@ -642,7 +642,10 @@ def only_the_founders_word(line: str) -> bool:
 
 
 def approved(ctx: GitContext, key: str) -> bool:
-    """Has the founder authorised this, in a message of their own?"""
+    """Has the founder authorised this, in a message of their own? For a word kept by its chat
+    (`CHATS_WORDS`), in any chat: a gate asks `holds_word` of the chat in front of it."""
+    if key in CHATS_WORDS:
+        return holds_word(ctx, key)
     return asked_for(ctx, key) is not None
 
 
@@ -724,11 +727,21 @@ ANY_CHAT = "yes"
 # The words one chat holds and spends, each a token per chat in its value (`pool_word`): a word
 # said to one chat is spent by that chat and by no other (decision 0201, card 0241).
 CHATS_WORDS = (APPROVE_MERGE, APPROVE_RELEASE, APPROVE_MIGRATION)
+# Where each of them is kept: keys no version before 3.0.0 reads. A session still running one in
+# the same clone took any value under the old key for the clone-wide word, merged on another
+# chat's, and its `clear_switch` spent every chat's at once. The old keys hold only what those
+# versions write, which covers nothing here.
+_KEPT_UNDER = {key: f"{key}:chats" for key in CHATS_WORDS}
+
+
+def _kept_under(key: str) -> str:
+    return _KEPT_UNDER.get(key, key)
 
 
 def pool_word(ctx: GitContext, key: str, chat: str) -> None:
     """Record the founder's word on `key` as said to `chat` (a harness id, or `ANY_CHAT`), beside
     the same word said to other chats: one chat spending its word leaves theirs standing."""
+    key = _kept_under(key)
     with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
         record = box[0] if isinstance(box[0], dict) else {}
         record[key] = " ".join(sorted(set(str(record.get(key) or "").split()) | {chat}))
@@ -739,13 +752,13 @@ def holds_word(ctx: GitContext, key: str, chat: str | None = None) -> bool:
     """Does `chat` hold the founder's word on `key` (`pool_word`)? With no chat given, does any
     chat: what a reader that judges no one merge asks. A token naming no chat (`ANY_CHAT`) is
     nobody's."""
-    held = set((asked_for(ctx, key) or "").split()) - {ANY_CHAT}
+    held = set((asked_for(ctx, _kept_under(key)) or "").split()) - {ANY_CHAT}
     return bool(held) if chat is None else bool(chat) and chat in held
 
 
 def spend_word(ctx: GitContext, key: str, chat: str) -> None:
     """Take `chat`'s word on `key` off the record, and leave every other chat's standing."""
-    drop_tokens(ctx, key, {chat})
+    drop_tokens(ctx, _kept_under(key), {chat})
 
 
 def drop_tokens(ctx: GitContext, key: str, tokens: set[str]) -> bool:
