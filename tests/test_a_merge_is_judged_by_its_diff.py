@@ -34,6 +34,11 @@ from claude_bestpractice.gitctx import resolve
 REVIEWER = "bestpractice:independent-reviewer"
 
 
+def verdict_in(text: str) -> int | None:
+    """The blocking count a reviewer's reply gives, as the merge gate reads it."""
+    return mergecheck._verdict_line(text)[0]
+
+
 def unguarded(body: str, path: str) -> bool:
     """Does `body`, the migration `path`, DELETE or UPDATE rows with no WHERE of their own?"""
     return any(found.kind == sqlscan.ROWS for found in sqlscan.findings(body, path))
@@ -231,14 +236,18 @@ class TestOneMergeAtATimePerRepository(DiffCase):
         store.write_json(path, {**held, "at": time.time() - mergecheck.LANE_SECONDS - 1})
         self.assertEqual("", mergecheck.take_the_lane(ctx, "s2", {"number": 49, "branch": "feat/y"}))
 
+    def lane_holder(self) -> dict | None:
+        """The merge holding the lane, or None where it is free."""
+        return store.read_json(store.tier_b(self.ctx(), mergecheck.LANE_FILE), default=None) or None
+
     def test_a_merge_that_ran_frees_the_lane_and_one_that_never_reported_holds_it(self):
         self.ready()
         self.merge()
-        self.assertIsNotNone(mergecheck.lane_holder(self.ctx()), "the judged merge took no lane")
+        self.assertIsNotNone(self.lane_holder(), "the judged merge took no lane")
         store.tier_b(self.ctx(), mergecheck.LANE_FILE).unlink()
         proc = self.ran("Bash", {"command": MERGE})
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
-        self.assertIsNone(mergecheck.lane_holder(self.ctx()), "the merge that ran kept the lane")
+        self.assertIsNone(self.lane_holder(), "the merge that ran kept the lane")
 
     def test_a_merge_a_later_gate_refuses_leaves_the_lane_free(self):
         """Refused after the merge gate let it through, it never runs, and no PostToolUse
@@ -247,7 +256,7 @@ class TestOneMergeAtATimePerRepository(DiffCase):
         proc = self.merge_with(" --body '\n<<<<<<< ours\nkept\n=======\ntheirs\n>>>>>>> b\n'")
         self.assertEqual("deny", self.decision(proc), "the conflict markers went through")
         self.assertIn("conflict markers", self.reason(proc))
-        self.assertIsNone(mergecheck.lane_holder(self.ctx()), "a refused merge holds the lane")
+        self.assertIsNone(self.lane_holder(), "a refused merge holds the lane")
 
     def merge_with(self, tail: str):
         return self.tool("Bash", {"command": MERGE + tail})
@@ -540,8 +549,8 @@ class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
         self.assertFalse(mergecheck._reviews_file(self.ctx(), "feat/y").exists())
 
     def test_the_last_verdict_line_is_the_one_read(self):
-        self.assertEqual(1, mergecheck.verdict_in("VERDICT: 5 blocking\n…\n**VERDICT: 1 blocking, 2 worth fixing**"))
-        self.assertIsNone(mergecheck.verdict_in("Verdict: approve."))
+        self.assertEqual(1, verdict_in("VERDICT: 5 blocking\n…\n**VERDICT: 1 blocking, 2 worth fixing**"))
+        self.assertIsNone(verdict_in("Verdict: approve."))
 
 
 class TestAReReviewReadsOnlyWhatChanged(DiffCase):

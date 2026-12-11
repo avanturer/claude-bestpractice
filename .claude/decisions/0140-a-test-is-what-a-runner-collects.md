@@ -23,7 +23,7 @@ collects from is its tests' support** (`tests`, `test`, `spec`, Jest's `__tests_
 `__snapshots__`, `__mocks__`, `e2e`, `cypress`, `testdata`, SwiftPM's and .NET's `Tests`/`Test`
 and `*.Tests`), and so is every `conftest.py`. The freeze asks without support and keeps
 `TEST_DIRS` for what it freezes as support. Revises the classifier named in 0133 (`a_test_path`,
-TODO 0047) and 0138 (`is_test_file`).
+TODO 0047) and `is_test_file`.
 
 ## Why
 > в целом в плагине не должно быть костыля

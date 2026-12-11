@@ -6,7 +6,7 @@ date: 2026-11-30
 
 ## Decision
 **PostToolUse only records the lines each Edit, Write or MultiEdit wrote**, moved through later
-edits of the same file (`editcheck.carried`). **PostToolBatch runs the project's linter once per
+edits of the same file (since decision 0164 read from the batch's diff, `editcheck.lines_written`). **PostToolBatch runs the project's linter once per
 edited file, on the file as the batch left it**, and reports the findings on those lines once.
 Only that handler may run a linter (an ast sweep in `tests/test_an_edit_is_linted.py`). Revises
 decision 0112's moment, not its reader or its lines.

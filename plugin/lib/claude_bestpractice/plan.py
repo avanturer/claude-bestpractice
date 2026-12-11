@@ -92,7 +92,7 @@ class Task:
     branch: str = ""
     # What has to become true for this to be finishable, and what is stopping it now.
     # Neither is decoration: a task with no `done_when` is closed on the model's own
-    # judgement, which is the assertion decision 0002 refuses everywhere else; a pause
+    # judgement, which is the assertion decision 0004 refuses everywhere else; a pause
     # with no `blocker` cannot be resumed by anyone who was not in the room.
     done_when: str = ""
     blocker: str = ""
@@ -1639,7 +1639,7 @@ def carried_by(task: Task, delivered: list[str]) -> list[str]:
     """The files this card named that the delivery actually carried.
 
     `claim` refuses a card naming no files, so "did this delivery finish that card" has a
-    mechanical answer (decision 0002). ANY of the files, not all: a delivery of the change
+    mechanical answer (decision 0004). ANY of the files, not all: a delivery of the change
     without its fixture is still that work, and demanding all closes almost nothing. A
     directory entry matches everything under it (`covers`).
     """
@@ -1889,22 +1889,6 @@ def _planned_for(ctx: GitContext, card: Task | None, said: str, paths: list[str]
     named = list(dict.fromkeys([*card.paths, *paths])) or ["."]
     done_when = "" if card.done_when.strip() else GATE_DONE_WHEN.format(said=said or card.title)
     return amend(ctx, card.id, paths=named, done_when=done_when)[0]
-
-
-def taking_it_back(ctx: GitContext, session_id: str, paths: list[str]) -> str:
-    """The lines a refusal over unclaimed work prints in place of `add` and `update`, where this
-    chat holds a card naming one of `paths` (any card in `doing`, for no paths) under another id
-    (`to_take_back`). "" where it holds none."""
-    from . import sessions
-
-    for path in paths or [""]:
-        held = to_take_back(ctx, session_id, path)
-        if held is not None:
-            names = f"names {path}" if path else "is in `doing`"
-            return (f"  This chat holds {held.id} under {sessions.called(ctx, held.owner)}, an id "
-                    f"it had in another tree or process that is not working now, and the card "
-                    f"{names}. Take it back:\n  claude-bp-plan claim {held.id}")
-    return ""
 
 
 def closed_by(ctx: GitContext, session_id: str) -> list[Task]:

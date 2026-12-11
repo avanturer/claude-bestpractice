@@ -1861,18 +1861,6 @@ def _abandoned(ctx: GitContext, body: dict, live: set) -> tuple | None:
     return tree, str(body.get("branch") or "")
 
 
-def drop_database(url: str, database: str) -> str:
-    """Give back the database this plugin made for a tree it is removing. Its name, or "".
-
-    Never drops a database this plugin did not create: the URL must be Postgres, the name must
-    be the one derived for that tree (`derive_db_name`, recorded at provisioning), and callers
-    ask `_points_at` first, so one another tree names is never touched (keeps
-    `isolate_databases: false` safe). `drop database` without FORCE: the server refuses while
-    anything is connected, and that refusal stands.
-    """
-    return _drop(url, database)[0]
-
-
 def _drop(url: str, database: str) -> tuple[str, str]:
     """(the name dropped, "") or ("", the line naming the database that stays and why); ("", "")
     when it is not this plugin's to drop or the server never had it.

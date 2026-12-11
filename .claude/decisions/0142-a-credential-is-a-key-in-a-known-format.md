@@ -2,7 +2,6 @@
 title: A credential is a key in a known format, vendored from gitleaks, and nothing is judged by its name
 paths: plugin/lib/claude_bestpractice/redact.py, plugin/lib/claude_bestpractice/search.py, plugin/lib/claude_bestpractice/secretformats.py, plugin/lib/claude_bestpractice/vouch.py, plugin/bin/pre-tool, tools/vendor_gitleaks.py, tools/check_upstream.py, tools/replay.py
 date: 2026-11-30
-supersedes: "0138"
 ---
 
 ## Decision

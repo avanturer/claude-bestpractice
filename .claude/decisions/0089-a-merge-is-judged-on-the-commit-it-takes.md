@@ -29,7 +29,7 @@ run (#309). The pre-push hook had passed the pushed commit and stamped its tree.
 
 ## Rejected
 - **Ignoring uncommitted files at a merge.** A committed test importing an uncommitted module is
-  green here and red on the trunk (decision 0002).
+  green here and red on the trunk (decision 0004).
 - **Setting a failure aside the same way.** A failure is a verdict; a stopped run is none (0044).
 - **`claude-bp verify` running the suite for a stopped run.** Decision 0063's reason stands.
 

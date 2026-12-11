@@ -2,6 +2,7 @@
 title: A Stop that proves nothing writes nothing, and a message opens no card
 paths: plugin/bin/evidence-gate,plugin/bin/prompt-capture,plugin/lib/claude_bestpractice/evidence.py,plugin/lib/claude_bestpractice/delivery.py,plugin/lib/claude_bestpractice/plan.py,plugin/lib/claude_bestpractice/migrate.py
 date: 2026-12-01
+supersedes: 0027, 0031
 ---
 
 ## Decision

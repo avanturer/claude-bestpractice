@@ -899,13 +899,6 @@ def _last(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
 # What the reviewer came back with (#426).
 
 
-def verdict_in(text: str) -> int | None:
-    """How many blocking findings a reviewer's reply says it has: its last verdict on a line of
-    its own, outside a quote or a fenced block. None where it says none in that form ("Verdict:
-    approve." is not a count)."""
-    return _verdict_line(text)[0]
-
-
 def _verdict_line(text: str) -> tuple[int | None, str]:
     """The count of a reply's last verdict line and the diff id it names, lowercase; "" for none."""
     found, named, fenced = None, "", False
@@ -1131,14 +1124,6 @@ def _text_at(ctx: GitContext, rev: str, path: str) -> str:
 
 # ---------------------------------------------------------------------------------------------
 # The lane.
-
-
-def lane_holder(ctx: GitContext) -> dict[str, Any] | None:
-    """The merge holding this repository's lane now, or None where none does."""
-    held = store.read_json(store.tier_b(ctx, LANE_FILE), default=None)
-    if not isinstance(held, dict) or time.time() - float(held.get("at") or 0) > LANE_SECONDS:
-        return None
-    return held
 
 
 def take_the_lane(ctx: GitContext, session_id: str, record: dict[str, Any]) -> str:

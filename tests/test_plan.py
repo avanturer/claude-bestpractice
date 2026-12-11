@@ -398,7 +398,7 @@ class TestCli(PlanCase):
 
         This is the one place the plugin used to accept an assertion: `done` was a rename,
         so a card with nothing stated about finishing was closed on the model's own word —
-        which decision 0002 refuses everywhere else.
+        which decision 0004 refuses everywhere else.
         """
         self.run_cli("add", "Do the thing")
 
