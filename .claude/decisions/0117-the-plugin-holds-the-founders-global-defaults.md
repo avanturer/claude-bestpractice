@@ -7,7 +7,7 @@ date: 2026-11-29
 ## Decision
 **A session start writes `globalsettings.OWNED` into ~/.claude/settings.json**, and under WSL
 into the account's own Windows profile's file: main-session effort per model (Opus and Sonnet
-medium, Fable high), `maxEffortLevel` xhigh, `autoCompactWindow` 600,000 with both compaction
+medium, Fable high), `maxEffortLevel` xhigh, `autoCompactWindow` 400,000 (600,000 until v3.4.0) with both compaction
 variables set empty, subagent fallbacks Opus/high. Nothing else is touched. **Only on the
 founder's machine** (`gh`'s account owns `defects.REPORT_REPO`, 0092, 0108). Each file's record
 (what it held, what was said) is `claude-bestpractice-held.json` beside it, written first.
@@ -27,6 +27,12 @@ value. Supersedes 0007, 0008 and 0085 for these keys alone.
 Measured: 14 days, 18,877 requests, 54% of the spend on two days of Fable at xhigh as the main
 session. The defaults lived in a rule asking for xhigh, hand-set `modelSettings`, and a shell
 export that silently beat the settings.
+
+## Amended v3.4.0: 400,000
+Claude Code's 1M default (2.1.334+). 11.12, two independent reviews of 78k turns/144 compactions +
+external benchmarks: quality flat to ~700k Opus/~900k Fable; a turn ~16% cheaper compacting near
+367k than 567k; Opus multi-hop drops past 256k. No repair: `_due` rewrites a value still as the
+record's `written`, keeps one set since. The repo's own 600,000 in .claude/settings.json is gone.
 
 ## Rejected
 - **Holding `model`.** The file is read live: a write could move a chat running on its pick.

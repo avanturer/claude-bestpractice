@@ -36,8 +36,8 @@ from pathlib import Path
 from . import hostos, store
 
 # key path -> the plugin's value. The effort of the main session per model (Fable a long run's
-# orchestrator at high, xhigh by the founder's own `/effort`), `max` never, the ceiling the
-# founder chose (600k), and the subagents' fallbacks: Opus, so a built-in agent that names no
+# orchestrator at high, xhigh by the founder's own `/effort`), `max` never, the ceiling at
+# Claude Code's own 1M-model default (400k), and the subagents' fallbacks: Opus, so a built-in agent that names no
 # model is not moved to a smaller one server-side, at high. The two compaction variables are set
 # empty: an empty one is ignored, a removed one would let the shell's export through.
 OWNED: dict[str, object] = {
@@ -45,7 +45,7 @@ OWNED: dict[str, object] = {
     "modelSettings.claude-sonnet-5-5.effortLevel": "medium",
     "modelSettings.claude-fable-5-2.effortLevel": "high",
     "maxEffortLevel": "xhigh",
-    "autoCompactWindow": 600_000,
+    "autoCompactWindow": 400_000,
     "env.CLAUDE_CODE_AUTO_COMPACT_WINDOW": "",
     "env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "",
     "env.CLAUDE_CODE_SUBAGENT_MODEL": "opus",
