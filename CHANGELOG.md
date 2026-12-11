@@ -1,5 +1,10 @@
 # Changelog
 
+## v3.3.0
+
+- Ten repairs past 30 days (0005, 0013–0015, 0017, 0019–0023) retired: setup brings an old clone to their end state, and a session start does once on a clone that missed it; decision 0168 amended.
+- pre-tool and evidence-gate: each main is a short loop over RULES (39 and 21 named rules, mains 14 and 25 lines, were 1,022 and 399); 14 days of recorded calls (96,377 calls, 2,982 Stops) get the same answers as 3.2.0 (card 0242).
+
 ## v3.2.0
 
 - Agent texts measured as ignored are gone: the reviewer's read-entities.yaml step, the orchestrator's searches-are-Explore's sentence, and the short-reply line in every agent's brief.
