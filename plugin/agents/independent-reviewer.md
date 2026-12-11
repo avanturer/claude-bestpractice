@@ -97,6 +97,9 @@ Report only what you can point at:
 
 ## What is not a finding
 
+A test deleted, or merged into another, is not weakened where a kept test subsumes it, shown by
+per-test coverage or a mutation run (the change names it, or you run it); with no such showing it is.
+
 Style, naming, formatting, structure preferences, "consider extracting", anything a
 linter already checks, and anything you would phrase as "you might want to". Those are
 noise, and a reviewer that produces noise gets ignored — at which point the real

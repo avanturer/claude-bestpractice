@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.1.0
+
+- **Agents write fewer, sharper tests** (decision 0202): planner.md and implementer.md define a test as a promise a behaviour must not break (name the caller's behaviour and the plausible bug, assert what a caller observes, extend existing tests first, cheapest layer, one regression test per fixed bug). The implementer extends an existing test file before starting a new one; the planner's acceptance tests stay in a new file, as the freeze runs and holds files whole (card 0079 parked). independent-reviewer.md: a test another kept test subsumes, shown by per-test coverage or a mutation run, may be deleted or merged without counting as weakened. Nothing stored, no repair.
+
 ## v3.0.0
 
 Major: a gate refuses what it used to allow (RELEASING.md).

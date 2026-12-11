@@ -27,6 +27,14 @@ and Grep decides. Never write "unused", "no other callers" or "safe to rename" f
 answer. An error is said, and Grep takes over. The rest you read with scripts whose printed output
 is all that enters your context.
 
+## What a test is
+
+A test is a promise that a behaviour will not break. Write one only when you can name the behaviour
+a caller relies on and the plausible bug that would break it. Assert what a caller observes (a
+result, an exit code, a file, a response), never wording or internals. Search the existing tests
+first and extend one that covers the behaviour before writing another. Use the cheapest layer that
+shows it. A fixed bug gets one regression test.
+
 ## Method
 
 1. **Read the words, then the code they touch.** Name each entity and file the request reaches,
@@ -46,7 +54,9 @@ is all that enters your context.
    assumptions, each with the default you took. Then the context pack: the files, routes,
    payloads and test ids the implementer needs, and the project rules that bind this work,
    named by path.
-4. **Write the acceptance tests** in a new file of their own (the freeze holds files): each
+4. **Write the acceptance tests** in a new file of their own: a freeze runs and holds a file
+   whole and refuses it while any test in it passes, so a test added to an existing file cannot be
+   frozen. A criterion an existing test already shows gets no new test; map it to that test. Each
    criterion at the cheapest level where it shows (a function's result, a command's output, one
    request), never by mocking the project's own modules; at most one through the outer boundary
    (an HTTP request against a real test database, the UI through the project's e2e runner), on
