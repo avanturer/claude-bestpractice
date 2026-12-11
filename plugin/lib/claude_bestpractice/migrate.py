@@ -1,28 +1,14 @@
 """What an upgrade owes a repository that already has state in it.
 
-A plugin that keeps growing keeps changing the shape of what it wrote last month. Three
-things follow, and only the first is usually handled.
+Old state must keep loading: an absent field reads as a default, at the readers.
+Broken state is repaired here, not stepped around (truncated files, records from a buggy
+writer, task files missing frontmatter survive upgrades otherwise).
+A workaround the plugin caused is taken over once the plugin grows the feature: a
+hand-written TODO file is a second task system once the ledger can park tasks.
 
-**Old state must keep loading.** A field added today is absent in every record written
-before it, and "absent" has to read as a default rather than as a parse failure. That is
-cheap and it is done at the readers.
-
-**Broken state must be repaired, not stepped around.** A truncated file, a record from a
-version with a bug in its writer, a task file that lost its frontmatter — these survive
-upgrades indefinitely, because nothing goes looking for them. They are found here.
-
-**A workaround the plugin caused must be taken over when the plugin grows the feature.**
-This is the one nobody does. Before the ledger could park a task, the honest thing for a
-session to do was write `docs/scoring/TODO-dictionary-realign.md` — and once parking
-exists, that file is a second task system in a repository that now has a first one. Two
-systems is worse than either, because neither is trusted and both are half-read.
-
-Every step is idempotent and recorded, so an upgrade that runs twice does nothing the
-second time, and a step added later runs once on a repository that has been installed for
-months. Repairs run themselves. **Adoption does not** — it rewrites files in the
-founder's repository, and a plugin that edits `docs/` on its own initiative during an
-upgrade is a plugin nobody installs twice. It is detected, surfaced, and applied by one
-command.
+Every step is idempotent and recorded, so a second run does nothing and a step added later
+runs once on an old install. Repairs run themselves. Adoption does not: it rewrites the
+founder's files, so it is detected, surfaced, and applied by one command.
 """
 
 from __future__ import annotations
@@ -144,26 +130,12 @@ def repair(ctx: GitContext) -> list[str]:
     """Reconcile this repository with what the installed version now knows. Returns what
     actually changed.
 
-    Keyed by REVISION and not by name, which is the difference between an upgrade and a
-    checklist. A repair whose implementation gets better — a case it missed, a shape it
-    could not read, a file it should not have touched — has already been recorded as done
-    in every repository that ran the old one, and under a name-keyed ledger those are
-    exactly the repositories that never get the improvement. The founder upgrades on top
-    of what was working, several versions at a time, so "already ran once" is the wrong
-    question; "ran under which code" is the right one.
-
-    Bump the revision beside a repair whenever what it does changes. Every step is still
-    idempotent, so re-running one that has nothing left to fix costs a walk and writes
-    nothing.
-
-    Never raises. An upgrade that dies halfway through fixing something has left the
-    repository worse than the defect it came to fix, and the founder with no way to tell
-    which half ran.
-
-    One run per clone at a time, with the ledger read again inside the lock, so a repair a
-    sibling has just finished reads as finished. A session that cannot have the lock in time
-    starts without the repairs and leaves them to the one holding it: waiting its whole
-    start out, or running them beside it, is the defect.
+    Keyed by REVISION, not name: a repair that improves must re-run where the old one ran, and
+    the founder upgrades several versions at a time. Bump the revision beside a repair whenever
+    what it does changes; steps are idempotent, so a re-run with nothing to fix writes nothing.
+    Never raises: a half-run upgrade is worse than the defect it came to fix.
+    One run per clone at a time, the ledger re-read inside the lock. A session that cannot get
+    the lock in time starts without the repairs and leaves them to the holder.
     """
     if not pending(ctx):
         return []
@@ -287,14 +259,10 @@ def _backfill_task_paths(ctx: GitContext) -> str:
 def _quarantine_unreadable_state(ctx: GitContext) -> str:
     """Committed state that no longer parses, moved aside instead of read past forever.
 
-    A half-written JSON file under Tier A survives every upgrade: each reader catches its
-    own decode error and carries on with a default, so nothing is broken loudly and
-    nothing is ever fixed. Moved to `.broken` with the original kept, because deleting a
-    founder's file to fix a parse error is not a trade this plugin gets to make.
-
-    Never `config.json`. It is not this plugin's state but the founder's word, committed and
-    edited by hand, and setting it aside showed their config as deleted in `git status`
-    while every gate went on at the defaults. A broken one is named on the board instead.
+    Readers default on a decode error, so nothing ever fixes it. Moved to `.broken`, original
+    kept: deleting a founder's file to fix a parse error is not this plugin's trade.
+    Never `config.json`: it is the founder's hand-edited word, not plugin state; a broken one is
+    named on the board.
     """
     from . import config
 
@@ -315,16 +283,10 @@ def _quarantine_unreadable_state(ctx: GitContext) -> str:
 def _absorb_scratch_todos(ctx: GitContext) -> str:
     """Pull the scratch TODO files the plugin's own absence caused into the ledger.
 
-    An upgrade has to fix the repository it lands in, not only behave better on the next
-    one. A founder updates the plugin on top of what was working, so a workaround written
-    before the ledger could park a task stays a second source of truth forever unless the
-    upgrade absorbs it — and the sessions that read one never see the other.
-
-    Only the mechanical half. `parked_by_hand` finds files a SESSION wrote as a stand-in,
-    and importing one needs no judgement: the original is rewritten to a pointer, so
-    nothing that linked to it breaks, and `adopt` keeps the whole text where git does not. Prose registries the
-    founder curates are still only reported, because deciding what in them is a task is
-    the agent's job and not a regex's.
+    Only the mechanical half: `parked_by_hand` finds files a SESSION wrote as a stand-in, and
+    importing one needs no judgement. The original becomes a pointer, so links still resolve,
+    and `adopt` keeps the whole text where git does not. Prose registries the founder curates
+    are only reported: deciding what in them is a task is the agent's job.
     """
     adopted = []
     for path in parked_by_hand(ctx):
@@ -363,23 +325,10 @@ def _repoint(ours: dict, was: Path, now: Path) -> None:
 def _trees_that_still_prompt(ctx: GitContext, home: Path) -> list[Path]:
     """Every worktree entering still asks about, ours and the founder's alike.
 
-    Going by our own records alone was the whole defect: a tree the founder made by hand,
-    or one the CLI's `--worktree` flag made, has no record here — so the repair could not
-    see it and never would, and entering it asked for authorisation on every session,
-    forever. Reported three times before the cause was looked for in this function rather
-    than in the CLI's changelog.
-
-    Git is the register that knows about all of them.
-
-    Skipped: a tree already under `home` is where it should be; the tree THIS session is
-    standing in cannot be moved out from under itself; and a tree a live session records
-    as its own belongs to work in progress — moving a directory out from under a running
-    session breaks it.
-
-    The main checkout is skipped too, and that line is belt over braces rather than a
-    rule: `git worktree move` refuses the main working tree on its own, so no test can
-    tell the check from its absence. Said plainly rather than dressed up, and kept because
-    it saves a pointless subprocess — the same honest claim the sibling guard below makes.
+    Git is the register: a hand-made or `--worktree` tree has no record here. Skipped: a tree
+    already under `home`; the tree THIS session stands in; a tree a live session records as
+    its own (moving it breaks that session). The main checkout is skipped too, redundantly
+    (`git worktree move` refuses it), to save a subprocess.
     """
     from .gitctx import worktree_paths
 
@@ -421,18 +370,11 @@ def _still_prompts(path: Path, home: Path) -> bool:
 def _move_trees_into_the_no_prompt_zone(ctx: GitContext) -> str:
     """Trees this plugin made beside the repository, moved to where entering never asks.
 
-    `EnterWorktree` prompts for approval on any path outside `.claude/worktrees/`,
-    unconditionally, before permissions are consulted — so every tree provisioned before
-    v1.14.0 asks the founder for authorisation on every entry, forever. Changing where new
-    ones are made left the existing eight exactly as they were.
-
-    `git worktree move` and not a delete-and-recreate: it carries the branch and the
-    uncommitted work with it, verified against a dirty tree. Without `--force`, so a locked
-    tree or one with submodules is left alone rather than broken.
-
-    Revision 3: in a clone whose main entry is a bare repository the home moved from inside
-    the git directory to beside it (`worktree.home_of`), and the trees already made in there
-    follow it the same way.
+    `EnterWorktree` prompts for any path outside `.claude/worktrees/`, so trees made before
+    v1.14.0 prompted on every entry. `git worktree move`, not delete-and-recreate: it carries
+    the branch and uncommitted work. Without `--force`, so a locked tree or one with submodules
+    is left alone. Revision 3: in a clone whose main entry is a bare repository the home moved
+    beside the git directory (`worktree.home_of`), and trees inside follow it.
     """
     from . import worktree
 
@@ -496,20 +438,10 @@ def _worktree_repair_note(moved: list, theirs: list) -> str:
 def _carry_this_worktrees_tasks_home(ctx: GitContext) -> str:
     """Task files stranded in a worktree, moved to the main checkout where they survive.
 
-    Until #200 a task added in a worktree was written into that worktree and nowhere
-    else, so `git worktree remove` destroyed it — and where `.claude/claude-bestpractice/`
-    is covered by an ignore rule, which the health line already reports, git never held a
-    copy either. New tasks land in the main checkout now; these are the ones already
-    sitting in a tree that is going to be removed.
-
-    THIS worktree's only, never a sibling's. A session owns the tree it stands in and
-    nothing else. That was to have each tree carry its own at its next session start, and
-    did not: the record of a repair is the clone's, so this ran in the first tree to start
-    and no other. Repair 0051 carries the rest, under the claim lock (decision 0106).
-
-    A name already present in the main checkout is left alone rather than overwritten:
-    the reader ranks copies by how far the lifecycle has carried them, and clobbering a
-    `done/` copy with a stale `next/` one is exactly the reversal #123 fixed.
+    Until #200 a task added in a worktree lived only there, and `git worktree remove` destroyed
+    it. THIS worktree's only: a session owns the tree it stands in; repair 0051 carries the
+    rest under the claim lock (decision 0106). A name already in the main checkout is not
+    overwritten: a stale `next/` copy must not clobber a `done/` one (#123).
     """
     from . import plan, worktree
 
@@ -569,19 +501,11 @@ def _carry_one(path: Path, target: Path) -> int:
 def _close_cards_whose_work_shipped(ctx: GitContext) -> str:
     """Cards left in flight by a ledger that had no closing half.
 
-    Until 1.56.0 nothing anywhere closed a card: `plan.complete` had one caller, the CLI,
-    so a card reached `doing` because a gate demanded it and left only if somebody
-    remembered to type the command. Every repository that has been running this plugin
-    therefore carries rows saying work is in flight over work that shipped weeks ago —
-    this one carried card 0050 for four days, over a release it had merged and tagged on
-    the first of them. The new rule closes them going forward and reaches nothing already
-    on the board, which is the half an upgrade owes.
-
-    Two conditions, both conservative, because this runs unattended in somebody's
-    repository. The owner must not be a live session — a card a chat is holding right now
-    is that chat's to close. And EVERY file the card named must have reached the trunk from
-    the card's own branch, where `settle_delivered` needs only one: it is judging a delivery
-    it watched happen, and this is inferring one from the state left behind.
+    Before 1.56.0 nothing closed a card, so old repositories carry `doing` rows over shipped
+    work; the new rule only reaches forward. Conservative, since it runs unattended: the owner
+    must not be a live session, and EVERY file the card named must have reached the trunk from
+    the card's own branch (`settle_delivered` needs one, but it watched the delivery; this
+    infers it).
     """
     from . import plan, sessions
     from .gitctx import trunk as the_trunk
@@ -601,15 +525,10 @@ def _close_cards_whose_work_shipped(ctx: GitContext) -> str:
 def _delivered_by_its_branch(ctx: GitContext, task, trunk: str) -> bool:
     """Did the branch this card was claimed on put every file it names on the trunk?
 
-    Asked of that BRANCH, never of whichever tree happens to run the repair. A tree that
-    never touched the files holds the trunk's content by definition — the main checkout
-    beside a sibling worktree whose work is unmerged, which is the default workflow — and
-    this closed such a card as shipped, delivery note and all, while its work sat in the
-    sibling with `git branch --no-merged` still listing it.
-
-    Content, not ancestry, so a squash merge counts. And the branch must have touched those
-    files since the card was filed: one still standing where it was cut holds the trunk's
-    content too, and that equality is about work nobody did.
+    Asked of that BRANCH, never the tree running the repair: a tree that never touched the files
+    holds the trunk's content by definition. Content, not ancestry, so a squash counts; and the
+    branch must have touched those files since the card was filed, or the equality is about
+    work nobody did.
     """
     from .gitctx import _run
 
@@ -656,24 +575,11 @@ def _ledger_root(ctx: GitContext) -> Path:
 def _restage_ledger_moves_git_lost(ctx: GitContext) -> str:
     """Renames earlier versions made on disk only, which git still reads as deletions.
 
-    Until 1.61.1 a state transition unlinked the tracked file and wrote an untracked one.
-    Where an ignore rule covers the ledger — the founder's global one does — the new file
-    is invisible to `git status` and the old one shows as an unstaged `D`, so a paused task
-    is indistinguishable from a deleted one. Fifty-odd of them had piled up in one checkout
-    before anyone looked (#208).
-
-    Matched by FILENAME, which carries the id and the slug and is what a transition keeps
-    identical; a deletion whose file is nowhere on the board is left exactly as it is,
-    because it may be a real one somebody meant.
-
-    It restaged them as renames until the ledger left git (decision 0018). `follow_in_git`
-    now stages the deletion and adds nothing, so a stranded `D` becomes the staged one the
-    repair after this leaves everywhere else.
-
-    Only from the main checkout itself. Run from a worktree it staged into the main
-    checkout's index, which is not that tree's to write (#254) — and a session that starts
-    in the main checkout takes every tracked card out of it anyway, these included
-    (`keep_the_ledger_out`).
+    Before 1.61.1 a transition unlinked the tracked file and wrote an ignored one, leaving an
+    unstaged `D` (#208). Matched by FILENAME (id and slug survive a transition); a deletion whose
+    file is nowhere on the board may be meant, and stays. Since decision 0018 `follow_in_git`
+    stages the deletion and adds nothing. Only from the main checkout itself: a worktree must not
+    write its index (#254); its sessions untrack every card anyway (`keep_the_ledger_out`).
     """
     from . import plan
 
@@ -715,30 +621,12 @@ def _reconcile_scattered_ledger_copies(ctx: GitContext) -> str:
 def _untrack_the_ledger(ctx: GitContext) -> str:
     """Take the task ledger out of git's index, in the tree this session starts in.
 
-    Every session in the clone writes cards into the one checkout they all share, and while
-    those files were TRACKED that shared tree carried 67 modified cards belonging to a dozen
-    branches. `git merge --ff-only` refuses over them, so the tree lags `origin/main`, so its
-    suite is red on code nobody present wrote, so the Stop gate refuses a session whose work
-    is already merged — #216, #217 and #218 in one chain, and #219 is the chain itself.
-
-    The cards do not move. They stay in the main checkout, which is the tree that outlives
-    every other and is why v1.60.0 put them there; what changes is that git stops carrying
-    them. `hide` writes the exclude rule so new ones are invisible from birth, and this takes
-    the ones already in the index out of it.
-
-    `--cached`: the files stay on disk, every one of them, and the only thing that happens in
-    git is a staged deletion the founder commits with whatever they commit next. Nothing is
-    lost and nothing needs to be restored — `git restore --staged` puts the index back if
-    they disagree. Reversibility is the whole reason this is `--cached` and not `rm`.
-
-    A tree whose index git would not write — an `index.lock` held by an editor or a sibling
-    for a moment — leaves the step unfinished rather than done: counted as done, it was
-    never run again, and that clone kept its ledger in git for good.
-
-    This tree's index and no other. It ran over every tree of the clone, which wrote a
-    staged deletion into the index of sessions that were live in theirs, and their next
-    commit carried it into a pull request about something else (#254). Each of those trees
-    has it taken out by the session that starts there (`keep_the_ledger_out`).
+    Tracked cards dirtied the shared main checkout, `git merge --ff-only` refused over them, the
+    tree lagged and its suite went red on others' code (#216-#219). Cards stay on disk in the
+    main checkout; `hide` excludes new ones and this untracks the rest. `--cached`, so the only
+    effect is a staged deletion the founder commits next, reversible by `git restore --staged`.
+    An index git would not write (`index.lock` held) leaves the step unfinished, not done.
+    This tree's index only (#254); others are handled by their own session (`keep_the_ledger_out`).
     """
     from . import worktree
 
@@ -769,23 +657,12 @@ def keep_the_ledger_out(ctx: GitContext) -> str:
 def _unstage_what_another_tree_staged(ctx: GitContext) -> str:
     """Card deletions a transition run from ANOTHER tree staged in a worktree's index.
 
-    Until 1.73.0 a transition moved every copy of a card and took each one out of the index
-    of the tree it sat in. Seventy-three cards closed from the main checkout left fourteen
-    staged deletions in every worktree of the clone, a live sibling's with an open pull
-    request among them, and that session's next `git commit` carried them into a pull
-    request about something else (#254).
-
-    Only the shape a transition leaves: the card is gone from the path git still records and
-    sits under the same file name in another state of that tree's ledger. A deletion with no
-    card left on disk may be one somebody meant, and one whose file is still there is the
-    tree's own untracking (decision 0018); both stay as they are. Not the main checkout,
-    whose sessions take every card out of its index at start and whose staged deletion is
-    what keeps the cards on its disk through the pull that untracks them; not the caller's
-    own tree, whose deletions are its own.
-
-    Index only: `git reset` puts back the entry HEAD has and touches no file. The card stays
-    where the transition put it, and a commit in that tree no longer carries anything of it.
-    This writes other trees' indexes once, to take back what this plugin wrote there.
+    Before 1.73.0 a transition untracked every copy of a card in every tree, and a sibling's next
+    commit carried them (#254). Only that shape: the card gone from its tracked path and present
+    under the same file name in another state of that tree's ledger. A deletion with no card on
+    disk may be meant; one whose file still exists is the tree's own untracking (decision 0018).
+    Not the main checkout (its sessions untrack at start), not the caller's own tree.
+    Index only: `git reset` restores HEAD's entry and touches no file.
     """
     from . import worktree
 
@@ -991,14 +868,9 @@ def _untracked_note(untracked: int) -> str:
 def _finish_removals_done_by_hand(ctx: GitContext) -> str:
     """Trees a session removed itself and could not clean up after.
 
-    The removal succeeds and strands the session: the shell is left in a directory that is
-    gone, and Claude Code refuses every git command from there because the session is
-    isolated in that worktree. So the registration, the branch and the database stay, and
-    the session that made all three can do nothing about any of it (#224).
-
-    The state is already on the founder's machine — this repair is how it leaves, on the
-    next session start, without anybody being asked. It only ever touches records this
-    plugin wrote for trees that are no longer on disk.
+    Removing its own tree strands the session, and Claude Code then refuses its git commands, so
+    the registration, branch and database stay (#224). Only records this plugin wrote, for trees
+    no longer on disk.
     """
     from . import worktree
 
@@ -1912,14 +1784,9 @@ def _put_back_a_config_set_aside(ctx: GitContext) -> str:
 def _take_the_push_gate_out_of_shared_hooks(ctx: GitContext) -> str:
     """This plugin's pre-push hook, in a hooks directory every repository reads.
 
-    A global core.hooksPath was honoured as if it named this repository's own hooks, so
-    `claude-bp-ci local`, `init`, setup, every session start — and the doctor, which the
-    installer runs before it registers anything — wrote a hook carrying ONE repository's
-    checks where git runs hooks for ALL of them, moving the founder's own hook aside. Every
-    other repository's push then ran this one's suite and was refused on it.
-
-    Taken out and the founder's hook put back, as `claude-bp-ci off` would, but without the
-    opt-out `off` records: nobody declined the gate, it was only ever in the wrong place.
+    A global core.hooksPath was taken for this repository's hooks, so one repository's checks
+    ran on every repository's push. Taken out and the founder's hook restored, as
+    `claude-bp-ci off` would, without recording the opt-out: nobody declined the gate.
     """
     from . import ci
 
@@ -2005,15 +1872,9 @@ def _drop_stray_hook(tree: Path, hook: Path) -> bool:
 def _forget_a_red_suite_that_never_ran(ctx: GitContext) -> str:
     """A red-suite record written for a run that never reached the code.
 
-    Until 1.69.0 `python3 -m pytest` on an interpreter without pytest — the commonest shape
-    of a project whose pytest lives in its own virtualenv — was read as a failing suite: its
-    `No module named pytest` was filed here, put on every board as "fix it before new work"
-    and held against every merge. The gate reads it as a missing runner now, so nothing it
-    runs writes one again; and nothing it runs clears the one already written either, since
-    the command that wrote it cannot pass on the interpreter it failed on.
-
-    Only a record whose own output names the module after its own `-m`. A red suite that
-    failed for anything else stays exactly as it was.
+    Before 1.69.0, `No module named pytest` from `python3 -m pytest` was filed red, and nothing
+    can clear it since that command cannot pass on that interpreter. Only a record whose own
+    output names the module after its own `-m`; any other red stays.
     """
     from . import evidence
 
@@ -2031,19 +1892,13 @@ def _forget_a_red_suite_that_never_ran(ctx: GitContext) -> str:
 
 
 def _forget_a_red_suite_of_lost_connections(ctx: GitContext) -> str:
-    """A red record of the gate's own pytest whose every broken test lost a connection to a
-    server it uses, or had it refused.
+    """A red record of the gate's own pytest whose every broken test lost a connection to a server
+    it uses, or had it refused.
 
-    Until 2.10 such a run was filed red: behind Docker's proxy on WSL the shared database
-    dropped connections, 146 tests ERRORed at setup in different files on every run, and the
-    record held a merge the founder had said `+merge` to (#289). The gate files no such record
-    now, and the one already written could be cleared only by a pass on that same database.
-
-    Read off the reports the gate kept of that run, under `test-reports/<suite>/gate-run/`, the
-    first run and the second run of its errors alike. Only where every test that broke in them
-    broke that way; a record whose reports are gone, or say anything else, stays as it was.
-    Revision 2 counts a FAILURE whose exception lost its connection in the test's body, as the
-    gate now does (#339): the first took 54 such ERRORs beside 1 such FAILURE for the code's (#355).
+    Before 2.10 such runs were filed red (#289), and only a pass on that same database could
+    clear them. Read off the reports kept under `test-reports/<suite>/gate-run/`, first and second
+    run alike; only where every broken test broke that way. Missing or other reports: the record
+    stays. Revision 2 also counts a FAILURE that lost its connection in the test body (#339, #355).
     """
     from . import evidence
 
@@ -2085,14 +1940,9 @@ _THE_PYTEST_GUARD_STOPPED_MAKE = re.compile(r"\[Makefile:\d+: needs-pytest\] Err
 def _forget_a_red_suite_the_pytest_guard_left(ctx: GitContext) -> str:
     """A red-suite record of `make test` that this repository's `needs-pytest` guard stopped.
 
-    The guard refuses to start the suite without pytest, because the Stop gate the suite tests
-    drives `python3 -m pytest`. Until 2.5.0 it said so in words the gate did not read as a
-    missing runner, so a machine without pytest filed `make test` as red with no test run,
-    and nothing could clear it: this repository's suite outlives the Stop hook, and the
-    pre-push hook runs `make check`. The guard says `pytest: not found` now.
-
-    Only a record of no test executed whose output is that guard stopping make; every other
-    repository has no such guard, and a suite that ran and failed stays red.
+    Before 2.5.0 the guard's wording was not read as a missing runner, so a machine without
+    pytest filed `make test` red with no test run and nothing could clear it. Only a record of no
+    test executed whose output is that guard stopping make.
     """
     from . import evidence
 
@@ -2229,14 +2079,10 @@ _A_COMMIT = re.compile(r"^commit(?: \((?:amend|initial)\))?: ")
 def _restore_cards_a_pull_took(ctx: GitContext) -> str:
     """Cards git deleted from the disk when a pull brought in the commit that untracked them.
 
-    To git, taking the ledger out of the index is deleting it, so a clone that still tracks
-    its cards and pulls that commit has every one of them removed from its disk. This
-    repository's own v1.69.0 untracked its 81 cards and asked the founder to untrack them by
-    hand before pulling. Every session start has done that since v1.69.0, but only a pull
-    after one was safe. Where git carried this checkout across such a commit, each card it
-    took that is missing from every state is written back from the commit before, hidden
-    from git like every other card, so the order stops mattering. A card that moved since is
-    on the disk already and is never written twice.
+    To git, untracking is deleting, so pulling the untracking commit into a clone that still
+    tracks cards removes them from disk. Where this checkout crossed such a commit, each card it
+    took that is missing from every state is written back from the commit before, hidden from
+    git. A card that moved since is already on disk and is never written twice.
     """
     from . import plan, worktree
 
@@ -2261,15 +2107,10 @@ def _restore_cards_a_pull_took(ctx: GitContext) -> str:
 def _untrackings_this_checkout_crossed(main: Path) -> list[str]:
     """Each commit that took the ledger out of git and was crossed here, newest first.
 
-    Such a commit removes cards and leaves none tracked; a card deleted on its own while the
-    ledger was still in git was deleted on purpose. Crossing one is what takes the cards off
-    a disk: HEAD moves over it from a commit that tracks the ledger, by any move but a
-    commit, and git rewrites the ledger to match. HEAD's reflog is the only record git keeps
-    of such a move.
-
-    A clone made after the untracking never held the cards, and the clone that committed the
-    untracking kept every card on its disk. Neither crossed it, so neither is handed cards it
-    never lost, and a card deleted there by hand since stays deleted.
+    Such a commit removes cards and leaves none tracked. Crossing is HEAD moving over it from a
+    tracking commit by any move but a commit; HEAD's reflog is git's only record of that. A
+    clone made after the untracking, and the clone that committed it, never crossed it, so a
+    card deleted there by hand stays deleted.
     """
     log = [line.split("\t", 1)
            for line in _git_out(main, ["reflog", "show", "--format=%H%x09%gs", "HEAD"]).splitlines()
@@ -2349,19 +2190,12 @@ def _git_bytes(tree: Path, args: list[str]) -> bytes | None:
 def _let_a_run_as_configured_clear_a_red_suite(ctx: GitContext) -> str:
     """Red-suite records counted by a pytest run that never read the suite's configuration.
 
-    Until 1.69.2 the gate started pytest once, in the suite's directory, under a file of that
-    directory or none. A project below it with a configuration of its own was run under none:
-    `backend/pyproject.toml` and its `asyncio_mode = "auto"` were never read, and 226 tests
-    failed that pass as configured (#230). A workspace member lost the workspace root's
-    configuration the same way. The record keeps that run's count as the mark a green has to
-    reach, and the run as configured is a different number of tests — 4384 against 4594 on the
-    repository that reported it — so no run could clear it; its tree hash would have had it
-    re-asserted rather than run again, for the hour after the upgrade.
-
-    Both go, from a record the gate witnessed with pytest over a suite configured apart from
-    its own directory, in every tree of the clone. The record stays red, and only a passing
-    run of the suite clears it — still held to the count of tests the tree declared when it
-    went red.
+    Before 1.69.2 a project below the suite directory, or a workspace member, ran without its
+    own configuration (#230), and the run as configured has a different count, so no run could
+    reach the record's mark, and its tree hash re-asserted it. Both the mark and the hash go,
+    from a record the gate witnessed with pytest over a suite configured apart from its
+    directory, in every tree. The record stays red; only a passing run clears it, still held to
+    the tree's declared count.
     """
     fixed = sum(_uncount_a_run_from_the_wrong_place(tree) for tree in _trees_of(ctx))
     return (f"{fixed} red-suite record(s) counted by a pytest run that never read the suite's "
@@ -2387,14 +2221,9 @@ def _uncount_a_run_from_the_wrong_place(tree: Path) -> bool:
 def _take_the_goal_command_off_a_statement(ctx: GitContext) -> str:
     """Statements and unclaimed cards recorded as `/goal <condition>`, the command and all.
 
-    `prompt-capture` took the message as typed, so a session given a goal carried
-    "/goal довести v4 до готовности…" as its task: on the board, as the title of the card
-    the message opened, and in every refusal quoting it (#236). The fix takes the command
-    off at capture; a statement is only replaced when the founder says something new, and
-    a session working toward a goal is exactly the one they are not talking to.
-
-    A claimed card is left as its session planned it. Only one still waiting in `next`
-    follows the founder's message, and it is renamed the way that message would have.
+    `prompt-capture` now strips the command at capture (#236), but a statement is only replaced
+    when the founder says something new. A claimed card is left as planned; only one still in
+    `next` is renamed as the message would have named it.
     """
     from . import plan, sessions
 
@@ -2559,17 +2388,14 @@ def _unescaped(read: str, page: str) -> str:
 
 
 def _read_back_as_utf8(text: str, page: str) -> str:
-    """`text` as it was before a reader decoded its UTF-8 bytes with `page`, or `text` itself
-    where it is no such reading.
+    """`text` as it was before a reader decoded its UTF-8 bytes with `page`, or `text` itself where
+    it is no such reading.
 
-    Read run by run, never whole, since what was stored is not a bare reading: the plugin
-    wrote its own words right beside it (the `…` of `sessions.TRUNCATED` is cp1251 byte 0x85,
-    which no UTF-8 takes there), and `strip_control` dropped the half of a capital Р or Э
-    that cp1251 shows as unprintable. A byte no UTF-8 takes stays the character it was; a D0
-    with its second byte gone gets one back. Russian written right is told from a reading by
-    count: its cp1251 bytes are almost never UTF-8, while a reading decodes nearly whole, so
-    it is taken only where at most one byte in five stays as it was. A statement or title cut
-    inside a character loses that half, before `sessions.TRUNCATED` where the plugin added it.
+    Run by run, never whole: the plugin's own `…` (`sessions.TRUNCATED`, cp1251 0x85) sits beside
+    it, and `strip_control` dropped half of some cp1251 letters. A byte no UTF-8 takes stays as
+    it was; a D0 that lost its second byte gets one back. Real Russian is told from a reading by
+    count: taken only where at most one byte in five stays as it was. Text cut inside a
+    character loses that half, before `sessions.TRUNCATED` where the plugin added it.
     """
     import codecs
 
@@ -2744,15 +2570,12 @@ def _let_go_of_the_cut_gates(ctx: GitContext) -> str:
 def _take_harness_blocks_off_the_founders_words(ctx: GitContext) -> str:
     """What older versions stored as the founder's words with a block of the harness's in it.
 
-    A block whose name was on no list, `<browser_instruction>` that Claude in Chrome and VS Code
-    put before the founder's message, stayed in the task statement, the title of the card the
-    message opened, the words kept for agents, and decision drafts (#441). Each goes through
-    `founder.strip_envelopes` now, as the stored records they are (`stored=True`), so the founder's
-    own XML stays: a statement is rewritten to what is left (nothing, where it
-    was cut inside the block); a card a message opened is retitled, or withdrawn where nothing is
-    left and nobody took it up or wrote on it, or else titled as the Stop gate titles a card
-    with no statement; a kept message that was only the block goes. Running it again finds
-    nothing.
+    Unlisted blocks such as `<browser_instruction>` stayed in statements, card titles, kept words
+    and decision drafts (#441). Each now goes through `founder.strip_envelopes` with
+    `stored=True`, keeping the founder's own XML: a statement is rewritten to what is left; a
+    card a message opened is retitled, or withdrawn where nothing is left and nobody took it up
+    or wrote on it, else titled as the Stop gate titles one with no statement; a kept message
+    that was only the block goes. Idempotent.
     """
     from . import verbatim
 
@@ -3443,22 +3266,10 @@ def _not_ours_to_judge(ctx: GitContext, relative: str) -> bool:
 def second_ledger(ctx: GitContext, target: Path, text: str) -> str:
     """Is this write standing a task registry up beside the ledger? The refusal, or "".
 
-    The registry check ran at SessionStart and nowhere else, so it could only ever report
-    documents that already existed. A session that CREATED one mid-session was told
-    nothing: the duplicate was written, wired into three entry points and committed across
-    two commits before a merge conflict with another session's migration made it visible
-    (#103). The founder had asked for a TODO system "while the plugin does not support it",
-    and neither of them noticed that it does.
-
-    Deliberately narrow, because a false refusal here costs the founder a document they
-    meant to write:
-
-    - only when the ledger already holds tasks — an empty ledger means this may be how
-      this repository starts tracking work, and SessionStart already says so;
-    - only when the file does not exist yet, so editing or MIGRATING a registry that is
-      already there is never refused;
-    - never the ledger's own files, whose task documents are full of checkboxes;
-    - never a document already declared curated, which is the standing answer to this.
+    At write time, since SessionStart can only report registries that already exist (#103).
+    Narrow, because a false refusal costs the founder a document they meant: only when the
+    ledger already holds tasks; only when the file does not exist yet (editing or migrating one
+    is never refused); never the ledger's own files; never a document declared curated.
     """
     from . import plan
 
@@ -3593,18 +3404,11 @@ def brief(ctx: GitContext, path: Path) -> str:
 def parked_by_hand(ctx: GitContext) -> list[Path]:
     """TODO files a session wrote because the ledger could not park a task yet.
 
-    Only this repository's own files — tracked, or untracked and not ignored — which is
-    what `git ls-files` lists, and it stops at a submodule and at a nested repository.
-    Walking the directory reached both: the upgrade rewrote a submodule's `TODO-v2.md` to a
-    pointer, leaving ` m vendor/upstream` in the founder's status, and filed a card for it.
-    Decision 0005 bounds this write to files a session wrote as a stand-in, and a session
-    writes into this repository, not into the ones it vendors.
-
-    A session's by the record of it, never by the name alone: a transcript of this repository
-    holds the Write that created the file (`made_by_a_session`), and no commit had it before
-    that Write. The name only picks what is worth looking for: a committed, hand-kept
-    `docs/TODO-launch-checklist.md` matched it and would have been rewritten to a pointer. A
-    file no session made is left where it is, and `registries` reports it if it tracks work.
+    Only this repository's own files, as `git ls-files` lists them: it stops at submodules and
+    nested repositories, which decision 0005 puts out of reach. A session's by record, never by
+    name: a transcript holds the Write that created it (`made_by_a_session`) and no commit had
+    it before. The name only narrows the search. A file no session made stays, and
+    `registries` reports it if it tracks work.
     """
     root = ctx.worktree_root
     listed = _git_out(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard",
@@ -3698,15 +3502,9 @@ def _committed_before(tree: Path, relative: str, moment: float) -> bool:
 def adopt(ctx: GitContext, path: Path) -> str:
     """Move one hand-written TODO into the ledger, leaving a pointer where it stood.
 
-    The original is rewritten rather than deleted. Anything that linked to it still
-    resolves, and there is exactly one place the task now lives — which is the entire point
-    of adopting it at all.
-
-    The whole text outlives the rewrite, wherever it was. A card's body is cut at
-    `plan.MAX_BODY_CHARS`, and the pointer used to say the rest was "in git history" for a
-    note git had never seen: an untracked 24 KB `notes/TODO-ideas.md` came out of a first
-    session start as 180 bytes, its end nowhere on disk. A note HEAD holds as it stands is
-    left to git; any other is kept whole under `ADOPTED`, and the pointer says where.
+    Rewritten rather than deleted, so links still resolve and the task lives in one place. The
+    whole text survives: a card's body is cut at `plan.MAX_BODY_CHARS`, so a note HEAD holds as
+    it stands is left to git, and any other is kept whole under `ADOPTED`, the pointer saying where.
     """
     from . import plan
 

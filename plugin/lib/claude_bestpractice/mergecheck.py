@@ -1,37 +1,21 @@
 """What a merge's own diff and its own head say about it (decisions 0120, 0144).
 
-The whole of what stands in a merge's way, for `gh pr merge`, the Stop gate's hand-off and the
-founder's status line alike (`pullrequest.blockers`), read off git alone:
-
-* the repository's suite passed on the very commit the merge takes: the Stop gate's own run or
-  the pre-push hook's, on that commit's tree;
-* the founder's `+merge` was said about this diff: a rebase or a base merge that changes no
-  code keeps it (`patch_of`), a code change puts the merge to them again;
-* a change to what decides green — CI workflows, Makefiles, test-runner configuration —
-  merges on the founder's word, as a review finding does;
-* a diff past `FULL_PATH_LOGIC_LINES` lines of logic, or one touching a risky path, merges
-  once an `independent-reviewer`'s verdict names the diff as it stands (`VERDICT: <n> blocking
-  on <id>`, the id its brief hands it; card 0102). After a review of the branch came back, a
-  new reviewer reads only what changed since (`_since_the_last_review`, card 0036, decision
-  0169): its SubagentStart brief hands it the delta and the earlier findings, unless the delta is
-  past the line itself or reaches a risky place the earlier review did not read;
-* the reviewer's last verdict about the diff as it stands, while blocking, stands in the way
-  (`blocking_review`, listed by `pullrequest.blockers`), and so does one on a commit the merge
-  takes: a later verdict of none naming the diff clears it, new code does not, and the founder's
-  `+merge` after seeing it merges past it, as it does a review finding (#426);
-* a migration that loses data — DROP, TRUNCATE, DELETE or UPDATE with no WHERE, in its forward
-  half — merges on `+migration`.
-
-Nothing else: a red record of another tree, an UNVERIFIED finish, GitHub's head and checks, the
-branch behind its base, and the notes said after a merge stood in front of 50 merges in thirty
-days and were right 3 times (decision 0144).
-
-And one merge at a time per repository: a lane, a Tier B lease taken when a merge is allowed
-and given back when its result arrives (`pr-opened`), so two sessions never both judge
-against a trunk the other is about to move.
-
-Every question git cannot answer here answers nothing: a gate that refuses on its
-own failure refuses every merge of a repository it cannot read.
+Everything in a merge's way, for `gh pr merge`, the Stop's hand-off and the status line alike
+(`pullrequest.blockers`), read off git alone:
+* the suite passed on the very commit the merge takes (Stop gate's run or pre-push hook's);
+* the founder's `+merge` was said about this diff: a rebase or base merge changing no code
+  keeps it (`patch_of`), a code change asks again;
+* a change to what decides green (CI, Makefiles, runner config) needs the founder's word;
+* a diff past `FULL_PATH_LOGIC_LINES` logic lines, or touching a risky path, needs an
+  `independent-reviewer` verdict naming the diff (`VERDICT: <n> blocking on <id>`, card 0102);
+  after a review, the next reads only the delta (`_since_the_last_review`, decision 0169)
+  unless it is past the line or reaches a risky place unread;
+* a blocking verdict on the diff stands (`blocking_review`) until a later clean verdict on it
+  or the founder's `+merge` after seeing it; new code does not clear it (#426);
+* a data-losing migration (DROP, TRUNCATE, unbounded DELETE/UPDATE) needs `+migration`.
+Nothing else: other checks were right 3 times in 50 (decision 0144). One merge at a time
+per repository (a Tier B lane, returned in `pr-opened`). A question git cannot answer here
+answers nothing, or every merge of an unreadable repository is refused.
 """
 
 from __future__ import annotations
@@ -72,25 +56,22 @@ REVIEWER = "independent-reviewer"
 STARTED = "started"
 VERDICTS = "verdicts"
 NAMED = "named"
-# The line plugin/agents/independent-reviewer.md ends its reply with, bold or not, on a line of its
-# own. Not its reply's last line: two of the four real replies on this machine put the files they
-# read after it, as the harness asks every agent to. A draft quoted (`>`) or fenced, or a verdict
-# named mid-sentence, is no verdict.
-# The diff it read is named on the same line, `on <id>`: the first characters of `patch_of`.
+# The line plugin/agents/independent-reviewer.md ends its reply with, bold or not, on a line of
+# its own; not necessarily the last line (agents list files read after it). Quoted (`>`),
+# fenced, or mid-sentence is no verdict. The diff it read is named on the line, `on <id>`: the
+# first characters of `patch_of`.
 _VERDICT = re.compile(r"(?i)[\s*_`]*VERDICT\b\W{0,6}(\d+)\s+blocking(?:[^\n]*?\bon\W{0,3}([0-9a-f]{8,40})\b)?")
-# How much of a reviewer's reply is kept with its verdict, for the review after it: its findings
-# open it, ranked by damage, so the head is what is kept, and a whole reply (~600 words, the
-# replies measured ran 3.5-4k characters) fits. Its verdict lines are not: the next reviewer is
-# told the count, and a verdict echoed in its own reply would be read as its own. A reply past it
-# is kept cut and its row says so (`FINDINGS_CUT`): what the next reviewer never sees it cannot
-# check, so after a blocking one it reads the whole diff again (`_findings_lost`).
+# How much of a reviewer's reply is kept with its verdict, for the next review: findings lead,
+# ranked, so the head is kept, and a whole reply (3.5-4k characters measured) fits.
+# Verdict lines are not kept (an echoed verdict would read as the next reviewer's). A reply
+# past it is cut and marked (`FINDINGS_CUT`); after a blocking one the next reviewer reads the
+# whole diff again (`_findings_lost`).
 FINDINGS_CHARS = 5_000
 FINDINGS_CUT = "findings_cut"
-# The most a reviewer's SubagentStart brief gives the review section. `subagent-brief` adds what
-# the section takes to its own 7,000, and Claude Code keeps 10,000 characters of one hook's context
-# (`hookio.MAX_ADDITIONAL_CONTEXT_CHARS`; past it the rest is a file the agent is pointed at), so
-# this is all there is: of it `_HEADER_CHARS` for what was read and how to see what changed, the
-# rest for the findings, and findings past that are handed as a file the section names.
+# The most a reviewer's SubagentStart brief gives the review section: `subagent-brief` adds it to
+# its own 7,000, and Claude Code keeps 10,000 characters of one hook's context
+# (`hookio.MAX_ADDITIONAL_CONTEXT_CHARS`). `_HEADER_CHARS` go to what was read and how to see the
+# change, the rest to findings; findings past that are handed as a file the section names.
 REVIEW_BRIEF_CHARS = 3_000
 _HEADER_CHARS = 1_000
 # Of it, what the line naming the diff and the verdict that counts takes (`_named_line`): the
@@ -160,13 +141,10 @@ _SELF_LEFT_OUT = "its `.gitattributes` change leaves out a file it changes"
 _NOT_COMPARED = ("its `.gitattributes` change could not be compared with the trunk's: this git has "
                  "no `check-attr --source` (git 2.40 on)")
 
-# The places a short change still takes the full path, by the words a path is made of: each
-# component split at `_ . -` and where camelCase turns, a word or its plural. A heuristic, and
-# said to be one (decision 0133): a path's words name what its code is about more often than not.
-# Measured on fuddy's 1,230 merged changes: it fires on 365 (30%), the list before it, which
-# matched inside words (`authors`), on 338 (27%); `session` adds most of that, scrapers' among it.
-# Not a test's file, and not prose.
-# Migrations are `projectfiles.is_migration_path`; SQL and env files are known by their names.
+# The places a short change still takes the full path, by a path's words (components split at
+# `_ . -` and camelCase, a word or its plural). A heuristic, said to be one (decision 0133):
+# fires on ~30% of fuddy's merged changes. Not a test file, not prose. Migrations are
+# `projectfiles.is_migration_path`; SQL and env files are known by name.
 _RISKY_WORDS = (
     ("auth", frozenset({"auth", "authn", "authz", "authentication", "authenticate",
                         "authenticator", "authorization", "authorize", "authorizer", "oauth",
@@ -182,12 +160,10 @@ _RISKY_NAMES = (
     ("env", re.compile(r"(?i)(?:^|/)\.env(?:\.[^/]+)?$|\.env$")),
 )
 
-# The files that decide what a green run is. Narrow on purpose, because each one is put to the
-# founder: CI workflows and their actions, Makefiles, the hooks that run checks, and the
-# runners' own configuration — where a test can be skipped, ignored or deselected. Every
-# `conftest.py`: one deeper than the root skips, deselects and ignores the tests below it as the
-# root's does the whole suite's (decision 0133). `pyproject.toml` is not here: it carries the
-# dependencies, and asking about every dependency bump would make the word noise.
+# The files that decide what a green run is, each put to the founder, so narrow on purpose: CI
+# workflows and actions, Makefiles, check hooks, runner configuration (where tests are
+# skipped or deselected), and every `conftest.py` (decision 0133). Not `pyproject.toml`: it carries
+# dependencies, and asking on every bump makes the word noise.
 _DECIDES_GREEN = re.compile(
     r"(?:^|/)(?:\.github/(?:workflows|actions)/.+|(?:GNU)?[Mm]akefile|[^/]+\.mk"
     r"|\.gitlab-ci\.ya?ml|\.circleci/.+|Jenkinsfile|azure-pipelines\.ya?ml"

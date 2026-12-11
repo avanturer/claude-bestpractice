@@ -1,34 +1,17 @@
-"""A pull request is an obligation, not a notification.
+"""A pull request is an obligation: merged by the session that opened it, or handed to the
+founder with its blockers named.
 
-The failure this closes was described from a real repository: the session and the founder
-agree on a change, the session opens a pull request, and then it stops — waiting for an
-approval nobody asked it to wait for. The PR sits there. The session ends. Nothing in the
-repository remembers it, so the next session does not pick it up either, and the work is
-finished in every sense except the one that matters.
+There is no reviewer and no approval step, so a branch that passes the final check is
+merged by its own session. A branch that does not is REFUSED and stops there: a model told
+to get it green would delete an assertion, widen a tolerance or revert the change, and that
+choice is the founder's.
 
-So opening a pull request records an obligation, and the obligation is discharged in
-exactly one of two ways:
+Every check is local (git and the evidence ledger): this runs in PreToolUse, and a network
+round trip per tool call gets the gate switched off. The one GitHub question is the Stop
+gate's, once per branch, before it says a pull request is `missing`.
 
-* **Merged.** The default. A session that opened a PR whose branch passes the final check
-  merges it itself. There is no approval step, because there is no reviewer — that is the
-  operating mode this whole plugin is built for.
-* **Handed to the founder, with the blockers named.** If the final check finds something,
-  the merge is REFUSED and the founder is told what and why.
-
-The second half of that is the part with teeth, and it is deliberately not "fix it and
-merge". A model asked to get a branch green at merge time will get it green, and the way
-it does that is the founder's decision, not the model's: deleting an assertion, widening a
-tolerance, or reverting the change that surfaced the problem all satisfy the letter. So
-the gate refuses the merge and stops there. Whether to fix, and how, goes back to the
-human who has to live with the answer.
-
-Every check here is local and free — git state and the evidence ledger. Nothing on the tool-call path calls the network: that runs inside a
-PreToolUse hook, and a gate that costs a round trip on every tool call is a gate that gets
-switched off. The one question put to GitHub is the Stop gate's, once per branch, before it
-says a pull request is missing (`missing`).
-
-A draft is paused work. It is on the board, and nothing here asks for it, pushes it toward
-a merge, or lets a `+merge` said about other work reach it until it is marked ready.
+A draft is paused work: on the board, never pushed toward a merge, and no `+merge` about
+other work reaches it until it is marked ready.
 """
 
 from __future__ import annotations
@@ -287,26 +270,15 @@ def opened(ctx: GitContext, branch: str, base: str, session_id: str,
            local: str = "") -> None:
     """Record that this branch now has a pull request waiting on it.
 
-    Recorded when the call is ALLOWED to proceed rather than after it returns, because a
-    PreToolUse hook never sees the result. An obligation for a call that then failed is
-    the cost of that, and it is a bounded one: the Stop gate hands it to the founder once
-    and never blocks on it again.
+    Recorded when the call is ALLOWED, since PreToolUse never sees the result; an obligation
+    for a call that then failed is handed to the founder once by the Stop gate.
 
-    The number is this call's or none. A settled record's number belongs to the pull
-    request that was merged or closed, and a branch that carries on gets a NEW one: carried
-    over, it put "#41" on the board for #42, and a merge of #42 was judged against a number
-    that no longer named anything open.
-
-    `draft` is whether it was opened as one, which is what keeps paused work out of every
-    demand until `redraft` hears it was marked ready (#239). And the board stops saying
-    this branch has no pull request.
-
-    `into` is the base the call named, `base` where it named none. `base` is what a merge is
-    judged against, the trunk where a hook filed it before GitHub said otherwise; `into` is only
-    where the founder's word goes when GitHub closes a stack's pull request (`_carried`).
-
-    `branch` is the head GitHub opens it on, and `local` the branch of this clone it was opened
-    from where that is named otherwise (#325).
+    The number is this call's or none: a settled record's number belongs to the merged or
+    closed pull request, and carrying it over judged a merge of #42 against #41.
+    `draft` keeps paused work out of every demand until `redraft`. `base` is what a merge is
+    judged against; `into` the base the call named, used only where GitHub closes a stack's
+    pull request (`_carried`). `branch` is the head GitHub opens it on, `local` this clone's
+    branch it was opened from where that differs.
     """
     existing = _records(ctx).get(branch, {})
     # One open past every obligation is no pull request anybody waits on, and it hid the one
@@ -346,16 +318,13 @@ MERGE_ACCEPTED_PATCH = "merge_accepted_patch"
 
 
 def _carried(ctx: GitContext, existing: dict[str, Any], into: str) -> str:
-    """The commit the founder's word was said about, where it carries from `existing` to a pull
-    request opened now on its branch into `into`; "" where it does not.
+    """The commit the founder's word was said about, carried from `existing` to a pull request
+    opened now on its branch into `into`; "" where it does not carry.
 
-    It carries from one closed, that the word still names, opened into another branch, whose own
-    stands at the commit it stood at when they said it. GitHub closes a pull request whose base
-    branch is deleted and never reopens it, so the same work comes back into another branch. One
-    into the same branch is what a branch opens once its pull request merged where nothing here
-    heard it, or once the founder closed it, and either reads as closed: new to them (#279). A
-    branch that moved since the word is new work as well, and so is one whose record never said
-    what it was opened into.
+    It carries only from a closed one the word still names, opened into another branch, whose
+    branch still stands where it stood when the word was said: GitHub closes a pull request
+    whose base branch is deleted, so the same work returns into another base. Reopened into the
+    same branch, moved since the word, or with no recorded base, it is new work.
     """
     head = str(existing.get(MERGE_ACCEPTED_ON) or "")
     was = str(existing.get("into") or "")
@@ -434,16 +403,10 @@ def number_in(payload: Any) -> int:
 def learn_number(ctx: GitContext, branch: str, number: int) -> bool:
     """Fill in the number of an obligation already on record. True when it landed.
 
-    The number is the only thing that makes "is this merge about this branch?" decidable
-    without a network call, and the request that opens a pull request does not carry it.
-
-    Another number is another pull request. GitHub keeps one open per head and base, so the
-    one on record has been merged or closed by then, somewhere no hook here heard it: its
-    record is settled, and the new one is filed as opened now. Stamped onto the old record,
-    the new number inherited when that had been opened, and with it the founder's word: a
-    `+merge` said for #279 merged #280, which nobody had shown them. Pinning the first number
-    was tried before and taken back out, since it judged merges against a pull request that
-    no longer existed.
+    The number is what makes "is this merge about this branch?" decidable offline; the request
+    that opens a pull request does not carry it. A different number is a different pull
+    request (GitHub keeps one open per head and base), so the old record is settled and the
+    new one filed as opened now. Stamping it onto the old record inherited the old word.
     """
     record = _records(ctx).get(branch)
     if not record or record.get("state") != OPEN or number <= 0:
@@ -590,26 +553,13 @@ def close_settled_hand_offs(ctx: GitContext) -> int:
 def landed(ctx: GitContext, record: dict[str, Any], by_content: bool = True) -> bool:
     """Has this record's work already reached the trunk, whatever happened to the record?
 
-    Nothing here watches GitHub. The obligation is discharged by `settle`, which is
-    reached from the one merge this session performs — so a pull request merged from the
-    website, from another clone, or by `gh pr merge` in a shell this gate could not parse
-    leaves a record saying OPEN forever. The founder then gets the Stop demand for a pull
-    request that was merged and whose branch was deleted, told to report a merge that had
-    already happened (#205).
-
-    Two answers. An ANCESTOR test settles an ordinary merge exactly, which is what the merge
-    the plugin names does (`--merge`, card 0148). A SQUASH rewrites the commits, so the branch
-    tip is an ancestor of nothing — and squash is what a repository whose trunk requires linear
-    history, or one merged on the website or from another clone, does. For that, the question
-    is asked of the CONTENT: every file this branch delivers is byte-identical to what the
-    trunk holds.
-
-    Deliberately conservative in three ways, because settling an obligation that is really
-    open costs the founder the one reminder they get. The content test is only asked of
-    the tree standing on that branch, since `evidence.landed` reads THIS checkout's HEAD;
-    a branch that delivers no file is never settled by it; and a partial match settles
-    nothing. What it cannot distinguish — somebody else landing this exact content — is
-    the work reaching the trunk either way, which is what the obligation was about.
+    `settle` is reached only from a merge this session performs, so a merge from the website,
+    another clone or an unparsed shell leaves the record OPEN.
+    An ANCESTOR test settles an ordinary merge. A SQUASH tip is an ancestor of nothing, so the
+    CONTENT is asked: every file the branch delivers is byte-identical on the trunk.
+    Conservative, since a wrong settle costs the founder their one reminder: the content test
+    only for the tree standing on that branch (`evidence.landed` reads THIS checkout's HEAD),
+    never for a branch delivering no file, and a partial match settles nothing.
     `by_content` False asks the ancestor test alone.
     """
     from . import evidence
@@ -643,30 +593,13 @@ def reconcile(ctx: GitContext, branch: str = "") -> list[str]:
     """Settle every open record whose work is already on the trunk, or whose branch is gone.
     The branches settled.
 
-    Called by the surfaces that ACT on an open pull request — the Stop gate and the status
-    line — rather than from `outstanding`, so reading the board never writes to it. The
-    content test runs for one branch when named, because the Stop gate only ever asks about
-    the one it is standing on, and `landed`'s content test can only answer for that tree. The
-    ancestor test runs for every record: it answers the same from any tree, and a session that
-    merged its pull request with a merge commit naming no number and went on to its next branch
-    left the last one open.
-
-    A branch this clone no longer has anywhere — not as a branch, not as a remote-tracking
-    ref — is asked of every record, because that answer is the same from any tree. It is
-    what a pull request closed on the website, or merged there with its branch deleted,
-    leaves behind: a nine-day-old record for a deleted branch was on every session start as
-    "no movement" and on the board as "ready to merge", and nothing could clear it. What it
-    cannot tell apart is a branch that only ever existed on GitHub and was never fetched.
-
-    That answer takes the record off the board and says nothing of GitHub, so it is settled
-    as `GONE`, which no word takes for a pull request that cannot merge (`_settled_numbers`).
-    A local branch deleted under a pull request GitHub still had open on another name settled
-    it as closed, and the founder's `+merge` naming it was refused over that (#325, decision
-    0095). Gone means gone under both: the head it is filed under, and the branch it was opened
-    from.
-
-    So is the number GitHub writes into the trunk's history when it merges one, which is the
-    one answer a squash-merged branch that is still here gives (`_merged_by_number`).
+    Called by the surfaces that ACT on an open pull request (Stop gate, status line), never by
+    `outstanding`, so reading the board never writes it. The content test runs for the named
+    branch only (`landed` answers only for that tree); the ancestor test and the gone test,
+    same from any tree, run for every record. A branch gone both as its head and as the
+    branch it was opened from, locally and remote-tracking, is settled `GONE`, which no word
+    takes for a pull request that cannot merge (`_settled_numbers`, decision 0095). A number
+    GitHub wrote into the trunk's history settles it too (`_merged_by_number`).
     """
     from .gitctx import known_branches
 
@@ -723,20 +656,14 @@ _HUNG_SECONDS = 15 * 60.0
 
 
 def ask_github_once(ctx: GitContext) -> str:
-    """After `reconcile`, ask GitHub about one open numbered record the trunk left unsettled, by
-    its number, and settle it as merged where GitHub says MERGED. The branch settled, or "".
+    """After `reconcile`, ask GitHub about one open numbered record the trunk left unsettled, and
+    settle it where GitHub says MERGED. The branch settled, or "".
 
-    The trunk cannot see every merge: #471 was merged by GitHub when its head reached main
-    through a release branch's merge that names no number, its remote branch deleted and this
-    clone's branch on a sibling commit that never did, and the founder's `+merge` went on naming
-    it (card 0124). By number, never by head: a branch outlives its pull request, and asked by
-    the branch GitHub answers about the last one on it. One call at most, the record asked
-    longest ago, so a Stop costs one look and every record is asked in its turn. The record of
-    the branch the Stop stands on only once the remote has let go of its head
-    (`_the_remote_let_go_of`): until then this Stop hands it off and looks for it on GitHub
-    itself (`missing`), and the content test answers for it. Only MERGED settles: closed, a
-    failed call or no `gh` changes nothing (decision 0144: GitHub's answer only corrects a
-    record). Called by the Stop gate alone; a session start and the status line never ask.
+    Some merges leave no trace on the trunk (head reached main through a merge naming no
+    number). Asked by number, never by head: a branch outlives its pull request. One call per
+    Stop, the record asked longest ago. The branch the Stop stands on is asked only once the
+    remote let go of its head (`_the_remote_let_go_of`); until then `missing` and the content
+    test answer for it. Only MERGED settles (decision 0144). Called by the Stop gate alone.
     """
     path = store.tier_b(ctx, ASKED_FILE)
     asked = _asked_at(path)
@@ -897,17 +824,12 @@ def open_on_github(ctx: GitContext) -> list[dict[str, Any]] | None:
 
 
 def reopen_what_github_has_open(ctx: GitContext) -> int | None:
-    """Every record kept as merged whose number GitHub lists as open, open again under the head
-    GitHub has it on, its session kept; filed under another branch, that branch gets back the
-    record it had before. How many: 0 also for a clone with no remote, which has nothing on GitHub.
-    None when nothing was asked, to be asked at a later start: no record kept as merged with a
-    number yet, or GitHub could not be asked.
+    """Reopen every record kept as merged whose number GitHub lists as open, under the head GitHub
+    has it on, its session kept. How many: 0 also for a clone with no remote. None when nothing
+    was asked (no merged record with a number, or GitHub unreachable), to be asked at a later start.
 
-    What card 0124's defect left: #477, opened in a subshell, was filed under the branch the
-    session stood on, which the trunk already held, and settled as merged there while GitHub had
-    it open on fix/founder-defaults-delegation. The rows written under the wrong branch for that
-    number go, so what that branch had before (#463, merged) is its latest again. One question
-    to GitHub: what it has open.
+    Repairs card 0124's misfiling: rows written under the wrong branch for that number go, so
+    that branch's previous record is its latest again. One GitHub question: what is open.
     """
     from .gitctx import _run
 
@@ -1123,20 +1045,15 @@ def outstanding(ctx: GitContext) -> list[dict[str, Any]]:
 
 
 def superseded(ctx: GitContext, rows: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
-    """{branch: the record superseding it} for each open pull request in `rows` (`outstanding` where
-    none are given) whose head an open, non-draft pull request into the same base carries.
+    """{branch: the record superseding it} for each open pull request in `rows` (`outstanding`
+    where none are given) whose head an open, non-draft pull request into the same base carries.
 
-    A session folded #58, #63 and #73 into #77 and every board went on calling all four ready to
-    merge (#501). Carried is git ancestry, each head read as `_tip` reads it: no content compared,
-    so a squash or a cherry-pick is not read. "The same base" is `into`, `base` where a record
-    has none: a stack's lower pull request is what the one above is opened onto, and lands first
-    (decision 0109). A draft is paused work (decision 0024): it is shown superseded, it supersedes
-    nothing. The one named is itself not superseded (a chain names its top), and of two at one
-    commit the newer carries the older. A head this clone has no ref for makes no claim either way.
-
-    Read every minute by the founder's glance: no git at all unless two records share a base, then
-    one `for-each-ref` for every head, one `merge-base --independent` per base, and
-    `--is-ancestor` only for a head under two tops or more, or a draft's. {} where git cannot say.
+    Carried is git ancestry as `_tip` reads heads: a squash or cherry-pick is not seen. Same
+    base is `into`, else `base` (decision 0109). A draft can be superseded, never supersedes
+    (decision 0024). The one named is not superseded; of two at one commit the newer carries
+    the older; a head with no ref here claims nothing.
+    Read every minute: no git unless two records share a base, then one `for-each-ref`, one
+    `merge-base --independent` per base, `--is-ancestor` only where ambiguous. {} where git cannot say.
     """
     groups = _sharing_a_base(outstanding(ctx) if rows is None else rows)
     if not groups:
@@ -1233,26 +1150,14 @@ def superseded_state(row: dict[str, Any], by: dict[str, Any]) -> str:
 
 
 def branches_without_one(ctx: GitContext, hours: float) -> list[tuple[str, float]]:
-    """Branches carrying unmerged commits that no pull request here has ever been about.
+    """Branches carrying unmerged commits that no pull request here has ever been about:
+    (branch, age in hours of its last commit), oldest first.
 
-    (branch, age in hours of its last commit), oldest first. The live example from the
-    reporting repository: `chore/untrack-ledger-plan-files`, one commit, no pull request
-    ever opened, a hundred and twenty-six commits behind the trunk by the time anybody
-    noticed — and it was fixing the very problem that three later issues were about.
-    Nothing showed it: not the board, not `gh pr list`, only `git branch` (#220).
-
-    ONE git call, whatever the branch count. `--no-merged` is what makes that possible, and
-    at a hundred and thirty-five local branches the alternative — asking git about each one
-    — is a hundred and thirty-five processes on every session start.
-
-    What it cannot know is a pull request opened on the website: nothing here calls the
-    network, and an open record older than `MAX_AGE_SECONDS` has left the log. So the line that
-    reports this says "no pull request recorded here" and names the command that asks GitHub,
-    rather than asserting there is none: fuddy's feat/mm-session-host, open as draft #1097, read
-    as one "this clone has seen" none of (#526).
-
-    A branch a live session is standing on is never named, whatever its age. This line is
-    about work nobody is coming back to, and somebody is on that one right now.
+    ONE git call (`--no-merged`) whatever the branch count; per-branch calls cost a process
+    each on every session start. A pull request opened on the website, or an open record older
+    than `MAX_AGE_SECONDS`, is unknown here, so the line says "no pull request recorded here"
+    and names the GitHub command rather than asserting there is none.
+    A branch a live session stands on is never named.
     """
     if hours <= 0:
         return []
@@ -1312,17 +1217,12 @@ def _heads_git_has(ctx: GitContext, heads: set[str]) -> set[str] | None:
 
 def _inside_a_pull_request(ctx: GitContext, branches: list[str]) -> set[str]:
     """Those of `branches` whose tip is in the head of a pull request recorded here as merged:
-    work that arrived, never work nobody is coming back to.
+    work that arrived, not abandoned work.
 
-    Agents' branches merged locally into one branch whose pull request was squash-merged stay
-    `--no-merged` to the trunk for good, and the start named them as abandoned, advising a pull
-    request for each (#514). A merged record's head is the one kept at its settling
-    (`MERGED_HEAD`); a record with none hides nothing. Its branch's ref is not the head the merge
-    took in: one that moved after the merge hid a branch cut from commits no pull request ever
-    held (#523). Not an open one's: a branch standing on an open pull request's commits has
-    arrived nowhere yet, and the line still names it; nor one closed unmerged, which carried
-    nothing in.
-    Two git calls at most, none where no branch is asked about or no record has a head.
+    Agent branches merged locally into a squash-merged branch stay `--no-merged` forever. The
+    head is the one kept at settling (`MERGED_HEAD`), never the branch's current ref (moved
+    after the merge, it hid unmerged commits); a record with none hides nothing. Open or
+    closed-unmerged records hide nothing. Two git calls at most.
     """
     from .gitctx import _run
 
@@ -1412,19 +1312,12 @@ def hand_off(ctx: GitContext, record: dict[str, Any], blockers: list[str],
              session_id: str = "") -> None:
     """Mark the obligation as surfaced, so it is raised once and then carried.
 
-    Called BEFORE the block that raises it, not after. A session that ignores the block,
-    crashes, or hits the escalation ceiling must not meet the same block on its next Stop
-    — one unignorable interruption per pull request is the whole budget, and past that the
-    board is what keeps it from being forgotten.
-
-    `ctx` is the branch's own tree, where the Stop gate read `blockers`, and `session_id` the
-    session they were shown to; see `_shown`.
-
-    Written over the record as it stands now, never over the one the caller read. The Stop
-    gate reads the record, then reads the founder's word back from the transcript, which
-    writes what that word accepted onto the record, and then hands off: with the first copy
-    written back, the acceptance was gone, and the merge the hand-off asked for was refused
-    over the finish the founder had just accepted.
+    Called BEFORE the block that raises it: a session that ignores the block or crashes must
+    not meet it again. One interruption per pull request; after that the board carries it.
+    `ctx` is the branch's own tree where the Stop gate read `blockers`, `session_id` the session
+    shown them; see `_shown`.
+    Written over the record as it stands now, never the copy the caller read: between the read
+    and the hand-off the founder's word may have been written onto it.
     """
     latest = _records(ctx).get(str(record.get("branch") or "")) or record
     _write(ctx, {**latest, "handed_off_at": time.time(), "blockers": blockers[:8],
@@ -1455,16 +1348,13 @@ def refresh_blockers(ctx: GitContext, branch: str, problems: list[str] | None = 
 
 
 def tell_the_newly_listed(ctx: GitContext, branch: str, session_id: str) -> str:
-    """What a Stop says to `session_id` of the review findings that reached a handed-off pull
+    """What a Stop says to `session_id` of review findings that reached a handed-off pull
     request's list since it was put to the founder: "" for none. Each is marked told, with the
     moment, before it is said, so it is said once (decision 0014).
 
-    The hand-off is said once per pull request, and a Stop after it only rewrote the record's
-    `blockers`. A reviewer came back blocking on the fixed diff, the session described its
-    findings to the founder, they said `+merge`, and the merge was refused over that verdict
-    because nothing had listed it to them, and asked for the word again (#508). Judged against
-    what was shown, told and accepted, never against `blockers`: `pr-opened` writes a verdict
-    it hears there before the Stop. Not in `refresh_blockers`, which a session start calls too.
+    Without it a later blocking verdict only rewrote `blockers`, and a `+merge` given after the
+    chat described it was refused as unseen. Judged against what was shown, told and accepted,
+    never `blockers`. Not in `refresh_blockers`, which a session start calls too.
     """
     record = _record_of(ctx, branch) or {}
     if not _handed_off_and_open(record):
@@ -1514,18 +1404,14 @@ def _told(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def blockers(ctx: GitContext, base: str, head: str = "", session_id: str = "") -> list[str]:
-    """Everything standing between this branch and a merge, in plain language: what the merge
-    gate holds of its own head and diff (`mergecheck.judge`) and the `independent-reviewer`'s
-    blocking verdict, without what the founder's word after seeing it took off.
+    """Everything between this branch and a merge, in plain language: what the merge gate holds
+    of its own head and diff (`mergecheck.judge`) and the `independent-reviewer`'s blocking
+    verdict, minus what the founder's word after seeing it took off.
 
-    The same list for the Stop gate's hand-off, the founder's status line and the merge, so a
-    pull request shown as ready is the one that merges. Nothing else: a red record of another
-    tree, an UNVERIFIED finish, a review finding of the commit reviewer and a migration number
-    were listed too, and in thirty days stood in front of 50 merges, 3 of them rightly
-    (decision 0144). The suite passing on the commit the merge takes is what decides green.
-
-    `session_id` is the chat asking: its `+migration` takes a migration that loses data off the
-    list, as the merge gate's does (decision 0201). Asked for no chat, the item stays.
+    One list for the Stop's hand-off, the status line and the merge, so "ready" is what merges.
+    Nothing else belongs here (decision 0144): the suite passing on the merged commit decides
+    green. `session_id` is the chat asking: its `+migration` takes a data-losing migration off
+    the list (decision 0201); with no chat the item stays.
     """
     from . import mergecheck
 
@@ -1572,13 +1458,10 @@ def _accept_its_findings(ctx: GitContext, branch: str, said: float) -> None:
     """Record the founder's word, said at `said`, as their decision on the review findings a
     refusal or a hand-off listed to them before it.
 
-    A finding is a rule's claim about the code, and whether a pull request merges with it
-    standing is the founder's to say. The refusal promised
-    the merge "as soon as the list above is empty", and nothing but rewriting the code to dodge
-    the rule emptied it: a guard on a new test was flagged, the founder said `+merge` after
-    reading it, and the merge was refused again with the same list (#283). Kept for the pull
-    request, not its commit: a finding is about a file, and merging the base into the branch
-    leaves it where the founder saw it. One the list did not carry is put to them in its turn.
+    Whether a pull request merges with a finding standing is the founder's call; otherwise only
+    rewriting code to dodge the rule could empty the list. Kept per pull request, not per
+    commit: merging the base in leaves the file where the founder saw it. A finding not on the
+    list they saw is put to them in its turn.
     """
     from . import delivery
 
@@ -1633,18 +1516,11 @@ def _not_merged_past(ctx: GitContext, branch: str, findings: list[str]) -> list[
 def _files_against(ctx: GitContext, base: str, head: str = "HEAD") -> set[str] | None:
     """Paths this branch changes relative to its merge base with `base`.
 
-    None when git cannot answer — an unknown base, an unborn branch — and the caller then
-    keeps every finding. Losing a real finding is worse than repeating a stale one, so the
-    filter only ever narrows on an answer it actually got.
-
-    `origin/<base>` first, and the local branch only where there is no remote one. A pull
-    request is measured against the remote base, and a local trunk is wherever somebody last
-    fast-forwarded it: in a fresh clone it sat 19 commits behind, so a 20-file branch was
-    measured as 81. Wider was safe while every caller filtered review findings with this; it
-    is not since `settle_delivered` closes cards with it, where a merge of one file closed a
-    card over somebody else's already-merged release (card 0061). The first ref git can
-    answer for is the answer, empty included — falling through on an empty diff is how the
-    stale ref got asked.
+    None when git cannot answer (unknown base, unborn branch); the caller then keeps every
+    finding, since losing a real one is worse than repeating a stale one.
+    `origin/<base>` first, the local branch only without a remote one: a stale local trunk
+    widened a 20-file branch to 81, and `settle_delivered` closes cards with this (card 0061).
+    The first ref git answers for is the answer, empty included.
     """
     from .gitctx import _status
 
@@ -1799,15 +1675,12 @@ def _waiting_on_a_run(ctx: GitContext, branch: str) -> dict[str, Any] | None:
 
 def merge_waiting_on_the_run(ctx: GitContext, branch: str, session_id: str = "") -> str:
     """What a finish whose suite just passed says, once, about the pull request of `branch` whose
-    merge was refused, or which was handed off, before it: "" where none waits, the founder's
-    word does not cover it, or anything still stands in its way.
+    merge was refused or handed off before it: "" where none waits, the founder's word does not
+    cover it, or anything still stands in its way.
 
-    The run a refused merge waits for is the Stop gate's, after the turn, and a green one woke
-    nobody: the founder's `+merge` stood, and the merge waited for them to write again, which
-    stops the next run if it comes while one runs (#382).
-
-    `session_id` is the finishing chat's: a `+merge` said in another chat covers nothing here
-    (decision 0201).
+    Without it a green Stop run woke nobody and the `+merge` waited for the founder to write
+    again. `session_id` is the finishing chat's: a `+merge` from another chat covers nothing
+    here (decision 0201).
     """
     record = _waiting_on_a_run(ctx, branch)
     number = _as_number((record or {}).get("number"))
@@ -1966,17 +1839,10 @@ def _how_findings_are_decided(problems: list[str]) -> str:
 def stop_demand(record: dict[str, Any], problems: list[str], accepted: bool = True) -> str:
     """The one interruption a pull request gets: merge it, or say why it cannot be.
 
-    `accepted` is whether a `+merge` on record covers this pull request: with it and nothing in
-    the way, nothing is said ("" — the founder's word is what merges it, decision 0144). The demand used to read "there is no reviewer and no approval
-    step in this repository", which was true about GitHub and false about the product: the
-    reviewer is the founder and the review happens in the chat. So a session that had been
-    told "не кати, буду смотреть" was instructed on every turn to merge anyway, and had to
-    argue its way out in writing (#140).
-
-    It is a record, NOT a person's state of mind, and the difference is the whole of #192.
-    The flag is repository-wide and names no pull request, so this text says what is on
-    record and lets the reader decide whether it was meant here — it does not report that
-    the founder accepted anything.
+    `accepted` is whether a `+merge` on record covers it: then, with nothing in the way, nothing
+    is said (decision 0144). The founder is the reviewer, in the chat, so the text never claims
+    there is no review. It reports what is on record, not what the founder meant: the flag is
+    repository-wide and names no pull request, and the reader decides whether it applies.
     """
     named = f"#{record['number']}" if record.get("number") else f"on {record.get('branch', '')}"
     if not problems and not accepted:
@@ -2102,20 +1968,15 @@ _GH_LOOK_SECONDS = 10
 
 
 def missing(ctx: GitContext, session_id: str = "") -> tuple[str, bool] | None:
-    """What the checked-out branch's finished work lacks a pull request against: (base,
-    whether GitHub was asked). None when nothing is missing.
+    """What the checked-out branch's finished work lacks a pull request against: (base, whether
+    GitHub was asked). None when nothing is missing.
 
-    Nothing is when one is on record, when it was already demanded, when the branch is not
-    ready to open one, when everything it carries the trunk or another branch already holds
-    (#274) — or when GitHub has one open, which is then recorded here so the board carries
-    it and the Stop gate treats it as any other. The record only knows the pull requests a
-    hook in this clone saw opened, and one opened in a terminal, on the website or from
-    another clone was answered with "no pull request against main" and an order to open a
-    second one (#239). Asked once per branch, and only here, where the alternative is a
-    demand.
-
-    Recorded as `session_id`'s where that chat ran the call that opened it, in this tree, as
-    `_opened_by_the_chat` reads it; as no session's otherwise.
+    Nothing is when one is on record, already demanded, the branch is not ready, the trunk or
+    another branch holds all it carries, or GitHub has one open, which is then recorded so the
+    board and Stop treat it as any other (one opened outside a hook here is otherwise
+    unknown). GitHub is asked once per branch, only here, where the alternative is a demand.
+    Recorded as `session_id`'s where that chat ran the opening call in this tree
+    (`_opened_by_the_chat`), as no session's otherwise.
     """
     branch = ctx.branch
     if known(ctx, branch) or demanded(ctx, branch):
@@ -2224,18 +2085,10 @@ def declined(ctx: GitContext, chat: str) -> bool:
 def open_demand(branch: str, base: str, asked: bool = True, accepted: bool = False) -> str:
     """The turn ended with finished work that never became a pull request.
 
-    The measured shape is not an agent that forgets. It is an agent that asks — the idea,
-    the checks and the commits all went past the founder in the chat, and then the last
-    step arrived as a question they had already answered three times over. Opening one is
-    this plugin's own convention, so asking about it is the plugin making the founder
-    confirm its own rule, and the vouch in `pre-tool` means there is not even a permission
-    prompt left to hide behind.
-
-    It says what it knows and nothing past it. `asked` is whether GitHub answered, and the
-    text claims no more than that. Opening is the session's, the merge is the founder's
-    word (decision 0010), and `accepted` is whether a `+merge` is on record. It used to end
-    with "merge it yourself once the checks pass", and it said so over a draft the founder
-    had asked to pause (#239).
+    Opening one is this plugin's convention, so the session opens it rather than asking the
+    founder to confirm the plugin's own rule. The text claims only what it knows: `asked` is
+    whether GitHub answered, `accepted` whether a `+merge` is on record. Opening is the
+    session's, merging the founder's word (decision 0010).
     """
     where = (" or on GitHub" if asked else
              f"; GitHub could not be asked, so if one was opened elsewhere, "
@@ -2705,15 +2558,10 @@ def _github_says_merged(ctx: GitContext, merge: dict[str, Any]) -> bool:
 def head_of(tool_name: str, command: str, tool_input: dict[str, Any], cwd: str = "") -> str:
     """The branch the pull request is actually opened FROM, or "" when it cannot be told.
 
-    The session's own branch was used before, and for the one session that coordinates —
-    reading pull requests, merging, releasing, from the main checkout the worktree rule
-    leaves it in — that is `main`. Every pull request it opened was filed as being ON the
-    base branch, and "no commits on top of main" is then unsatisfiable rather than strict:
-    a branch cannot gain commits over itself (#79).
-
-    Three sources, in order of authority: the structured tool says `head` outright, `gh`
-    accepts `--head`, and `cd <tree> && gh pr create` means the branch of that tree, which
-    `opening` reads as GitHub does: by the branch it is pushed as.
+    Not the session's own branch: the coordinating session sits on `main`, which would file
+    every pull request on its base. Sources by authority: the structured tool's `head`, `gh`'s
+    `--head`, and for `cd <tree> && gh pr create` the branch of that tree as pushed, which
+    `opening` reads as GitHub does.
     """
     return _named_head(tool_name, command, tool_input) or (
         "" if _OPENS_TOOL.search(tool_name) else _branch_where(command, "create", cwd))
@@ -2962,22 +2810,15 @@ def opened_from(ctx: GitContext, tool_name: str, command: str, tool_input: dict[
 def opening(ctx: GitContext, tool_name: str, command: str, tool_input: dict[str, Any],
             cwd: str) -> tuple[str, str]:
     """(head, local) of a pull request this call opens: the head GitHub opens it on, which its
-    record is filed under, and the branch of this clone it is opened from where that is named
-    otherwise, else "". ("", "") when it cannot be told.
+    record is filed under, and the branch of this clone it is opened from where that differs,
+    else "". ("", "") when it cannot be told.
 
-    The session's own branch only when the call names no other place: on a line that moves
-    into a tree this cannot name, that branch is the one certainly wrong answer (#248), and so
-    it is on a line that switches to a branch this cannot name (#295).
-
-    A head the call names is GitHub's as written. Named by no `--head`, `gh` opens it on the
-    branch the local one is pushed as, and `git push -u origin tmp/x:fix/y` pushes `tmp/x` as
-    `fix/y`: filed under `tmp/x`, the pull request read as closed once that local branch was
-    deleted, with GitHub still holding it open (#325).
-
-    Named by no `--head` on a line whose order of commands this cannot read — a subshell, a
-    `case`, a function — it is filed nowhere: inside `( )` the `cd` before it was never seen, and
-    the branch the session stood on is the one certainly wrong answer (card 0124). The Stop's
-    look at GitHub (`missing`) can file it later.
+    The session's own branch only when the call names no other place; after a `cd` or a switch
+    to something unreadable it is the one certainly wrong answer. A named head is GitHub's as
+    written. With no `--head`, `gh` uses the name the local branch is pushed as
+    (`git push -u origin tmp/x:fix/y` opens on `fix/y`). With no `--head` on a line whose
+    command order cannot be read (subshell, `case`, function) it is filed nowhere (card 0124);
+    the Stop's `missing` can file it later.
     """
     named = _named_head(tool_name, command, tool_input)
     if named:
@@ -3401,30 +3242,17 @@ def _the_chats(ctx: GitContext, session_id: str) -> Callable[[Any], bool]:
 
 def accept_merges(ctx: GitContext, approvals: dict[str, str],
                   session_id: str, at: float | None = None) -> dict[str, str]:
-    """The founder's word as it is recorded: a `+merge` names the pull requests it accepts.
+    """The founder's word as recorded: a `+merge` accepts every pull request the chat it was said
+    in has open at that moment, each once.
 
-    One `+merge` allowed one merge, so a session that had finished ten pull requests got
-    the founder to say it ten times, in ten messages, about work they had already looked
-    at together. Now it accepts every pull request the chat it was said to has open at
-    that moment, each once.
-
-    That chat's, not the clone's. The word is typed into one chat about the work in it;
-    read across every session it would merge a sibling's pull request the founder had
-    told that sibling to leave alone, which is #192 again with ten times the reach. And
-    with none open it is what it always was — the one merge of the work just accepted,
-    which the session opens, checks and merges by itself (decision 0010).
-
-    Pull requests named by an earlier word and still open stay named. A draft is not named:
-    it is work the founder paused, and a word about the finished ones is not a word about it.
-
-    A pull request whose findings were put to the founder before this word has them taken off
-    its list. So does one put to them in this chat that the word does not name: a merge of a
-    pull request the chat did not open is refused where the founder reads it, and the word they
-    answer with is the one merge it allows (#268).
-
-    `at` is when the word was said, for one read back from the transcript after the fact
-    (`founder.catch_up`): it names what was open then, never a pull request opened since,
-    and decides only a finish that had been put to them by then. Now, when it is not given.
+    That chat's, never the clone's: read across sessions it would merge a sibling's pull
+    request the founder told it to leave. With none open it is the one merge of the work just
+    accepted (decision 0010). Names from an earlier word stay while open. A draft is never named.
+    Findings put to the founder before the word come off its list; so does a pull request put
+    to them in this chat that the word does not name: the answer to a refusal is the one
+    merge it allows.
+    `at` is when the word was said, for one read back from the transcript (`founder.catch_up`):
+    it names what was open then, never one opened since. Now when not given.
     """
     if config.APPROVE_MERGE not in approvals:
         return approvals
@@ -3943,17 +3771,10 @@ def uncovered(ctx: GitContext, record: dict[str, Any] | None, number: int,
     """What the founder's word on record names, and why this merge is not among it. "" when no
     word naming pull requests is on record.
 
-    The refusal said "no `+merge` from the founder is on record" for any merge the word did not
-    cover, beside a word naming three other pull requests. #967 was refused that way after
-    every `+merge` sent, and nothing said what the word did name, or why #967 was not in it
-    (#272).
-
-    Once the word said in this chat has been used, that is what it says first: what it was used
-    on, and what of this chat's it still names. The pool alone is the clone's, so a stack merged
-    on one word was refused naming what other chats' words had left there, as said to them (#293).
-
+    Once this chat's word has been used, that comes first: what it was used on and what of this
+    chat's it still names; the pool alone is the clone's and would name other chats' words.
     `foreign`, another repository's pull request as `owner/repo#<n>`, is named alone: this
-    clone's pull requests say nothing of it, and were listed in its place (card 0207).
+    clone's pull requests say nothing of it (card 0207).
     """
     from . import founder
 
@@ -4169,17 +3990,15 @@ def queues(tool_name: str, command: str) -> bool:
 
 def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript_path: str = "",
              agent: str = "", deadline: float | None = None) -> str:
-    """Finish a merge that ran: the word spent, the clone's trunk brought level with GitHub's,
-    the pull request settled, the cards the merge carried closed, and every other session told
-    its baseline moved. What the chat that merged is told: why its local trunk stays behind, or
+    """Finish a merge that ran: the word spent, the clone's trunk brought level with GitHub's, the
+    pull request settled, the cards it carried closed, and every other session told its
+    baseline moved. Returns what the merging chat is told: why its local trunk stays behind, or
     "" (decision 0187).
 
-    An auto-merge has only been asked for. The word is spent on it, and the pull request stays
-    open until its work is on the trunk, where `reconcile` settles it.
-
-    `transcript_path` is the chat's, and `agent` the agent that merged, if one did: a card
-    is not closed while an agent the chat sent off is still at work. `deadline`, on
-    `worktree._clock`, is when the trunk's follow must be done (`follow_deadline`).
+    An auto-merge is only asked for: the word is spent, and the pull request stays open until
+    `reconcile` sees its work on the trunk. `transcript_path` is the chat's; `agent` the agent
+    that merged, if one did: a card stays open while an agent the chat sent is still at work.
+    `deadline`, on `worktree._clock`, bounds the trunk's follow (`follow_deadline`).
     """
     from . import inbox, plan, sessions, subagents
 
@@ -4283,15 +4102,11 @@ def _merged_after_it_went(ctx: GitContext, number: int) -> None:
 def gated_by(ctx: GitContext, number: int, current: bool = False) -> dict[str, Any] | None:
     """The obligation this merge is judged against, or None to let it through.
 
-    Judged only when the answer would be about the right branch. Every check available
-    here reads the CURRENT working tree, so refusing a merge of somebody else's branch on
-    the strength of what is checked out now would be a refusal with a reason that is not
-    true of the thing refused — which costs a detour and then costs trust.
-
-    A pull request opened before this plugin was installed, or from the website, has no
-    obligation on record and is invisible to everything else in this module. It is still
-    judged when the call names the checked-out branch, because that is the one case where
-    the local checks are known to be about it.
+    Judged only when the answer is about the right branch: every check reads the CURRENT
+    working tree, so refusing someone else's branch on it would give a reason untrue of the
+    thing refused. A pull request with no obligation on record (opened before install or on the
+    website) is still judged when the call names the checked-out branch, the one case where the
+    local checks are about it.
     """
     record = _record_of(ctx, ctx.branch)
     if not record or record.get("state") != OPEN:

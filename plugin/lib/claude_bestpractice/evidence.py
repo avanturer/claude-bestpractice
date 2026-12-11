@@ -1,29 +1,11 @@
-"""The evidence gate — the spine of the plugin.
+"""The evidence gate: completion is accepted only when the gate itself ran the test suite
+against the code as it stands and saw it exit zero. The agent's prose is discarded.
 
-The agent's prose is discarded. Completion is accepted only when the gate has itself
-run the test suite against the code as it stands and seen it exit zero.
-
-An earlier version accepted a machine-readable artifact that was newer than the newest
-changed file. Three attacks broke it, and none needed an adversary: a hand-written
-four-line JUnit file was accepted over a committed, genuinely failing test; an artifact
-from a different project in 2019 was accepted; and `touch junit.xml` cleared the
-freshness check on stale evidence. A file asserting that tests passed is prose with
-angle brackets. So the gate stops reading assertions and runs the thing.
-
-Why this shape and not a smarter one:
-
-* Self-report is measured worthless. Submit rate 0.97 against a test-verified resolve
-  rate of 0.65 for the strongest model in the study; two different guard prompts moved
-  it by exactly zero.
-* An LLM judge does not close the gap: no configuration across five judges and five
-  prompt strategies beat AUROC 0.65, while a plain TF-IDF baseline hit 0.83-0.95.
-  So nothing here calls a model.
-* False success collapses from ~45-76% to 3% in the one benchmark domain where the
-  environment verifies state independently. Same models. The verifier is the variable.
-
-The suite runs whenever there is material change. There is deliberately no result
-cache: one was tried, and every way of keying it turned out to be a way of answering
-"the tests pass" without the tests having passed.
+No artifact is trusted: a hand-written JUnit file, an artifact from another project, and
+`touch junit.xml` all passed an artifact-based gate. A file saying tests passed is prose.
+No model judges: self-report and LLM judges were measured no better than chance-adjacent,
+while an independent verifier cut false success to 3%.
+No pass cache: every way of keying one answered "the tests pass" without them passing.
 """
 
 from __future__ import annotations
@@ -203,15 +185,11 @@ def _junit_broken_by(root: "ET.Element") -> tuple[int, int]:
     """How many of the run's ERRORs and FAILUREs broke on a lost or refused connection
     (`DISCONNECTED`), and how many FAILUREs on anything else (`Artifact.answered`).
 
-    By what the exception said, never by pytest's phase. A connection the test body opened
-    breaks there as a FAILURE, and one a fixture opened breaks at setup as an ERROR: 54 ERRORs
-    and 1 FAILURE, all `server closed the connection unexpectedly`, were filed red because the
-    one in a body was counted as the code's (#355, #339). An assertion never counts, whatever
-    it quotes (`_ASSERTED`).
-
-    Read off the message, where pytest puts the exception a test broke on, or the last line of
-    the text where a writer leaves the message out: never the traceback above it, whose source
-    lines may say anything. Per element, as the suite's `failures` and `errors` count them.
+    By what the exception said, never by pytest's phase: a connection opened in a test body
+    fails as FAILURE, one opened in a fixture as ERROR (#355). An assertion never counts,
+    whatever it quotes (`_ASSERTED`). Read off the message, or the text's last line where a
+    writer omits the message; never the traceback, whose source lines may say anything.
+    Per element, as the suite's `failures` and `errors` count them.
     """
     disconnected = answered = 0
     for case in root.iter("testcase"):
@@ -302,14 +280,10 @@ def _parse_jest_json(path: Path, mtime: float, data: dict) -> Artifact | None:
     """jest's own report, which `jest --json --outputFile=<path>` writes with nothing installed.
     None for JSON that is not one.
 
-    A jest project without `jest-junit` was told to write JUnit through it, a command it could
-    not run (#358). The fields are those jest's `formatTestResults` writes (its configuration
-    docs, `testResultsProcessor`; checked against jest 29.7's output and jest's source):
-    `numTotalTests` counts the passed, failed, pending and todo tests, and a test file that
-    could not run at all, an import that failed, has no test in it and is counted only in
-    `numRuntimeErrorTestSuites`, with `numFailedTests` at 0. Counted here as one broken test
-    each, as pytest counts a collection error, so such a run never reads "1/1 passed".
-    `success` is jest's own verdict, and nothing passes without it.
+    Fields as jest's `formatTestResults` writes them (jest 29.7): a test file that could not
+    run has no test and is counted only in `numRuntimeErrorTestSuites`, with `numFailedTests`
+    0. Counted here as one broken test each, as pytest counts a collection error, so such a run
+    never reads "1/1 passed". `success` is jest's verdict; nothing passes without it.
     """
     try:
         broken = int(data.get("numRuntimeErrorTestSuites") or 0)
@@ -345,30 +319,14 @@ REPORTS_DIR = "test-reports"
 
 
 def _is_exempt(rel: str, exempt: list[str], byproducts: set[str]) -> bool:
-    """Whether one changed path can be ignored. Three rules, each earned by a defect.
+    """Whether one changed path can be ignored.
 
-    PREFIX for exempt paths, and never a component match: applying the component rule to
-    every exempt entry made `app/reports/generator.py` and anything under a directory
-    called docs/ or target/ invisible, so a red suite in ordinary domain code finished
-    silently green.
-
-    A TEST (`testcount.a_test_path`, wherever it lies) is exempt from scope drift and from
-    nothing else. Test directories are on the default list so that the test this gate demands
-    is not called spill, and read here as well the list
-    left a turn whose whole diff was a test with nothing to verify: a new failing test, or
-    an existing one broken or skipped, finished silently while the suite run by hand said
-    FAILED. A change to a test is exactly a change the suite has to answer for.
-
-    A byproduct directory never hides SOURCE. `coverage/` is a report directory in most
-    repositories and a package in some, `reports/` is a service in plenty, and only the
-    extension separates them — a coverage report is not written in Python. The rule leans
-    the safe way: a stray source file inside a real byproduct directory costs one
-    unnecessary suite run, while the reverse never runs the suite at all.
-
-    A run's report (`RUN_REPORTS`) is matched AS A GLOB. The caller used to truncate
-    `reports/**/*.xml` to `reports` and pass it as a prefix, which exempted every file
-    under reports/ — so a repository whose source lived there had that service made
-    invisible and Stop exited 0 over a real regression.
+    PREFIX match for exempt paths, never component match (that hid `app/reports/generator.py`).
+    A TEST (`testcount.a_test_path`) is exempt from scope drift and nothing else: a change to a
+    test is exactly what the suite must answer for.
+    A byproduct directory never hides SOURCE: `coverage/` or `reports/` can be a package, and
+    only the extension tells them apart; leaning safe costs one extra run.
+    A run's report (`RUN_REPORTS`) is matched AS A GLOB, never truncated to a prefix.
     """
     if any(plan.covers(p, rel) for p in exempt) and not testcount.a_test_path(rel):
         return True
@@ -405,17 +363,10 @@ _NONCE = re.compile(r"^[0-9a-f]{32}$")
 def _issue_nonce(ctx: GitContext) -> str:
     """Mint a token for one verification run and leave it where a child can check it.
 
-    A per-process value cannot work — the child is a different process and would never
-    match, so the guard silently stops guarding and the gate recurses. A bare flag cannot
-    work either: `export CLAUDE_BESTPRACTICE_VERIFYING=1` in a shell profile would switch the
-    evidence gate off everywhere. So the token is unguessable AND shared, and it only
-    exists on disk while a run this gate started is actually in flight.
-
-    One file per run, named by its token. It was one file for the whole clone — Tier B is
-    the common git directory, shared by every worktree — so a Stop in a sibling tree
-    overwrote a run's token mid-flight, whichever run ended first deleted the other's, and
-    a run never deleted its own: the guard lapsed exactly while two sessions
-    were verifying at once, which is the ordinary state of this product.
+    Per-process values never match the child; a bare env flag in a shell profile would switch
+    the gate off everywhere. So the token is unguessable, shared, and on disk only while a run
+    this gate started is in flight. One file per run, named by its token: one file per clone
+    (Tier B is shared by every worktree) let sibling runs overwrite and delete each other's.
     """
     nonce = hashlib.sha256(os.urandom(32)).hexdigest()[:32]
     store.atomic_write(store.tier_b(ctx, NONCE_DIR, nonce), "", mode=0o600)
@@ -477,16 +428,10 @@ def run_suite(ctx: GitContext, command: list[str], where: Path | None = None,
               seconds: float | None = None) -> tuple[int, str]:
     """Run the tests and record what happened. The gate's own execution IS the evidence.
 
-    Everything else is forgeable. A JUnit file proves only that a file exists saying the
-    tests passed — writing one by hand takes four lines, and `touch` defeats any
-    freshness check based on mtime. Both were demonstrated against the previous version
-    of this gate. So the gate stops reading claims and runs the suite itself.
-
-    `seconds` is what the Stop hook has left, and it is the only limit: a fixed 300 on this
-    path outlived #158's fix for the witnessed one, so a project's own `make test` of five
-    minutes and a few seconds was killed at five, and the kill was then reported as a missing
-    JUnit file. Running out raises `witness.RanOutOfTime`, which the caller turns into
-    the same verdict as a witnessed run that outlasted the hook.
+    `seconds` is what the Stop hook has left and is the only limit: a fixed cap killed a
+    five-minute `make test` and reported a missing JUnit file. Running out raises
+    `witness.RanOutOfTime`, which the caller turns into the same verdict as a witnessed run
+    that outlasted the hook.
     """
     env = dict(os.environ)
     env[VERIFYING_ENV] = _issue_nonce(ctx)
@@ -515,25 +460,14 @@ def verify(ctx: GitContext, changed: list[str], command: list[str] | None = None
            only: list[str] | None = None) -> Verdict:
     """Tier 1: the suite must have actually run, here, on this code, and passed.
 
-    `changed` is passed in rather than recomputed so the caller decides what counts as
-    material, and so one git invocation serves the whole gate. `command` is what turns
-    a claim into evidence: with no runner to drive and no command, nothing is verified, and
-    the verdict says so rather than reading a report off the disk (card 0104).
-
-    `plan` is the suites the diff actually reaches (`suites.for_changes`). It is tried
-    first and `command` is what answers for whatever it could not: a guessed subproject
-    runner that will not start must leave the repository no worse verified than it was
-    before anybody guessed (#206).
-
-    `deadline` is when the Stop hook's time for running suites is spent, and everything run
-    here shares it — the plan, and the repository's command after it. It is the caller's,
-    who names the Stop's one clock. Left out, the plan starts its own
-    clock and a lone repository-wide run is given the whole budget, as before.
-
-    `only` is the card's tests (`the_cards_tests`): the gate's own pytest runs those files
-    alone, in the suites of `plan` that cover them, and nothing is recorded of it — no green,
-    no red, no run (decision 0159). Where they could not be run so, the whole suite is. The
-    Stop gate alone passes it; `claude-bp verify` (`verify_now`) never does.
+    `changed` is passed in so the caller decides what is material and one git call serves the
+    gate. With no runner and no `command` nothing is verified, and the verdict says so (card
+    0104). `plan` (`suites.for_changes`) is tried first; `command` answers for what it could
+    not, so a guessed runner that will not start leaves things no worse (#206).
+    `deadline` is the Stop's one clock, shared by the plan and the command; left out, the plan
+    starts its own. `only` is the card's tests (`the_cards_tests`): run alone in the covering
+    suites of `plan`, recording nothing (decision 0159); where impossible, the whole suite runs.
+    The Stop gate alone passes it; `claude-bp verify` (`verify_now`) never does.
     """
     if not changed:
         return Verdict(True, "no changes to verify")
@@ -578,18 +512,15 @@ class CardsTestsStopped(witness.FounderSpoke):
 
 def the_cards_tests(ctx: GitContext, changed: list[str], plan: list,
                     session_id: str = "") -> list[str]:
-    """The files a Stop over uncommitted work runs in place of the whole suite, from the top of
-    the tree and sorted; [] where the whole suite is owed (decision 0159).
+    """The files a Stop over uncommitted work runs in place of the whole suite, from the top of the
+    tree and sorted; [] where the whole suite is owed (decision 0159).
 
-    The card's tests: the acceptance tests frozen for any card of this tree, and in any tree for a
-    card `session_id` holds (`freeze.applying`), and the test files changed since the baseline,
-    that are still on disk, that the gate's
-    pytest runs (`witness.SUFFIX`), that a suite of `plan` covers and does not leave out
-    (`witness.left_out`: a path named to pytest is run past every `--ignore`). Only over a dirty
-    tree, with no red record of this branch, every suite of `plan` driven by the gate's own
-    pytest, and nothing changed that bends every test: a conftest, a support file of the tests,
-    a runner's file, a lockfile. A change with no such test runs the whole suite, so product
-    code no test was touched for is never let through on nothing.
+    The acceptance tests frozen for any card of this tree, or in any tree for a card
+    `session_id` holds (`freeze.applying`), plus test files changed since the baseline: still
+    on disk, run by the gate's pytest (`witness.SUFFIX`), covered by a suite of `plan` and not
+    left out by it (`witness.left_out`). Only over a dirty tree with no red record of this
+    branch, every suite driven by the gate's own pytest, and nothing changed that bends every
+    test (conftest, test support, runner file, lockfile). No such test: the whole suite runs.
     """
     if _owes_the_whole_suite(ctx, changed, plan):
         return []
@@ -674,20 +605,13 @@ def _verify_the_plan(ctx: GitContext, plan: list, deadline: float | None = None,
                      stand_in: bool = False, only: list[str] | None = None) -> Verdict | None:
     """Run the suites this change touched. None when the plan could not answer for them.
 
-    A hard failure in any suite settles the turn immediately — there is nothing a later
-    suite can say that makes a failing one pass. An unverified answer does not settle it,
-    because a suite further down the plan may still be outright red, and the difference
-    between "could not check" and "checked and broken" is the whole of decision 0002.
-
-    The suites SHARE one deadline, the Stop's own. Each one used to be handed the Stop hook's
-    entire budget, which is only sound while there is exactly one of them. A suite whose turn
-    comes after that deadline is not started: every run is floored at a few seconds, so a long
-    plan would carry the gate past the hook's own budget, where the harness kills it and
-    nobody is told anything. It is named instead, and the finish is unverified.
-
-    A suite that could not be witnessed at all is weighed by `_plan_answered`; `stand_in` is
-    whether a repository-wide command exists to answer for one when nothing here already has.
-    With `only`, the suites covering none of those files are not run.
+    A hard failure settles the turn at once. An unverified answer does not: a later suite may
+    be red, and "could not check" vs "broken" is decision 0002. All suites SHARE the Stop's
+    deadline; a suite whose turn comes after it is not started (runs are floored at a few
+    seconds, which would overrun the hook's kill) but named, and the finish is unverified.
+    An unwitnessable suite is weighed by `_plan_answered`; `stand_in` is whether a
+    repository-wide command exists to answer for it. With `only`, suites covering none of those
+    files are skipped.
     """
     deadline = time.time() + witness.timeout_for() if deadline is None else deadline
     answers: list = []
@@ -717,16 +641,11 @@ def _covered_by(suite, only: list[str] | None) -> list[str] | None:
 def _plan_answered(answers: list, unwitnessed: list, stand_in: bool) -> bool:
     """Whether the suites that ran answer for the plan without the ones that could not start.
 
-    A DETECTED suite that cannot start is a guess, and by decision 0012 it is dropped in
-    favour of the repository-wide command — the finish must come out exactly as it would
-    have had nobody guessed. It did not: one `web/` suite whose jest was not installed threw
-    away the repository-wide run that had just passed, and the finish was refused over "No
-    machine-readable test artifact found", while the same turn with detection off finished.
-    So when that command has already answered here, or when there is none to answer, what
-    ran is the answer; only a command that exists and has not run yet is still owed a turn.
-
-    A DECLARED suite that cannot start is the founder's promise unmet, and is never dropped:
-    the plan does not answer, and the caller falls back as it always has.
+    A DETECTED suite that cannot start is a guess and is dropped for the repository-wide command
+    (decision 0012): the finish must come out as if nobody had guessed. So when that command has
+    already answered here, or none exists, what ran is the answer; only a command not yet run
+    is still owed. A DECLARED suite that cannot start is the founder's promise unmet and is
+    never dropped: the plan does not answer.
     """
     if not answers or any(suite.declared for suite, _ in unwitnessed):
         return False
@@ -736,14 +655,9 @@ def _plan_answered(answers: list, unwitnessed: list, stand_in: bool) -> bool:
 def _plan_verdict(answers: list, unreached: list) -> Verdict:
     """One verdict for a whole plan that passed, as far as it was run.
 
-    An UNVERIFIED answer from any suite carries: a suite that could not be witnessed does
-    not become witnessed by standing next to one that was. A plan of
-    one keeps that suite's own words, which is every single-project repository and every
-    message this gate printed before plans existed.
-
-    So does a suite the deadline left no time for, NAMED with the command that runs it:
-    part of a plan passing is not the plan passing, and the files only that suite answers
-    for were never looked at.
+    An UNVERIFIED answer from any suite carries. A plan of one keeps that suite's own words. A
+    suite the deadline left no time for is NAMED with its command: part of a plan passing is
+    not the plan passing.
     """
     soft = next((verdict for _, verdict in answers if verdict.unverified), None)
     if unreached:
@@ -780,16 +694,10 @@ def _verify_one(ctx: GitContext, suite, deadline: float | None = None,
                 only: list[str] | None = None) -> Verdict | None:
     """Witness ONE suite, in its own directory. None when nothing could be witnessed.
 
-    The suite is run every time there is something material to verify. An earlier version
-    cached the result against a hash of the changed files, and that cache was the single
-    richest source of defects in this file: it was shared across worktrees on different
-    commits, blind to gitignored state, keyed without the test command so one permissive
-    run certified the tree forever, unable to clear a cached failure after the
-    environment was fixed, and it hashed a path list that could exceed ARG_MAX. Every one
-    of those is a way to answer "the tests pass" without the tests having passed.
-
-    A recorded FAILURE is different in kind and is re-asserted rather than re-run, because
-    the worst it can do is refuse a finish that was already refused. See `_standing_failure`.
+    Run every time there is something material: a pass cache was this file's richest source of
+    defects, every one a way to say "the tests pass" without them passing. A recorded FAILURE is
+    re-asserted instead of re-run, since at worst it refuses an already refused finish; see
+    `_standing_failure`.
     """
     if _inside_our_own_run(ctx):
         # Already inside a run this gate started. The suite must never be able to
@@ -888,22 +796,12 @@ def failing_files(ctx: GitContext, verdict: "Verdict") -> list[str]:
 def not_this_trees_code(ctx: GitContext, failing: list[str], changed: list[str]) -> str:
     """Why a red suite may be nothing to do with this session's change. "" when it is.
 
-    The founder's ask: "прежде чем винить сессию, сверять — падают ли те же тесты на
-    origin/main. Если на main они зелёные, это отставание дерева, и говорить надо об этом, а
-    не о коде." A shared checkout three commits behind failed four tests that did not exist
-    on the trunk, and the gate told a session whose work was already merged that its suite
-    was red — which put it in the loop of #217 (#220).
-
-    Answered by comparing the CODE rather than by running the trunk's suite: a second full
-    run inside the longest-lived hook in this plugin costs the founder minutes on every
-    refusal, and a run in a throwaway checkout of somebody else's commit has none of the
-    dependencies installed. So this says what it knows — these files fail, they are not in
-    your diff, and here is how they stand against the trunk — and never says the trunk is
-    green, which it has not observed.
-
-    Silent whenever any failing file IS in the session's diff. A session's own change is
-    its own business, and excusing one failure in a set that includes theirs would be this
-    gate helping to ship a break.
+    The founder's rule: before blaming the session, check whether the same tests fail on
+    origin/main; if not, the tree lags, and that is what to say. Answered by comparing CODE, not
+    by running the trunk's suite (a second full run in the longest hook, without dependencies).
+    It never claims the trunk is green, which it has not observed. Silent whenever any failing
+    file IS in the session's diff: excusing part of a set that includes its own would help ship
+    a break.
     """
     from .gitctx import trunk as the_trunk
 
@@ -976,13 +874,8 @@ def _behind(ctx: GitContext, trunk: str) -> int:
 def behind_the_trunk(ctx: GitContext) -> str:
     """How far this tree lags the trunk, as a line to add to a failure. "" when it is level.
 
-    A red suite is a claim about the code in front of the session, and a tree that lags the
-    trunk runs code the trunk has already replaced: four tests failed in a shared checkout
-    three commits behind, none of them failing on the trunk, and the gate told a session whose
-    work was merged that its suite was red (#217, #219, #220).
-
-    Named rather than acted on. Running the suite again at the trunk would be a second full
-    run inside the longest-lived hook in this plugin, and merging the trunk in is a decision
+    A lagging tree runs code the trunk already replaced. Named, not acted on: re-running at the
+    trunk is a second full run inside the longest hook, and merging the trunk in is a decision
     about somebody's working tree.
     """
     from .gitctx import trunk as the_trunk
@@ -1013,32 +906,11 @@ WATCHED = ("A run in your own shell is not watched and clears nothing. If the fa
 def _standing_failure(ctx: GitContext, suite, tree: str) -> Verdict | None:
     """The failure already observed for this suite on exactly this tree. None otherwise.
 
-    Remembering a FAILURE is not the cache this module refuses to have. A cached pass
-    answers "the tests pass" without the tests having passed, which is the one thing that
-    must never be possible here; a cached failure can only refuse a finish that has already
-    been refused, on a tree nobody has touched since it was refused for it. The asymmetry is
-    the whole justification — this shortcut has no direction in which it can be generous.
-
-    It cost a founder fourteen minutes of wall clock and four turns: the same backend suite,
-    the same failure, four full runs, on a branch whose diff did not reach it and which this
-    plugin had itself told to report the failure and stop (#206).
-
-    Bounded four ways, so a suite that is red for the environment rather than the code
-    cannot be held red by this: a dirty tree hashes to nothing and never matches, the
-    record must name this same suite, and past `REASSERT_SECONDS` the suite runs again
-    whatever the record says — a database that has since been fixed is then rediscovered
-    within the hour rather than never.
-
-    And the record must be this gate's own. "The answer cannot differ" holds for the same
-    tree judged by the same gate, and an upgrade changes the gate: v1.69.2 fixed a run that
-    reported 226 failures over a green suite, and the upgraded gate went on repeating that
-    verdict on the tree it was reached on, word for word, at every Stop (#234).
-
-    And no report of this suite may have passed since. A report is not a run this gate
-    witnessed, so it clears nothing and passes nothing: it only sends the suite back to be
-    run, which is the one thing this shortcut exists to save, and a forged one buys a run.
-    Without it, 166 ERRORs of a database under load were repeated at every Stop while the
-    project's own `make test` on the same commit wrote a report of 8228 passed (#266).
+    Not the pass cache this module refuses: a cached failure can only refuse a finish already
+    refused on an untouched tree (#206). Bounded so an environmental red cannot be held: a dirty
+    tree hashes to nothing; the record must name this suite; past `REASSERT_SECONDS` it runs
+    again; the record must be this gate version's own (an upgrade changes the answer, #234); and
+    no report of this suite may have passed since (a report clears nothing but buys a run, #266).
     """
     entry = red(ctx)
     if not _the_same_run(entry, suite, tree) or _passed_since(ctx, suite, entry):
@@ -1372,18 +1244,11 @@ def _lost_its_connection(ctx: GitContext, seen: witness.Witnessed) -> Verdict:
 def _short_of_the_tree(ctx: GitContext, seen: witness.Witnessed, suite=None) -> Verdict | None:
     """Why a pass of the gate's own run is not a witnessed pass of the suite; None when it is.
 
-    The tree-count floor applies HERE TOO. It was written for the weak fallback path and never
-    wired into this one, so the strongest path became the one asking the fewest questions: it
-    checked that a run passed and never that the run was this tree's suite. One line of
-    `addopts = -k "not price"` therefore walked straight through the path built to stop exactly
-    that.
-
-    Held to the tests its runner runs, a run that falls short of the tree is narrowed, or whole
-    for those in a tree that also declares tests of another runner. Counted over every language,
-    the second read as the first: 27 pytest tests passing beside 1,338 Vitest ones were "narrowed",
-    and no pass of the run that had gone red could clear its record (#290). It is that run
-    passing, so it clears it; the Vitest tests ran nowhere, so it is no witnessed pass of the
-    suite and writes no green, which a push would skip its own run on.
+    The tree-count floor applies here too: without it `addopts = -k "not price"` passed the
+    strongest path. Held to the tests its runner runs: a run short of the tree is narrowed; one
+    whole for its runner in a tree that also declares another runner's tests clears its own red
+    record (#290) but writes no green, since the other tests ran nowhere and a push would skip
+    its run on that green.
     """
     root = _root_of(ctx, suite)
     declared = _declared(ctx, root)
@@ -1493,19 +1358,11 @@ def _shadowed_package(root: Path, env: dict[str, str] | None = None,
                       python: list[str] | None = None) -> tuple[str, str] | None:
     """A package that exists here but imports from somewhere else. Name and where.
 
-    Asked of `python`, the interpreter the suite is run with (`witness.python_for`), where the
-    caller has it. Asked of the gate's own, a `.venv` whose editable install pointed at
-    another tree answered for nothing: the system interpreter imported this tree's copy, the
-    suite imported the other's, and a regression here passed green.
-
-    Found on a real repository: a clone of Flask with a genuine regression in `src/`
-    pushed green, 491 tests passing, because a `.pth` from an unrelated editable install
-    put a different copy of the same package first on `sys.path`. The gate ran the suite
-    itself, observed exit 0, and was right about the exit code and wrong about the tree.
-
-    Nothing else here catches it: the gate runs only in the working tree, and a library is the
-    repository most likely to be pip-installed. This costs one interpreter start per top-level
-    package before the gate's own run, and again on its green path.
+    Asked of `python`, the suite's interpreter (`witness.python_for`), where the caller has it;
+    the gate's own interpreter answers for a different `sys.path`. A `.pth` from an unrelated
+    editable install put another copy first and a real regression pushed green. The gate runs
+    only in the working tree, and a library is what gets pip-installed. One interpreter start
+    per top-level package, before the gate's run and again on its green path.
     """
     candidates = [name for parent in (root, root / "src") for name in _packages_in(parent)]
 
@@ -1856,17 +1713,10 @@ _NOT_FOUND = re.compile(
 def _missing_runner(code: int, tail: str, command: list[str] | tuple = ()) -> str:
     """Name the tool that is absent, or "" when the suite genuinely ran.
 
-    "The suite FAILS on the code as it stands" is a claim about the CODE, and it was
-    printed verbatim when the suite never ran at all — a bare `pytest` in a Makefile that
-    only resolves inside an activated virtualenv, so interactive shells had it and the
-    gate's did not. Zero tests executed, zero failures, and a founder sent looking for a
-    defect that was not there. Reported as issue #40.
-
-    The two situations need opposite responses: one is "fix your environment", the other is
-    "fix your code". Blocking the turn is right either way; only the diagnosis was wrong.
-
-    `command` is what ran, because one way of not running is only legible against it: an
-    interpreter asked for a module it does not have (`_absent_module`).
+    "The suite FAILS on the code" is a claim about the CODE; a runner missing from the gate's
+    PATH needs "fix your environment" instead (#40). Blocking is right either way. `command` is
+    what ran, because one way of not running is only legible against it: an interpreter asked
+    for a module it does not have (`_absent_module`).
     """
     found = _NOT_FOUND.search(tail or "")
     tool = ""
@@ -1893,15 +1743,9 @@ _INTERPRETER = re.compile(r"^(?:python[\d.]*|pypy[\d.]*|py)(?:\.exe)?$", re.I)
 def _absent_module(command: list[str] | tuple, tail: str) -> str:
     """The module a `python -m <module>` suite could not find, or "" when it ran.
 
-    The same issue #40 one layer in, and the commonest shape of it: `python3 -m pytest -q`
-    is the command this plugin itself detects for a Python project, and pytest installed in
-    the project's virtualenv is not installed for the `python3` the gate finds on PATH. The
-    interpreter exits 1, not the shell's 127, and prints `No module named pytest` — which
-    was filed as a red suite, put on every board as "fix it before new work" and broadcast
-    to every sibling session, over code nothing had run.
-
-    Only the module after `-m` counts. A test importing something the tree does not have
-    says the same words about ITS module, and that is a failure of the code.
+    `python3 -m pytest -q` is the command this plugin detects, and the `python3` on PATH may lack
+    the venv's pytest: exit 1 with `No module named pytest` was filed as a red suite (#40). Only
+    the module after `-m` counts; a test importing a missing module is a code failure.
     """
     module = _dash_m(command)
     if not module:
@@ -1930,17 +1774,10 @@ def _dash_m(command: list[str] | tuple) -> str:
 def _status_entries(ctx: GitContext) -> list[tuple[str, str]] | None:
     """Every entry `git status` reports, as (XY, path). None when it cannot be read.
 
-    Read the one way that names every file exactly as it is on disk. All untracked FILES,
-    because `normal` reports a new directory as the directory: `payments/stripe.py`, in a
-    directory the tree never had, came back as `payments/`, which is no changed file at
-    all — so the new module read as committed and drift never saw it. `-z` with
-    `core.quotePath=false`, because a name git would quote came back quoted and escaped:
-    `src/café.py` was `"src/caf\\303\\251.py"`, which matches nothing either. And forced
-    rather than left to the repository: `status.showUntrackedFiles=no` makes a bare
-    `--porcelain` answer "clean" over a tree full of untracked files.
-
-    A rename or copy is both of its paths. The destination is what a commit would carry,
-    and the source leaving the tree is a change as well.
+    All untracked FILES (`normal` reports a new directory, not its files). `-z` with
+    `core.quotePath=false`, so non-ASCII names are not quoted. Forced, because
+    `status.showUntrackedFiles=no` makes `--porcelain` answer "clean". A rename or copy is both
+    paths: the destination is what a commit carries, the source leaving is a change too.
     """
     try:
         proc = subprocess.run(
@@ -2043,27 +1880,13 @@ def record_red(ctx: GitContext, command: list[str], tail: str, suite=None, tree:
                executed: int | None = None) -> None:
     """Remember that the suite is red, in COMMITTED state, until it is green again.
 
-    `executed` is how many tests the run executed, when the gate counted them from a report
-    of its own; the tail is read for it otherwise. A run the gate witnessed has that report,
-    and its tail is what the tests printed — or, for a suite started in more than one place,
-    several summaries at once.
-
-    Blocking the turn is not remembering. The block is spent the moment the agent
-    escalates past it or the founder starts a new session, and after that a red suite is
-    something nobody is tracking — which is exactly how a broken test survives for weeks
-    in a repository where nobody reads the diffs.
-
-    Tier A rather than Tier B on purpose: this has to outlive the session and be visible
-    from every worktree. It travels with the branch only ONCE COMMITTED — nothing here
-    commits it, and `.claude/` is untracked in a fresh repository, so on a branch nobody
-    has committed the state directory on, this is a local file and no more. Saying it
-    "travels with the branch" flatly was a promise the code does not keep.
-
-    `first_seen` is preserved across re-observations of the same suite so the board can say
-    how long it has been broken, which is the number that makes it embarrassing enough to fix.
-
-    `shared_with` is what stops this being broadcast as a repository-wide stop on the
-    strength of a run nobody can reproduce. See `_shared_environment`.
+    `executed` is the run's test count where the gate counted it from its own report; otherwise
+    the tail is read for it. A block is spent when the agent escalates or a new session starts,
+    so the red state must be remembered. Tier A so it outlives the session and is visible from
+    every worktree; it travels with the branch only once committed, which nothing here does.
+    `first_seen` is kept across re-observations so the board says how long it has been broken.
+    `shared_with` stops a run nobody can reproduce becoming a repository-wide stop; see
+    `_shared_environment`.
     """
     path = store.tier_a(ctx, RED_SUITE_FILE)
     previous = store.read_json(path, default={}) or {}
@@ -2130,22 +1953,14 @@ def _this_suites_record(previous: dict, suite, branch: str) -> dict:
 
 
 def _the_bar(ctx: GitContext, command: list[str], suite, mine: dict, executed: int) -> dict:
-    """What a pass has to reach to clear a red record of `command`: the tests it executed and
-    the tests the tree declared, each the highest seen for this suite on this branch (`mine`).
+    """What a pass has to reach to clear a red record of `command`: the tests it executed and the
+    tests the tree declared, each the highest seen for this suite on this branch (`mine`).
 
-    The HIGH-WATER MARK of tests seen executing, not just this run's. This is what makes the
-    record hard to clear by shrinking the suite: the agent can rewrite `command`, rewrite a
-    Makefile recipe behind an unchanged command, or delete the failing test outright — but it
-    cannot make a narrower run look like it executed more tests than the wider one did. And
-    what the TREE declared when it went red, counted by this gate rather than reported by the
-    run: deleting the failing test to go green has to get past that number, and stdout cannot
-    move it.
-
-    Both in the languages the run is held to: a run of the gate's own, its runner's
-    (`declared_in`); any other command, every language. A mark taken in other languages is not
-    this run's to reach. Carried from a record counted over every language, the 1,365 tests a
-    tree declared would have stood over the 27 Python ones pytest runs there, and no pass of
-    pytest could have cleared the record again (#290).
+    A HIGH-WATER MARK, so shrinking the suite (rewritten `command` or recipe, deleted test)
+    cannot clear it; the declared count is counted by this gate, and stdout cannot move it.
+    Both in the languages the run is held to: the gate's own run, its runner's (`declared_in`);
+    any other command, every language. A mark from other languages is not this run's to reach
+    (#290).
     """
     runner = command[0] if _witnessed(command) else ""
     held = [witness.SUFFIX[runner]] if runner else []
@@ -2169,23 +1984,12 @@ def _declared_in(entry: dict) -> set[str] | None:
 def _shared_environment(ctx: GitContext, previous: dict) -> str:
     """The neighbour tree this run could have been failing for, or "" when there is none.
 
-    A suite run in a tree that shares its database with another tree of the same clone
-    fails for whatever the neighbours are doing to that database. Measured, same commit
-    every time: three failures, then one on a rerun, then 3293 passed in 23s once the tree
-    had a database nobody else held (#182). The record still stands — the run did fail —
-    but it stops being a "fix it before new work" banner on every other session's board.
-
-    ONCE CONFIRMED, ALWAYS CONFIRMED — on this branch. A record already written from an
-    isolated run carries `shared_with: ""`, and a later noisy run must not downgrade it:
-    the failure is known real, and the next run happening somewhere shared says nothing
-    about that. A record from a version that predates the field has no key at all, reads
-    as confirmed, and so keeps behaving exactly as it did — the conservative direction,
-    because the alternative is silencing a red suite nobody has shown to be environmental.
-
-    On THIS branch, because a confirmation is about the code that was run. There is one
-    record per repository and `record_red` overwrites its `branch`, so without the test a
-    failure confirmed on one branch would harden the first shared run on the next one into
-    a repository-wide stop — the symptom of #182, re-entered through the side door.
+    A tree sharing its database with another tree fails for what the neighbours do (#182). The
+    record stands, but stops being a "fix it before new work" banner on other boards.
+    ONCE CONFIRMED, ALWAYS CONFIRMED on this branch: a record from an isolated run has
+    `shared_with: ""` and a later shared run must not downgrade it; a record without the key
+    reads as confirmed (the conservative direction). Per branch because `record_red` overwrites
+    `branch`, and a confirmation is about the code that ran.
     """
     from . import worktree
 
@@ -2207,17 +2011,10 @@ GREEN_DIR = "green"
 def _green_path(ctx: GitContext, branch: str = ""):
     """One file per branch, in the git common dir.
 
-    TIER B, and both halves of that matter. The common dir is shared by every worktree of
-    one clone, so a run observed in the branch's own worktree is visible to a merge decided
-    from anywhere in the same clone — it used to sit in the worktree's own Tier A, which is
-    why a suite that had demonstrably run came back as "no test run has ever been observed"
-    (#69). And it dies with the clone, which is what keeps it evidence: a green record
-    committed and pulled onto another machine would satisfy the gate there without anything
-    having run, which is an assertion wearing evidence's clothes (decision 0002).
-
-    Per branch, because the message is a claim about a branch. One file for the clone meant
-    a green run on `feat/a` answered for `feat/b` — the same defect the per-branch unverified record
-    was fixed for, still open here in the permissive direction.
+    TIER B: shared by every worktree of the clone, so a merge decided anywhere sees a run made
+    in the branch's tree (#69); and it dies with the clone, so a committed and pulled green can
+    never satisfy the gate elsewhere (decision 0002). Per branch, because a green on `feat/a`
+    must not answer for `feat/b`.
     """
     return store.tier_b(ctx, GREEN_DIR, f"{_record_name(branch or ctx.branch)}.json")
 
@@ -2253,26 +2050,12 @@ def forget_gone_branches(ctx: GitContext) -> int:
 def tree_hash(ctx: GitContext) -> str:
     """The content of the tracked tree, as one hash, or "" when it cannot be read.
 
-    `HEAD^{tree}` covers what is committed; a tree carrying uncommitted work deliberately
-    hashes to nothing, so nothing can ever be claimed for content that is not in the tree
-    at all. Both readers need that: the same hash means the same answer, and anything else
-    means run it again.
-
-    What counts as uncommitted WORK is the question `material_changes` answers everywhere
-    else in this gate, and it was answered differently here — any difference at all. In
-    practice that is every live session: the gates write their own state under `.claude/`,
-    and a run leaves `__pycache__` and the very artifact the gate asked for. So this
-    returned "" in almost every real repository, which silently switched off both things
-    that read it — the push-time skip, and the re-assertion of a failure already observed
-    on this exact tree (#206).
-
-    Those allowances are for what a run LEAVES, which is untracked. A tracked file changed
-    in place is the tree's own content whatever it is called: a fix to a tracked
-    `data/report.xml` — an artifact name, and a file the code reads — was stamped green
-    against a HEAD that still held the break, so the push skipped a suite that failed on
-    exactly what it pushed; and the same file edited the other way had a failure the tree
-    no longer had re-asserted over it. Only `.claude/`, this plugin's own state, is left out
-    for tracked files too.
+    `HEAD^{tree}` covers what is committed; a tree with uncommitted work hashes to nothing, so
+    nothing is claimed for content not in the tree. Same hash, same answer; else run again.
+    Uncommitted WORK is judged as `material_changes` judges it, so this plugin's `.claude/`
+    state and what a run leaves untracked do not count; any difference at all made this "" in
+    every live session (#206). A tracked file changed in place always counts, whatever its name;
+    only `.claude/` is left out for tracked files too.
     """
     from .gitctx import _run
 
@@ -2341,14 +2124,10 @@ def green_covers_tree(ctx: GitContext, branch: str = "",
                       command: list[str] | None = None) -> bool:
     """Was the suite observed green on exactly the tree that is here now?
 
-    False whenever anything is uncertain — no record, no stamp, a dirty tree, a different
-    tree. The only thing this can do is skip work already done; it can never accept work
-    that was not.
-
-    `command` is the run a skip stands in for, and the green must be of it: compared on the
-    tree alone, a Stop's `pytest` green let the pre-push hook skip its `make check`, in fuddy
-    the mobile checks and the secrets scan with it (card 0159). Empty, nothing runs and nothing
-    is covered. None asks of the tree alone.
+    False whenever anything is uncertain: no record, no stamp, a dirty tree, a different tree.
+    It can only skip work already done. `command` is the run a skip stands in for, and the green
+    must be of it: a Stop's `pytest` green must not let pre-push skip `make check` (card 0159).
+    Empty: nothing runs and nothing is covered. None asks of the tree alone.
     """
     here = tree_hash(ctx)
     if not here:
@@ -2366,30 +2145,15 @@ def green_covers_tree(ctx: GitContext, branch: str = "",
 
 def record_green(ctx: GitContext, command: list[str], suite=None,
                  ran_on: str | None = None) -> bool:
-    """Remember that a run was OBSERVED to pass, positively. Returns whether it also
-    cleared a recorded failure.
+    """Remember that a run was OBSERVED to pass, positively. Returns whether it also cleared a
+    recorded failure.
 
-    `ran_on` is the tree's hash as the run began, from a caller that took one. The stamp was
-    the hash read once the run was over: a commit that landed in the tree while the suite
-    ran was stamped green, and the pre-push hook then skipped its run over code nobody had
-    run. A tree that moved during the run is stamped as no tree, which only ever runs again.
-
-    Needed because "no red record" and "verified green" are different states and were
-    being reported as the same one. A repository where nothing has ever run has no red
-    record either.
-
-    Clearing the red record was missing here, and only here. `clear_red` was reached from
-    the two paths where this plugin RUNS the suite and reads its output, never from the
-    pre-push hook that reports a run the project made itself — so a branch that went red
-    for two minutes stayed red to the merge gate forever, whatever passed afterwards. The
-    founder saw a green suite, a gate saying "the test suite is red", and no command that
-    changed either (#152).
-
-    Same rules as everywhere else: `clear_red` still requires the SAME suite and the same
-    command, so a narrower suite passing cannot erase a wider one's failure. Without the
-    run's output there is no executed count to check, and the declared-count guard inside
-    `clear_red` stands in for it — which is why this passes `None` rather than a number it
-    does not have.
+    `ran_on` is the tree hash as the run began: a hash taken after would stamp a commit that
+    landed mid-run. A tree that moved during the run is stamped as no tree. "No red record" and
+    "verified green" are different states. Also clears the red record (also for the pre-push
+    hook's runs, #152) under `clear_red`'s rules: same suite, same command. Without the run's
+    output there is no executed count, so `None` is passed and `clear_red`'s declared-count
+    guard stands in.
     """
     cleared = clear_red(ctx, command, None, suite)
     previous = last_green(ctx)
@@ -2515,21 +2279,10 @@ def _the_tree_that_ran(ctx: GitContext, ran_on: str | None) -> str:
 def record_run(ctx: GitContext, command: list[str], passed: bool, cut_short: bool = False) -> None:
     """Remember that a suite RAN, whatever it then said.
 
-    Separate from the green record because they answer different questions, and the
-    difference was being reported as one. `last_green` is absent both when nothing ever
-    ran and when something ran and failed, so three surfaces said "no test run has ever
-    been observed on this branch" about a branch whose full suite had just run for
-    fourteen minutes inside this plugin's own pre-push hook — 3436 passed, 1 failed. The
-    hook saw the exit code and threw the observation away, and the Stop gate then re-ran
-    the same suite to rediscover it (#198).
-
-    NOT the red ledger, and this is the whole reason it is its own record. That ledger
-    blocks a merge until THE SAME COMMAND passes, and the hook's command is routinely not
-    the gate's: the hook runs the project's `make test`, while the gate drives `pytest`
-    directly when it can, so a failure banked there could be cleared by neither — and the
-    founder's own workflow, a `--no-verify` push, removes the one later hook run that
-    could have. A blocker nothing can clear is worse than the wrong sentence it replaced.
-    So this records the fact and nothing more; what blocks is still what the gate ran.
+    Separate from the green record: `last_green` is absent both when nothing ran and when a run
+    failed (#198). NOT the red ledger either: that blocks until THE SAME COMMAND passes, and the
+    pre-push hook's command (`make test`) is routinely not the gate's, so a failure banked there
+    could be cleared by neither. This records the fact only; what blocks is what the gate ran.
     """
     store.write_json(
         _run_path(ctx),
@@ -2703,19 +2456,10 @@ def _at(record: dict) -> float:
 def _covers_the_red_run(ctx: GitContext, entry: dict, executed: int | None) -> bool:
     """Whether this green run is at least as much suite as the one that went red.
 
-    Two comparisons, and they fail differently on purpose.
-
-    `executed` is parsed from the run's own stdout, so the gated party writes both sides
-    of it — `@echo '2 passed'` satisfies it for free. It is still worth having, because it
-    catches the honest-looking narrowings: a recipe scoped to one file, a filter argument,
-    a directory skipped. Only against a mark this same gate took, though: an older one
-    counted differently — v1.69.0 counted 4594 over a suite that runs 4384 as configured —
-    and no run of this gate could reach its number (#234).
-
-    The declared count is read off the test FILES by this gate. Moving it means writing
-    real test declarations, which is a cost this plugin is content to impose on anyone who
-    wants a red suite to go quiet. It is what stops "delete the failing test" — the single
-    move a blocking Stop gate most incentivises — from being the cheapest way out.
+    `executed` comes from the run's stdout, which the gated party writes (`@echo '2 passed'`),
+    but still catches honest narrowings (one file, a filter); only against a mark this same gate
+    took (#234). The declared count is read off the test FILES by this gate: it is what stops
+    "delete the failing test" from being the cheapest way out.
     """
     reached = int(entry.get("executed") or 0) if _counted_by_this_gate(entry) else 0
     if executed is not None and executed < reached:
@@ -2778,25 +2522,14 @@ def clear_red(
     ctx: GitContext, command: list[str] | None = None, executed: int | None = None,
     suite=None,
 ) -> bool:
-    """A green run clears the red record only when it is the SAME run that went red.
+    """A green run clears the red record only when it is the SAME run that went red. True when a
+    recorded failure was cleared.
 
-    Returns True when a previously recorded failure was cleared.
-
-    A different command passing says nothing about the one that failed, and the gap is
-    not hypothetical — it needs no evasion to open. An agent adds a `Makefile` with a
-    `test:` target scoped to the test it just wrote; `detect_test_command` prefers
-    Makefiles, so the gate switches to `make test`; that narrower command passes;
-    `failing-suite.json` is deleted, `last-green.json` is written, every sibling board
-    drops its RED SUITE line and `claude-bp ship` reports "Tests: green (observed by the
-    gate)" — while the command that actually failed still fails.
-
-    That is worse than missing the regression. The plugin manufactures positive evidence
-    for it and destroys the record that contradicted it, for a founder who reads no code.
-
-    The same run is the same SUITE before it is the same command: `suite` is the one that
-    passed, None for the repository as a whole. The command alone could not tell them
-    apart, because every run the gate witnesses records itself as the bare runner — one
-    green `pytest` in `backend/` erased the record of `web/`, which was still failing.
+    A different command passing says nothing of the failing one: an agent's narrower
+    `Makefile` `test:` target, preferred by `detect_test_command`, would erase the record and
+    manufacture a green for a regression. Same SUITE before same command: `suite` is the one
+    that passed, None for the repository; every witnessed run records itself as the bare runner,
+    so a green `pytest` in `backend/` must not clear `web/`.
     """
     entry = red(ctx)
     # Only this branch's record: a pass here is of this branch's code, and another branch's
@@ -2832,12 +2565,8 @@ def _answers_for(ctx: GitContext, entry: dict, command: list[str] | None, suite)
     went red on, or the founder's word for that run. With no command, the suite alone decides.
 
     The founder's word is the command they declared for the record's suite (`_founders_suite`),
-    run where they declared it, and it answers only for the gate's OWN run (`pytest`, `go`): a
-    record of any other command is that command's to clear. It is their word on what the suite
-    is, in a file no session can write, so its passing is that suite passing. Without it, a
-    `pytest` the gate ran while the pre-push hook's `make ci` ran beside it went red, `make test`
-    — their `test_command` — then passed 7488, and the merge was refused over the record of the
-    first (#268).
+    run where declared, in a file no session writes; it answers only for the gate's OWN run
+    (`pytest`, `go`). A record of any other command is that command's to clear (#268).
     """
     path = str(entry.get("path") or "")
     ran_as = "" if suite is None else suite.path
@@ -2858,17 +2587,11 @@ def _witnessed(command: list) -> bool:
 def _same_command(recorded: list, passed: list) -> bool:
     """Whether a green of `passed` is the command that went red as `recorded`.
 
-    Byte for byte, with one exception. A run the gate WITNESSED — the runner itself, its
-    configuration neutralised, its count floored against the tree — answers for a recorded
-    command that started that same runner over the same suite. Without it, a suite recorded
-    red as `python3 -m pytest -q`, back when the gate's interpreter could not import pytest,
-    stayed red on every board and in every merge gate after the gate had watched the same
-    suite pass: from then on the gate drove pytest itself, recorded the run as `pytest`, and
-    the declared command never ran again to match.
-
-    A recipe is not the runner it wraps: `make check` does not answer for `pytest` unless the
-    founder named it as the suite (`_answers_for`), and a narrower command line never does —
-    `pytest tests/test_new.py` is not `pytest`.
+    Byte for byte, except: a run the gate WITNESSED (the runner itself, configuration
+    neutralised, count floored) answers for a recorded command that started that same runner
+    over the same suite; otherwise a `python3 -m pytest -q` record stayed red after the gate
+    drove pytest itself. A recipe is not the runner it wraps (`make check` answers for `pytest`
+    only as the founder's declared suite, `_answers_for`); a narrower command line never does.
     """
     if recorded == passed:
         return True
@@ -2907,23 +2630,10 @@ def _invokes(command: list, runner: str) -> bool:
 def red_problem(ctx: GitContext, branch: str = "") -> str:
     """The blocker line for a recorded failure, naming the run it judged. "" when green.
 
-    "the test suite is red" over a suite that passes is unanswerable from outside: a real
-    failure and a record left behind by a two-minute one ten days ago read identically,
-    and the only ways forward are to guess at the invocation or to ignore the gate — the
-    two things a merge gate must not push somebody toward (#152).
-
-    One builder for both callers, because the merge gate asks about a pull request's head
-    and the ship report asks about this branch, and a message that differed between them
-    would be two answers to the same question.
-
-    It ends on the run that clears it, by name. "That same command passing clears it" was
-    true only of runs this plugin watches, and said nothing of which those are: refused over
-    the gate's own `pytest` in `backend/`, the session ran `pytest` there, `pytest -n auto` and
-    `make test`, 10969 passed every time, and the record and the refusal stood over all of
-    them (#287).
-
-    `branch` given, as every caller gives this tree's own, a record of another branch is not
-    this one's to answer and gives "" (`_on_this_branch`); one that names no branch is.
+    One builder for the merge gate and the ship report, so both give one answer. It ends naming
+    the run that clears it: "that same command passing" left sessions running `pytest` variants
+    that clear nothing (#287). With `branch` given (every caller gives this tree's), a record of
+    another branch gives "" (`_on_this_branch`); one naming no branch is this one's.
     """
     entry = red(ctx)
     if not entry or (branch and not _on_this_branch(ctx, entry)):
@@ -2986,21 +2696,13 @@ def _clearing_run(ctx: GitContext, entry: dict) -> tuple[suites.Suite, str, bool
 
 def verify_now(ctx: GitContext) -> tuple[str, Verdict | None, bool]:
     """Make, now, the run that clears this tree's red record (`_clearing_run`): (how it was named,
-    its verdict, whether it cleared the record). The verdict is None where nothing was run, and
-    the name is then why.
+    its verdict, whether it cleared the record). Verdict None where nothing ran; the name is why.
 
-    `claude-bp verify`. A red record is cleared only by a run this plugin watches, and the only
-    ones were a Stop's and a push's: refused at a merge over the gate's own `pytest` in
-    `backend/`, with nothing in the tree to change and the session told to stop, nothing anybody
-    could ask for cleared it (#287). Recorded the way the Stop gate records its runs, under the
-    same count guards — and never answered from the failure remembered for this tree (decision
-    0013): asking for a run is the point, as a report of the suite passing buys one (0034).
-
-    Only for a record, and only one about this tree's branch. With none, a run that failed on
-    this branch with nothing passed since (`failed_run`, the pre-push hook's) is made again, and
-    its pass answers it (#459); with neither there is nothing to clear, and a run here would
-    answer for a plan nobody made. A record of another branch is that branch's code to clear, not
-    this one's, and it stands in no way of this one's (#290).
+    `claude-bp verify`: only a run this plugin watches clears a record (#287). Recorded as the
+    Stop gate records, under the same count guards, never answered from the remembered failure
+    (decision 0013). Only for a record about this branch. With none, a failed run with nothing
+    passed since (`failed_run`, the pre-push hook's) is made again (#459); with neither, nothing
+    is run. Another branch's record is that branch's to clear (#290).
     """
     if _inside_our_own_run(ctx):
         return "this is inside a run the gate started, and such a run starts no other", None, False

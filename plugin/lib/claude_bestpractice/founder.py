@@ -71,12 +71,11 @@ AUTHORED_BY_OTHERS = "artifact-content-authored-by-others"
 # words: never stripped, and read as quoted where a grant is looked for (`outside_markup`).
 PASTED = "pasted_content"
 
-# Blocks the harness is known to write: taken off wherever they stand, and an opener of one that
-# nothing closes takes the rest of its line (`strip_envelopes`). What is harness text at all is
-# decided by the name's shape (`harness_element`), which no new block of the harness's has to be
-# added to: `browser_instruction` was on no list, and became the task, a card and a decision
-# draft (#441). A shaped name not listed here goes only from the opening or closing run of a
-# message, since the founder's own prompt XML is shaped the same (`<final_answer>`).
+# Blocks the harness is known to write: removed wherever they stand; an unclosed opener takes
+# the rest of its line (`strip_envelopes`). Whether text is the harness's at all is decided by
+# the name's shape (`harness_element`), so new harness blocks need no listing (#441). A shaped
+# name not listed here goes only from the message's opening or closing run, since the
+# founder's own XML looks the same (`<final_answer>`).
 ENVELOPES = (
     "ide_opened_file", "ide_selection", "ide_diagnostics", "system-reminder",
     "background-task", COMMAND_NAME, "command-message", "local-command-stdout",
@@ -231,41 +230,25 @@ def founders_word(prompt: str) -> str:
     return typed
 
 
-# The harness wraps things into the prompt that the founder did not type. `ide_opened_file`
-# says so itself — "This may or may not be related to the current task" — and it carries a
-# path, which is the one thing `prompt-capture` mines a prompt for: a block naming
-# `/tmp/readonly/Bash tool output (aeqikl)` became the whole task scope, and every genuine
-# project file was drift. `<task-notification>` became the task and was quoted back at a
-# session whose 136 changed files were then all drift (#118), and `<browser_instruction>`
-# became the task, a card's title and a decision draft (#441), each because a list of names
-# did not hold it yet. So the name's shape decides (`harness_element`), and a founder's own
-# XML is left to be read: one-word tags, a pasted block whole, and a shaped name in the middle
-# of their words (`<final_answer>` in a prompt template).
+# The harness wraps text into the prompt that the founder did not type, often carrying paths,
+# which `prompt-capture` mines for scope (#118, #441). The name's shape decides
+# (`harness_element`); the founder's own XML is kept: one-word tags, a pasted block whole, a
+# shaped name in the middle of their words.
 _A_TAG = re.compile(r"<(/?)([A-Za-z][\w:.-]*)\b[^>]*>")
 
 
 def strip_envelopes(text: str, *, stored: bool = False) -> str:
     """The message without what the harness wrapped around it: what the founder typed.
 
-    The one reader every record of the founder's words goes through — the task statement, a
-    card opened from a message, the words kept for agents, the checkpoint, a decision draft.
-    Never touched: anything between `<pasted_content …>` and its closing tag (an unclosed one:
-    to the end), which is the founder's paste, whatever names are in it. Outside a paste:
-
-    - a block the harness is known to write (`ENVELOPES`) goes wherever it stands. One nothing
-      closes takes the rest of its line; with `stored`, opening the message, it takes the rest:
-      a record stored before 2.26 was cut inside the block (the task statement kept 600
-      characters, a draft 1,000), so nothing in it is theirs. Live text is whole, and
-      `<system-reminder> keeps showing` typed first is a line of theirs to lose, not a message;
-    - any other harness-shaped name (`harness_element`) goes only from the run of elements and
-      whitespace that opens or closes the message, which is where the harness puts its blocks
-      (#441): in the middle of the founder's words, `<final_answer>` is their prompt's. An
-      opener of one nothing closes is left: `<my-widget> renders blank` is theirs.
-
-    `stored`: `text` is a stored record that may have been cut (a repair, or a reader of a
-    record an older version kept). Not for grants: `founders_word` reads the widest reading of
-    every element instead, because a block's early closing tag must never let a line after it
-    count as consent.
+    The one reader for every record of the founder's words (statement, card, kept words,
+    checkpoint, decision draft). Never touched: a `<pasted_content …>` span (unclosed: to the end).
+    Outside a paste, a block the harness is known to write (`ENVELOPES`) goes wherever it stands;
+    an unclosed one takes the rest of its line, or with `stored`, opening the message, the rest
+    of it (records before 2.26 were cut inside the block). Any other harness-shaped name
+    (`harness_element`) goes only from the opening or closing run of the message (#441); in the
+    middle it is the founder's (`<final_answer>`), and an unclosed one stays.
+    Not for grants: `founders_word` reads the widest reading of every element, so an early
+    closing tag never lets a later line count as consent.
     """
     blocks = _harness_blocks(text, stored)
     trailing = _trailing_run(text, blocks)
@@ -446,19 +429,14 @@ QUESTION_TOOL = "AskUserQuestion"
 
 def answered_in_a_dialog(tool_input: Any, tool_response: Any) -> dict[str, str]:
     """The grants the founder gave by answering an `AskUserQuestion` dialog, as `prompt-capture`
-    records a message's: what they typed into it, read as a message of theirs, and each option
-    they picked whose label is the word and nothing else. Empty for anything else.
+    records a message's: what they typed, read as their message, and each picked option whose
+    label is the word and nothing else. Empty for anything else.
 
-    The session writes the questions and the labels, so neither counts by being there: only an
-    answer does, and a label only as `+merge` alone, as under a message of this plugin's only a
-    line holding nothing but the word counts (decision 0047). «Show me the diff, then +merge»
-    picked for the diff is no word. Nor is a dialog that closed on its own when the founder was
-    away (`afkTimeoutMs`), which submits what happened to be selected.
-
-    Read off the result Claude Code documents for the tool: `answers` maps each question's text
-    to the label picked, several joined with ", " or listed, or to the text typed under "Other";
-    `response` is a reply typed instead of answering; `annotations` hold notes typed beside one.
-    Any other shape says nothing, as an unreadable transcript does.
+    The session writes questions and labels, so only an answer counts, a label only as `+merge`
+    alone (decision 0047). A dialog that closed on its own (`afkTimeoutMs`) is no answer. Read off
+    the documented result: `answers` maps question text to picked label(s) or typed "Other" text;
+    `response` is a reply typed instead; `annotations` are notes beside one. Any other shape says
+    nothing.
     """
     if not isinstance(tool_response, dict) or tool_response.get("afkTimeoutMs"):
         return {}
@@ -851,14 +829,9 @@ _NOBODY_TYPED = ("isSidechain", "isMeta", "isCompactSummary", "isVisibleInTransc
 def _from_a_person(entry: dict[str, Any]) -> tuple[str, str, float] | None:
     """(identity, text, when) of a message a person sent, or None for anything else.
 
-    A turn the founder started is a `user` entry; one they sent while the session worked is a
-    `queued_command` attachment folded into the running turn. Everything else the harness
-    files under those types — tool results, sidechains, meta entries, task notifications,
-    another agent's report, the summary a compaction leaves — is not them.
-
-    The summary carries no `origin`, so it read as a turn from before the harness marked its
-    sender, and a summary told to keep the founder's words keeps them: a `+merge` it repeated
-    was a new word, given by nobody (decision 0073).
+    A `user` entry, or a `queued_command` attachment sent mid-turn. Everything else filed under
+    those types (tool results, sidechains, meta, task notifications, agent reports, compaction
+    summaries) is not them; a summary repeating `+merge` is no new word (decision 0073).
     """
     if any(entry.get(flag) for flag in _NOBODY_TYPED):
         return None
@@ -935,11 +908,9 @@ def moment(stamp: Any) -> float:
 # ---------------------------------------------------------------------------------------------
 # A message typed while a hook holds the turn.
 
-# The harness files what the founder types while the session is busy the moment it is typed: a
-# `queue-operation` entry, `enqueue`, carrying the text, which waits there until the turn is
-# free. Measured on 2.1.302: written while a Stop hook ran, read by that hook half a second
-# later, and delivered only once the hook returned (#277). A task's notification is queued the
-# same way, in an envelope.
+# What the founder types while the session is busy is filed at once as a `queue-operation`
+# `enqueue` entry carrying the text, delivered when the turn is free (2.1.302: readable by a
+# running Stop hook, #277). Task notifications queue the same way, in an envelope.
 _QUEUED_BY_SOMEONE = b'"queue-operation"'
 # What one look at the transcript reads at most: a hook's own run never writes this much.
 _MOST_PER_LOOK = 4 * 1024 * 1024
@@ -1175,18 +1146,14 @@ def writes_the_record(target: Path, transcript_path: str) -> bool:
 
 def awaited_word(ctx: GitContext, session_id: str, transcript_path: str,
                  read: Callable[[], _Found]) -> _Found:
-    """What `read` finds of the founder's word on record, the chat's transcript read back (`catch_up`)
-    before it is taken to find none, waited for `config.acceptance_grace()`.
+    """What `read` finds of the founder's word on record, the chat's transcript read back
+    (`catch_up`) before it is taken to find none, waited for `config.acceptance_grace()`.
 
-    The one way a gate waits for the word. A word waited for beside it, on the record alone, was
-    missed when the founder sent it mid-turn, which no hook hears, while `+merge` sent the same
-    way merged (#453); `tests/test_every_founder_word_is_read_one_way.py` fails on a wait anywhere
-    else.
-
+    The one way a gate waits for the word: a mid-turn word reaches no hook (#453);
+    `tests/test_every_founder_word_is_read_one_way.py` fails on a wait anywhere else.
     `transcript_path` is the hook event's, the one path the harness names and the session does
-    not; "" in a command the session runs, which then reads the record alone. Whatever else could
-    name a transcript to a command (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_SESSION_ID`) is the
-    session's to set, and a transcript it wrote was recorded as the founder's `+merge` (decision
+    not; "" in a command the session runs, which reads the record alone. Anything else naming a
+    transcript (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_SESSION_ID`) is the session's to set (decisions
     0155, 0010).
     """
 

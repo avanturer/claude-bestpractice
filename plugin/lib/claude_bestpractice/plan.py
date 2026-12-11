@@ -1,24 +1,16 @@
 """The work ledger: what is done, what is in flight, what is next.
 
-One file per task, lifecycle encoded in the DIRECTORY, so a state transition is
-`git mv` and N parallel sessions produce N distinct git adds and never a conflict.
+One file per task, lifecycle encoded in the DIRECTORY, so a transition is a rename and N
+parallel sessions produce N distinct files, never a conflict (one JSON blob gives
+overlapping hunks and duplicate ids):
 
     .claude/claude-bestpractice/plan/next/0007-export-csv.md
     .claude/claude-bestpractice/plan/doing/0004-fix-billing.md
     .claude/claude-bestpractice/plan/done/0001-scaffold.md
 
-This is the shape four independent codebases converged on, and the single-blob
-alternative is the one that provably breaks: five worktrees against one tasks.json
-produce five overlapping hunks in the same JSON object and five identical generated
-ids. The directory version produces five different filenames and five clean adds.
-
-Claiming is what makes parallel work safe. A task in `doing/` carries the session that
-owns it; a session that dies has its claims released by the reaper, so nothing stays
-"in progress" forever — which is the state every surveyed tool leaves behind.
-
-Ids are allocated against the union of every sibling worktree's files, not just this
-one, because same-repository worktrees share the id namespace before their files are
-ever committed.
+A task in `doing/` carries the owning session; the reaper releases a dead session's claims,
+so nothing stays "in progress" forever. Ids are allocated against the union of every
+sibling worktree's files, which share the id namespace before anything is committed.
 """
 
 from __future__ import annotations
@@ -147,24 +139,11 @@ class Task:
 def plan_dir(ctx: GitContext, state: str = "") -> Path:
     """Where a NEW task file is created: the main checkout, whichever tree is asking.
 
-    The board is one board per project, and it was one board per WORKTREE. Reading has
-    unioned the siblings since #123, so a task added in a worktree could be listed from
-    anywhere — but the file existed in that worktree and nowhere else, so `git worktree
-    remove` destroyed it. Measured on a fixture: listed from the main checkout before the
-    removal, gone from every tree after it. Fourteen tasks were nearly lost that way, and
-    were kept only by `git add -f` by hand (#200).
-
-    Committing does not save them either in the repository that reported this: a global
-    ignore rule covers `.claude/claude-bestpractice/`, which the plugin's own health line
-    already reports, so the files were never staged and the worktree was their only copy.
-
-    The main checkout is the one tree in a clone that outlives every other, which is why
-    it is where the ledger lives. Transitions still happen where the FILE is — `_move`
-    follows it — so a task already sitting in a worktree keeps working, and the repair
-    carries it over on the next session start there.
-
-    Never fails an `add`: a clone whose trees cannot be listed falls back to this one,
-    because a task written somewhere awkward is recoverable and a task refused is not.
+    A file created in a worktree died with `git worktree remove`, and an ignore rule can keep
+    it from ever being committed (#200). The main checkout outlives every other tree.
+    Transitions still happen where the FILE is (`_move`), so a task in a worktree keeps
+    working and the repair carries it over. Never fails an `add`: unlistable trees fall back
+    to this one, since a misplaced task is recoverable and a refused one is not.
     """
     from . import worktree
 
@@ -179,18 +158,9 @@ def plan_dir(ctx: GitContext, state: str = "") -> Path:
 def named_for(ctx: GitContext, path: Path) -> str:
     """How to name a ledger file to somebody standing in THIS worktree.
 
-    Relative while the file is under the tree the session is in, which is every repository
-    with no worktrees and so nearly every line this ever prints. Absolute once the ledger
-    root and the session's tree are two different directories, because that is the case
-    where a relative path is a pointer to nowhere: `add` from a worktree returned
-    `.claude/claude-bestpractice/plan/next/0241-….md`, and no such file exists in the tree
-    the reader is standing in.
-
-    It crashed rather than misleading — `relative_to` raises on a path outside the root —
-    which is how #202 was found one release after `plan_dir` moved the ledger into the main
-    checkout (#200). The traceback came AFTER the file was written and the id was printed,
-    so the task existed and the command still failed; a caller that only wants to name a
-    file it just wrote should never be able to fail at all.
+    Relative while the file is under the session's tree; absolute once the ledger root and the
+    tree differ, where a relative path points nowhere. Never raises (`relative_to` did, after
+    the file was already written, #202): naming a file just written must not fail.
     """
     try:
         return path.relative_to(ctx.worktree_root).as_posix()
@@ -269,23 +239,10 @@ def _ids(raw: str) -> list[str]:
 def load_all(ctx: GitContext, state: str = "") -> list[Task]:
     """Every task on this clone, not just this checkout.
 
-    Tier A lives inside the working tree, so each worktree carries its own copy on its
-    own branch — which meant the ledger was per-worktree in a product whose whole premise
-    is three to eight worktrees at once. A sibling's in-flight task was invisible and
-    unclaimable: `claude-bp plan` in one worktree listed one task, the other listed a
-    different one, `claim` on a sibling's id said "no task 0002", and the board promised
-    coordination while showing none of it. `next_id` already allocated across siblings,
-    so the ids were consistent and only the reading was not.
-
-    Deduplicated by FILENAME, keeping the most ADVANCED state. The same task exists in
-    several worktrees whenever one branched from another, and the honest answer to "is
-    anyone on 0002" is yes if any copy anywhere says doing.
-
-    By filename and not by id, because ids genuinely collide across branches: `next_id`
-    allocates against concurrent worktrees, not against a branch cut yesterday, so two
-    unrelated tasks created on two branches from the same base are both 0002. Merging
-    those branches is clean — different slugs, different filenames — and deduping by id
-    would silently drop one of two real tasks on every such merge.
+    Each worktree carries its own copy of Tier A, so per-tree reading hid siblings' tasks.
+    Deduplicated by FILENAME, keeping the most ADVANCED state: "is anyone on 0002" is yes if
+    any copy says doing. Not by id: ids collide across branches cut from one base, and
+    deduping by id would drop one of two real tasks on every such merge.
     """
     resolved: list[Task] = []
     for path, name, label in _answering_copies(ctx):
@@ -719,24 +676,13 @@ def find(ctx: GitContext, task_id: str) -> Task | None:
 
 
 def copies(ctx: GitContext, task_id: str, states: tuple[str, ...] = STATES) -> list[Task]:
-    """Every file in this clone that IS this task — one per worktree carrying a copy.
+    """Every file in this clone that IS this task, one per worktree carrying a copy.
 
-    `find` answers "which copy speaks for this task"; this answers "which files have to
-    move when it changes state". They were the same question while a ledger had one copy,
-    and they stopped being the same the moment reading unioned the siblings (#123): a
-    transition moved the copy `find` returned and left the others exactly where they were,
-    so `done` printed success while the board went on showing the task as waiting, and
-    `list` read the stale copy back (#212).
-
-    Undeduplicated on purpose. `load_all` keeps the most advanced copy per filename, which
-    is the right answer for a reader and the wrong one for a writer — the copies it hides
-    are precisely the ones left behind.
-
-    Matched by id and not by filename, because the same task carries a different slug in a
-    tree where its title was amended, and those copies are the ones that outlive the board.
-
-    `states` widens it past the board, for the one transition that starts off it: `reopen`
-    of a withdrawn card.
+    `find` answers "which copy speaks for it"; this answers "which files move when it changes
+    state" (moving only one left stale copies, #212). Undeduplicated on purpose: `load_all`
+    hides exactly the copies a writer must move. By id, not filename: a tree where the title
+    was amended carries another slug. `states` widens it past the board for `reopen` of a
+    withdrawn card.
     """
     wanted = task_id.zfill(4)
     out: list[Task] = []
@@ -811,21 +757,11 @@ def _git(args: list[str], cwd: Path) -> tuple[int, str]:
 def follow_in_git(source: Path, target: Path) -> bool:
     """Take a TRACKED task file out of the index when it moves, rather than carry it along.
 
-    A transition is a rename on disk, and a bare unstaged `D` with no counterpart is what it
-    left in git while the founder's ignore rule hid the new copy — fifty of them, each one
-    looking like lost work (#208). The answer to that was `add -f` of the new path, a staged
-    rename, and it is what put the ledger BACK into git after decision 0018 took it out: a
-    tree cut from a trunk that still tracked its cards staged `R next/0061 -> done/0061` on
-    the first `done`, and the tree's next commit carried the card back in.
-
-    So nothing is added any more. The path the card left is taken out of the index — the
-    one staged deletion 0018 accepts, committed with whatever the tree commits next — and so
-    is the path it arrived at, if some commit had put it there; the card stays on disk,
-    where the exclude rule hides it. Only for a file git ALREADY tracks: a ledger the founder
-    never committed is not touched, and nothing is granted a place in their history (0008).
-
-    Never raises, and answers whether the index actually moved — a ledger transition that
-    fails because git is busy is a task the founder cannot pause.
+    Staging renames (`add -f`) put the ledger back into git after decision 0018 took it out.
+    So nothing is added: the path the card left, and the path it arrived at if a commit put it
+    there, are taken out of the index; the card stays on disk, hidden by the exclude rule. Only
+    for a file git ALREADY tracks; nothing is granted a place in the founder's history (0008).
+    Never raises, and answers whether the index moved: a busy git must not block a pause.
     """
     tree = target.parent
     if not _git(["ls-files", "--", str(source), str(target)], tree)[1]:
@@ -853,15 +789,10 @@ def _tracked(path: Path, tree: Path | None = None) -> bool:
 def follow_across_trees(source: Path) -> bool:
     """Take a tracked ledger file out of the index of the tree it LEFT, when it changes checkout.
 
-    The deletion belongs to the tree the file left — the one the carry runs in — and is
-    staged there rather than left as the bare `D` fifty stranded files taught this
-    repository to read as lost work (#208). The tree it arrived in, the main checkout, is
-    another tree, and its index is not this one's to write: the sessions that start there
-    take the ledger out of it themselves (`migrate.keep_the_ledger_out`), and a deletion
-    staged from here was one more line in a commit nobody standing there made (#254).
-
-    Same rule as `follow_in_git`: only for a file git ALREADY tracks. Where the founder
-    does not commit the ledger, no index is touched and nothing is granted (0008).
+    The deletion belongs to the tree the carry runs in, staged rather than left as a bare `D`
+    (#208). The arriving tree's index is not this one's to write: its sessions untrack the
+    ledger themselves (`migrate.keep_the_ledger_out`, #254). Same rule as `follow_in_git`: only
+    for a file git ALREADY tracks (0008).
     """
     if not _tracked(source):
         return False
@@ -887,16 +818,10 @@ def _move(task: Task, state: str, owner: str = "", branch: str = "",
           reopened_over: list[str] | None = None) -> Task:
     """A state transition is a rename in the working tree, and never an addition in git.
 
-    Where git still tracks the card, `follow_in_git` takes it out of the index rather than
-    staging the rename, because the ledger is out of git (decision 0018) — the index of the
-    tree the command runs in, never a sibling's (#254). The move itself is
-    plain filesystem work, so that a repository where git is unavailable or the file
-    untracked still transitions.
-
-    The rename happens where the FILE is, not where the caller is. Now that the ledger
-    reads across siblings, `plan_dir(ctx, ...)` would have written the moved copy into
-    this worktree while leaving the original in place — two files, one id, both claiming
-    to be the truth, and the sibling still showing it unclaimed.
+    Where git still tracks the card, `follow_in_git` untracks it in the tree the command runs in,
+    never a sibling's (decision 0018, #254). The move is plain filesystem work, so it works
+    without git. It happens where the FILE is, not the caller: writing via `plan_dir(ctx, ...)`
+    would leave two files with one id.
     """
     target_dir = task.path.parent.parent / state
     store.ensure_dir(target_dir)
@@ -945,16 +870,9 @@ def _bound_to_state(meta: dict[str, str], state: str, owner: str, blocker: str |
                     reopened_over: list[str] | None) -> tuple[str, str, list[str]]:
     """The owner, blocker and reopen mark a card carries into `state`, where the move names none.
 
-    Each lives only in the states it says something about. The owner survives a CLOSURE, and
-    only a closure: `done` used to clear it, so a card carried no trace of who finished it, and
-    the gates ask exactly that — a session that claimed a card, did the work and closed it was
-    told "nothing on the board says this session is working", with `claim` answering "task is
-    already done" (#220). `pause` and `next` still release it: they hand the work back.
-
-    The blocker is what a PAUSED card waits on. Carried by every move, a pause's blocker rode
-    `claim` into `doing` and on into `done`, and `show` printed WAITING ON over work in flight
-    and work finished (#307). The reopen mark lasts until the card is closed again, when it no
-    longer says what the reopen was over.
+    The owner survives a CLOSURE and only a closure: gates ask who finished a card (#220);
+    `pause` and `next` hand the work back and release it. The blocker lives only on a PAUSED
+    card (#307). The reopen mark lasts until the card is closed again.
     """
     owner = owner or (meta.get("owner", "") if state in (DOING, DONE) else "")
     if blocker is None:
@@ -1018,14 +936,9 @@ def _still_on_it(ctx: GitContext, task: Task) -> bool:
 def sweep_idle(ctx: GitContext, hours: float = IDLE_HOURS) -> list[Task]:
     """Return work that stopped moving to the queue, and say so in the task itself.
 
-    `reap` already releases the tasks of a session that DIED. Nothing covered the commoner
-    case: a live chat that claimed 0007, moved on to something else, and left it reading
-    `doing` on every board for the rest of the week. The board's whole claim is that it
-    says what is in flight, and a row nobody is working on is the claim being false.
-
-    Back to `next`, not to `paused`: paused means waiting on something nameable, and this
-    is waiting on nobody. It goes back where anyone can pick it up, carrying a line saying
-    what happened so the next session does not rediscover it.
+    `reap` covers dead sessions; this covers a live chat that moved on and left a row reading
+    `doing`. Back to `next`, not `paused` (paused means waiting on something nameable), with a
+    line saying what happened.
     """
     from . import sessions
 
@@ -1153,14 +1066,9 @@ def startable(ctx: GitContext) -> list[Task]:
 def activity(ctx: GitContext, task: Task) -> str:
     """Whether a chat is working on this RIGHT NOW, derived rather than stored.
 
-    Stored activity is the crutch: a flag saying "in progress" is written by a session that
-    then crashes, and it stays true forever — which is precisely the case the reader needs
-    it for. The session registry already knows who is alive and when they were last seen,
-    so the ledger asks it instead of keeping a second copy that can disagree.
-
-    Three answers, and the third is the one that was missing entirely. The board printed
-    the owner's id and nothing about it, so a task a live chat is editing this minute and
-    one abandoned by a crashed session three days ago looked identical.
+    A stored "in progress" flag stays true after a crash, exactly when the reader needs it. The
+    session registry already knows who is alive and last seen. Three answers, so a task edited
+    this minute and one abandoned days ago no longer look identical.
     """
     if task.state != DOING or not task.owner:
         return ""
@@ -1287,19 +1195,12 @@ def resume(ctx: GitContext, task_id: str) -> tuple[Task | None, str]:
 def reopen(ctx: GitContext, task_id: str, session_id: str = "") -> tuple[Task | None, str]:
     """Put a closed card, or a withdrawn one, back in the queue as the same card.
 
-    `done` had no way back: `resume` answered "not paused", `claim` "already done", and a card
-    closed by mistake was filed again, with its history and whatever named its number — notes,
-    a scheduled reminder — left on the first (#307). The same card returns, its files, its
-    condition, its order and its history kept, and a line on it saying it was reopened. Every
-    copy in every tree moves, under the lock a claim takes: a `done` copy left anywhere would
-    outrank it (`_ADVANCEMENT`). To `next` and unclaimed, which is what the queue means.
-
-    What its files hold is written on it (`_fingerprints`), because the delivery that carried
-    them before is the work it was reopened over: settled by the Stop gate as delivered, it
-    closed the card again at the end of the turn that reopened it (`untouched_since_reopened`).
-
-    A live sibling's card is its own to reopen (`_not_theirs`). Whoever holds a card that comes
-    `--after` this one is told it has not landed after all, as `complete` told them it had.
+    Its files, condition, order and history kept, plus a line saying it was reopened (#307).
+    Every copy in every tree moves, under the claim lock: a `done` copy left anywhere outranks it
+    (`_ADVANCEMENT`). To `next`, unclaimed. Its files' content is recorded (`_fingerprints`) so the
+    delivery it was reopened over cannot close it again (`untouched_since_reopened`). A live
+    sibling's card is its own (`_not_theirs`). Holders of cards `--after` this one are told it
+    has not landed after all.
     """
     from . import sessions
 
@@ -1737,18 +1638,10 @@ def _close_every_copy(ctx: GitContext, task_id: str, session_id: str) -> tuple[T
 def carried_by(task: Task, delivered: list[str]) -> list[str]:
     """The files this card named that the delivery actually carried.
 
-    A card cannot reach `doing` without naming its files — `claim` refuses one that does
-    not — so every in-flight card has something to compare a delivery against. That makes
-    "did this finish that card" a question with a mechanical answer instead of a judgement
-    the model would have to be trusted for, which is decision 0002 applied to the closing
-    end of the ledger rather than the opening one.
-
-    ANY of the files rather than all of them. A card names the code it changes and the test
-    that proves it, and half a dozen more when the work is a subsystem; a delivery that
-    carried the change and not the fixture is still the delivery of that work. Demanding
-    the whole list closes almost nothing, which is the failure this exists to end. A card
-    entry that names a directory matches everything under it, because that is what gets
-    written when the work is a subsystem rather than a file (`covers`).
+    `claim` refuses a card naming no files, so "did this delivery finish that card" has a
+    mechanical answer (decision 0002). ANY of the files, not all: a delivery of the change
+    without its fixture is still that work, and demanding all closes almost nothing. A
+    directory entry matches everything under it (`covers`).
     """
     return [named for named in task.paths if any(covers(named, rel) for rel in delivered)]
 
@@ -1775,21 +1668,12 @@ def settle_delivered(ctx: GitContext, session_id: str, delivered: list[str],
                      what: str, still_carrying=None) -> list[Task]:
     """Close this session's cards whose files the delivery carried. Returns what closed.
 
-    Not a card the chat is still working under. `still_carrying(card)` names what else of
-    the chat's touches the card's files and is not in the trunk: another open pull request,
-    another tree with work in it. A card over a piece of work that ships as several pull
-    requests was closed by the first of them: a founder's card of 170 files closed on a
-    merge that carried six, and every write under it after that was refused as work no card
-    claimed, a subagent's in its own tree among them (recorded under 2.12.0). Such a card
-    stays in `doing`, with what was delivered and what it waits on written into it.
-
-    Owned by THIS session only, under any id it has had (`held_by`). A sibling's card over
-    the same files is its own to close: it may be mid-change on top of what just landed,
-    and taking its row off the board is the same lie in the other direction.
-
-    What closed it is written into the card before it moves, because a closure nobody can
-    account for is worse than a card left open — the founder reads outcomes, and "who
-    decided this was finished" has to be answerable from the file itself.
+    Not a card the chat still works under: `still_carrying(card)` names its other open pull
+    requests or trees touching the card's files outside the trunk, and such a card stays in
+    `doing` with what was delivered and what it waits on written into it (a 170-file card must
+    not close on a six-file merge). Owned by THIS session only, under any id it has had
+    (`held_by`); a sibling's card may be mid-change. What closed it is written into the card
+    before it moves, so the closure is accountable from the file.
     """
     if not delivered:
         return []
@@ -1907,17 +1791,13 @@ def held_by(ctx: GitContext, session_id: str, doing: list[Task] | None = None) -
 
 
 def to_take_back(ctx: GitContext, session_id: str, path: str = "") -> Task | None:
-    """A card in `doing` this chat holds under an id that is not this session's, naming `path`
-    when one is given, that `claim` would hand to this session. None where there is none.
+    """A card in `doing` this chat holds under an id that is not this session's, naming `path` when
+    one is given, that `claim` would hand to this session. None where there is none.
 
-    The id it had in another tree, written by a process the chat has since left: its agent
-    claimed the card in the agent's tree before the connection dropped, or the records there
-    are from before a restart. A write under that card was refused for having nothing on the
-    board, and the refusal named `add` and `update`, a second card for the same work, while
-    `claim` of the first said it was held by "live session S-…", which was the chat itself
-    (#315, #320, #321). Only a card `claim` would take is named: one a live process of this
-    chat holds belongs to a session of its own (decision 0032), and a command the refusal names
-    must run as printed (decision 0020).
+    That id came from another tree or from before a restart, and the refusal otherwise sent the
+    chat to file a duplicate (#315, #320, #321). Only a card `claim` would take: one a live
+    process of this chat holds is its own session's (decision 0032), and a command the refusal
+    names must run as printed (decision 0020).
     """
     from . import hookio, sessions
 
@@ -1939,16 +1819,10 @@ def covering(ctx: GitContext, session_id: str, paths: list[str]) -> Task | None:
     """A card waiting in `next` or `paused` that names one of `paths` (a directory naming all
     beneath it) and that `claim` would hand this session. None where there is none.
 
-    A card a write refused for "nothing on the board" already covered: an agent's write under
-    `mobile/src/components/product` was refused, and the refusal sent it to update the card a
-    founder's reply had just opened, while the lead's card naming that directory waited in
-    `next`, its claim lost behind `| tail -1` (#368).
-
-    Only the chat's own: in `next` a card it filed, in `paused` one it set down (`_the_chats`).
-    Another chat's card naming `tests` and `docs` was claimed for a planner's new test, the chat's
-    later writes went on it and its agents were briefed under it, while the card the planner had
-    filed for the work waited unclaimed (card 0151). A card with no record of who filed it is no
-    chat's; `claim` by its number still hands any of them over.
+    So a refused write is pointed at the card that already covers it (#368). Only the chat's
+    own: in `next` one it filed, in `paused` one it set down (`_the_chats`); another chat's card
+    must not absorb this chat's work (card 0151). A card with no record of who filed it is no
+    chat's; `claim` by number still hands it over.
     """
     if not paths:
         return None
@@ -2071,15 +1945,10 @@ def moved_at(task: Task) -> float:
 def closure_demand(tasks: list[Task]) -> str:
     """Why a finish over delivered work is refused while its cards are still open.
 
-    The backstop for every delivery the plugin did not itself perform: a merge on the
-    website, a branch fast-forwarded by hand, a push straight to a trunk. `settle_delivered`
-    closes what it can see; this catches the rest, and it is a refusal rather than a note
-    because a note is the thing that was already being forgotten.
-
-    `pause` is offered beside `done` and is not a formality. Work can reach the base branch
-    and still not be finished — a feature merged behind a flag, a migration merged and not
-    yet run — and a gate whose only exit is "declare it done" buys a clean board by making
-    the ledger lie.
+    Backstop for deliveries the plugin did not perform (website merge, manual fast-forward,
+    direct push); `settle_delivered` closes what it sees. A refusal, since a note is what was
+    being forgotten. `pause` is offered beside `done`: merged work can still be unfinished
+    (behind a flag, migration not yet run), and "done" as the only exit makes the ledger lie.
     """
     listed = "\n".join(f"  - {t.id}  {shorten(t.title, 80)}" for t in tasks[:6])
     more = f"\n  ... and {len(tasks) - 6} more" if len(tasks) > 6 else ""
@@ -2139,25 +2008,11 @@ def _remember_release(ctx: GitContext, task_ids: list[str], session_id: str) -> 
 def reclaim(ctx: GitContext, session_id: str) -> list[str]:
     """Give a returning session back the work the reaper took from it.
 
-    A process restart — VS Code closed, WSL fell over, a resume after compaction — leaves
-    the session id unchanged and the pid dead, so a sibling's reaper releases the claim
-    correctly and the session comes back owning nothing. The first Stop then refuses the
-    turn for having no task on the board, and the demand it prints suggests filing a NEW
-    one, which is how a board grows duplicates of work already on it (#131).
-
-    Through `claim`, which already refuses a task held by a LIVE session — so a returning
-    session cannot take back work a sibling picked up, and can take back work a sibling
-    picked up and then died holding. A stricter check here was tried and removed: it
-    duplicated that rule and got the dead-holder case wrong in the process.
-
-    Each memory is spent whether or not it was used, so a task legitimately re-planned
-    weeks later is never silently pulled back into a session that has moved on.
-
-    Matched by the chat, not by the (chat, tree) identity the release was filed under. A
-    session claims in its own tree, and the process that resumes it fires SessionStart from
-    the main checkout before Claude Code puts it back in the tree: the release named the tree
-    identity, the question named the main checkout's, and the card stayed in `next` while the
-    chat that held it did the work — then closed it ownerless, so no gate could see it had.
+    A restart keeps the session id with a dead pid, so a sibling's reaper rightly released its
+    claims (#131). Through `claim`, which refuses a task a LIVE session holds and allows one a
+    dead holder left. Each memory is spent whether used or not, so a task re-planned weeks
+    later is never pulled back. Matched by chat, not (chat, tree) identity: a resumed session
+    fires SessionStart from the main checkout before returning to its tree.
     """
     from . import hookio
 
