@@ -18,11 +18,31 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-# A lite turn judges nothing and owes only its spent agents' trees: with none of this chat's on disk it
-# ends here, before the gate and the library load (decision 0197).
 from claude_bestpractice import quick  # noqa: E402
 
-if quick.a_lite_turn_with_no_tree_to_put_away(quick.payload()):
+_raw = quick.payload()
+
+# The reply the founder reads is in their language (Claude Code's `language`), however much English the
+# turn read: one mostly in English goes back once to be said again in it, under either profile, unless
+# the plugin stands down here.
+_language = quick.reply_to_restate(_raw)
+if _language:
+    from claude_bestpractice import config, hookio  # noqa: E402
+
+    try:
+        _enforcing = config.enforcing(hookio.repo(str(_raw.get("cwd") or "")))[0]
+    except Exception:  # noqa: BLE001 - out of a repository the gate below decides as always
+        _enforcing = False
+    if _enforcing:
+        quick.restated(_raw)
+        hookio.after_the_turn()
+        hookio.ask(f"Your reply above is in English, but the founder's Claude Code language is "
+                   f"\"{_language}\". Say it again now in {_language}: the same content, briefly; code, "
+                   f"paths and identifiers stay as written. Agents' briefs stay in English.")
+
+# A lite turn judges nothing and owes only its spent agents' trees: with none of this chat's on disk it
+# ends here, before the gate and the library load (decision 0197).
+if quick.a_lite_turn_with_no_tree_to_put_away(_raw):
     quick.silent()
 
 sys.argv[1:] = ["--after-the-turn"]

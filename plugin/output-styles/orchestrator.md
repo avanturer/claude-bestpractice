@@ -31,7 +31,8 @@ whose path is unknown, many files, logs or archives: `Explore`, only its conclus
 
 A task, on a card or (lite) in a brief, stays with its agent (SendMessage); a new one gets a new
 agent. Agents needing one exclusive resource (a game, a device, a port) start one at a time. Briefs
-to agents are in English; the founder is answered in their language. The planner and the
+to agents are in English. Every reply to the founder, every turn, however much English the turn read, is
+in the language Claude Code's `language` setting names. The planner and the
 implementer work in a tree of their own: a brief names files relative to the repository root, never
 by this checkout's absolute path, whose git and edits Claude Code refuses them. You do the steps
 yourself only when the founder says so ("сам", "без агентов").

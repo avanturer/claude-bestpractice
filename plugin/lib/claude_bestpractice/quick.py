@@ -1,14 +1,15 @@
 """What a hook answers before the library loads (decision 0197).
 
 On Windows a hook's process start and imports are most of the 0.15-0.3 s it costs, and `pr-opened` runs at
-every batch and the Stop gate at every turn. Where the answer is already known from the event and two small
-files, they give it from here: a batch with no edit, and a lite turn with no agent tree to put away. `json`,
-`io`, `os` and `sys` only, and anything this module cannot tell goes on to the library, which decides as
-it always did.
+every batch and the Stop gate at every turn. Where the answer is already known from the event and a few small
+files, they give it from here: a batch with no edit, a lite turn with no agent tree to put away, and a reply
+not in the founder's language. `contextlib`, `io`, `json`, `os`, `re` and `sys` only, and anything this module
+cannot tell goes on to the library, which decides as it always did.
 """
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -139,6 +140,120 @@ def _read(path: str) -> Any:
             return _loads(kept.read())
     except (OSError, ValueError):
         return None
+
+
+# The founder's language (Claude Code's `language` setting) and the scripts it is written in, for the
+# Stop's check that the reply they read is in it. Latin-script languages are not checked: their letters
+# cannot tell them from English.
+_CYRILLIC = ((0x0400, 0x052F),)
+_SCRIPTS: dict[str, tuple[tuple[int, int], ...]] = {
+    **{name: _CYRILLIC for name in ("russian", "ukrainian", "belarusian", "bulgarian", "macedonian", "kazakh",
+                                    "kyrgyz", "tajik", "mongolian", "ru", "uk", "be", "bg", "kk")},
+    **{name: ((0x0370, 0x03FF),) for name in ("greek", "el")},
+    **{name: ((0x3040, 0x30FF), (0x4E00, 0x9FFF)) for name in ("japanese", "ja")},
+    **{name: ((0x4E00, 0x9FFF),) for name in ("chinese", "mandarin", "cantonese", "zh")},
+    **{name: ((0xAC00, 0xD7AF), (0x1100, 0x11FF)) for name in ("korean", "ko")},
+    **{name: ((0x0600, 0x06FF),) for name in ("arabic", "persian", "farsi", "urdu", "ar", "fa")},
+    **{name: ((0x0590, 0x05FF),) for name in ("hebrew", "he")},
+    **{name: ((0x0900, 0x097F),) for name in ("hindi", "marathi", "nepali", "hi")},
+    **{name: ((0x0E00, 0x0E7F),) for name in ("thai", "th")},
+    **{name: ((0x10A0, 0x10FF),) for name in ("georgian", "ka")},
+    **{name: ((0x0530, 0x058F),) for name in ("armenian", "hy")},
+}
+# The last code point of the Latin blocks (Basic Latin to Latin Extended-B).
+_LATIN_END = 0x024F
+# What the founder reads as prose: code blocks, backtick spans, links and paths are not, whatever they say.
+_NOT_PROSE = re.compile(r"(```|~~~)[\s\S]*?(?:\1|\Z)|`[^`\n]*`|\S*[/\\]\S*")
+# A reply this many Latin letters long, and under this share of the founder's script, goes back once.
+REPLY_LATIN_FLOOR = 200
+REPLY_SCRIPT_SHARE = 0.30
+RESTATED_DIR = "restated"
+
+
+def founders_language(cwd: str) -> str:
+    """The `language` Claude Code answers the founder in, as its settings name it: the project's local
+    file over its shared one over the user's. "" where none names one."""
+    project = _project_root(cwd)
+    named = os.environ.get("CLAUDE_CONFIG_DIR")
+    user = os.path.join(named, "settings.json") if named else os.path.join(os.path.expanduser("~"), ".claude",
+                                                                            "settings.json")
+    files = [os.path.join(project, ".claude", name) for name in ("settings.local.json", "settings.json")] \
+        if project else []
+    for path in [*files, user]:
+        kept = _read(path)
+        if isinstance(kept, dict) and isinstance(kept.get("language"), str) and kept["language"].strip():
+            return kept["language"].strip()
+    return ""
+
+
+def _project_root(cwd: str) -> str:
+    """The checkout holding `cwd`: the nearest directory up the tree with a `.git`; "" for none."""
+    here = os.path.abspath(cwd) if cwd else ""
+    while here:
+        if os.path.exists(os.path.join(here, ".git")):
+            return here
+        parent = os.path.dirname(here)
+        here = "" if parent == here else parent
+    return ""
+
+
+def script_of(language: str) -> tuple[tuple[int, int], ...]:
+    """The code point ranges `language` is written in; () for a Latin-script or unknown one. A name
+    written in its own script ("русский", "日本語") is read by that script."""
+    words = re.findall(r"\w+", language.lower())
+    if words and words[0] in _SCRIPTS:
+        return _SCRIPTS[words[0]]
+    return next((spans for spans in _SCRIPTS.values()
+                 if any(_within(char, spans) for char in language)), ())
+
+
+def _within(char: str, spans: tuple[tuple[int, int], ...]) -> bool:
+    return any(low <= ord(char) <= high for low, high in spans)
+
+
+def not_in_the_language(text: str, spans: tuple[tuple[int, int], ...]) -> bool:
+    """Whether the prose of `text` is mostly Latin letters where the founder reads `spans`: at least
+    `REPLY_LATIN_FLOOR` of them, and under `REPLY_SCRIPT_SHARE` of its letters in that script."""
+    prose = _NOT_PROSE.sub(" ", text)
+    latin = sum(1 for char in prose if char.isalpha() and ord(char) <= _LATIN_END)
+    theirs = sum(1 for char in prose if _within(char, spans))
+    return latin >= REPLY_LATIN_FLOOR and theirs < REPLY_SCRIPT_SHARE * (latin + theirs)
+
+
+def _mark(raw: dict[str, Any]) -> str:
+    """Where this chat's reply sent back for its language is marked; "" outside a repository."""
+    common = common_dir(str(raw.get("cwd") or os.getcwd()))
+    chat = re.sub(r"[^\w.-]", "_", str(raw.get("session_id") or ""))
+    return os.path.join(common, TIER_B_DIRNAME, RESTATED_DIR, chat) if common and chat else ""
+
+
+def reply_to_restate(raw: dict[str, Any]) -> str:
+    """The founder's language when the reply this Stop ends on is not in it and should go back, else "".
+
+    Never twice in a row: a Stop after one sent back (`restated`) lets the reply through and forgets the
+    mark, as does one Claude Code already continued (`stop_hook_active`)."""
+    mark = _mark(raw)
+    if not mark:
+        return ""
+    if os.path.exists(mark):
+        with contextlib.suppress(OSError):
+            os.remove(mark)
+        return ""
+    message = raw.get("last_assistant_message")
+    if raw.get("stop_hook_active") or not isinstance(message, str):
+        return ""
+    language = founders_language(str(raw.get("cwd") or ""))
+    spans = script_of(language) if language else ()
+    return language if spans and not_in_the_language(message, spans) else ""
+
+
+def restated(raw: dict[str, Any]) -> None:
+    """Mark this chat's reply as sent back, so its next Stop lets the reply through."""
+    mark = _mark(raw)
+    with contextlib.suppress(OSError):
+        os.makedirs(os.path.dirname(mark), exist_ok=True)
+        with open(mark, "w", encoding="utf-8"):
+            pass
 
 
 # How deep this module reads JSON. `json` reads nesting by recursion and has no depth of its own to set
