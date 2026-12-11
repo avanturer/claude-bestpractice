@@ -26,6 +26,12 @@ Three checks, all pure AST plus git, no model involved:
    Counts per file on the day the check arrived are in `ID_ALLOWLIST`; the list only shrinks: a
    file past its number fails, and so does one under it until its number is lowered.
 
+7. HISTORY (`--history`) — a marker of the plugin's past in a plugin comment or docstring: `used to`
+   after a subject, a plugin version (`2.31.0`; not one after `before`, which bounds the records
+   it reads), a day.month date. A reader needs what the code does now and why. Kept are the
+   markers history in at least 90% of sampled hits; `was`, `measured`, `no longer`, `earlier`
+   were not. Counts per file are in `HISTORY_ALLOWLIST`, which only shrinks, as `--ids`.
+
 4. DEAD REFERENCES (`--refs`) — a backticked snake_case name or `Name.attr` in a plugin
    docstring or in `docs/*.md` that names nothing in `plugin/`, `tools/` or `tests/`: no AST
    name, no identifier-shaped string constant, no file of the repository. A reader acts on the
@@ -439,19 +445,66 @@ def cited_ids(text: str) -> int:
     return count
 
 
-def check_ids(sources: list[tuple[str, str]], allowed: dict[str, int]) -> list[Problem]:
-    """`sources` is (repository-relative path, text) for each plugin file."""
+def _check_counts(counts: list[tuple[str, int]], allowed: dict[str, int], allowlist: pathlib.Path,
+                  what: str, fix: str) -> list[Problem]:
+    """A file past its allowlisted count fails, and so does one under it until its number is lowered."""
     problems: list[Problem] = []
-    for rel, text in sources:
-        count, cap = cited_ids(text), allowed.get(rel, 0)
+    for rel, count in counts:
+        cap = allowed.get(rel, 0)
         if count > cap:
-            problems.append(Problem(pathlib.Path(rel), 0, f"{count} card/decision/issue ids in comments or "
-                                    f"docstrings, {cap} allowed by {ID_ALLOWLIST.name}. Say the reason, "
-                                    "not the id."))
+            problems.append(Problem(pathlib.Path(rel), 0, f"{count} {what} in comments or docstrings, "
+                                    f"{cap} allowed by {allowlist.name}. {fix}"))
         elif count < cap:
-            problems.append(Problem(ID_ALLOWLIST, 0, f"`{rel}` cites {count} ids now: lower its number "
+            problems.append(Problem(allowlist, 0, f"`{rel}` has {count} {what} now: lower its number "
                                     f"from {cap} to {count}" + (" (delete the line)." if not count else ".")))
     return problems
+
+
+def check_ids(sources: list[tuple[str, str]], allowed: dict[str, int]) -> list[Problem]:
+    """`sources` is (repository-relative path, text) for each plugin file."""
+    return _check_counts([(rel, cited_ids(text)) for rel, text in sources], allowed, ID_ALLOWLIST,
+                         "card/decision/issue ids", "Say the reason, not the id.")
+
+
+HISTORY_ALLOWLIST = ROOT / "tools" / "docstring_history_allowlist.txt"
+HISTORY = re.compile(
+    r"(?<=\w )(?<!\bbe )(?<!\bbeen )(?<!\bbeing )(?<!\bis )(?<!\bare )(?<!\bwas )(?<!\bwere )used to\b"
+    r"|(?<!Claude Code )(?<!CLI )(?<!git )(?<!gh )(?<!Python )(?<!Node )(?<!before )(?<!pre-)"
+    r"(?<![\w.])v?\d\.\d{1,2}\.\d{1,2}(?![\w.])"
+    r"|(?<![\w.])(?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])(?:\.20\d\d)?(?![\w.])",
+    re.I,
+)
+_BACKTICKED = re.compile(r"`[^`]*`")
+
+
+def history_texts(text: str) -> list[str]:
+    """Each comment block and docstring of this source as prose: whitespace joined, backticked literals cut."""
+    texts: list[str] = []
+    last = -1
+    for line, comment in real_comments(text):
+        if line == last + 1 and texts:
+            texts[-1] += " " + comment.lstrip("#")
+        else:
+            texts.append(comment.lstrip("#"))
+        last = line
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        tree = ast.Module(body=[], type_ignores=[])
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            texts.append(ast.get_docstring(node, clean=False) or "")
+    return [_BACKTICKED.sub("", " ".join(t.split())) for t in texts if t]
+
+
+def history_markers(text: str) -> int:
+    return sum(len(HISTORY.findall(prose)) for prose in history_texts(text))
+
+
+def check_history(sources: list[tuple[str, str]], allowed: dict[str, int]) -> list[Problem]:
+    return _check_counts([(rel, history_markers(text)) for rel, text in sources], allowed, HISTORY_ALLOWLIST,
+                         "history markers (used to, a version, a date)",
+                         "Say what the code does now and why; the past is in git.")
 
 
 def _plugin_sources() -> list[tuple[str, str]]:
@@ -509,11 +562,16 @@ def main() -> int:
                         help="check plugin docstring sizes against the caps and the allowlist")
     parser.add_argument("--ids", action="store_true",
                         help="check card/decision/issue ids in plugin comments against the allowlist")
+    parser.add_argument("--history", action="store_true",
+                        help="check history markers in plugin comments and docstrings against the allowlist")
     args = parser.parse_args()
 
     if args.ids:
         return _report(check_ids(_plugin_sources(), read_allowlist(ID_ALLOWLIST)),
                        "id problem(s)", "no plugin file cites more ids than its allowlisted count")
+    if args.history:
+        return _report(check_history(_plugin_sources(), read_allowlist(HISTORY_ALLOWLIST)),
+                       "history problem(s)", "no plugin file has more history markers than its allowlisted count")
 
     if args.refs:
         return _report(check_references(), "dead reference(s)", "every backticked name resolves")

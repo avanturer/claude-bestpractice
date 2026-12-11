@@ -1,0 +1,39 @@
+# History markers (`used to` after a subject, a plugin version, a day.month date) in plugin comments and
+# docstrings, per file, on the day tools/check_docstrings.py --history arrived. This list only shrinks: a file
+# past its number fails, and a file under it fails until its number is lowered. Never add a line or raise a number.
+plugin/bin/checkpoint 3
+plugin/bin/claude-bp-doctor 10
+plugin/bin/claude-bp-plan 2
+plugin/bin/evidence-gate 2
+plugin/bin/pr-opened 1
+plugin/bin/pre-tool 5
+plugin/bin/prompt-capture 2
+plugin/bin/session-start 1
+plugin/bin/subagent-brief 1
+plugin/bin/worktree-create 3
+plugin/lib/claude_bestpractice/attempts.py 1
+plugin/lib/claude_bestpractice/background.py 2
+plugin/lib/claude_bestpractice/ci.py 1
+plugin/lib/claude_bestpractice/config.py 2
+plugin/lib/claude_bestpractice/conflicts.py 2
+plugin/lib/claude_bestpractice/defects.py 3
+plugin/lib/claude_bestpractice/discipline.py 2
+plugin/lib/claude_bestpractice/evidence.py 3
+plugin/lib/claude_bestpractice/founder.py 1
+plugin/lib/claude_bestpractice/gitctx.py 2
+plugin/lib/claude_bestpractice/gitpolicy.py 1
+plugin/lib/claude_bestpractice/hookio.py 1
+plugin/lib/claude_bestpractice/hostos.py 1
+plugin/lib/claude_bestpractice/migrate.py 11
+plugin/lib/claude_bestpractice/options.py 1
+plugin/lib/claude_bestpractice/plan.py 5
+plugin/lib/claude_bestpractice/policy.py 1
+plugin/lib/claude_bestpractice/pullrequest.py 10
+plugin/lib/claude_bestpractice/redact.py 1
+plugin/lib/claude_bestpractice/shellcmd.py 1
+plugin/lib/claude_bestpractice/stack.py 1
+plugin/lib/claude_bestpractice/store.py 4
+plugin/lib/claude_bestpractice/upgrade.py 4
+plugin/lib/claude_bestpractice/vouch.py 2
+plugin/lib/claude_bestpractice/witness.py 3
+plugin/lib/claude_bestpractice/worktree.py 6
