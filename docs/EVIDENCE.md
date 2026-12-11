@@ -126,7 +126,7 @@ and the docstring stayed plausible. ⚠
 
 `MEASURED` — live 41-turn session: fresh `input_tokens` was **2 on 39 of 41 turns**, proving the cache
 breakpoint sits at the end of the conversation each turn and that hook `additionalContext` is an
-append. Cache hit rate 95.8 %. `ephemeral_1h_input_tokens` 231,807 versus `ephemeral_5m` 0 on
+append. Cache hit rate 95.8 %. `ephemeral_1h_input_tokens` 231,807 versus `ephemeral_5m_input_tokens` 0 on
 subscription auth.
 
 Derived accumulation model, 1,000-token block, base-input-equivalents: 2,900 / 6,000 / 11,900 at

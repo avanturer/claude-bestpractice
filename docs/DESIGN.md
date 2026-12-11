@@ -75,10 +75,10 @@ Split by **who writes it and what makes it false**:
 
 Route manifest, public-symbol/API surface, dependency inventory, test results, health numbers.
 
-- **Format:** JSON, each file carrying `generated_from_sha` in a header and a `DO NOT EDIT BY HAND`
-  banner.
+- **Format:** JSON, each file carrying in a header the commit it was generated from, and a
+  `DO NOT EDIT BY HAND` banner.
 - **Writers:** generator scripts invoked by pre-commit and cron. Never the agent.
-- **Enforcement:** a hook fails when `generated_from_sha` is not an ancestor of `HEAD` or is more
+- **Enforcement:** a hook fails when that commit is not an ancestor of `HEAD` or is more
   than N commits behind. A stale artifact becomes a build failure rather than a confident wrong
   answer.
 - **Hard exclusion:** none of this is ever restated in prose. Directory trees, tech-stack files and

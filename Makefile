@@ -69,6 +69,7 @@ ratchet:
 
 docs:
 	@$(PY) tools/check_docstrings.py --all
+	@$(PY) tools/check_docstrings.py --refs
 
 # Validates caps, entity anchors and decision records, then refreshes the index. The
 # anchor check is what makes a rename fail loudly instead of leaving the layer

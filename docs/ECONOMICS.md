@@ -60,8 +60,8 @@ definitions, or an MCP server. Corollaries, each a lint or a hook:
 
 Subscription auth gets a **one-hour** cache TTL; drawing on usage credits drops it to **five
 minutes**. The transcript exposes which: on the measured session `ephemeral_1h_input_tokens` was
-231,807 against `ephemeral_5m` at 0. Five-minute writes appearing is still the signal that the
-founder is spending cash and that the reprocessing frequency of every injected token has multiplied
+231,807 against `ephemeral_5m_input_tokens` at 0. Five-minute writes appearing is still the
+signal that the founder is spending cash and that the reprocessing frequency of every injected token has multiplied
 by roughly an order of magnitude.
 
 **Since Claude Code 2.1.243 that drop is a setting, not a verdict.** `promptCacheTtl` and
