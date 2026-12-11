@@ -930,7 +930,7 @@ def main() -> None:
             # What only a run clears is not put to anybody: the run is this Stop's own, below,
             # and a pass the founder's word covers is said as the merge to make (#381, #382).
             said = pullrequest.stop_demand(
-                waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting)))
+                waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting, session_id=event.session_id)))
             if said and not pullrequest.the_sessions_to_clear(blocking):
                 hookio.tell(said + pullrequest.collision_note(ctx, ctx.branch))
         elif lacking is not None and not pullrequest.declined(ctx, opener):
@@ -949,7 +949,7 @@ def main() -> None:
                 subject_paths=[],
             )
             hookio.tell(pullrequest.open_demand(
-                ctx.branch, base, asked, accepted=bool(pullrequest.acceptance(ctx, None))
+                ctx.branch, base, asked, accepted=bool(pullrequest.acceptance(ctx, None, session_id=event.session_id))
             ))
         else:
             # Handed off once, and read by the founder's status line from then on: what blocked
@@ -1164,7 +1164,7 @@ def main() -> None:
         # by it, and nothing else wakes the session to make the merge (#381, #382).
         verified = (paused is None and not at_work and not let_go and not unverified_reason
                     and not narrowed)
-        waiting_merge = (pullrequest.merge_waiting_on_the_run(ctx, ctx.branch)
+        waiting_merge = (pullrequest.merge_waiting_on_the_run(ctx, ctx.branch, event.session_id)
                          if verified and cfg.manage_pull_requests else "")
         if waiting_merge:
             _bump_blocks(ctx, rec, 0)

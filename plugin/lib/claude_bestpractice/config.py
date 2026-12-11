@@ -716,8 +716,14 @@ def clear_switch(ctx: GitContext, key: str) -> None:
 
 
 # A word kept by the chat it was said to (`pool_word`) where no chat was known: one recorded
-# before words were kept so, or from a hook that could not name its chat. Any chat may spend it.
+# before words were kept so, or from a hook that could not name its chat. Any chat may spend it
+# as a `+nopr`. A `+merge`, `+release` or `+migration` with no chat on it is the clone-wide
+# one-use word of before 3.0.0, and covers nothing (decision 0201).
 ANY_CHAT = "yes"
+
+# The words one chat holds and spends, each a token per chat in its value (`pool_word`): a word
+# said to one chat is spent by that chat and by no other (decision 0201, card 0241).
+CHATS_WORDS = (APPROVE_MERGE, APPROVE_RELEASE, APPROVE_MIGRATION)
 
 
 def pool_word(ctx: GitContext, key: str, chat: str) -> None:
@@ -727,6 +733,37 @@ def pool_word(ctx: GitContext, key: str, chat: str) -> None:
         record = box[0] if isinstance(box[0], dict) else {}
         record[key] = " ".join(sorted(set(str(record.get(key) or "").split()) | {chat}))
         box[0] = record
+
+
+def holds_word(ctx: GitContext, key: str, chat: str | None = None) -> bool:
+    """Does `chat` hold the founder's word on `key` (`pool_word`)? With no chat given, does any
+    chat: what a reader that judges no one merge asks. A token naming no chat (`ANY_CHAT`) is
+    nobody's."""
+    held = set((asked_for(ctx, key) or "").split()) - {ANY_CHAT}
+    return bool(held) if chat is None else bool(chat) and chat in held
+
+
+def spend_word(ctx: GitContext, key: str, chat: str) -> None:
+    """Take `chat`'s word on `key` off the record, and leave every other chat's standing."""
+    drop_tokens(ctx, key, {chat})
+
+
+def drop_tokens(ctx: GitContext, key: str, tokens: set[str]) -> bool:
+    """Take `tokens` out of `key`'s value, the key gone with the last of them. Whether any was."""
+    if asked_for(ctx, key) is None:
+        return False
+    with store.guarded_json(store.tier_b(ctx, SWITCH_REQUESTS), default={}) as box:
+        record = box[0] if isinstance(box[0], dict) else {}
+        held = str(record.get(key) or "").split()
+        left = [token for token in held if token not in tokens]
+        if len(left) == len(held):
+            return False
+        if left:
+            record[key] = " ".join(left)
+        else:
+            record.pop(key, None)
+        box[0] = record
+    return True
 
 
 def spell(value: Any) -> str:
