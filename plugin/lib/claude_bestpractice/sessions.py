@@ -1030,10 +1030,9 @@ def settled_at(ctx: GitContext, session_id: str) -> float:
 def settled_since(ctx: GitContext, rec: SessionRecord) -> bool:
     """Has a turn of `rec`'s chat ended with none of its agents at work since `rec` last wrote?
 
-    The record an agent's tool calls leave in its tree names the chat's CLI and reads live for
-    as long as that CLI runs. A settle after its last write says the agent reported back; the
-    chat's own Stop in that tree writes the record after settling, so never reads as one (card
-    0179).
+    The record an agent's tool calls leave in its tree names the chat's CLI and reads live while
+    that CLI runs. A settle after its last write says the agent reported back; the chat's own
+    Stop there writes the record after settling, so never reads as one (card 0179).
 
     Read off the Stop of the transcript that adopted `rec` (`subagents.settled_at`): a `claude -p`
     child inherits the chat's session id, and its settle on the shared record made an agent still
