@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Test fixtures: the template repository turns off git auto-maintenance and auto-gc, so no detached `git maintenance run` writes into it while tests copy it (card 0253, release run 48874398992).
+
 ## v3.3.0
 
 - Ten repairs past 30 days (0005, 0013–0015, 0017, 0019–0023) retired: setup brings an old clone to their end state, and a session start does once on a clone that missed it; decision 0168 amended.
