@@ -4,7 +4,7 @@ Every call whose behaviour differs on Windows goes through here: replacing and r
 another process may hold open, asking whether a pid is alive, signalling a process, reading
 `/proc`, loading `kernel32`, and the environment a sandboxed child runs in. Written at each call
 site, every Windows fix reached the site it was reported at and the next site shipped the same
-defect: `store._pid_alive` had Windows' own probe while `sessions.pid_alive` called every pid
+defect: the store's own pid probe had Windows' while `sessions.pid_alive` called every pid
 alive there, and `atomic_write` retried nothing where nine other replaces did not either.
 
 `tests/test_hostos.py` fails on `os.replace`, `os.rename`, `os.kill`, `os.killpg`, `ctypes`, a
