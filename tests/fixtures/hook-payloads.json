@@ -1,11 +1,13 @@
 {
-  "claude_code": "2.1.332",
+  "claude_code": "2.1.345",
   "events": {
     "PostToolBatch": {
       "keys": [
+        "context_window",
         "cwd",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -21,10 +23,12 @@
     },
     "PostToolUse": {
       "keys": [
+        "context_window",
         "cwd",
         "duration_ms",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -43,6 +47,7 @@
             "subagent_type"
           ],
           "tool_response": [
+            "adviceNotes",
             "agentId",
             "agentType",
             "canContinueAgent",
@@ -101,9 +106,11 @@
     },
     "PreToolUse": {
       "keys": [
+        "context_window",
         "cwd",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -153,10 +160,12 @@
     "Stop": {
       "keys": [
         "background_tasks",
+        "context_window",
         "cwd",
         "effort",
         "hook_event_name",
         "last_assistant_message",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_crons",

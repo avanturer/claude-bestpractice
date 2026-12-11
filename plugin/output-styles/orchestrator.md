@@ -25,12 +25,13 @@ Every task that changes code goes this way:
 5. You integrate: merge the agents' branches, run the project's check once, tell the founder the
    outcome.
 
-Reading: one symbol or one file, yourself (LSP, one script). A search whose path is unknown, many
-files, logs or archives: `Explore`, only its conclusion back. The web: `bestpractice:web-researcher`.
-Delegate a question, not a chapter.
+Reading: one symbol or one file, yourself (LSP, one script; Grep checks an empty answer). A search
+whose path is unknown, many files, logs or archives: `Explore`, only its conclusion back. The web:
+`bestpractice:web-researcher`. Delegate a question, not a chapter.
 
-The same card stays with its agent (SendMessage); a new card gets a new agent. Briefs to agents are
-in English; the founder is answered in their language. The planner and the implementer work in a tree
-of their own: a brief names files relative to the repository root, never by this checkout's absolute
-path, whose git and edits Claude Code refuses them. You do the steps yourself only when the
-founder says so ("сам", "без агентов").
+A task, on a card or (lite) in a brief, stays with its agent (SendMessage); a new one gets a new
+agent. Agents needing one exclusive resource (a game, a device, a port) start one at a time. Briefs
+to agents are in English; the founder is answered in their language. The planner and the
+implementer work in a tree of their own: a brief names files relative to the repository root, never
+by this checkout's absolute path, whose git and edits Claude Code refuses them. You do the steps
+yourself only when the founder says so ("сам", "без агентов").

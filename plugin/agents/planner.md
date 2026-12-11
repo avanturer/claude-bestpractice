@@ -20,10 +20,12 @@ where one is defined, who uses it, its type — read through `LSP`, one of your 
 is `operation` (`goToDefinition`, `findReferences`, `hover`, `incomingCalls`, …), `filePath`,
 `line` and `character`, the last two 1-based. Call it as you call any tool, or from a script as
 `tools.LSP({operation, filePath, line, character})`. It is loaded already: no tool search finds it
-and none is needed, whatever a rule says. A fresh server's first answer can be short — few
-references, a definition that is the import line — so ask again before concluding; an error is
-said, and Grep takes over. The rest you read with scripts whose printed output is all that enters
-your context.
+and none is needed, whatever a rule says. An empty answer proves nothing — no references, no
+call hierarchy item, no server for a file without an extension, an empty hover, a definition that
+is the import line: ask once more at the definition line, and if it is still empty, Grep the name
+and Grep decides. Never write "unused", "no other callers" or "safe to rename" from an empty LSP
+answer. An error is said, and Grep takes over. The rest you read with scripts whose printed output
+is all that enters your context.
 
 ## Method
 
@@ -70,4 +72,4 @@ your context.
 
 The card the spec is on, your branch and its head commit, the criterion-to-test map, the command
 that runs the tests and its failing output, the assumptions with their defaults, and the LSP calls
-made, or the error that stopped them. Nothing else.
+made, each empty answer and the Grep that checked it, or the error that stopped them. Nothing else.
