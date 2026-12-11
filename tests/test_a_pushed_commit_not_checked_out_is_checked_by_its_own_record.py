@@ -45,3 +45,42 @@ class TestAPushedCommitThatIsNotHead(PushCheckCase):
         pushed = self.push_other_from_main()
         self.assertEqual(0, pushed.returncode, pushed.stdout + pushed.stderr)
         self.assertEqual(["check"], self.counted(), "the check ran on a tree the push does not carry")
+
+
+class TestAPushedRefAtHeadsTree(PushCheckCase):
+    """A ref counts as at HEAD by its tree, not its object: what the check runs on is the tree."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.makefile("check:\n" + self.counts("check"))
+
+    def test_an_annotated_tag_at_head_is_pushed_on_this_trees_check(self):
+        git(["tag", "-a", "v1", "-m", "v1"], self.repo)
+        pushed = subprocess.run(["git", "push", "origin", "v1"], capture_output=True, text=True,
+                                cwd=str(self.repo), timeout=180)
+        self.assertEqual(0, pushed.returncode, pushed.stdout + pushed.stderr)
+        self.assertEqual(["check"], self.counted())
+
+    def test_a_commit_with_heads_tree_is_pushed_on_this_trees_check(self):
+        git(["branch", "other"], self.repo)
+        git(["checkout", "-q", "other"], self.repo)
+        git(["commit", "-q", "--allow-empty", "-m", "same tree"], self.repo)
+        git(["checkout", "-q", "main"], self.repo)
+        pushed = subprocess.run(["git", "push", "origin", "other:other"], capture_output=True,
+                                text=True, cwd=str(self.repo), timeout=180)
+        self.assertEqual(0, pushed.returncode, pushed.stdout + pushed.stderr)
+        self.assertEqual(["check"], self.counted())
+
+
+class TestASupersededGreenStillCounts(PushCheckCase):
+    def test_a_commit_green_before_the_branch_moved_on_goes(self):
+        """The branch's latest green is of a later commit; the pushed one's own green is on record."""
+        self.makefile("check:\n" + self.counts("check"))
+        for name in ("a", "b"):
+            self.write(f"{name}.txt", name)
+            self.commit(name)
+            self.assertEqual(0, self.cli("run").returncode)
+        pushed = subprocess.run(["git", "push", "origin", "HEAD~1:refs/heads/main"],
+                                capture_output=True, text=True, cwd=str(self.repo), timeout=180)
+        self.assertEqual(0, pushed.returncode, pushed.stdout + pushed.stderr)
+        self.assertEqual(["check", "check"], self.counted(), "the check ran again")

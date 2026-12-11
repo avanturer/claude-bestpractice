@@ -262,11 +262,21 @@ fi
 # Pushed from a tree at another commit, a correct commit was refused over this tree's failure,
 # and a green of this tree would let an unchecked one through. Such a commit goes
 # only on a green of the push's check on record for its own tree, and is never checked out here.
-_cbp_head="$(git rev-parse --verify --quiet HEAD 2>/dev/null || true)"
+# At HEAD means HEAD's tree, peeled: an annotated tag at HEAD, or a commit with HEAD's tree, is
+# what the check below runs on. Where this plugin's copy is gone, no record can be read, and the
+# check runs on this tree as it did before, saying so.
+_cbp_head="$(git rev-parse --verify --quiet 'HEAD^{{tree}}' 2>/dev/null || true)"
 _cbp_at_head=""
 while read -r _cbp_local _cbp_sha _cbp_rest; do
     case "$_cbp_sha" in *[!0]*) ;; *) continue ;; esac
-    if [ "$_cbp_sha" = "$_cbp_head" ]; then
+    if [ "$(git rev-parse --verify --quiet "$_cbp_sha^{{tree}}" 2>/dev/null || true)" = "$_cbp_head" ] \
+        && [ -n "$_cbp_head" ]; then
+        _cbp_at_head=1
+        continue
+    fi
+    if [ -z "$_cbp_plugin" ]; then
+        echo "claude-bestpractice: this plugin's copy is gone, so no green on record for $_cbp_local" >&2
+        echo "can be read; the push's check runs on this tree, which is not that commit's." >&2
         _cbp_at_head=1
         continue
     fi
@@ -456,8 +466,8 @@ def green_covers_commit(ctx: GitContext, commit: str, ref: str, check: list[str]
     tree = _run(["rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}"], ctx.worktree_root,
                 check=False).strip()
     branches = [ref.removeprefix("refs/heads/")] if ref.startswith("refs/heads/") else []
-    return bool(tree) and any(evidence.green_covers_tree(ctx, branch, command=check, tree=tree)
-                              for branch in [*branches, ctx.branch])
+    return any(evidence.push_check_passed_on(ctx, tree, check, branch)
+               for branch in [*branches, ctx.branch])
 
 
 def hook_body(ctx: GitContext | None = None) -> str:
