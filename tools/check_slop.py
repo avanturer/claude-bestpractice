@@ -37,8 +37,9 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 
-# Sibling module; `tools/` is on sys.path because these run as scripts from there.
+# Sibling modules; `tools/` is on sys.path because these run as scripts from there.
 import _scope
+from check_docstrings import read_allowlist
 
 BUDGET_FILE = ".claude/claude-bestpractice/slop-budget.json"
 
@@ -54,6 +55,13 @@ DEFAULT_BUDGETS = {
 }
 
 MAX_FUNCTION_LINES = 60
+# The p99 length, def line to last line, of the functions in plugin/lib and plugin/bin when the cap was
+# set; those over it carried several times the fix commits of the rest. LENGTH_ALLOWLIST holds the
+# functions already over it, each with its length: one new or unlisted over the cap fails, a listed one
+# may not grow and must have its number lowered when it shrinks.
+FUNCTION_LENGTH_CAP = 53
+LENGTH_ALLOWLIST = "tools/function_length_allowlist.txt"
+LENGTH_SCOPE = ("plugin/lib/", "plugin/bin/")
 MAX_COMPLEXITY = 10
 MAX_PARAMS = 5
 DUPLICATE_WINDOW = 6
@@ -208,6 +216,54 @@ def python_scripts(paths: list[str] | None) -> list[pathlib.Path]:
             continue
         if first.startswith(b"#!") and b"python" in first:
             out.append(path)
+    return out
+
+
+def function_lengths(rel: str, tree: ast.AST) -> dict[str, tuple[int, int]]:
+    """{"<rel>::<qualname>": (lines, line)} for every function, nested ones and those under an `if` included."""
+    out: dict[str, tuple[int, int]] = {}
+
+    def walk(node: ast.AST, prefix: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                key = f"{rel}::{prefix}{child.name}"
+                out[key] = max(out.get(key, (0, 0)), ((child.end_lineno or child.lineno) - child.lineno + 1,
+                                                      child.lineno))
+                walk(child, f"{prefix}{child.name}.")
+            else:
+                walk(child, f"{prefix}{child.name}." if isinstance(child, ast.ClassDef) else prefix)
+
+    walk(tree, "")
+    return out
+
+
+def check_lengths(lengths: dict[str, tuple[int, int]], allowed: dict[str, int]) -> list[Finding]:
+    found: list[Finding] = []
+    for key, (lines, line) in sorted(lengths.items()):
+        rel, _, name = key.partition("::")
+        cap = allowed.get(key, FUNCTION_LENGTH_CAP)
+        if lines > cap:
+            found.append(Finding("long_function", rel, line, f"{name} is {lines} lines, " + (
+                f"past the {cap} {LENGTH_ALLOWLIST} allows" if key in allowed else
+                f"cap {FUNCTION_LENGTH_CAP}") + ": split it where it does two things."))
+        elif key in allowed and lines < cap:
+            found.append(Finding("long_function", LENGTH_ALLOWLIST, 0, f"{key} is {lines} lines now: " + (
+                "delete its line." if lines <= FUNCTION_LENGTH_CAP else f"lower its number from {cap} to {lines}.")))
+    for key in sorted(set(allowed) - set(lengths)):
+        found.append(Finding("long_function", LENGTH_ALLOWLIST, 0, f"{key} is gone: delete its line."))
+    return found
+
+
+def plugin_function_lengths(paths: list[pathlib.Path]) -> dict[str, tuple[int, int]]:
+    out: dict[str, tuple[int, int]] = {}
+    for path in paths:
+        rel = path.relative_to(ROOT).as_posix()
+        if not rel.startswith(LENGTH_SCOPE):
+            continue
+        try:
+            out.update(function_lengths(rel, ast.parse(path.read_text(encoding="utf-8"))))
+        except (OSError, SyntaxError, UnicodeDecodeError):
+            continue
     return out
 
 
@@ -458,6 +514,14 @@ def main() -> int:
         counts["compat_shims"] = 0
 
     observed = {key: counts.get(key, 0) for key in DEFAULT_BUDGETS}
+
+    if args.all and not args.ratchet:
+        lengths = check_lengths(plugin_function_lengths(files + scripts), read_allowlist(ROOT / LENGTH_ALLOWLIST))
+        if lengths:
+            print(f"slop: {len(lengths)} function length problem(s), cap {FUNCTION_LENGTH_CAP} lines")
+            for finding in lengths:
+                print(f"  {finding}")
+            return 1
 
     if args.ratchet:
         save_budgets(observed)

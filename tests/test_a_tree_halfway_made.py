@@ -166,12 +166,12 @@ class TestANumberKeptPerBranch(RepoCase):
 
 # Repairs that read every tree of the clone, by the step `_REPAIRS` runs and what it reads.
 _EVERY_TREE = (
-    ("0005", lambda ctx: migrate._trees_that_still_prompt(ctx, worktree.home_of(ctx))),
+    ("settle: 0005 0013 0014 0015 0017 0019 0020 0021 0022 0023", migrate._settle),
     ("0025", migrate._carry_checkpoints_out_of_trees),
     ("0046", migrate._carry_attempts_out_of_trees),
     ("0048", migrate._refresh_what_pull_requests_are_blocked_by),
     ("0081", migrate._put_back_attempts_0046_took),
-    ("0019 0021 0030 0033 0038 0051", migrate._trees_of),
+    ("0030 0033 0038 0051", migrate._trees_of),
 )
 
 

@@ -697,6 +697,44 @@ def _weigh_the_suite(ctx, spent_before: float, ran) -> None:
                 f"CPU-seconds; card {filed} is on the board to make it cheaper.\n")
 
 
+class Stop:
+    """One Stop as the rules read it, and what a rule found that a later one reads.
+
+    Each rule in RULES takes it, in order. A rule decides by ending the process (`_allow`,
+    `hookio.tell`, `hookio.emit_silent`, `hookio.block`); one that returns leaves the turn to the
+    rules after it.
+    """
+
+    def __init__(self, event, ctx, cfg, shell: str, stopped_at: float, listening) -> None:
+        self.event, self.ctx, self.cfg, self.shell = event, ctx, cfg, shell
+        self.stopped_at, self.listening = stopped_at, listening
+        self.opener = str(event.raw.get("session_id") or "")
+        # Set by the rules that read them, before any rule after them asks.
+        self.rec: sessions.SessionRecord | None = None
+        self.blocked = 0
+        self.everything: list = []
+        self.changed: list = []
+        self.paused = None
+        self.unspared = None
+        self.at_work: list[str] = []
+        self.handing_off = False
+        self.must_pass: list = []
+        self.floor = ""
+        self.seen = ""
+        self.written: list[str] = []
+        self.problems: list[str] = []
+        self.owed_by_a_finish = False
+        self.said = ""
+        self.let_go = False
+        self.unverified_reason = ""
+        # Whether the founder typed while a suite ran, which stopped it: no verdict, either way.
+        self.cut_short = False
+        self.narrowed = False
+        self.verdict = None
+        self.reason = ""
+        self.tree = ""
+
+
 def main() -> None:
     event = hookio.read_event()
     # The moment of this Stop, before anything slow: what `background_tasks` lists is what ran
@@ -718,8 +756,14 @@ def main() -> None:
     shell = event.cwd or os.getcwd()
     ctx = worktree.working_context(hookio.repo(shell), event.session_id)
     cfg = config.load(ctx)
-    opener = str(event.raw.get("session_id") or "")
+    stop = Stop(event, ctx, cfg, shell, stopped_at, listening)
+    # In order; the rule that decides ends the process, and the last one always decides.
+    for rule in RULES:
+        rule(stop)
 
+
+def switched_off(stop: Stop) -> None:
+    ctx = stop.ctx
     # Off means off, and it has to mean it in the gate that refuses a FINISH as much as in
     # the one that refuses a write — a plugin switched off that still holds the turn open
     # is not switched off (#215). Before the session record is touched, so a founder who
@@ -728,15 +772,26 @@ def main() -> None:
     if not standing_down:
         sys.stderr.write(f"claude-bestpractice: standing down — {why}.\n")
         hookio.emit_silent()
+
+
+def note_the_stop(stop: Stop) -> None:
+    ctx, event, stopped_at = stop.ctx, stop.event, stop.stopped_at
     # What still runs for this chat, by Claude Code's own list, kept for the readers of the
     # transcript no Stop reaches: a merge closing cards, a compaction naming the agents. An agent
     # this list leaves out has ended, though its notification never reached the transcript.
     with contextlib.suppress(Exception):
         subagents.note_the_stop(ctx, event.session_id, event.raw.get("background_tasks"), stopped_at,
                                 event.transcript_path)
-    if config.profile(ctx) == config.LITE:
-        _end_the_turn_under_lite(ctx, cfg, event, opener, shell)
 
+
+def under_lite(stop: Stop) -> None:
+    ctx = stop.ctx
+    if config.profile(ctx) == config.LITE:
+        _end_the_turn_under_lite(ctx, stop.cfg, stop.event, stop.opener, stop.shell)
+
+
+def pull_requests_named(stop: Stop) -> None:
+    ctx, event, cfg = stop.ctx, stop.event, stop.cfg
     # The pull requests the message that ended this turn names, which is what the founder's
     # next `+merge` answers. Noted first, before anything slow: they may answer while this runs,
     # and the moment it is noted is what places it before their word (#295).
@@ -745,20 +800,30 @@ def main() -> None:
         if isinstance(message, str) and message:
             pullrequest.note_named(ctx, event.session_id, message)
 
+
+def the_record(stop: Stop) -> None:
+    ctx, event = stop.ctx, stop.event
     # Re-registered rather than allowed when missing: a missing record used to mean "finish
     # freely", which made the whole evidence requirement removable with `rm`. And stamped
     # with this CLI where the record is the chat's past, before this turn is written to it
     # as the old process's (`sessions.own_record`, #312).
     rec = sessions.own_record(ctx, event.session_id, event.transcript_path)
     # A session that went on to another branch is measured from where that one left the trunk.
-    rec = sessions.follow_the_branch(ctx, rec)
+    stop.rec = sessions.follow_the_branch(ctx, rec)
 
 
+def the_turn(stop: Stop) -> None:
+    ctx, rec, cfg = stop.ctx, stop.rec, stop.cfg
     # stop_hook_active means "this turn already blocked once". Allowing on it made the gate fire
     # once per turn; it bounds the LOOP, not the check: verification still runs, and only the
     # escalation ceiling ends the turn.
-    blocked = _blocks(rec)
-    everything, changed = _the_changes(ctx, rec, cfg)
+    stop.blocked = _blocks(rec)
+    stop.everything, stop.changed = _the_changes(ctx, rec, cfg)
+
+
+def a_pause_or_agents_at_work(stop: Stop) -> None:
+    ctx, event, rec, opener = stop.ctx, stop.event, stop.rec, stop.opener
+    changed, blocked = stop.changed, stop.blocked
     # Asked before the ceiling: a turn that ends on a pause is not a finish, and the ceiling
     # would let it go UNVERIFIED.
     paused = _ends_on_a_pause(ctx, rec, changed, event.transcript_path)
@@ -772,6 +837,12 @@ def main() -> None:
     # And a pause keeps the agents it stops, for the card to say which to resume (decision 0082).
     if paused is not None:
         _keep_the_pauses_agents(ctx, event, rec, paused, opener)
+    stop.paused, stop.unspared, stop.at_work = paused, unspared, at_work
+
+
+def the_ceiling_in_the_loop(stop: Stop) -> None:
+    ctx, event, rec, cfg, opener, shell = stop.ctx, stop.event, stop.rec, stop.cfg, stop.opener, stop.shell
+    blocked, paused, at_work = stop.blocked, stop.paused, stop.at_work
     if event.stop_hook_active and blocked >= evidence.MAX_CONSECUTIVE_BLOCKS and paused is None \
             and not at_work:
         # Both ceiling exits describe the same outcome, and this is the one that fires in
@@ -781,97 +852,123 @@ def main() -> None:
         _bump_blocks(ctx, rec, 0, transcript_path=event.transcript_path)
         sys.stderr.write("claude-bestpractice: finishing UNVERIFIED — continuation ceiling reached.\n")
         _allow(ctx, rec, cfg, opener, shell, transcript_path=event.transcript_path)
+
+
+def pull_request_obligations(stop: Stop) -> None:
+    ctx, event, cfg, opener = stop.ctx, stop.event, stop.cfg, stop.opener
     # A pull request this session opened and walked away from. Checked before an empty change
     # list lets the turn go: that is exactly the turn it happens in.
     # Raised at most ONCE per pull request, the hand-off written before the block, so ignoring,
     # crashing or hitting the ceiling never meets it twice; then the board carries it. Not while
     # its agents work: the work it carries is unfinished. A hand-off Stop runs the whole suite,
     # since the merge waits on its answer.
-    handing_off = False
-    if cfg.manage_pull_requests and not at_work:
-        # Before the record is read: a merge this gate did not perform (website, another clone, an
-        # undeclined shell line) leaves the obligation OPEN (#205). The trunk settles first; then the
-        # Stop asks GitHub by number, at most once, about one open numbered record the trunk left
-        # unsettled, and only MERGED settles (card 0124). Session start and status line reconcile
-        # but never ask.
-        pullrequest.reconcile(ctx, ctx.branch)
-        pullrequest.ask_github_once(ctx)
-        # A pull request opened in a call Claude Code put in the background left no number for
-        # the hook to read; without one the founder's word cannot name it.
-        pullrequest.learn_missing_number(ctx, ctx.branch)
-        # Asked before the record is read as well, because a pull request GitHub has for
-        # this branch is recorded by the asking — and is then the one waiting below. It is
-        # how an open draft opened elsewhere stopped being "no pull request" (#239).
-        lacking = pullrequest.missing(ctx, event.session_id)
-        waiting = pullrequest.unhanded(ctx, ctx.branch)
-        # Nothing on GitHub yet: no pull request to merge, and none to report as blocked.
-        if waiting is not None and pullrequest.not_on_github_yet(ctx, waiting):
-            waiting = None
-        # What a reviewer sent to the background replied, heard by no hook, is in the way of
-        # the pull request the status line would otherwise call ready (#426).
-        mergecheck.hear_the_reviews(ctx, event.transcript_path)
-        if waiting is not None or lacking is not None:
-            # Whether the founder's word covers it decides what the demand says, and a word
-            # they sent while the session worked reached no hook: read it back first (#251).
-            founder.catch_up(ctx, event.session_id, event.transcript_path)
-        if waiting is not None:
-            handing_off = True
-            blocking = pullrequest.blockers(ctx, str(waiting.get("base") or "main"),
-                                            session_id=event.session_id)
-            pullrequest.hand_off(ctx, waiting, blocking, event.session_id)
-            pullrequest.post_hand_off(ctx, ctx.branch, blocking, rec.session_id)
-            # What only a run clears is not put to anybody: the run is this Stop's own, below,
-            # and a pass the founder's word covers is said as the merge to make (#381, #382).
-            said = pullrequest.stop_demand(
-                waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting, session_id=event.session_id)))
-            if said and not pullrequest.the_sessions_to_clear(blocking):
-                hookio.tell(said + pullrequest.collision_note(ctx, ctx.branch))
-        elif lacking is not None and not pullrequest.declined(ctx, opener):
-            # Finished work that never became a pull request, where the founder's `+nopr` in
-            # this chat on this branch did not say none is wanted (decision 0128). Same budget
-            # as the demand above — one interruption, marked before it is raised, so a session
-            # that ignores it or dies does not meet it again.
-            base, asked = lacking
-            pullrequest.note_demand(ctx, ctx.branch)
-            board.add_open_item(
-                ctx,
-                item_id=f"{pullrequest.MISSING_ITEM}{ctx.branch}-{int(time.time())}",
-                text=f"NO PULL REQUEST for finished work on {ctx.branch}",
-                branch=ctx.branch,
-                session_id=rec.session_id,
-                subject_paths=[],
-            )
-            hookio.tell(pullrequest.open_demand(
-                ctx.branch, base, asked, accepted=bool(pullrequest.acceptance(ctx, None, session_id=event.session_id))
-            ))
-        else:
-            # Handed off once, and read by the founder's status line from then on: what blocked
-            # it then said "blocked" over a pull request nothing stood in the way of (#309).
-            pullrequest.refresh_blockers(ctx, ctx.branch)
-            # A finding that reached its list since then — a reviewer's newer blocking verdict —
-            # is said once, so the founder's `+merge` after it is a word on it (#508).
-            newer = pullrequest.tell_the_newly_listed(ctx, ctx.branch, event.session_id)
-            if newer:
-                hookio.tell(newer + pullrequest.collision_note(ctx, ctx.branch))
+    if not cfg.manage_pull_requests or stop.at_work:
+        return
+    # Before the record is read: a merge this gate did not perform (website, another clone, an
+    # undeclined shell line) leaves the obligation OPEN (#205). The trunk settles first; then the
+    # Stop asks GitHub by number, at most once, about one open numbered record the trunk left
+    # unsettled, and only MERGED settles (card 0124). Session start and status line reconcile
+    # but never ask.
+    pullrequest.reconcile(ctx, ctx.branch)
+    pullrequest.ask_github_once(ctx)
+    # A pull request opened in a call Claude Code put in the background left no number for
+    # the hook to read; without one the founder's word cannot name it.
+    pullrequest.learn_missing_number(ctx, ctx.branch)
+    # Asked before the record is read as well, because a pull request GitHub has for
+    # this branch is recorded by the asking — and is then the one waiting below. It is
+    # how an open draft opened elsewhere stopped being "no pull request" (#239).
+    lacking = pullrequest.missing(ctx, event.session_id)
+    waiting = pullrequest.unhanded(ctx, ctx.branch)
+    # Nothing on GitHub yet: no pull request to merge, and none to report as blocked.
+    if waiting is not None and pullrequest.not_on_github_yet(ctx, waiting):
+        waiting = None
+    # What a reviewer sent to the background replied, heard by no hook, is in the way of
+    # the pull request the status line would otherwise call ready (#426).
+    mergecheck.hear_the_reviews(ctx, event.transcript_path)
+    if waiting is not None or lacking is not None:
+        # Whether the founder's word covers it decides what the demand says, and a word
+        # they sent while the session worked reached no hook: read it back first (#251).
+        founder.catch_up(ctx, event.session_id, event.transcript_path)
+    if waiting is not None:
+        _hand_off(stop, waiting)
+    elif lacking is not None and not pullrequest.declined(ctx, opener):
+        _demand_a_pull_request(stop, lacking)
+    else:
+        _refresh_what_blocks_it(stop)
 
-    if not changed:
-        _allow(ctx, rec, cfg, opener, shell, at_work, transcript_path=event.transcript_path)
 
+def _hand_off(stop: Stop, waiting: dict) -> None:
+    ctx, event, rec = stop.ctx, stop.event, stop.rec
+    stop.handing_off = True
+    blocking = pullrequest.blockers(ctx, str(waiting.get("base") or "main"),
+                                    session_id=event.session_id)
+    pullrequest.hand_off(ctx, waiting, blocking, event.session_id)
+    pullrequest.post_hand_off(ctx, ctx.branch, blocking, rec.session_id)
+    # What only a run clears is not put to anybody: the run is this Stop's own, below,
+    # and a pass the founder's word covers is said as the merge to make (#381, #382).
+    said = pullrequest.stop_demand(
+        waiting, blocking, accepted=bool(pullrequest.acceptance(ctx, waiting, session_id=event.session_id)))
+    if said and not pullrequest.the_sessions_to_clear(blocking):
+        hookio.tell(said + pullrequest.collision_note(ctx, ctx.branch))
+
+
+def _demand_a_pull_request(stop: Stop, lacking: tuple) -> None:
+    ctx, event, rec = stop.ctx, stop.event, stop.rec
+    # Finished work that never became a pull request, where the founder's `+nopr` in
+    # this chat on this branch did not say none is wanted (decision 0128). Same budget
+    # as the demand above — one interruption, marked before it is raised, so a session
+    # that ignores it or dies does not meet it again.
+    base, asked = lacking
+    pullrequest.note_demand(ctx, ctx.branch)
+    board.add_open_item(
+        ctx,
+        item_id=f"{pullrequest.MISSING_ITEM}{ctx.branch}-{int(time.time())}",
+        text=f"NO PULL REQUEST for finished work on {ctx.branch}",
+        branch=ctx.branch,
+        session_id=rec.session_id,
+        subject_paths=[],
+    )
+    hookio.tell(pullrequest.open_demand(
+        ctx.branch, base, asked, accepted=bool(pullrequest.acceptance(ctx, None, session_id=event.session_id))
+    ))
+
+
+def _refresh_what_blocks_it(stop: Stop) -> None:
+    ctx, event = stop.ctx, stop.event
+    # Handed off once, and read by the founder's status line from then on: what blocked
+    # it then said "blocked" over a pull request nothing stood in the way of (#309).
+    pullrequest.refresh_blockers(ctx, ctx.branch)
+    # A finding that reached its list since then — a reviewer's newer blocking verdict —
+    # is said once, so the founder's `+merge` after it is a word on it (#508).
+    newer = pullrequest.tell_the_newly_listed(ctx, ctx.branch, event.session_id)
+    if newer:
+        hookio.tell(newer + pullrequest.collision_note(ctx, ctx.branch))
+
+
+def nothing_changed(stop: Stop) -> None:
+    if not stop.changed:
+        _allow(stop.ctx, stop.rec, stop.cfg, stop.opener, stop.shell, stop.at_work,
+               transcript_path=stop.event.transcript_path)
+
+
+def what_must_pass(stop: Stop) -> None:
+    ctx, rec, cfg, changed = stop.ctx, stop.rec, stop.cfg, stop.changed
     # Which suites answer for these files. In a single-project repository this is the one
     # command the repository has always had; in a repository with two projects it is only
     # the suites the diff reaches, so a mobile-only branch is no longer refused over a
     # backend test it never touched (#206).
-    must_pass = suites.for_changes(ctx, cfg, changed)
+    stop.must_pass = suites.for_changes(ctx, cfg, changed)
     # Where the diff is measured from, once: the stubs are judged against it too, and the
     # tree this Stop saw is named by it.
-    floor = authored_floor(ctx, rec.baseline_commit) if rec.baseline_commit else ""
-    seen = _seen(ctx, floor, changed)
+    stop.floor = floor = authored_floor(ctx, rec.baseline_commit) if rec.baseline_commit else ""
+    stop.seen = _seen(ctx, floor, changed)
     # What the session wrote itself, asked once for the two checks that judge its writing: the
     # board and the unfinished work. The suite still runs over all of `changed`.
-    written = _written_here(ctx, rec, changed)
+    stop.written = _written_here(ctx, rec, changed)
 
-    problems: list[str] = []
 
+def unanswered_questions(stop: Stop) -> None:
+    ctx, rec, problems = stop.ctx, stop.rec, stop.problems
     # A question a sibling put to this session, unanswered. The same shape as an open pull
     # request: something somebody is waiting on that the session can otherwise walk straight
     # past, so it is refused at the finish rather than mentioned. The escalation ceiling
@@ -888,6 +985,11 @@ def main() -> None:
             "the others learn to work around."
         )
 
+
+def the_cards(stop: Stop) -> None:
+    ctx, rec, cfg, problems = stop.ctx, stop.rec, stop.cfg, stop.problems
+    at_work, everything, written = stop.at_work, stop.everything, stop.written
+    paused, unspared, opener = stop.paused, stop.unspared, stop.opener
     if cfg.require_task:
         from claude_bestpractice import plan
 
@@ -927,94 +1029,118 @@ def main() -> None:
             # the founder, who accepted the work with the merge (decision 0010).
             problems.append(plan.closure_demand(owed))
 
+
+def new_dependencies(stop: Stop) -> None:
+    ctx, rec, changed = stop.ctx, stop.rec, stop.changed
     # A new dependency is one line to the session, once, and never what keeps the turn open.
     with contextlib.suppress(Exception):
         options.note_added(ctx, rec, changed)
 
+
+def unfinished_work(stop: Stop) -> None:
+    ctx, rec, cfg, written, floor = stop.ctx, stop.rec, stop.cfg, stop.written, stop.floor
+    paused, at_work = stop.paused, stop.at_work
     # What only a finish owes — nothing left unfinished, the suite green on the tree and on
     # the commit — is not asked of a turn that ends on a pause, which claims nothing is done.
     # Each still holds when the card is claimed again and finished.
-    owed_by_a_finish = False
     if cfg.block_unfinished_work and paused is None and not at_work:
         unfinished = discipline.introduced(ctx, written, rec.baseline_commit, floor)
         if unfinished:
-            problems.append(discipline.render(unfinished))
-            owed_by_a_finish = True
+            stop.problems.append(discipline.render(unfinished))
+            stop.owed_by_a_finish = True
 
+
+def said_when_let_go(stop: Stop) -> None:
+    rec, seen = stop.rec, stop.seen
     # What a block would say before any suite has run. Over a tree already let go, the suite
     # is not run again; and where this is ALSO what the gate said when it let it go, there is
     # nothing new to refuse either.
-    said = "\n\n".join(problems)
-    let_go = _let_go_already(rec, seen)
+    stop.said = said = "\n\n".join(stop.problems)
+    stop.let_go = let_go = _let_go_already(rec, seen)
     if let_go and _as_remembered(said) == rec.tool_signatures.get(LET_GO_SAID):
-        problems = []
+        stop.problems = []
 
-    unverified_reason = ""
+
+def run_the_suite(stop: Stop) -> None:
+    ctx, rec, changed, problems = stop.ctx, stop.rec, stop.changed, stop.problems
+    if stop.let_go or stop.paused is not None or stop.at_work:
+        return
+    verdict = stop.verdict = _the_verdict(stop)
+    narrowed = stop.narrowed
+    if verdict is None:
+        pass
+    elif not verdict.ok:
+        # Before blaming the session, ask whether the failure is about its change (a lagging tree,
+        # #217, #220). Appended, not replacing: the trunk's suite was not observed, so it still blocks.
+        problems.append(verdict.reason + evidence.not_this_trees_code(
+            ctx, evidence.failing_files(ctx, verdict), changed))
+        stop.owed_by_a_finish = True
+        # A red suite is everyone's problem, and the board is injected only at session start, so live
+        # sessions are told now. Unless the failing run shared its database with a neighbouring tree
+        # (#182): the record is written and this session refused, but the broadcast waits for a run
+        # nobody could perturb.
+        entry = None if narrowed else evidence.red(ctx)
+        if entry and not entry.get("shared_with"):
+            inbox.broadcast(
+                ctx, rec.session_id,
+                f"the suite is RED on {rec.branch} — someone else's turn just failed "
+                "it. Anything you finish on top of this is finished on a break.",
+            )
+    elif verdict.unverified:
+        # Allowed, and said in one line, with nothing written down (card 0104). Blocking a
+        # repository with no runnable suite is what gets the gate uninstalled, and reading
+        # a report off the disk as proof is the hole this gate exists to close. A merge asks
+        # for a green on its head, which this finish did not give.
+        stop.unverified_reason = verdict.reason
+
+
+def _the_verdict(stop: Stop):
+    ctx, rec, cfg, changed, must_pass = stop.ctx, stop.rec, stop.cfg, stop.changed, stop.must_pass
+    handing_off, listening = stop.handing_off, stop.listening
     # ONE clock for every suite this Stop runs. Each tier used to bring its own, so their sum
     # could pass the hook's budget, where the harness kills the gate and nobody is told anything.
     deadline = time.time() + witness.timeout_for()
-    # Whether the founder typed while a suite ran, which stopped it: no verdict, either way.
-    cut_short = False
     # The card's tests in place of the whole suite (decision 0159): over uncommitted work, where
     # the gate drives pytest itself and nothing bends every test. The whole suite runs where its
     # answer is used — the Stop over a clean tree, a hand-off, the push, `claude-bp verify` — and
     # where another runner, or the project's own command, answers for the suite.
     only: list[str] = []
-    clean = False
-    narrowed = False
-    if not let_go and paused is None and not at_work:
-        clean = bool(evidence.tree_hash(ctx))
-        if not clean and not handing_off:
-            with contextlib.suppress(Exception):
-                only = evidence.the_cards_tests(ctx, changed, must_pass, rec.session_id)
-        spent_before = hostos.children_cpu_seconds() if clean else None
-        try:
-            with witness.until_spoken(listening.heard):
-                verdict = evidence.verify(ctx, changed, cfg.test_command,
-                                          must_pass, deadline, only or None)
-            narrowed = verdict.cards_tests
-            if clean and spent_before is not None and verdict.ran is not None \
-                    and verdict.ran.runner == "pytest" and not verdict.cards_tests:
-                _weigh_the_suite(ctx, spent_before, verdict.ran)
-        except witness.FounderSpoke as spoke:
-            verdict, cut_short = None, True
-            narrowed = isinstance(spoke, evidence.CardsTestsStopped)
-        except Exception as exc:  # noqa: BLE001 - deliberate: see below
-            # A crash inside verification must count toward the escalation: escaping to hookio.guard
-            # blocks without touching the counter, wedging every Stop on one bad config value.
-            verdict = evidence.Verdict(
-                False,
-                f"claude-bestpractice could not verify this turn: {type(exc).__name__}: {exc}\n"
-                "This is a fault in the gate or its configuration, not in your work. "
-                "Check .claude/claude-bestpractice/config.json.",
-            )
-        if verdict is None:
-            pass
-        elif not verdict.ok:
-            # Before blaming the session, ask whether the failure is about its change (a lagging tree,
-            # #217, #220). Appended, not replacing: the trunk's suite was not observed, so it still blocks.
-            problems.append(verdict.reason + evidence.not_this_trees_code(
-                ctx, evidence.failing_files(ctx, verdict), changed))
-            owed_by_a_finish = True
-            # A red suite is everyone's problem, and the board is injected only at session start, so live
-            # sessions are told now. Unless the failing run shared its database with a neighbouring tree
-            # (#182): the record is written and this session refused, but the broadcast waits for a run
-            # nobody could perturb.
-            entry = None if narrowed else evidence.red(ctx)
-            if entry and not entry.get("shared_with"):
-                inbox.broadcast(
-                    ctx, rec.session_id,
-                    f"the suite is RED on {rec.branch} — someone else's turn just failed "
-                    "it. Anything you finish on top of this is finished on a break.",
-                )
-        elif verdict.unverified:
-            # Allowed, and said in one line, with nothing written down (card 0104). Blocking a
-            # repository with no runnable suite is what gets the gate uninstalled, and reading
-            # a report off the disk as proof is the hole this gate exists to close. A merge asks
-            # for a green on its head, which this finish did not give.
-            unverified_reason = verdict.reason
+    clean = bool(evidence.tree_hash(ctx))
+    if not clean and not handing_off:
+        with contextlib.suppress(Exception):
+            only = evidence.the_cards_tests(ctx, changed, must_pass, rec.session_id)
+    spent_before = hostos.children_cpu_seconds() if clean else None
+    try:
+        with witness.until_spoken(listening.heard):
+            verdict = evidence.verify(ctx, changed, cfg.test_command,
+                                      must_pass, deadline, only or None)
+        stop.narrowed = verdict.cards_tests
+        _weigh_if_it_ran_whole(ctx, verdict, clean, spent_before)
+    except witness.FounderSpoke as spoke:
+        verdict, stop.cut_short = None, True
+        stop.narrowed = isinstance(spoke, evidence.CardsTestsStopped)
+    except Exception as exc:  # noqa: BLE001 - deliberate: see below
+        # A crash inside verification must count toward the escalation: escaping to hookio.guard
+        # blocks without touching the counter, wedging every Stop on one bad config value.
+        verdict = evidence.Verdict(
+            False,
+            f"claude-bestpractice could not verify this turn: {type(exc).__name__}: {exc}\n"
+            "This is a fault in the gate or its configuration, not in your work. "
+            "Check .claude/claude-bestpractice/config.json.",
+        )
+    return verdict
 
-    if cut_short:
+
+def _weigh_if_it_ran_whole(ctx, verdict, clean: bool, spent_before: float | None) -> None:
+    if clean and spent_before is not None and verdict.ran is not None \
+            and verdict.ran.runner == "pytest" and not verdict.cards_tests:
+        _weigh_the_suite(ctx, spent_before, verdict.ran)
+
+
+def stopped_for_the_founder(stop: Stop) -> None:
+    ctx, event, rec, cfg, opener, shell = stop.ctx, stop.event, stop.rec, stop.cfg, stop.opener, stop.shell
+    narrowed, problems = stop.narrowed, stop.problems
+    if stop.cut_short:
         # The founder typed while the suite ran, and the message waited for this hook (#277). A
         # stopped run says nothing about the work: only that it was cut short is recorded, which a
         # merge reads as no green. A stopped run of the card's tests is recorded as nothing.
@@ -1027,46 +1153,62 @@ def main() -> None:
                 "the next finish, and a merge waits for it to pass.\n")
             _allow(ctx, rec, cfg, opener, shell, transcript_path=event.transcript_path)
 
-    if not problems:
-        # A merge the founder's word covers, waiting only on a run this Stop just made pass:
-        # ending the turn was how to get that run, so the block the merge met is answered
-        # by it, and nothing else wakes the session to make the merge (#381, #382).
-        verified = (paused is None and not at_work and not let_go and not unverified_reason
-                    and not narrowed)
-        waiting_merge = (pullrequest.merge_waiting_on_the_run(ctx, ctx.branch, event.session_id)
-                         if verified and cfg.manage_pull_requests else "")
-        if waiting_merge:
-            _bump_blocks(ctx, rec, 0, transcript_path=event.transcript_path)
-            hookio.tell(waiting_merge)
-        if paused is not None:
-            sys.stderr.write(
-                f"claude-bestpractice: paused, not finished — {paused.id} waits on: "
-                f"{paused.blocker}. Nothing was run: a pause claims nothing is done.\n")
-        elif at_work:
-            sys.stderr.write(
-                f"claude-bestpractice: waiting, not finished — {len(at_work)} agent(s) still at "
-                f"work ({'; '.join(at_work[:3])}). Nothing was run: the finish after their "
-                "reports is judged.\n")
-        elif let_go:
-            sys.stderr.write(
-                "claude-bestpractice: finishing UNVERIFIED — nothing in this tree has changed "
-                "since it was let go, so nothing was run again.\n")
-        elif unverified_reason:
-            _let_go(ctx, rec, seen, said)
-            sys.stderr.write(f"claude-bestpractice: finishing UNVERIFIED — {unverified_reason}\n")
-        else:
-            if narrowed:
-                sys.stderr.write(
-                    f"claude-bestpractice: ran the card's tests ({verdict.ran.executed} test(s)); "
-                    "the whole suite runs at the Stop after a commit, and at push.\n")
-            # Last, and only where the work stands up. A turn being refused has something
-            # more urgent to say, and one finishing UNVERIFIED proved nothing — asking either of
-            # them for notes is the gate talking over itself.
-            _ask_for_the_notes_once(ctx, rec, cfg, changed, event.transcript_path)
-        _allow(ctx, rec, cfg, opener, shell, at_work, transcript_path=event.transcript_path)
 
-    reason = "\n\n".join(problems)
-    tree = evidence.tree_hash(ctx)
+def nothing_in_the_way(stop: Stop) -> None:
+    ctx, event, rec, cfg, opener, shell = stop.ctx, stop.event, stop.rec, stop.cfg, stop.opener, stop.shell
+    paused, at_work, changed = stop.paused, stop.at_work, stop.changed
+    let_go, unverified_reason, seen, said = stop.let_go, stop.unverified_reason, stop.seen, stop.said
+    narrowed, verdict = stop.narrowed, stop.verdict
+    if stop.problems:
+        return
+    _a_merge_waiting_on_the_run(stop)
+    if paused is not None:
+        sys.stderr.write(
+            f"claude-bestpractice: paused, not finished — {paused.id} waits on: "
+            f"{paused.blocker}. Nothing was run: a pause claims nothing is done.\n")
+    elif at_work:
+        sys.stderr.write(
+            f"claude-bestpractice: waiting, not finished — {len(at_work)} agent(s) still at "
+            f"work ({'; '.join(at_work[:3])}). Nothing was run: the finish after their "
+            "reports is judged.\n")
+    elif let_go:
+        sys.stderr.write(
+            "claude-bestpractice: finishing UNVERIFIED — nothing in this tree has changed "
+            "since it was let go, so nothing was run again.\n")
+    elif unverified_reason:
+        _let_go(ctx, rec, seen, said)
+        sys.stderr.write(f"claude-bestpractice: finishing UNVERIFIED — {unverified_reason}\n")
+    else:
+        if narrowed:
+            sys.stderr.write(
+                f"claude-bestpractice: ran the card's tests ({verdict.ran.executed} test(s)); "
+                "the whole suite runs at the Stop after a commit, and at push.\n")
+        # Last, and only where the work stands up. A turn being refused has something
+        # more urgent to say, and one finishing UNVERIFIED proved nothing — asking either of
+        # them for notes is the gate talking over itself.
+        _ask_for_the_notes_once(ctx, rec, cfg, changed, event.transcript_path)
+    _allow(ctx, rec, cfg, opener, shell, at_work, transcript_path=event.transcript_path)
+
+
+def _a_merge_waiting_on_the_run(stop: Stop) -> None:
+    ctx, event, rec, cfg = stop.ctx, stop.event, stop.rec, stop.cfg
+    # A merge the founder's word covers, waiting only on a run this Stop just made pass:
+    # ending the turn was how to get that run, so the block the merge met is answered
+    # by it, and nothing else wakes the session to make the merge (#381, #382).
+    verified = (stop.paused is None and not stop.at_work and not stop.let_go
+                and not stop.unverified_reason and not stop.narrowed)
+    waiting_merge = (pullrequest.merge_waiting_on_the_run(ctx, ctx.branch, event.session_id)
+                     if verified and cfg.manage_pull_requests else "")
+    if waiting_merge:
+        _bump_blocks(ctx, rec, 0, transcript_path=event.transcript_path)
+        hookio.tell(waiting_merge)
+
+
+def the_ceiling_or_a_repeat(stop: Stop) -> None:
+    ctx, event, rec, cfg, opener, shell = stop.ctx, stop.event, stop.rec, stop.cfg, stop.opener, stop.shell
+    blocked, at_work, seen, said = stop.blocked, stop.at_work, stop.seen, stop.said
+    stop.reason = reason = "\n\n".join(stop.problems)
+    stop.tree = tree = evidence.tree_hash(ctx)
     repeated = bool(blocked) and _asked_and_answered(ctx, rec, reason, tree)
 
     if blocked >= evidence.MAX_CONSECUTIVE_BLOCKS or repeated:
@@ -1086,8 +1228,12 @@ def main() -> None:
         )
         hookio.emit_silent(board_line)
 
-    _bump_blocks(ctx, rec, blocked + 1, reason=reason, tree=tree,
-                 seen=seen, said=said)
+
+def refuse_the_finish(stop: Stop) -> None:
+    ctx, rec, blocked, reason, unspared = stop.ctx, stop.rec, stop.blocked, stop.reason, stop.unspared
+    owed_by_a_finish = stop.owed_by_a_finish
+    _bump_blocks(ctx, rec, blocked + 1, reason=reason, tree=stop.tree,
+                 seen=stop.seen, said=stop.said)
     hookio.block(
         f"claude-bestpractice [{blocked + 1}/{evidence.MAX_CONSECUTIVE_BLOCKS}] — not done yet.\n\n"
         f"{reason}\n\n"
@@ -1096,6 +1242,31 @@ def main() -> None:
            else "")
         + "Your description of what you did is not evidence and was not read."
     )
+
+
+RULES = (
+    switched_off,
+    note_the_stop,
+    under_lite,
+    pull_requests_named,
+    the_record,
+    the_turn,
+    a_pause_or_agents_at_work,
+    the_ceiling_in_the_loop,
+    pull_request_obligations,
+    nothing_changed,
+    what_must_pass,
+    unanswered_questions,
+    the_cards,
+    new_dependencies,
+    unfinished_work,
+    said_when_let_go,
+    run_the_suite,
+    stopped_for_the_founder,
+    nothing_in_the_way,
+    the_ceiling_or_a_repeat,
+    refuse_the_finish,
+)
 
 
 if __name__ == "__main__":
