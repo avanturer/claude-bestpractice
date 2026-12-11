@@ -53,6 +53,7 @@ _hostos.enter_sandbox(_os.environ["CLAUDE_BP_TEST_HOME"],
 _os.environ.pop("CLAUDE_BESTPRACTICE_LOADED_FROM", None)
 
 
+import atexit
 import contextlib
 import json
 import shutil
@@ -62,6 +63,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+
+import forked_hook
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB = REPO_ROOT / "plugin" / "lib"
@@ -185,7 +188,30 @@ def git(args: list[str], cwd: Path) -> str:
     return proc.stdout.strip()
 
 
+# One fixture repository per shape and process, copied for every test (card 0160): `git init`, four
+# settings and a seed commit were seven gits a test, in the 3,500 tests that make one.
+_TEMPLATES: dict[tuple[bool, bool], Path] = {}
+
+
 def make_repo(parent: Path, name: str = "repo", seed: bool = True, relax_git_policy: bool = False) -> Path:
+    """A repository on `main`, with a seed commit unless `seed` is False: a copy of the one this
+    process built first, its index refreshed so the copied files read as unchanged."""
+    shape = (seed, relax_git_policy)
+    template = _TEMPLATES.get(shape)
+    if template is None or not template.is_dir():
+        home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-template-"))
+        atexit.register(_hostos.remove_tree, home)
+        template = _TEMPLATES[shape] = _built_repo(home, "repo", seed, relax_git_policy)
+    repo = parent / name
+    if repo.exists():
+        raise FileExistsError(f"{repo} already exists")
+    shutil.copytree(template, repo, symlinks=True)
+    if seed:
+        git(["update-index", "-q", "--refresh"], repo)
+    return repo
+
+
+def _built_repo(parent: Path, name: str, seed: bool, relax_git_policy: bool) -> Path:
     repo = parent / name
     repo.mkdir(parents=True)
     git(["init", "-q", "-b", "main"], repo)
@@ -284,6 +310,9 @@ class RepoCase(unittest.TestCase):
     # `TestAPauseIsNotAFinish` the fixture was 12 of the class's 14 s (card 0071). The tree is
     # then at one path for the whole class, because the plugin's state names a tree by its path.
     tree_kept = False
+    # `run_hook` forks the gate from this process rather than starting a new interpreter
+    # (`forked_hook`, card 0160); a class about how the gate starts spawns it as the harness does.
+    hooks_spawned = False
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -413,25 +442,15 @@ class RepoCase(unittest.TestCase):
         return payload.get("hookSpecificOutput", {}).get("permissionDecisionReason") or ""
 
     def run_hook(self, name: str, event: dict, env: dict | None = None, cwd=None):
-        """Invoke a gate exactly as the harness does: executable, event JSON on stdin.
+        """Invoke a gate as the harness does: its own process, event JSON on stdin. Forked from
+        this one unless the class spawns its hooks (`forked_hook`).
 
         `cwd` overrides the repository so a test can fire a gate from a worktree or from
         a different repository — the worktree rules are only testable that way.
         """
-        import json
-        import subprocess
-        import sys
-
         where = cwd or self.repo
-        return subprocess.run(
-            [sys.executable, str(self.plugin_bin / name)],
-            input=json.dumps({"cwd": str(where), **event}),
-            capture_output=True,
-            text=True,
-            cwd=str(where),
-            timeout=180,
-            env=env,
-        )
+        return forked_hook.run_gate(self.plugin_bin / name, json.dumps({"cwd": str(where), **event}),
+                                    where, env=env, timeout=180, spawn=self.hooks_spawned)
 
 
     def before_it_writes(self, relpath: str, session_id: str = "s1", cwd=None):

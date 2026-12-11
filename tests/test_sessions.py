@@ -517,6 +517,8 @@ class TestTheWatchedProcessIsTheRightOne(RepoCase):
     the test runner, which stays alive for the assertion. So these tests spawn the way
     the harness does, and the record now carries how its pid was obtained.
     """
+    # About the gate's process and the CLI above it: spawned as Claude Code spawns it (card 0160).
+    hooks_spawned = True
 
     def _shim(self, body: str) -> str:
         """Run `body` under a stand-in CLI, one shell down.
@@ -1101,6 +1103,8 @@ class TestAPidFromAnotherNamespaceProvesNothing(RepoCase):
     was still working in. `store.lock_identity` already guarded the locks against exactly
     this; the registry never asked.
     """
+    # About the gate's process and the CLI above it: spawned as Claude Code spawns it (card 0160).
+    hooks_spawned = True
 
     ELSEWHERE = "another-host/pid:[4026532263]"
 

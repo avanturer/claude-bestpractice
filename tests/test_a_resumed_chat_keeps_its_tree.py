@@ -29,6 +29,8 @@ from claude_bestpractice.gitctx import resolve
 @unittest.skipUnless(Path("/proc").is_dir(), "processes are read through /proc")
 class ResumedCase(RepoCase):
     """Chat S worked in a tree made beside the repository; its CLI lives on, orphaned."""
+    # About the gate's process and the CLI above it: spawned as Claude Code spawns it (card 0160).
+    hooks_spawned = True
 
     relax_git_policy = False
 

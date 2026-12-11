@@ -18,6 +18,8 @@ from claude_bestpractice.gitctx import resolve
 
 class IsolatedCase(RepoCase):
     # The rules under test are gated on `require_worktree`, so this keeps it on.
+    # About the gate's process and the CLI above it: spawned as Claude Code spawns it (card 0160).
+    hooks_spawned = True
     relax_git_policy = False
 
     def setUp(self) -> None:

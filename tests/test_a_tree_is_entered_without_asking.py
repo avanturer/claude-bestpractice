@@ -28,6 +28,8 @@ ANOTHER_PROCESS = 1
 
 class HandTreeCase(RepoCase):
     """A chat working in a tree made by hand beside the repository, on a card of its own."""
+    # About the gate's process and the CLI above it: spawned as Claude Code spawns it (card 0160).
+    hooks_spawned = True
 
     relax_git_policy = False
 

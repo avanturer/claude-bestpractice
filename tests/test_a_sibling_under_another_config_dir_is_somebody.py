@@ -24,6 +24,8 @@ from claude_bestpractice import claude_process
 class TestASiblingUnderAnotherConfigDir(IsolatedCase):
     """`IsolatedCase` keeps `require_worktree` on, which the rules about another session's tree
     are gated on, and gives this session its tree, `self.mine`."""
+    # About the gate's process and the CLI above it: spawned as Claude Code spawns it (card 0160).
+    hooks_spawned = True
 
     def setUp(self) -> None:
         super().setUp()
