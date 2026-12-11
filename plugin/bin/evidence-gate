@@ -63,6 +63,9 @@ LET_GO_SECONDS = 3600.0
 # a finish whatever else it paused (#264). A merge reads it as the moment before which every
 # agent of the chat had reported back (#318).
 SETTLED_AT = sessions.SETTLED_AT
+# This Stop's harness id and transcript, under which `_bump_blocks` keeps a settle for the merge
+# to read: only the chat's own transcript's settle is the chat's (`subagents.note_settled`).
+_THIS_STOP: tuple[str, str] = ("", "")
 # The pause this gate took after refusals, as `<card>@<the second it was set down>`.
 PAUSE_TAKEN = "_pause_taken"
 # The pause this gate refused once over agents of the session still at work, kept the same way.
@@ -103,6 +106,8 @@ def _bump_blocks(ctx, rec: sessions.SessionRecord, value: int,
     payload[BLOCK_AT] = time.time()
     if not value and settled:
         payload[SETTLED_AT] = payload[BLOCK_AT]
+        with contextlib.suppress(Exception):
+            subagents.note_settled(ctx, *_THIS_STOP, payload[BLOCK_AT])
     if reason:
         payload[BLOCK_REASON] = _as_remembered(reason)
         payload[BLOCK_TREE] = tree
@@ -825,6 +830,8 @@ def main() -> None:
     # What still runs for this chat, by Claude Code's own list, kept for the readers of the
     # transcript no Stop reaches: a merge closing cards, a compaction naming the agents. An agent
     # this list leaves out has ended, though its notification never reached the transcript.
+    global _THIS_STOP
+    _THIS_STOP = (event.session_id, str(event.transcript_path or ""))
     with contextlib.suppress(Exception):
         subagents.note_the_stop(ctx, event.session_id, event.raw.get("background_tasks"), stopped_at,
                                 str(event.transcript_path or ""))
