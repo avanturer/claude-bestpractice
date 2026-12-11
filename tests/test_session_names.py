@@ -134,7 +134,9 @@ class TestOneRowPerSession(ClaudeCodeSays):
 class TestTheBoardNamesThem(ClaudeCodeSays):
     def test_a_sibling_is_listed_by_name_with_the_card_it_holds(self):
         me = self.registered("me")
-        other = self.registered("s1", name="fuddy-8b",
+        # Its own CLI: one pid under two harness ids is one CLI that moved to another
+        # conversation, never a sibling (`board._not_this_session`).
+        other = self.registered("s1", name="fuddy-8b", pid=me.pid + 100000,
                                 task_statement="тебя можно закрывать?")
         card = plan.add(self.ctx(), "Billing CSV export", paths=["src/billing.py"],
                         done_when="stated")
