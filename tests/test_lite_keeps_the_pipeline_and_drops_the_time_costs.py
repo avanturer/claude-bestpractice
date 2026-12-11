@@ -288,7 +288,7 @@ class TestTheHooksModuleUnderLite(LiteCase):
         self.assertEqual(0, answered.returncode, answered.stderr)
         return json.loads(answered.stdout or "{}")
 
-    def test_no_digest_and_a_general_purpose_agent_runs_on_the_founders_model(self):
+    def test_no_digest_and_a_general_purpose_agent_runs_on_sonnet_as_under_full(self):
         full = self.door("settings")
         self.assertEqual(["Explore", "general-purpose"], full.get("on_sonnet"))
         self.lite()
@@ -296,7 +296,8 @@ class TestTheHooksModuleUnderLite(LiteCase):
         said = self.door("settings")
 
         self.assertFalse(said["compress_output"])
-        self.assertEqual(["Explore"], said.get("on_sonnet"))
+        # The founder, 12.12.2026: general-purpose runs on Sonnet in both profiles; model choice is cost.
+        self.assertEqual(full.get("on_sonnet"), said.get("on_sonnet"))
         self.assertEqual(full["subagent_min_model"], said["subagent_min_model"])
         self.assertEqual({}, self.door("digest", command="pytest -v", stdout=VERBOSE_RUN, session="s1"))
 

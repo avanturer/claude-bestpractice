@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A general-purpose agent that names no model runs on Sonnet under lite too, as under full (`config.ON_SONNET`; the founder 12.12.2026, decision 0197 amended); read live at each spawn, so no repair.
+
 ## v3.3.1
 
 - The Stop gate no longer demands a pull request from a tree on a detached HEAD (card 0244).

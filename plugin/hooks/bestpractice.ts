@@ -36,8 +36,8 @@ const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
 // the founder's floor still applies. One the founder defined in .claude/agents comes as `provider`
 // `project` or `user` (2.1.333), and its definition's model is not in the event: a model set
 // here would replace it, so that one is left to Claude Code. The list is the library's, by profile
-// (`on_sonnet` in `claude-bp-mod settings`): under lite a general-purpose runs on the founder's
-// model (decision 0197). This one is what an answer without it gets: an older library, a failed ask.
+// (`on_sonnet` in `claude-bp-mod settings`), the same under lite (decision 0197). This one is what
+// an answer without it gets: an older library, a failed ask.
 const ON_SONNET = ['Explore', 'general-purpose']
 const BUILT_IN = 'engine'
 const UNNAMED_MODEL = 'sonnet'

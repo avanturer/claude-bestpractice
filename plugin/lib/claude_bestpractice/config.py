@@ -971,9 +971,8 @@ def profile(ctx: GitContext) -> str:
 
 
 # The built-in agents the hooks module runs on Sonnet when the call names no model, by profile
-# (`claude-bp-mod settings`). Under lite a general-purpose agent runs on the founder's own model:
-# lite's main session hands its errands out rather than doing them, so they are the work itself.
-ON_SONNET = {FULL: ["Explore", "general-purpose"], LITE: ["Explore"]}
+# (`claude-bp-mod settings`). The same in both: the model is cost, not the overhead lite drops.
+ON_SONNET = {FULL: ["Explore", "general-purpose"], LITE: ["Explore", "general-purpose"]}
 
 
 # What lite takes off, whatever config.json pins: fuddy's file, written by an older `claude-bp set`
