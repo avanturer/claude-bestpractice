@@ -35,14 +35,12 @@ eleven-second failure was found fourteen minutes later.
 Then `make check-fast`, once, before the push: every cheap check (lint, docs, slop,
 polyglot, knowledge, shipped) and the suite across shards. That is the local gate. The shards
 are the CPUs the 1-minute load average leaves free, never fewer than half of them
-(`tools/run_tests.py`; `CLAUDE_BP_TEST_JOBS` sets the count by hand): `make test` on 24 threads,
-5,279 tests, took 172s on 19 shards at load 4.9 and 308s on 12 at load 32 (11.12), and the
-cores are what bounds it: the suite
-is a process per hook call, about 115 ms each (12 the interpreter, about 55 its imports
-spread over 156 modules with none to single out, 15 compiling `pre-tool`, the rest the work).
+(`tools/run_tests.py`; `CLAUDE_BP_TEST_JOBS` sets the count by hand), and the cores are what
+bounds it: the suite is a process per hook call, most of each call the interpreter starting and
+importing the library, with no one module to blame.
 
 `make replay` is in it where `plugin/bin/pre-tool`, the library or the replay changed from
-`origin/main` (`REPLAY_WHEN` in the Makefile; a push of tests, docs or CI alone skips about six minutes), and the release runs it whole (step 3):
+`origin/main` (`REPLAY_WHEN` in the Makefile; a push of tests, docs or CI alone skips it), and the release runs it whole (step 3):
 this tree's gates and `origin/main`'s over every call this machine's
 sessions made in 14 days, in every project, each Bash line asked in the directory it ran in.
 A call refused here that the trunk let through fails the check (decision 0124). Read what it
