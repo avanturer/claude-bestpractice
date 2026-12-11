@@ -232,19 +232,60 @@ def _carried(ctx, rec) -> list:
 # What KEEP says of cards, which lite keeps none of (decision 0197).
 CARDS_IN_PLAY = "the task card ids and titles in play, "
 
+# What KEEP asks of the agents, and what it asks instead where they were computed: the summary
+# asked to remember them named one that had ended and left out one still running. Asked of the
+# model only where the transcript cannot be read (`subagents.chat_agents`).
+AGENTS_ASKED = "the agents and background commands still running, by what they were sent to do"
+COMMANDS_ASKED = "the background commands still running, by what they were sent to do"
+# How many agents of each list are named, and how much of each.
+AGENTS_NAMED = 8
+AGENT_CHARS = 80
 
-def _what_the_summary_keeps(ctx, rec, lite: bool = False) -> str:
-    """The instructions for this compaction: what any window keeps, and this one's cards.
+
+def _agents(ctx, event):
+    """(still at work, ended) of this chat's agents, each named by what it was sent to do; None
+    where that cannot be computed. Never raises: a checkpoint that dies saves nothing."""
+    from claude_bestpractice import subagents
+
+    try:
+        return subagents.chat_agents(ctx, event.session_id, event.transcript_path)
+    except Exception:  # noqa: BLE001 - the summary is asked to keep them instead
+        return None
+
+
+def _named(agents: list) -> str:
+    """`agents` on one line, the first `AGENTS_NAMED` and a count for the rest, or "none"."""
+    from claude_bestpractice import plan
+
+    shown = [plan.shorten(said, AGENT_CHARS) for said in agents[:AGENTS_NAMED]]
+    left = len(agents) - len(shown)
+    return "; ".join(shown) + (f" (+{left} more)" if left else "") if shown else "none"
+
+
+def _agents_told(agents) -> str:
+    """What the summary is told of the chat's agents, computed: keep these as written."""
+    at_work, ended = agents
+    return (f"Agents still at work as this window closes: {_named(at_work)}.\n"
+            f"Agents that ended since the last turn that waited on none: {_named(ended)}.\n"
+            "Both lists are computed, by what each agent was sent to do: keep them as written.")
+
+
+def _what_the_summary_keeps(ctx, rec, lite: bool = False, agents=None) -> str:
+    """The instructions for this compaction: what any window keeps, the chat's agents, and this
+    one's cards.
 
     The summary is the stronger carrier. Context put back at the next session start is read
     beside a summary that has already decided what the work was, and a card the summary never
     named is the one a session goes on to file a second time. Under lite, nothing of cards.
+    `agents` is `_agents`: where it is None, the summary is asked to keep them itself.
     """
     from claude_bestpractice import plan
 
+    keep = KEEP if agents is None else KEEP.replace(AGENTS_ASKED, COMMANDS_ASKED)
+    told = [keep] if agents is None else [keep, _agents_told(agents)]
     if lite:
-        return KEEP.replace(CARDS_IN_PLAY, "")
-    told = [KEEP]
+        told[0] = keep.replace(CARDS_IN_PLAY, "")
+        return "\n".join(told)
     try:
         held = plan.held_by(ctx, rec.session_id) if rec else []
     except Exception:  # noqa: BLE001 - the instructions are a hint; the compaction runs anyway
@@ -322,6 +363,12 @@ def main() -> None:
     if not lite:
         lines.extend(_carried(ctx, rec))
 
+    # Computed off the transcript and the last Stop, never left to the summary to remember.
+    agents = _agents(ctx, event)
+    if agents is not None:
+        lines += ["", "## Agents", "", f"- still at work: {_named(agents[0])}",
+                  f"- ended: {_named(agents[1])}"]
+
     lines += ["", "## Files changed since baseline", ""]
     if changed:
         # Paths only, and the first few: a session restored from this reads them as what was
@@ -341,7 +388,7 @@ def main() -> None:
     store.atomic_write(path, "\n".join(lines) + "\n", mode=0o644)
     store.prune_checkpoints(ctx, event.session_id)
 
-    hookio.instruct_the_compaction(_what_the_summary_keeps(ctx, rec, lite))
+    hookio.instruct_the_compaction(_what_the_summary_keeps(ctx, rec, lite, agents))
 
 
 if __name__ == "__main__":
