@@ -56,7 +56,7 @@ class TestTheFirstApply(SettingsCase):
         got = self.settings()
         self.assertEqual("medium", got["modelSettings"]["claude-opus-5-5"]["effortLevel"])
         self.assertEqual("high", got["modelSettings"]["claude-fable-5-2"]["effortLevel"])
-        self.assertEqual(600_000, got["autoCompactWindow"])
+        self.assertEqual(400_000, got["autoCompactWindow"])
         self.assertEqual("xhigh", got["maxEffortLevel"])
         self.assertEqual({"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "",
                           "CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_EFFORT": "high",
@@ -69,7 +69,7 @@ class TestTheFirstApply(SettingsCase):
 
     def test_a_missing_file_is_made(self):
         self.apply()
-        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+        self.assertEqual(400_000, self.settings()["autoCompactWindow"])
 
     def test_a_second_apply_writes_nothing(self):
         self.apply()
@@ -102,7 +102,24 @@ class TestAfterwards(SettingsCase):
         del got["autoCompactWindow"]
         self.given(got)
         self.apply()
+        self.assertEqual(400_000, self.settings()["autoCompactWindow"])
+
+    def test_a_changed_owned_value_reaches_an_install_holding_the_old_one(self):
+        """3.4.0 moved the ceiling 600k -> 400k: a file still holding what the plugin wrote moves,
+        one the founder set since keeps theirs and is said."""
+        with mock.patch.dict(gs.OWNED, {"autoCompactWindow": 600_000}):
+            self.apply()
         self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+        applied = self.apply()
+        self.assertEqual(400_000, self.settings()["autoCompactWindow"])
+        self.assertIn("autoCompactWindow", applied.changed)
+
+        got = self.settings()
+        got["autoCompactWindow"] = 700_000
+        self.given(got)
+        applied = self.apply()
+        self.assertEqual(700_000, self.settings()["autoCompactWindow"])
+        self.assertIn(("autoCompactWindow", 700_000), applied.kept)
 
     def test_the_line_says_what_was_set_once_and_what_was_kept_once(self):
         self.given({"maxEffortLevel": "max"})
@@ -150,7 +167,7 @@ class TestWhatGoesWrong(SettingsCase):
         self.file.write_bytes(b"\xef\xbb\xbf" + json.dumps({"theme": "dark"}).encode())
         self.apply()
         self.assertEqual("dark", self.settings()["theme"])
-        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+        self.assertEqual(400_000, self.settings()["autoCompactWindow"])
 
     def test_an_empty_file_is_left_for_the_next_start(self):
         """A harness that truncates before it writes leaves one for a moment."""
@@ -174,7 +191,7 @@ class TestWhatGoesWrong(SettingsCase):
             self.apply()
         got = self.settings()
         self.assertEqual("light", got["theme"])
-        self.assertEqual(600_000, got["autoCompactWindow"])
+        self.assertEqual(400_000, got["autoCompactWindow"])
 
     def test_what_beats_the_plugins_values_is_named(self):
         project = self.home / "repo"
@@ -263,7 +280,7 @@ class TestARaceLostIsNotAWrite(SettingsCase):
         self.assertTrue(record.get("pending"), record)
         applied = self.apply()
         self.assertEqual([], applied.kept)
-        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+        self.assertEqual(400_000, self.settings()["autoCompactWindow"])
 
     def test_a_later_apply_that_loses_keeps_what_the_founder_set(self):
         """Pending again after a later apply lost, the next start was a first apply, and wrote
@@ -283,7 +300,7 @@ class TestARaceLostIsNotAWrite(SettingsCase):
             self.apply()
         self.apply()
         self.assertEqual("high", self.settings()["maxEffortLevel"])
-        self.assertEqual(600_000, self.settings()["autoCompactWindow"])
+        self.assertEqual(400_000, self.settings()["autoCompactWindow"])
 
 
 class TestARollbackIsTheFoundersWord(RepoCase):
@@ -358,7 +375,7 @@ class TestTheWindowsSide(SettingsCase):
         mirror.parent.mkdir(parents=True)
         mirror.write_text("{}", encoding="utf-8")
         self.apply(mirrors=[mirror])
-        self.assertEqual(600_000, json.loads(mirror.read_text(encoding="utf-8"))["autoCompactWindow"])
+        self.assertEqual(400_000, json.loads(mirror.read_text(encoding="utf-8"))["autoCompactWindow"])
 
     def test_a_sandbox_home_finds_no_mirror(self):
         """Only the account's own home under WSL has a Windows side: a test's HOME must never

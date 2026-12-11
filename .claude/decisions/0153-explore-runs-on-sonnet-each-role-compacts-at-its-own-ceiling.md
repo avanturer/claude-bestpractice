@@ -10,8 +10,9 @@ since v2.29.0), set by the hooks module's `agent.spawn` (`ON_SONNET`), nested on
 founder's `subagent_min_model` floor still lifts it. Their own `.claude/agents` Explore keeps its
 definition's model (`provider` is `engine` only for the built-in, 2.1.333). Others unchanged.
 **Each role compacts at its own ceiling**: planner, implementer and independent-reviewer carry
-`autoCompactWindow: 300000`, web-researcher `200000`, as integers (a role without one inherits the
-session's 600,000). **The implementer runs the tests its files reach**; the session that integrates
+`autoCompactWindow: 300000`, web-researcher too since v3.4.0 (was `200000`: 19 researcher compactions at 151–201k, 11 after
+the research was done, 27 citations vs 41 uncompacted, n.s.), as integers (a role
+without one inherits the session's 400,000). **The implementer runs the tests its files reach**; the session that integrates
 runs the full check once, and the Stop gate runs its suite anyway. **Every agent's brief opens with
 one unfenced line on when and to whom to delegate** (`DELEGATION`), inside `BRIEF_CHAR_BUDGET`.
 `make check-fast` runs the hooks module's tests (`test-mod`).
