@@ -2673,13 +2673,13 @@ def _keep_each_word_by_its_chat(ctx: GitContext) -> str:
     return "; ".join(said)
 
 
-# Where the retired output digest kept the whole of each output it cut (decision 0203).
+# Where the retired output digest kept the whole of each output it cut.
 _KEPT_OUTPUTS = "out"
 
 
 def _drop_the_kept_outputs(ctx: GitContext) -> str:
-    """Decision 0203: the whole outputs the retired digest kept under Tier A `out/`, in every tree
-    of the clone, removed. Git-hidden and plugin-written; what git tracks there stays."""
+    """The whole outputs the retired digest kept under Tier A `out/`, in every tree of the clone,
+    removed: nothing reads them now. Git-hidden and plugin-written; what git tracks there stays."""
     gone = sum(1 for root in _trees_of(ctx)
                if drop_untracked(root, [root / store.TIER_A_DIRNAME / _KEPT_OUTPUTS]))
     return f"removed the outputs the retired digest kept, in {gone} tree(s)" if gone else ""

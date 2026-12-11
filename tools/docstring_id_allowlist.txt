@@ -8,7 +8,7 @@ plugin/bin/claude-bp-ci 8
 plugin/bin/claude-bp-doctor 29
 plugin/bin/claude-bp-ingest 2
 plugin/bin/claude-bp-knowledge 3
-plugin/bin/claude-bp-mod 3
+plugin/bin/claude-bp-mod 2
 plugin/bin/claude-bp-options 2
 plugin/bin/claude-bp-plan 14
 plugin/bin/claude-bp-reindex 2
@@ -30,7 +30,7 @@ plugin/lib/claude_bestpractice/background.py 5
 plugin/lib/claude_bestpractice/board.py 33
 plugin/lib/claude_bestpractice/ci.py 23
 plugin/lib/claude_bestpractice/claude_process.py 4
-plugin/lib/claude_bestpractice/config.py 38
+plugin/lib/claude_bestpractice/config.py 37
 plugin/lib/claude_bestpractice/conflicts.py 4
 plugin/lib/claude_bestpractice/defects.py 19
 plugin/lib/claude_bestpractice/delivery.py 10
