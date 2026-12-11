@@ -14,11 +14,10 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 
 from helpers import REPO_ROOT, RepoCase, git
 
-from claude_bestpractice import ci, conflicts, config, migrate, plan, store, worktree
+from claude_bestpractice import ci, conflicts, config, hostos, migrate, plan, store, worktree
 
 # The repairs this card retires: past their 30 days, and reproduced by `setup`.
 RETIRED = (
@@ -78,8 +77,8 @@ class TestTheLedgerLeavesGit(AnOldClone):
         self.setup_hook()
         self.assertEqual([], self.tracked())
         self.assertTrue(all(card.is_file() for card in cards), "a card left the disk")
-        status = git(["status", "--porcelain"], self.repo).splitlines()
-        self.assertEqual([], [line for line in status if line.startswith("??")],
+        status = git(["status", "--porcelain", "--untracked-files=all"], self.repo).splitlines()
+        self.assertEqual([], [line for line in status if line.startswith(f"?? {LEDGER}/")],
                          "the cards show as untracked files")
         self.assertEqual(2, sum(1 for line in status if line.startswith("D ")), status)
 
@@ -151,7 +150,7 @@ class TestTreesSettleWhereThePluginKeepsThem(AnOldClone):
         worktree.record(self.ctx(), "gone", str(gone), "feat/gone", True, "old-session")
         held = store.tier_b(self.ctx(), "worktrees", "gone.json")
         store.write_json(held, {**store.read_json(held), "database": ""})
-        shutil.rmtree(gone)
+        hostos.remove_tree(gone)
         self.setup_hook()
         self.assertFalse(held.exists(), "the record of a tree gone from disk stays")
         self.assertNotIn(str(gone), git(["worktree", "list", "--porcelain"], self.repo))
