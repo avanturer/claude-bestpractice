@@ -72,6 +72,7 @@ docs:
 	@$(PY) tools/check_docstrings.py --refs
 	@$(PY) tools/check_docstrings.py --size
 	@$(PY) tools/check_docstrings.py --ids
+	@$(PY) tools/check_docstrings.py --history
 
 # Validates caps, entity anchors and decision records, then refreshes the index. The
 # anchor check is what makes a rename fail loudly instead of leaving the layer

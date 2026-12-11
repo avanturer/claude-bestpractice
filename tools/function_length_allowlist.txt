@@ -1,0 +1,32 @@
+# Functions of plugin/lib and plugin/bin over tools/check_slop.py's FUNCTION_LENGTH_CAP (the measured p99), at their
+# length on the day the cap arrived. This list only shrinks: a listed function may not grow, one that shrinks has its
+# number lowered, one at or under the cap has its line deleted. Never add a line or raise a number.
+plugin/bin/checkpoint::main 81
+plugin/bin/claude-bp-attempt::main 61
+plugin/bin/claude-bp-ci::main 129
+plugin/bin/claude-bp-doctor::check_a_pull_request_is_merged_or_reported 82
+plugin/bin/claude-bp-doctor::check_a_running_session_can_be_told 58
+plugin/bin/claude-bp-doctor::check_hooks_wiring 56
+plugin/bin/claude-bp-doctor::check_migration_gate 63
+plugin/bin/claude-bp-doctor::check_worktree_provisioning 78
+plugin/bin/claude-bp-doctor::main 73
+plugin/bin/claude-bp-plan::cmd_adopt 86
+plugin/bin/claude-bp-plan::main 130
+plugin/bin/claude-bp::cmd_rules 64
+plugin/bin/claude-bp::cmd_set 56
+plugin/bin/claude-bp::cmd_status 210
+plugin/bin/claude-bp::main 154
+plugin/bin/evidence-gate::main 399
+plugin/bin/pr-opened::main 82
+plugin/bin/pre-tool::_tar_create_writes 60
+plugin/bin/pre-tool::main 1022
+plugin/bin/prompt-capture::main 124
+plugin/bin/session-start::main 166
+plugin/bin/setup::main 65
+plugin/bin/worktree-create::main 66
+plugin/lib/claude_bestpractice/evidence.py::_judge_by_counts 60
+plugin/lib/claude_bestpractice/evidence.py::_judge_green_run 55
+plugin/lib/claude_bestpractice/evidence.py::_verify_by_declared_command 61
+plugin/lib/claude_bestpractice/gitctx.py::resolve 54
+plugin/lib/claude_bestpractice/knowledge.py::validate 74
+plugin/lib/claude_bestpractice/sessions.py::reap 55
