@@ -346,7 +346,7 @@ def chat_at_work(ctx: GitContext, session_id: str, transcript_path: str, but: st
     its last Stop said still ran."""
     from . import sessions
 
-    return at_work(transcript_path, sessions.settled_at(ctx, session_id), but,
+    return at_work(transcript_path, settled_at(ctx, session_id, transcript_path), but,
                    last_stop(ctx, session_id, transcript_path))
 
 
@@ -359,7 +359,7 @@ def chat_agents(ctx: GitContext, session_id: str,
 
     if not transcript_path or not hostos.is_file(transcript_path):
         return None
-    found = standing(transcript_path, sessions.settled_at(ctx, session_id),
+    found = standing(transcript_path, settled_at(ctx, session_id, transcript_path),
                      last_stop(ctx, session_id, transcript_path))
     return ([said for how, said, _ in found.values() if how == AT_WORK],
             [said for how, said, _ in found.values() if how == BACK])
@@ -394,7 +394,7 @@ def note_the_stop(ctx: GitContext, session_id: str, tasks: object, at: float | N
         return
     under_way = [task for task in tasks if _is_under_way(task)]
     store.write_json(_stop_file(ctx, session_id, transcript_path), {
-        "at": moment, "transcript": transcript_path,
+        **_kept(ctx, session_id, transcript_path), "at": moment, "transcript": transcript_path,
         "running": _named_by(under_way, lambda task: str(task.get("id") or "").strip()),
         "said": _named_by(under_way, lambda task: _one_line(str(task.get("description") or ""))),
     })
@@ -426,11 +426,35 @@ def last_stop(ctx: GitContext, session_id: str, transcript_path: str) -> Stop | 
     return max(noted, key=lambda stop: stop.at) if noted else None
 
 
-def _read_stop(ctx: GitContext, session_id: str, transcript_path: str) -> Stop | None:
+def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: float) -> None:
+    """Keep, beside this transcript's Stop, that the Stop gate let its turn end with none of its
+    agents at work (`sessions.SETTLED_AT`): a `claude -p` child inherits the chat's session id,
+    and its settle on the session record made a merge take the chat's agents for back (#318)."""
+    if session_id and transcript_path:
+        store.write_json(_stop_file(ctx, session_id, transcript_path), {
+            **_kept(ctx, session_id, transcript_path), "transcript": transcript_path, "settled": at})
+
+
+def settled_at(ctx: GitContext, session_id: str, transcript_path: str) -> float:
+    """When a turn of this transcript last settled (`note_settled`), under any id the chat has
+    had; 0.0 where none has."""
+    from . import sessions
+
+    kept = [_kept(ctx, identity, transcript_path).get("settled")
+            for identity in sessions.identities(ctx, session_id) | {session_id}]
+    return max([float(at) for at in kept if isinstance(at, (int, float))], default=0.0)
+
+
+def _kept(ctx: GitContext, session_id: str, transcript_path: str) -> dict:
+    """What is kept for this (session id, transcript), {} where nothing is."""
     found = (store.read_json(_stop_file(ctx, session_id, transcript_path), default={})
              if session_id and transcript_path else {})
-    if not isinstance(found, dict) or found.get("transcript") != transcript_path \
-            or not isinstance(found.get("at"), (int, float)):
+    return found if isinstance(found, dict) and found.get("transcript") == transcript_path else {}
+
+
+def _read_stop(ctx: GitContext, session_id: str, transcript_path: str) -> Stop | None:
+    found = _kept(ctx, session_id, transcript_path)
+    if not isinstance(found.get("at"), (int, float)):
         return None
     return Stop(float(found["at"]), _strings(found.get("running")), _strings(found.get("said")))
 

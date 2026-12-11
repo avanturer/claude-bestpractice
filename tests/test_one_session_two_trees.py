@@ -24,7 +24,7 @@ import unittest
 from helpers import (BIN, RepoCase, a_transcript, git, reported, session_record_for, sid,
                      spawn_result, spawned)
 
-from claude_bestpractice import plan, pullrequest, sessions
+from claude_bestpractice import plan, pullrequest, sessions, subagents
 from claude_bestpractice.gitctx import resolve
 
 # The process the founder's session runs as. Under test the walk up the process tree finds
@@ -329,11 +329,9 @@ class TestAMergeWaitsForTheAgentsAtWork(MovedSession):
     def test_an_agent_sent_off_before_the_last_turn_that_ended_with_none_at_work_is_not_waited_on(self):
         """That Stop's `background_tasks` named none, so whatever was sent off before had ended,
         its report in the file or not: an agent of a process that is gone never reports. Read off
-        the chat's record in its tree, under any id the chat has had."""
-        ctx = resolve(self.tree)
-        rec = sessions.get(ctx, sid(self.tree, "S"))
-        sessions.touch(ctx, rec.session_id,
-                       tool_signatures={**rec.tool_signatures, sessions.SETTLED_AT: self.now + 1})
+        what the chat's transcript settled in its tree, under any id the chat has had."""
+        subagents.note_settled(resolve(self.tree), sid(self.tree, "S"), str(self.transcript),
+                               self.now + 1)
         self.assertEqual(plan.DONE, self.merged(*self.sent_off()).state)
 
     def test_the_agent_that_merged_is_not_waiting_on_itself(self):

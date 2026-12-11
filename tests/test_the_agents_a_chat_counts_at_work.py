@@ -164,6 +164,18 @@ class AStopSaysWhichAgentsStillRun(GateCase):
         self.stop(transcript_path=str(child), background_tasks=[running("a9", "its own work")])
         self.assertEqual(["fix the parser", "write the docs"], self.at_work())
 
+    def test_a_childs_settled_stop_with_the_same_session_does_not_settle_the_chat(self):
+        """A `claude -p` child's turn the gate lets end with nothing at work is no settle of the
+        chat's: a merge would read every agent sent before it as back (#318)."""
+        child = a_transcript(self.tmp / "child.jsonl")
+        self.stop(transcript_path=str(child), background_tasks=[])
+        self.assertEqual(["fix the parser", "write the docs"], self.at_work())
+
+    def test_the_chats_own_settled_stop_settles_its_agents(self):
+        """No list from an older Claude Code: the settle alone says every agent is back."""
+        self.stop(transcript_path=str(self.transcript))
+        self.assertEqual([], self.at_work())
+
     def test_an_agent_whose_latest_notification_is_interim_is_not_released_by_a_stop(self):
         with self.transcript.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(notified("c1", self.sent + 1, "a1", interim=True)) + "\n")
