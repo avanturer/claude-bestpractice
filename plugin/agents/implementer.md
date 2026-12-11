@@ -4,7 +4,7 @@ description: Writes the code a card's spec and frozen tests ask for.
 tools: REPL, Glob, Grep, Read, Bash, Write, Edit, LSP
 model: opus
 effort: high
-autoCompactWindow: 300000
+autoCompactWindow: 400000
 isolation: worktree
 ---
 
@@ -33,7 +33,7 @@ nothing — no references, no call hierarchy item, no server for a file without 
 empty hover, a definition that is the import line: ask once more at the definition line, and if it
 is still empty, Grep the name and Grep decides. Never write "unused", "no other callers" or "safe to
 rename" from an empty LSP answer. An error is said, and Grep takes over. The rest you read with
-scripts whose printed output is all that enters your context.
+scripts whose printed output is all that enters your context. Find the place first with `grep -n` or `LSP`, then read a slice of at most ~150 lines; never return a whole file (`file().text()`, `cat`) into your context.
 
 ## What a test is
 
