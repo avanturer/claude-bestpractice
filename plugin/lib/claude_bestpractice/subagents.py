@@ -346,7 +346,7 @@ def chat_agents(ctx: GitContext, session_id: str,
     then asks the summary to keep them instead (`checkpoint`)."""
     from . import sessions
 
-    if not transcript_path or not Path(transcript_path).is_file():
+    if not transcript_path or not hostos.is_file(transcript_path):
         return None
     found = standing(transcript_path, sessions.settled_at(ctx, session_id), last_stop(ctx, session_id))
     return ([said for how, said, _ in found.values() if how == AT_WORK],
