@@ -350,8 +350,8 @@ def _cited_texts(trees: list[tuple[pathlib.Path, ast.AST]],
     return texts
 
 
-FUNCTION_CAP = 10
-MODULE_CAP = 20
+FUNCTION_CAP = 14
+MODULE_CAP = 30
 SIZE_ALLOWLIST = ROOT / "tools" / "docstring_size_allowlist.txt"
 
 

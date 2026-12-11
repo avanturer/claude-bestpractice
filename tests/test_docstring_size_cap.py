@@ -30,19 +30,21 @@ def source(function_lines: int, module_lines: int = 1) -> ast.AST:
 
 class TestSizeCap(unittest.TestCase):
     def test_an_item_over_the_cap_passes_only_listed_and_never_past_its_number(self):
-        self.assertEqual(check.check_sizes([(PATH, source(10, 20))], {}), [])
-        self.assertEqual(len(check.check_sizes([(PATH, source(11))], {})), 1)
-        self.assertEqual(len(check.check_sizes([(PATH, source(1, 21))], {})), 1)
-        listed = {f"{PATH.as_posix()}::f": 12}
-        self.assertEqual(check.check_sizes([(PATH, source(12))], listed), [])
-        self.assertEqual(check.check_sizes([(PATH, source(11))], listed), [])
-        grown = check.check_sizes([(PATH, source(13))], listed)
+        f, m = check.FUNCTION_CAP, check.MODULE_CAP
+        self.assertEqual(check.check_sizes([(PATH, source(f, m))], {}), [])
+        self.assertEqual(len(check.check_sizes([(PATH, source(f + 1))], {})), 1)
+        self.assertEqual(len(check.check_sizes([(PATH, source(1, m + 1))], {})), 1)
+        listed = {f"{PATH.as_posix()}::f": f + 2}
+        self.assertEqual(check.check_sizes([(PATH, source(f + 2))], listed), [])
+        self.assertEqual(check.check_sizes([(PATH, source(f + 1))], listed), [])
+        grown = check.check_sizes([(PATH, source(f + 3))], listed)
         self.assertEqual(len(grown), 1)
-        self.assertIn("grew to 13", str(grown[0]))
+        self.assertIn(f"grew to {f + 3}", str(grown[0]))
 
     def test_an_entry_no_longer_over_the_cap_must_be_deleted(self):
-        listed = {f"{PATH.as_posix()}::f": 12, f"{PATH.as_posix()}::gone": 15}
-        problems = [str(p) for p in check.check_sizes([(PATH, source(10))], listed)]
+        f = check.FUNCTION_CAP
+        listed = {f"{PATH.as_posix()}::f": f + 2, f"{PATH.as_posix()}::gone": f + 5}
+        problems = [str(p) for p in check.check_sizes([(PATH, source(f))], listed)]
         self.assertEqual(len(problems), 2)
         self.assertTrue(all("delete its line" in p for p in problems))
 

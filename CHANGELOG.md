@@ -4,6 +4,7 @@
 
 - Agent texts measured as ignored are gone: the reviewer's read-entities.yaml step, the orchestrator's searches-are-Explore's sentence, and the short-reply line in every agent's brief.
 - Docs and docstrings: dropped the removed loop detector, features with no code, and hard-coded counts; corrected Tier A/ledger, reindex, MIN_PYTHON claims; new check_docstrings --ids ratchet on cited ids.
+- Docstring size caps set from the 11.12 measurement: a function 14 lines (keeps 97% of needed lines; 10 kept 90%), a module 30; `tools/docstring_size_allowlist.txt` regenerated to the items over them (106 -> 25).
 - Dead weight out: ten uncalled or test-only functions, MAX_PER_TURN_CHARS, loop-detector leftovers, and 16 retired decision records (0001 stays live).
 
 ## v3.1.0
