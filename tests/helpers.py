@@ -244,7 +244,9 @@ def add_origin(repo: Path, parent: Path) -> Path:
     origin = parent / "origin.git"
     git(["init", "-q", "--bare", "-b", "main", str(origin)], parent)
     git(["remote", "add", "origin", str(origin)], repo)
-    git(["push", "-q", "-u", "origin", "main"], repo)
+    # Seeding the remote is no push under test, and `main` is often not the commit checked out:
+    # the pre-push hook refuses a commit not at HEAD with no green on record for its tree.
+    git(["push", "-q", "--no-verify", "-u", "origin", "main"], repo)
     git(["remote", "set-head", "origin", "main"], repo)
     return origin
 
