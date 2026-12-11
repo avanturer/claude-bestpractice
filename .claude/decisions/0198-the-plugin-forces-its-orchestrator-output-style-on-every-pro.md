@@ -10,7 +10,9 @@ date: 2026-12-07
 profiles** (card 0232; revises decision 0189's rejected "start or per-turn delegate line" for this
 mechanism only). It says the main session leads and integrates; a card only for the planner, which it runs on an
 unknown-cause bug or a risky path, the implementer for whatever goes into a commit, the independent
-reviewer where the merge gate asks, `Explore` for searches, the web-researcher for the web; that a
+reviewer after the merge, in the background: one round on the merged diff once a change alters
+behaviour, so full's merge gate counts its verdict, again only after a blocking finding, a plan review
+only when the founder asks and two rounds at most (amended 12.12, decision 0197), `Explore` for searches, the web-researcher for the web; that a
 brief names files relative to the root, as the planner and the implementer work in trees of their
 own (ror2_mods 07-08.12: 9 of 9 briefs named the shared checkout, 20 isolation refusals). No manifest
 entry: Claude Code finds `output-styles/` itself.
