@@ -847,7 +847,7 @@ def adopt(ctx: GitContext, session_id: str, transcript: str = "") -> SessionReco
     and acting here again gets back what the reap took, as session-start gives a resumed one: the
     baseline and the instruction from the reap log, its cards through `plan.reclaim` (card 0231).
     """
-    from . import plan
+    from . import plan, subagents
 
     pid, trust = resolve_owner()
     remembered = reaped_memory(ctx, session_id) if session_id else {}
@@ -864,6 +864,7 @@ def adopt(ctx: GitContext, session_id: str, transcript: str = "") -> SessionReco
         started_at=time.time(),
         heartbeat_at=time.time(),
         snapshot=bool(remembered.get("snapshot")) if kept else True,
+        tool_signatures={TRANSCRIPT: subagents.transcript_tag(transcript)},
     )
     register(ctx, rec)
     if remembered:
@@ -1089,6 +1090,11 @@ def count(ctx: GitContext, session_id: str, counter: str, ceiling: int = 0,
 # When the Stop gate last let a turn of this session end with none of its agents at work, in
 # `tool_signatures`: every agent the chat had sent off before then had reported back.
 SETTLED_AT = "_settled_at"
+# The `subagents.transcript_tag` of the chat whose hook adopted this record, in `tool_signatures`.
+# A hook fired inside an agent carries its chat's `transcript_path` (Claude Code 2.1.345), so the
+# record an agent leaves in its tree names the chat's transcript, never a `claude -p` child's. A
+# digest and not the path: a transcript path is only ever the hook event's (decision 0155).
+TRANSCRIPT = "_transcript_tag"
 
 
 def settled_at(ctx: GitContext, session_id: str) -> float:
@@ -1109,8 +1115,17 @@ def settled_since(ctx: GitContext, rec: SessionRecord) -> bool:
     as long as that CLI runs. A settle after its last write says the agent reported back; the
     chat's own Stop in that tree writes the record after settling, so never reads as one (card
     0179).
+
+    Read off the Stop of the transcript that adopted `rec` (`subagents.settled_at`): a `claude -p`
+    child inherits the chat's session id, and its settle on the shared record made an agent still
+    at work read as back. A record adopted before `TRANSCRIPT` existed reads the shared one.
     """
-    return settled_at(ctx, rec.session_id) > float(rec.heartbeat_at or 0)
+    from . import subagents
+
+    tag = rec.tool_signatures.get(TRANSCRIPT)
+    settled = (subagents.settled_under(ctx, rec.session_id, tag)
+               if isinstance(tag, str) and tag else settled_at(ctx, rec.session_id))
+    return settled > float(rec.heartbeat_at or 0)
 
 
 def unregister(ctx: GitContext, session_id: str) -> None:
