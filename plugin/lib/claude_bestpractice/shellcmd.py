@@ -30,12 +30,10 @@ class _Quoted(str):
 class _Descriptor(str):
     """The number or `{name}` a redirection is written against, which no program receives."""
 
-# Programs that run the rest of their words as the command (card 0045: the one wrapper list, where
-# the state gate, the write rules and the git rules each kept their own and each was a wrapper
-# short: `exec git push origin HEAD:main`, `setsid` and `ionice -c3` in front were no trunk push,
-# `sudo git add -A` no staging of everything, `sudo git merge` no merge). Each with the options it
-# takes a value with as a separate word, and how many words of its own come before the command
-# (`timeout`'s duration, `chrt`'s priority, `taskset`'s mask). Any other option is one word.
+# Programs that run the rest of their words as the command: the one wrapper list for every
+# gate (card 0045). Each with the options that take a separate value word, and how many words
+# of its own precede the command (`timeout`'s duration, `chrt`'s priority, `taskset`'s mask). Any
+# other option is one word.
 _WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
     "sudo": (frozenset({"-u", "-g", "-C", "-h", "-p", "-D", "-r", "-t", "-U", "-T", "--user",
                         "--group", "--host", "--prompt", "--chdir", "--role", "--type",
@@ -159,16 +157,12 @@ def comments(line: str) -> list[tuple[int, int]]:
 # ---------------------------------------------------------------------------------------------
 # The one model of a shell line (card 0045).
 #
-# Every gate used to read the line its own way: `shlex` with marks put in for quotes and
-# descriptors, a pattern for heredocs, another for substitutions, a third for "a shell word", a
-# map from each word's unquoted text back to how it was typed. Each disagreed with bash somewhere,
-# and every disagreement was a line a gate read one way and bash ran another (reviews of PR #429).
-# This reads the line once, as bash's parser reads it, and hands every reader the same answer:
-# for each simple command its words, each with the text bash's expansions start from and the
-# argument quote removal leaves; its redirections with their targets; each heredoc's document,
-# whether bash expands it, and where it stands; and the text of every command line bash runs
-# inside it (a substitution, a process substitution) as a line of its own. Checked against bash
-# on random lines by tests/test_parsers_agree_with_bash.py.
+# Reads the line once, as bash's parser does, and gives every gate the same answer: per simple
+# command its words (the text bash's expansions start from, and the argument after quote
+# removal), its redirections and targets, each heredoc's document, whether bash expands it
+# and where it stands, and every nested command line (substitution, process substitution) as
+# a line of its own. Checked against bash on random lines by
+# tests/test_parsers_agree_with_bash.py.
 
 
 class Word:
@@ -1083,15 +1077,11 @@ def _subcommand_first(argv: list[str]) -> list[str]:
     return [argv[0], *words, *moved, *rest]
 
 
-# What only reads (card 0045): one list and one function, asked by the state gate, the pacing of
-# polls, the vouch and the merge gate alike, where each kept its own list and each was a program
-# or a door short of the others: `tree -o`, `rg --pre=rm` and `git grep -O` wrote or ran through a
-# program the state gate's list called a plain read, while the vouch knew those doors.
-#
-# Programs that read what they are handed and write nothing they name, whatever they are handed,
-# save through a door below. Filters write their answer to stdout: not `tee`, `split`, `xxd`,
-# `sort` (`-o`), `sed` (`-i`), `awk` or `find`, whose writes are read off their arguments by the
-# gates that let them through.
+# What only reads (card 0045): one list and one function for the state gate, poll pacing, the
+# vouch and the merge gate alike.
+# Programs that read what they are handed and write nothing they name, save through a door
+# below. Filters write to stdout: not `tee`, `split`, `xxd`, `sort` (`-o`), `sed` (`-i`), `awk` or
+# `find`, whose writes the gates read off their arguments.
 READ_ONLY = frozenset({
     "cat", "head", "tail", "wc", "grep", "rg", "egrep", "fgrep", "nl", "cut", "column", "jq",
     "diff", "cmp", "file", "stat", "basename", "dirname", "realpath", "readlink", "ls", "tree",
@@ -1110,21 +1100,18 @@ GIT_READS = frozenset({
     "check-ignore", "check-attr",
 })
 
-# Options that turn a program on the lists above into one that RUNS something, DELETES
-# something, or writes where it was asked to read. The program is whitelisted; these are the
-# doors its own flags open, named per program because the same letter is harmless anywhere
-# else — `-x` stops pytest at its first failure and hands tox a command to run. Read off each
-# program's own reference, and the first four run on a machine to see what they do:
+# Options that turn a program on the lists above into one that RUNS, DELETES, or writes where
+# it was asked to read, per program (`-x` is harmless to pytest, a command for tox). From each
+# program's reference, the first four verified:
 #
-#   rg --pre=rm zzz .               ran `rm` on every file it searched: the tracked tree, gone
-#   pytest --basetemp=DIR           emptied DIR the moment a test asked for `tmp_path`
+#   rg --pre=rm zzz .               ran `rm` on every file it searched
+#   pytest --basetemp=DIR           emptied DIR when a test asked for `tmp_path`
 #   git grep --open-files=CMD       ran CMD on every matching file
-#   make --eval='check: ; CMD' check    ran CMD as the recipe of a target named `check`
+#   make --eval='check: ; CMD' check    ran CMD as the recipe of `check`
 #
-# A long option matches by PREFIX, because git and make take any unambiguous abbreviation —
-# `--open-files` above is `--open-files-in-pager`. A single letter matches anywhere in a
-# cluster, because `-nOcmd` is `-n -Ocmd`. A bare word is a subcommand that runs whatever
-# follows it.
+# A long option matches by PREFIX (git and make accept unambiguous abbreviations). A single
+# letter matches anywhere in a cluster (`-nOcmd` is `-n -Ocmd`). A bare word is a subcommand that
+# runs whatever follows it.
 DOORS = {
     "rg": ("--pre", "--pre-glob", "--hostname-bin"),
     "git": ("--output", "--open-files-in-pager", "-O"),
@@ -1140,10 +1127,9 @@ DOORS = {
     "cargo": ("--config", "-Z"),
 }
 # Short options that take a value stuck to them, by program: in `-SOME` the `O` is `-S`'s value,
-# and in `git commit -m'Our change'` the message's, not git's `-O` door, while `-nO` and
-# `-Otouch` open it (card 0050). git's by subcommand: its only `-O` that runs something is
-# `git grep`'s, where `-G` is a flag that takes no value and `-e`, `-f`, `-m`, `-A`, `-B` and `-C`
-# each take one.
+# in `git commit -m'Our change'` the message's, while `-nO` and `-Otouch` open the door (card
+# 0050). git's by subcommand: only `git grep`'s `-O` runs something; there `-G` takes no value and
+# `-e`, `-f`, `-m`, `-A`, `-B`, `-C` each take one.
 STUCK_VALUES = {
     "git": "SGmCcFLlMBUXeftu",
     "git grep": "efmABC",
@@ -1460,18 +1446,13 @@ _RUNS_A_STRING = re.compile(
 
 
 def outside_quotes(line: str) -> str:
-    """`line` with the text its quoting keeps from running blanked out, for a gate that falls
-    back to matching words because `commands` cannot read the line.
+    """`line` with the text its quoting keeps from running blanked out, for a gate that falls back
+    to matching words because `commands` cannot read the line.
 
-    That fallback matched the whole line, so `grep 'gh pr merge' $(git ls-files)` and
-    `grep -n '…\\|gh pr merge\\|…' <(…)` were refused as merges: the substitution made the line
-    unreadable, and the pattern being searched for was read as the command (#367). Quoting is
-    what tells the two apart, as it is in `commands`.
-
-    Unchanged wherever a program on the line can run a string (`runs_a_string`): there the
-    quoted span may be exactly the merge, and the old reading is the safe one. The line is read
-    whole, never command by command: read per command, `echo '…' | while read c; do sh -c
-    "$c"; done` and `x=$(…); sh -c "$x"` merged unread, the runner standing in another command.
+    Matching the whole line read a searched-for pattern as the command (#367); quoting tells
+    them apart. Unchanged wherever a program on the line can run a string (`runs_a_string`),
+    where the quoted span may be the merge. Read whole, never per command: the runner can stand
+    in another command (`x=$(…); sh -c "$x"`).
     """
     if runs_a_string(line):
         return line

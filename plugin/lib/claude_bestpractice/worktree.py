@@ -146,14 +146,9 @@ def _with_database(text: str, url: str, key: str, shared: str) -> str:
 def _seed_for(tree: Path, seed_from: Path | None, examples: bool = True) -> str:
     """The dotenv body a new tree should start from.
 
-    Its own file first. Then the MAIN CHECKOUT's, because a fresh `git worktree add`
-    checks out no gitignored file and `.env` is gitignored in every project that has one
-    — so without this the tree is born with a database name and nothing else: no host, no
-    keys, no credentials, and the isolation is the thing that broke the session.
-
-    `.env.example` last, for a repository whose main checkout has no `.env` either — and
-    only when there is a database to name, because a template is where that URL is taken
-    from, not a file a tree needs for its own sake.
+    Its own file first, then the MAIN CHECKOUT's: `git worktree add` checks out no gitignored
+    file, so a tree would get a database name and no host, keys or credentials. `.env.example`
+    last, and only when there is a database to name, since a template is where its URL comes from.
     """
     for candidate in (tree / ENV_FILE, (seed_from / ENV_FILE) if seed_from else None):
         if candidate is not None and hostos.is_file(candidate):
@@ -167,14 +162,10 @@ def _seed_for(tree: Path, seed_from: Path | None, examples: bool = True) -> str:
 def isolate_database(tree: Path, url: str, seed_from: Path | None = None) -> bool:
     """Give this worktree the main checkout's `.env`, on its own DATABASE_URL when it has one.
 
-    Worktrees isolate files and nothing else: every one of them points at the same
-    database daemon, so one session's `idle in transaction` blocks every sibling's tests
-    on its locks. Measured on a real repository: seventy seconds became twenty minutes,
-    and the transaction holding it had been open for nearly a day (#164).
-
-    Only the database NAME changes; see `_seed_for` for where the rest comes from. An empty
-    `url` means no database is configured, and then nothing is added to what is copied.
-    False when nothing was written.
+    Worktrees isolate files only: every one points at the same database daemon, so one
+    session's `idle in transaction` blocks every sibling's tests on its locks (#164).
+    Only the database NAME changes; see `_seed_for` for the rest. An empty `url` means no
+    database is configured and nothing is added. False when nothing was written.
     """
     try:
         body = _seed_for(tree, seed_from, examples=bool(url))
@@ -338,14 +329,10 @@ def create_database(url: str) -> tuple[bool, str]:
 def run_setup(tree: Path, command: list[str]) -> bool:
     """Let the project set up a new tree its own way. False when it could not.
 
-    Its database above all, but not only: the same line installs what a fresh checkout does
-    not have. The command is the project's, because creating a database is the one part of
-    this a plugin cannot know: `createdb` is Postgres, and hardcoding it breaks the first
-    repository that is not. It lives in `config.json`, which `pre-tool` refuses to the
-    session — so it is the founder's line, not one an agent rewrites when it is in the way.
-
-    Fails open. A worktree that exists without its database is recoverable by hand; a
-    worktree that failed to be created is a session that cannot start.
+    The command is the project's (creating a database is engine-specific) and lives in
+    `config.json`, which `pre-tool` refuses to the session, so it is the founder's line.
+    Fails open: a worktree without its database is recoverable by hand; one that failed to be
+    created is a session that cannot start.
     """
     if not command:
         return True
@@ -373,16 +360,9 @@ def _in_both(here: list[str], tree: Path) -> str:
 def shared_database(ctx: GitContext) -> tuple[Path, str] | None:
     """Another working tree of this clone naming this tree's database, as (tree, name).
 
-    Not a liveness question, and deliberately not. A database is shared with whatever
-    points at it: the main checkout, a tree made by hand, the dev server the founder runs
-    out of the main checkout. None of those is a session in the registry, and asking the
-    registry answered "nothing is sharing this" in the case that produced #182 — one
-    worktree made with plain `git worktree add` inherited the main checkout's `.env`,
-    every live session was properly isolated, and the run in that tree was still being
-    perturbed by neighbours the registry could not see.
-
-    So the question is asked of the TREES, which is where the answer is written down. None
-    where git cannot list them: the board names no neighbour for that start.
+    Asked of the TREES, not the session registry: a database is shared with whatever points at
+    it, including the main checkout, hand-made trees and the founder's dev server, none of them
+    sessions (#182). None where git cannot list them: the board names no neighbour then.
     """
     from . import gitpolicy
     from .gitctx import GitError
@@ -417,15 +397,10 @@ TRUST_LOCK = ".claude.json.claude-bestpractice.lock"
 def trust(path: str) -> bool:
     """Mark a worktree trusted so project settings and hooks actually load.
 
-    In an untrusted worktree every project `permissions.allow` entry is ignored, plugin
-    hooks never run, and in headless mode prompting means auto-denial — it fails safe and
-    looks exactly like a model failure.
-
-    Under a lock, with the file re-read inside it, because trees are made several at once —
-    parallel isolation agents, two sessions refused in the same second — and each of them
-    wrote back the file it had read: of six trusted at one instant, one survived, and five
-    trees ran with their hooks switched off. Only this one key is changed; everything else
-    is written back exactly as it was read under the lock.
+    In an untrusted worktree `permissions.allow` is ignored, plugin hooks never run, and
+    headless prompting auto-denies: it looks like a model failure.
+    Under a lock with the file re-read inside it: trees are made several at once and each wrote
+    back the file it had read (one of six survived). Only this key changes.
     """
     try:
         with store.file_lock(Path.home() / TRUST_LOCK):
@@ -587,17 +562,10 @@ def missing_database_line(ctx: GitContext) -> str:
 def unisolated_database_line(ctx: GitContext) -> str:
     """The one alert a worktree gets when the database it points at is not its own.
 
-    A tree made with plain `git worktree add` never reaches the hook that derives a
-    database name, and `.env` is gitignored in every project that has one — so it is born
-    reading the main checkout's file and pointing at the shared database. Nothing fails
-    loudly: the suite in that tree fails intermittently, in whichever file talks to the
-    database, for whatever the neighbours are doing to it. Three failures, then one on a
-    rerun, then 3293 passed in 23s once the tree had a database nobody else held — same
-    commit every time (#182).
-
-    A worktree only. The main checkout is where the shared database legitimately lives —
-    it is the file every tree is seeded FROM — so telling it to move would break every
-    tree seeded after it, which is the deadlock #181 reports from the other direction.
+    A tree made with plain `git worktree add` never reaches the hook that derives a database
+    name, so it reads the main checkout's `.env` and its suite fails intermittently from what
+    neighbours do (#182). A worktree only: the main checkout is where the shared database
+    legitimately lives, and every tree is seeded from its file (#181).
     """
     if not ctx.is_worktree:
         return ""
@@ -634,16 +602,11 @@ BRANCH_PREFIX = "work"
 
 
 def session_slug(task: str, session_id: str) -> str:
-    """Task-derived, and unique per session — because sharing one is the whole failure.
+    """Task-derived, and unique per session: two sessions sharing a slug would share a tree.
 
-    Two sessions with no recorded prompt both slugged to `work`, and two sessions given the
-    same instruction both slugged the same. `provision` returns an existing directory, so
-    the second session would have been sent into the first one's tree — by the gate whose
-    entire purpose is to stop exactly that. Reported as a naming nit; it is the silent
-    overwrite, arrived at from the other side.
-
-    The suffix is short and derived from the session, so the same session refused twice is
-    still sent to the same place.
+    `provision` returns an existing directory, so a shared slug (no prompt, or the same
+    instruction) sends the second session into the first one's tree. The suffix is derived
+    from the session, so the same session refused twice goes to the same place.
     """
     base = slugify(task)
     if not session_id:
@@ -723,24 +686,17 @@ _clock = time.monotonic
 
 
 def follow_the_trunk(ctx: GitContext, others: list, deadline: float | None = None) -> str:
-    """Bring the clone's trunk level with GitHub's after a merge the gate let through: one fetch
-    of it, then a fast-forward of the local branch, in the tree that has it out or, where none
-    has, of the ref alone. What stops it, for the chat that merged; "" where it followed, was
-    level already, or the clone names no remote trunk.
+    """Bring the clone's trunk level with GitHub's after a merge the gate let through: one fetch,
+    then a fast-forward of the local branch in the tree that has it out or, where none has, of
+    the ref alone. Returns what stops it, for the merging chat; "" where it followed, was level,
+    or the clone names no remote trunk.
 
-    `gh pr merge` merges on GitHub and fetches nothing, and a chat that merged all night left
-    the clone's `main` at the commit it had when it began, and every chat starting there on it
-    (#500). Decision 0061 levels only at a session start in the main checkout, which such a chat
-    never makes again. `others` are the live sessions of every other chat: one standing in the
-    tree with the trunk out keeps it, as 0061 keeps it, since its files would change under it.
-    Never over a commit the trunk lacks, never over a change to a tracked file, staged or not,
-    and never over an untracked or ignored file the trunk would write. With GitHub out of reach
-    the trunk followed is the one this clone last fetched.
-
-    `deadline`, on `_clock`, is when the hook that runs this must be done with it: the fetch gets
-    what is left of it, up to `_FETCH_SECONDS`, and a fast-forward in a tree is started only
-    with `_FOLLOW_SECONDS` left, and then gets all of it. None: the fetch's and the merge's own
-    times, from now.
+    `gh pr merge` fetches nothing, and decision 0061 levels only at a main-checkout session
+    start. `others` are every other chat's live sessions: one standing in the trunk's tree keeps
+    it. Never over a commit the trunk lacks, a changed tracked file, or an untracked or ignored
+    file the trunk would write. Offline, the trunk followed is the one last fetched.
+    `deadline`, on `_clock`, bounds the hook: the fetch gets what is left, up to `_FETCH_SECONDS`;
+    a fast-forward starts only with `_FOLLOW_SECONDS` left. None: their own timeouts from now.
     """
     found = the_trunk(ctx)
     name, remote = found.name, found.remote
@@ -886,16 +842,11 @@ def _changed_tracked(tree: Path | str, seconds: float = 30.0) -> list[str] | Non
 def main_checkout(ctx: GitContext) -> Path:
     """The tree everything is provisioned under, from whichever tree is asking.
 
-    Anchored so trees do not nest inside trees: a session refused inside
-    `.claude/worktrees/a` would otherwise be sent to `.claude/worktrees/a/.claude/
-    worktrees/b`, and removing `a` would then take somebody else's tree with it.
-
-    Worked out as git works out the first entry of `git worktree list` (`get_main_worktree`,
-    the same in git 2.56): the common dir's real path, less a trailing `/.git`. Not read off
-    that listing, which dies while a sibling's add has `commondir` half written: this then
-    answered with the asking tree itself, so a card from a linked tree was written into that
-    tree, and its `.env` seeded from it (decision 0105). A bare clone or a separate git dir
-    answers with the git dir, as git's listing does, and `home_of` steps out of it.
+    Anchored so trees never nest (removing a nested tree's parent would take it too).
+    Computed as git computes `git worktree list`'s first entry (`get_main_worktree`): the common
+    dir's real path less a trailing `/.git`. Not read off that listing, which fails while a
+    sibling's add has `commondir` half written (decision 0105). A bare clone or separate git dir
+    answers with the git dir; `home_of` steps out of it.
     """
     common = hostos.resolve(ctx.common_dir)
     return common.parent if common.name == ".git" else common
@@ -915,18 +866,11 @@ def home_of(ctx: GitContext) -> Path:
 
 
 def target_for(ctx: GitContext, slug: str) -> Path:
-    """Under `.claude/worktrees/`, because that is the one place entering never prompts.
+    """Under `.claude/worktrees/`, the one place `EnterWorktree` never prompts.
 
-    These were siblings of the repository, and the argument for it was real: a worktree
-    inside the working tree shows up in every status, every glob and every scan the
-    sibling sessions run. It was answered by the layer above — since CLI v2.1.206
-    `EnterWorktree` prompts for approval on any path outside `.claude/worktrees/`,
-    unconditionally, before permissions are consulted at all. So the gate ordered a move
-    the founder was then asked to authorise, every time, in a repository with eight
-    sibling trees (#111).
-
-    The original argument is paid for rather than dismissed: `hide` excludes this from
-    git, and `.claude/` is a dot-directory, which the search tools skip by default.
+    Since CLI v2.1.206 `EnterWorktree` prompts for any path outside it, before permissions are
+    consulted (#111). The cost of a tree inside the working tree is paid by `hide` (excluded from
+    git) and by `.claude/` being a dot-directory the search tools skip.
     """
     return home_of(ctx) / slug
 
@@ -1001,20 +945,12 @@ def hide(ctx: GitContext) -> bool:
 
 def reap_unused(ctx: GitContext, live: set, notes: list[str] | None = None) -> list[str]:
     """Remove trees this plugin made for sessions that are gone and that hold no work. `notes`
-    collects what went with them, and the database one left on the server (#513): computed
-    and dropped here, a session start removed the tree and said nothing of its database.
+    collects what went with them, and the database one left on the server (#513).
 
-    They accumulated one per task phrasing and stayed even when the refusal was the only
-    thing that ever happened in them — nine on one test repository in a single run, each
-    with an empty branch and an empty directory. The plugin made them unasked, so cleaning
-    them up is the plugin's job too.
-
-    Deliberately built out of commands that REFUSE rather than checks that decide:
-    `git worktree remove` without `--force` will not touch a tree with modifications, and
-    the branch goes only on proof that its own work is in the trunk (`_delete_branch`). If
-    either has anything to say, the tree or the branch stays. Nothing here passes a flag
-    that overrides a refusal, and that is the whole safety argument — not the conditions
-    below, which are only there to avoid asking.
+    Built from commands that REFUSE rather than checks that decide: `git worktree remove`
+    without `--force` will not touch a modified tree, and the branch goes only on proof its work
+    is in the trunk (`_delete_branch`). No flag here overrides a refusal; that is the safety
+    argument. The conditions only avoid asking.
     """
     removed: list[str] = []
     directory = store.tier_b(ctx, "worktrees")
@@ -1096,29 +1032,14 @@ _QUIET_SECONDS = 2 * 3600.0
 def needs_a_decision(ctx: GitContext, held: list | None = None) -> list[tuple[str, str, str]]:
     """Trees nobody is in that somebody has to decide about: (path, branch, what git says).
 
-    Two kinds, and the empty branch is the second: a tree whose branch is already in the
-    trunk, which can simply go, and a tree on a DETACHED HEAD, whose commits are on no
-    branch at all and disappear with the directory. Three of the thirty-eight were the
-    second kind (#220).
-
-    The sweep and the self-removal only ever touch trees THIS PLUGIN provisioned, and most
-    of those thirty-eight were not ours — a session that ran its own `git worktree add`
-    leaves nothing in the registry to find, and deleting another tool's directory on a guess
-    is not a thing a plugin gets to do.
-
-    So they are named instead, which is what the founder asked for as the alternative:
-    "на SessionStart печатать поимённо «эти деревья принадлежат влитым веткам, их можно
-    снять»". Empty in a clone whose trees are all occupied or all still being worked on,
-    which is the steady state once the plugin is putting its own away.
-
-    Named with a command that runs, which is what the third field is for: "" where `git
-    worktree remove` takes the tree as it stands, `GONE` for a registration whose directory
-    was deleted by hand — `git worktree prune`, whatever its branch — and `SUBMODULES` for
-    one git refuses without `--force`. A LOCKED tree is not named at all: Claude Code locks
-    the tree of every agent it is running, and a lock set by hand says to leave it.
-
-    `held`, where given, collects (path, the chats) for each tree that would be named but for a
-    live chat's record there: the sweep says so, where it said nothing of such a tree (#516).
+    Two kinds: a tree whose branch is already in the trunk, and one on a DETACHED HEAD, whose
+    commits vanish with the directory. Named, not removed: the sweep and self-removal touch only
+    trees THIS PLUGIN provisioned, and others belong to other tools.
+    The third field makes the named command run: "" where `git worktree remove` takes it as it
+    stands, `GONE` for a directory deleted by hand (`git worktree prune`), `SUBMODULES` for one
+    git refuses without `--force`. A LOCKED tree is never named: Claude Code locks its running
+    agents' trees, and a hand-set lock says leave it.
+    `held`, where given, collects (path, the chats) for each tree kept only by a live chat's record.
     """
     try:
         trunk = the_trunk(ctx).remote
@@ -1166,17 +1087,10 @@ def _held_only_by_a_chat(ctx: GitContext, listed: tuple, trunk: str,
 def removable_line(ctx: GitContext) -> str:
     """Trees standing over a branch that is already in, that this plugin may not remove.
 
-    It removes its OWN the moment the work in them lands (`worktree.release_mine`), and the run a
-    session start sets off at most once an hour (`put_away_merged`) takes those under
-    `.claude/worktrees/` quiet for two hours; one made elsewhere is another tool's, so it is named.
-    Fifteen of the thirty-eight trees on the reporting repository were in exactly this state, with a
-    project rule that said to remove them and nothing that did (#220).
-
-    Empty once the trees are the plugin's own, which is the steady state it is now driving
-    towards, and empty in any clone with one checkout.
-
-    Worked out when `claude-bp status` reads it (`board.housekeeping`), never at a session
-    start: about twelve git commands a tree, 640 a start in a clone of 51 (decision 0182).
+    Its OWN trees go when their work lands (`worktree.release_mine`) or in `put_away_merged`
+    (under `.claude/worktrees/`, quiet two hours); one made elsewhere is another tool's, so it is
+    named. Computed when `claude-bp status` reads it (`board.housekeeping`), never at a session
+    start: about twelve git commands per tree (decision 0182).
     """
     left = needs_a_decision(ctx)
     if not left:
@@ -1349,28 +1263,18 @@ def _delivered(tree: Path, trunk: str) -> bool:
 def sweep_named(ctx: GitContext, salvage: Path | None = None, salvaged: list | None = None,
                 deleted: list | None = None, notes: list[str] | None = None,
                 ) -> tuple[list[str], list[str], list[tuple[str, str]]]:
-    """Remove the trees `needs_a_decision` names as losing nothing, as the plugin removes its
-    own: `git worktree remove` without `--force`, and a branch only on proof its work is in
-    the trunk. Returns (trees removed, branches kept for work only they carry, trees left
-    with why).
+    """Remove the trees `needs_a_decision` names as losing nothing, as the plugin removes its own:
+    `git worktree remove` without `--force`, a branch only on proof its work is in the trunk.
+    Returns (trees removed, branches kept for work only they carry, trees left with why).
 
-    Run when somebody asks for it. The run a session start sets off (`put_away_merged`, decision
-    0191) takes the trees under `.claude/worktrees/` on its own, under rules of its own: no process
-    in them, no secret salvaged, none over the cap. Every other tree is another tool's, and decision
-    0019 leaves that call to whoever runs this. A tree the board named and this
-    leaves is said with its reason: "nothing to remove" over six named trees told the founder
-    nothing of the ignored files that kept every one of them (#285).
-
-    `salvage` is the directory the founder named with `claude-bp sweep --salvage` (card 0187):
-    a merged tree kept only for ignored files nothing else holds has them moved to
-    `<salvage>/<tree name>/` first and goes too, each recorded in `salvaged` as (tree, where
-    they went, what moved). 25 trees kept at every sweep for a test run's `data/board.json`
-    had no way out but `--force` by hand, one at a time (#511).
-
-    `deleted` collects (branch, sha) for every branch that went, the trees' own and the merged
-    ones beside them: `tmp/mm-queue` went with another tree and nothing said so (#515). A tree
-    kept only by a live chat's record is left with that chat named (#516). `notes` collects what
-    else went with the trees, and the database one left on the server (#513).
+    On request only; `put_away_merged` (decision 0191) has its own rules for trees under
+    `.claude/worktrees/`, and every other tree is another tool's (decision 0019). Every tree
+    left is said with its reason. `salvage` (`claude-bp sweep --salvage`, card 0187): a merged
+    tree kept only for ignored files nothing else holds has them moved to
+    `<salvage>/<tree name>/` and goes, each recorded in `salvaged` as (tree, where, what moved).
+    `deleted` collects (branch, sha) for every branch that went, the trees' own and merged ones
+    beside them. A tree kept only by a live chat's record is left with that chat named.
+    `notes` collects what else went, and the database one left on the server.
     """
     removed: list[str] = []
     kept: list[str] = []
@@ -1558,16 +1462,14 @@ def _put_away_due(ctx: GitContext, now: float | None) -> bool:
 
 
 def put_away_merged(ctx: GitContext, now: float | None = None) -> list[tuple[str, Path | None, list[str]]]:
-    """What a run `put_away_soon` set off does: (tree, its salvage entry or None, what moved)
-    for each tree that went.
+    """What a run `put_away_soon` set off does: (tree, its salvage entry or None, what moved) for
+    each tree that went.
 
-    First the salvage entries past `SALVAGE_KEPT_SECONDS` go. Then, unless the config's
-    `remove_finished_trees` is false, each tree `needs_a_decision` names under the worktree home
-    on a branch whose work is in the trunk goes as `claude-bp sweep` removes it: one that loses
-    nothing on removal as it is, and one the sweep keeps only for ignored files no other tree has
-    once `_salvage` has moved them to `<salvage>/<tree>-<YYYYMMDD-HHMM>/` under
-    `_fit_for_the_salvage`'s cap and secret rules. A tree made by hand elsewhere is the founder's
-    (decision 0019), and a detached HEAD's commits go with its directory: both stay.
+    Salvage entries past `SALVAGE_KEPT_SECONDS` go first. Then, unless `remove_finished_trees` is
+    false, each tree `needs_a_decision` names under the worktree home on a branch in the trunk
+    goes as `claude-bp sweep` removes it, after `_salvage` moves its unique ignored files to
+    `<salvage>/<tree>-<YYYYMMDD-HHMM>/` within `_fit_for_the_salvage`'s cap and secret rules.
+    A hand-made tree elsewhere (decision 0019) and a detached HEAD stay.
     """
     from . import config
 
@@ -1962,21 +1864,11 @@ def _abandoned(ctx: GitContext, body: dict, live: set) -> tuple | None:
 def drop_database(url: str, database: str) -> str:
     """Give back the database this plugin made for a tree it is removing. Its name, or "".
 
-    The tree goes and the database it pointed at stays, sixteen megabytes at a time, one
-    per finished task — the second half of the pile #224 reports, and invisible where the
-    first half is not: nothing lists it, `git worktree list` does not know about it, and
-    the session that made it is gone.
-
-    Two conditions here and one at every caller, all three about never dropping a database
-    this plugin did not create: the URL has to be Postgres, the database it names has to be
-    the name this plugin derived for that tree (`derive_db_name`, written into the record at
-    provisioning) — and the callers ask `_points_at` first, so a database another working
-    tree also names is never touched. That last one is what keeps `isolate_databases: false`
-    safe, where every tree shares the main checkout's database and none of them owns it.
-
-    `drop database` with no FORCE, which is the same argument the rest of this file makes:
-    the server refuses while anything is connected, so a dev server still holding it keeps
-    it. Nothing here overrides that.
+    Never drops a database this plugin did not create: the URL must be Postgres, the name must
+    be the one derived for that tree (`derive_db_name`, recorded at provisioning), and callers
+    ask `_points_at` first, so one another tree names is never touched (keeps
+    `isolate_databases: false` safe). `drop database` without FORCE: the server refuses while
+    anything is connected, and that refusal stands.
     """
     return _drop(url, database)[0]
 
@@ -2118,13 +2010,10 @@ def orphaned_databases(ctx: GitContext, python: str = "") -> Orphans:
     """The databases on the server that no tree here names, split into those this clone has a
     record of (`recorded_databases`) and those only named like its trees' (`_derived_pattern`).
 
-    A tree removed before its removal said what stayed (#513) left its database and lost its
-    record: dozens on one dev server. Listed, never dropped: only the name this plugin derived
-    is ever its to drop (decision 0022). And only a recorded name is called this clone's: the
-    pattern is made of directory names, so a second clone in a directory of the same name on
-    the same server derives exactly these names for its own live trees. Asked of the server the
-    main checkout's database is on, once, within `_PSQL_TIMEOUT`: through `psql`, or through the
-    driver of the interpreter `python` names, which is how a machine with none lists (#521).
+    Listed, never dropped: only the name this plugin derived is its to drop (decision 0022).
+    Only a recorded name is called this clone's: a second clone in a same-named directory on
+    the same server derives the same names. Asked once of the main checkout's database server,
+    within `_PSQL_TIMEOUT`, through `psql` or the driver of the interpreter `python` names.
     """
     _key, shared = _shared_database(main_checkout(ctx))
     if not is_postgres(shared):
@@ -2207,23 +2096,11 @@ def _points_at(ctx: GitContext, url: str, exclude: Path) -> bool:
 def _delivers_the_same_bytes(where: Path, branch: str, trunk: str) -> bool:
     """Is every file this branch delivers already identical in the trunk, mode included?
 
-    The proof decision 0019 accepts for `-D`, asked here of a branch NOBODY is standing on
-    — `pullrequest.landed` can only answer for the tree it is called in, and the branches
-    a finished tree leaves behind (`fix/…`, `docs/…` from the same session) are branches no
-    tree holds at all. Same question, asked of two revisions instead of a revision and a
-    working tree.
-
-    Asked as a diff between the two tips, which compares what git stores for a path —
-    mode as well as content. Comparing blob ids alone read `chmod +x deploy.sh` as already
-    delivered while the trunk still had 100644, and `-D` took the only commit making the
-    script executable. `--no-renames`, so a rename is its deletion as well as its addition.
-
-    A branch that delivers no file proves nothing and is never claimed: that is a branch
-    with commits git can still see and this cannot read.
-
-    Every file any of its commits touched, not only what its tip changed. Squash-merged and
-    then given a commit putting one of its files back, a branch no longer changed that file,
-    so the net diff did not name it, and `-D` took the only commit holding the revert.
+    Decision 0019's proof for `-D`, for a branch NOBODY stands on (`pullrequest.landed` answers
+    only for its own tree). A diff of the two tips, so modes count (blob ids alone read
+    `chmod +x` as delivered). `--no-renames`: a rename is a deletion plus an addition. Every
+    file any of its commits touched, not only the net diff: a later commit restoring a file
+    would hide it. A branch delivering no file proves nothing.
     """
     delivered = set(_git_lines(where, ["diff", "--no-renames", "--name-only",
                                        f"{trunk}...{branch}"]))
@@ -2301,22 +2178,10 @@ def reap_merged_branches(ctx: GitContext, where: Path | None = None,
                          deleted: list | None = None) -> list[str]:
     """Delete local branches whose work is in the trunk and that no working tree holds.
 
-    A session does not make one branch. It makes the one its tree stands on and then, over
-    the same afternoon, the small ones beside it — the reporting repository finished with
-    `feat/card-corrections` removed and `fix/correct-sheet-one-layer` and
-    `docs/one-layer-close-semantics` left behind, all three merged and deleted on GitHub
-    (#224). Thirty-one of a hundred and thirty-five were in that state when #220 measured
-    it, and the tree-shaped half of the sweep could never have reached them: they belong to
-    no tree.
-
-    So it is asked of the BRANCHES, once, when a tree is released. The proof is decision
-    0019's — the work is in the trunk by ancestry, or every file the branch delivers is
-    already identical there, which is what a squash merge leaves — asked of the trunk
-    itself (`_delete_branch`). A branch any working tree is standing on is never touched,
-    and git would refuse it anyway.
-
-    `deleted` collects (branch, sha) for each one taken, for the caller that says so: the sweep
-    took `tmp/mm-queue` with a tree beside it and named only the tree (#515).
+    A session leaves small branches beside its tree's, which no tree-based sweep reaches, so
+    this asks the BRANCHES once when a tree is released. Proof per decision 0019, asked of the
+    trunk (`_delete_branch`): ancestry, or every delivered file identical there. A branch any
+    tree stands on is never touched. `deleted` collects (branch, sha) for the caller to report.
     """
     # Every git call here runs in `where` and every path it needs comes from `where`.
     # `ctx` is the tree being removed on the caller that matters, and by the time this runs
@@ -2337,23 +2202,15 @@ def reap_merged_branches(ctx: GitContext, where: Path | None = None,
 def _release(ctx: GitContext, tree: tuple, record_path: Path, notes: list[str] | None = None,
              force: bool = False, kept: list[str] | None = None,
              deleted: list | None = None, stop: bool = True) -> bool:
-    """Hand a tree back to git, and its branch, its database and its siblings with it.
+    """Hand a tree back to git, with its branch, database and merged sibling branches.
 
-    False if git refused the removal, a process a session started still runs in the tree, or
-    it holds a card only it has that the main checkout could not take (`_its_cards_carried`).
-    `notes` collects what went besides the tree, for the
-    one line the founder reads — the removal used to end at the directory, and everything
-    it had created around that directory stayed (#224). `kept` collects the tree's branch
-    when it stayed, because its work is not in the trunk: a caller that reports the branch
-    as gone without asking is reporting what it hoped for. `deleted` collects (branch, sha) for
-    each branch that went, its own and the merged ones beside it (`reap_merged_branches`). `stop`
-    false: what still runs in the tree is left running (`put_away_merged` stops nothing).
-
-    Run from the MAIN checkout, never from `ctx.worktree_root`: a session removing its own
-    tree is removing the directory this process is standing in, and git obliges — it
-    deletes the tree and leaves the caller with a working directory that no longer exists,
-    after which every later command in that process fails on `getcwd`. Measured, not
-    feared: `git worktree remove .` from inside returns 0 and the next `pwd` errors.
+    False if git refused, a process a session started still runs in it, or it holds a card only
+    it has that the main checkout could not take (`_its_cards_carried`). `notes` collects what
+    went besides the tree; `kept` the branch when its work is not in the trunk; `deleted`
+    (branch, sha) per branch taken (`reap_merged_branches`). `stop` false leaves processes
+    running (`put_away_merged` stops nothing).
+    Run from the MAIN checkout, never `ctx.worktree_root`: removing the tree this process
+    stands in leaves it on a deleted cwd and every later command fails on `getcwd`.
     """
     path, branch = tree
     where = main_checkout(ctx)
@@ -2395,16 +2252,12 @@ STOP_GRACE_SECONDS = 5.0
 
 
 def stop_what_ran_in(tree: Path) -> list[str]:
-    """Stop the processes still running in a tree that was just removed. Each as "name (pid N)":
-    a name alone, "python3", left a session unable to tell which of its processes went (#518).
+    """Stop the processes still running in a tree that was just removed. Each as "name (pid N)".
 
-    A dev server started in a tree outlives `git worktree remove`: Metro, expo and uvicorn
-    went on holding the tree's port and its database, serving code no longer on disk, until
-    somebody went looking. This user's only, only those whose directory was in the tree, and
-    never this process, its parents, a Claude Code CLI or anything a session started: a
-    command one ran keeps the tree instead (`sessions_work_in`), and its MCP server is as much
-    the session as the CLI is. Where processes cannot be read that way, macOS and Windows
-    among them, nothing is stopped.
+    A dev server outlives `git worktree remove`, holding the tree's port and database. Only this
+    user's, only those whose cwd was in the tree, never this process, its parents, a Claude
+    Code CLI or anything a session started (that keeps the tree, `sessions_work_in`; its MCP
+    server is the session too). Where processes cannot be read (macOS, Windows), nothing stops.
     """
     found = {pid: name for pid, name in _running_in(tree).items() if not _part_of_a_session(pid)}
     for pid in found:
@@ -2559,21 +2412,13 @@ def _database_of_ours(ctx: GitContext, tree: Path) -> tuple[str, str] | None:
 
 
 def _delete_branch(where: Path, branch: str, trunk: str, deleted: list | None = None) -> bool:
-    """Take a branch whose work is provably in the trunk, added to `deleted` as (branch, the sha
-    it stood at), which is what brings it back. False when it stays.
+    """Take a branch whose work is provably in the trunk, added to `deleted` as (branch, the sha it
+    stood at), which is what brings it back. False when it stays.
 
-    An unmerged branch is work somebody did, and the fact that its session died does not
-    make it disposable. So the branch goes on one proof, asked of THIS branch against the
-    trunk: its tip is an ancestor of the trunk, or every file it delivers is already
-    identical there, which is what a squash merge leaves (decision 0019). Then `-D`, which
-    asks nothing further — what it removes is a label over content that is in, exactly what
-    `gh pr merge --delete-branch` removes on the remote.
-
-    `git branch -d` was the first half of this, and it answers a different question:
-    merged into the branch's UPSTREAM when it has one, into HEAD when it does not. So a
-    pushed branch with its pull request still open went with the sweep, and one merged on
-    GitHub stayed for as long as the main checkout lagged `origin/main` — the pile #220
-    measured, rebuilding itself.
+    One proof, of THIS branch against the trunk: its tip is an ancestor, or every file it
+    delivers is identical there (squash, decision 0019). Then `-D`. Not `git branch -d`, which
+    asks about the UPSTREAM or HEAD: it took a pushed branch with an open pull request and kept
+    merged ones while the main checkout lagged.
     """
     if not trunk or not (_merged_into(where, own_tip(where, branch), trunk)
                          or _delivers_the_same_bytes(where, branch, trunk)):
@@ -2592,18 +2437,11 @@ def _delete_branch(where: Path, branch: str, trunk: str, deleted: list | None = 
 def _nothing_left_in(ctx: GitContext, tree: Path) -> bool:
     """git's own answer to "would removing this lose a byte?", asked the way git asks it.
 
-    `git status --porcelain -uall` and not `delivery.dirty`, which exempts `.claude/`: that
-    exemption is right for judging whether a session delivered something and wrong here,
-    where the question is whether a directory can be deleted. Ignored files are invisible
-    to both this and to `git worktree remove` — verified, including the `.env` this plugin
-    writes into every tree it provisions.
-
-    Less the ledger copies a trunk that still tracks the cards gave this tree
-    (`_copies_of_the_ledger`): every one is a card the main checkout holds, and a
-    transition run from another tree moves it here on disk and nowhere in git (#254).
-
-    And the ignored files are asked separately (`lost_with`), because git does not ask: a
-    removal without `--force` deletes everything it ignores.
+    `git status --porcelain -uall`, not `delivery.dirty`, which exempts `.claude/` (right for
+    "did the session deliver", wrong for "can this be deleted"). Less the ledger copies a trunk
+    that still tracks cards gave this tree (`_copies_of_the_ledger`): each is held by the main
+    checkout (#254). Ignored files are invisible to this and to `git worktree remove`, so
+    `lost_with` asks them separately.
     """
     return _nothing_but_ledger_copies(ctx, tree) and lost_with(ctx, tree) == []
 
@@ -2622,24 +2460,16 @@ _GRADLE_SCRIPTS = ("settings.gradle", "settings.gradle.kts", "build.gradle", "bu
 
 
 def lost_with(ctx: GitContext, tree: Path) -> list[str] | None:
-    """The gitignored entries in `tree` that removing it would destroy for good, or None
-    when git will not list them — which every caller reads as "keep the tree".
+    """The gitignored entries in `tree` that removing it would destroy for good, or None when git
+    will not list them, which every caller reads as "keep the tree".
 
-    `git worktree remove` without `--force` refuses a modified or untracked file and takes
-    every ignored one without a word: measured on a founder's repository, a tree that read
-    clean in `git status` went with 75 exported product photos in it that existed nowhere
-    else. What may go is what comes back by itself — a directory its producing tool marked as
-    one it makes again (`_made_again`), this plugin's own reports, a file the main checkout holds byte for byte (what `.worktreeinclude`
-    copied in), and the `.env` this plugin seeded — and a symbolic link, which is no content of
-    the tree: the removal unlinks it and leaves what it points at (#503: a `node_modules` linked
-    to another tree's kept a merged tree). Anything else is somebody's data.
-
-    So is a tracked file changed under `--skip-worktree` or `--assume-unchanged`
-    (`_changed_unseen`): git was told not to look at it, and the removal takes it the same way.
-
-    And a card only this tree holds that the main checkout cannot take, its number another
-    card's there (`plan.strays`). One it can take is not lost: every removal this plugin makes
-    carries it there first (decision 0106).
+    `git worktree remove` without `--force` takes every ignored file silently. May go only what
+    comes back by itself: a directory its tool marks as regenerated (`_made_again`), this
+    plugin's reports, a file the main checkout holds byte for byte (`.worktreeinclude` copies),
+    the `.env` this plugin seeded, and a symbolic link (unlinked, target kept). Anything else is
+    data, as is a tracked file hidden by `--skip-worktree` or `--assume-unchanged`
+    (`_changed_unseen`), and a card only this tree holds whose number another card has in the
+    main checkout (`plan.strays`); one it can take is carried first (decision 0106).
     """
     ignored = _ignored_lost(ctx, tree)
     unseen = _changed_unseen(tree)
@@ -2736,17 +2566,10 @@ def _regrows_in(tree: Path, rel: str) -> bool:
 def _made_again(directory: Path) -> bool:
     """Did the tool that made `directory` leave the mark that it makes it again?
 
-    Read off the producing tool, never off the folder's name: `target`, `build`, `logs` are
-    what anybody may call their data, and a name list counted `exports/target/photo1.png` as a
-    cache (card 0039). The marks are the tools' own: a `CACHEDIR.TAG` with its signature, the
-    `pyvenv.cfg` at a virtual environment's root (PEP 405), the `package.json` that npm,
-    pnpm, yarn and bun all install `node_modules` beside (bun leaves nothing inside it), and
-    beside which Expo keeps its per-project `.expo` (often only the ESLint cache `expo lint`
-    writes there, nothing of Expo's own inside it), the Gradle build script beside which Gradle
-    keeps its project cache `.gradle` (moved only by `--project-cache-dir`, never by the build
-    script, unlike `build/`), bytecode alone in the `__pycache__` Python writes it to
-    (PEP 3147), setuptools' `PKG-INFO` in an `.egg-info`. A directory with none of them is
-    data, and keeps its tree.
+    Read off the tool's own mark, never the folder name (`target`, `build` can be data; card
+    0039): `CACHEDIR.TAG` with its signature; `pyvenv.cfg` (PEP 405); `package.json` beside
+    `node_modules`, and beside Expo's `.expo`; the Gradle build script beside `.gradle`;
+    bytecode alone in `__pycache__` (PEP 3147); `PKG-INFO` in an `.egg-info`. None: data.
     """
     if not hostos.is_dir(directory) or hostos.is_symlink(directory):
         return False
@@ -2922,14 +2745,9 @@ def _set_the_ledger_copies_aside(ctx: GitContext, tree: Path) -> bool:
 def _board_is_clear(ctx: GitContext, session_id: str, branch: str) -> bool:
     """Has this session closed every card it holds, and closed at least one?
 
-    At least one, because that is the difference between finished and not yet started: a
-    session whose board is empty has an empty branch too, and removing the tree it is
-    about to work in would be this plugin taking away what it had just provisioned.
-
-    A paused card is read by BRANCH rather than by owner. Pausing hands the work back and
-    clears the owner by design, so "nothing is mine" is true of a card whose blocker this
-    session wrote ten seconds ago — and the tree it was written in is the tree that work
-    is in.
+    At least one: an empty board is also an unstarted session, whose fresh tree must not go.
+    A paused card is read by BRANCH, not owner: pausing clears the owner, and the tree it was
+    paused in still holds that work.
     """
     from . import plan
 
@@ -2968,21 +2786,12 @@ def _in_the_trunk(tree: Path) -> tuple[str, str] | None:
 def finished(ctx: GitContext, session_id: str) -> tuple[str, str] | None:
     """This session's own tree and its branch, when nothing is left in it or left to do.
 
-    The founder's standing instruction, in their words: "когда из ворктри уже все
-    замерджили и модель даже ВСЕ свои задачи закрыла — то она сама его удаляла, так ничего
-    мы не теряем". Fifteen of thirty-eight trees on the reporting repository stood over a
-    merged pull request, and the rule that said to remove them was written in that
-    project's own instructions — an instruction is not a mechanism (#220).
-
-    Four conditions, every one of them a fact rather than a judgement:
-      - the plugin provisioned this tree for THIS session, and it is not the main checkout,
-      - this session has closed every card it holds and closed at least one,
-      - `git status` in the tree is empty, untracked files included,
-      - the branch's work has reached the trunk, by ancestry or by content.
-
-    The act that follows still goes through commands that REFUSE — `git worktree remove`
-    without `--force` — so losing a race against a write that lands between the check and
-    the removal costs the tree nothing.
+    The founder's standing instruction: a tree whose work is merged and whose cards are all
+    closed removes itself. Four facts, no judgement: the plugin provisioned it for THIS session
+    and it is not the main checkout; the session closed every card it holds and at least one;
+    `git status` is empty, untracked included; the branch's work reached the trunk by ancestry
+    or content. The removal still uses `git worktree remove` without `--force`, so a race with
+    a late write loses nothing.
     """
     tree = mine(ctx, session_id)
     if tree is None:
@@ -3021,21 +2830,14 @@ def release_mine(ctx: GitContext, session_id: str) -> tuple[str, str, list[str]]
 
 def release_agents_trees(ctx: GitContext, harness_id: str, session_id: str = "",
                          shell: Path | None = None, notes: list[str] | None = None) -> list[str]:
-    """Remove the trees `worktree-create` made for this chat's agents, once they are spent.
+    """Remove the trees `worktree-create` made for this chat's agents, once they are spent. The
+    paths removed.
 
-    Claude Code keeps the tree a WorktreeCreate hook made for a subagent with `isolation:
-    worktree` or for a workflow agent, and never runs a removal for it: "Remove those worktrees
-    yourself when the work is done." This plugin's hook makes every such tree, and recorded it
-    for no session the reaper reads, so each one an agent ran in stayed (decision 0077).
-
-    Only a tree nobody stands in, with `git status` empty, whose branch is in the trunk: an
-    agent's committed work that never reached it stays, its branch with it. The Stop gate asks
-    on a turn it lets end with none of this chat's agents still at work. The paths removed.
-
-    The record an agent's own tool calls leave in its tree is this chat's, and is nobody
-    standing in it: read as a sibling, it kept every tree an agent had worked in. The tree the
-    session's own shell (`shell`) stands in is never removed from under it. `notes` collects
-    what went with them, and the database one left on the server (#513).
+    Claude Code never removes a tree a WorktreeCreate hook made (decision 0077). Only a tree
+    nobody stands in, `git status` empty, branch in the trunk; unmerged agent work stays with
+    its branch. The Stop gate asks once none of this chat's agents is at work. The record an
+    agent's own tool calls leave is this chat's, not a sibling's. The tree the session's
+    `shell` stands in is never removed. `notes` collects what went, and databases left.
     """
     here = hostos.resolve(shell) if shell is not None else None
     gone: list[str] = []
@@ -3076,18 +2878,11 @@ def release_now(ctx: GitContext, tree: Path, force: bool = False,
                 kept: list[str] | None = None) -> tuple[str, str, list[str]] | None:
     """Remove the session's own `tree` because the session asked to, not because it is finished.
 
-    `tree` is what `removable_by` answered. The act is identical to `release_mine`'s and it
-    is run from the main checkout, which is the whole point: `git worktree remove` on your own
-    tree succeeds and leaves the shell standing in a directory that is gone, after which Claude
-    Code refuses every git command the cleanup still needs — the branch, the database, the
-    siblings — because the session is isolated in a worktree that no longer exists (#224).
-
-    So the removal the session asked for happens HERE, in a hook, where nothing is standing
-    in the tree and nothing is left to run afterwards. None when git refused it — `git
-    worktree remove` without `--force` refuses a tree with anything in it, and that refusal is
-    still the only thing deciding whether work is lost. A tree removed over a branch whose work
-    is not in the trunk leaves the branch, named in `kept`, which is the only way the caller
-    can say so.
+    `tree` is what `removable_by` answered. Same act as `release_mine`, run from the main
+    checkout in a hook: removing your own tree from inside strands the shell in a deleted
+    directory, after which Claude Code refuses the git commands the cleanup needs (#224).
+    None when git refused: `git worktree remove` without `--force` still decides whether work is
+    lost. A branch whose work is not in the trunk stays, named in `kept`.
     """
     # A tree switched onto the trunk has no branch of its own to take with it, and the
     # clone's `main` is not one to report as taken or as kept.
@@ -3139,18 +2934,12 @@ def way_out_of(where: Path) -> str:
 
 def finish_removals(ctx: GitContext, notes: list[str] | None = None) -> list[str]:
     """Finish the cleanups a tree removed by hand left half-done. What was cleaned up; `notes`
-    collects the line naming each database that stays on the server, and why (#513).
+    collects the line naming each database left on the server, and why.
 
-    A session that removed its own tree with plain `git worktree remove` got the directory
-    and nothing else: git still holds the registration until something prunes it, the branch
-    stays, the database stays, and the session could not do any of it — every git command it
-    tried was refused for being isolated in a tree that no longer existed (#224). The state
-    is already on the founder's machine, so the fix has to reach backwards as well as
-    forwards.
-
-    Only records THIS plugin wrote, and only for trees that are already gone from disk.
-    Everything it then does refuses rather than decides: a branch goes only on proof that
-    its work is in the trunk, and `drop database` runs without FORCE.
+    Plain `git worktree remove` leaves the registration, branch and database, and the session
+    that ran it can no longer run git (#224). Only records THIS plugin wrote, only for trees
+    gone from disk; everything refuses rather than decides: a branch goes only on proof its
+    work is in the trunk, `drop database` runs without FORCE.
     """
     cleaned: list[str] = []
     where = main_checkout(ctx)
@@ -3213,15 +3002,10 @@ def _give_back_recorded_database(ctx: GitContext, database: str, tree: Path) -> 
 def mine(ctx: GitContext, session_id: str) -> Path | None:
     """The tree this plugin already made for this session, if it is still on disk.
 
-    The registry is the record of what was provisioned and for whom, so this asks it
-    rather than re-deriving a name that has since changed.
-
-    For whom means the SESSION, under any id it has had. The tree is recorded for the id it
-    was refused under in the main checkout, and standing in the tree makes it a new one
-    (`sessions.identities`) — so from inside, where a session asks to remove its own tree,
-    this found nothing: `git worktree remove` was approved and run by the shell standing in
-    the directory, which is the stranding decision 0022 intercepts it to prevent. The
-    record made for this exact id still answers first.
+    Asks the registry rather than re-deriving a name that may have changed. For the SESSION
+    under any id it has had (`sessions.identities`): the tree is recorded under the id refused
+    in the main checkout, and standing in it gives a new one; missing it let a session remove
+    its own tree from inside (decision 0022). The exact id's record answers first.
     """
     if not session_id:
         return None
@@ -3240,14 +3024,9 @@ def own_tree(ctx: GitContext, session_id: str) -> Path | None:
     """The tree this session's work is in: the one this plugin made for it, else the one checked
     out on the branch of a card it holds, where no other chat works.
 
-    `mine` knows only the trees this plugin made. A chat whose tree was made by hand, or by
-    Claude Code's `--worktree`, came back in the main checkout after its machine restarted:
-    the board named no tree, the refused write was sent to a new one cut beside its own, and
-    the work the chat had left uncommitted was in the tree nobody sent it back to.
-
-    Raises `GitError` where that takes the listing and git cannot give it: "none" is what
-    makes `provision` cut a second tree, the same defect from a listing caught halfway
-    (decision 0105).
+    `mine` knows only trees this plugin made; a tree made by hand or by `--worktree` was lost
+    after a restart and a second tree cut beside it. Raises `GitError` where the listing is
+    needed and git cannot give it: "none" would make `provision` cut a second tree (decision 0105).
     """
     made = mine(ctx, session_id)
     if made is not None or not session_id:
@@ -3336,16 +3115,11 @@ def bring_home(ctx: GitContext, tree: Path, session_id: str) -> tuple[Path | Non
     """Move a tree of this clone under `.claude/worktrees/`, where entering it asks nobody:
     (where it is now, "") or (None, why it stays where it is).
 
-    Claude Code asks the founder before `EnterWorktree` takes a path outside that directory,
-    and "an `EnterWorktree` permission rule or choosing 'don't ask again' doesn't suppress
-    this prompt; only `bypassPermissions` mode skips it" (Claude Code's worktree docs). A hook
-    allow does not either (#91). So a session sent back to a tree made beside the repository,
-    as one is after its machine restarts, asked the founder whether it could go home.
-
-    Moved as repair 0005 moves this plugin's trees: `git worktree move` without `--force`, so
-    a locked tree or one with submodules stays, carrying its branch and its uncommitted work.
-    Never from under another chat's live session, nor a process working in it (an editor, a
-    server), which a move breaks; where processes cannot be read, only a tree this plugin made.
+    Claude Code prompts before `EnterWorktree` takes a path outside that directory, and no rule
+    or hook allow suppresses it (#91). Moved as repair 0005 does: `git worktree move` without
+    `--force`, so a locked tree or one with submodules stays. Never from under another chat's
+    live session or a process working in it; where processes cannot be read, only a tree this
+    plugin made.
     """
     home = home_of(ctx)
     tree = hostos.resolve(tree)
@@ -3465,27 +3239,13 @@ def made_for(ctx: GitContext, harness: str) -> set[Path]:
 def working_context(ctx: GitContext, session_id: str) -> GitContext:
     """The context of the tree this session actually works in, from wherever it is asked.
 
-    A hook is handed the directory the session is standing in, and that is not always the
-    tree its work is in. Claude Code reports the tree itself once the session has `cd`-ed
-    or used `EnterWorktree` into it (measured on 2.1.280 and 2.1.281), and then there is
-    nothing to redirect. But a session can still stand in the main checkout with its work
-    in the tree this plugin made for it — written there by absolute path, or through a
-    `(cd <tree> && …)` that leaves the shell where it was. Judged where it stood, the Stop
-    gate ran the suite, counted the diff and read the scope in a checkout the session had
-    been forbidden to write in, and which in a repository with three to eight sessions is
-    shared by all of them: it reported a failing test from somebody else's stale tree and
-    335 changed files belonging to nobody present, and the only way to clear it was to
-    commit or update a tree this plugin's own rule says not to touch (#213).
-
-    Only ever redirects to a tree THIS PLUGIN provisioned for THIS session and that git
-    still has registered. A tree that is gone, or one nobody recorded, leaves the context
-    exactly where it was — a gate that guesses which checkout to judge is worse than one
-    that judges the wrong one loudly.
-
-    And only ever away from the main checkout, which is the one place a tree is provisioned
-    from. A session standing in any worktree is judged where it stands: that is where its
-    work went. `mine` knows the session under every id it has had, so without this a session
-    that went into some other tree would have been judged in the one it was handed and left.
+    Claude Code reports the tree once the session `cd`-ed or used `EnterWorktree` into it; but a
+    session can stand in the main checkout and write into its tree by absolute path or
+    `(cd <tree> && …)`. Judged where it stood, the Stop gate read the shared main checkout's
+    suite, diff and scope (#213).
+    Redirects only to a tree THIS PLUGIN provisioned for THIS session that git still registers,
+    and only away from the main checkout; a session in any worktree is judged where it stands.
+    Guessing which checkout to judge is worse than judging the wrong one loudly.
     """
     from .gitctx import GitError, resolve, worktree_paths
 
@@ -3511,15 +3271,9 @@ def working_context(ctx: GitContext, session_id: str) -> GitContext:
 def provision(ctx: GitContext, task: str = "", session_id: str = "") -> Path | None:
     """Create the worktree this session should be working in, or None if git refused.
 
-    Returns the existing path when it is already there, so a session that is refused twice
-    is sent to the same place rather than accumulating trees.
-
-    None is not a failure to handle loudly: the caller falls back to naming the command,
-    which is where this started. Better to say something true than to crash a fail-closed
-    gate over a convenience.
-
-    Raises `GitError` when git cannot list the trees to find the session's own (`own_tree`):
-    a tree cut then would be its second, and the command named instead would make one too.
+    An existing path is returned, so a session refused twice goes to the same place. On None the
+    caller names the command instead. Raises `GitError` when git cannot list the trees to find
+    the session's own (`own_tree`): a tree cut then would be its second.
     """
     # One tree per SESSION, whatever the task statement says now. The name is derived from
     # the task, and the task statement is re-captured on every substantive message — so a
@@ -3545,17 +3299,10 @@ def provision(ctx: GitContext, task: str = "", session_id: str = "") -> Path | N
 def furnish(ctx: GitContext, tree: Path, database: str, later: bool = False) -> None:
     """Everything a new tree needs besides its files, the same whichever way it was made.
 
-    The gate's trees got none of it. `WorktreeCreate` seeded `.env` and gave its tree a
-    database of its own; `provision`, which makes the tree a session refused in the main
-    checkout is sent to, made the directory and stopped — so that session ran with no config
-    at all, copied the main checkout's `.env` by hand (#42) and shared its database (#164,
-    #182), while the record beside it named a database nothing pointed at.
-
-    First the main checkout's `.env`, on this tree's own DATABASE_URL where there is one to
-    rename and never an invented one; then `settle`. `later` sends `settle` to a process of
-    its own: the gate calls this inside a PreToolUse hook with fifteen seconds to answer,
-    and a hook that runs out of time lets the refused write through — a project's `npm ci`
-    would have opened the very gate it was run behind.
+    The main checkout's `.env`, on this tree's own DATABASE_URL where there is one to rename
+    and never an invented one; then `settle`. `later` runs `settle` in a process of its own:
+    the gate calls this in a PreToolUse hook with fifteen seconds, and a hook that times out
+    lets the refused write through.
     """
     from . import config
 
@@ -3570,16 +3317,12 @@ def furnish(ctx: GitContext, tree: Path, database: str, later: bool = False) -> 
 
 
 def settle(ctx: GitContext, tree: Path, url: str, setup: list[str]) -> None:
-    """The slow half of a new tree: its included files, the project's own setup, then
-    whether its database is there.
+    """The slow half of a new tree: its included files, the project's own setup, then whether
+    its database is there.
 
-    What `.worktreeinclude` names comes first, because the setup is what needs it — an
-    `.npmrc`, a local config. `worktree_setup` runs for EVERY tree, database or not. It is
-    the founder's per-tree line, and a project reaches for it for `npm ci` as often as for
-    `createdb`; run only where a DATABASE_URL existed, a repository without one never had
-    it run at all. The database is asked about AFTER the project has had its turn, because
-    `worktree_setup` is where a project creates it and the answer before it ran would be
-    about nothing.
+    `.worktreeinclude` first, because the setup may need those files. `worktree_setup` runs for
+    EVERY tree, database or not (projects use it for `npm ci` too). The database is checked
+    after, since `worktree_setup` is where a project creates it.
     """
     copy_included(ctx, tree)
     run_setup(tree, setup)
@@ -3593,15 +3336,10 @@ INCLUDE_FILE = ".worktreeinclude"
 def copy_included(ctx: GitContext, tree: Path) -> list[str]:
     """Copy into a new tree the gitignored files `.worktreeinclude` names. What was copied.
 
-    Claude Code does this for every tree it makes — and not for one a `WorktreeCreate` hook
-    makes: "Because the hook replaces the default behavior entirely, `.worktreeinclude` is
-    not processed … do it inside your hook script." So installing this plugin switched off
-    every project's `.worktreeinclude`, in every tree, with nothing said.
-
-    Claude Code's own rules: `.gitignore` syntax in the main checkout's file, only files
-    that match AND are gitignored, and a wholly ignored directory entered only where the
-    pattern could name something inside it — so `.env` never walks `node_modules/`. Never
-    over a file the tree already has.
+    A `WorktreeCreate` hook replaces Claude Code's default, which included this. Claude Code's
+    rules: `.gitignore` syntax in the main checkout's file, only files that match AND are
+    gitignored, a wholly ignored directory entered only where the pattern could name something
+    inside it (so `.env` never walks `node_modules/`). Never over a file the tree already has.
     """
     source = main_checkout(ctx)
     rules = _include_rules(source)
@@ -3775,18 +3513,11 @@ def _settle_later(ctx: GitContext, tree: Path, url: str, setup: list[str]) -> No
 def _base_of(ctx: GitContext) -> str:
     """The commit a new tree starts from, when it is not HEAD. "" for HEAD.
 
-    Claude Code cuts its own trees from the remote's default branch — `worktree.baseRef`,
-    `"fresh"` by default — and a `WorktreeCreate` hook REPLACES that, so every tree this
-    plugin made started from whatever the checkout it was asked from had checked out. The
-    main checkout lags the trunk until somebody pulls: `origin/main: fix the crash (#41) |
-    local main: init`, and the session sent into a new tree worked without a fix already
-    merged — on the tree decision 0019 calls "cut from a trunk that has moved on".
-
-    So the trunk the remote has, as `"fresh"` would, where HEAD is only behind it. HEAD
-    itself where the founder set `"head"`, where there is no remote trunk, and where HEAD
-    carries commits the trunk does not: cutting past those is how unpushed work silently
-    vanishes from a new tree, the cost DESIGN §4.3 names. A subagent isolated from a
-    branch in progress keeps that branch.
+    A `WorktreeCreate` hook replaces Claude Code's `worktree.baseRef` (`"fresh"` by default), and
+    the main checkout lags the trunk. So the remote trunk, where HEAD is only behind it. HEAD
+    itself where the founder set `"head"`, where there is no remote trunk, and where HEAD carries
+    commits the trunk lacks (cutting past them loses unpushed work, DESIGN §4.3). A subagent
+    isolated from a branch in progress keeps that branch.
     """
     from .gitctx import is_ancestor
 
