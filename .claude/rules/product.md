@@ -47,10 +47,8 @@ sessions in parallel, and reads almost none of the resulting code.
 ## Hard constraints
 - Standard library only. These hooks run on every tool call; a dependency is latency,
   a failure mode, and a supply-chain surface.
-- Total always-on context under 400 tokens. The cost is itemised in the user's own
-  usage view while the benefit is counterfactual and invisible.
-  The Orchestrator output style (decision 0198, ~560 tokens, in the cached system prompt) is
-  counted apart: the founder asked on 07.12 for orchestration in every session without exception.
+- Always-on budget, from the 11.12 measurement of real main sessions: descriptions ≤400 tokens,
+  the forced Orchestrator style ≤700 (`make budget`), a SessionStart text ≤1,700 (its test).
 - No daemon, no vector store, no graph database, no second model watching the first.
 - A human with root can always disable everything, and should be able to.
 
