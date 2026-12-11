@@ -589,7 +589,7 @@ def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list]:
     return everything, changed
 
 
-def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list):
+def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list, transcript_path: str = ""):
     """The card this session's turn ends by pausing, or None where it ends any other way.
 
     A pause is a stop the founder asked for, or a blocker the session cannot clear, and it
@@ -602,6 +602,9 @@ def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list):
     flight is work still claimed. Nothing was closed since the last turn ended: a closed
     card is a finish, whatever else was paused. And no file in the diff was written after
     the pause: such a write is work no card covers.
+
+    "The last turn" is this transcript's last settle (`subagents.settled_at`): a `claude -p`
+    child inherits the session id, and its settle on the shared record is not the chat's.
     """
     from claude_bestpractice import plan
 
@@ -610,8 +613,7 @@ def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list):
     paused = plan.paused_by(ctx, rec.session_id)
     if not paused:
         return None
-    settled = rec.tool_signatures.get(SETTLED_AT)
-    since = settled if isinstance(settled, (int, float)) else 0.0
+    since = subagents.settled_at(ctx, rec.session_id, transcript_path)
     if any(plan.moved_at(card) > since for card in plan.closed_by(ctx, rec.session_id)):
         return None
     last = max(paused, key=plan.moved_at)
@@ -713,12 +715,12 @@ def _keep_the_pauses_agents(ctx, event, rec, card, chat: str) -> None:
     what it was sent to do, for a `SendMessage` to resume it with its own context.
 
     Only a pause set down since that turn ended: under a card paused before it, the agents are
-    work the founder asked for since, and the stops are of those.
+    work the founder asked for since, and the stops are of those. That turn is this transcript's
+    (`subagents.settled_at`), never a `claude -p` child's settle on the shared record.
     """
     from claude_bestpractice import plan
 
-    settled = rec.tool_signatures.get(SETTLED_AT)
-    since = settled if isinstance(settled, (int, float)) else rec.started_at
+    since = subagents.settled_at(ctx, rec.session_id, event.transcript_path) or rec.started_at
     if plan.moved_at(card) < int(since):
         return
     still = subagents.running(event.raw.get("background_tasks"))
@@ -865,7 +867,7 @@ def main() -> None:
     everything, changed = _the_changes(ctx, rec, cfg)
     # Asked before the ceiling: a turn that ends on a pause is not a finish, and the ceiling
     # would let it go UNVERIFIED.
-    paused = _ends_on_a_pause(ctx, rec, changed)
+    paused = _ends_on_a_pause(ctx, rec, changed, event.transcript_path)
     # Unless nothing says the pause is the founder's, and it is the first answer to a refusal.
     unspared = None
     if paused is not None and not _spares_the_finish(ctx, event, rec, paused, blocked):
