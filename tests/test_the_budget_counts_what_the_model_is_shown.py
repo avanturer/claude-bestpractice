@@ -44,6 +44,31 @@ class TestWhatIsCounted(unittest.TestCase):
                       self.counted("disable-model-invocation: true\n"))
 
 
+class TestTheOutputStyleIsCapped(unittest.TestCase):
+    """The style forced on every main session is in its system prompt each turn (11.12 budget)."""
+
+    def budget(self, chars: int) -> tuple[int, str]:
+        printed = io.StringIO()
+        with tempfile.TemporaryDirectory() as raw:
+            plugin = Path(raw)
+            (plugin / "output-styles").mkdir()
+            (plugin / "output-styles" / "orchestrator.md").write_text("x" * chars)
+            with mock.patch.object(check_budget, "PLUGIN", plugin), \
+                    mock.patch.object(check_budget, "ROOT", plugin), \
+                    contextlib.redirect_stdout(printed):
+                code = check_budget.main()
+        return code, printed.getvalue()
+
+    def test_a_style_over_its_cap_fails(self):
+        code, printed = self.budget(int(check_budget.STYLE_TOKEN_CAP * 3.55) + 10)
+        self.assertEqual(1, code)
+        self.assertIn("output style is", printed)
+
+    def test_one_under_it_passes(self):
+        code, printed = self.budget(1_000)
+        self.assertEqual(0, code, printed)
+
+
 class TestTheKnowledgeLayerIsCapped(unittest.TestCase):
     """What the rules load on every turn is counted against the layer's cap."""
 
