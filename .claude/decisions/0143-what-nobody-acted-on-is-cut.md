@@ -20,7 +20,7 @@ names them), the checkbox-document count (`claude-bp-plan adopt` lists them). GI
 once per clone. **Decision and attempt numbers come from a Tier B counter per kind**
 (`numbering.next_number`, under its lock), kept above the highest number in every tree and on the
 trunk; `claude-bp-knowledge decision "<title>"` writes a record under it. Repair 0064 removes the
-state the cut features left. Revises 0099, 0110, 0115, 0122.
+state the cut features left. Revises 0115, 0122, and the skill-listing records that 0164 later superseded.
 
 ## Why
 > а не думал ли ты что то прям отключить например баганное что невохможно универсально настроиь или селать это максимально простым и только для самого важного

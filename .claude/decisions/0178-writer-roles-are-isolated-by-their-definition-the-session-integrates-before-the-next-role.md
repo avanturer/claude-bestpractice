@@ -24,7 +24,7 @@ a planner's branch has no pull request of its own (extends 0165).
 02.12 18:34-03.12 02:01 (Moscow) twelve writer agents ran without `isolation` on the call, pinned to
 the session's tree: 0050's implementer could not commit, 0113's work was lost to a reboot. Twice a
 ledger write chained after `cd` or before `git -C` was refused by Claude Code, unnoticed. 12 of 68
-reviewers ran the whole suite (60+ min). 0113's frozen test failed on its driver's argv. 0121's
+reviewers ran the whole suite (60+ min). 0113's frozen test failed on its driver's argv. One card's
 version and 0124's slop reached review once implementers stopped pushing (0173). In two trees the
 implementer was told "nothing is frozen in this tree", and a planner's freeze would never end.
 

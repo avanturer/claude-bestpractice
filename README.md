@@ -667,7 +667,7 @@ In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:r
 
 The main session of every project runs the plugin's **Orchestrator** output style
 (`plugin/output-styles/orchestrator.md`, forced, coding instructions kept): it leads and integrates;
-the planner, the implementer, the independent reviewer, `Explore` and the web-researcher do the work
+the planner, the implementer, the independent reviewer and the web-researcher do the work
 (decision 0198). It is in every request, held to its own cap of 700 tokens by `make budget`, apart
 from the 400-token one.
 
@@ -680,7 +680,7 @@ from the 400-token one.
 | `prompt-capture` | UserPromptSubmit | fails open | Records the verbatim task. **Injects nothing** |
 | `pre-tool` | PreToolUse | **fails closed**, even when it cannot start (`onFailure`) | Call ceiling, secret pre-write scan, leases, migration and deploy gating, no founder's word in a scheduled prompt or message |
 | `worktree-create` | WorktreeCreate | **fails closed**: a path, or exit 2 and why | Names it, makes it one at a time in a clone, seeds trust, derives a private port and database |
-| `subagent-brief` | SubagentStart | fails open | How to delegate, run git and reply, its card, and the founder's words to agents that make or judge the work (not to Explore; under lite not to Plan) |
+| `subagent-brief` | SubagentStart | fails open | How to delegate and run git, its card, and the founder's words to agents that make or judge the work (not to Explore; under lite not to Plan) |
 | `checkpoint` | PreCompact | fails open | Extractive checkpoint, zero model calls, secrets scrubbed; tells the summary what to keep. **Never refuses a compaction** — a refusal there reaches the founder, never the model (decision 0021) |
 | `evidence-gate` | Stop | **fails closed** | Test evidence; files a session wrote that no card of its own names go on its card; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`, and `Bash` if it runs `gh pr` | fails open | Files the pull request just opened and learns its number, so the merge gate can tell its own from somebody else's; settles one closed through the tool; finishes a merge once it has run |

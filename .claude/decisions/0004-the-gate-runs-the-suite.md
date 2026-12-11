@@ -12,7 +12,7 @@ code as the evidence. An artifact is read only when no runner is detectable, and
 verdict then says UNBOUND. Re-runs are skipped when a receipt already covers the
 identical tree, where identical means blob hashes of the changed files.
 
-This retires 0002's mechanism, not its thesis. Completion is still accepted on evidence
+This retires the first mechanism, a test artifact the agent wrote, not its thesis. Completion is still accepted on evidence
 and never on assertion; what changed is that a file claiming tests passed is an assertion.
 
 ## Why
