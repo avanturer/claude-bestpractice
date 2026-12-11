@@ -335,10 +335,9 @@ class TestFinishingWhatWasLeftBehind(CleanupCase):
 
         changed = migrate.repair(self.ctx())
 
-        self.assertTrue(any("0017-finish-removals-done-by-hand" in line for line in changed),
-                        changed)
+        self.assertTrue(any("removed by hand cleaned up" in line for line in changed), changed)
         self.assertEqual([], [line for line in migrate.repair(self.ctx())
-                              if "0017-finish-removals" in line])
+                              if "removed by hand" in line])
 
 
 class TestACheckpointDoesNotPinItsTree(TreeCase):

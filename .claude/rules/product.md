@@ -37,7 +37,9 @@ sessions in parallel, and reads almost none of the resulting code.
   in `migrate._REPAIRS`. State the plugin keeps (Tier B) it repairs itself; files the founder
   commits are never rewritten by a repair — the session that upgraded is told, at its start,
   the exact command, and ships it as work. A repair lives 30 days from its release; then one
-  that touches Tier B alone goes, and an older clone has its Tier B reset (decision 0168).
+  that touches Tier B alone goes, and an older clone has its Tier B reset, and one that `setup`
+  reproduces, proved by a test that runs setup alone on the clone it was written for, goes too
+  (decision 0168).
 - **A card before the code.** No file is written until a task on the board says who is
   doing what; the board is how the other sessions decide what is safe to touch.
 - **Written for Claude sessions, and for nobody else.** Code, comments, docs, commit

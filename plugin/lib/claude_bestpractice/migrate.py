@@ -137,7 +137,7 @@ def repair(ctx: GitContext) -> list[str]:
     One run per clone at a time, the ledger re-read inside the lock. A session that cannot get
     the lock in time starts without the repairs and leaves them to the holder.
     """
-    if not pending(ctx):
+    if not pending(ctx) and _ran_at(ctx, SETTLED) >= _SETTLED_REVISION:
         return []
     try:
         with store.file_lock(store.tier_b(ctx, REPAIR_LOCK), timeout=_LOCK_TIMEOUT):
@@ -200,6 +200,7 @@ def _repair_pending(ctx: GitContext) -> list[str]:
         return []
     reset = _reset_what_the_gone_repairs_left(ctx)
     changed: list[str] = [reset] if reset else []
+    changed += [] if _ran_at(ctx, SETTLED) >= _SETTLED_REVISION else _settle_or_wait(ctx)
     for name, (revision, step) in _REPAIRS.items():
         if _ran_at(ctx, name) >= revision:
             continue
@@ -214,6 +215,132 @@ def _repair_pending(ctx: GitContext) -> list[str]:
         if detail:
             changed.append(f"{name}: {detail}")
     return changed
+
+
+# What `setup` reconciles, recorded in the ledger under this key: a session start runs it once on a
+# clone that has not had it, since setup fires only on `--init` (decision 0168). It is the end
+# state of the retired repairs 0005, 0013, 0014, 0015, 0017, 0019, 0020, 0021, 0022 and 0023.
+SETTLED = "setup-settled"
+_SETTLED_REVISION = 1
+
+
+def settle(ctx: GitContext) -> list[str]:
+    """`setup`'s reconciliation, under the repair lock. What changed; nothing while another
+    run holds the lock."""
+    try:
+        with store.file_lock(store.tier_b(ctx, REPAIR_LOCK), timeout=_LOCK_TIMEOUT):
+            return _settle_or_wait(ctx)
+    except (store.LockTimeout, OSError):
+        return []
+
+
+def _settle_or_wait(ctx: GitContext) -> list[str]:
+    """`_settle`, or nothing when it raised: left unrecorded for the next run, as a repair is."""
+    try:
+        return _settle(ctx)
+    except Exception:  # noqa: BLE001 - a failed reconciliation must not brick a session or setup
+        return []
+
+
+def _settle(ctx: GitContext) -> list[str]:
+    """Bring a clone to the shape the current code writes, whatever version it last ran, and
+    record it done unless git refused this tree's index. Callers hold the lock. Raises
+    `GitError` while git cannot list the trees, which leaves it for the next run.
+
+    The founder's files first (a config an old version set aside, an empty quarantine block),
+    then the push gate, then trees (records of those removed by hand, ours beside the
+    repository moved under `.claude/worktrees/`), then the ledger (moves git saw as deletions
+    restaged, stale copies brought to the board's state, the cards out of this tree's index).
+    """
+    from . import conflicts, config, plan, worktree
+
+    trees = _trees_of(ctx)
+    said = _said(sum(1 for tree in trees if _put_back(tree / store.TIER_A_DIRNAME / config.CONFIG_NAME)),
+                 "config.json set aside by an earlier version put back")
+    said += _said(len(conflicts.drop_empty_quarantine(ctx)), "empty quarantine block(s) dropped")
+    said += _settle_the_push_gate(ctx, trees)
+    stays: list[str] = []
+    said += _said(len(worktree.finish_removals(ctx, notes=stays)),
+                  "item(s) left by a worktree removed by hand cleaned up" + "".join(f"; {n}" for n in stays))
+    said += _said(_bring_our_trees_home(ctx), "worktree(s) moved under .claude/worktrees/")
+    said += _said(_restage_ledger_moves(ctx), "ledger move(s) git had as bare deletions staged")
+    said += _said(plan.reconcile_copies(ctx), "stale ledger copy(ies) brought to the state the board shows")
+    worktree.hide(ctx)
+    untracked = untrack_ledger(ctx, ctx.worktree_root)
+    said += [f"{SETTLED}: {_untracked_note(untracked)}"] if untracked > 0 else []
+    if untracked >= 0:
+        # An index git would not write (`index.lock` held) leaves the ledger in it: not done.
+        _mark(ctx, SETTLED, _SETTLED_REVISION, "; ".join(said))
+    return said
+
+
+def _said(count: int, text: str) -> list[str]:
+    return [f"{SETTLED}: {count} {text}"] if count else []
+
+
+def _settle_the_push_gate(ctx: GitContext, trees: list[Path]) -> list[str]:
+    """Our pre-push hook out of a hooks directory every repository reads (the founder's put
+    back, no opt-out recorded: nobody declined the gate), no copy of it chained as the
+    founder's, none under a directory literally named `~` that git never runs."""
+    from . import ci
+
+    said = []
+    if ci.shared_hooks(ctx) and ci.installed(ctx):
+        said = _said(1, f"pre-push hook of this plugin taken out of {ci.hooks_dir(ctx)}, which every repository reads")
+        ci.take_out(ctx)
+    chained = ci.hooks_dir(ctx) / ci.DISPLACED_NAME
+    if ci.our_hook(chained):
+        chained.unlink()
+        said += _said(1, f"copy of this plugin's own pre-push hook chained as {chained.name} removed")
+    raw = _git_out(ctx.worktree_root, ["config", "--get", "core.hooksPath"]).strip()
+    if raw.startswith("~"):
+        said += _said(sum(1 for tree in trees if _drop_stray_hook(tree, tree / raw / ci.HOOK_NAME)),
+                      f"pre-push hook(s) written into a directory named {raw} removed")
+    return said
+
+
+def _put_back(current: Path) -> bool:
+    """A config an old version moved aside as `.broken` (a byte-order mark was enough), put
+    back where nothing has taken its place: a config written since is the founder's newer word."""
+    aside = current.with_suffix(".json.broken")
+    if not hostos.is_file(aside) or hostos.exists(current):
+        return False
+    hostos.replace(aside, current)
+    return True
+
+
+def _bring_our_trees_home(ctx: GitContext) -> int:
+    """Trees this plugin made outside `.claude/worktrees/`, where entering one asks every time,
+    moved there with their branch and work. Only ours: `bring_home` leaves one a live chat or a
+    process works in, and the gate moves the founder's when a session enters it."""
+    from . import worktree
+
+    home = worktree.home_of(ctx)
+    moved = 0
+    for record in sorted(store.tier_b(ctx, "worktrees").glob("*.json")):
+        body = store.read_json(record, default={}) or {}
+        tree = Path(str(body.get("path") or ""))
+        if (body.get("provisioned_by_plugin") and body.get("path") and hostos.is_dir(tree)
+                and home not in hostos.resolve(tree).parents):
+            moved += worktree.bring_home(ctx, tree, "")[0] is not None
+    return moved
+
+
+def _restage_ledger_moves(ctx: GitContext) -> int:
+    """Renames versions before 1.61.1 made on disk only, which git reads as bare deletions (#208),
+    staged as deletions. Matched by file name; a deletion whose card is nowhere on the board may
+    be meant, and stays. Only from the main checkout: a worktree must not write its index (#254).
+    """
+    from . import plan, worktree
+
+    root = worktree.main_checkout(ctx)
+    if hostos.resolve(root) != hostos.resolve(ctx.worktree_root):
+        return 0
+    base = root.joinpath(store.TIER_A_DIRNAME, plan.PLAN_DIR)
+    on_the_board = {path.name: path for state in plan.STATES for path in sorted((base / state).glob("*.md"))}
+    return sum(1 for gone in plan.stranded_deletions(root, base)
+               if on_the_board.get(gone.name) not in (None, gone)
+               and plan.follow_in_git(gone, on_the_board[gone.name]))
 
 
 def repaired_line(changed: list[str]) -> str:
@@ -296,143 +423,6 @@ def _absorb_scratch_todos(ctx: GitContext) -> str:
             continue
         adopted.append(f"{path.relative_to(ctx.worktree_root).as_posix()} -> {task_id}")
     return "; ".join(adopted)
-
-
-def _our_trees(records: list) -> dict:
-    """The trees this plugin provisioned, keyed by where they are now."""
-    found = {}
-    for record in records:
-        body = store.read_json(record, default={}) or {}
-        current = Path(str(body.get("path") or ""))
-        if body.get("provisioned_by_plugin") and hostos.is_dir(current):
-            found[hostos.resolve(current)] = (record, body)
-    return found
-
-
-def _repoint(ours: dict, was: Path, now: Path) -> None:
-    """Follow a moved tree in our registry, or the next refusal names a path that is gone.
-
-    Silent for a tree we never recorded — the founder's own, which is now moved too and
-    has nothing here to update.
-    """
-    record, body = ours.get(hostos.resolve(was), (None, None))
-    if record is None:
-        return
-    body["path"] = str(now)
-    store.write_json(record, body)
-
-
-def _trees_that_still_prompt(ctx: GitContext, home: Path) -> list[Path]:
-    """Every worktree entering still asks about, ours and the founder's alike.
-
-    Git is the register: a hand-made or `--worktree` tree has no record here. Skipped: a tree
-    already under `home`; the tree THIS session stands in; a tree a live session records as
-    its own (moving it breaks that session). The main checkout is skipped too, redundantly
-    (`git worktree move` refuses it), to save a subprocess.
-    """
-    from .gitctx import worktree_paths
-
-    # Not caught. A repair that raises is left for the next start (`_repair_pending`), and one
-    # that found no trees because git could not list them was recorded done (decision 0105).
-    registered = worktree_paths(ctx)
-    keep = _trees_to_leave_alone(ctx)
-    if keep is None:
-        return []
-    return [p for p in registered if p not in keep and _still_prompts(p, home)]
-
-
-def _trees_to_leave_alone(ctx: GitContext) -> set[Path] | None:
-    """Paths moving would break: the main checkout, this session's tree, and any tree a
-    live session records as its own.
-
-    `None` when the live sessions cannot be read — which is not the same as "none are
-    live" and must not collapse into it. Unknown means move nothing: the alternative is
-    relocating a directory out from under a session that is working in it, and a repair
-    that does that is worse than the prompt it came to remove.
-    """
-    from . import sessions, worktree
-
-    keep = {hostos.resolve(worktree.main_checkout(ctx)), hostos.resolve(ctx.worktree_root)}
-    try:
-        return keep | {hostos.resolve(Path(rec.worktree)) for rec in sessions.live_sessions(ctx)}
-    except Exception:  # noqa: BLE001 - a repair must never be what breaks a session start
-        return None
-
-
-def _still_prompts(path: Path, home: Path) -> bool:
-    """A directory that exists and is not already in the no-prompt zone."""
-    try:
-        return hostos.is_dir(path) and hostos.resolve(home) not in path.parents
-    except OSError:
-        return False
-
-
-def _move_trees_into_the_no_prompt_zone(ctx: GitContext) -> str:
-    """Trees this plugin made beside the repository, moved to where entering never asks.
-
-    `EnterWorktree` prompts for any path outside `.claude/worktrees/`, so trees made before
-    v1.14.0 prompted on every entry. `git worktree move`, not delete-and-recreate: it carries
-    the branch and uncommitted work. Without `--force`, so a locked tree or one with submodules
-    is left alone. Revision 3: in a clone whose main entry is a bare repository the home moved
-    beside the git directory (`worktree.home_of`), and trees inside follow it.
-    """
-    from . import worktree
-
-    home = worktree.home_of(ctx)
-    moved = []
-    try:
-        records = sorted(store.tier_b(ctx, "worktrees").glob("*.json"))
-    except OSError:
-        return ""
-    by_path = _our_trees(records)
-    theirs = [p for p in _trees_that_still_prompt(ctx, home) if hostos.resolve(p) not in by_path]
-
-    for current in [p for p in _trees_that_still_prompt(ctx, home) if hostos.resolve(p) in by_path]:
-        # One guard, covering both cases: a tree already under the home resolves to itself,
-        # and a sibling whose name is taken is left where it is rather than colliding.
-        # Belt over braces, and said so rather than dressed up as a rule — `git worktree
-        # move` refuses a self-move on its own, so no test can tell this line from its
-        # absence. It saves a pointless subprocess, which is the honest claim for it. The
-        # safety here is git's refusal, exactly as in the reaper.
-        target = home / current.name
-        if hostos.exists(target):
-            continue
-        worktree.hide(ctx)
-        home.mkdir(parents=True, exist_ok=True)
-        done = subprocess.run(
-            ["git", "worktree", "move", str(current), str(target)],
-            cwd=str(ctx.worktree_root), capture_output=True,
-            encoding="utf-8", errors="surrogateescape", timeout=120,
-        )
-        if done.returncode != 0:
-            continue
-        _repoint(by_path, current, target)
-        moved.append(target.name)
-    return _worktree_repair_note(moved, theirs)
-
-
-def _worktree_repair_note(moved: list, theirs: list) -> str:
-    """What the repair did, and what it deliberately only named.
-
-    Named and not moved: going by our own records alone is what hid these for three
-    reports — but a tree this plugin did not make may have an editor or a shell sitting in
-    it, and `git worktree move` under a running process breaks it. Our own trees are
-    different: the registry says who is in them.
-    """
-    said = []
-    if moved:
-        said.append(f"{len(moved)} worktree(s) moved under .claude/worktrees/, where "
-                    "entering them no longer asks for approval")
-    if theirs:
-        shown = ", ".join(str(p) for p in theirs[:3])
-        more = f" (+{len(theirs) - 3} more)" if len(theirs) > 3 else ""
-        said.append(
-            f"{len(theirs)} worktree(s) this plugin did not make sit outside "
-            f".claude/worktrees/, so entering them asks for approval every time: {shown}"
-            f"{more}. `EnterWorktree` into one has the gate move it there first, or `git "
-            "worktree move <path> <repo>/.claude/worktrees/<name>` moves it"
-        )
-    return "; ".join(said)
 
 
 def _carry_this_worktrees_tasks_home(ctx: GitContext) -> str:
@@ -558,93 +548,10 @@ def _filed_at(created_at: str) -> float:
         return float("inf")
 
 
-def _ledger_root(ctx: GitContext) -> Path:
-    """The checkout the ledger lives in, whichever tree is asking.
-
-    The same answer `plan.plan_dir` gives, and for the same reason: the main checkout is
-    the one tree in a clone that outlives every other.
-    """
-    from . import worktree
-
-    try:
-        return worktree.main_checkout(ctx)
-    except Exception:  # noqa: BLE001 - an unlistable clone still has a tree to repair
-        return ctx.worktree_root
-
-
-def _restage_ledger_moves_git_lost(ctx: GitContext) -> str:
-    """Renames earlier versions made on disk only, which git still reads as deletions.
-
-    Before 1.61.1 a transition unlinked the tracked file and wrote an ignored one, leaving an
-    unstaged `D` (#208). Matched by FILENAME (id and slug survive a transition); a deletion whose
-    file is nowhere on the board may be meant, and stays. Since decision 0018 `follow_in_git`
-    stages the deletion and adds nothing. Only from the main checkout itself: a worktree must not
-    write its index (#254); its sessions untrack every card anyway (`keep_the_ledger_out`).
-    """
-    from . import plan
-
-    root = _ledger_root(ctx)
-    if hostos.resolve(root) != hostos.resolve(ctx.worktree_root):
-        return ""
-    base = root.joinpath(store.TIER_A_DIRNAME, plan.PLAN_DIR)
-    gone_paths = plan.stranded_deletions(root, base)
-    if not gone_paths:
-        return ""
-    on_the_board = {
-        path.name: path
-        for state in plan.STATES
-        for path in sorted((base / state).glob("*.md"))
-    }
-    moved = [
-        (gone, on_the_board[gone.name])
-        for gone in gone_paths
-        if on_the_board.get(gone.name) not in (None, gone)
-    ]
-    restaged = sum(1 for gone, target in moved if plan.follow_in_git(gone, target))
-    return f"{restaged} ledger move(s) git had recorded as bare deletions staged" if restaged else ""
-
-
-def _reconcile_scattered_ledger_copies(ctx: GitContext) -> str:
-    """Copies of one task that older transitions left behind in sibling worktrees.
-
-    Until 1.62.0 a transition moved the copy the command could see and no other, so a task
-    closed from a worktree stayed `next` or `paused` in every sibling — and `done` reported
-    success over a task that went on showing as waiting (#212). Where the tree that held
-    the only closure was later removed, the closure went with it (#210).
-    """
-    from . import plan
-
-    moved = plan.reconcile_copies(ctx)
-    return f"{moved} stale ledger copy(ies) brought up to the state the board shows" if moved else ""
-
-
-def _untrack_the_ledger(ctx: GitContext) -> str:
-    """Take the task ledger out of git's index, in the tree this session starts in.
-
-    Tracked cards dirtied the shared main checkout, `git merge --ff-only` refused over them, the
-    tree lagged and its suite went red on others' code (#216-#219). Cards stay on disk in the
-    main checkout; `hide` excludes new ones and this untracks the rest. `--cached`, so the only
-    effect is a staged deletion the founder commits next, reversible by `git restore --staged`.
-    An index git would not write (`index.lock` held) leaves the step unfinished, not done.
-    This tree's index only (#254); others are handled by their own session (`keep_the_ledger_out`).
-    """
-    from . import worktree
-
-    worktree.hide(ctx)
-    counts = [untrack_ledger(ctx, ctx.worktree_root)]
-    said = _untracked_note(sum(count for count in counts if count > 0))
-    if any(count < 0 for count in counts):
-        # A tree whose index git refused — its lock held by an IDE or a sibling mid-commit —
-        # is not done. Recorded as done anyway, the ledger stayed in that tree's index for
-        # good, because a repair recorded once is never run again.
-        raise Unfinished(said)
-    return said
-
-
 def keep_the_ledger_out(ctx: GitContext) -> str:
-    """The repair above, asked again on EVERY session start, of the session's own tree.
+    """What `settle` does to the ledger, asked again on EVERY session start, of the session's own tree.
 
-    The repair runs once per clone, in the trees that exist that day, and records itself
+    `settle` runs once per clone, in the trees that exist that day, and records itself
     done. A tree added later from a trunk that still tracked the cards had them in its index
     again, and so did one that checked out or pulled a branch carrying them, and the tree's
     next commit kept them in git (#219). Taken out here, the deletion goes with that commit
@@ -863,27 +770,6 @@ def _untracked_note(untracked: int) -> str:
         return ""
     return (f"{untracked} ledger file(s) taken out of git's index and left on disk; "
             "commit the staged deletion when you next commit")
-
-
-def _finish_removals_done_by_hand(ctx: GitContext) -> str:
-    """Trees a session removed itself and could not clean up after.
-
-    Removing its own tree strands the session, and Claude Code then refuses its git commands, so
-    the registration, branch and database stay (#224). Only records this plugin wrote, for trees
-    no longer on disk.
-    """
-    from . import worktree
-
-    # A database it could not drop is named, with why: it went quietly before (#513).
-    stays: list[str] = []
-    cleaned = worktree.finish_removals(ctx, notes=stays)
-    if not cleaned:
-        return ""
-    shown = ", ".join(cleaned[:3])
-    more = f" (+{len(cleaned) - 3} more)" if len(cleaned) > 3 else ""
-    left = "".join(f"; {line}" for line in stays)
-    return (f"finished the cleanup of {len(cleaned)} item(s) left by a removed worktree: "
-            f"{shown}{more}{left}")
 
 
 _CHECKPOINTS = f"{store.TIER_A_DIRNAME}/checkpoints"
@@ -1754,99 +1640,6 @@ def _drop_the_queued_lines_of_what_a_card_names(ctx: GitContext) -> str:
             dropped += _drop_queued_card_lines(box)
     return f"{dropped} queued line(s) naming the card that holds a session's files dropped" \
         if dropped else ""
-
-
-def _put_back_a_config_set_aside(ctx: GitContext) -> str:
-    """The founder's `config.json`, moved aside by repair 0002 when it did not parse.
-
-    A byte-order mark was enough (PowerShell 5.1 writes one), so a committed config that
-    every reader now takes sat as `config.json.broken`, with `git status` showing the
-    founder's file deleted. Put back only where nothing has taken its place: a config
-    written since is their newer word, and the old one stays beside it for them to read.
-
-    Every tree, because 0002 ran in whichever one started first and this runs once a clone.
-    """
-    from . import config
-
-    restored = 0
-    for tree in _trees_of(ctx):
-        current = tree / store.TIER_A_DIRNAME / config.CONFIG_NAME
-        aside = current.with_suffix(".json.broken")
-        if hostos.is_file(aside) and not hostos.exists(current):
-            hostos.replace(aside, current)
-            restored += 1
-    if not restored:
-        return ""
-    return (f"config.json set aside by an earlier upgrade is back in {restored} tree(s); "
-            "if it still does not parse, the board says so")
-
-
-def _take_the_push_gate_out_of_shared_hooks(ctx: GitContext) -> str:
-    """This plugin's pre-push hook, in a hooks directory every repository reads.
-
-    A global core.hooksPath was taken for this repository's hooks, so one repository's checks
-    ran on every repository's push. Taken out and the founder's hook restored, as
-    `claude-bp-ci off` would, without recording the opt-out: nobody declined the gate.
-    """
-    from . import ci
-
-    if not ci.shared_hooks(ctx) or not ci.installed(ctx):
-        return ""
-    where = ci.hooks_dir(ctx)
-    ci.take_out(ctx)
-    return f"took this plugin's pre-push hook out of {where}, which every repository reads"
-
-
-def _unchain_a_hook_that_calls_itself(ctx: GitContext) -> str:
-    """A copy of this plugin's own hook at the name it chains the founder's hook under.
-
-    Sessions that started together each armed the gate, and looking and moving were not
-    one step: a session that looked before a sibling wrote the hook moved that hook onto
-    the founder's. Their hook was gone from that moment, and what was left ran itself on
-    every push — `sh` forking until somebody killed it. The hook no longer runs a chained
-    copy of itself, and this takes the copy away; there is nothing of theirs left to restore.
-    """
-    from . import ci
-
-    chained = ci.hooks_dir(ctx) / ci.DISPLACED_NAME
-    if not ci.our_hook(chained):
-        return ""
-    chained.unlink()
-    return f"removed {chained.name}: a copy of this plugin's own pre-push hook it was chaining as yours"
-
-
-def _drop_an_empty_quarantine_block(ctx: GitContext) -> str:
-    """The quarantine block `claude-bp adopt` wrote, empty, into a settings file it had
-    nothing to take from.
-
-    Adopt counted what it parked across both settings files, so settings.json having a
-    hook to park was enough to rewrite settings.local.json as well: reformatted, and given
-    an empty `_claudeBestpracticeQuarantined`. The block goes. The 0644 it was written with
-    stays, because it cannot be told from a mode the founder chose.
-    """
-    from . import conflicts
-
-    cleaned = conflicts.drop_empty_quarantine(ctx)
-    return f"dropped an empty quarantine block from {', '.join(cleaned)}" if cleaned else ""
-
-
-def _drop_the_hook_under_a_literal_tilde(ctx: GitContext) -> str:
-    """The pre-push hook written into a directory literally named `~` inside a tree.
-
-    `core.hooksPath=~/.githooks` was read without expanding the tilde, so the hook went to
-    `<tree>/~/.githooks/pre-push`: a file git never runs, which `claude-bp-ci status` reported
-    as the gate being ON and `git status` listed as untracked. The reader expands it now and
-    installs where git looks; this takes away what the old one left, and only that.
-    """
-    from . import ci
-
-    raw = _git_out(ctx.worktree_root, ["config", "--get", "core.hooksPath"]).strip()
-    if not raw.startswith("~"):
-        return ""
-    removed = [tree for tree in _trees_of(ctx) if _drop_stray_hook(tree, tree / raw / ci.HOOK_NAME)]
-    if not removed:
-        return ""
-    return f"removed the pre-push hook written into a directory named {raw} in {len(removed)} tree(s)"
 
 
 def _drop_stray_hook(tree: Path, hook: Path) -> bool:
@@ -3046,18 +2839,8 @@ _REPAIRS = {
     "0001-task-paths": (1, _backfill_task_paths),
     "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
     "0003-absorb-scratch-todos": (1, _absorb_scratch_todos),
-    "0005-trees-into-the-no-prompt-zone": (3, _move_trees_into_the_no_prompt_zone),
     "0011-close-shipped-cards": (1, _close_cards_whose_work_shipped),
     "0012-carry-worktree-tasks-home": (1, _carry_this_worktrees_tasks_home),
-    "0013-restage-ledger-moves": (1, _restage_ledger_moves_git_lost),
-    "0014-reconcile-ledger-copies": (1, _reconcile_scattered_ledger_copies),
-    "0015-untrack-the-ledger": (2, _untrack_the_ledger),
-    "0017-finish-removals-done-by-hand": (1, _finish_removals_done_by_hand),
-    "0019-put-back-a-config-set-aside": (1, _put_back_a_config_set_aside),
-    "0020-push-gate-out-of-shared-hooks": (1, _take_the_push_gate_out_of_shared_hooks),
-    "0021-drop-the-hook-under-a-literal-tilde": (1, _drop_the_hook_under_a_literal_tilde),
-    "0022-unchain-a-hook-that-calls-itself": (1, _unchain_a_hook_that_calls_itself),
-    "0023-drop-an-empty-quarantine-block": (1, _drop_an_empty_quarantine_block),
     "0025-carry-checkpoints-out-of-trees": (1, _carry_checkpoints_out_of_trees),
     "0026-forget-a-red-suite-that-never-ran": (1, _forget_a_red_suite_that_never_ran),
     # Revision 3 of 0027 and 0030, 2 of 0062: run again with the known formats vendored from
