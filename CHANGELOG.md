@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.2.0
+
+- Agent texts measured as ignored are gone: the reviewer's read-entities.yaml step, the orchestrator's searches-are-Explore's sentence, and the short-reply line in every agent's brief.
+- Docs and docstrings: dropped the removed loop detector, features with no code, and hard-coded counts; corrected Tier A/ledger, reindex, MIN_PYTHON claims; new check_docstrings --ids ratchet on cited ids.
+- Dead weight out: ten uncalled or test-only functions, MAX_PER_TURN_CHARS, loop-detector leftovers, and 16 retired decision records (0001 stays live).
+
 ## v3.1.0
 
 - **Agents write fewer, sharper tests** (decision 0202): planner.md and implementer.md define a test as a promise a behaviour must not break (name the caller's behaviour and the plausible bug, assert what a caller observes, extend existing tests first, cheapest layer, one regression test per fixed bug). The implementer extends an existing test file before starting a new one; the planner's acceptance tests stay in a new file, as the freeze runs and holds files whole (card 0079 parked). independent-reviewer.md: a test another kept test subsumes, shown by per-test coverage or a mutation run, may be deleted or merged without counting as weakened. Nothing stored, no repair.

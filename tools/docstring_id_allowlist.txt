@@ -22,7 +22,7 @@ plugin/bin/pre-tool 131
 plugin/bin/prompt-capture 17
 plugin/bin/session-start 36
 plugin/bin/setup 3
-plugin/bin/subagent-brief 19
+plugin/bin/subagent-brief 18
 plugin/bin/worktree-create 7
 plugin/lib/claude_bestpractice/__init__.py 3
 plugin/lib/claude_bestpractice/attempts.py 6
@@ -71,7 +71,7 @@ plugin/lib/claude_bestpractice/shellcmd.py 15
 plugin/lib/claude_bestpractice/spend.py 4
 plugin/lib/claude_bestpractice/sqlscan.py 5
 plugin/lib/claude_bestpractice/stack.py 6
-plugin/lib/claude_bestpractice/startup.py 4
+plugin/lib/claude_bestpractice/startup.py 3
 plugin/lib/claude_bestpractice/statements.py 10
 plugin/lib/claude_bestpractice/store.py 9
 plugin/lib/claude_bestpractice/subagents.py 8
