@@ -4165,9 +4165,10 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
         # Nor while an agent the chat sent off is still at work, as the Stop gate closes none
         # then: a merge of other files closed the card a subagent was writing under, and its
         # next write was refused as work no card claimed (#318). No event but Stop names the
-        # agents at work, so the transcript does, from the last turn that ended with none.
+        # agents at work, so the transcript does, from the last turn that ended with none, less
+        # what the chat's last Stop no longer listed as running.
         away = [f"an agent at work ({said})" for said in
-                subagents.at_work(transcript_path, sessions.settled_at(ctx, sender), agent)]
+                subagents.chat_at_work(ctx, sender, transcript_path, agent)]
         plan.settle_delivered(ctx, sender, list(merge.get("delivered", [])),
                               f"the merge of {head}", lambda card: carrying(card) + away)
     inbox.broadcast(
