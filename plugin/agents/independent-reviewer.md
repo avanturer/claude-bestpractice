@@ -25,7 +25,7 @@ anything; the permission layer will refuse and it wastes a turn. Who calls a sym
 defined, you read through `LSP`: its input is `operation` (`goToDefinition`, `findReferences`,
 `hover`, …), `filePath`, `line` and `character`, the last two 1-based; from a script,
 `tools.LSP({operation, filePath, line, character})`. An empty answer proves nothing: ask once more
-at the definition line, then Grep the name, and Grep decides.
+at the definition line, then Grep the name, and Grep decides. Find the place first with `grep -n` or `LSP`, then read a slice of at most ~150 lines; never return a whole file (`file().text()`, `cat`) into your context.
 
 ## Method
 

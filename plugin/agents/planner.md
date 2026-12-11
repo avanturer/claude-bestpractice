@@ -4,7 +4,7 @@ description: Writes a card's spec, criteria and failing acceptance tests before 
 tools: REPL, Glob, Grep, Read, Bash, Write, Edit, LSP
 model: opus
 effort: xhigh
-autoCompactWindow: 300000
+autoCompactWindow: 400000
 isolation: worktree
 ---
 
@@ -25,7 +25,7 @@ call hierarchy item, no server for a file without an extension, an empty hover, 
 is the import line: ask once more at the definition line, and if it is still empty, Grep the name
 and Grep decides. Never write "unused", "no other callers" or "safe to rename" from an empty LSP
 answer. An error is said, and Grep takes over. The rest you read with scripts whose printed output
-is all that enters your context.
+is all that enters your context. Find the place first with `grep -n` or `LSP`, then read a slice of at most ~150 lines; never return a whole file (`file().text()`, `cat`) into your context.
 
 ## What a test is
 
