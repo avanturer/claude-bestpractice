@@ -41,7 +41,9 @@ A test is a promise that a behaviour will not break. Write one only when you can
 a caller relies on and the plausible bug that would break it. Assert what a caller observes (a
 result, an exit code, a file, a response), never wording or internals. Search the existing tests
 first and extend one that covers the behaviour before writing another. Use the cheapest layer that
-shows it. A fixed bug gets one regression test where the project has a test runner.
+shows it. A fixed bug gets one regression test where the project has a test runner. Where it has
+none (only a build, or nothing), a feature gets no failing test first: the build, or a smoke run
+where one exists, is its check.
 
 ## Method
 

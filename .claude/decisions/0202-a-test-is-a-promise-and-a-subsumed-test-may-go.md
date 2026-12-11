@@ -1,6 +1,6 @@
 ---
 title: A test is a promise a behaviour must not break, and a test another subsumes may go
-paths: plugin/agents/planner.md,plugin/agents/implementer.md,plugin/agents/independent-reviewer.md,plugin/bin/subagent-brief
+paths: plugin/agents/planner.md,plugin/agents/implementer.md,plugin/agents/independent-reviewer.md
 date: 2026-12-11
 ---
 
@@ -17,11 +17,10 @@ date: 2026-12-11
    already shows is mapped to that test instead of a new one.
 3. independent-reviewer.md: a test deleted or merged into another is not weakened where a kept test
    subsumes it, shown by per-test coverage or a mutation run; without that showing it is.
-4. Under lite (amended 12.12) the implementer is told one more line at SubagentStart (`LITE_TESTS` in
-   `subagent-brief`, after the carried-tree line, no new mechanism): a feature in a project with no
-   test runner (only a build, or nothing, as an ML repository of notebooks and src/) gets no failing
-   test first, the build, or a smoke run where one exists, is its check; a fixed bug keeps its one
-   regression test where a runner exists. Full and every other kind are briefed as before.
+4. Where the project has no test runner (only a build, or nothing, as a mod, or an ML repository of
+   notebooks and src/), a feature gets no failing test first: the build, or a smoke run where one
+   exists, is its check. One sentence in implementer.md beside the regression-test line, in both
+   profiles (amended 12.12); no brief line, no profile branch.
 
 ## Why
 Measured 11.12: tests are 1.37x the plugin's lines; test files went 121 -> 342 in 14 days, 210 of them

@@ -199,8 +199,6 @@ class TestUnderLiteEveryOtherAgentIsBriefedAsUnderFull(BriefCase):
         for kind in AS_UNDER_FULL:
             full, lite = self.brief(kind, None, "a1"), self.brief(kind, "lite", "a2")
             self.assert_no_rules(lite)
-            if kind == "bestpractice:implementer":  # lite's one line on tests (decision 0202)
-                lite = "\n\n".join(p for p in lite.split("\n\n") if not p.startswith("Lite: "))
             self.assertEqual(full, lite, kind)
 
     def test_the_makers_and_judges_keep_the_founders_messages_and_the_card(self):

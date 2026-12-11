@@ -167,19 +167,6 @@ class TestTheAgentIsToldHowItComesBack(CarryCase):
 
         self.assertNotIn("claude-bp take", self.brief(tree))
 
-    def test_only_a_lite_implementer_is_spared_the_failing_test_first_without_a_runner(self):
-        """Decision 0202: under lite a build-only project's feature gets no failing test first."""
-        tree = self.an_agents_tree()
-        self.assertNotIn("no failing test first", self.brief(tree))
-
-        self.lite()
-        brief = self.brief(tree)
-        self.assertIn("no failing test first", brief)
-        # Any project with no test runner, not only one whose runner is a build: an ML repository
-        # of notebooks and src/ has neither, and its check is a smoke run.
-        self.assertIn("no test runner (only a build, or nothing)", brief)
-        self.assertIn("smoke run", brief)
-
 
 class TestTakeBringsOnlyTheAgentsOwn(CarryCase):
 
