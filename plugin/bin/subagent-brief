@@ -52,6 +52,12 @@ GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your 
 # The plugin's own words every agent starts with, before the fence.
 LEAD = f"{DELEGATION}\n{GIT_PLAIN}"
 
+# Said under lite to an implementer only: a mod or a competition whose only runner
+# is a build has no test to write first, and a regression test needs a runner to run in.
+LITE_TESTS = ("Lite: a fixed bug gets one regression test where the project has a test runner; a "
+              "feature in a project whose only runner is a build gets no failing test first, the "
+              "build is its check.")
+
 # The cards of the spawning session an agent is told of, and how much of each.
 CARDS_TOLD = 2
 CARD_CHARS = 400
@@ -134,6 +140,8 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
 
     if config.profile(ctx) == config.LITE:
         parts.append(worktree.carried_line(ctx))
+        if str(event.raw.get("agent_type") or "").endswith("implementer"):
+            parts.append(LITE_TESTS)
     # What was asked, last: its room is counted in the limit below, so the fence leaves it whole.
     if hears_the_founder(ctx, str(event.raw.get("agent_type") or "")):
         from claude_bestpractice import verbatim

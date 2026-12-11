@@ -167,6 +167,14 @@ class TestTheAgentIsToldHowItComesBack(CarryCase):
 
         self.assertNotIn("claude-bp take", self.brief(tree))
 
+    def test_only_a_lite_implementer_is_spared_the_failing_test_first_without_a_runner(self):
+        """Decision 0202: under lite a build-only project's feature gets no failing test first."""
+        tree = self.an_agents_tree()
+        self.assertNotIn("no failing test first", self.brief(tree))
+
+        self.lite()
+        self.assertIn("no failing test first", self.brief(tree))
+
 
 class TestTakeBringsOnlyTheAgentsOwn(CarryCase):
 
