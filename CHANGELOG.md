@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.5.0
 
 - Planner and implementer `autoCompactWindow` 300,000 -> 400,000; reviewer and web-researcher stay 300,000 (decision 0153 amended). 1,760 agent transcripts at 300k: 42% of planners and 16.5% of implementers compacted mid-task at 267-271k, est. 23% / 10% at 400k, seconds per turn flat to 700k. 400,000 is the ceiling: a subagent's value "still never raises" the session's window (Claude Code 2.1.312), the owned 400,000, so 500,000 would be ignored. Planner, implementer and reviewer now find the place with `grep -n`/`LSP` and read a slice of at most ~150 lines, never a whole file (whole-file reads: 21% / 14% / 10% of their result text).
 - The output digest is gone (decision 0203, supersedes 0048 and 0196): over 157k Bash calls it never reached its target (0 of 132 direct test/build runs hit 6k) and its 8 firings, all past Claude Code's own ~30k spill, traded a ~2.2k preview for a ~2.15k excerpt. No Bash hook, `digest.py`/`outputs.py` deleted, `compress_output` a retired key read past in silence; repair `0086-drop-the-kept-outputs` removes `.claude/claude-bestpractice/out/` from every tree.
