@@ -198,16 +198,14 @@ def newest_checkpoint(ctx: GitContext, session_id: str) -> str:
 def hidden_from_git(ctx: GitContext) -> str:
     """Where Tier A is being hidden from git, verbatim, or "" when git can see it.
 
-    Tier A is committed by definition (decision 0001), and the whole promise of parking a
-    task is that it outlives the session that wrote it. An ignore rule over this directory
-    voids that promise in silence: `park` prints an id, `list` shows the task, `adopt
-    --check` reports zero left, and only `git status` disagrees. Reported as issue #66 by a
-    repository where thirty migrated tasks turned out to be invisible to git.
+    Tier A is committed (decision 0001), all but what `worktree.hide` keeps out of git on
+    purpose: the trees, the ledger, the checkpoints, the reports, the kept outputs. An ignore rule
+    over the rest voids that in silence, and only `git status` disagrees. Reported as issue #66 by
+    a repository where thirty migrated records turned out to be invisible to git.
 
-    This only ever REPORTS. The one ignore rule this plugin writes is `worktree.hide`,
-    which excludes the trees it provisions and nothing else — so a rule over Tier A belongs
-    to the founder or to another tool, and rewriting somebody else's ignore file on the
-    strength of a guess about why it is there is not a repair.
+    This only ever REPORTS. A rule over the committed half is not one `worktree.hide` writes, so
+    it belongs to the founder or to another tool, and rewriting somebody else's ignore file on
+    the strength of a guess about why it is there is not a repair.
     """
     from .gitctx import _run
 

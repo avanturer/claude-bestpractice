@@ -153,9 +153,7 @@ file that SessionStart reads.
 
 - A wall-clock watchdog started at SessionStart that terminates the session and writes a reason file
   the agent reads at next start.
-- A pre-tool counter denying past a per-session tool-call ceiling, and denying any tool+args
-  signature repeated more than three times — the same code path as the loop detector in the evidence
-  gate.
+- A pre-tool counter denying past a per-session tool-call ceiling (`max_tool_calls`, off by default).
 - **Hook recursion depth ≤ 2**, and a hard rule that **no plugin hook may ever invoke the agent.**
 - Subagent spawn depth pinned to 1. Nesting silently defaulted to 3 in a recent release with a
   one-line changelog entry and no migration notice.
@@ -185,5 +183,3 @@ and the status-line payload, so the passive UI joins to telemetry on one key for
 Do not build on the organisation analytics API: it requires an Admin API key, and the Admin API is
 unavailable for individual accounts.
 
-Every gate writes fire count and true-positive count. That file is what justifies keeping the plugin
-— and what deletes a gate that never earned its place.
