@@ -74,6 +74,16 @@ class EveryToolARoleIsToldToUseIsOneItHas(unittest.TestCase):
                 output = body.split("## Output", 1)[1]
                 self.assertTrue("LSP" in output, "its report does not say which calls it made")
 
+    def test_a_role_that_writes_code_lists_repl(self):
+        """On Windows (2.1.345) an explicit tools line without REPL keeps a role out of Code Mode,
+        one file read per turn; with REPL listed it gets REPL and LSP, and a harness without Code
+        Mode ignores the name."""
+        writers = [path for path in AGENTS if {"Write", "Edit"} & set(tools_line(path))]
+        self.assertTrue(writers, "no role writes code: the sweep is broken")
+        for path in writers:
+            with self.subTest(path.name):
+                self.assertIn("REPL", tools_line(path))
+
 
 class EveryCommandARoleIsToldToRunExists(RepoCase):
     def help_of(self, words: list[str]) -> subprocess.CompletedProcess:

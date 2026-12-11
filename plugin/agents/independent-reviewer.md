@@ -1,7 +1,7 @@
 ---
 name: independent-reviewer
 description: Fresh-context review of a change against its spec. Read-only.
-tools: Glob, Grep, Read, Bash, LSP
+tools: REPL, Glob, Grep, Read, Bash, LSP
 model: opus
 effort: high
 autoCompactWindow: 300000

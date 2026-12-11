@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Writes the code a card's spec and frozen tests ask for.
-tools: Glob, Grep, Read, Bash, Write, Edit, LSP
+tools: REPL, Glob, Grep, Read, Bash, Write, Edit, LSP
 model: opus
 effort: high
 autoCompactWindow: 300000
