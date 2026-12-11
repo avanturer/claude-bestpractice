@@ -3,7 +3,7 @@
 # number lowered, one at or under the cap has its line deleted. Never add a line or raise a number.
 plugin/bin/checkpoint::main 81
 plugin/bin/claude-bp-attempt::main 61
-plugin/bin/claude-bp-ci::main 129
+plugin/bin/claude-bp-ci::main 123
 plugin/bin/claude-bp-doctor::check_a_pull_request_is_merged_or_reported 82
 plugin/bin/claude-bp-doctor::check_a_running_session_can_be_told 58
 plugin/bin/claude-bp-doctor::check_hooks_wiring 56

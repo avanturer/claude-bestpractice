@@ -2121,15 +2121,16 @@ def _porcelain_path(line: str) -> str:
 
 
 def green_covers_tree(ctx: GitContext, branch: str = "",
-                      command: list[str] | None = None) -> bool:
-    """Was the suite observed green on exactly the tree that is here now?
+                      command: list[str] | None = None, tree: str = "") -> bool:
+    """Was the suite observed green on exactly the tree that is here now, or on `tree` when named
+    (a pushed commit's, which the pre-push hook never checks out)?
 
     False whenever anything is uncertain: no record, no stamp, a dirty tree, a different tree.
     It can only skip work already done. `command` is the run a skip stands in for, and the green
     must be of it: a Stop's `pytest` green must not let pre-push skip `make check` (card 0159).
     Empty: nothing runs and nothing is covered. None asks of the tree alone.
     """
-    here = tree_hash(ctx)
+    here = tree or tree_hash(ctx)
     if not here:
         return False
     record = last_green(ctx, branch) or {}
