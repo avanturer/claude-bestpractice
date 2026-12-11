@@ -606,7 +606,7 @@ def _verify_the_plan(ctx: GitContext, plan: list, deadline: float | None = None,
     """Run the suites this change touched. None when the plan could not answer for them.
 
     A hard failure settles the turn at once. An unverified answer does not: a later suite may
-    be red, and "could not check" vs "broken" is decision 0002. All suites SHARE the Stop's
+    be red, and "could not check" vs "broken" is decision 0004. All suites SHARE the Stop's
     deadline; a suite whose turn comes after it is not started (runs are floored at a few
     seconds, which would overrun the hook's kill) but named, and the finish is unverified.
     An unwitnessable suite is weighed by `_plan_answered`; `stand_in` is whether a
@@ -2013,7 +2013,7 @@ def _green_path(ctx: GitContext, branch: str = ""):
 
     TIER B: shared by every worktree of the clone, so a merge decided anywhere sees a run made
     in the branch's tree (#69); and it dies with the clone, so a committed and pulled green can
-    never satisfy the gate elsewhere (decision 0002). Per branch, because a green on `feat/a`
+    never satisfy the gate elsewhere (decision 0004). Per branch, because a green on `feat/a`
     must not answer for `feat/b`.
     """
     return store.tier_b(ctx, GREEN_DIR, f"{_record_name(branch or ctx.branch)}.json")
@@ -2642,7 +2642,7 @@ def red_problem(ctx: GitContext, branch: str = "") -> str:
     gates = ", the Stop gate's own run" if _witnessed(list(entry.get("command") or [])) else ""
     # Named, never dropped. A red run in a shared tree is still a failure somebody has to
     # resolve, and a merge gate that waved it through on "it might have been the
-    # neighbours" would be accepting an assertion in place of a run (decision 0002). What
+    # neighbours" would be accepting an assertion in place of a run (decision 0004). What
     # changes is that the reader is told where to re-run it to find out.
     shared = str(entry.get("shared_with") or "")
     where = f", in a tree sharing its database with {shared}" if shared else ""

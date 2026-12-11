@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import unittest
 
-from test_a_merge_is_judged_by_its_diff import DiffCase
+from test_a_merge_is_judged_by_its_diff import DiffCase, verdict_in
 
 from claude_bestpractice import mergecheck, pullrequest
 
@@ -78,13 +78,13 @@ class TestRiskyPathsAreWholeWords(unittest.TestCase):
 
 class TestAVerdictIsALineOfItsOwn(unittest.TestCase):
     def test_a_quoted_or_fenced_draft_is_not_read(self):
-        self.assertIsNone(mergecheck.verdict_in(
+        self.assertIsNone(verdict_in(
             "A first pass said:\n> VERDICT: 3 blocking, 1 worth fixing\nOn a second look none holds."))
-        self.assertIsNone(mergecheck.verdict_in("```\nVERDICT: 2 blocking\n```\nThat draft was wrong."))
-        self.assertEqual(0, mergecheck.verdict_in("Draft: VERDICT: 4 blocking\n\n`VERDICT: 0 blocking`\n\n"))
-        self.assertEqual(2, mergecheck.verdict_in("Findings…\n**VERDICT: 2 blocking, 1 worth fixing**"))
+        self.assertIsNone(verdict_in("```\nVERDICT: 2 blocking\n```\nThat draft was wrong."))
+        self.assertEqual(0, verdict_in("Draft: VERDICT: 4 blocking\n\n`VERDICT: 0 blocking`\n\n"))
+        self.assertEqual(2, verdict_in("Findings…\n**VERDICT: 2 blocking, 1 worth fixing**"))
 
     def test_the_files_listed_after_it_do_not_hide_it(self):
         """Two of the four real replies on the founder's machine end with the files they read."""
-        self.assertEqual(1, mergecheck.verdict_in(
+        self.assertEqual(1, verdict_in(
             "- a.py:3 drops the lock\n\nVERDICT: 1 blocking, 0 worth fixing\n\nFiles:\n- /repo/a.py\n"))

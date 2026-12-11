@@ -18,7 +18,6 @@ PageRank over the symbol graph surfaces.
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -342,15 +341,3 @@ def unanswered(ctx: GitContext) -> list[str]:
     return out
 
 
-def state_json(ctx: GitContext) -> str:
-    found = detect(ctx)
-    return json.dumps(
-        {
-            "stack": found.stack,
-            "frameworks": found.frameworks,
-            "files": found.file_count,
-            "has_tests": found.has_tests,
-            "entities": [{"name": n, "path": p} for n, p in found.entities],
-        },
-        indent=2,
-    )

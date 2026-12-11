@@ -238,7 +238,7 @@ class TestThePullRequestTheMessageNamedIsNamedByTheWord(TwoPullRequestsCase):
 
 class TestALineThatSwitchesBranches(TwoPullRequestsCase):
     def branch(self, command: str) -> str:
-        return pullrequest.opened_from(self.ctx(), "Bash", command, {}, str(self.repo))
+        return pullrequest.opening(self.ctx(), "Bash", command, {}, str(self.repo))[0]
 
     def test_the_branch_it_makes_or_moves_to(self):
         git(["branch", "fix/known"], self.repo)

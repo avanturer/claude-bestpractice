@@ -38,7 +38,7 @@ class TestDetection(unittest.TestCase):
         self.assertIn("private-key-block", redact.find(f"{BEGIN}\nMHcCAQEEIBzfZzzrxvZYjEeV5N9Ls7\n{END}"))
 
     def test_detects_credentials_in_a_connection_string(self):
-        self.assertTrue(redact.contains_secret(f"postgres://admin:s3cretpw{AT}db.internal:5432/app"))
+        self.assertTrue(redact.find(f"postgres://admin:s3cretpw{AT}db.internal:5432/app"))
 
     def test_ordinary_code_is_not_flagged(self):
         clean = [
@@ -49,11 +49,11 @@ class TestDetection(unittest.TestCase):
         ]
         for sample in clean:
             with self.subTest(sample=sample[:30]):
-                self.assertFalse(redact.contains_secret(sample), sample)
+                self.assertFalse(redact.find(sample), sample)
 
     def test_env_var_reference_is_not_a_secret(self):
         """The correct pattern must not be punished, or the gate teaches the wrong fix."""
-        self.assertFalse(redact.contains_secret('API_KEY = os.environ["API_KEY"]'))
+        self.assertFalse(redact.find('API_KEY = os.environ["API_KEY"]'))
 
 
 class TestScrub(unittest.TestCase):

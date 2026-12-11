@@ -122,7 +122,7 @@ class TestFullLifecycle(Scenario):
     def phase_plan_and_start(self) -> None:
         # With the finish condition, because closing takes one: a card that says nothing
         # about finishing can only be closed on the model's word, which is the assertion
-        # decision 0002 refuses everywhere else. Stating it here is the realistic arc.
+        # decision 0004 refuses everywhere else. Stating it here is the realistic arc.
         # Both halves of the plan, and the paths are the ones this scenario really writes:
         # `claim` refuses a card without them, and the drift gate measures the session's
         # actual writes against exactly this list — so a fixture naming a file it never

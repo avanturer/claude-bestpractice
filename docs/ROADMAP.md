@@ -88,7 +88,7 @@ Three hooks and a substrate. Nothing else. This already beats the incumbent for 
 **1. The evidence gate.** Stop and subagent-stop hooks that discard the agent's prose and accept
 completion only on a machine-readable test artifact that exists, is newer than the newest file in the
 diff, and passes when re-run from a clean checkout in a separate process. Companions: the 3-gram
-command-loop detector and the short-trajectory flag. Escalate the reason across attempts and switch
+command-loop detector (retired by decision 0166) and the short-trajectory flag. Escalate the reason across attempts and switch
 to a durable failure marker before the platform's 8-block ceiling.
 
 *If only one thing ever ships, it is this.*

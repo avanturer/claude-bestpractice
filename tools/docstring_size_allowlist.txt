@@ -57,7 +57,6 @@ plugin/lib/claude_bestpractice/inbox.py::<module> 29
 plugin/lib/claude_bestpractice/inbox.py::ask 11
 plugin/lib/claude_bestpractice/knowledge.py::_to_line_boundary 12
 plugin/lib/claude_bestpractice/knowledge.py::existing_rules 11
-plugin/lib/claude_bestpractice/knowledge.py::retires 11
 plugin/lib/claude_bestpractice/knowledge.py::stale_rules 12
 plugin/lib/claude_bestpractice/limits.py::command 11
 plugin/lib/claude_bestpractice/limits.py::install 11

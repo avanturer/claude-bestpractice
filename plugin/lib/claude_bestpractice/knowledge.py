@@ -491,8 +491,7 @@ def retires(meta: dict[str, str]) -> set[str]:
     the record that had replaced them.
 
     Quotes come off each number, as they do off each path in `paths_of`: YAML habit writes
-    `supersedes: "0001"`, and read with its quotes that retired nothing — in this
-    repository's own records too, where 0004 and 0018 each name one.
+    `supersedes: "0001"`, and read with its quotes that retired nothing.
     """
     raw = (meta.get("supersedes") or "").strip("[] ")
     parts = (part.strip().strip("'\"").strip() for part in raw.split(","))

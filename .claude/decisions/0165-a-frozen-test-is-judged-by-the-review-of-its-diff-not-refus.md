@@ -2,7 +2,6 @@
 title: A frozen test is judged by the review of its diff, not refused at write
 paths: plugin/lib/claude_bestpractice/freeze.py,plugin/lib/claude_bestpractice/mergecheck.py,plugin/lib/claude_bestpractice/pullrequest.py,plugin/lib/claude_bestpractice/founder.py,plugin/lib/claude_bestpractice/config.py,plugin/lib/claude_bestpractice/migrate.py,plugin/bin/pre-tool,plugin/bin/claude-bp,plugin/agents/planner.md,plugin/agents/implementer.md
 date: 2026-12-01
-supersedes: 0121, 0126, 0127, 0148, 0156
 ---
 
 ## Decision

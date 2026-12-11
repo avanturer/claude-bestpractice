@@ -223,7 +223,8 @@ blocking to writing a durable failure marker that survives the turn.
 
 Two free companions from the same study: a **3-gram command-loop detector** (three commands repeating
 ≥ 3 times) caught 100 % of degenerate loops with zero false positives, and short trajectories
-correlate with silent failure (r = −0.26, p < 0.001).
+correlate with silent failure (r = −0.26, p < 0.001). *The loop detector shipped and went by decision
+0166: here it refused 355 calls wrongly in two weeks.*
 
 ### 5.2 Scope-drift block
 

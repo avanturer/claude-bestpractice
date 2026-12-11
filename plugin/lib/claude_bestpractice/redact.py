@@ -161,10 +161,6 @@ def find(text: str, path: str | None = None, *, honour_mark: bool = True) -> lis
     return sorted({name for name, _, _ in hits})
 
 
-def contains_secret(text: str) -> bool:
-    return bool(find(text))
-
-
 def scrub(text: str) -> str:
     """Return `text` with every credential in it replaced by `REDACTED`: what `find` names in a
     text that is no file, lines marked `gitleaks:allow` included. A URL's password goes with its

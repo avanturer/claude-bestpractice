@@ -1023,8 +1023,6 @@ def check_migration_gate(repo: Path) -> Result:
     start_session(repo, "doctor-migration")
 
     def write_migration(body: str, name: str = "0002.sql"):
-        # The file varies because the loop detector counts repeats of the same call, and
-        # five probes at one path is exactly what it exists to stop. Caught here.
         (repo / "migrations").mkdir(exist_ok=True)
         return run_gate(
             "pre-tool",

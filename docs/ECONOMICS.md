@@ -154,8 +154,8 @@ file that SessionStart reads.
 - A wall-clock watchdog started at SessionStart that terminates the session and writes a reason file
   the agent reads at next start.
 - A pre-tool counter denying past a per-session tool-call ceiling, and denying any tool+args
-  signature repeated more than three times — the same code path as the loop detector in the evidence
-  gate.
+  signature repeated more than three times. *Both went: the repeat refusal by decision 0145, the
+  loop detector by decision 0166.*
 - **Hook recursion depth ≤ 2**, and a hard rule that **no plugin hook may ever invoke the agent.**
 - Subagent spawn depth pinned to 1. Nesting silently defaulted to 3 in a recent release with a
   one-line changelog entry and no migration notice.

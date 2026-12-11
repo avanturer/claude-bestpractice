@@ -3482,7 +3482,8 @@ class TestTheWordNamesWhatTheChatShowed(PRCase):
         here = str(self.repo)
 
         def shown(command: str) -> list[int]:
-            return pullrequest.numbers_shown(self.ctx(), "Bash", command, {}, here)
+            return [key for key in pullrequest._keys_shown(self.ctx(), "Bash", command, {}, here)
+                    if isinstance(key, int)]
 
         self.assertEqual([], shown("gh pr list --state open"))
         for line in ("gh pr view 5 -R someone/else", "gh pr view 5 -Rsomeone/else",
@@ -3509,8 +3510,7 @@ class TestTheWordNamesWhatTheChatShowed(PRCase):
         for line in (f"gh pr view 941 && cd {elsewhere} && gh pr view 12",
                      f"cd {elsewhere} && gh pr view 12 && cd {self.repo} && gh pr view 941"):
             with self.subTest(line=line):
-                self.assertEqual([941], pullrequest.numbers_shown(self.ctx(), "Bash", line, {},
-                                                                  here))
+                self.assertEqual([941], pullrequest._keys_shown(self.ctx(), "Bash", line, {}, here))
 
     def test_a_merge_of_another_repositorys_url_is_not_this_ones(self):
         """Matched by its number to this clone's record, `gh pr merge <its URL>` was judged by

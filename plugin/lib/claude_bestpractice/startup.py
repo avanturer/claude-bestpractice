@@ -328,8 +328,8 @@ def day(stamp: str) -> str:
 
 def report(ctx: GitContext, home: Path | None = None) -> list[tuple[str, list[str]]]:
     """`claude-bp rules`' sections about a session's start: the first request by part, and the
-    MCP servers nobody here called. Counted, never acted on
-    (decision 0080): each names the switch that is the founder's."""
+    MCP servers nobody here called. Counted, never acted on:
+    each names the switch that is the founder's."""
     found = latest(ctx, home)
     if found is None:
         return [("A SESSION'S FIRST REQUEST HERE", [

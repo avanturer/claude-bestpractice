@@ -2801,12 +2801,6 @@ def _create_option(command: str, long: str, short: str) -> str:
     return ""
 
 
-def opened_from(ctx: GitContext, tool_name: str, command: str, tool_input: dict[str, Any],
-                cwd: str) -> str:
-    """The branch a pull request this call opens is recorded on. "" when it cannot be told."""
-    return opening(ctx, tool_name, command, tool_input, cwd)[0]
-
-
 def opening(ctx: GitContext, tool_name: str, command: str, tool_input: dict[str, Any],
             cwd: str) -> tuple[str, str]:
     """(head, local) of a pull request this call opens: the head GitHub opens it on, which its
@@ -3349,15 +3343,6 @@ _SHOWING_VALUE_FLAGS = frozenset({"--json", "-q", "--jq", "-t", "--template", "-
 def reads_one(tool_name: str) -> bool:
     """Is this the GitHub tool reading one pull request?"""
     return bool(_READS_TOOL.search(tool_name))
-
-
-def numbers_shown(ctx: GitContext, tool_name: str, command: str, tool_input: dict[str, Any],
-                  cwd: str) -> list[int]:
-    """The pull requests of this repository a call puts in front of the founder by number:
-    `gh pr view|checks|diff <n>`, or the GitHub tool reading one. A listing shows none, and
-    neither does a call about another repository, named outright or by where it runs."""
-    return [key for key in _keys_shown(ctx, tool_name, command, tool_input, cwd)
-            if isinstance(key, int)]
 
 
 def note_shown(ctx: GitContext, session_id: str, tool_name: str, command: str,
@@ -4000,7 +3985,7 @@ def complete(ctx: GitContext, session_id: str, merge: dict[str, Any], transcript
     that merged, if one did: a card stays open while an agent the chat sent is still at work.
     `deadline`, on `worktree._clock`, bounds the trunk's follow (`follow_deadline`).
     """
-    from . import inbox, plan, sessions, subagents
+    from . import inbox, plan, subagents
 
     merger = str(merge.get("session") or session_id)
     spend(ctx, merge.get("named"), str(merge.get("cover", "")), _as_number(merge.get("number")),

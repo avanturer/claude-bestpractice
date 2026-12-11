@@ -24,7 +24,8 @@ CI runs the Windows-relevant tests on `windows-latest` beside Ubuntu.
 
 ## Why
 #439, #440, #442 and #443 were one cause: each Windows fix reached the site it was made at
-(`store._pid_alive` had the probe, `sessions.pid_alive` returned True), and the next site
+(store's own probe had it, `sessions.pid_alive` returned True; the one probe is now
+`hostos.pid_alive`), and the next site
 shipped the same defect. #439 was filed by the reporter with a local path and session id in a
 public issue, under a footer saying it carried nothing from the repository. #437 was filed
 automatically from a reviewer's probe of a dev tree, under a version that did not name the code.
