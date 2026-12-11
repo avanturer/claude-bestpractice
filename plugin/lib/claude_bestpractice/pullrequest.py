@@ -1976,10 +1976,12 @@ def missing(ctx: GitContext, session_id: str = "") -> tuple[str, bool] | None:
     board and Stop treat it as any other (one opened outside a hook here is otherwise
     unknown). GitHub is asked once per branch, only here, where the alternative is a demand.
     Recorded as `session_id`'s where that chat ran the opening call in this tree
-    (`_opened_by_the_chat`), as no session's otherwise.
+    (`_opened_by_the_chat`), as no session's otherwise. None on a detached HEAD, which no
+    pull request is opened from: GitHub asked for one from a branch named "HEAD" found none, and
+    a stacked PR's work was demanded a second one.
     """
     branch = ctx.branch
-    if known(ctx, branch) or demanded(ctx, branch):
+    if branch in ("", "HEAD") or known(ctx, branch) or demanded(ctx, branch):
         return None
     from . import delivery
     from .gitctx import trunk
@@ -1990,6 +1992,13 @@ def missing(ctx: GitContext, session_id: str = "") -> tuple[str, bool] | None:
     listed = on_github(ctx, branch)
     if not listed:
         return base, listed is not None
+    _file_found(ctx, branch, base, listed, session_id)
+    return None
+
+
+def _file_found(ctx: GitContext, branch: str, base: str, listed: list[dict[str, Any]],
+                session_id: str) -> None:
+    """Record the open pull request GitHub listed for `branch`, the one against `base` first."""
     found = next((row for row in listed if row.get("baseRefName") == base), listed[0])
     # Opened by no session here, so no chat's `+merge` names it (decision 0023), unless the
     # chat whose turn this is opened it where no hook could tell which branch it was for.
@@ -1997,7 +2006,6 @@ def missing(ctx: GitContext, session_id: str = "") -> tuple[str, bool] | None:
            _opened_by_the_chat(ctx, session_id, found),
            number=_as_number(found.get("number")), url=str(found.get("url") or ""),
            draft=found.get("isDraft") is True)
-    return None
 
 
 # How far GitHub's clock and this machine's may disagree, and how long after a chat runs

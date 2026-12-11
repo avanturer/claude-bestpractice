@@ -258,6 +258,43 @@ if [ -n "$_cbp_seen" ] && [ -z "$_cbp_code" ]; then
     exit 0
 fi
 
+# A pushed commit that is not HEAD is not what the check below runs on: that runs on this tree.
+# Pushed from a tree at another commit, a correct commit was refused over this tree's failure,
+# and a green of this tree would let an unchecked one through. Such a commit goes
+# only on a green of the push's check on record for its own tree, and is never checked out here.
+# At HEAD means HEAD's tree, peeled: an annotated tag at HEAD, or a commit with HEAD's tree, is
+# what the check below runs on. Where this plugin's copy is gone, no record can be read, and the
+# check runs on this tree as it did before, saying so.
+_cbp_head="$(git rev-parse --verify --quiet 'HEAD^{{tree}}' 2>/dev/null || true)"
+_cbp_at_head=""
+while read -r _cbp_local _cbp_sha _cbp_rest; do
+    case "$_cbp_sha" in *[!0]*) ;; *) continue ;; esac
+    if [ "$(git rev-parse --verify --quiet "$_cbp_sha^{{tree}}" 2>/dev/null || true)" = "$_cbp_head" ] \
+        && [ -n "$_cbp_head" ]; then
+        _cbp_at_head=1
+        continue
+    fi
+    if [ -z "$_cbp_plugin" ]; then
+        echo "claude-bestpractice: this plugin's copy is gone, so no green on record for $_cbp_local" >&2
+        echo "can be read; the push's check runs on this tree, which is not that commit's." >&2
+        _cbp_at_head=1
+        continue
+    fi
+    if ! __GREEN_COVERS__ --commit "$_cbp_sha" --ref "$_cbp_local" >/dev/null 2>&1; then
+        echo "claude-bestpractice: refusing the push of $_cbp_local ($_cbp_sha): it is not the commit" >&2
+        echo "checked out here, the push's check runs on this tree, and no green run of it is on" >&2
+        echo "record for that commit's tree. Check it where it is checked out: 'claude-bp-ci run'" >&2
+        echo "in a tree at it (git checkout $_cbp_sha), or push it from a tree at it." >&2
+        exit 1
+    fi
+done <<_CBP_REFS_
+$_cbp_refs
+_CBP_REFS_
+if [ -n "$_cbp_seen" ] && [ -z "$_cbp_at_head" ]; then
+    echo "claude-bestpractice: every commit pushed is on record green for its own tree." >&2
+    exit 0
+fi
+
 # Already proven on THIS EXACT TREE by the check below, so running it again cannot change the
 # answer. The stamp is the tree hash, not a timestamp: a dirty tree stamps to nothing and a
 # single edit changes it, and a green of another command, a Stop's pytest, covers nothing
@@ -393,6 +430,44 @@ def _green_check() -> str:
 
     checker = Path(__file__).resolve().parent.parent.parent / "bin" / "claude-bp-ci"
     return f"{quote(sys.executable)} {quote(str(checker))} green-covers-tree"
+
+
+def green_covers(ctx: GitContext, commit: str = "", ref: str = "") -> int:
+    """`claude-bp-ci green-covers-tree`: exit 0 only when the push's OWN check was observed green
+    on EXACTLY this tree, or on `commit`'s tree when named. The hook skips on 0 and runs on
+    anything else, so every uncertain answer (no record, a dirty tree, an unreadable stamp) costs
+    a run rather than granting a pass. A Stop's `pytest` green of this tree let the hook skip its
+    `make check`, hence its own check. Says which way it went: 0 is also what a command that did
+    nothing returns.
+    """
+    import shlex
+
+    from . import evidence
+
+    check = push_check(ctx)
+    spelled = shlex.join(check) or "the push's check"
+    if commit:
+        covered = green_covers_commit(ctx, commit, ref, check)
+        print(f"covered: `{spelled}` was observed green on {commit}'s tree" if covered
+              else f"not covered: no green of `{spelled}` is on record for {commit}'s tree")
+    else:
+        covered = evidence.green_covers_tree(ctx, command=check)
+        print(f"covered: `{spelled}` was observed green on this tree" if covered
+              else f"not covered: `{spelled}` must run again on this tree")
+    return 0 if covered else 1
+
+
+def green_covers_commit(ctx: GitContext, commit: str, ref: str, check: list[str]) -> bool:
+    """Whether a green of the push's `check` is on record for `commit`'s tree, on the branch git
+    pushes it from or on this tree's branch. False when the commit cannot be read."""
+    from . import evidence
+    from .gitctx import _run
+
+    tree = _run(["rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}"], ctx.worktree_root,
+                check=False).strip()
+    branches = [ref.removeprefix("refs/heads/")] if ref.startswith("refs/heads/") else []
+    return any(evidence.push_check_passed_on(ctx, tree, check, branch)
+               for branch in [*branches, ctx.branch])
 
 
 def hook_body(ctx: GitContext | None = None) -> str:

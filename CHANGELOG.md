@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.3.1
+
+- The Stop gate no longer demands a pull request from a tree on a detached HEAD (card 0244).
+- config keys written once: to_dict and _EXPECTED derived from Config; each key commented (card 0248).
+- pre-push refuses a pushed commit that is not HEAD without a green on record for its tree (card 0245); tests/helpers.add_origin seeds its remote with --no-verify.
+
 ## v3.3.0
 
 - Ten repairs past 30 days (0005, 0013–0015, 0017, 0019–0023) retired: setup brings an old clone to their end state, and a session start does once on a clone that missed it; decision 0168 amended.

@@ -19,7 +19,7 @@ import re
 import shlex
 import shutil
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -54,6 +54,7 @@ class Config:
     # uninstalled (#215). The founder's word only: this file is on `PROTECTED_STATE`, and
     # `claude-bp set` refuses until they have said the line.
     enabled: bool = True
+    # The command whose pass is a finish's evidence; empty is detected from the repository on load.
     test_command: list[str] = field(default_factory=list)
     # One suite per PATH, for repositories with more than one: a backend's suite says nothing
     # about the mobile app beside it (#206).
@@ -95,12 +96,15 @@ class Config:
     # migrations create it on first use. Cannot be guessed: `createdb` is Postgres, and a
     # plugin that hardcodes it breaks on the first repository that is not.
     worktree_setup: list[str] = field(default_factory=list)
+    # A write claims its path in this tree for the session, so a second session there waits for it.
     leases_enabled: bool = True
+    # Seconds a claim lasts after its last write; then another session may take the path over.
     lease_ttl_seconds: float = 1800.0
     # Off. A tool-call ceiling catches DURATION, and a runaway is a SHAPE: by count, a long
     # measuring session looks like a loop, and the ceiling refused even the read showing the
     # result. Kept as a key so a founder can choose one; any value above zero enforces.
     max_tool_calls: int = 0
+    # A session writes in a worktree of its own, never in the main checkout.
     require_worktree: bool = True
     # A tree whose work is in the trunk and whose cards are all closed removes itself, on the turn
     # that finishes it. On, at the founder's request; a rule to do it by hand left trees standing
@@ -123,6 +127,7 @@ class Config:
     # whole claim is that it says what is in flight; a row nobody is working on is that
     # claim being false. Zero switches the sweep off.
     task_idle_hours: float = 24.0
+    # Days a queued card nobody claimed waits before it is set aside to `paused`; zero: never.
     task_queue_stale_days: float = 21.0
     # Work that changed files while the ledger says nothing is in flight. Same shape as
     # every other Stop demand: satisfied once per session, then never seen again.
@@ -133,9 +138,13 @@ class Config:
     # forward; far above, the ask arrives after the compaction. It is feedback, never a refusal.
     # Zero switches it off.
     notes_after_calls: int = 40
+    # A finish is refused while code this session wrote holds a stub (`discipline`).
     block_unfinished_work: bool = True
+    # How much the founder is in the loop, one of `AUTONOMY`; advice said at session start.
     autonomy: str = "vibecode"
+    # No commit, write or push lands on the trunk itself; work reaches it through a branch.
     protect_trunk: bool = True
+    # The gates follow pull requests: checked before opening, named at the Stop until merged.
     manage_pull_requests: bool = True
     # "local" captures and holds, "auto" also files, "off" does not capture. Not `auto`
     # by default: filing uses the installer's own credentials and posts publicly under
@@ -156,38 +165,7 @@ class Config:
     release_commands: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "enabled": self.enabled,
-            "test_command": self.test_command,
-            "test_commands": self.test_commands,
-            "detect_suites": self.detect_suites,
-            "witness_exclude": self.witness_exclude,
-            "witness_cpus": self.witness_cpus,
-            "compress_output": self.compress_output,
-            "lint_on_edit": self.lint_on_edit,
-            "subagent_min_model": self.subagent_min_model,
-            "isolate_databases": self.isolate_databases,
-            "worktree_setup": self.worktree_setup,
-            "leases_enabled": self.leases_enabled,
-            "lease_ttl_seconds": self.lease_ttl_seconds,
-            "max_tool_calls": self.max_tool_calls,
-            "require_worktree": self.require_worktree,
-            "remove_finished_trees": self.remove_finished_trees,
-            "remove_finished_background_sessions": self.remove_finished_background_sessions,
-            "branch_without_pr_hours": self.branch_without_pr_hours,
-            "pull_request_idle_days": self.pull_request_idle_days,
-            "task_idle_hours": self.task_idle_hours,
-            "task_queue_stale_days": self.task_queue_stale_days,
-            "require_task": self.require_task,
-            "notes_after_calls": self.notes_after_calls,
-            "block_unfinished_work": self.block_unfinished_work,
-            "autonomy": self.autonomy,
-            "protect_trunk": self.protect_trunk,
-            "manage_pull_requests": self.manage_pull_requests,
-            "report_defects": self.report_defects,
-            "exempt_paths": self.exempt_paths,
-            "release_commands": self.release_commands,
-        }
+        return {f.name: getattr(self, f.name) for f in fields(self)}
 
 
 def detect_test_command(root: Path) -> list[str]:
@@ -263,42 +241,12 @@ def _make_has_test(root: Path) -> bool:
     return any(line.startswith("test:") for line in text.splitlines())
 
 
-# The type each key must end up as. Kept beside the dataclass rather than derived from
-# its annotations, because `str | None` and `list[str]` do not survive introspection on
-# 3.9 with postponed evaluation, and a schema that only works on new Pythons is worse
-# than one written out.
-_EXPECTED: dict[str, type] = {
-    "enabled": bool,
-    "test_command": list,
-    "test_commands": dict,
-    "detect_suites": bool,
-    "witness_exclude": list,
-    "witness_cpus": int,
-    "compress_output": bool,
-    "lint_on_edit": bool,
-    "subagent_min_model": str,
-    "isolate_databases": bool,
-    "worktree_setup": list,
-    "leases_enabled": bool,
-    "lease_ttl_seconds": float,
-    "max_tool_calls": int,
-    "require_worktree": bool,
-    "remove_finished_trees": bool,
-    "remove_finished_background_sessions": bool,
-    "branch_without_pr_hours": float,
-    "pull_request_idle_days": float,
-    "task_idle_hours": float,
-    "task_queue_stale_days": float,
-    "require_task": bool,
-    "notes_after_calls": int,
-    "block_unfinished_work": bool,
-    "autonomy": str,
-    "protect_trunk": bool,
-    "manage_pull_requests": bool,
-    "report_defects": str,
-    "exempt_paths": list,
-    "release_commands": list,
-}
+# The type each key must end up as, read off the dataclass so a key is written once. Under
+# postponed evaluation an annotation is a string ("list[str]"), so the name before any "[" is
+# looked up here, never evaluated, which holds on 3.9; a new annotation type fails at import.
+_ANNOTATED: dict[str, type] = {"bool": bool, "int": int, "float": float, "str": str,
+                               "list": list, "dict": dict}
+_EXPECTED: dict[str, type] = {f.name: _ANNOTATED[str(f.type).split("[")[0]] for f in fields(Config)}
 
 _BOOL_WORDS = {
     "true": True, "false": False, "yes": True, "no": False, "1": True, "0": False,

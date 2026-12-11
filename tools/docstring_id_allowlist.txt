@@ -4,7 +4,7 @@
 plugin/bin/checkpoint 16
 plugin/bin/claude-bp 51
 plugin/bin/claude-bp-attempt 2
-plugin/bin/claude-bp-ci 9
+plugin/bin/claude-bp-ci 8
 plugin/bin/claude-bp-doctor 29
 plugin/bin/claude-bp-ingest 2
 plugin/bin/claude-bp-knowledge 3

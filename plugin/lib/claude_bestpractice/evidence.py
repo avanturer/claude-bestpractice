@@ -2121,15 +2121,16 @@ def _porcelain_path(line: str) -> str:
 
 
 def green_covers_tree(ctx: GitContext, branch: str = "",
-                      command: list[str] | None = None) -> bool:
-    """Was the suite observed green on exactly the tree that is here now?
+                      command: list[str] | None = None, tree: str = "") -> bool:
+    """Was the suite observed green on exactly the tree that is here now, or on `tree` when named
+    (a pushed commit's, which the pre-push hook never checks out)?
 
     False whenever anything is uncertain: no record, no stamp, a dirty tree, a different tree.
     It can only skip work already done. `command` is the run a skip stands in for, and the green
     must be of it: a Stop's `pytest` green must not let pre-push skip `make check` (card 0159).
     Empty: nothing runs and nothing is covered. None asks of the tree alone.
     """
-    here = tree_hash(ctx)
+    here = tree or tree_hash(ctx)
     if not here:
         return False
     record = last_green(ctx, branch) or {}
@@ -2176,6 +2177,10 @@ def record_green(ctx: GitContext, command: list[str], suite=None,
             # a merge takes a commit, and the green that answers for it is that commit's.
             "passed_trees": _passed_trees(previous, "" if suite is not None and suite.path
                                           else tree),
+            # And which command passed on each, with the gate that saw it: a pushed commit the
+            # branch has since moved past is judged by its own green, and only of the push's check.
+            "passed_runs": _passed_runs(previous, "" if suite is not None and suite.path
+                                        else tree, command),
             # A green another version of this gate reached is not this gate's green, and
             # the stamp only ever lets a push skip its run (#234).
             "gate": __version__,
@@ -2210,6 +2215,25 @@ def _passed_trees(previous: dict | None, tree: str) -> list[str]:
     if tree:
         kept.append(tree)
     return list(dict.fromkeys(reversed(kept)))[:PASSED_TREES_KEPT][::-1]
+
+
+def _passed_runs(previous: dict | None, tree: str, command: list[str]) -> list[dict]:
+    """The latest `PASSED_TREES_KEPT` passes on a clean tree: its tree, command and gate."""
+    kept = [run for run in (previous or {}).get("passed_runs") or [] if isinstance(run, dict)]
+    if tree:
+        kept = [run for run in kept if (run.get("tree"), run.get("command")) != (tree, command)]
+        kept.append({"tree": tree, "command": command, "gate": __version__})
+    return kept[-PASSED_TREES_KEPT:]
+
+
+def push_check_passed_on(ctx: GitContext, tree: str, command: list[str], branch: str = "") -> bool:
+    """Was `command` seen passing on exactly `tree` by this gate, the branch's latest green or an
+    earlier one it kept? The pre-push hook's answer for a pushed commit that is not HEAD."""
+    record = last_green(ctx, branch) or {}
+    return bool(tree) and (green_covers_tree(ctx, branch, command=command, tree=tree) or any(
+        run.get("tree") == tree and list(run.get("command") or []) == list(command)
+        and _counted_by_this_gate(run)
+        for run in record.get("passed_runs") or [] if isinstance(run, dict)))
 
 
 def suite_passed_on(ctx: GitContext, tree: str, branch: str = "") -> bool:
