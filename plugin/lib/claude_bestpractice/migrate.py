@@ -234,12 +234,41 @@ def settle(ctx: GitContext) -> list[str]:
         return []
 
 
+# How many runs a failing `_settle` gets before it is recorded done with its error.
+_SETTLE_TRIES = 3
+
+
 def _settle_or_wait(ctx: GitContext) -> list[str]:
-    """`_settle`, or nothing when it raised: left unrecorded for the next run, as a repair is."""
+    """`_settle`, or what its failure was. Trees git cannot list yet wait for the next run, since
+    a step that saw only this tree would be recorded done for all; any other error is filed as a defect and counted in the ledger, and the
+    third is recorded done with it rather than tried on every start for good."""
+    from .gitctx import GitError
+
     try:
         return _settle(ctx)
-    except Exception:  # noqa: BLE001 - a failed reconciliation must not brick a session or setup
+    except GitError:
         return []
+    except Exception as exc:  # noqa: BLE001 - a failed reconciliation must not brick a session or setup
+        return _a_failed_settle(ctx, exc)
+
+
+def _a_failed_settle(ctx: GitContext, exc: Exception) -> list[str]:
+    """File the error as a defect, count it under `SETTLED` in the ledger, and say so."""
+    from . import defects
+
+    if defects.mode(ctx) != defects.OFF:
+        defects.record(ctx, "settle", exc)
+    entry = _done(ctx).get(SETTLED)
+    tries = entry.get("failures") if isinstance(entry, dict) else 0
+    tries = (tries if isinstance(tries, int) else 0) + 1
+    error = f"{type(exc).__name__}: {exc}"[:200]
+    record = {**_done(ctx), SETTLED: {
+        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "failures": tries, "detail": error,
+        "revision": _SETTLED_REVISION if tries >= _SETTLE_TRIES else 0}}
+    with contextlib.suppress(OSError):
+        store.write_json(store.tier_b(ctx, LEDGER), record)
+    again = "not tried again" if tries >= _SETTLE_TRIES else "tried again at the next start"
+    return [f"{SETTLED}: failed ({error}), filed as a defect; {again}"]
 
 
 def _settle(ctx: GitContext) -> list[str]:
@@ -261,7 +290,7 @@ def _settle(ctx: GitContext) -> list[str]:
     said += _settle_the_push_gate(ctx, trees)
     stays: list[str] = []
     said += _said(len(worktree.finish_removals(ctx, notes=stays)),
-                  "item(s) left by a worktree removed by hand cleaned up" + "".join(f"; {n}" for n in stays))
+                  "item(s) left by a worktree removed by hand cleaned up" + _first_three(stays))
     said += _said(_bring_our_trees_home(ctx), "worktree(s) moved under .claude/worktrees/")
     said += _said(_restage_ledger_moves(ctx), "ledger move(s) git had as bare deletions staged")
     said += _said(plan.reconcile_copies(ctx), "stale ledger copy(ies) brought to the state the board shows")
@@ -276,6 +305,13 @@ def _settle(ctx: GitContext) -> list[str]:
 
 def _said(count: int, text: str) -> list[str]:
     return [f"{SETTLED}: {count} {text}"] if count else []
+
+
+def _first_three(notes: list[str]) -> str:
+    """The first three notes and how many more: a clone with 45 gone trees, each a database no
+    `psql` here could drop, made one start line of 10,000 characters."""
+    more = f" (+{len(notes) - 3} more)" if len(notes) > 3 else ""
+    return "".join(f"; {note}" for note in notes[:3]) + more
 
 
 def _settle_the_push_gate(ctx: GitContext, trees: list[Path]) -> list[str]:
@@ -311,17 +347,20 @@ def _put_back(current: Path) -> bool:
 
 def _bring_our_trees_home(ctx: GitContext) -> int:
     """Trees this plugin made outside `.claude/worktrees/`, where entering one asks every time,
-    moved there with their branch and work. Only ours: `bring_home` leaves one a live chat or a
-    process works in, and the gate moves the founder's when a session enters it."""
+    moved there with their branch and work. Only ours, and not the one this run stands in:
+    `bring_home` leaves one a live chat or a process works in, and the gate moves the founder's
+    when a session enters it."""
     from . import worktree
 
     home = worktree.home_of(ctx)
+    here = hostos.resolve(ctx.worktree_root)
     moved = 0
     for record in sorted(store.tier_b(ctx, "worktrees").glob("*.json")):
         body = store.read_json(record, default={}) or {}
         tree = Path(str(body.get("path") or ""))
+        # Never the tree this run stands in: under setup no live session record guards it.
         if (body.get("provisioned_by_plugin") and body.get("path") and hostos.is_dir(tree)
-                and home not in hostos.resolve(tree).parents):
+                and hostos.resolve(tree) != here and home not in hostos.resolve(tree).parents):
             moved += worktree.bring_home(ctx, tree, "")[0] is not None
     return moved
 

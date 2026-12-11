@@ -55,10 +55,10 @@ DEFAULT_BUDGETS = {
 }
 
 MAX_FUNCTION_LINES = 60
-# The p99 length, def line to last line, of the 2,940 functions in plugin/lib and plugin/bin at 2df8947
-# (p50 11, p90 26, p95 33, max 1,022). The 29 over it carried 4.97 fix commits each in git history, the
-# rest 0.63. Over it, a function new or unlisted in LENGTH_ALLOWLIST fails, a listed one may not grow
-# and must have its number lowered when it shrinks.
+# The p99 length, def line to last line, of the functions in plugin/lib and plugin/bin when the cap was
+# set; those over it carried several times the fix commits of the rest. LENGTH_ALLOWLIST holds the
+# functions already over it, each with its length: one new or unlisted over the cap fails, a listed one
+# may not grow and must have its number lowered when it shrinks.
 FUNCTION_LENGTH_CAP = 53
 LENGTH_ALLOWLIST = "tools/function_length_allowlist.txt"
 LENGTH_SCOPE = ("plugin/lib/", "plugin/bin/")
