@@ -74,10 +74,7 @@ class PauseCase(GateCase):
 
     def settled_after_the_pause(self) -> None:
         """The turn the card was paused in has ended, as the Stop gate stamps an allowed turn."""
-        ctx = self.ctx()
-        rec = sessions.get(ctx, sid(self.repo, "s1"))
-        sessions.touch(ctx, rec.session_id,
-                       tool_signatures={**rec.tool_signatures, "_settled_at": time.time() + 2})
+        subagents.note_settled(self.ctx(), sid(self.repo, "s1"), str(self.transcript), time.time() + 2)
 
 
 class TestAnAgentLeftRunningIsNamed(PauseCase):
@@ -172,10 +169,7 @@ class TestTheStoppedAgentsAreOnTheCard(PauseCase):
 
     def test_an_agent_stopped_before_the_last_turn_ended_is_not_this_pauses(self):
         self.task_stop()
-        ctx = self.ctx()
-        rec = sessions.get(ctx, sid(self.repo, "s1"))
-        sessions.touch(ctx, rec.session_id,
-                       tool_signatures={**rec.tool_signatures, "_settled_at": time.time() + 0.5})
+        subagents.note_settled(self.ctx(), sid(self.repo, "s1"), str(self.transcript), time.time() + 0.5)
         time.sleep(1.1)
         self.pause()
 
