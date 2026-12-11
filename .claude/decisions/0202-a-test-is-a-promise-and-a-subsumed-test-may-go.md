@@ -18,8 +18,9 @@ date: 2026-12-11
 3. independent-reviewer.md: a test deleted or merged into another is not weakened where a kept test
    subsumes it, shown by per-test coverage or a mutation run; without that showing it is.
 4. Under lite (amended 12.12) the implementer is told one more line at SubagentStart (`LITE_TESTS` in
-   `subagent-brief`, after the carried-tree line, no new mechanism): a feature in a project whose only
-   runner is a build gets no failing test first, the build is its check; a fixed bug keeps its one
+   `subagent-brief`, after the carried-tree line, no new mechanism): a feature in a project with no
+   test runner (only a build, or nothing, as an ML repository of notebooks and src/) gets no failing
+   test first, the build, or a smoke run where one exists, is its check; a fixed bug keeps its one
    regression test where a runner exists. Full and every other kind are briefed as before.
 
 ## Why

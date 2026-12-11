@@ -173,7 +173,12 @@ class TestTheAgentIsToldHowItComesBack(CarryCase):
         self.assertNotIn("no failing test first", self.brief(tree))
 
         self.lite()
-        self.assertIn("no failing test first", self.brief(tree))
+        brief = self.brief(tree)
+        self.assertIn("no failing test first", brief)
+        # Any project with no test runner, not only one whose runner is a build: an ML repository
+        # of notebooks and src/ has neither, and its check is a smoke run.
+        self.assertIn("no test runner (only a build, or nothing)", brief)
+        self.assertIn("smoke run", brief)
 
 
 class TestTakeBringsOnlyTheAgentsOwn(CarryCase):

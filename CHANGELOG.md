@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The output digest is gone (decision 0203, supersedes 0048 and 0196): over 157k Bash calls it never reached its target (0 of 132 direct test/build runs hit 6k) and its 8 firings, all past Claude Code's own ~30k spill, traded a ~2.2k preview for a ~2.15k excerpt. No Bash hook, `digest.py`/`outputs.py` deleted, `compress_output` a retired key read past in silence; repair `0086-drop-the-kept-outputs` removes `.claude/claude-bestpractice/out/` from every tree.
-- Reviewer policy stated for both profiles in the Orchestrator style: one background round once a finished change alters behaviour, again only after a blocking finding, plan review only when asked and two rounds at most (decision 0197 amended: full's hackathon 113 rounds, 274M input tokens; lite's ror2_mods 5 rounds, 3.1%, 4 real bugs). Under lite the implementer's brief drops the failing test first for a feature where the only runner is a build; a fixed bug keeps one regression test where a runner exists (decision 0202 amended).
+- Reviewer policy stated for both profiles in the Orchestrator style: one background round once a finished change alters behaviour, again only after a blocking finding, plan review only when asked and two rounds at most (decision 0197 amended: full's hackathon 113 rounds, 274M input tokens; lite's ror2_mods 5 rounds, 3.1%, 4 real bugs). Under lite the implementer's brief drops the failing test first for a feature in a project with no test runner (only a build, or nothing), the build or a smoke run being its check; a fixed bug keeps one regression test where a runner exists (decision 0202 amended).
 
 ## v3.4.0
 

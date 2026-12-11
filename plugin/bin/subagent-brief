@@ -52,11 +52,11 @@ GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your 
 # The plugin's own words every agent starts with, before the fence.
 LEAD = f"{DELEGATION}\n{GIT_PLAIN}"
 
-# Said under lite to an implementer only: a mod or a competition whose only runner
-# is a build has no test to write first, and a regression test needs a runner to run in.
+# Said under lite to an implementer only: a mod, a competition or an ML repository with no test
+# runner has no test to write first, and a regression test needs a runner to run in.
 LITE_TESTS = ("Lite: a fixed bug gets one regression test where the project has a test runner; a "
-              "feature in a project whose only runner is a build gets no failing test first, the "
-              "build is its check.")
+              "feature in a project with no test runner (only a build, or nothing) gets no failing "
+              "test first: the build, or a smoke run where one exists, is its check.")
 
 # The cards of the spawning session an agent is told of, and how much of each.
 CARDS_TOLD = 2
