@@ -22,7 +22,7 @@ from pathlib import Path
 
 from helpers import BIN, REPO_ROOT, RepoCase, session_record_for
 
-READMES = ("README.md", "docs/README.ru.md", "docs/README.zh.md")
+READMES = ("README.md",)
 
 
 def scope():
@@ -306,19 +306,8 @@ class TestTheGatesRunFromAnyInstallPath(unittest.TestCase):
             self.assertEqual(0, proc.returncode, proc.stderr)
 
 
-class TestTranslationsStayInStep(unittest.TestCase):
-    """A translation that silently stops matching is worse than no translation."""
-
-    def test_each_readme_links_to_the_other_two(self) -> None:
-        expected = {
-            "README.md": ("docs/README.ru.md", "docs/README.zh.md"),
-            "docs/README.ru.md": ("../README.md", "README.zh.md"),
-            "docs/README.zh.md": ("../README.md", "README.ru.md"),
-        }
-        for rel, targets in expected.items():
-            text = read(rel)
-            for target in targets:
-                self.assertIn(f"({target})", text, f"{rel} does not link to {target}")
+class TestTheReadmeStaysTrue(unittest.TestCase):
+    """A README that silently stops matching the plugin is worse than none."""
 
     def test_relative_links_resolve(self) -> None:
         for rel in READMES:
@@ -327,7 +316,7 @@ class TestTranslationsStayInStep(unittest.TestCase):
                 path = (base / target.split("#")[0]).resolve()
                 self.assertTrue(path.exists(), f"{rel} links to missing {target}")
 
-    def test_the_gate_table_covers_the_same_gates_everywhere(self) -> None:
+    def test_the_gate_table_covers_every_gate(self) -> None:
         gates = {
             "setup", "session-start", "prompt-capture", "pre-tool",
             "worktree-create", "subagent-brief", "checkpoint", "evidence-gate",
@@ -933,7 +922,7 @@ class TestEveryCommandTheGatesNameCanBeRun(unittest.TestCase):
     # Written for a reader, and read by one: the founder opens the docs, and every session
     # is handed `decisions-index.md`. A record that cites a command which exits 2 sends the
     # reader back to it with the authority of a decision — which is where this shipped.
-    PROSE_FILES = ("README.md", "docs/README.ru.md", "docs/README.zh.md")
+    PROSE_FILES = ("README.md",)
 
     def markdown_under_review(self) -> list[Path]:
         found = [REPO_ROOT / name for name in self.PROSE_FILES]

@@ -9,8 +9,6 @@
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
-**English** · [Русский](docs/README.ru.md) · [中文](docs/README.zh.md)
-
 </div>
 
 ---

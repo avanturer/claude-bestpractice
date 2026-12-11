@@ -101,6 +101,5 @@ class TestTheFloorIsOneNumber(unittest.TestCase):
 
     def test_install_sh_and_the_readmes_say_it(self) -> None:
         self.assertIn(f'FLOOR="{FLOOR}"', self.read("install.sh"))
-        for readme in ("README.md", "docs/README.ru.md", "docs/README.zh.md"):
-            self.assertIn(f"python-{FLOOR}%2B", self.read(readme), readme)
-            self.assertIn(f"Python {FLOOR}+", self.read(readme), readme)
+        self.assertIn(f"python-{FLOOR}%2B", self.read("README.md"))
+        self.assertIn(f"Python {FLOOR}+", self.read("README.md"))

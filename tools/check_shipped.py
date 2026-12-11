@@ -132,7 +132,7 @@ def refusal(files: list[str], base: str, version: str) -> str:
         f"    {VERSION_FILE}\n"
         "    plugin/.claude-plugin/plugin.json\n"
         "    .claude-plugin/marketplace.json\n"
-        "    README.md, docs/README.ru.md, docs/README.zh.md  (version badge)"
+        "    README.md  (version badge)"
     )
 
 
