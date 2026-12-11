@@ -1,29 +1,14 @@
-"""Session registry and file leases — the cross-session visibility nobody ships.
+"""Session registry and file leases.
 
-One file per session, never a shared mutable index. That is the whole concurrency
-story: N sessions produce N distinct writes and never contend. The only shared
-mutable structure is the lease table, and it is guarded.
-
-Liveness needs POSITIVE evidence of death, never mere silence. An earlier version
-declared a session dead once its heartbeat went quiet for fifteen minutes, and that
-was the single worst defect this plugin has had: a founder who thinks for a quarter of
-an hour comes back to a session whose record a sibling has deleted, after which every
-gate takes the missing-record branch and enforces nothing for the rest of its life.
-Secrets written, untested work accepted, and no signal anywhere. Silence is what a
-working session looks like while a human reads.
-
-So death is: the process is gone, or the pid was recycled by a different process, or
-the worktree is no longer registered with git. A quiet heartbeat is grounds for death
-only past a ceiling far longer than any think, and only as a backstop against records
-that outlived a reboot — never over a pid that still proves the session is running.
-
-The second worst defect was the mirror of the first, and it hid behind a green suite for
-five releases: the pid being watched was the wrong process. Claude Code runs hooks
-through a shell that exits with them, so "the process is gone" was true of every session
-the instant it registered, and every session read every other as dead. Under test the
-hook's parent is the test runner, which stays alive for the assertion — so the rule and
-its proof disagreed only in the environment that ships. A pid is now recorded with how
-it was obtained, and one that was never resolved to the CLI is not evidence of anything.
+One file per session, never a shared mutable index, so N sessions never contend. The only
+shared mutable structure is the lease table, and it is guarded.
+Liveness needs POSITIVE evidence of death, never silence: a session idle while the founder
+reads must not be reaped, since a deleted record disarms every gate for it. Death is: the
+process is gone, the pid was recycled, or the worktree is no longer registered with git. A
+quiet heartbeat counts only past a ceiling far longer than any pause, as a backstop for
+records that outlived a reboot, and never over a pid that still proves the session runs.
+The pid must be the CLI's: hooks run through a shell that exits with them. A pid is
+recorded with how it was obtained, and one never resolved to the CLI proves nothing.
 """
 
 from __future__ import annotations
@@ -185,18 +170,11 @@ def current_boot() -> str:
 def resolve_owner() -> tuple[int, str]:
     """The process whose death ends this session, and how sure we are that it is.
 
-    Claude Code spawns a hook through an intermediate shell, so `os.getppid()` is a
-    `/bin/bash -c …` wrapper that exits with the hook itself. Recording it marked every
-    session dead milliseconds after it registered — measured on a repository with three
-    active chats, the board read "OTHER LIVE SESSIONS: none", `reaped.jsonl` held 122
-    entries for 3 real sessions, and a file lease was released as soon as it was taken.
-
-    So the CLI is the one Claude Code names to the hook (`claude_process.cli_of_this_process`),
-    never one found by its name: that took a wrapper started as `exec -a claude` for the CLI,
-    and passed over a CLI started by its real path for the next `claude` above it — for a
-    `claude -p` a chat ran, the chat (card 0046). Where none is named — anywhere without
-    `/proc`, macOS included, or a Claude Code that names none — the parent is returned with
-    PARENT trust, and the caller must then not treat its death as evidence of anything.
+    `os.getppid()` is the hook's `/bin/bash -c` wrapper, dead as soon as the hook is. So the CLI is
+    the one Claude Code names to the hook (`claude_process.cli_of_this_process`), never one found
+    by name (that mistook `exec -a claude` wrappers and a chat above its `claude -p`; card 0046).
+    Where none is named (no `/proc`, macOS, older Claude Code) the parent is returned with PARENT
+    trust, and its death is evidence of nothing.
     """
     cli = claude_process.cli_of_this_process()
     return (cli, PID_TRUST_OWNER) if cli else (os.getppid(), PID_TRUST_PARENT)
@@ -205,23 +183,12 @@ def resolve_owner() -> tuple[int, str]:
 def _pid_says_dead(rec: SessionRecord) -> bool:
     """Positive evidence that the process behind this record is gone.
 
-    Only a POSITIVE mismatch kills. Both fingerprints empty means we cannot tell, and
-    "cannot tell" must resolve to live, because the cost of a wrong reap is a disarmed
-    session.
-
-    What the pid is worth depends on what it points at. An OWNER pid is the CLI, so its
-    death is the session's death and decides immediately. A PARENT pid is the hook's
-    shell wrapper, which is *supposed* to be gone — it proves nothing, and the heartbeat
-    ceiling is the only backstop left. A record with no trust field at all was written
-    before the walk existed, so its pid is a wrapper that the old code was reading as
-    death on every pass; it decides only once the record has also fallen silent, which
-    retires the corpses that bug left behind without touching a session still working.
-
-    A pid read in another pid namespace proves nothing either way: the same number here is
-    a different process, or none. That is "cannot tell", and cannot tell is live.
-
-    Unless the record is from an earlier boot of this machine (`_from_an_earlier_boot`):
-    then no process it could name exists, whatever the namespace says.
+    Only a POSITIVE mismatch kills; "cannot tell" is live, since a wrong reap disarms a session.
+    An OWNER pid is the CLI: its death decides. A PARENT pid is the hook's wrapper, which proves
+    nothing; the heartbeat ceiling is the only backstop. A record with no trust field predates
+    the walk: its pid decides only once the record has also gone silent. A pid from another pid
+    namespace proves nothing either way, unless the record is from an earlier boot of this
+    machine (`_from_an_earlier_boot`), when no process it could name exists.
     """
     if _from_an_earlier_boot(rec):
         return True
@@ -241,15 +208,9 @@ def _pid_says_dead(rec: SessionRecord) -> bool:
 def _from_an_earlier_boot(rec: SessionRecord) -> bool:
     """Was this record stamped on this machine, on a boot that has ended?
 
-    A reboot ends every process, so such a record's session is gone, and it is the one
-    death a pid cannot report: WSL gives each start of its machine a new pid namespace, so
-    every record from before a restart read as "another namespace, cannot tell", and stood
-    live for the 36 hours of the ceiling. A founder's chat resumed after a WSL restart found
-    its own card, claimed in another tree, held by that record, and its own trees another
-    session's (recorded under 2.12.0, three times).
-
-    The same host name and another boot id. A record from another host, or with no boot on
-    it, is as undecided as before.
+    A reboot ends every process, and WSL gives each boot a new pid namespace, so such records
+    otherwise stood live for the whole ceiling and held a resumed chat's own cards and trees.
+    Same host name and another boot id; another host, or no boot recorded, stays undecided.
     """
     here = current_boot()
     if not (rec.boot_id and here) or rec.boot_id == here:
@@ -481,18 +442,11 @@ def _name(ctx: GitContext, session_id: str, name: str) -> None:
 def superseded(rec: SessionRecord) -> bool:
     """Is this record's process now running ANOTHER conversation?
 
-    `/clear` and `/resume` move a running CLI to a new session id. The record left under the
-    old one names a process that is alive, with the start time it registered with, so every
-    liveness test here proves it alive for as long as the CLI runs: two sessions on one board
-    that nobody was in (#253). Claude Code's registry lists that very process, with that start
-    time, under the conversation it holds now (`claude_process.registered`), and another one
-    there is the positive evidence the reaper accepts — only for a pid that is the CLI itself,
-    read in this pid namespace. It was asked of `claude agents --json` at a session start,
-    which reads the same registry, and every other gate in between counted the record live.
-
-    Claude Code rewrites the file without waiting: a SessionStart after `/clear` can register
-    the new conversation's record while the file still names the one left. A file not written
-    since the record last was (`updatedAt`, where it has one) is behind it, and says nothing.
+    `/clear` and `/resume` move a running CLI to a new session id, and the old record's pid stays
+    alive (#253). Claude Code's registry listing that process, with that start time, under
+    another conversation (`claude_process.registered`) is the positive evidence the reaper
+    accepts, only for a pid that is the CLI itself, in this pid namespace. The registry file
+    lags: one not written since the record last was (`updatedAt`) says nothing.
     """
     harness = hookio.harness_of(rec.session_id, rec.worktree)
     if not harness or rec.pid_trust != PID_TRUST_OWNER:
@@ -618,34 +572,18 @@ def _config_dir(rec: SessionRecord) -> Path | None:
 
 
 def restamped(ctx: GitContext, rec: SessionRecord) -> SessionRecord:
-    """`rec`, stamped with the CLI this hook runs under where its own stamp names no CLI that
-    still holds this conversation (`_its_cli_holds_it`).
+    """`rec`, stamped with the CLI this hook runs under where its own stamp names no CLI that still
+    holds this conversation (`_its_cli_holds_it`).
 
-    `register` re-stamps at session start, and not every session start is heard here. One
-    that ran with its working directory outside this clone — a session resumed in the home
-    directory that then `cd`-ed into the repository — left the record carrying the previous
-    boot's pid and start time. Every sibling read that as proof of death: the live chat's
-    card was shown to them as reclaimable, and its record and leases were theirs to reap at
-    their next start. A hook running for this session id, under a CLI it resolves, is the
-    proof that it lives.
-
-    Only a stale stamp is replaced: one left where no CLI was named, one naming a process that is
-    not a CLI Claude Code lists, or one it lists in another conversation now — a wrapper that
-    called itself `claude`, the chat above a `claude -p` started by its real path, a CLI that
-    `/clear`-ed (card 0046). A record whose own CLI still runs this conversation is that CLI's,
-    and taking it over would hand the record back and forth on every call.
-
-    Unless that process is the chat's past (`_resumed_past`), judged as the record stood
-    before this call wrote to it: the chat has resumed in another process since, so the
-    hook running for this id is not the old CLI's. Left with the old pid, this call's own
-    write made the record "written after the resume", live again: a chat that resumed in
-    the main checkout and went back into its tree with `EnterWorktree` was refused the
-    removal of that tree, the merge in it and its own card, all as "another process of this
-    chat" (#312, #319), and its agent's write in the agent's tree under the card it was
-    handed (#320, #321). Stamped with the CLI that is writing, the record is the chat's
-    again wherever this process acts. The old CLI writing for itself still finds its own pid
-    here and changes nothing: that is the process writing again, and live again (decision
-    0091).
+    Not every session start is heard (a session resumed outside the clone keeps last boot's
+    pid), and siblings read a stale stamp as death. A hook running for this id under a resolved
+    CLI proves it lives. Only a stale stamp is replaced: none named, a process that is not a
+    listed CLI, or one listed in another conversation now (card 0046). A record whose own CLI
+    still runs this conversation is that CLI's; taking it would flip-flop on every call.
+    Unless that process is the chat's past (`_resumed_past`), judged as the record stood before
+    this call: the chat resumed elsewhere, and leaving the old pid made it "another process of
+    this chat" (#312, #319-#321). The old CLI writing for itself finds its own pid and changes
+    nothing (decision 0091).
     """
     pid, trust = resolve_owner()
     same_boot = rec.boot_id == current_boot()
@@ -825,27 +763,15 @@ def _began(transcript: str) -> float:
 def adopt(ctx: GitContext, session_id: str, transcript: str = "") -> SessionRecord:
     """Re-register a session whose record is missing, and keep enforcing.
 
-    A gate that finds no record has two options and only one of them is defensible.
-    Allowing means a deleted file silently switches off the secret scan, the leases and
-    the evidence gate — enforcement you can remove with `rm`.
-
-    The baseline is where this gets subtle. Anchoring at HEAD looks natural and is
-    exactly wrong: every commit the session already made then falls outside the diff, the
-    evidence gate is handed an empty change list, and it allows the turn over a red
-    suite. So the fallback is the branch point, which over-reports rather than
-    under-reports — and for a fail-closed gate, demanding evidence for slightly too much
-    is the survivable direction.
-
-    And what the tree held when the hook first saw the chat in it is not the chat's: a chat
-    started outside a repository that only read in it had every untracked and edited file
-    there filed on a card in its name, and every commit of the branch (card 0135). So the
-    baseline is the snapshot session-start takes (`gitctx.stash_baseline`), set on the newest
-    commit made before the chat began (`began_on`, its `transcript`), and on the branch
-    point where no transcript says when: the chat's own commits stay its work.
-
+    Allowing would let `rm` of a record disable the secret scan, leases and evidence gate.
+    The baseline is not HEAD (the session's own commits would leave the diff, and a red suite
+    would pass) but the snapshot session-start took (`gitctx.stash_baseline`), so what the tree
+    held before the chat is not filed as its work (card 0135); set on the newest commit before
+    the chat began (`began_on`, from its `transcript`), else on the branch point, which
+    over-reports, the safe direction for a fail-closed gate.
     A chat reaped here while it was a session of another repository (`_of_another_repository`)
-    and acting here again gets back what the reap took, as session-start gives a resumed one: the
-    baseline and the instruction from the reap log, its cards through `plan.reclaim` (card 0231).
+    gets back what the reap took, as a resumed one does: baseline and instruction from the reap
+    log, cards through `plan.reclaim` (card 0231).
     """
     from . import plan, subagents
 
@@ -896,16 +822,9 @@ def instruct(ctx: GitContext, session_id: str, paths: list[str], statement: str 
              limit: int = 64) -> None:
     """Record what the founder said under every id this one session has, not the one it spoke to.
 
-    `_with_its_instruction` hands a new id the instruction ONCE, when the id is made. Every
-    later message was recorded under whichever id the hook happened to run as, and that
-    moves: a compaction puts the shell back in the main checkout, so the next message lands
-    there, and the session `cd`s into its tree again and ends its turn as the tree's id.
-    The Stop gate read the tree's record, which still held what was said when the tree was
-    entered — "в другом чате делали редизайн…", the session's first message, quoted as the
-    task over a request three compactions later (#236).
-
-    Paths accumulate across all of them, because they are one session's; the statement,
-    when one is given, replaces on all of them.
+    `_with_its_instruction` hands a new id the instruction once; the id a hook runs as moves
+    (compaction returns the shell to the main checkout), so the Stop gate quoted a stale task
+    (#236). Paths accumulate across all ids; a given statement replaces on all of them.
     """
     mine = [rec for rec in (get(ctx, sid) for sid in identities(ctx, session_id))
             if rec is not None]
@@ -1250,39 +1169,16 @@ def identities(ctx: GitContext, session_id: str, proven: bool = False,
                its_past: bool = False) -> set[str]:
     """Every id this ONE session is registered under: its own, and the ones it left behind.
 
-    The one answer to "is that record, that card, that lease, that tree this session's?"
-    Its readers answered it three ways — the tree gate by the pid alone, the staging gate and
-    the ledger by the chat and the process, the stamp by liveness — and a chat that resumed,
-    or cleared, was refused its own tree, its card and its own files, each as another
-    process's (#312, #361).
-
-    Identity is (harness id, worktree), and Claude Code reports the tree as a hook's working
-    directory from the first call after `cd` or `EnterWorktree` into it (measured on
-    2.1.280 and 2.1.281). So a session that files and claims its card in the main checkout
-    and then enters the tree this plugin made for it is a second identity from its first
-    call there, while the record it left behind stays live — it names the same process.
-    Every rule asking "is that card, that lease, that record mine?" then answered no about
-    the session doing the asking: its own card was a stranger's, `claim` refused it as held
-    by a live session that was itself, and `git add -A` in its own tree was refused over
-    its own paths.
-
-    United on BOTH halves, never on one. `claude -p` children inherit one harness id and are
-    separate processes — the reason the tree is in the identity at all — so the process has
-    to match too, start time included, or a recycled pid would be taken for this session.
-    Subagents share both halves: they are this session's own hands, and count as it.
-
-    `its_past` adds what this CLI left under another conversation id. `/clear` or `/resume`
-    inside one CLI moves it to a new id, and the record the conversation before left in a tree
-    names this very process (`superseded`): never a sibling, so nothing it named or holds is
-    in the way of what this session does there. `git add -A` was refused over the files it had
-    named, while the gate asking whose tree it was read the pid alone (#361). Its cards are
-    not this conversation's: decision 0028 hands them back to the board.
-
-    Where the process cannot be named — every pid on a machine with no /proc, macOS and
-    Windows among them — the tree registry answers instead (`_through_a_tree`), and it
-    never overrules two pids that were both resolved. It answers for what the session holds,
-    never for whose tree it is: `proven` leaves it out, for the gate that lets a write, a
-    reset or a forced removal into a tree on the answer (decision 0032).
+    The one answer to "is that record, card, lease, tree this session's?" (#312, #361).
+    Identity is (harness id, worktree), and a hook reports the tree from the first call after
+    `cd` or `EnterWorktree`, so entering its tree makes a second identity while the first stays
+    live. United on BOTH halves: `claude -p` children share a harness id but are separate
+    processes, so the process must match too, start time included. Subagents share both halves.
+    `its_past` adds what this CLI left under another conversation id (`superseded`): never a
+    sibling, but its cards go back to the board (decision 0028).
+    Where the process cannot be named (no /proc: macOS, Windows), the tree registry answers
+    (`_through_a_tree`), never overruling two resolved pids, and only for what the session holds:
+    `proven` leaves it out for gates that let a write, reset or forced removal in (decision 0032).
     """
     me = get(ctx, session_id) if session_id else None
     if me is None:
@@ -1335,16 +1231,9 @@ def _through_a_tree(ctx: GitContext, me: SessionRecord, harness: str,
                     records: list[SessionRecord]) -> set[str]:
     """Ids of this harness standing where its tree came from, or in the tree made for it.
 
-    The pid is the proof `identities` prefers, and it exists only where /proc does: every
-    other pid is the hook's own shell, so nothing was ever united and every consequence of
-    the split stood — the card lost in the tree, `claim` refused as a sibling's, the
-    database gate refusing the session over itself. The registry of trees this plugin made
-    is the other account of who is who: a tree made for harness id H and the main checkout
-    it was made from hold one session between them, and so do two such trees, each of them
-    that session's with the checkout. Tied to the checkout alone, an agent's tree and the
-    tree its parent entered were two sessions to each other and one to the main checkout:
-    the card the agent claimed in its tree did not cover its parent's write in the parent's
-    tree, and `claim` refused it as a live session's, which was the chat (#315).
+    The pid proof exists only where /proc does. The registry of trees this plugin made is the
+    other account: a tree made for harness id H and the main checkout it came from hold one
+    session between them, and so do two such trees (an agent's tree and its parent's, #315).
     """
     from . import worktree
 
@@ -1390,15 +1279,9 @@ def split_lease_key(key: str) -> tuple[str, str]:
 def _lease_table(box_value: object) -> dict[str, dict]:
     """The lease table with every unusable row dropped, never a crash.
 
-    The outer `isinstance(..., dict)` check guarded the table and not its rows, so one
-    corrupt value — a truncated write, a hand-edit, a `>` into the file — made every
-    `holder.get(...)` raise AttributeError inside the pre-write gate. That gate is
-    fail-closed, so a single malformed byte in an ephemeral cache file would have
-    refused every write in every session on the clone until someone found the file.
-
-    A row that cannot be read is treated as no row: the path is simply unclaimed, and
-    the next acquire overwrites it. Losing one lease is recoverable. Losing the ability
-    to write is not.
+    One corrupt row raised inside the fail-closed pre-write gate and would refuse every write on
+    the clone. An unreadable row is no row: the path is unclaimed and the next acquire
+    overwrites it. Losing one lease is recoverable; losing the ability to write is not.
     """
     if not isinstance(box_value, dict):
         return {}
@@ -1415,20 +1298,10 @@ def _lease_table(box_value: object) -> dict[str, dict]:
 def _holder_is_standing(ctx: GitContext, holder: dict) -> bool | None:
     """Is the session named on this lease still one of the live ones? None if unrecorded.
 
-    `is_live` is the single rule for that question — pid, heartbeat, and a worktree git
-    still knows about — and the lease table was its one reader that never asked. `reap`
-    does ask, and releases the leases of every session that fails it, but reap runs at
-    SessionStart and entering a worktree fires no SessionStart. Identity is (harness id,
-    worktree), so one chat moving to a fresh tree becomes a new session with no lifecycle
-    event in between: nothing reaps the record it left behind, and the leases it took in
-    a tree that `git worktree remove` has since deleted go on standing for the rest of the
-    TTL — against the one chat that provably cannot be editing them, since the tree those
-    files lived in is gone (#100).
-
-    None, not False, when no record exists. A lease with no session behind it is reap's to
-    clear, and reading a missing record as permission would hand the path over during the
-    window where a live session's record has been deleted and not yet re-adopted. The pid
-    and the TTL stay the answer there.
+    `is_live` is the one rule; `reap` runs only at SessionStart, and entering a worktree fires
+    none, so a chat's old identity kept leases in a tree that no longer exists (#100). None, not
+    False, with no record: that is reap's to clear, and reading it as permission would hand the
+    path over while a live record is being re-adopted. The pid and the TTL answer there.
     """
     record = get(ctx, str(holder.get("session_id") or ""))
     return None if record is None else is_live(ctx, record)
@@ -1437,15 +1310,9 @@ def _holder_is_standing(ctx: GitContext, holder: dict) -> bool | None:
 def _holder_stands(ctx: GitContext, holder: dict, now: float) -> bool:
     """Does another session's claim on this path still hold?
 
-    The TTL is the load-bearing half. The pid is only a way to hand a path back early
-    when its holder crashed — and only when that pid is the CLI's, because a lease
-    stamped with the hook's shell wrapper reads as dead the instant it is written. That
-    is how the contended-file refusal came to be unfireable between two real chats while
-    the doctor check for it passed: the check holds the lease inside one live process,
-    where the wrapper happens to still be alive.
-
-    The registry outranks both when it has an answer: it is the same evidence plus the
-    worktree, and a pid says nothing about a session whose tree was removed under it.
+    The TTL is load-bearing. The pid only hands a path back early when its holder crashed, and
+    only when it is the CLI's (a wrapper pid reads dead at once). The registry outranks both
+    when it answers: same evidence plus the worktree.
     """
     if holder.get("expires_at", 0) <= now:
         return False
@@ -1514,19 +1381,11 @@ def elsewhere_on(ctx: GitContext, relpath: str, session_id: str,
                  agent_id: str = "") -> list[str]:
     """Live sessions in OTHER trees that have claimed this same path.
 
-    Not a refusal and never one: they are editing a different file with the same name, on
-    a different branch, and what comes of that is a merge. It is worth knowing before the
-    merge rather than after it, which is a fact, and facts travel by the inbox (#163).
-
-    Never a chat and its own hand: an agent it sent off with `isolation: "worktree"` edits in
-    its own tree under the chat's harness id, and each file it shared with the chat woke the
-    chat with a notice about itself, a dozen in ten minutes from nine agents (#386). The chat
-    merges what its agents bring back; a `claude -p` it started is passed over the same way.
-    Nor two agents of one chat: each runs inside the chat's CLI, so a note queued for one is
-    drained into the chat's own socket, and the chat that sent both was told about itself,
-    dozens of times a day (decision 0129). Two `claude -p` it started are CLIs of their own,
-    each with its own socket: they still hear of each other.
-    `agent_id` is the hook's for the call asking, as `acquire_lease` takes it.
+    Never a refusal: another tree is a different file on a different branch, and the outcome
+    is a merge, worth knowing as an inbox fact (#163). Never a chat and its own agents or
+    `claude -p` (it merges what they bring, #386), nor two agents of one chat (they share the
+    chat's socket, decision 0129). Two `claude -p` it started have their own sockets and still
+    hear of each other. `agent_id` is the hook's, as `acquire_lease` takes it.
     """
     table = _lease_table(store.read_json(_leases_path(ctx), default={}))
     now = time.time()

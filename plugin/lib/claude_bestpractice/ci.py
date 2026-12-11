@@ -34,30 +34,18 @@ from .gitctx import GitContext
 HOOK_NAME = "pre-push"
 MARKER = "# claude-bestpractice pre-push gate"
 
-# The hook body is written once and then never again: `ensure` skips the moment it finds
-# one installed. So every fix to the hook — and v1.0.0 shipped a serious one, an `exit 0`
-# where a project WITH a suite pushed with nothing run — reached new repositories only.
-# Anyone who had already used the plugin kept the buggy hook forever, and had no way to
-# know. Updating the plugin has to update what the plugin installed.
-#
-# Stamped rather than compared byte-for-byte: the body embeds this project's detected test
-# command, so two correct hooks legitimately differ, and a content check would rewrite the
-# founder's hook on every session start.
+# The hook body is written once and `ensure` then skips, so fixes reached only new
+# repositories; updating the plugin must update what it installed. Stamped, not compared:
+# the body embeds the detected test command, so correct hooks legitimately differ.
 STAMP = "# claude-bestpractice hook version:"
 BACKUP_SUFFIX = ".claude-bestpractice.bak"
 
-# A hook we displaced is moved here and CHAINED, never merely copied aside. Copying it
-# aside is what "backup" sounds like and is not what the founder needs: their husky or
-# lefthook pre-push stopped running the moment ours landed, silently, and a check that
-# stopped running is the exact failure this project exists to prevent — committed by the
-# thing that prevents it.
+# A hook we displaced is moved here and CHAINED, never merely copied aside: a backed-up
+# husky or lefthook hook silently stops running.
 DISPLACED_NAME = "pre-push.claude-bestpractice-original"
 
-# What this project called itself before it was renamed. A hook written then is OURS —
-# it just says so in the old words — and every routine here recognised only the current
-# marker, so it was never upgraded and never could be. It predates both the tree-hash
-# short circuit and the green-run recorder, which is why the optimisation shipped in
-# v1.27.0 had, in the repository that wrote it, never once fired (#146).
+# What this project called itself before it was renamed. A hook carrying the old marker is
+# OURS and must be recognised to be upgraded (#146).
 FOUNDER_OS_MARKER = "# founder-os pre-push gate"
 FOUNDER_OS_DISPLACED_NAME = "pre-push.founder-os-original"
 
@@ -70,14 +58,11 @@ CI_VARIABLE = "CLAUDE_BESTPRACTICE_CI"
 RAN_ON_VARIABLE = "CLAUDE_BESTPRACTICE_RAN_ON"
 WORKFLOW = ".github/workflows/check.yml"
 
-# The verbs the hook once called to report what it had watched. A session calling one wrote down
-# an observation nobody made: a green recorded that way cleared a red suite's record and let this
-# hook, which skips a tree on record as green, wave a red `make check` out (decision 0013: a
-# failure may be remembered, a pass never). `pre-tool` read the line for them and missed every
-# shape it did not spell out, so since card 0166 they record nothing, whoever calls them: the hook
-# asks `claude-bp-ci run --push` to run its check, and the process that reads the exit code writes
-# the record. `pre-tool` still refuses the plain spelling, with the sentence naming the run that
-# counts.
+# The verbs the hook once called to report what it watched. A session calling one recorded an
+# observation nobody made, and a recorded green let this hook skip a red check (decision 0013).
+# Since card 0166 they record nothing: the hook asks `claude-bp-ci run --push` to run its check,
+# and the process reading the exit code writes the record. `pre-tool` still refuses the plain
+# spelling, naming the run that counts.
 HOOK_ONLY = ("record-green", "record-run")
 
 # How the program is spelled on a command line: bare on PATH, by path, or behind the
@@ -598,20 +583,15 @@ def push_check(ctx: GitContext) -> list[str]:
 
 
 def run(ctx: GitContext, push: bool = False) -> int:
-    """`claude-bp-ci run`: the push's check, run now as the hook runs it, and recorded as the
-    hook records it, so the push of this commit skips its run (card 0156).
+    """`claude-bp-ci run`: the push's check, run now as the hook runs it and recorded as the hook
+    records it, so the push of this commit skips its run (card 0156).
 
-    A run a session makes in its own shell is no evidence (decision 0063): its output is the
-    gated party's to write. This one the plugin starts and reads the exit code of, as the hook
-    does, so it is the hook's standard. Only on a committed tree, stamped with the tree read as it
-    began (`ran_on`): a pass over work no commit holds, or over a tree that moved while it ran,
-    spares no push.
-
-    `push` is the pre-push hook's own run (`claude-bp-ci run --push`, card 0166): the hook asks
-    for it instead of running its check and reporting the result, so what goes on record is what
-    this process watched. It runs over uncommitted work too, as the push always did, and a pass
-    there is stamped with no tree; it never runs a command its caller names, only `push_check`,
-    because a pass of `true` would count for the merge.
+    A run in a session's own shell is no evidence (decision 0063); this one the plugin starts
+    and reads the exit code of. Only on a committed tree, stamped with the tree as it began
+    (`ran_on`): a pass over uncommitted work or a moving tree spares no push.
+    `push` is the pre-push hook's own run (`claude-bp-ci run --push`, card 0166): it runs over
+    uncommitted work too, a pass there stamped with no tree, and only ever `push_check`, never a
+    caller-named command (a pass of `true` would count for the merge).
     """
     import sys
 
@@ -827,15 +807,10 @@ def refresh(ctx: GitContext) -> bool:
 def before_a_push(ctx: GitContext) -> bool:
     """Replace a hook of ours an older version stamped before a session's `git push` runs it.
 
-    A chat open across an update pushed through the older body, whose `record-green` records
-    nothing since card 0166: the check ran, the push went through, and the merge of that commit
-    was refused for want of a pass (#506, card 0181). Only a session start, or that hook's own
-    push, replaced it. So `pre-tool` calls this for each tree a push on the line runs in.
-
-    Never arms (a push installs no hook where none of ours stands; arming is `ensure`'s), never
-    touches a foreign hook (`stamped_version` is "" for one), and never writes where every
-    repository reads hooks, as a session start never does. The stamp is read first: a hook this
-    version wrote, or none of ours, costs one `git config` read.
+    A chat open across an update pushed through the old body, which records nothing since card
+    0166 (#506, card 0181), so `pre-tool` calls this for each tree a push runs in. Never arms
+    (that is `ensure`'s), never touches a foreign hook (`stamped_version` is "" for one), never
+    writes where every repository reads hooks. A current or foreign hook costs one `git config` read.
     """
     from . import __version__
 
@@ -847,14 +822,9 @@ def before_a_push(ctx: GitContext) -> bool:
 def _carry_the_displaced_hook(ctx: GitContext) -> None:
     """Move a hook the OLD name displaced to where the new body looks for it.
 
-    The old body chained `pre-push.founder-os-original`; the new one chains
-    `pre-push.claude-bestpractice-original`. Rewriting the body without moving the file
-    would leave a husky or lefthook hook on disk, unreferenced and silently not running —
-    the one failure this module has always refused to cause, arriving through the repair
-    meant to prevent it.
-
-    Never overwrites: an existing file under the new name is the current arrangement and
-    is left alone.
+    The old body chained `pre-push.founder-os-original`, the new one
+    `pre-push.claude-bestpractice-original`; rewriting without moving would leave the founder's
+    hook unreferenced and silently not running. Never overwrites an existing file under the new name.
     """
     old = hooks_dir(ctx) / FOUNDER_OS_DISPLACED_NAME
     new = hooks_dir(ctx) / DISPLACED_NAME
@@ -863,12 +833,9 @@ def _carry_the_displaced_hook(ctx: GitContext) -> None:
             hostos.replace(old, new)
 
 
-# The scopes whose core.hooksPath names a directory that belongs to this repository. Git
-# reads the setting from every scope, and a GLOBAL one points every repository on the
-# machine at one directory: the hook this module bakes for one repository — its runner, its
-# suite — was written there by `claude-bp-ci local`, `init`, setup and every session start,
-# and the next push from an unrelated Node repository ran `python3 -m pytest` and was
-# refused. The system scope is the same directory for every user as well.
+# The scopes whose core.hooksPath names a directory belonging to this repository. A GLOBAL (or
+# system) hooksPath points every repository at one directory, and a hook baked for one
+# repository must not be written there.
 _OWN_SCOPES = ("local", "worktree")
 
 
@@ -1013,17 +980,9 @@ def declined(ctx: GitContext) -> bool:
 def ensure(ctx: GitContext) -> tuple[bool, str]:
     """Arm the gate if it is absent and nobody declined it. Returns (changed, note).
 
-    `Setup` fires on `--init`, so the hook was installed only in repositories that were
-    initialised through the plugin. Install it into an existing project the ordinary way
-    — `/plugin install`, which is the way the README leads with — and `Setup` never
-    fires: `claude plugin list` says enabled, the board renders, gates fire in-session,
-    and nothing whatsoever guards a push. That is the failure this module's own docstring
-    calls worse than no gate, shipped by default.
-
-    SessionStart is the event that reliably fires, so it is the one that arms this. The
-    work is skipped outright once the hook is there, which is every session after the
-    first, and it is done holding the install lock, so eight sessions starting at once
-    produce one hook and seven no-ops rather than a hook that chains itself.
+    `Setup` fires only on `--init`, so an ordinary `/plugin install` left pushes unguarded.
+    SessionStart reliably fires, so it arms this. Skipped once the hook exists; done under the
+    install lock, so concurrent sessions produce one hook, never one that chains itself.
     """
     if shared_hooks(ctx):
         # Nothing of this repository's goes where every repository reads hooks, and nothing
@@ -1119,14 +1078,9 @@ def _displace(path: Path) -> str:
     """Move the hook at `path` to where ours chains it. Its new name, or "" when that would
     overwrite a different hook already chained there.
 
-    `path.exists()` follows symlinks and `write_text` writes THROUGH them, so a hooks
-    directory that symlinks pre-push at a script in the working tree — husky and lefthook
-    both do this — had our body written over that tracked source file. So move, never copy:
-    the link itself is what has to go, and a hard link of a symlink is a symlink.
-
-    And never over anything. `os.replace` overwrote the target, and two sessions arming at
-    once each moved what they found at the hook's path: the second moved the first one's
-    hook onto the founder's. `os.link` refuses a target that exists.
+    Move, never copy: husky and lefthook symlink pre-push at a tracked script, and
+    `write_text` writes THROUGH a symlink. Never over anything: `os.link` refuses an existing
+    target, where `os.replace` let two concurrent sessions move one's hook onto the founder's.
     """
     target = path.parent / DISPLACED_NAME
     if our_hook(target):
@@ -1166,14 +1120,9 @@ def _same_hook(one: Path, other: Path) -> bool:
 def _update(ctx: GitContext) -> tuple[bool, str]:
     """`install` over a hook that is already ours. Returns (changed, note).
 
-    Installed is not current. `ensure()` has upgraded a stale hook since #33; this path
-    predates it and short-circuited on existence, so the one command whose whole purpose is
-    "run the checks locally" was the one that declined to update the checks — and a founder
-    who ran it after an upgrade reasonably believed they now had the shipped gate. They had
-    whatever their last session start wrote (#85).
-
-    Not routed through `ensure()`, which honours the opt-out: asking for the hook back is
-    consent, and `install` has cleared it by the time this runs.
+    Installed is not current: `install` must upgrade a stale hook (#85). Not routed through
+    `ensure()`, which honours the opt-out: asking for the hook back is consent, and `install`
+    has cleared it by now.
     """
     from . import __version__
 

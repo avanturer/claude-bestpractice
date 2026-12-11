@@ -1,41 +1,16 @@
 """Run the test runner directly, and take the count from a file the recipe never sees.
 
-Seven rounds of adversarial verification broke the evidence gate the same way each time,
-because every round the gate was reading a number the gated party had written:
-
-    round 1   an artifact file            hand-written XML
-    round 4   the exit code               `-` before a Makefile recipe
-    round 5   the words "N failed"        stop printing them
-    round 6   the count "N passed"        `@echo '2 passed in 0.03s'`
-    round 7   that count, floored         `@echo '9999 passed'` — one keystroke
-
-Bounding the count on both sides raised the price again, to "read the tree, print a
-believable number". Still two steps, still nobody's idea of proof. The pattern only ends
-when the gate stops asking the project how its tests went.
-
-So: when a real runner is detectable, this invokes THAT BINARY, with a report path of the
-gate's choosing in a temp directory OUTSIDE the repository. `make test`, `npm run test`
-and every other wrapper are cut out of the trust path entirely — a forged recipe is not
-consulted, because the recipe is not run. The count comes back from a file the recipe has
-no name for and no reason to know about.
-
-Round eight then showed that taking the RECIPE out was not the same as taking the
-CONFIGURATION out. One line of `addopts = --ignore=tests/test_total.py`, a `pytest.ini` in
-the repository's PARENT directory, or `go env -w GOFLAGS=-run=TestAdd` — one command,
-outside the repo, in no diff — all narrowed the run this gate was driving. The gate had
-chosen where the report went and not what was executed. So `addopts` is blanked, the
-config file is pinned to one inside the repository, GOFLAGS is overridden, and the count is
-compared against the tree on this path too.
-
-What genuinely remains, and the earlier claim here was wrong to call it all diff-visible:
-a `conftest.py` that monkeypatches the bug away runs every test honestly and every test
-honestly passes — nothing in that run is fake, only the process is. A test that asserts
-nothing counts as a test. A vendored runner on PATH, or a `.pth` in site-packages, needs
-no repository change at all. The first two live in the diff. The third does not, and no
-amount of running the runner harder will surface it.
-
-Falls back to None whenever it cannot be sure, and the caller treats None as "could not
-witness" rather than as a pass.
+Every number the gated party writes was forged in turn: an artifact file, the exit code
+(`-` before a recipe), "N failed", "N passed", a floored count (`@echo '9999 passed'`). So
+when a real runner is detectable this invokes THAT BINARY with a report path of the gate's
+choosing, in a temp directory OUTSIDE the repository; `make test` and every wrapper are out
+of the trust path.
+The runner's CONFIGURATION is neutralised too: `addopts` is blanked, the config file is
+pinned to one inside the repository (a parent `pytest.ini` is in no diff), GOFLAGS is
+overridden, and the count is compared against the tree.
+What remains: a `conftest.py` monkeypatching the bug away, and a test asserting nothing
+(both in the diff); a vendored runner on PATH or a `.pth` in site-packages (in no diff).
+Returns None whenever unsure; the caller reads None as "could not witness", never a pass.
 """
 
 from __future__ import annotations
@@ -362,14 +337,10 @@ def run(ctx: GitContext, env: dict[str, str] | None = None,
         only: list[str] | None = None) -> Witnessed | None:
     """Drive the detected runner ourselves. None when we cannot witness anything.
 
-    `where` is the directory to drive it in, for a repository whose suites are per
-    subproject; `seconds` is what is left of the Stop hook's budget once the suites that
-    already ran have spent their share of it. Both default to the whole repository and the
-    whole budget, which is every single-suite repository.
-
-    `only` is the card's tests (`evidence.the_cards_tests`), paths from the top of the tree:
-    pytest is handed those files and runs nothing else. None is the whole suite. Only pytest is
-    narrowed; another runner is not driven for it (None).
+    `where` is the directory to drive it in, for per-subproject suites; `seconds` what is left of
+    the Stop hook's budget. Defaults: the whole repository, the whole budget. `only` is the
+    card's tests (`evidence.the_cards_tests`), paths from the top of the tree: pytest runs those
+    files alone; None is the whole suite. Only pytest is narrowed; another runner returns None.
     """
     root = where or ctx.worktree_root
     runner = detect(root)
@@ -512,16 +483,11 @@ def _a_place(places: Path | None, cpus: int, limit: float, deadline: float):
 def _at_most(cpus: int, place: int = -1):
     """Start processes inside this on at most `cpus` of the CPUs this one may use.
 
-    A suite's runner sizes its pool by the CPUs it is allowed, not by the machine: jest takes
-    `os.availableParallelism()` less one, which reads the affinity mask, and so does Go's
-    GOMAXPROCS. Unbounded, one Stop on a 24-thread machine started 23 jest workers of up to
-    0.9 GB each while the session itself ran nothing, and six to twelve sessions finishing on
-    one WSL machine took its memory to 4 GB of 47 (#267). The mask bounds every runner at
-    once, where a `--maxWorkers` would have to be known, and accepted, by each.
-
-    Which CPUs turns on the place the run holds, so runs at once never share one, or on this
-    process's id where it holds none. Where the mask cannot be read or set — macOS and
-    Windows have no such call — the run is started as it always was.
+    Runners size their pools by the affinity mask (jest's `os.availableParallelism()`, Go's
+    GOMAXPROCS), so the mask bounds every runner at once; unbounded, parallel Stops exhausted a
+    WSL machine's memory (#267). Which CPUs depends on the place the run holds, so concurrent
+    runs never share one, else on this process's id. Where the mask cannot be set (macOS,
+    Windows) the run starts unbounded.
     """
     allowed = _narrowable(cpus)
     pinned = False
@@ -554,23 +520,16 @@ def _narrowable(cpus: int) -> list[int]:
 def run_bounded(argv: list[str], where: Path, env: dict[str, str],
                 limit: float, cpus: int = 0, places: Path | None = None
                 ) -> subprocess.CompletedProcess:
-    """Run a suite this gate started, for at most `limit` seconds, on at most `cpus` CPUs, and
-    leave none of it running.
+    """Run a suite this gate started, for at most `limit` seconds, on at most `cpus` CPUs, and leave
+    none of it running.
 
-    Every run the Stop gate makes goes through here, because every one of them had the same
-    two holes. A timeout killed only the process the gate started, never what IT started:
-    the database or dev server a suite brings up outlived the gate that was waiting on it,
-    once per Stop, with nothing left to stop it. And the output came back through pipes, so
-    one such process still holding the suite's stdout kept the gate waiting after the suite
-    itself had exited, until the limit — a run that finished in a second reported as one
-    that outran the hook.
-
-    So the run gets a session of its own, its output goes to files nothing else can hold
-    open, and when it ends — finished, killed at the limit, or stopped because the founder
-    typed — whatever is left of its process group is killed with it. Raises `RanOutOfTime`
-    at the limit, `FounderSpoke` for the founder (`until_spoken`), and OSError when the
-    program cannot be started. `cpus` is `witness_cpus`; see `_at_most`. `places` is the
-    clone's queue (`places_for`), and the time spent waiting in it counts against `limit`.
+    The run gets its own session, its output goes to files (a lingering child holding a pipe
+    kept the gate waiting after the suite exited), and when it ends, finished, timed out or
+    stopped for the founder, the rest of its process group is killed (a suite's database or
+    dev server outlived the gate otherwise). Raises `RanOutOfTime` at the limit, `FounderSpoke`
+    for the founder (`until_spoken`), OSError when the program cannot start. `cpus` is
+    `witness_cpus` (see `_at_most`). `places` is the clone's queue (`places_for`); waiting in it
+    counts against `limit`.
     """
     if _spoken():
         raise FounderSpoke()
@@ -659,24 +618,12 @@ def _tail(proc: subprocess.CompletedProcess) -> str:
 def _pytest_config(root: Path, scratch: Path, top: Path | None = None) -> Path:
     """Which ini pytest is allowed to read: this repo's, or an empty one we write.
 
-    Without `-c`, pytest walks UPWARD looking for a config file — so a `pytest.ini` in the
-    repository's parent directory, a file the founder will never see in any diff, silently
-    configured the run this gate was driving. Pinning the config to something inside the
-    repository keeps every knob that shapes the run inside the thing being reviewed.
-
-    The file pinned is the first to CARRY pytest's section, in pytest's own order. The first
-    that merely existed used to win, so a `pyproject.toml` holding only `[tool.black]` was
-    pinned over the `setup.cfg` or `tox.ini` that configured pytest: `pythonpath = src` was
-    never read, every import failed, and a suite that passes was filed red. A file without
-    the section is still pinned when none carries one — pytest reads it as empty, as it
-    would itself, and the rootdir stays in the repository rather than moving to ours.
-
-    When no file in `root` carries the section, the directories above it are searched too, up
-    to `top` and never past it, as pytest searches from where it starts. A workspace member's
-    `pyproject.toml` holding only `[project]` does not end pytest's search: `cd packages/api &&
-    pytest` reads the workspace root's section. The gate pinned the member's file instead, so
-    an `asyncio_mode = "auto"` set once for the whole workspace was lost to every suite detected
-    inside it (#230).
+    Without `-c` pytest walks UPWARD, so a parent directory's `pytest.ini`, in no diff, configured
+    the run. The file pinned is the first to CARRY pytest's section, in pytest's order (a
+    `pyproject.toml` with only `[tool.black]` must not shadow `setup.cfg`). With no carrier, a file
+    without the section is still pinned, which pytest reads as empty, keeping rootdir in the
+    repository. When nothing in `root` carries it, directories above are searched up to `top`,
+    never past, as pytest does: a workspace member reads the root's section (#230).
     """
     found = _governing(root, top)
     if found is not None:
@@ -744,16 +691,10 @@ def left_out(ctx: GitContext, root: Path) -> list[str]:
 def ignored_tests(root: Path) -> list[str]:
     """Test files under `root` that git ignores and does not track, relative to `root`.
 
-    A file git ignores is in no commit and no clean checkout, so it is nobody's change and
-    no part of the suite the trunk carries — and pytest does not read `.gitignore`. Started
-    at the root, it collected `data/eval/test_providers.py` out of an ignored directory and
-    the gate called a suite red whose 5,887 tests passed (#255).
-
-    Each is named by the outermost ignored directory holding it, so a whole scratch tree
-    costs one `--ignore` rather than one per file; otherwise by the file itself. Both come
-    from `git check-ignore`, which names no tracked file and no directory git tracks a file
-    under — so a test force-added past the rule still runs, and so does anything beside it.
-    Empty when git cannot say.
+    An ignored file is in no commit and no part of the suite, and pytest does not read
+    `.gitignore` (#255). Each is named by its outermost ignored directory (one `--ignore` per
+    tree), else by the file. From `git check-ignore`, which names nothing tracked, so a
+    force-added test still runs. Empty when git cannot say.
     """
     from . import testcount
 
@@ -793,18 +734,11 @@ def _git_listed(root: Path, args: list[str], paths: list[str]) -> list[str]:
 def projects(root: Path, skip: list[str] | None = None) -> list[Path]:
     """Where pytest has to be started to run the tests under `root` as they are configured.
 
-    `root` first, then each directory below it whose own configuration governs a test file
-    there: the nearest directory above the file that carries pytest's section, which is the
-    file pytest itself reads when it is handed that test. A suite with one configuration, or
-    none, is `[root]` and one run, exactly as before. `skip` is `witness_exclude`, so a
-    project the founder excluded is not started either.
-
-    pytest reads ONE configuration per run, found by walking up from where the run starts
-    and never down. Started at the root of a repository whose tests live in `backend/`, it
-    never read `backend/pyproject.toml`, and that project's `asyncio_mode = "auto"` did not
-    exist: every async fixture errored, and the gate reported 226 failing over a suite that
-    `make test`, which is `cd backend && pytest`, ran green (#230). Never above `root`, for
-    the reason `_pytest_config` pins a file at all.
+    `root` first, then each directory below whose configuration governs a test file there (the
+    nearest one above it carrying pytest's section, which pytest reads when handed that test).
+    One configuration or none: `[root]`. `skip` is `witness_exclude`. pytest reads ONE
+    configuration per run, walking up, never down, so started at the root it never read
+    `backend/pyproject.toml` (#230). Never above `root` (see `_pytest_config`).
     """
     known: dict[Path, Path] = {}
     found = {_owner(test.parent, root, known)
@@ -999,23 +933,16 @@ def _xdist_options(words: list[str]) -> list[tuple[str, str]]:
 
 def _once_more(ctx: GitContext, argv: list[str], report: Path, env: dict[str, str], home: Path,
                left: float, seen: Witnessed) -> Witnessed:
-    """`seen`, after running the tests that broke in it a second time, and those alone, when
-    every one of them broke before the code under test answered (`Witnessed.unanswered`).
+    """`seen`, after running the tests that broke in it a second time, and those alone, when every
+    one of them broke before the code under test answered (`Witnessed.unanswered`).
 
-    An ERROR is a test that could not be set up, torn down or collected, and on a machine
-    where several sessions run their suites at once it is as often the machine as the code.
-    37 tests errored in the gate's run, in three files the branch did not touch; the same
-    three files run straight after it passed 41 of 41, and `make check` on the same commit
-    in the same minute passed all 7419 (#266). A connection lost in a test's body is the same
-    machine, reported as a FAILURE (#339). A failed assertion is never run again: that is the
-    code answering, and asking it twice is asking for a different answer.
-
-    pytest picks the tests itself, from the cache of the run it just made: `--lf` runs what
-    broke there, by node id, from a cache directory this gate gave both runs, outside the tree.
-    Tests that did not break again are taken out of the count and named; any that did, or a
-    second run that could not finish in the time left, leaves `seen` as it was, a failure.
-    `argv` is the first run's, writing `report`; `--lfnf=none` makes a cache pytest cannot
-    read run nothing rather than everything, which is no second run at all.
+    An ERROR (setup, teardown, collection) under concurrent suites is as often the machine as
+    the code (#266), and so is a connection lost in a test body (#339). A failed assertion is
+    never re-run: that is the code answering.
+    pytest picks the tests from the first run's cache (`--lf`, cache dir the gate's own, outside
+    the tree). Tests that passed the second time leave the count and are named; any that broke
+    again, or a second run that could not finish in time, leaves `seen` a failure. `argv` is the
+    first run's, writing `report`; `--lfnf=none` makes an unreadable cache run nothing.
     """
     if not seen.unanswered or left <= 0:
         return seen
@@ -1038,24 +965,13 @@ def _pytest_argv(python: list[str], config: Path, report: Path, ignored: list[Pa
     """One pytest run as this gate drives it, under `python`, pinned to `config`, leaving
     `ignored` alone.
 
-    `-o addopts=` and an empty PYTEST_ADDOPTS neutralise the one-line attack: a single
-    `addopts = -k "not price"` or `--ignore=tests/test_total.py` in a config file the gate was
-    otherwise happy to honour narrowed the run to whatever still passed. The gate had taken
-    the recipe out of the trust path and left the runner's CONFIGURATION in it — it chose
-    where the report went, and not what was executed.
-
-    `ignored` is absolute, because a relative `--ignore` is read from wherever pytest starts,
-    and a suite configured per project starts it in more than one place.
-
-    `cache` is where pytest keeps what broke, the gate's own and outside the tree, so that a
-    second run of the tests that errored (`_once_more`) reads the list this run wrote and
-    nothing a session could have written there first.
-
-    `-o junit_family=xunit1` writes each case's `file=`, from `rootdir` (`_rootdir`): which files
-    a red run failed in, all of them, and the seconds each file took. `files` is the card's tests
-    where only they are run, absolute, which pytest takes past every `--ignore`, so the caller
-    has left out what the gate leaves out. `parallel` is the xdist options the project's
-    `addopts` keeps (`_parallelism`); nothing else of it is.
+    `-o addopts=` and an empty PYTEST_ADDOPTS stop a config line (`-k "not price"`, `--ignore`)
+    narrowing the run. `ignored` is absolute: per-project suites start pytest in several places.
+    `cache` is the gate's own, outside the tree, so `_once_more` reads only what this run wrote.
+    `-o junit_family=xunit1` writes each case's `file=` from `rootdir` (`_rootdir`): which files
+    failed and per-file seconds. `files` is the card's tests, absolute, which pytest runs past
+    every `--ignore`, so the caller has filtered them. `parallel` is the xdist options kept from
+    the project's `addopts` (`_parallelism`); nothing else of it is.
     """
     return [
         *python, "-m", "pytest", "-q",

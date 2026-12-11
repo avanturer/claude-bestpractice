@@ -15,6 +15,12 @@ Three checks, all pure AST plus git, no model involved:
 
 3. NARRATION — `# Step 1:`, commented-out code, unqualified TODOs.
 
+5. SIZE (`--size`) — a plugin function docstring over `FUNCTION_CAP` lines or a module docstring
+   over `MODULE_CAP`. Every read of plugin code pays for the prose. Items over the cap on the day
+   the check arrived are listed in `SIZE_ALLOWLIST` at their size then; the list only shrinks: an
+   unlisted item over the cap, a listed one grown past its number, and an entry no longer over
+   the cap all fail.
+
 4. DEAD REFERENCES (`--refs`) — a backticked snake_case name or `Name.attr` in a plugin
    docstring or in `docs/*.md` that names nothing in `plugin/`, `tools/` or `tests/`: no AST
    name, no identifier-shaped string constant, no file of the repository. A reader acts on the
@@ -339,6 +345,78 @@ def _cited_texts(trees: list[tuple[pathlib.Path, ast.AST]],
     return texts
 
 
+FUNCTION_CAP = 10
+MODULE_CAP = 20
+SIZE_ALLOWLIST = ROOT / "tools" / "docstring_size_allowlist.txt"
+
+
+def _docstring_span(node: ast.AST) -> tuple[int, int] | None:
+    body = getattr(node, "body", None)
+    if not body or not isinstance(body[0], ast.Expr):
+        return None
+    value = body[0].value
+    if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+        return None
+    return (body[0].end_lineno or body[0].lineno) - body[0].lineno + 1, body[0].lineno
+
+
+def _qualified_functions(node: ast.AST, prefix: str = "") -> list[tuple[str, ast.AST]]:
+    out: list[tuple[str, ast.AST]] = []
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            name = f"{prefix}{child.name}"
+            if not isinstance(child, ast.ClassDef):
+                out.append((name, child))
+            out.extend(_qualified_functions(child, f"{name}."))
+    return out
+
+
+def docstring_sizes(path: pathlib.Path, tree: ast.AST) -> dict[str, tuple[int, int, int]]:
+    """{"<rel>::<qualname>" or "<rel>::<module>": (source lines, cap, line)} for each docstring."""
+    rel = path.relative_to(ROOT).as_posix() if path.is_absolute() else path.as_posix()
+    out: dict[str, tuple[int, int, int]] = {}
+    for name, node in _qualified_functions(tree):
+        span = _docstring_span(node)
+        if span:
+            key = f"{rel}::{name}"
+            out[key] = max(out.get(key, (0, 0, 0)), (span[0], FUNCTION_CAP, span[1]))
+    span = _docstring_span(tree)
+    if span:
+        out[f"{rel}::<module>"] = (span[0], MODULE_CAP, span[1])
+    return out
+
+
+def read_allowlist(path: pathlib.Path) -> dict[str, int]:
+    allowed: dict[str, int] = {}
+    if not path.exists():
+        return allowed
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            key, _, lines = line.rpartition(" ")
+            allowed[key] = int(lines)
+    return allowed
+
+
+def check_sizes(trees: list[tuple[pathlib.Path, ast.AST]], allowed: dict[str, int]) -> list[Problem]:
+    problems: list[Problem] = []
+    over: set[str] = set()
+    cut = "Keep invariants, reasons, constraints and non-obvious contracts; cut what the code says and history."
+    for path, tree in trees:
+        for key, (lines, cap, line) in docstring_sizes(path, tree).items():
+            if lines <= cap:
+                continue
+            over.add(key)
+            name = key.partition("::")[2]
+            if key not in allowed:
+                problems.append(Problem(path, line, f"`{name}` docstring is {lines} lines, cap {cap}. {cut}"))
+            elif lines > allowed[key]:
+                problems.append(Problem(path, line, f"`{name}` docstring grew to {lines} lines, past the "
+                                        f"{allowed[key]} {SIZE_ALLOWLIST.name} allows (cap {cap}). {cut}"))
+    for key in sorted(set(allowed) - over):
+        problems.append(Problem(SIZE_ALLOWLIST, 0, f"`{key}` is no longer over its cap: delete its line."))
+    return problems
+
+
 def check_references() -> list[Problem]:
     files = _repo_files()
     trees = _python_trees(files, ("plugin/", "tools/", "tests/"))
@@ -365,21 +443,28 @@ def target_files(base: str | None, scan_all: bool) -> list[pathlib.Path]:
     return [ROOT / rel for rel in sorted(set(changed)) if rel.endswith(".py") and (ROOT / rel).exists()]
 
 
+def _report(problems: list[Problem], failed: str, clean: str) -> int:
+    for problem in problems:
+        print(f"  {problem}")
+    print(f"docstrings: {len(problems)} {failed}" if problems else f"docstrings: {clean}")
+    return 1 if problems else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="LLM-first documentation gate.")
     parser.add_argument("--since", default="HEAD", help="git ref to diff against")
     parser.add_argument("--all", action="store_true", help="scan the whole tree")
     parser.add_argument("--refs", action="store_true",
                         help="check backticked names in plugin docstrings and docs/*.md")
+    parser.add_argument("--size", action="store_true",
+                        help="check plugin docstring sizes against the caps and the allowlist")
     args = parser.parse_args()
 
     if args.refs:
-        dead = check_references()
-        for problem in dead:
-            print(f"  {problem}")
-        print(f"docstrings: {len(dead)} dead reference(s)" if dead
-              else "docstrings: every backticked name resolves")
-        return 1 if dead else 0
+        return _report(check_references(), "dead reference(s)", "every backticked name resolves")
+    if args.size:
+        return _report(check_sizes(_python_trees(_repo_files(), ("plugin/",)), read_allowlist(SIZE_ALLOWLIST)),
+                       "size problem(s)", "every plugin docstring within its cap or its allowlisted size")
 
     files = target_files(args.since, args.all)
     if not files:
