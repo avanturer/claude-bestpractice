@@ -9,7 +9,7 @@ date: 2026-12-04
 the call's `isolation`, else the definition's; a call passing `cwd` conflicts with it, so the skill
 says pass none. The reviewer stays in the session's tree. **The session integrates before the next
 role:** the planner commits its tests and reports branch and head; the session merges that branch
-as soon as it reports, before the review of its tests and the implementer (cut from the session's
+as soon as it reports, before the implementer (cut from the session's
 HEAD), and the implementer's before the reviewer, whose brief takes the diff id from its tree.
 A `claude-bp-plan` write runs alone or reads a file. The reviewer runs the touched modules' tests
 and their importers; the whole suite only on a release's final review. Here an implementer runs

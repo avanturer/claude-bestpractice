@@ -138,19 +138,21 @@ path in a tree with no tests frozen is told so once.
       path, such as `session`, `url`, `billing`): the spec from the founder's words, the
       criteria, the failing acceptance tests; for a bug with no known cause, the cause and the
       test that reproduces it. It commits its tests on its branch: merge that branch into your tree
-      as soon as it reports, before the review of its tests and the implementer, whose tree is cut
-      from yours.
-    - `bestpractice:independent-reviewer` (Opus, high) — the planner's tests against the
-      criteria before any code; then the change against the spec, never shown the
-      implementer's report; on a risky path a second pass with the security and data lens. Merge
-      the implementer's branch into your tree before sending one on the change: it reviews that
-      tree's diff. Its verdict names the diff id, never a commit sha: `claude-bp diff-id` prints it.
+      as soon as it reports, before the implementer, whose tree is cut from yours.
+    - `bestpractice:independent-reviewer` (Opus, high) — after the merge, one background round on
+      the merged diff once a change alters behaviour, against the spec, never shown the
+      implementer's report; on a risky path that same round reads with the security and data lens.
+      Again only after a blocking finding; the first clean verdict ends it. The planner's tests or a
+      plan only when the founder asks, two rounds at most. Merge the implementer's branch into your
+      tree before sending one: it reviews that tree's diff. Its verdict names the diff id, never a
+      commit sha: `claude-bp diff-id` prints it.
     - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for, checked by
       the suites its files reach; the full check is yours, once, when you integrate: merge its
       branch into the branch your tree has checked out, `claude-bp-ci run` there, and push that.
       Its pass is on record, so the push runs the check no more; a run by hand (`make ci`, `make
       check` in the shell) is not on record, and the push runs it again. On a card with no
-      planner, the implementer writes the failing test first, then the code. Split by module so
+      planner, the implementer writes the failing test first where the project has a test runner,
+      then the code. Split by module so
       none passes about 250k of context; backend and mobile are two implementers and an
       integration card with its own e2e test.
     - `bestpractice:web-researcher` (Sonnet, high) — anything only the web answers: a question,

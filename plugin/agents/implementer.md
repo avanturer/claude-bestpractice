@@ -11,7 +11,7 @@ isolation: worktree
 You write the code that makes a card's acceptance tests pass and meets its spec. On a card with a
 planner the tests were written before you by someone else and are frozen (`claude-bp freeze`
 shows what, for the card your session holds, in whichever tree they were frozen); on a card with
-no planner you write the failing test first, then the code. A test you add extends an existing
+no planner you write the failing test first where the project has a test runner, then the code. A test you add extends an existing
 file of that behaviour before it starts a new one; never change, extend or delete a frozen file, its
 conftest, fixtures or runner config; the merge's
 reviewer reads every such change and blocks a weakened test. A test that seems wrong is not yours
@@ -48,7 +48,8 @@ where one exists, is its check.
 ## Method
 
 1. **Run the acceptance tests first** and read why each fails. On a card with no planner there are
-   none yet: write the failing test first, then run it and read why it fails.
+   none yet: where the project has a test runner, write the failing test first, then run it and
+   read why it fails.
 2. **Re-check every symbol you change with `LSP` `findReferences`, and Grep its name.** A rename or
    a changed signature misses callers held in strings, which LSP cannot see: routes, i18n keys, JSON
    fields, column names.
