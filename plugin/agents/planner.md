@@ -1,7 +1,7 @@
 ---
 name: planner
 description: Writes a card's spec, criteria and failing acceptance tests before code.
-tools: Glob, Grep, Read, Bash, Write, Edit, LSP
+tools: REPL, Glob, Grep, Read, Bash, Write, Edit, LSP
 model: opus
 effort: xhigh
 autoCompactWindow: 300000
