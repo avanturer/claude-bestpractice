@@ -122,12 +122,12 @@ class TestTheDatabaseIsOnlyEverOurs(CleanupCase):
     points at. Everything else is somebody's data."""
 
     def test_a_name_that_is_not_the_one_we_derived_is_never_dropped(self):
-        dropped = worktree.drop_database(
+        dropped, _stays = worktree._drop(
             "postgresql://localhost:5432/production", "repo_feat_the_work")
         self.assertEqual("", dropped)
 
     def test_a_database_this_plugin_does_not_speak_is_never_dropped(self):
-        dropped = worktree.drop_database("mysql://localhost:3306/app_dev", "app_dev")
+        dropped, _stays = worktree._drop("mysql://localhost:3306/app_dev", "app_dev")
         self.assertEqual("", dropped)
 
     def test_a_tree_that_shares_a_database_keeps_it(self):

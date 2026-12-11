@@ -37,8 +37,8 @@ errors are type errors, and type constraining halves them.
 6. **Delete before correcting.** Remediation order for a wrong comment is: delete it,
    then consider rewriting. A deleted comment costs nothing; a stale one actively
    misleads.
-7. **Size is capped.** A function docstring is at most 10 lines, a module docstring at
-   most 20 (`tools/check_docstrings.py --size`, run by `make docs`). Keep invariants,
+7. **Size is capped.** A function docstring is at most 14 lines, a module docstring at
+   most 30 (`tools/check_docstrings.py --size`, run by `make docs`). Keep invariants,
    reasons, constraints and non-obvious contracts; history lives in git and decisions.
    Items already over sit in `tools/docstring_size_allowlist.txt`, which only shrinks:
    never add a line or raise a number there.

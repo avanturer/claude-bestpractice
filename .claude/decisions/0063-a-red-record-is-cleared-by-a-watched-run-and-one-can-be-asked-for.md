@@ -31,7 +31,7 @@ recorded red. `pytest`, `pytest -n auto` and `make test` then passed 10969 there
 and the merge refusal, "that same command passing clears it", stood over every one (#287).
 
 ## Rejected
-- **Counting a session's own run.** Its output is the gated party's to write (decisions 0002, 0004).
+- **Counting a session's own run.** Its output is the gated party's to write (decision 0004).
 - **The Stop gate running the founder's command in place of the runner.** Their recipe is a
   session's to edit, and the witness exists because recipes were forged; a finish keeps it.
 - **Verify with nothing on record running the repository's suite.** It answered for a plan

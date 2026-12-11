@@ -1,7 +1,6 @@
 ---
 title: The ledger lives in the main checkout and out of git
 paths: plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/plan.py
-supersedes: "0001"
 date: 2026-09-21
 ---
 

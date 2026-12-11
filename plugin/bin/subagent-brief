@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SubagentStart: hand a subagent what the session knows and it cannot read for itself.
 
-The plugin's own lines (how to delegate, how to run git, how to reply), the card the session
+The plugin's own lines (how to delegate, how to run git), the card the session
 holds, and to an agent that makes or judges the work the founder's words.
 
 No project rules (card 0223, decision 0194): every agent but the built-in Explore and Plan
@@ -48,16 +48,9 @@ DELEGATION = ("Delegate only a question you cannot answer by reading: one agent 
 GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your tree: "
              "never after `cd … &&` or `;`, inside `$(…)`, a pipe or a loop, which Claude Code "
              "refuses an isolated agent.")
-# Said last, to every agent but the reviewer, whose reply is the gate's record and the next
-# reviewer's findings (decision 0154): agent replies of 4-10k characters filled the session.
-SHORT_REPORT = ("Reply short: the conclusion and what the session must act on; long material goes in "
-                "a file whose path you give.")
 
-
-def lead_for(kind: str) -> str:
-    """The plugin's own words an agent of `kind` starts with, before the fence."""
-    reviews = kind.rsplit(":", 1)[-1] == mergecheck.REVIEWER
-    return "\n".join((DELEGATION, GIT_PLAIN) + (() if reviews else (SHORT_REPORT,)))
+# The plugin's own words every agent starts with, before the fence.
+LEAD = f"{DELEGATION}\n{GIT_PLAIN}"
 
 # The cards of the spawning session an agent is told of, and how much of each.
 CARDS_TOLD = 2
@@ -165,7 +158,7 @@ def main() -> None:
     hookio.emit_context("SubagentStart", brief,
                         limit=min(BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000 + len(scope),
                                   hookio.MAX_ADDITIONAL_CONTEXT_CHARS),
-                        lead=lead_for(str(event.raw.get("agent_type") or "")))
+                        lead=LEAD)
 
 
 if __name__ == "__main__":

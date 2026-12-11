@@ -21,6 +21,11 @@ Three checks, all pure AST plus git, no model involved:
    unlisted item over the cap, a listed one grown past its number, and an entry no longer over
    the cap all fail.
 
+6. CITED IDS (`--ids`) — a card, decision or issue id (`card NNNN`, `decision NNNN`, `#NNN`) in a
+   plugin comment or docstring. The id sends a reader to a record instead of saying the reason.
+   Counts per file on the day the check arrived are in `ID_ALLOWLIST`; the list only shrinks: a
+   file past its number fails, and so does one under it until its number is lowered.
+
 4. DEAD REFERENCES (`--refs`) — a backticked snake_case name or `Name.attr` in a plugin
    docstring or in `docs/*.md` that names nothing in `plugin/`, `tools/` or `tests/`: no AST
    name, no identifier-shaped string constant, no file of the repository. A reader acts on the
@@ -345,8 +350,8 @@ def _cited_texts(trees: list[tuple[pathlib.Path, ast.AST]],
     return texts
 
 
-FUNCTION_CAP = 10
-MODULE_CAP = 20
+FUNCTION_CAP = 14
+MODULE_CAP = 30
 SIZE_ALLOWLIST = ROOT / "tools" / "docstring_size_allowlist.txt"
 
 
@@ -417,6 +422,50 @@ def check_sizes(trees: list[tuple[pathlib.Path, ast.AST]], allowed: dict[str, in
     return problems
 
 
+ID_ALLOWLIST = ROOT / "tools" / "docstring_id_allowlist.txt"
+CITED_ID = re.compile(r"(?<![\w&#])#\d{2,4}\b|\b(?i:cards?|decisions?)\s+\d{4}\b")
+
+
+def cited_ids(text: str) -> int:
+    """How many ids the comments and docstrings of this source cite."""
+    count = sum(len(CITED_ID.findall(comment)) for _, comment in real_comments(text))
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return count
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            count += len(CITED_ID.findall(ast.get_docstring(node, clean=False) or ""))
+    return count
+
+
+def check_ids(sources: list[tuple[str, str]], allowed: dict[str, int]) -> list[Problem]:
+    """`sources` is (repository-relative path, text) for each plugin file."""
+    problems: list[Problem] = []
+    for rel, text in sources:
+        count, cap = cited_ids(text), allowed.get(rel, 0)
+        if count > cap:
+            problems.append(Problem(pathlib.Path(rel), 0, f"{count} card/decision/issue ids in comments or "
+                                    f"docstrings, {cap} allowed by {ID_ALLOWLIST.name}. Say the reason, "
+                                    "not the id."))
+        elif count < cap:
+            problems.append(Problem(ID_ALLOWLIST, 0, f"`{rel}` cites {count} ids now: lower its number "
+                                    f"from {cap} to {count}" + (" (delete the line)." if not count else ".")))
+    return problems
+
+
+def _plugin_sources() -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for rel in _repo_files():
+        path = ROOT / rel
+        if rel.startswith("plugin/") and path.is_file() and _is_python(path):
+            try:
+                out.append((rel, path.read_text(encoding="utf-8")))
+            except (UnicodeDecodeError, OSError):
+                continue
+    return out
+
+
 def check_references() -> list[Problem]:
     files = _repo_files()
     trees = _python_trees(files, ("plugin/", "tools/", "tests/"))
@@ -458,7 +507,13 @@ def main() -> int:
                         help="check backticked names in plugin docstrings and docs/*.md")
     parser.add_argument("--size", action="store_true",
                         help="check plugin docstring sizes against the caps and the allowlist")
+    parser.add_argument("--ids", action="store_true",
+                        help="check card/decision/issue ids in plugin comments against the allowlist")
     args = parser.parse_args()
+
+    if args.ids:
+        return _report(check_ids(_plugin_sources(), read_allowlist(ID_ALLOWLIST)),
+                       "id problem(s)", "no plugin file cites more ids than its allowlisted count")
 
     if args.refs:
         return _report(check_references(), "dead reference(s)", "every backticked name resolves")

@@ -778,12 +778,12 @@ def stamped_version(ctx: GitContext) -> str:
 
 
 def refresh(ctx: GitContext) -> bool:
-    """Rewrite our own hook in place when it was written by an older plugin.
+    """Replace our own hook when it was written by an older plugin.
 
-    In place, and only over our own file: `install()` displaces whatever was at this path
+    At its own path, and only over our own file: `install()` displaces whatever was at this path
     into `pre-push.claude-bestpractice-original` and chains it. Reusing that path here
-    would move OUR hook onto theirs and destroy the founder's husky or lefthook script —
-    the one thing this module has always refused to do.
+    would move OUR hook onto theirs and destroy the founder's husky or lefthook script,
+    which this module must never do.
     """
     from . import __version__
 

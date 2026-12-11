@@ -7,9 +7,11 @@ turn — O(T^2) against O(T) for a session-start block. Measured in base-input
 equivalents for a 1,000-token block: 6,000 once versus 164,000 per-turn at 41 turns.
 So this hook writes to disk and returns silence.
 
-What it captures is the verbatim first prompt, which is the anchor for the scope-drift
-check. Verbatim matters: the one measured decomposition method that paraphrased
-forward scored 41% worse by collapsing exactly the constraints that carry weight.
+What it captures is the founder's statement of work, verbatim, and the paths it names
+(`task_paths`): the board shows them, a sibling session in the same tree may not commit
+them (`gitpolicy`), and naming one makes a message a card. Verbatim matters: the one
+measured decomposition method that paraphrased forward scored 41% worse by collapsing
+exactly the constraints that carry weight.
 """
 
 from __future__ import annotations
@@ -49,15 +51,14 @@ _NOISE = {"e.g.", "i.e.", "etc.", "vs."}
 def extract_paths(text: str, root: Path) -> list[str]:
     """Paths the task actually refers to, and only ones inside this worktree.
 
-    Only tokens that resolve to something on disk, or name a directory, are kept. A
-    prompt mentioning `README.md` in passing should not widen the allowed blast radius
-    to the whole repository, and a token that matches nothing is almost always prose.
+    Only tokens that resolve to something on disk, or name a directory, are kept: a token
+    that matches nothing is almost always prose.
 
     Containment is not tidiness. `root / "/tmp/x"` is `/tmp/x` — an absolute token
     discards the root entirely — and the directory fallback then accepted anything whose
     parent existed anywhere on the machine, up to and including `/`. Every path here is
-    compared against repository-relative filenames, so one that is not in the repository
-    can never match anything and turns the whole check into "all of it is drift".
+    compared against repository-relative filenames, so one outside the repository can
+    never match anything.
     """
     try:
         base = hostos.resolve(root)
@@ -163,8 +164,8 @@ def main() -> None:
         # guard no mutation can kill is a line that only looks like care.
         inbox.post(ctx, event.session_id, upgrade.stale_line())
         # Paths ACCUMULATE where the statement replaces. A later instruction naming more
-        # files genuinely widens what is in scope, and dropping the earlier ones would make
-        # the files the founder first asked for into drift. Bounded, because unbounded
+        # files genuinely widens what is in scope, and dropping the earlier ones would lose
+        # the files the founder first asked for. Bounded, because unbounded
         # growth in a session record is how a fail-closed gate gets slow.
         fresh = extract_paths(prompt, ctx.worktree_root)
         statement = ""
@@ -180,10 +181,8 @@ def main() -> None:
         # continuation.
         # The blank-board fallback does NOT extend to a paste. "«Делай» is better than
         # nothing" is true; "the task is `(.venv) hedge@AVANTURER-PC:~$ ./deploy.sh`" is
-        # not — that string is what every scope-drift refusal then quotes back at an agent
-        # that cannot satisfy it. And an empty statement is the honest state here: it
-        # leaves `task_paths` empty, which disables the drift check rather than enforcing
-        # it against a shell prompt (#106).
+        # not — the board and the card then quote that string as the task. An empty
+        # statement is the honest state here (#106).
         # The fallback does not extend to a harness block either, and for the same reason
         # as a paste: «Делай» is better than nothing, a tool-use id is not (#118).
         if is_statement_of_work(safe, fresh) or (

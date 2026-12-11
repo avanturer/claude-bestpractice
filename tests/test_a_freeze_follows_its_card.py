@@ -2,7 +2,7 @@
 
 The planner and the implementer run in worktrees of their own (`isolation: worktree`), so the
 planner freezes the card's tests in its tree and the implementer works in another. A freeze is
-kept per tree and card (decision 0148), and was read only for the tree asking: in the
+kept per tree and card (decision 0165), and was read only for the tree asking: in the
 implementer's tree `claude-bp freeze` said "nothing is frozen in this tree", and the Stop's card
 tests (decision 0159) left the frozen ones out. Read by the cards the asking session holds, it is
 found wherever it was made. And the planner's branch never has a pull request of its own: the

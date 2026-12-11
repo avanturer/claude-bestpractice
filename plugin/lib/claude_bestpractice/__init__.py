@@ -9,7 +9,7 @@ dependency tree is latency, a failure mode, and a supply-chain surface for a com
 whose entire job is to be trustworthy.
 """
 
-__version__ = "3.1.0"
+__version__ = "3.2.0"
 
 # What Claude Code calls this plugin, and the marketplace that lists it: `plugin.json` and
 # `marketplace.json` say the same, and `PLUGIN@MARKETPLACE` is the id `enabledPlugins` and
@@ -18,10 +18,11 @@ __version__ = "3.1.0"
 PLUGIN = "bestpractice"
 MARKETPLACE = "claude-bestpractice"
 
-# The oldest Python the hooks run on, and the oldest python.org still supports (decision 0170).
-# The floor follows python.org one release after SessionStart has told the projects below it;
-# the workflows, `install.sh` and the READMEs are held to MIN_PYTHON by
-# tests/test_an_old_python_is_told_to_upgrade.py.
+# MIN_PYTHON: the oldest Python the hooks run on. Not python.org's oldest (3.10 is past its end of
+# life): a project of the founder's runs its hooks on 3.10, and the floor rises only once none pins
+# it and `ubuntu-latest` has no build of it (decision 0170). SUPPORTED_FROM: python.org's oldest;
+# below it SessionStart says how to raise the project's Python. The workflows, `install.sh` and
+# the READMEs are held to MIN_PYTHON by tests/test_an_old_python_is_told_to_upgrade.py.
 MIN_PYTHON = (3, 10)
 SUPPORTED_FROM = (3, 11)
 

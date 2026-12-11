@@ -14,7 +14,7 @@ HEAD), and the implementer's before the reviewer, whose brief takes the diff id 
 A `claude-bp-plan` write runs alone or reads a file. The reviewer runs the touched modules' tests
 and their importers; the whole suite only on a release's final review. Here an implementer runs
 `make lint slop shipped` before handing back (`.claude/rules/implementer-checks.md`).
-**A freeze follows its card across trees**: records stay per tree and card (0148); a session reads
+**A freeze follows its card across trees**: records stay per tree and card (0165); a session reads
 its tree's and, from any tree, the newest of each card it holds (`freeze.applying(ctx, session_id)`)
 for `claude-bp freeze` and the Stop's card tests (extends 0159). A freeze also ends when a merged
 branch holds its branch's tip and its tests (`freeze.merged`, `_taken_by`, never the trunk's tip):
@@ -24,7 +24,7 @@ a planner's branch has no pull request of its own (extends 0165).
 02.12 18:34-03.12 02:01 (Moscow) twelve writer agents ran without `isolation` on the call, pinned to
 the session's tree: 0050's implementer could not commit, 0113's work was lost to a reboot. Twice a
 ledger write chained after `cd` or before `git -C` was refused by Claude Code, unnoticed. 12 of 68
-reviewers ran the whole suite (60+ min). 0113's frozen test failed on its driver's argv. 0121's
+reviewers ran the whole suite (60+ min). 0113's frozen test failed on its driver's argv. One card's
 version and 0124's slop reached review once implementers stopped pushing (0173). In two trees the
 implementer was told "nothing is frozen in this tree", and a planner's freeze would never end.
 

@@ -29,12 +29,7 @@ from . import claude_process, hostos
 # exactly under it so the same payload works as a committed file or as an injection.
 MAX_ADDITIONAL_CONTEXT_CHARS = 10_000
 
-# Per-turn injection is quadratically expensive: a block emitted every turn is written
-# to cache and re-read on every later turn. At 41 turns that is ~27x the cost of the
-# same block emitted once at session start.
-MAX_PER_TURN_CHARS = 800
-
-# The third budget, and the one that had no number. A gate that refuses a turn hands the
+# The second budget, and the one that had no number. A gate that refuses a turn hands the
 # agent the end of whatever the runner printed, and that was bounded at 25 LINES and
 # nothing else — so one base64 blob, one wide assert diff, one minified bundle on a
 # single line put megabytes into the next turn. `docs/ECONOMICS.md` budgets a gate

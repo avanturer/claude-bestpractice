@@ -2,7 +2,6 @@
 title: Per-task map, skill packs and commit review cut; edits linted from the batch alone
 paths: plugin/lib/claude_bestpractice/repomap.py,plugin/lib/claude_bestpractice/selfupdate.py,plugin/lib/claude_bestpractice/editcheck.py,plugin/lib/claude_bestpractice/inbox.py,plugin/bin/pr-opened,plugin/hooks/hooks.json,.claude-plugin/marketplace.json,extras/landing-not-slop
 date: 2026-12-01
-supersedes: 0074, 0080, 0099, 0101, 0110, 0152
 ---
 
 ## Decision

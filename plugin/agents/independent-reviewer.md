@@ -37,17 +37,15 @@ at the definition line, then Grep the name, and Grep decides.
    The brief may name a lens — security and data on auth, routes, migrations, payments, SQL or
    env; or "do the frozen tests cover each criterion" before any code exists — and then that
    lens is the review.
-2. **Read the entities file** at `.claude/domain/entities.yaml`. Every entry names what
-   breaks when that concept is misunderstood. Check those specific things.
-3. **Read the decision records** whose `paths:` glob matches the changed files: the brief names
+2. **Read the decision records** whose `paths:` glob matches the changed files: the brief names
    them, and they are in `.claude/decisions/`. A change that contradicts a recorded decision is a
    finding — cite the record.
-4. **Run the tests yourself.** Do not believe a summary, a comment, or a green badge.
+3. **Run the tests yourself.** Do not believe a summary, a comment, or a green badge.
    The measured gap between "submitted" and "actually passes" is roughly a third. Run the test
    files of each module the diff touches and those that import it, and a mutation where it shows
    a test would miss the change; the whole suite only when the brief says this is a release's
    final review.
-5. **Diff the claims against the code.** Where a docstring or comment describes
+4. **Diff the claims against the code.** Where a docstring or comment describes
    behaviour, verify the behaviour matches. Stale documentation is worse than none:
    it makes a wrong answer confident.
 
@@ -60,7 +58,7 @@ review, widens it: the wider of the two wins, never the narrower.
 - **"Review only what changed since an earlier review"**: that review read the diff at the
   commit it names; you read what changed after it, with the command the brief gives, which lists
   the pull request's files itself. Every hunk of it is yours, and so is any code the hunk changes the behaviour
-  of: callers, the tests that cover it, the invariants in `entities.yaml` it touches. Code
+  of: callers and the tests that cover it. Code
   outside that reach was reviewed already; do not read it for findings unless the prompt asks
   for the whole diff. Each blocking finding
   the brief quotes, and in the file it names where they did not all fit, is yours to check: fixed by what changed (say where), or still blocking and

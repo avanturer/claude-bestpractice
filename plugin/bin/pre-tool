@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse: loop detection, the secret pre-write scan, the state gate, leases.
+"""PreToolUse: the call ceiling, the secret pre-write scan, the state gate, leases.
 
 Fails CLOSED. This gate's entire value is refusing things; a crash that silently
 allows is the failure mode that makes a security plugin decorative.

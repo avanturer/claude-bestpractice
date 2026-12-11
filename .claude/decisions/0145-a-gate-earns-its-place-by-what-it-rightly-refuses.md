@@ -41,5 +41,5 @@ and protects nothing.
 A new file is written before its rule is read. A gate-filed card carries the founder's words as
 title and finish until updated. Any number of agents, on any model. A masked merge where GitHub
 cannot answer leaves the word unspent until the trunk settles it. A pid never resolved to a CLI
-still lives by its heartbeat. The fuse's planner effort (0123) is no longer enforced. Repair 0066
+still lives by its heartbeat. The cost fuse's planner effort is no longer enforced. Repair 0066
 removes `rules-in-context/` and the deleted keys from `config.json`.

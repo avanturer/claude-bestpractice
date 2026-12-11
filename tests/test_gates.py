@@ -1028,11 +1028,10 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
         self.assertEqual("", self.asked(proc))
 
     def test_it_fits_the_per_turn_budget(self):
-        """Per-turn injection is paid for again on every later turn of the session."""
-        from claude_bestpractice import hookio
-
+        """Per-turn injection is paid for again on every later turn of the session: at 41 turns a
+        block emitted every turn costs ~27x the same block emitted once, so 800 characters."""
         self.a_long_verified_turn()
-        self.assertLessEqual(len(self.asked(self.stop())), hookio.MAX_PER_TURN_CHARS)
+        self.assertLessEqual(len(self.asked(self.stop())), 800)
 
     def test_every_command_it_names_is_one_that_exists(self):
         """The version of this demand that lived in the compaction hook spent the session's

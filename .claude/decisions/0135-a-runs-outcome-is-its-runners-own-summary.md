@@ -18,7 +18,7 @@ allowed unverified, never green, as before. Runs the gate drives keep their repo
 `configparser` as pytest's reader takes it, `package.json`'s `jest` by `json`, each hashed as
 canonical JSON. What the grammar cannot read is hashed whole, and so is `pyproject.toml` below
 Python 3.11. `vite.config.*` is a runner's file, frozen whole as the other runner configs are.
-Decisions 0121 and 0126 otherwise stand. Repair 0060 re-stamps the freezes standing at the upgrade.
+The freeze since is decision 0165's. Repair 0060 re-stamps the freezes standing at the upgrade.
 
 ## Why
 > в целом в плагине не должно быть костыля

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Drop and rebuild Tier B.
 
-Tier B is derived state: the session registry, leases, open items, caches. It must
-always be safe to delete, and that path must be exercised rather than assumed —
-every store that cannot be rebuilt eventually becomes a store nobody dares touch.
+Tier B is mostly derived state: the session registry, leases, caches. That part is dropped,
+and the path is exercised rather than assumed — every store that cannot be rebuilt eventually
+becomes a store nobody dares touch. A few records cannot be rebuilt (`store.CARRIED`, its
+patterns and directories: open items, the repairs ledger, the inbox, the founder's words,
+numbering), so the purge keeps them byte for byte; deleting the directory by hand loses them.
 
 Live sessions are re-registered from nothing but their own next heartbeat, so the
 worst outcome of running this mid-flight is a board that looks empty for one turn.
-Open items live in Tier A once accepted, so nothing durable is lost.
 """
 
 from __future__ import annotations

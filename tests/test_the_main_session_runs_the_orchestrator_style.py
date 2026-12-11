@@ -42,7 +42,7 @@ class TestTheOrchestratorStyle(unittest.TestCase):
 
     def test_its_body_names_every_agent_it_hands_work_to(self):
         for agent in ("bestpractice:planner", "bestpractice:implementer",
-                      "bestpractice:independent-reviewer", "Explore",
+                      "bestpractice:independent-reviewer",
                       "bestpractice:web-researcher"):
             self.assertIn(agent, self.body)
 

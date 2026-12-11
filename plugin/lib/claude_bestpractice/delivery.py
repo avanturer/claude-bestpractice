@@ -154,7 +154,7 @@ def _test_health(ctx: GitContext) -> str:
 
     Reporting "Tests: green." from the ABSENCE of a red record turns no-evidence into a
     positive assertion, on the one surface built for a founder who reads no code. That
-    is decision 0002 inverted by the thing that quotes it.
+    is decision 0004 inverted by the thing that quotes it.
     """
     from . import evidence
 

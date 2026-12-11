@@ -701,22 +701,6 @@ def directory_moves(argv: list[str]) -> list[str]:
     return moves
 
 
-def worktree_paths_in_use(ctx: GitContext) -> dict[str, str]:
-    """branch -> worktree path, so the board can name where each session is."""
-    proc = subprocess.run(
-        ["git", "worktree", "list", "--porcelain"],
-        cwd=str(ctx.worktree_root), capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30,
-    )
-    out: dict[str, str] = {}
-    path = ""
-    for line in proc.stdout.splitlines():
-        if line.startswith("worktree "):
-            path = line.split(" ", 1)[1]
-        elif line.startswith("branch ") and path:
-            out[line.split("/")[-1]] = path
-    return out
-
-
 # `=======` alone is also how Markdown and reStructuredText underline a seven-character
 # heading, so requiring the OPENING marker as well is what stops `Options` under a row of
 # equals signs being hard-refused as an unresolved conflict.

@@ -11,4 +11,4 @@
 - [0200] Under lite an agent's tree starts on the session's uncommitted work and claude-bp take brings back only its own — `.claude/decisions/0200-under-lite-an-agent-s-tree-starts-on-the-session-s-uncommitt.md`
 - [0201] A founder's +merge, +release or +migration is spent only by the chat it was said to — `.claude/decisions/0201-a-founder-s-merge-release-or-migration-is-spent-only-by-the.md`
 - [0202] A test is a promise a behaviour must not break, and a test another subsumes may go — `.claude/decisions/0202-a-test-is-a-promise-and-a-subsumed-test-may-go.md`
-- ... 170 older, see `.claude/decisions/`
+- ... 167 older, see `.claude/decisions/`
