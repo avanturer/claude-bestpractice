@@ -78,7 +78,7 @@ any gate fails to fire. Gates that silently do nothing are worse than no gates.
 
 Read that claim narrowly, because it is narrow: the doctor builds its own throwaway
 repository and attacks that. It proves **the gates work**, not that they are correctly
-wired into *your* project — so "All 36 checks passed" is a statement about this software,
+wired into *your* project — so "All checks passed" is a statement about this software,
 never a clean bill of health for your repository. `claude-bp status` is the one that
 looks at yours.
 
@@ -668,7 +668,8 @@ In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:r
 The main session of every project runs the plugin's **Orchestrator** output style
 (`plugin/output-styles/orchestrator.md`, forced, coding instructions kept): it leads and integrates;
 the planner, the implementer, the independent reviewer, `Explore` and the web-researcher do the work
-(decision 0198). About 560 tokens in every request, counted apart from the 400-token cap.
+(decision 0198). It is in every request, held to its own cap of 700 tokens by `make budget`, apart
+from the 400-token one.
 
 ## The gates
 
@@ -677,22 +678,23 @@ the planner, the implementer, the independent reviewer, `Explore` and the web-re
 | `setup` | Setup | fails open | Derives the knowledge layer, creates the plan |
 | `session-start` | SessionStart | fails open | Reaps the dead, registers, injects board + plan |
 | `prompt-capture` | UserPromptSubmit | fails open | Records the verbatim task. **Injects nothing** |
-| `pre-tool` | PreToolUse | **fails closed**, even when it cannot start (`onFailure`) | Call ceiling, loop break, secret pre-write scan, leases, migration and deploy gating, no founder's word in a scheduled prompt or message |
+| `pre-tool` | PreToolUse | **fails closed**, even when it cannot start (`onFailure`) | Call ceiling, secret pre-write scan, leases, migration and deploy gating, no founder's word in a scheduled prompt or message |
 | `worktree-create` | WorktreeCreate | **fails closed**: a path, or exit 2 and why | Names it, makes it one at a time in a clone, seeds trust, derives a private port and database |
 | `subagent-brief` | SubagentStart | fails open | How to delegate, run git and reply, its card, and the founder's words to agents that make or judge the work (not to Explore; under lite not to Plan) |
 | `checkpoint` | PreCompact | fails open | Extractive checkpoint, zero model calls, secrets scrubbed; tells the summary what to keep. **Never refuses a compaction** — a refusal there reaches the founder, never the model (decision 0021) |
 | `evidence-gate` | Stop | **fails closed** | Test evidence; files a session wrote that no card of its own names go on its card; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`, and `Bash` if it runs `gh pr` | fails open | Files the pull request just opened and learns its number, so the merge gate can tell its own from somebody else's; settles one closed through the tool; finishes a merge once it has run |
 
-Eleven entries — `pr-opened` is three: two PostToolUse matchers and PostToolBatch — against a self-imposed budget of twelve. Always-on context **~247 tokens** against a cap of 400 —
-roughly 0.1 % of a 200k window.
+`pr-opened` takes three hook entries: two PostToolUse matchers and PostToolBatch. The total is held
+to a self-imposed budget of twelve, and always-on context to a cap of 400 tokens, both by
+`make budget`.
 
 ---
 
 ## Verified
 
 ```
-make check    # lint · docs gate · slop gate · polyglot gate · knowledge · 3017 tests · 36 doctor checks · budget
+make check    # lint · docs gate · slop gate · polyglot gate · knowledge · tests · doctor checks · budget
 ```
 
 The doctor proves gates by **attempting the bad thing**, not by reading configuration
@@ -782,8 +784,8 @@ Python 3.10+ and git. **No other dependency, by constraint** — these hooks run
 tool call, so a dependency tree is latency, an extra failure mode and a supply-chain
 surface for the component whose whole job is to be trustworthy. Enforced in CI.
 
-Tested on Python 3.10, 3.11 and 3.13. `claude plugin validate --strict` passes against
-Claude Code 2.1.330, and `make check` asks the CLI again on every run (`tools/check_manifests.py`).
+Tested on every Python in the matrix of `.github/workflows/check.yml`. `make check` runs
+`claude plugin validate --strict` against the installed CLI on every run (`tools/check_manifests.py`).
 
 Everything works on any recent Claude Code; two features need a floor, and both fail
 quiet rather than loud, which is why they are written down:
@@ -808,10 +810,11 @@ five clean adds rather than five conflicting hunks in one blob. Nothing in it va
 between runs, so it does not turn up as a diff every time a gate fires.
 
 **`.git/claude-bestpractice/` — ignore it, git already does.** Live sessions, leases, the
-loop counter, the test receipt. It lives in the git common directory because that is the
+call counter, the test receipt. It lives in the git common directory because that is the
 only path shared by every worktree of one clone, invisible to git, surviving branch
-switches, and dying with the clone. It is entirely rebuildable: `claude-bp-reindex`
-regenerates it from the committed half, and that path is tested rather than assumed.
+switches, and dying with the clone. `claude-bp-reindex` drops and rebuilds it, keeping byte for
+byte the few records nothing can rebuild (`store.CARRIED`: the inbox, the founder's words, the
+repairs ledger and the like); that path is tested rather than assumed.
 
 You never edit either by hand. If you want the whole thing gone, delete both directories
 and uninstall the plugin — nothing else on your machine is touched.
@@ -821,8 +824,8 @@ and uninstall the plugin — nothing else on your machine is touched.
 Claude Code's `/plugin` panel shows what a plugin adds to your context window every
 turn, which makes this a number you can compare rather than a claim you have to take.
 
-claude-bestpractice holds **~247 tokens** of always-on context across three components, against a
-self-imposed ceiling of 400. `make check` fails the build if it goes over, and the
+claude-bestpractice holds its always-on context under a self-imposed ceiling of 400 tokens;
+`make budget` prints the current count. `make check` fails the build if it goes over, and the
 ceiling has been held by trimming descriptions rather than by raising it — twice.
 
 The two search servers it ships are counted apart, because they are tools rather than text:

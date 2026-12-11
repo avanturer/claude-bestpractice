@@ -1,4 +1,5 @@
-"""`tools/check_docstrings.py --size`: plugin docstrings are capped, and the allowlist only shrinks."""
+"""`tools/check_docstrings.py --size` and `--ids`: plugin docstrings are capped, plugin comments cite no
+new card, decision or issue ids, and both allowlists only shrink."""
 
 from __future__ import annotations
 
@@ -47,6 +48,27 @@ class TestSizeCap(unittest.TestCase):
 
     def test_the_plugin_is_within_its_caps(self):
         proc = subprocess.run([sys.executable, str(REPO_ROOT / "tools" / "check_docstrings.py"), "--size"],
+                              capture_output=True, text=True, cwd=str(REPO_ROOT), timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+
+
+IDS = '"""Why (card 0104, decision 0144)."""\n# #66 said so; colour #000000 is no id\nX = "#71 in a string"\n'
+
+
+class TestIdRatchet(unittest.TestCase):
+    def test_a_new_id_in_a_comment_or_docstring_fails_and_strings_do_not_count(self):
+        self.assertEqual(check.cited_ids(IDS), 3)
+        self.assertEqual(check.check_ids([("plugin/x", IDS)], {"plugin/x": 3}), [])
+        self.assertEqual(len(check.check_ids([("plugin/x", IDS)], {"plugin/x": 2})), 1)
+        self.assertEqual(len(check.check_ids([("plugin/x", IDS)], {})), 1)
+
+    def test_a_file_under_its_number_must_lower_it(self):
+        problems = [str(p) for p in check.check_ids([("plugin/x", "# card 0001\n")], {"plugin/x": 3})]
+        self.assertEqual(len(problems), 1)
+        self.assertIn("from 3 to 1", problems[0])
+
+    def test_the_plugin_cites_no_new_ids(self):
+        proc = subprocess.run([sys.executable, str(REPO_ROOT / "tools" / "check_docstrings.py"), "--ids"],
                               capture_output=True, text=True, cwd=str(REPO_ROOT), timeout=120)
         self.assertEqual(proc.returncode, 0, proc.stdout)
 

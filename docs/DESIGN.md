@@ -122,7 +122,7 @@ accept was built and cut in 2.29.0 (card 0104): 47 drafts waited on one clone an
 `.claude/session/<session_id>.json` (verbatim task statement, files read with mtimes, tool-call
 signature histogram, model and effort at start, worktree path, start time), worktree lockfiles,
 `.git/migration.lock`, the allowance file written by the status line, sanitised production signals,
-instruction-load telemetry, gate metrics.
+instruction-load telemetry.
 
 ### 3.4 Three placements that look right and are wrong
 
@@ -143,7 +143,9 @@ instruction-load telemetry, gate metrics.
 
 ### 4.1 Substrate
 
-**Tier A — durable, committed, one file per artifact**, at `<repo>/.claude/<kind>/`, with lifecycle
+**Tier A — durable, one file per artifact**, at `<repo>/.claude/claude-bestpractice/<kind>/`. It is
+committed, except what `worktree.hide` keeps out of git in `.git/info/exclude`: the task ledger
+(`plan/`, decision 0018), the compaction checkpoints, the test reports and the kept outputs. Lifecycle is
 encoded in the **directory** so a state transition is `git mv`. Filenames are collision-free by
 construction (`YYYYMMDD-HHMMSS-<slug>`), so N sessions produce N distinct git adds and never a
 conflict.
@@ -175,8 +177,10 @@ other); Redis or Neo4j daemons (infrastructure the founder must operate, and bot
 - Leases carry owner pid, TTL and heartbeat. SessionStart reaps expired leases. Validity requires
   both that the pid is alive *and* that the worktree is still registered in
   `$GIT_COMMON_DIR/worktrees/*/gitdir`.
-- `rm -rf <git-common-dir>/claude-bestpractice && claude-bp-reindex` is a tested, documented command. Tier B
-  is entirely derivable from Tier A plus transcripts.
+- `claude-bp-reindex` drops and rebuilds Tier B, a tested, documented command. Tier B is derivable
+  from Tier A plus transcripts, except the records `store.CARRIED` names (the inbox, the founder's
+  words, the repairs ledger, the numbering), which the purge keeps byte for byte; an `rm -rf` of the
+  directory loses them.
 
 ### 4.3 Worktree lifecycle
 
@@ -220,10 +224,6 @@ clean checkout of the commit is the CI's. The agent's prose is discarded entirel
 Design around the platform limit: Claude Code overrides the hook and ends the turn after **8
 consecutive blocks**. Escalate the reason across attempts, and after roughly four blocks switch from
 blocking to writing a durable failure marker that survives the turn.
-
-Two free companions from the same study: a **3-gram command-loop detector** (three commands repeating
-≥ 3 times) caught 100 % of degenerate loops with zero false positives, and short trajectories
-correlate with silent failure (r = −0.26, p < 0.001).
 
 ### 5.2 Scope-drift block
 
@@ -368,7 +368,7 @@ the reader there takes a line it cannot read as nothing said.
 
 ## 9. Anti-bloat — limits, not intentions
 
-- Plugin always-on ≤ **400 tokens**, CI-gated by parsing `claude plugin details`. Always-on cost is
+- Plugin always-on ≤ **400 tokens**, held by `make budget` (`tools/check_budget.py`). Always-on cost is
   ~3.06 tokens per description word plus ~15 per component, so it is controllable to the word.
 - Knowledge layer ≤ **10,400 bytes** across exactly four files, pre-commit hard fail on the sum.
 - Per-skill description ≤ 40 words; `SKILL.md` body ≤ 5,000 tokens, most important instructions first
@@ -378,9 +378,5 @@ the reader there takes a line it cannot read as nothing said.
 - Every check is diff-scoped, deterministic, JSONL-emitting, and runs under 500 ms. Anything slower
   moves to the scheduled tier by rule, not by judgement. Determinism is non-negotiable: eight
   concurrent sessions must never get contradictory verdicts on the same code.
-- **Death dates.** Every rule carries an evidence tier (MEASURED / REPORTED / FOLKLORE) in its source.
-  FOLKLORE-tier rules expire automatically after 90 days unless a logged incident renews them.
-- Every gate writes fire count and true-positive count. **A gate with zero true positives in 60 days
-  is deleted, no argument.**
 - A doctor command that actively *proves* each gate fires by attempting a known-bad action, run at
   setup and on every CLI upgrade. Config-readback cannot detect a semantics change.

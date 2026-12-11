@@ -5,15 +5,11 @@ is required for anything earlier to pay off.
 
 ## Where this actually stands
 
-**Shipped and verified.** Every item below is implemented, wired and covered:
-**2508 tests, 36 doctor checks, `make check` green on Python 3.9 / 3.11 / 3.13**, and
-`claude plugin validate --strict` passing against the installed CLI (2.1.295), asked on
-every `make check`. One command installs it into any repository, and the installer refuses to
-register the plugin if the doctor fails.
-
-What remains is not code. The gate-metrics file has to accumulate real fire counts before any gate can
-be judged worth keeping, and FOLKLORE-tier rules expire on their own after ninety days unless a logged
-incident renews them. Both mechanisms exist; both need calendar time.
+**Shipped and verified.** Every item below is implemented, wired and covered by the tests and the
+doctor checks `make check` runs on every Python in the CI matrix, and by
+`claude plugin validate --strict` against the installed CLI, asked on every `make check`. One
+command installs it into any repository, and the installer refuses to register the plugin if the
+doctor fails.
 
 ### Bugs the tests caught that reading the code did not
 
@@ -87,9 +83,8 @@ Three hooks and a substrate. Nothing else. This already beats the incumbent for 
 
 **1. The evidence gate.** Stop and subagent-stop hooks that discard the agent's prose and accept
 completion only on a machine-readable test artifact that exists, is newer than the newest file in the
-diff, and passes when re-run from a clean checkout in a separate process. Companions: the 3-gram
-command-loop detector and the short-trajectory flag. Escalate the reason across attempts and switch
-to a durable failure marker before the platform's 8-block ceiling.
+diff, and passes when re-run from a clean checkout in a separate process. Escalate the reason across
+attempts and switch to a durable failure marker before the platform's 8-block ceiling.
 
 *If only one thing ever ships, it is this.*
 
@@ -102,9 +97,9 @@ hard-capped ~800-token block: who else is running, on what branch and worktree, 
 touched, which leases they hold; the 3–5 open items scoped to this repository and branch; this
 session's baseline commit; and a one-line health footer. Fenced as data with a provenance banner.
 
-**Substrate.** Tier A committed file-per-artifact with directory-encoded lifecycle; Tier B in the git
+**Substrate.** Tier A file-per-artifact with directory-encoded lifecycle, committed but for the ledger; Tier B in the git
 common directory with atomic writes, `O_EXCL` locks, TTL leases and a reaper. Plus
-`rm -rf <tier-b> && reindex` as a tested command.
+`claude-bp-reindex` as a tested command.
 
 **Policy floor.** Managed settings carrying: the deny set for self-tamper paths, the sandbox with
 `failIfUnavailable`, the nag suppression, auto-memory off, spawn-depth and concurrency fuses, and the
@@ -125,8 +120,7 @@ worktrees.
 
 **4. The knowledge layer.** ✅ Four always-on files under 10,400 bytes, with `entities.yaml` as the
 centrepiece and its `code:` anchor checked against the tree, so a rename fails validation instead of
-leaving the layer describing a ghost. Non-goals and entities injected verbatim at subagent start,
-because Explore and Plan agents inherit no project rules and there is no setting that changes that.
+leaving the layer describing a ghost.
 Records are written with `claude-bp-knowledge decision`; auto-drafting them was built and cut (card 0104).
 
 **5. Provenance staleness.** ✅ Every claim carries `subject_paths[]` with git **blob** hashes, not
@@ -212,7 +206,6 @@ ships.
 Stated rather than buried, because each could change a decision.
 
 1. **Does the plugin justify itself?** The benefit is counterfactual — conflicts that did not happen.
-   The gate-metrics file is the only answer, and it must exist from V1.
 2. **Where does the maintenance burden land?** Roughly one breaking change per week on the surfaces
    this depends on. The capability-gated tiers and the doctor are the mitigation; if they are not
    enough, the honest response is to shrink the surface, not to work harder.
