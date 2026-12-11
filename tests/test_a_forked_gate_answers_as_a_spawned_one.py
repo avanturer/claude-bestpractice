@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import forked_hook
+from claude_bestpractice import hostos
 from helpers import BIN, RepoCase
 
 PROBE = '''
@@ -39,7 +39,7 @@ sys.exit(int(event.get("exit", 0)))
 class TestTheForkedGateIsAProcessOfItsOwn(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-forked-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.script = self.tmp / "probe"
         self.script.write_text(PROBE, encoding="utf-8")
         self.env = {**os.environ, "PROBE_MARKER": "given", "PROBE_LIB": str(BIN.parent / "lib")}

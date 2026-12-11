@@ -433,7 +433,7 @@ def main() -> int:
     if failed:
         for output in failed:
             print(output)
-        print(f"\n{len(failed)} of {len(running)} shard(s) failed in {elapsed:.0f}s", file=sys.stderr)
+        print(f"\n{len(failed)} of {len(running)} shard(s) failed in {elapsed:.0f}s{children_cpu()}", file=sys.stderr)
         # Name the one-process run: a test that fails here and passes there, or the other
         # way round, is state leaking between tests, the one thing this runner cannot see.
         print("`make test-serial` runs the same tests in one process.", file=sys.stderr)

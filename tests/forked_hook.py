@@ -174,7 +174,10 @@ def _become_the_gate(script: Path, cwd: str, env: dict | None, fds) -> None:  # 
     os.dup2(err_w, 2)
     # Nothing of the test process stays open, as `close_fds` leaves a spawned gate; and nothing
     # of it is collected here, where a stale file object could close a descriptor the gate opened.
-    os.closerange(3, _max_fd())
+    for fd in _open_fds():
+        if fd > 2:
+            with contextlib.suppress(OSError):
+                os.close(fd)
     gc.freeze()
     os.chdir(cwd)
     if env is not None:
@@ -228,8 +231,10 @@ def _exit_status(code) -> int:
     return 1
 
 
-def _max_fd() -> int:
-    try:
-        return max(os.sysconf("SC_OPEN_MAX"), 256)
-    except (ValueError, OSError):
-        return 4096
+def _open_fds() -> list[int]:
+    """This process's open descriptors, read off the system's list of them: `os.closerange` up
+    to the limit (a million here) took 0.22 CPU-s a call, more than the import it spares."""
+    for listing in ("/proc/self/fd", "/dev/fd"):
+        with contextlib.suppress(OSError):
+            return [int(name) for name in os.listdir(listing) if name.isdigit()]
+    return list(range(3, 4096))
