@@ -4,6 +4,7 @@
 
 - Ten repairs past 30 days (0005, 0013–0015, 0017, 0019–0023) retired: setup brings an old clone to their end state, and a session start does once on a clone that missed it; decision 0168 amended.
 - pre-tool and evidence-gate: each main is a short loop over RULES (39 and 21 named rules, mains 14 and 25 lines, were 1,022 and 399); 14 days of recorded calls (96,377 calls, 2,982 Stops) get the same answers as 3.2.0 (card 0242).
+- make docs ratchets history markers in plugin prose (precision 96/100 on a sample); make slop caps plugin functions at the measured p99 (53 lines) — functions over it average 4.97 fix commits vs 0.63.
 
 ## v3.2.0
 

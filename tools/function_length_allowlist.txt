@@ -16,13 +16,12 @@ plugin/bin/claude-bp::cmd_rules 64
 plugin/bin/claude-bp::cmd_set 56
 plugin/bin/claude-bp::cmd_status 210
 plugin/bin/claude-bp::main 154
-plugin/bin/evidence-gate::main 399
 plugin/bin/pr-opened::main 82
+plugin/bin/pre-tool::_refuse_the_unspoken_merge 58
 plugin/bin/pre-tool::_tar_create_writes 60
-plugin/bin/pre-tool::main 1022
 plugin/bin/prompt-capture::main 124
 plugin/bin/session-start::main 166
-plugin/bin/setup::main 65
+plugin/bin/setup::main 71
 plugin/bin/worktree-create::main 66
 plugin/lib/claude_bestpractice/evidence.py::_judge_by_counts 60
 plugin/lib/claude_bestpractice/evidence.py::_judge_green_run 55
