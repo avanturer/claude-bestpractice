@@ -11,6 +11,9 @@
 - The Stop gate no longer demands a pull request from a tree on a detached HEAD (card 0244).
 - config keys written once: to_dict and _EXPECTED derived from Config; each key commented (card 0248).
 - pre-push refuses a pushed commit that is not HEAD without a green on record for its tree (card 0245); tests/helpers.add_origin seeds its remote with --no-verify.
+## Unreleased
+
+- Test fixtures: the template repository turns off git auto-maintenance and auto-gc, so no detached `git maintenance run` writes into it while tests copy it (card 0253, release run 48874398992).
 
 ## v3.3.0
 

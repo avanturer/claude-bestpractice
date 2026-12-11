@@ -222,6 +222,10 @@ def _built_repo(parent: Path, name: str, seed: bool, relax_git_policy: bool) -> 
     # for a reason that has nothing to do with the code under test.
     git(["config", "commit.gpgsign", "false"], repo)
     git(["config", "tag.gpgsign", "false"], repo)
+    # The seed commit would start a detached `git maintenance run --auto`, still writing
+    # objects/maintenance.lock while make_repo copies the template (release run 48874398992).
+    git(["config", "maintenance.auto", "false"], repo)
+    git(["config", "gc.auto", "0"], repo)
     if seed:
         (repo / "README.md").write_text("seed\n")
         if relax_git_policy:
