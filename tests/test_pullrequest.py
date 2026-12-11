@@ -1425,7 +1425,7 @@ class TestTheFoundersWordIsWhatTheyTyped(PRCase):
 
     def test_the_founders_word_after_a_whole_hunk_still_carries(self):
         said = "the change:\n@@ -1 +1,2 @@\n split\n+more\nlooks good\n+merge"
-        self.assertEqual({"approve:merge": "s1"}, self.says(said))
+        self.assertEqual({"approve:merge:chats": "s1"}, self.says(said))
 
     def test_a_fenced_block_grants_nothing(self):
         fence = "`" * 3
@@ -1451,7 +1451,7 @@ class TestTheFoundersWordIsWhatTheyTyped(PRCase):
     def test_the_founders_word_beside_the_harnesss_blocks_still_carries(self):
         said = ('<ide_opened_file>The user opened src/a.py</ide_opened_file>\nlooks good\n+merge\n'
                 '<pasted_content id="2">\nsome log\n</pasted_content id="2">')
-        self.assertEqual({"approve:merge": "s1"}, self.says(said))
+        self.assertEqual({"approve:merge:chats": "s1"}, self.says(said))
 
     def test_the_founders_word_under_a_pasted_refusal_still_carries(self):
         """Dropping every message that opened in this plugin's voice dropped this one, and
@@ -1459,7 +1459,7 @@ class TestTheFoundersWordIsWhatTheyTyped(PRCase):
         said = ("claude-bestpractice: this pull request has not been accepted by the founder "
                 "yet.\n  Their word is read from their own message; nothing you write can "
                 "stand in for it.\nlooks fine to me\n+merge")
-        self.assertEqual({"approve:merge": "s1"}, self.says(said))
+        self.assertEqual({"approve:merge:chats": "s1"}, self.says(said))
 
     def test_nothing_this_plugin_prints_has_a_line_that_grants(self):
         """What makes a refusal's closing lines safe to read: the plugin never writes one

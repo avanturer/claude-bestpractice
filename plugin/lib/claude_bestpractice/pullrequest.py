@@ -1513,7 +1513,7 @@ def _told(record: dict[str, Any]) -> dict[str, Any]:
     return {str(text): at for text, at in told.items()} if isinstance(told, dict) else {}
 
 
-def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
+def blockers(ctx: GitContext, base: str, head: str = "", session_id: str = "") -> list[str]:
     """Everything standing between this branch and a merge, in plain language: what the merge
     gate holds of its own head and diff (`mergecheck.judge`) and the `independent-reviewer`'s
     blocking verdict, without what the founder's word after seeing it took off.
@@ -1523,6 +1523,9 @@ def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
     tree, an UNVERIFIED finish, a review finding of the commit reviewer and a migration number
     were listed too, and in thirty days stood in front of 50 merges, 3 of them rightly
     (decision 0144). The suite passing on the commit the merge takes is what decides green.
+
+    `session_id` is the chat asking: its `+migration` takes a migration that loses data off the
+    list, as the merge gate's does (decision 0201). Asked for no chat, the item stays.
     """
     from . import mergecheck
 
@@ -1533,7 +1536,7 @@ def blockers(ctx: GitContext, base: str, head: str = "") -> list[str]:
     if branch == base:
         return []
     record = _record_of(ctx, branch) or {"branch": branch, "base": base}
-    problems = mergecheck.judge(ctx, record, base, branch).problems
+    problems = mergecheck.judge(ctx, record, base, branch, session_id).problems
     problems += mergecheck.blocking_review(ctx, record, branch)
     return _not_merged_past(ctx, branch, problems)
 
@@ -1809,7 +1812,7 @@ def merge_waiting_on_the_run(ctx: GitContext, branch: str, session_id: str = "")
     record = _waiting_on_a_run(ctx, branch)
     number = _as_number((record or {}).get("number"))
     if record is None or not acceptance(ctx, record, number, session_id=session_id) or blockers(
-            ctx, str(record.get("base") or "main"), branch):
+            ctx, str(record.get("base") or "main"), branch, session_id):
         return ""
     _write(ctx, {**record, WOKEN: time.time()})
     named = f"#{number}" if number else f"the pull request of {branch}"
@@ -1837,7 +1840,8 @@ def final_check(ctx: GitContext, here: GitContext, record: dict[str, Any], base:
     # Their word on a finding may be in the transcript and nowhere else: sent while the session
     # worked, it reached no hook, and the word already on record covered this merge, so
     # `covered` never read it back (#268, #283).
-    if findings_in(problems := blockers(here, base, branch)) or awaits_the_founder(problems):
+    if findings_in(problems := blockers(here, base, branch, session_id)) \
+            or awaits_the_founder(problems):
         founder.catch_up(ctx, session_id, transcript_path)
     # And what the pull request's own head and diff say: green on that commit, its base, the
     # word against its diff, its size and places, its migrations (decision 0120). `judge` reads
@@ -1845,7 +1849,7 @@ def final_check(ctx: GitContext, here: GitContext, record: dict[str, Any], base:
     # again after it (found reviewing 2.25.0); once each, since it reads the review and what
     # decides green too.
     judged = mergecheck.judge(here, record, base, branch, session_id, transcript_path)
-    problems = blockers(here, base, branch)
+    problems = blockers(here, base, branch, session_id)
     problems += [problem for problem in judged.problems if problem not in problems]
     return problems, judged
 

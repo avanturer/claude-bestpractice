@@ -931,7 +931,8 @@ def main() -> None:
             founder.catch_up(ctx, event.session_id, event.transcript_path)
         if waiting is not None:
             handing_off = True
-            blocking = pullrequest.blockers(ctx, str(waiting.get("base") or "main"))
+            blocking = pullrequest.blockers(ctx, str(waiting.get("base") or "main"),
+                                            session_id=event.session_id)
             pullrequest.hand_off(ctx, waiting, blocking, event.session_id)
             pullrequest.post_hand_off(ctx, ctx.branch, blocking, rec.session_id)
             # What only a run clears is not put to anybody: the run is this Stop's own, below,

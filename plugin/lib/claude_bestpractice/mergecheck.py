@@ -1123,10 +1123,11 @@ def _what_decides_green(ctx: GitContext, record: dict[str, Any], ci_files: list[
 
 def _losing_data(ctx: GitContext, losing: list[str], session_id: str, judged: Judged) -> None:
     """The migrations that lose data, allowed on `+migration` and on the list without it: the
-    merging chat's `+migration`, or any chat's where no merge is judged (`blockers`)."""
+    `+migration` of the chat `session_id` is, never another chat's, and nobody's for no chat
+    (decision 0201). The Stop's list and the merge gate ask with that chat, so they agree."""
     from . import founder
 
-    chat = founder.chat_of(ctx, session_id) if session_id else None
+    chat = founder.chat_of(ctx, session_id) if session_id else ""
     if config.holds_word(ctx, config.APPROVE_MIGRATION, chat):
         judged.migration_word = True
     else:
