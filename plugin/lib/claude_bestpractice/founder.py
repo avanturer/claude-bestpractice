@@ -1047,6 +1047,13 @@ def heard(ctx: GitContext, approvals: dict[str, str], session_id: str, *, at: fl
     except Exception:  # noqa: BLE001 - the word outlives its pool
         granted = dict(approvals)
     harness = hookio.harness_of(session_id, str(ctx.worktree_root))
+    # A `+merge` that named nothing, a `+release`, a `+migration`: kept by this chat, spent by
+    # it and by no other (decision 0201). Kept for the clone, a `+merge` said to one chat merged
+    # two pull requests of another's, 10.5 hours later (fuddy, 07.12).
+    for key in config.CHATS_WORDS:
+        if key in granted:
+            config.pool_word(ctx, key, chat_of(ctx, session_id))
+    granted = {key: value for key, value in granted.items() if key not in config.CHATS_WORDS}
     if config.APPROVE_NOPR in granted:
         # About the branch the chat is on as it is said, and that chat's (decision 0128). That
         # branch is the one its Stop gate judges: a chat whose shell stands in the main checkout
@@ -1194,7 +1201,32 @@ def awaited_word(ctx: GitContext, session_id: str, transcript_path: str,
 
 
 def awaited(ctx: GitContext, key: str, session_id: str, transcript_path: str) -> bool:
-    """Has the founder given `key` in this chat, by `awaited_word`?"""
-    return bool(awaited_word(ctx, session_id, transcript_path, lambda: config.approved(ctx, key)))
+    """Has the founder given `key` in this chat, by `awaited_word`? Said in another, it is not
+    (decision 0201)."""
+    chat = chat_of(ctx, session_id)
+    return bool(awaited_word(ctx, session_id, transcript_path,
+                             lambda: config.holds_word(ctx, key, chat)))
+
+
+def spent(ctx: GitContext, key: str, chat: str, number: int, cover: str) -> None:
+    """Write down a merge the founder's word allowed, once it ran: in which chat, which pull
+    request (0 where unknown), and how the word covered it. No `kinds` and no `id`: `last_said`
+    and `_already` read those, and a spend must never read as a word said."""
+    store.append_jsonl(store.tier_b(ctx, WORDS), {"spent": key, "cover": cover, "harness": chat,
+                                                  "number": number, "at": time.time()})
+
+
+def chat_of(ctx: GitContext, session_id: str) -> str:
+    """The chat a word said in `session_id` is kept by: its harness id, which a `--resume` keeps,
+    or the identity itself where it has none to give, never `config.ANY_CHAT` (decision 0201).
+    An identity composed in another tree of the clone is the same chat: a merge judged in the tree
+    a `cd` moved to is the chat's all the same (#248)."""
+    from . import hookio
+
+    harness = hookio.harness_of(session_id, str(ctx.worktree_root))
+    if not harness:
+        named = session_id.rpartition("-")[0]
+        harness = named if hookio.composed_from(session_id, named) else ""
+    return harness or f"id:{session_id}"
 
 
