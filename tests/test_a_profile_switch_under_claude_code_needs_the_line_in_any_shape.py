@@ -28,6 +28,8 @@ _PY = sys.executable
 
 class SwitchCase(RepoCase):
 
+    # About the gate's process and the CLI above it: spawned as Claude Code spawns it (card 0160).
+    hooks_spawned = True
     def session(self) -> dict:
         """What a session's Bash call carries: Claude Code's variables, naming a CLI that is above
         the command (this test's process) and listed in Claude Code's registry."""

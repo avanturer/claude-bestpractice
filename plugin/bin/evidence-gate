@@ -68,13 +68,9 @@ PAUSE_TAKEN = "_pause_taken"
 # The pause this gate refused once over agents of the session still at work, kept the same way.
 AGENTS_ASKED = "_agents_asked"
 
-# A gap this long between blocks is not the thing the ceiling exists to stop. The ceiling
-# catches a session looping — block, retry, block, retry, minutes apart — and lets it
-# finish UNVERIFIED rather than burning turns forever. Four blocks spread across an
-# afternoon are four separate attempts by a founder who went away in between, and the
-# commonest reason they went away is that Claude stopped answering: the five-hour usage
-# limit lands mid-turn, and the session resumes hours later with the counter exactly where
-# it was. One more block then let go UNVERIFIED work whose only crime was being interrupted.
+# The ceiling stops a session looping (blocks minutes apart). Blocks this far apart are
+# separate attempts, usually around a usage-limit pause, and must not let interrupted work go
+# UNVERIFIED.
 BLOCK_STREAK_SECONDS = 3600.0
 
 
@@ -184,21 +180,12 @@ def _as_remembered(reason: str) -> str:
 def _asked_and_answered(ctx, rec: sessions.SessionRecord, reason: str, tree: str) -> bool:
     """The same refusal, over a tree nothing has changed since, after we said to stand down.
 
-    All three conditions, and none of them is optional.
-
-    The pull-request demand tells the session "report exactly this to the founder and stop.
-    Do NOT push changes to make the check pass" — and the evidence gate then refused the
-    finish until the check passed. The session obeyed the first gate and was refused by the
-    second, four times, each refusal a full run of the suite: fourteen minutes of wall clock
-    to re-answer a question whose answer this plugin had forbidden it to change (#206).
-
-    So the streak collapses only where it has become a contradiction rather than a chance to
-    fix something: the pull request is already with the founder, the refusal is the same one
-    word for word, and the COMMITTED tree hashes to what the last block judged. A dirty tree
-    hashes to nothing and never matches, so work in progress is never read as standing still.
-
-    It does NOT accept the work. The turn ends UNVERIFIED, with no record written (card 0104),
-    exactly as the ceiling would have ended it three turns later.
+    The pull-request demand says "report this and stop, do NOT push changes to make the check
+    pass", and this gate then refused the finish until it passed (#206). The streak collapses
+    only where all three hold: the pull request is with the founder, the refusal is word for
+    word the same, and the COMMITTED tree hashes to what the last block judged (a dirty tree
+    hashes to nothing). It does NOT accept the work: the turn ends UNVERIFIED with no record
+    written (card 0104), as the ceiling would have ended it.
     """
     stored = rec.tool_signatures
     if not tree or stored.get(BLOCK_TREE) != tree:
@@ -209,37 +196,21 @@ def _asked_and_answered(ctx, rec: sessions.SessionRecord, reason: str, tree: str
 
 
 def _closed_the_tree(ctx, rec: sessions.SessionRecord, cfg, shell: str) -> tuple[str, bool]:
-    """Remove this session's own worktree when the work in it is finished. Its line, or "",
-    and whether the session is left held in it. `shell` is where the session's shell stands.
+    """Remove this session's own worktree when the work in it is finished. Its line, or "", and
+    whether the session is left held in it. `shell` is where the session's shell stands.
 
-    The phase nothing supported. Isolation works — zero mixed commits and zero confused
-    HEADs in sixty days of three-to-eight parallel sessions — and CLOSING the work did not:
-    fifteen of thirty-eight trees stood over a merged pull request, with a project rule
-    that said to remove them and no mechanism that did (#220).
-
-    Here rather than in the sweep that runs when a session is already dead, because the
-    founder asked for it in exactly those terms: the session that finished the work is the
-    one that should put the tree away, without asking. `worktree.finished` carries the
-    conditions and every one of them is a fact; the removal itself is a `git worktree
-    remove` with no `--force`, so a write that lands between the check and the act keeps
-    the tree.
-
-    Held in it is a session whose shell stood in the tree: its next command runs in a
-    directory that is gone, and one that entered with `EnterWorktree` has every git command
-    aimed anywhere else refused until it calls `ExitWorktree` (#271). The note for its next
-    tool call does not reach it there, since its hooks then run outside every repository.
-
-    Never allowed to cost a turn: a failure here is a tree left standing, which the board
-    names on the next session start.
+    The founder asked that the session that finished the work put its tree away, unasked
+    (#220). `worktree.finished` carries the conditions, all facts; the removal is `git worktree
+    remove` without `--force`, so a late write keeps the tree. Held in it: the shell stood in the
+    tree; one that used `EnterWorktree` has git elsewhere refused until `ExitWorktree` (#271),
+    and the note for its next call cannot reach it. Never costs a turn: a tree left standing is
+    named on the next session start.
     """
     if not cfg.remove_finished_trees:
         return "", False
     try:
-        # Before the removal, never after: `ctx` is the tree itself on every session this
-        # plugin sends into one, and every git call takes it as a working directory. Asked
-        # afterwards, this raised FileNotFoundError inside a gate that fails CLOSED — so
-        # the session that had just finished its work was blocked by the housekeeping that
-        # followed it. Caught by the test below, which is why it is written down here.
+        # Before the removal, never after: `ctx` is often the tree itself, and git in a deleted cwd
+        # raises FileNotFoundError inside a fail-CLOSED gate.
         where = worktree.main_checkout(ctx)
         stood = hostos.resolve(Path(shell))
         gone = worktree.release_mine(ctx, rec.session_id)
@@ -268,22 +239,14 @@ def _closed_the_tree(ctx, rec: sessions.SessionRecord, cfg, shell: str) -> tuple
 
 def _allow(ctx, rec: sessions.SessionRecord, cfg, opener: str, shell: str,
            at_work: list | None = None, transcript_path: str = "") -> None:
-    """Let the turn end: reset the escalation counter and hand back the leases. `shell` is
-    where the session's shell stands, for the tree removed from under it.
+    """Let the turn end: reset the escalation counter and hand back the leases. `shell` is where
+    the session's shell stands, for the tree removed from under it.
 
-    Releasing matters on every allow path, including the nothing-changed one. A
-    session that claimed a file and then finished without touching it would otherwise
-    hold that path against its siblings for the full TTL.
-
-    `opener` is the harness id of the chat, whose agents' trees go with the turn.
-
-    Neither while `at_work` names agents of this session still running: the leases cover what
-    they write, and the tree is where they stand. Each is handed back at the finish after their
-    reports (decision 0070).
-
-    The line saying which card now names what the session wrote is the founder's, in
-    `systemMessage` (`_the_board_line`). Queued in the session's own inbox, it arrived as a
-    message from another session and cost a turn, 24 times in five days (card 0167, #494).
+    Leases are released on every allow path, else a claimed-but-untouched file is held for the
+    full TTL. `opener` is the chat's harness id, whose agents' trees go with the turn. Neither
+    while `at_work` names agents still running (decision 0070). The line naming the card that
+    now names the session's files goes to the founder in `systemMessage` (`_the_board_line`),
+    never the session's inbox, which cost a turn each time (card 0167, #494).
     """
     board_line = _the_board_line(rec)
     if at_work:
@@ -328,17 +291,11 @@ def _cut(text: str, limit: int) -> str:
     return text[:limit].rsplit(None, 1)[0] + " …"
 
 
-# The one thing a window holds that nothing on disk does: the finding reasoned out and
-# never filed, the approach tried and abandoned. Asked from HERE and not from the
-# `PreCompact` checkpoint where it used to live — that event can refuse a compaction but
-# cannot produce a model call, so its refusal was read by the founder alone and cost them
-# the `/compact` they had just typed. The note at the top of `plugin/bin/checkpoint`
-# carries the measurement.
-#
-# Marked under a `_` name, and that is load-bearing rather than incidental: `pre-tool`
-# rewrites `tool_signatures` on every allowed call and keeps this gate's own `_` keys, nothing
-# else — so a marker under any other name is dropped by the session's next tool call, and a
-# once-per-session ask whose mark evaporates is an ask every turn.
+# What a window holds that nothing on disk does: unfiled findings, abandoned approaches.
+# Asked here, not at `PreCompact`, which can refuse a compaction but cannot prompt a model call
+# (see `plugin/bin/checkpoint`).
+# The `_` name is load-bearing: `pre-tool` rewrites `tool_signatures` on every allowed call and
+# keeps only this gate's `_` keys, so any other marker would vanish and the ask would repeat.
 NOTES_ASKED = "_notes_asked"
 
 
@@ -403,25 +360,12 @@ def _ask_for_the_notes_once(ctx, rec: sessions.SessionRecord, cfg, changed: list
                             transcript_path: str = "") -> None:
     """Ask, once in a session's life, for the material a new window cannot recover.
 
-    Three conditions, and each one is the cost of getting it wrong. ENOUGH WORK first:
-    `notes_after_calls` tool calls, counted on our own session record rather than
-    estimated from a transcript whose format is documented as internal — a session eight
-    calls in has nothing to hand forward, and being asked anyway is what teaches an agent
-    that this plugin is noise. NOTHING FILED second, so a session that has been writing
-    its card and its dead ends as it went is never interrupted for doing the right thing.
-    And ONCE, marked before the ask is raised exactly like the pull-request hand-off, so a
-    session that ignores it, crashes, or reaches this line again three turns later does
-    not meet it twice.
-
-    `hookio.ask` and not `hookio.block`, and the difference is not cosmetic: a block is
-    counted by the escalation above, and four of them end the turn UNVERIFIED over work that
-    passed its suite. Notes are worth one turn; they are not worth a false failure.
-
-    The ask ends this hook, so `_allow` never runs after it — and the turn is verified all
-    the same. Settled here, then, as every verified finish is: the block counter reset with
-    the mark, and the leases handed back. Skipped, a turn refused twice before it was fixed
-    carried those two blocks into the next streak, and the files it had written stayed
-    leased against every sibling for as long as the lease lived.
+    ENOUGH WORK: `notes_after_calls` tool calls counted on our own session record (the
+    transcript format is internal). NOTHING FILED: a session already writing its card is never
+    interrupted. ONCE: marked before the ask, like the pull-request hand-off.
+    `hookio.ask`, not `hookio.block`: blocks count toward the escalation that ends a passing turn
+    UNVERIFIED. The ask ends this hook before `_allow`, so the counter reset and lease release
+    happen here too.
     """
     if cfg.notes_after_calls <= 0 or rec.tool_calls < cfg.notes_after_calls:
         return
@@ -438,24 +382,11 @@ def _ask_for_the_notes_once(ctx, rec: sessions.SessionRecord, cfg, changed: list
 def _work_the_siblings_cannot_see(ctx) -> bool:
     """Is there anything left for the board to warn the other sessions about?
 
-    The demand counted files against `baseline_commit`, which is where this session
-    STARTED — so a session whose work is finished, merged and pushed was told "46 file(s)
-    changed and no task in the ledger is claimed by it" over a tree identical to the trunk.
-    Claiming something then is worse than not: it puts work on the board that is not
-    happening, and the board's whole value is that it does not lie (#149).
-
-    Measured against the base branch instead, which is the question the demand is actually
-    asking: commits this branch adds, or edits not yet committed. Either means a sibling
-    could collide with something invisible to it; neither means there is nothing to see.
-
-    Fails LOUD, not quiet: if the base cannot be determined the demand stands, because a
-    gate that stands down whenever it is unsure is one that stands down in every unusual
-    repository.
-
-    Commits the clone's own trunk lacks are asked once more, of `pullrequest.landed`: a squash
-    leaves the branch an ancestor of nothing, and a merge on GitHub leaves the clone's `main`
-    where it was. Measured live, a session that claimed, merged on the founder's word and
-    closed its card was refused here over work the remote trunk already held, byte for byte.
+    Measured against the base branch, not `baseline_commit`: a finished, merged session must not
+    be told to claim work that is not happening (#149). Commits this branch adds or uncommitted
+    edits mean yes. Fails LOUD: with no determinable base the demand stands. Commits the
+    clone's trunk lacks are asked of `pullrequest.landed` too: a squash or a GitHub merge leaves
+    the local `main` behind while the remote holds the work.
     """
     from claude_bestpractice import delivery
     from claude_bestpractice.gitctx import trunk
@@ -476,20 +407,16 @@ SHOWN = 3
 
 def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paused,
                       opener: str) -> str:
-    """Put the files this session wrote that no card of its own names on a card it holds. The
-    line that says so; "" where every file was on one already.
+    """Put the files this session wrote that no card of its own names on a card it holds. The line
+    that says so; "" where every file was on one already.
 
-    The one card it holds that answers for this tree (`plan.answering`), and none where it holds
-    cards and not exactly one answers; else, holding none, the one its turn pauses; else the one a founder's message opened for
-    it before 2.29.0, taken; else one filed from the founder's last message and taken. A file a card
-    waiting in `next` or `paused` names by its own path is left to it (card 0167). Its own cards are
-    the ones it holds, closed and paused, under any id it has had (#131, #220, #264): a file one
-    of them names is on the board. A file whose content the trunk already holds is no work of
-    this branch's (#106).
-
-    "Scope drift" and "Nothing on the board says this session is working" refused the finish
-    instead, 18 times in thirty days, and each was answered by putting the files on a card. The
-    board needed the files on a card, not the refusal (decision 0144).
+    Which card: the one it holds that answers for this tree (`plan.answering`), none where it
+    holds several and not exactly one answers; holding none, the one its turn pauses; else one
+    a founder's message opened before 2.29.0, taken; else one filed from the founder's last
+    message, taken. A file a waiting card names by path is left to it (card 0167). Its own cards
+    are held, closed and paused, under any id it has had (#131, #220, #264). A file whose content
+    the trunk holds is no work of this branch (#106). Replaces refusals that were always
+    answered by doing exactly this (decision 0144).
     """
     from claude_bestpractice import plan
 
@@ -541,11 +468,10 @@ def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
 
     card = plan.opened_for(ctx, opener)
     if card is None:
-        # What the founder last said that is work, by the rule that opens a card from their
-        # message; a question or a remark titles nothing (#256). Read through the one reader of
-        # their words: a statement an older version kept can still hold a harness block (#441),
-        # and be cut inside it.
-        # Its first line of words, never a paste's marker (`founder.words_of`, card 0150).
+        # What the founder last said that is work, by the rule that opens a card from their message;
+        # a question or remark titles nothing (#256). Read through the one reader of their words,
+        # since an older statement can hold a harness block (#441). Its first line of words, never a
+        # paste's marker (`founder.words_of`, card 0150).
         said = founder.strip_envelopes(rec.task_statement or "", stored=True)
         words = founder.words_of(said)
         title = words.splitlines()[0] if words and opens_a_card(said, rec.task_paths) \
@@ -563,22 +489,14 @@ def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list]:
         + [".claude/claude-bestpractice/", ".claude/"]
         + list(evidence.RUN_BYPRODUCTS)
     )
-    # Artifact globs are matched AS GLOBS. Truncating `reports/**/*.xml` to `reports`
-    # exempted every file under reports/ — so a repository whose source lives in
-    # `reports/api/` had its whole service made invisible: `changed` came back empty, the
-    # suite was never run, and Stop exited 0 in silence over a genuine regression. Same
-    # for `target/` and `test-results/`, which are ordinary directory names.
+    # Artifact globs are matched AS GLOBS: truncated to a prefix, `reports/**/*.xml` hid a whole
+    # service under `reports/api/`. `target/` and `test-results/` are ordinary names too.
     everything = changed_files(ctx, rec.baseline_commit)
     changed = evidence.material_changes(everything, exempt)
 
-    # A HEURISTIC must never be the reason a change list became empty. The explicit path
-    # exemptions are a deliberate statement that these files cannot break anything — a
-    # turn that only touched `.claude/` genuinely needs no test run, and demanding one for
-    # the gate's own bookkeeping is what teaches the agent the gate is noise.
-    #
-    # The glob and byproduct rules are guesses about directory names, and a wrong guess
-    # there hides real source. So when they are what emptied the list, run the suite:
-    # "I cannot tell what changed" must resolve to checking, never to certifying.
+    # A HEURISTIC must never be what emptied the change list. Explicit path exemptions are a
+    # deliberate statement (a `.claude/`-only turn needs no run); the glob and byproduct rules are
+    # guesses about names. When a guess emptied the list, run the suite.
     if not changed:
         by_path = [
             rel for rel in everything
@@ -592,19 +510,10 @@ def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list]:
 def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list, transcript_path: str = ""):
     """The card this session's turn ends by pausing, or None where it ends any other way.
 
-    A pause is a stop the founder asked for, or a blocker the session cannot clear, and it
-    claims nothing is finished. It was judged as a finish all the same: told to stop until
-    tomorrow over tests left red on purpose, a session was refused for the red suite, and
-    once it paused its card, refused again with "nothing on the board says this session is
-    working" and `claim` named to take the card back (#264).
-
-    Three facts make it one, each read off the disk. Nothing is held in `doing`: a card in
-    flight is work still claimed. Nothing was closed since the last turn ended: a closed
-    card is a finish, whatever else was paused. And no file in the diff was written after
-    the pause: such a write is work no card covers.
-
-    "The last turn" is this transcript's last settle (`subagents.settled_at`): a `claude -p`
-    child inherits the session id, and its settle on the shared record is not the chat's.
+    A pause claims nothing is finished, so it is not judged as a finish (#264). Three facts off
+    the disk: nothing held in `doing`; nothing closed since the last turn ended; no file in the
+    diff written after the pause. "The last turn" is this transcript's last settle
+    (`subagents.settled_at`), not a `claude -p` child's on the shared record.
     """
     from claude_bestpractice import plan
 
@@ -620,14 +529,10 @@ def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list, transcript
     return None if _written_since(ctx, changed, plan.moved_at(last)) else last
 
 
-# What Claude Code still runs for this session when its turn ends and will report back to it
-# when done: Stop's `background_tasks`, carried since 2.1.145. A background shell or a monitor
-# may never end — a dev server, `tail -f` — and one left running would spare every finish for
-# good, so only an agent's work counts.
-#
-# Not a teammate: Claude Code keeps an idle teammate's entry `running` for good
-# (anthropics/claude-code#85955), and one would have spared every finish of the session after it.
-# And only a status that says the work is under way: a missing or unknown one is no work at all.
+# What Claude Code still runs for this session and will report back: Stop's
+# `background_tasks` (since 2.1.145). Only an agent's work counts: a background shell may
+# never end. Not a teammate: an idle teammate stays `running` for good
+# (anthropics/claude-code#85955). A missing or unknown status is no work.
 _REPORTS_BACK = frozenset({"subagent", "workflow", "cloud session"})
 
 
@@ -708,15 +613,11 @@ def _why_the_pause_did_not_end_it(card) -> str:
 def _keep_the_pauses_agents(ctx, event, rec, card, chat: str) -> None:
     """At a pause this gate takes, keep the agents the pause would otherwise cost (decision 0082).
 
-    The founder asked for the work to stop, and an agent left running goes on spending tokens and
-    wakes the session with its report, while one stopped and started afresh loses what it had read.
-    So the pause is refused once while an agent of the session still works, naming `TaskStop`; and
-    each agent the session stopped since its last turn ended is written on the card, by id and
-    what it was sent to do, for a `SendMessage` to resume it with its own context.
-
-    Only a pause set down since that turn ended: under a card paused before it, the agents are
-    work the founder asked for since, and the stops are of those. That turn is this transcript's
-    (`subagents.settled_at`), never a `claude -p` child's settle on the shared record.
+    A running agent keeps spending and wakes the session; a stopped one restarted loses its
+    context. So the pause is refused once while an agent works, naming `TaskStop`; each agent
+    stopped since the last turn ended is written on the card by id and task, for a
+    `SendMessage` resume. Only a pause set down since that turn ended (`subagents.settled_at` of
+    this transcript, never a `claude -p` child's).
     """
     from claude_bestpractice import plan
 
@@ -810,14 +711,10 @@ def main() -> None:
     # From the moment this hook starts: a suite run it starts below is stopped for the founder's
     # message (#277), and after the turn for the session working again too.
     listening = founder.Listener(event.transcript_path, after_the_turn=after)
-    # The tree this session works in, which is not always the directory the harness hands
-    # us: Claude Code reports the tree once the session has `cd`-ed into it, but a session
-    # can still stand in the main checkout with its work in its own tree. Judging a turn
-    # there means judging a checkout this session was forbidden to write in and every
-    # sibling shares (#213). `working_context` only ever redirects to a tree this plugin
-    # provisioned for this session and git still has registered.
-    # Where the shell stands, which `working_context` may have looked past: a tree the Stop
-    # gate removes from under it leaves the shell nowhere (#271).
+    # The tree this session works in, not always the directory the harness hands us
+    # (`working_context` redirects only to a tree this plugin provisioned for this session that git
+    # still registers; #213). Where the shell stands is kept apart: a tree removed from under it
+    # leaves the shell nowhere (#271).
     shell = event.cwd or os.getcwd()
     ctx = worktree.working_context(hookio.repo(shell), event.session_id)
     cfg = config.load(ctx)
@@ -857,12 +754,9 @@ def main() -> None:
     rec = sessions.follow_the_branch(ctx, rec)
 
 
-    # stop_hook_active means "this turn already blocked once". It used to allow
-    # unconditionally, which made the gate fire EXACTLY ONCE per user turn: block, then
-    # every subsequent Stop in that turn passed with no verification, no unverified
-    # record, and leases still held. Proven in a live session — the escalation ceiling of
-    # four was unreachable past one. So the flag now bounds the LOOP, not the check:
-    # verification still runs, and only the escalation ceiling can end the turn.
+    # stop_hook_active means "this turn already blocked once". Allowing on it made the gate fire
+    # once per turn; it bounds the LOOP, not the check: verification still runs, and only the
+    # escalation ceiling ends the turn.
     blocked = _blocks(rec)
     everything, changed = _the_changes(ctx, rec, cfg)
     # Asked before the ceiling: a turn that ends on a pause is not a finish, and the ceiling
@@ -887,30 +781,19 @@ def main() -> None:
         _bump_blocks(ctx, rec, 0, transcript_path=event.transcript_path)
         sys.stderr.write("claude-bestpractice: finishing UNVERIFIED — continuation ceiling reached.\n")
         _allow(ctx, rec, cfg, opener, shell, transcript_path=event.transcript_path)
-    # A pull request this session opened and then walked away from. Checked before an empty
-    # change list lets the turn go, because the whole failure is a turn that ends with
-    # nothing left to do and a PR still sitting there — `changed` is empty in exactly that
-    # turn.
-    #
-    # Raised at most ONCE per pull request, and the hand-off is written before the block
-    # rather than after: a session that ignores this, crashes, or hits the escalation
-    # ceiling must not meet it again on its next Stop. One unignorable interruption is the
-    # entire budget. Past that the board carries it, which is what stops it being
-    # forgotten across sessions without wedging the one in front of us.
-    # Not while its agents work: a pull request handed off then is handed off before the work
-    # it carries is done, and "finished work" with none is work they are still finishing.
-    # A Stop that hands a pull request off runs the whole suite: the merge waits on its answer.
+    # A pull request this session opened and walked away from. Checked before an empty change
+    # list lets the turn go: that is exactly the turn it happens in.
+    # Raised at most ONCE per pull request, the hand-off written before the block, so ignoring,
+    # crashing or hitting the ceiling never meets it twice; then the board carries it. Not while
+    # its agents work: the work it carries is unfinished. A hand-off Stop runs the whole suite,
+    # since the merge waits on its answer.
     handing_off = False
     if cfg.manage_pull_requests and not at_work:
-        # Asked before the record is read, because a merge this gate did not perform is
-        # never recorded: merging from the website, from another clone, or with a shell
-        # line the tokeniser declined leaves the obligation OPEN forever, and the founder
-        # is then told to report a pull request that was merged and deleted days ago
-        # (#205). The trunk settles first. What it cannot see — a pull request GitHub merged
-        # through another branch's merge that names no number, its branch since moved on here —
-        # the Stop then asks GitHub about by number, at most once, one open numbered record the
-        # trunk left unsettled; only MERGED settles it (card 0124). A session start and the
-        # status line reconcile too, and never ask.
+        # Before the record is read: a merge this gate did not perform (website, another clone, an
+        # undeclined shell line) leaves the obligation OPEN (#205). The trunk settles first; then the
+        # Stop asks GitHub by number, at most once, about one open numbered record the trunk left
+        # unsettled, and only MERGED settles (card 0124). Session start and status line reconcile
+        # but never ask.
         pullrequest.reconcile(ctx, ctx.branch)
         pullrequest.ask_github_once(ctx)
         # A pull request opened in a call Claude Code put in the background left no number for
@@ -1008,33 +891,26 @@ def main() -> None:
     if cfg.require_task:
         from claude_bestpractice import plan
 
-        # The same fact decides both halves. While there is work the siblings cannot see,
-        # it belongs on a card; once there is none — nothing over the base branch, nothing
-        # uncommitted — the work has landed and the card that claimed it is owed a close.
-        # The ledger had no closing half at all before this: `complete` had one caller, the
-        # CLI, so a card left `doing` only if somebody remembered the command, and card
-        # 0050 in this repository sat there for four days over merged and tagged work.
+        # One fact decides both halves: while work is invisible to siblings it belongs on a card;
+        # once nothing is over the base branch or uncommitted, it has landed and its card is owed a
+        # close.
         landed = not _work_the_siblings_cannot_see(ctx)
         # Not while its agents work: the cards are closed once what they were sent to do is done.
         delivered = landed and not at_work
         if delivered:
-            # `pre-tool` closes the cards of a merge it gates itself, which is the ordinary
-            # route and costs no turn. This is every other one: a merge on the website, a
-            # branch fast-forwarded by hand, a push straight to a trunk. Nothing is
-            # inferred here — the condition above IS the delivery, so the files the session
-            # changed are the files the base branch now carries.
-            # Not a card the chat still works under in another tree or pull request.
+            # `pre-tool` closes the cards of merges it gates. This covers every other route (website,
+            # manual fast-forward, direct push): the condition above IS the delivery, so the session's
+            # changed files are what the base now carries. Not a card the chat still works under in
+            # another tree or pull request.
             from claude_bestpractice.gitctx import trunk
 
             plan.settle_delivered(
                 ctx, rec.session_id, everything, "the base branch",
                 pullrequest.still_carrying(ctx, rec.session_id, trunk(ctx).name, ctx.branch))
         else:
-            # What the session wrote that no card of its own names goes on its card, and the
-            # turn is not refused for it (decision 0144).
-            # Said to the founder where the turn ends, never queued for the session: its own inbox
-            # delivered it as another session's message, a turn spent on bookkeeping (card 0167).
-            # Kept until a Stop lets the turn end, which shows it (`_the_board_line`).
+            # What the session wrote that no card of its own names goes on its card, and the turn is not
+            # refused for it (decision 0144). Said to the founder where the turn ends, never queued for
+            # the session (card 0167); kept until a Stop lets the turn end (`_the_board_line`).
             with contextlib.suppress(Exception):
                 _keep_the_board_line(ctx, rec, _put_on_the_board(
                     ctx, rec, written, paused or unspared, opener))
@@ -1046,11 +922,9 @@ def main() -> None:
         # not finish it, and demanding its close sent the session to undo the reopen (#307).
         owed = [card for card in mine if not plan.untouched_since_reopened(ctx, card)]
         if owed and delivered:
-            # What the closure above could not account for: a card whose named files are
-            # not in this session's diff at all. Refused rather than noted, because a note
-            # is precisely the thing that was being forgotten — and the exit is `done` or
-            # `pause`, never a question put to the founder, who accepted this work when
-            # they accepted the merge (decision 0010).
+            # What the closure above could not account for: a card whose named files are not in this
+            # session's diff at all. Refused, not noted; the exit is `done` or `pause`, never a question to
+            # the founder, who accepted the work with the merge (decision 0010).
             problems.append(plan.closure_demand(owed))
 
     # A new dependency is one line to the session, once, and never what keeps the turn open.
@@ -1106,11 +980,8 @@ def main() -> None:
             verdict, cut_short = None, True
             narrowed = isinstance(spoke, evidence.CardsTestsStopped)
         except Exception as exc:  # noqa: BLE001 - deliberate: see below
-            # A crash inside verification used to escape into hookio.guard, which blocks
-            # WITHOUT touching the escalation counter — so one bad value in config.json
-            # blocked every Stop, in every session,
-            # in that repository, forever. Failing closed is right; failing closed with a
-            # frozen counter is a wedge, and a wedged founder uninstalls the plugin.
+            # A crash inside verification must count toward the escalation: escaping to hookio.guard
+            # blocks without touching the counter, wedging every Stop on one bad config value.
             verdict = evidence.Verdict(
                 False,
                 f"claude-bestpractice could not verify this turn: {type(exc).__name__}: {exc}\n"
@@ -1120,25 +991,15 @@ def main() -> None:
         if verdict is None:
             pass
         elif not verdict.ok:
-            # Before blaming the session, ask whether the failure is even about its change:
-            # a shared checkout three commits behind failed four tests that were green on
-            # the trunk, and the gate called the suite red on work that was already merged
-            # (#217, #220). Appended to the refusal rather than replacing it — nothing here
-            # has observed the trunk's suite, so this says what it knows and blocks anyway.
+            # Before blaming the session, ask whether the failure is about its change (a lagging tree,
+            # #217, #220). Appended, not replacing: the trunk's suite was not observed, so it still blocks.
             problems.append(verdict.reason + evidence.not_this_trees_code(
                 ctx, evidence.failing_files(ctx, verdict), changed))
             owed_by_a_finish = True
-            # A red suite is everyone's problem: the board tells them "fix it before new
-            # work", but the board is injected once at session start, so a session already
-            # running builds on top of the break for hours without ever being told.
-            #
-            # Unless the run that failed shared its database with a neighbouring tree, in
-            # which case it is not yet everyone's problem — it is not yet known to be a
-            # problem at all. This message reaches every live session at once and reads as
-            # a hard stop, and one run in a hand-made worktree on the shared database sent
-            # it to ten of them over a suite that passed on the same commit in an isolated
-            # tree (#182). The record is still written and this session is still refused;
-            # what waits is the broadcast, until a run nobody could perturb confirms it.
+            # A red suite is everyone's problem, and the board is injected only at session start, so live
+            # sessions are told now. Unless the failing run shared its database with a neighbouring tree
+            # (#182): the record is written and this session refused, but the broadcast waits for a run
+            # nobody could perturb.
             entry = None if narrowed else evidence.red(ctx)
             if entry and not entry.get("shared_with"):
                 inbox.broadcast(
@@ -1154,11 +1015,9 @@ def main() -> None:
             unverified_reason = verdict.reason
 
     if cut_short:
-        # The founder typed while the suite ran, and their message waited for this hook: five
-        # minutes of pytest and a minute of jest before `+merge` was read (#277). Stopped, the
-        # run says nothing about the work, so nothing is recorded but that it was cut short,
-        # which a merge reads as no green. With nothing else to say, the turn is theirs now.
-        # A stopped run of the card's tests was never the suite's, and is recorded as nothing.
+        # The founder typed while the suite ran, and the message waited for this hook (#277). A
+        # stopped run says nothing about the work: only that it was cut short is recorded, which a
+        # merge reads as no green. A stopped run of the card's tests is recorded as nothing.
         if not narrowed:
             evidence.record_cut_short(ctx, list(cfg.test_command or ()))
         if not problems:

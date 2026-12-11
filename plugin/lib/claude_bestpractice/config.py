@@ -39,50 +39,33 @@ _TEST_RUNNERS: list[tuple[str, str, list[str]]] = [
     ("Makefile", "make", ["make", "test"]),
 ]
 
-# How much the founder is in the loop. Advisory by construction — no matcher can tell
-# "asked a necessary question" from "asked because asking is easier than finding out" —
-# so this is injected as context rather than enforced, and it is labelled as such.
+# How much the founder is in the loop. Advisory by construction (no matcher tells a necessary
+# question from a lazy one), so it is injected as context, labelled as such.
 #
-#   vibecode  the agent does everything it can do itself: finds credentials in the
-#             environment, reads the PR, searches the web, decides. The founder is shown
-#             outcomes — numbers, a preview, a working feature — and never the diff.
+#   vibecode  the agent does everything it can itself: finds credentials in the environment,
+#             reads the PR, searches the web, decides. The founder sees outcomes, never the diff.
 #   pair      the agent proposes before acting on anything structural.
 AUTONOMY = ("vibecode", "pair")
 
 @dataclass
 class Config:
-    # Whether this plugin enforces anything at all here. Off and every gate stands down —
-    # the blocking ones silently, on the same turn, without waiting for a restart.
-    #
-    # It exists because "off" has to mean off. A founder who had asked for the plugin to be
-    # switched off for a project watched the worktree gate keep refusing writes and keep
-    # provisioning trees for the rest of the session, with `claude-bp set require_worktree
-    # off` refusing them from inside the session that was being blocked (#215). A gate with
-    # no reachable door is one that gets uninstalled, and an uninstalled gate enforces
-    # nothing at all — which is strictly worse than one the founder can silence in a line.
-    #
-    # Their word, never the session's: this file is on `PROTECTED_STATE`, so the party being
-    # gated cannot write it, and `claude-bp set` refuses until they have said the line.
+    # Whether this plugin enforces anything here. Off: every gate stands down, the blocking ones
+    # on the same turn, without a restart. "Off" must mean off: a gate with no reachable door gets
+    # uninstalled (#215). The founder's word only: this file is on `PROTECTED_STATE`, and
+    # `claude-bp set` refuses until they have said the line.
     enabled: bool = True
     test_command: list[str] = field(default_factory=list)
-    # One suite per PATH, for the repositories that have more than one. A mobile app and a
-    # backend in one tree are two suites, and the backend's says nothing about the app: a
-    # branch touching nothing under `backend/` was refused four times over a backend test
-    # that failed for the state of a local database, while the jest run that did cover the
-    # change was invisible because the gate knew exactly one command (#206).
+    # One suite per PATH, for repositories with more than one: a backend's suite says nothing
+    # about the mobile app beside it (#206).
     #
     #   "test_commands": {"mobile/": "npx jest --ci", "backend/": "make test"}
     #
-    # `test_command` above stays what answers for everything no entry here claims.
+    # `test_command` above answers for everything no entry here claims.
     test_commands: dict[str, Any] = field(default_factory=dict)
-    # Whether a subproject carrying a runner AND test declarations of its own counts as a
-    # suite without being named above. On, because this file exists to correct a detection
-    # rather than to have one — but it is an inference about somebody's repository layout,
-    # and an inference the founder cannot switch off is one they have to live with.
-    #
-    # Off is the STRICTER setting: the repository-wide command then answers for everything,
-    # which is what happened before suites existed. That direction is why this is not an
-    # evidence key — a session has nothing to gain by asking for it.
+    # Whether a subproject with its own runner AND test declarations counts as a suite without
+    # being named above. On, but it is an inference about the layout, so the founder can switch
+    # it off. Off is STRICTER (the repository-wide command answers for everything), so this is
+    # not an evidence key: a session gains nothing by asking for it.
     detect_suites: bool = True
     # Paths the gate's own run skips. Lives HERE, not in pytest.ini: this file is refused
     # to the session by `pre-tool`, so the list is the founder's, while `addopts` in a
@@ -114,35 +97,23 @@ class Config:
     worktree_setup: list[str] = field(default_factory=list)
     leases_enabled: bool = True
     lease_ttl_seconds: float = 1800.0
-    # Off. A ceiling on tool calls catches DURATION, and a runaway is a SHAPE. By count alone an
-    # eleven-hour measuring session is indistinguishable from a loop, so the ceiling only ever
-    # fired on the wrong one, and when it fired it refused everything including the read that
-    # would have shown the result.
-    #
-    # Kept as a key rather than deleted: somebody may want a ceiling, and a number they
-    # chose is a different thing from a number this plugin invented. Any value above zero
-    # enforces again.
+    # Off. A tool-call ceiling catches DURATION, and a runaway is a SHAPE: by count, a long
+    # measuring session looks like a loop, and the ceiling refused even the read showing the
+    # result. Kept as a key so a founder can choose one; any value above zero enforces.
     max_tool_calls: int = 0
     require_worktree: bool = True
-    # A tree whose work is in the trunk and whose cards are all closed removes itself, on
-    # the turn that finishes it. On, because the founder asked for it in those terms — "так
-    # ничего мы не теряем и меня не будет тыркать она с разрешением" — and because the rule
-    # that said to do it by hand was already written and still left fifteen of thirty-eight
-    # trees standing over a merged pull request (#220). Off leaves the tree and the naming
-    # line that reports it.
+    # A tree whose work is in the trunk and whose cards are all closed removes itself, on the turn
+    # that finishes it. On, at the founder's request; a rule to do it by hand left trees standing
+    # (#220). Off leaves the tree and the line naming it.
     remove_finished_trees: bool = True
-    # A background session of this repository that is done, or never got a prompt, two hours
-    # after it finished is handed to `claude rm` at a session start. That keeps the conversation
-    # in `claude --resume` and refuses what is unsafe (card 0217, #532). fuddy held nine in the
-    # Sessions pane until each was removed by hand. Off leaves them listed; `claude-bp sweep`
-    # still removes them when asked. Its own switch: a founder who keeps trees is not assumed to
-    # want the Sessions list full.
+    # A background session of this repository that is done, or never got a prompt, is handed to
+    # `claude rm` at a session start two hours after it finished; the conversation stays in
+    # `claude --resume`, and unsafe removals are refused (card 0217, #532). Off leaves them listed;
+    # `claude-bp sweep` still removes them. Separate from tree removal on purpose.
     remove_finished_background_sessions: bool = True
-    # Hours a branch may carry commits with no pull request before the board names it. Half
-    # a day: long enough that work in progress is not nagged about, short enough that it is
-    # still the same day somebody could say what the branch was for. A branch found at 126
-    # commits behind the trunk, fixing something that had since been fixed twice, is what
-    # this exists to prevent (#220). Zero switches the line off.
+    # Hours a branch may carry commits with no pull request before the board names it. Half a
+    # day: work in progress is not nagged, and it is still the same day someone can say what the
+    # branch was for (#220). Zero switches the line off.
     branch_without_pr_hours: float = 12.0
     # Days an open pull request may go without movement before the board names it. Seven,
     # because three sat for a month on the reporting repository and nothing anywhere said
@@ -156,14 +127,11 @@ class Config:
     # Work that changed files while the ledger says nothing is in flight. Same shape as
     # every other Stop demand: satisfied once per session, then never seen again.
     require_task: bool = True
-    # Tool calls a session may make before the Stop gate asks it, once, for what only
-    # this window knows — the dead end it ruled out, the thing it learned that the diff
-    # does not say. Counted on our own record rather than estimated from the transcript,
-    # whose format is documented as internal. Forty is a judgement and says so: below it
-    # a session has nothing to hand forward and being asked anyway teaches it that this
-    # plugin is noise; far above it the ask arrives after the compaction it exists to
-    # beat. The cost of the wrong number is one turn, once, and never a failed record —
-    # the ask is feedback, not a refusal. Zero switches it off.
+    # Tool calls a session may make before the Stop gate asks it, once, for what only this window
+    # knows (ruled-out dead ends, lessons the diff does not show). Counted on our own record, not
+    # the transcript (internal format). Forty is a judgement: below it there is nothing to hand
+    # forward; far above, the ask arrives after the compaction. It is feedback, never a refusal.
+    # Zero switches it off.
     notes_after_calls: int = 40
     block_unfinished_work: bool = True
     autonomy: str = "vibecode"
@@ -173,31 +141,18 @@ class Config:
     # by default: filing uses the installer's own credentials and posts publicly under
     # their name in a repository they do not own.
     report_defects: str = "local"
-    # Test directories are exempt because THIS PLUGIN demands the test. Without them the
-    # scope-drift check and the evidence gate deadlock on the most ordinary task there is:
-    # "fix the discount handling in src/billing.py" — the agent fixes it, writes the test
-    # the Stop gate requires, and is blocked for touching a file the task did not name.
-    # Four blocks, then an UNVERIFIED finish, then a permanent `outcome: failed` attempt
-    # filed against work that was correct, tested and green. On a first task, unprompted.
-    #
-    # An earlier round exempted the ARTIFACT (junit.xml) and not the test SOURCE that
-    # produces it, which is why the README already boasts of fixing this deadlock while
-    # the deadlock was still there.
-    #
-    # From scope drift ONLY. Read as "cannot break anything" too, this list let a turn
-    # whose whole diff was a failing test finish without the suite being run at all;
-    # `evidence.material_changes` now never lets a test directory hide a change.
+    # Test directories are exempt because THIS PLUGIN demands the test: otherwise writing the
+    # required test outside the task's named files trips scope drift. From scope drift ONLY:
+    # `evidence.material_changes` never lets a test directory hide a change from the suite.
     exempt_paths: list[str] = field(
         default_factory=lambda: [
             ".claude/", "docs/", "README.md", "CHANGELOG.md",
             "tests/", "test/", "spec/", "__tests__/",
         ]
     )
-    # This project's own ways to ship to production, by the name a line runs them under: a
-    # make target, a script, a package script. Each needs the founder's `+release` as
-    # `vercel --prod` does. A name is all a gate can read about a project's script, and
-    # `make mobile-ota` and `deploy_standalone.sh` name neither a deploy tool nor
-    # production, so both shipped to every user with no word asked.
+    # This project's own ways to ship to production, by the name a line runs them under (make
+    # target, script, package script). Each needs the founder's `+release`, as `vercel --prod`
+    # does: a project script's name says neither deploy nor production.
     release_commands: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -291,14 +246,9 @@ def _npm_has_test(root: Path) -> bool:
 def _has_tests(root: Path) -> bool:
     """Python test FILES, not merely a directory named `test`.
 
-    A directory called `test` or `tests` says nothing about language. Jekyll, gson and
-    guzzle each have one and none of them is Python, and matching on the name alone baked
-    `python3 -m pytest -q` into a Ruby project's pre-push hook. pytest exits 5 for "no
-    tests ran", so every push out of that repository was refused — permanently, over a
-    command naming no file in it. Found by installing into eleven real repositories and
-    pushing from each.
-
-    A Python test is what its runners collect (`testcount.a_test_path`) declaring a test.
+    A `test` directory says nothing about language (Jekyll, gson, guzzle), and pytest exits 5 on
+    "no tests ran", which refused every push of a non-Python repository. A Python test is what
+    its runners collect (`testcount.a_test_path`) declaring a test.
     """
     from . import testcount
 
@@ -357,15 +307,9 @@ _BOOL_WORDS = {
     "on": True, "off": False,
 }
 
-# Keys that decide whether a finish is verifiable, which is the one thing a blocked
-# session has a motive to change. No command writes them: `test_command` is detected from
-# the project, and where detection is wrong the founder edits `config.json`, which is on
-# `PROTECTED_STATE` and therefore theirs alone.
-#
-# This comment used to name `claude-bp ci` as their owner. That command cannot set them —
-# its verbs are fixed and none of them writes config — and the claim had been copied into
-# two refusals, so a session told to make finishing verifiable was handed a command that
-# errors, by three different messages. Say what is true or say nothing.
+# Keys that decide whether a finish is verifiable, which a blocked session has a motive to
+# change. No command writes them: `test_command` is detected, and where wrong the founder edits
+# `config.json`, which is on `PROTECTED_STATE`. (`claude-bp ci` cannot set them; do not name it.)
 EVIDENCE_KEYS = {"test_command", "test_commands"}
 
 # The founder's own words, captured by the hook that reads them and stored where no
@@ -383,11 +327,10 @@ PUSH_GATE = "pre_push"
 # stops every apply after it (decision 0117), so only `global_defaults off` from them opens it.
 GLOBAL_DEFAULTS = "global_defaults"
 
-# The clone's profile (decision 0197): `full`, everything this plugin does, or `lite`, its
-# orchestration without what costs time on every call and every Stop. In Tier B, one file for every
-# tree of the clone, so a branch checkout cannot flip it and an older plugin, which never reads it,
-# works as full. Switched by `claude-bp profile lite|full` on the founder's line `profile lite` or
-# `profile full`, read by `_stand_ins` as one more switch.
+# The clone's profile (decision 0197): `full`, everything, or `lite`, orchestration without
+# what costs time on every call and Stop. Tier B, one file per clone, so a branch checkout
+# cannot flip it and an older plugin works as full. Switched by `claude-bp profile lite|full`
+# on the founder's line `profile lite` or `profile full`, read by `_stand_ins` as a switch.
 PROFILE_FILE = "profile.json"
 PROFILE = "profile"
 LITE = "lite"
@@ -404,23 +347,14 @@ _SWITCH = re.compile(
 )
 
 
-# The half for keys whose value is neither a word nor a number: a list of paths, or one
-# name out of an enumerated set. Six settable keys are of those types, and for every one
-# of them the refusal printed a line this reader could not read back. The founder wrote
-# `worktree_setup ['bash', 'infra/scripts/worktree_db_init.sh']` verbatim, restarted the
-# window, wrote it again — and the gate asked a third time, with the same line (#166).
-#
-# Anchored to a whole line, because there is no closed set of values to recognise here:
-# the value is whatever the founder was asked to repeat, so it is the LINE that has to be
-# theirs. That looseness costs nothing, because recording a request is not the switch —
-# `claude-bp set` still refuses unless the value it is being asked to write is the value
-# on that line. A stray sentence therefore authorises a change nobody would attempt.
-#
-# The key has to START the line, after nothing but the marks a list wraps a line in. Our
-# own refusal quotes the line mid-sentence ("Ask them, and one line back is enough: …"),
-# and a founder pasting that refusal back is showing it, not saying it. The marks that end a
-# sentence are left after the value, where the founder's reader sees them: `report_defects
-# auto?` asks.
+# Keys whose value is a list of paths or one name of an enumerated set: the refusal printed
+# lines for them that this reader could not read back (#166).
+# Anchored to a whole line, since there is no closed set of values: the LINE has to be
+# theirs. Loose is safe: `claude-bp set` still refuses unless asked to write exactly the value
+# on that line.
+# The key must START the line, after only list-wrapping marks: our refusal quotes it
+# mid-sentence, and pasting the refusal back is showing it, not saying it. Sentence-ending
+# marks after the value stay, where the founder's reader sees them: `report_defects auto?` asks.
 _SWITCH_LINE = re.compile(
     r"(?im)^(?P<lead>[ \t*\-]*)(?P<key>[a-z][a-z_]{3,31})[ \t]*(?::|=|[ \t])[ \t]*"
     r"(?P<value>\S[^\n]*?)(?P<end>[.!?…;\s]*)$"
@@ -486,14 +420,11 @@ def _stand_ins(text: str) -> tuple[str, list[tuple[str, str]]]:
 def switches_in(text: str) -> dict[str, str]:
     """Config switches the founder asked for IN THEIR OWN MESSAGE. Usually empty.
 
-    Read by the reader a grant is read by (`approvals_in`): outside anything quoted, in a
-    sentence that does not ask, in a clause that does not withhold it. And the switch has to
-    BE that clause. Unlike `+merge` it carries no mark of its own — `enabled off` is two
-    words of prose as well — so inside a sentence it is a sentence about the switch («I think
-    enabled off would be bad»), and our own refusals, which print it mid-sentence, are read
-    as what they are (decision 0006: the literal, never their prose).
-
-    The caller hands this the founder's words and nothing else (`founder.switches_said`).
+    Read as grants are (`approvals_in`): outside quotes, in a sentence that does not ask, in a
+    clause that does not withhold. And the switch must BE that clause: unlike `+merge` it has no
+    mark of its own, so inside a sentence it is prose about the switch, as are our own refusals
+    that print it (decision 0006). The caller passes only the founder's words
+    (`founder.switches_said`).
     """
     stood, literals = _stand_ins(text)
     found: dict[str, str] = {}
@@ -511,22 +442,16 @@ def _a_switch(key: str) -> bool:
     return key in (PUSH_GATE, GLOBAL_DEFAULTS) or (key in _EXPECTED and key not in EVIDENCE_KEYS)
 
 
-# The founder's acceptance of work, in the same store and on the same terms as a switch:
-# a literal this plugin printed for them to repeat, recorded from THEIR message where no
-# session can write it, and consumed on use.
-#
-# Four of them, because they authorise different things. `+merge` says a branch has been
-# looked at and may land — the assistant then opens, checks and merges on its own, which
-# is the whole point. `+release` says one promotion to production may happen, `+migration`
-# one destructive statement. Each is spent immediately, so none can become a standing grant.
-# A change to a frozen test needs no word: a reviewer judges it (decision 0165). `+nopr` grants
-# nothing: it stands down the Stop gate's demand for a pull request on the branch the chat
-# was on when it was said, and is kept by that chat (decision 0128).
-#
-# Read where the founder writes it, in a sentence of theirs as on a line of its own, and as
-# many of them as they send in one message (decision 0047). Nothing the model writes reaches
-# this: only the founder's own turns pass through `prompt-capture`, and only their own answer
-# to a dialog through `pr-opened` (decision 0094).
+# The founder's acceptance of work, stored as a switch is: a literal printed for them to
+# repeat, recorded from THEIR message where no session can write it, consumed on use.
+# `+merge`: a branch may land (the assistant then opens, checks and merges alone). `+release`:
+# one promotion to production. `+migration`: one destructive statement. Each is spent at once,
+# never a standing grant. A frozen-test change needs no word: a reviewer judges it (decision
+# 0165). `+nopr` grants nothing: it stands down the pull-request demand on the branch the chat
+# was on, kept by that chat (decision 0128).
+# Read in a sentence of theirs or on a line of its own, as many as one message sends
+# (decision 0047). Nothing the model writes reaches this: only the founder's turns through
+# `prompt-capture`, and their own dialog answers through `pr-opened` (decision 0094).
 APPROVE_MERGE = "approve:merge"
 APPROVE_RELEASE = "approve:release"
 APPROVE_MIGRATION = "approve:migration"
@@ -536,22 +461,13 @@ APPROVE_NOPR = "approve:nopr"
 # each of them, once, rather than whichever merge came next (`pullrequest.accept_merges`).
 MERGE_POOL = "approve:merge:pool"
 
-# A SYMBOL, not the word "ok". The literal was `merge ok`, and the founder of this
-# repository writes Russian — so the most natural thing they could say, «мерджи», opened
-# nothing, and the refusal answered by asking them to say it in English instead. Adding
-# Russian words was the obvious repair and is the wrong one: мерж, мердж, смержи, мержим,
-# and every form missed is a refusal in the face of somebody who is certain they allowed
-# it (#147). `+` carries no language. The nouns stay because they are already the words
-# spoken in both — «мерж», «релиз», «миграция» are these words.
-#
-# A token of its own: `+merge` and not `+merged`, `a+merge` or `C++merge`. And not the end of
-# a name the session chose: «удали ветку feat/+merge» granted a merge, and so did `PATH=+merge`
-# and a file called `docs/+merge` in a line of this plugin's the founder pasted back. A colon
-# or a full stop in front ends a clause before this is asked, and «итог: +merge» is the word.
-#
-# The words, each after its `+`, and what each allows: the one list every reader of them is built
-# from (`_TOKEN`, `_ONLY_TOKENS`, the transcript's `founder._A_LITERAL`). Spelled again in each,
-# a word added to one reader would be heard as a turn and missed when sent mid-turn (#453).
+# A SYMBOL, not a word: `+` carries no language, so the founder need not phrase a grant in
+# English or in one of many Russian inflections (#147). The nouns are the same in both.
+# A token of its own: not `+merged`, `a+merge`, `C++merge`, nor the end of a path or assignment
+# (`feat/+merge`, `PATH=+merge`). A colon or full stop before it ends a clause first, so
+# «итог: +merge» is the word.
+# The words and what each allows: the one list every reader is built from (`_TOKEN`,
+# `_ONLY_TOKENS`, `founder._A_LITERAL`), so no reader misses a word another hears (#453).
 _APPROVAL_KEYS = {
     "merge": APPROVE_MERGE,
     "release": APPROVE_RELEASE,
@@ -600,13 +516,9 @@ def approvals_in(text: str) -> dict[str, str]:
     """Acceptances the founder gave IN THEIR OWN MESSAGE. Usually empty.
 
     Each token counts in a clause of theirs that does not withhold it (`_WITHHELD`), in a
-    sentence that does not end in a question, outside anything quoted (`_QUOTED`).
-
-    The caller is responsible for handing this the founder's words and nothing else. A
-    grant is the one thing in this plugin that the gated party must never be able to
-    write, and the plugin's own voice reaches the prompt reader as an ordinary user turn
-    — that road produced #106, #118, #166 and v1.52.0, each time on the task statement.
-    Here it lands on the grant, which is decision 0008 inverted by the plugin itself.
+    sentence not ending in a question, outside anything quoted (`_QUOTED`). The caller must pass
+    the founder's words only: a grant is the one thing the gated party must never be able to
+    write, and the plugin's own voice reaches the prompt reader as a user turn (decision 0008).
     """
     found: dict[str, str] = {}
     for clause in _clauses_said(_unquoted(text)):
@@ -649,20 +561,15 @@ def approved(ctx: GitContext, key: str) -> bool:
     return asked_for(ctx, key) is not None
 
 
-# How long a gate lets the founder's word land before refusing without it. Their message can
-# reach the session before `prompt-capture` has recorded it: twice in a row the first merge
-# after `+merge` was refused as unaccepted and the same merge seconds later went through,
-# with nothing said in between, and each time the session asked the founder for the word
-# again (#232). Only a call that would otherwise be refused pays it, and it stays well inside
-# the fifteen seconds the harness gives `pre-tool`, past which the call would go through
-# unjudged.
+# How long a gate waits for the founder's word before refusing without it: the message can
+# reach the session before `prompt-capture` records it (#232). Only a call otherwise refused
+# pays it, well inside the fifteen seconds the harness gives `pre-tool`, past which the call
+# goes through unjudged.
 ACCEPTANCE_GRACE = 5.0
 
-# Shortens that wait, and cannot lengthen it. A refusal the suite provokes paid the full
-# five seconds for a word nobody was going to send: about four of the fourteen minutes of
-# `make check`, and five seconds of every `claude-bp doctor`. Shorter only ever refuses
-# sooner, so a session that set it would gain nothing; longer would run `pre-tool` past the
-# harness's timeout, where the call goes through unjudged, so it is not accepted.
+# Shortens that wait and cannot lengthen it (the suite's provoked refusals paid it in full).
+# Shorter only refuses sooner, so a session gains nothing; longer would pass the harness's
+# timeout, where the call goes through unjudged.
 GRACE_ENV = "CLAUDE_BESTPRACTICE_ACCEPTANCE_GRACE"
 
 
@@ -800,14 +707,9 @@ def spell(value: Any) -> str:
 def is_only_a_switch(text: str) -> bool:
     """Is this message nothing but the founder's word on a gate?
 
-    `worktree_setup bash infra/scripts/worktree_db_init.sh` is a key and a value. It is
-    not a statement of work in any project — but it is long enough and it names a path,
-    so it became the session's task, the title of a board card, and the sentence every
-    scope-drift refusal quoted back (#166). Both readers see the line; only one keeps it.
-
-    Only recognised keys are struck out. Every English instruction begins with a word and
-    continues with others — "update the parser first" has the shape exactly — so a rule
-    that blanked any key-shaped line would swallow the statements it exists to protect.
+    A key-and-value line is not a statement of work, but it looked like one and became the task
+    (#166). Only recognised keys are struck: any instruction has a key-like shape ("update the
+    parser first"), so blanking key-shaped lines would swallow real statements.
     """
     stood, literals = _stand_ins(text)
     return bool(literals) and not _ONLY_MARKS.sub("", _STOOD_IN.sub("", stood))
@@ -867,11 +769,9 @@ def _as_number(value: Any) -> float | None:
         number = float(value)
     except (ValueError, OverflowError):
         return None
-    # Finite, or not a number at all. `"inf"`, `"nan"` and `1e999` all parse as floats, and
-    # the first whole-number key handed one raised — `int(inf)` is an OverflowError — inside
-    # the reader every gate calls first, so every tool call was refused. Where nothing
-    # raised it was quieter and no better: an infinite lease never expires, and NaN
-    # compares false with everything, so a sweep asked "is this above zero" read it as off.
+    # Finite, or not a number: `"inf"`, `"nan"` and `1e999` parse as floats, `int(inf)` raises inside
+    # the reader every gate calls first, an infinite lease never expires, and NaN compares false
+    # with everything.
     return number if math.isfinite(number) else None
 
 
@@ -950,18 +850,12 @@ _MAIN_CHECKOUT: dict[str, Path | None] = {}
 def founders_tree(ctx: GitContext) -> Path:
     """The checkout whose config and settings speak for every tree of this clone.
 
-    The main one, from whichever tree is asking, as `plan.plan_dir` already resolves it.
-    A worktree's copy of `config.json` is its branch's snapshot, and `settings.local.json`
-    is in no branch at all, so the founder's word — an edit not yet committed, a `claude-bp
-    set`, the local switch — is only ever in the main checkout. Read per tree, `enabled off`
-    stood the plugin down there and nowhere a session was working, because sessions work
-    in worktrees by default, and the founder's `test_command` gave way to a detected one
-    in the Stop gate the same way. The harness reads the local settings file from the main
-    checkout for the same reason.
-
-    `git worktree list` names the git directory itself as the main tree of a bare clone and
-    of one made with `--separate-git-dir`. Neither is a checkout, so there the tree asking
-    is the tree that answers.
+    The main one, from whichever tree asks, as `plan.plan_dir` resolves it: a worktree's
+    `config.json` is its branch's snapshot and `settings.local.json` is in no branch, so the
+    founder's uncommitted edits, `claude-bp set` and the local switch live only in the main
+    checkout (the harness reads local settings there too). For a bare clone or
+    `--separate-git-dir`, `git worktree list` names the git directory, which is no checkout, so the
+    asking tree answers.
     """
     # The main checkout asking is its own answer: no subprocess, and the right answer even
     # where the listing would name a separate git directory instead of it.
@@ -1023,11 +917,10 @@ def is_set(ctx: GitContext, key: str) -> bool:
     return isinstance(raw, dict) and key in raw
 
 
-# Keys of a feature that is gone, read past in silence: an old config.json still holds them, and
-# the file is the founder's, committed, so no repair rewrites it (a rewrite left it ` M` in every
-# tree). `loop_detect` went with the cycle detector (card 0107), `artifact_globs` with reports
-# read as runs (card 0104), `witness_timeout_seconds` with the configurable ceiling (#158), the
-# Stop refusals' switches with decision 0144, the stage's with 0143, the cut gates' with 0145.
+# Keys of a feature that is gone, read past in silence: the founder's committed file is never
+# rewritten by a repair. `loop_detect` (card 0107), `artifact_globs` (card 0104),
+# `witness_timeout_seconds` (#158), the Stop refusals' switches (decision 0144), the stage's
+# (0143), the cut gates' (0145).
 RETIRED_KEYS = frozenset({
     "loop_detect", "artifact_globs", "witness_timeout_seconds",
     "compare_dependencies", "scope_drift_block",
@@ -1085,11 +978,9 @@ def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
 # marketplace name, which is the spelling `enabledPlugins` uses.
 PLUGIN_KEY = f"{PLUGIN}@{MARKETPLACE}"
 
-# Every key this plugin has been enabled under. Until 2.0.0 it was `claude-bestpractice`,
-# and Claude Code rewrites that key to the current one through the marketplace's `renames`
-# map in user, project and local settings, but never in managed settings, and never in a
-# file committed on a branch nobody has opened since. A `false` under the old key is still
-# the founder's switch, so it still switches the plugin off (decision 0029).
+# Every key this plugin has been enabled under. Before 2.0.0 it was `claude-bestpractice`;
+# Claude Code's `renames` map migrates user, project and local settings, never managed settings
+# or files on unopened branches. A `false` under the old key still switches it off (decision 0029).
 PLUGIN_KEYS = (PLUGIN_KEY, f"{MARKETPLACE}@{MARKETPLACE}")
 
 
@@ -1109,14 +1000,10 @@ PROJECT_SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 def disabled_for_project(ctx: GitContext) -> str:
     """The project settings file that switches this plugin off, or "" when none does.
 
-    The harness reads `enabledPlugins` when a session starts and keeps running the hooks it
-    already loaded, so a founder who switches the plugin off mid-session is refused by it
-    for the rest of that session — worktrees provisioned, writes blocked, and the switch
-    they just threw having no effect until they restart (#215). Nothing here can unload a
-    hook; what it can do is stand down when the answer is written down.
-
-    Asked of the main checkout first, where the founder throws it, and then of the tree
-    asking: a copy there is one the harness also reads for a session started in it.
+    The harness keeps running hooks it loaded at session start, so this lets them stand down
+    mid-session when the switch is written down (#215). The main checkout first, where the
+    founder throws it, then the asking tree, whose copy the harness reads for a session started
+    there.
     """
     for root in dict.fromkeys((founders_tree(ctx), ctx.worktree_root)):
         for rel in PROJECT_SETTINGS:
@@ -1173,15 +1060,10 @@ def save(ctx: GitContext, cfg: Config) -> Path:
 def set_key(ctx: GitContext, key: str, value: Any) -> Path:
     """Write one key into the founder's file, and leave every other key as they wrote it.
 
-    `claude-bp set` used to `save` the whole defaulted view: their `$comment` and every key
-    this version does not know were deleted, every default was pinned into a committed file
-    (`RETIRED_KEYS` reads past what it left), and the DETECTED `test_command` was
-    written in as if the founder had chosen it — an evidence key no command may set. On a
-    file that did not parse it wrote the defaults over it.
-
-    Raises ValueError, saying what is wrong, rather than write over a file it cannot read.
-    Their keys keep their order and a new one goes last, so the change reads as the one
-    they asked for.
+    Saving the whole defaulted view deleted `$comment` and unknown keys, pinned defaults
+    (`RETIRED_KEYS` reads past those), and wrote the DETECTED `test_command` as if chosen. Raises
+    ValueError, saying what is wrong, rather than overwrite an unparseable file. Key order is
+    kept and a new key goes last.
     """
     path = config_path(ctx)
     raw, broken = _read_config(path)

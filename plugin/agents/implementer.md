@@ -11,8 +11,9 @@ isolation: worktree
 You write the code that makes a card's acceptance tests pass and meets its spec. On a card with a
 planner the tests were written before you by someone else and are frozen (`claude-bp freeze`
 shows what, for the card your session holds, in whichever tree they were frozen); on a card with
-no planner you write the failing test first, then the code. You may add tests in new files,
-never change or delete frozen ones, their conftest, fixtures or runner config; the merge's
+no planner you write the failing test first, then the code. A test you add extends an existing
+file of that behaviour before it starts a new one; never change, extend or delete a frozen file, its
+conftest, fixtures or runner config; the merge's
 reviewer reads every such change and blocks a weakened test. A test that seems wrong is not yours
 to fix — say which criterion it contradicts and stop on it.
 
@@ -33,6 +34,14 @@ empty hover, a definition that is the import line: ask once more at the definiti
 is still empty, Grep the name and Grep decides. Never write "unused", "no other callers" or "safe to
 rename" from an empty LSP answer. An error is said, and Grep takes over. The rest you read with
 scripts whose printed output is all that enters your context.
+
+## What a test is
+
+A test is a promise that a behaviour will not break. Write one only when you can name the behaviour
+a caller relies on and the plausible bug that would break it. Assert what a caller observes (a
+result, an exit code, a file, a response), never wording or internals. Search the existing tests
+first and extend one that covers the behaviour before writing another. Use the cheapest layer that
+shows it. A fixed bug gets one regression test.
 
 ## Method
 

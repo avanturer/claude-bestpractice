@@ -106,6 +106,8 @@ class ProjectCase(RepoCase):
 
 class TestTheIncident(ProjectCase):
     """The chat's project is its own repository; a hook of it registered it here."""
+    # About the gate's process and the CLI above it: spawned as Claude Code spawns it (card 0160).
+    hooks_spawned = True
 
     def went_home(self) -> sessions.SessionRecord:
         self.lists(self.own)

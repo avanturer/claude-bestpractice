@@ -377,9 +377,18 @@ KEPT_DAYS = 14
 def _stop_file(ctx: GitContext, session_id: str, transcript_path: str) -> Path:
     """One file per (session id, transcript): a `claude -p` child inherits the chat's session id
     and keeps its own transcript, and its Stop lists none of the chat's agents."""
-    tag = hashlib.sha256(transcript_path.encode("utf-8", "replace")).hexdigest()[:12]
+    return _tagged_file(ctx, session_id, transcript_tag(transcript_path))
+
+
+def _tagged_file(ctx: GitContext, session_id: str, tag: str) -> Path:
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)[:120]
     return store.tier_b(ctx, STOPS_DIR, f"{name}-{tag}.json")
+
+
+def transcript_tag(transcript: str) -> str:
+    """What a transcript's kept Stop is filed under: a digest of its path, never a path to read
+    (`sessions.TRANSCRIPT` keeps it on a record). "" for no transcript."""
+    return hashlib.sha256(transcript.encode("utf-8", "replace")).hexdigest()[:12] if transcript else ""
 
 
 def note_the_stop(ctx: GitContext, session_id: str, tasks: object, at: float | None = None,
@@ -438,10 +447,17 @@ def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: flo
 def settled_at(ctx: GitContext, session_id: str, transcript_path: str) -> float:
     """When a turn of this transcript last settled (`note_settled`), under any id the chat has
     had; 0.0 where none has."""
+    return settled_under(ctx, session_id, transcript_tag(transcript_path))
+
+
+def settled_under(ctx: GitContext, session_id: str, tag: str) -> float:
+    """`settled_at` for the transcript whose `transcript_tag` is `tag`; 0.0 for no tag."""
     from . import sessions
 
-    kept = [_kept(ctx, identity, transcript_path).get("settled")
-            for identity in sessions.identities(ctx, session_id) | {session_id}]
+    found = [store.read_json(_tagged_file(ctx, identity, tag), default={}) if tag else {}
+             for identity in sessions.identities(ctx, session_id) | {session_id}]
+    kept = [body.get("settled") for body in found if isinstance(body, dict)
+            and transcript_tag(str(body.get("transcript") or "")) == tag]
     return max([float(at) for at in kept if isinstance(at, (int, float))], default=0.0)
 
 

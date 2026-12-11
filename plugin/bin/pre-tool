@@ -41,11 +41,10 @@ from claude_bestpractice.gitctx import GitError  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
-# What a session may not write or delete: each a file whose write or deletion lets a session SKIP
-# a check, where deleting anything else of the plugin's state only makes a gate run it again, since
-# no pass is ever taken from state (decisions 0013, 0141). The threat is an honest mistake, a
-# cleanup or a fix aimed at the wrong file, not an adversary. Tier A, in each tree and the main
-# checkout, by path from the tree's root:
+# What a session may not write or delete: each a file whose write or deletion lets a session
+# SKIP a check (deleting other plugin state only makes a gate re-run, since no pass is taken
+# from state; decisions 0013, 0141). Guards honest mistakes, not an adversary. Tier A, in each
+# tree and the main checkout, by path from the tree's root:
 GUARDED_TIER_A = {
     ".claude/claude-bestpractice/config.json": "the gate switches and the suites the founder named",
     ".claude/claude-bestpractice/slop-budget.json": "the slop ratchet's budget: raised, more passes",
@@ -116,11 +115,8 @@ def _protected_absolute(ctx) -> list:
 
 
 def _protected_state(relpath: str) -> bool:
-    # NOT lstrip("./") — that strips CHARACTERS, so it eats the leading dot of `.claude`
-    # and nothing ever matches. The check silently passed everything and the test that
-    # caught it was an end-to-end run, not the unit test, which is the whole lesson here.
-    # Compared without case: on a filesystem that keeps none, macOS's and Windows's default,
-    # `Config.json` is `config.json`, and written under that name it was nobody's to refuse.
+    # NOT lstrip("./"): that strips CHARACTERS, eating the dot of `.claude`.
+    # Case-insensitive: on macOS's and Windows's default filesystems `Config.json` is `config.json`.
     rel = relpath.replace("\\", "/").casefold()
     while rel.startswith("./"):
         rel = rel[2:]
@@ -141,11 +137,10 @@ def _protected_state(relpath: str) -> bool:
 # ---------------------------------------------------------------------------------------------
 # A guarded file named on a shell line (decision 0141).
 #
-# A word of the line, as bash hands it on, that resolves from where its command runs to a
-# guarded file or a directory holding one, in a command that does more than look. Words only:
-# a path the line builds at run time (a variable, `$(…)`, a brace, a pattern, code an
-# interpreter runs) is not seen, and is not meant to be. The gate stops the honest mistake that
-# names the file; it is not a sandbox.
+# A word of the line, as bash hands it on, resolving from where its command runs to a guarded
+# file or a directory holding one, in a command that does more than look. Words only: a path
+# built at run time (variable, `$(…)`, brace, pattern, interpreter code) is not seen. This
+# stops the honest mistake that names the file; it is not a sandbox.
 
 # Words that make a shell name a variable: what follows them is read as an assignment.
 _DECLARES = frozenset({"export", "local", "declare", "readonly", "typeset"})
@@ -171,11 +166,10 @@ _MODULES_AS_SPELLED = frozenset({"json", "json.tool"})
 _GIT_LOOKS = shellcmd.GIT_READS | {"add", "commit"}
 # Lines run inside lines past this depth are not read.
 _DEEPEST = 32
-# The ledger's command, and its verbs whose words are a card's text: a title, a done-when, a note,
-# the paths the work touches. None is a file it writes, and a card about the plugin's own records
-# names them: `claude-bp-plan add … --paths .claude/claude-bestpractice` was refused as a write
-# into the state (card 0176). `adopt` reads the documents it names and records which to ignore, and
-# is judged as any program is. The command's redirections are judged apart, as every command's are.
+# The ledger's command, and its verbs whose words are a card's text (title, done-when, note,
+# paths). None is a file it writes, and a card about the plugin's records names them (card
+# 0176). `adopt` reads the documents it names and is judged as any program. Redirections are
+# judged apart, as for every command.
 _LEDGER = "claude-bp-plan"
 _CARD_VERBS = frozenset({"add", "update", "park", "claim", "done", "pause", "resume", "reopen",
                          "show", "list"})
@@ -845,15 +839,11 @@ def _founders_state(ctx, absolute: list) -> list:
 
 
 
-# Promotion is the one-way door. Preview deploys stay free; rollback is fully automatic
-# precisely because its failure mode is returning to what already worked.
-#
-# Decided on the PROGRAM and what it was told to do, never on a flag wherever it appears.
-# `--prod` anywhere in a line refused `npm ci --production` and `pnpm install --prod`, which
-# install; `git grep -- --production`, which searches; a commit message mentioning the flag;
-# and `terraform plan` and `kubectl get` pointed at production, which change nothing. Each
-# went to the founder rather than to the session — and each spent their one `+release` on
-# the way through, so the real promotion after it was refused again.
+# Promotion is the one-way door; preview deploys stay free, and rollback is automatic because
+# it returns to what worked.
+# Decided on the PROGRAM and what it was told to do, never on a flag anywhere in the line:
+# `--prod` matched `npm ci --production`, `git grep`, commit messages and read-only
+# `terraform plan`/`kubectl get`, and each spent the founder's one `+release`.
 _PRODUCTION = re.compile(r"(?i)(?:^|[^a-z])prod(?:uction)?(?:[^a-z]|$)")
 
 # A project's own way to ship, named for it: `./deploy.sh --prod`, `npm run deploy --
@@ -1123,15 +1113,9 @@ def _holds_a_card(ctx, session_id: str, touched: list[str] | None = None) -> boo
     # what #368's reporter read it as.
     if plan.held_by(ctx, session_id):
         return True
-    # A card this session CLOSED counts. Closing is what the ledger asks for, and a gate
-    # that then says "nothing on the board says this session is working" punishes the
-    # session for doing it — the only way to stay quiet was to leave the card open until
-    # the session ended (#220).
-    #
-    # For the files it named and nothing else. Counted for any path, one closed card was a
-    # licence to write anything for the rest of the session without claiming another: the
-    # next card the founder filed was advertised as ready to start while this session was
-    # already writing it, which is the collision the board exists to prevent.
+    # A card this session CLOSED counts, for the files it named and nothing else: otherwise
+    # closing is punished, and counting it for any path licensed writing anything without a new
+    # card (#220).
     closed = plan.closed_by(ctx, session_id)
     return bool(touched) and all(
         any(plan.carried_by(card, [rel]) for card in closed) for rel in touched
@@ -1232,16 +1216,10 @@ def _owed_a_card(ctx, session_id: str, absolute: list[Path]) -> list[str]:
                               if not _bookkeeping(rel) and not gitpolicy.git_ignores(tree, rel)))
 
 
-# What a session is to do with a block from this plugin, said at the block itself
-# because that is the only place it is certainly read. The failure this closes was
-# watched repeatedly: a gate refuses, the session stops and tells the founder a plugin
-# is in its way, and the founder — who installed this so they would not have to read
-# any of it — is handed a question about a hook instead of the work they asked for.
-#
-# Both branches are real and the session is the one that can tell them apart. It has the
-# refusal, the call it was making and the repository in front of it; the founder has a
-# sentence in a chat window. So it decides, and it keeps working either way. The report's form
-# is `defects.HOW_TO_REPORT`, the one instruction every surface quotes (#436).
+# What a session does with a block from this plugin, said at the block because that is the
+# only place it is certainly read: the session decides (it has the refusal, the call and the
+# repository; the founder has a chat line) and keeps working either way, rather than handing
+# the founder a question about a hook. The report's form is `defects.HOW_TO_REPORT` (#436).
 REFUSAL_IS_YOURS = (
     "\n--\n"
     "  A GATE refused this, not the founder. Work out which it is before anything else: "
@@ -1296,14 +1274,10 @@ def remember_refusal(ctx, rec, reason: str) -> None:
 def deny_for_founder(ctx, rec, reason: str) -> None:
     """Refuse a call that genuinely waits on a person, and say nothing about resolving it.
 
-    An unapproved merge, a production deploy, a switch that is the founder's to set
-    (decision 0006). A session told to stop and report IS doing as it was told, so these
-    carry no standing instruction and leave no refusal for the Stop gate to ask about —
-    the one case where "tell the founder and stop" is the finish.
-
-    `ctx` and `rec` are taken and unused on purpose: every refusal in this file reads the
-    same at the call site, and the difference between the two kinds is the NAME rather
-    than an argument list a reader has to compare.
+    An unapproved merge, a production deploy, a switch that is the founder's (decision 0006).
+    Stopping to report IS the finish here, so no standing instruction and no refusal for the
+    Stop gate to ask about. `ctx` and `rec` are unused on purpose: every refusal reads the same
+    at the call site, and the NAME carries the difference.
     """
     del ctx, rec
     hookio.deny_tool(reason)
@@ -1350,37 +1324,23 @@ def proposed_content(event: hookio.HookEvent) -> str:
     return "\n".join(p for p in parts if p)
 
 
-# `> f`, `>> f`, `tee f`, `sed -i … f`, `cat … > f`. Deliberately generous: a path this
-# misses costs a missed lease, and a path it invents costs one spurious claim on a file
-# nobody else wanted.
-#
-# Quoted the way bash quotes: a backslash escapes the next character outside quotes and inside
-# double quotes, and nothing inside single ones. A double-quoted span ended at its first `"`,
-# escaped or not, so `ssh host "psql -c \"SELECT 1 WHERE x > now() - interval '40 minutes'\""`
-# read as a write to `now`, and a session querying production was asked for a card for it.
+# `> f`, `>> f`, `tee f`, `sed -i … f`, `cat … > f`. Deliberately generous: a missed path costs a
+# missed lease, an invented one a spurious claim.
+# Quoted as bash quotes: a backslash escapes the next character outside quotes and inside
+# double quotes, nothing inside single ones (an escaped `\"` must not end a double-quoted span).
 _QUOTED = re.compile(r"""\\.|'[^']*'|"(?:[^"\\]|\\.)*\"""", re.S)
 
-# A `>` that is half of an OPERATOR is not a redirect, and reading it as one invented a
-# write target out of a query. `select … where data @> '{"k":1}'` sent to psql was read as
-# a redirect and the board gate refused the call for "working on @" — a path nobody named,
-# in a command that writes no file at all (#205). Every language this founder ships has
-# one: `@>` and `<@` in SQL, `->` and `->>` in jsonb and C, `=>` in JS, `<>` in SQL, `|>`
-# in pipelines, `%>%` in R.
-#
-# `&>` is deliberately NOT in the exclusion: it is a real bash redirect of both streams.
-# The cost, stated: `--flag>out.txt` and `path/>out.txt` stop being read as writes. Both
-# are forms nobody writes, against a false target that blocked a real command.
+# A `>` that is half of an OPERATOR is not a redirect (#205): `@>` `<@` `<>` in SQL, `->` `->>` in
+# jsonb and C, `=>` in JS, `|>` in pipelines, `%>%` in R.
+# `&>` is NOT excluded: it is a real bash redirect of both streams. Cost: `--flag>out.txt` and
+# `path/>out.txt` are no longer read as writes.
 BASH_WRITE_TARGETS = re.compile(
     r"(?P<op>(?<![@<>=!~^|+:*%/-])>>?|\btee\s+(?:-a\s+)?)\s*(?P<path>[\"']?[\w./@+~${}-]+[\"']?)"
 )
 
-# `sed -i` writes its LAST argument; everything before it is the script, which looks
-# path-shaped enough (`s/x/y/`) to fool a single pattern.
-#
-# Only for a line the tokeniser declines. Otherwise `-i` is read from sed's own arguments:
-# `" -i" in segment` fired on any `-i` in a pipeline that ran sed anywhere, so
-# `sed -n '1,20p' f | grep -in split` was a write — refused in the main checkout, where it
-# provisioned a worktree for every session that ran it, and a lease on a file it only read.
+# `sed -i` writes its LAST argument; everything before is the script (`s/x/y/` looks like a path).
+# Only for a line the tokeniser declines; otherwise `-i` is read from sed's own arguments, not
+# from anywhere in a pipeline that runs sed.
 SED_IN_PLACE = re.compile(r"\bsed\s+(?:-\S+\s+|'[^']*'\s+|\"[^\"]*\"\s+)*(?P<path>[\w./@+-]+)")
 
 # What stands in front of a program without changing what it does: sed's files are still
@@ -1389,42 +1349,26 @@ SED_IN_PLACE = re.compile(r"\bsed\s+(?:-\S+\s+|'[^']*'\s+|\"[^\"]*\"\s+)*(?P<pat
 # stands in front of a program (`sudo`, `xargs`, `exec`) is `shellcmd.unwrapped`'s.
 _LAUNCHERS = {"uv", "poetry", "pipenv", "pdm", "hatch", "rye", "npx", "pnpx", "bunx"}
 
-# A verb writes only when it is the command being RUN, and `\b` matched it as an ARGUMENT
-# too. `install` is a subcommand of nearly every package manager there is, so `pip install
-# pdfminer.six` was read as `install`'s destination, resolved to `<cwd>/pdfminer.six`, and
-# refused by the main-checkout rule as a write INTO the repository — for a package name
-# that is not a path at all. Every `pip`, `npm`, `cargo`, `go`, `apt` and `brew` install
-# run from the main checkout was blocked that way, and `docker rm <container>` with it.
-# Reported as #203 by a session that gave up on a local PDF extractor and read seventy-two
-# pages into the model context instead.
-#
-# The wrappers are let through because the verb after them still names files: `git rm
-# secrets.env`, `sudo rm -rf /etc/x` and `xargs -0 rm` all write, and dropping them would
-# take the leases and the protected-state refusal with them. Segments arrive already split
-# on `&&`, `||`, `;` and newline, so what is left to recognise here is the start of one and
-# the separators that survive inside it.
+# A verb writes only when it is the command being RUN, never as an ARGUMENT: `pip install
+# pdfminer.six` must not read `install`'s argument as a path (#203).
+# The wrappers pass through because the verb after them still names files (`git rm`, `sudo rm`,
+# `xargs -0 rm`). Segments arrive split on `&&`, `||`, `;` and newline, so only a segment's start
+# and the separators surviving inside it are recognised here.
 _RUNS = (
     r"(?:^|[|(`{&])\s*"
     r"(?:\w+=\S*\s+)*"
     r"(?:(?:sudo|env|command|nohup|time|timeout|xargs|git)\s+(?:-\S+\s+|\d+\s+|\w+=\S*\s+)*)*"
 )
 
-# DESTRUCTION is not a redirect, and the write scanner only ever looked for redirects.
-# So every rule keyed on "which paths does this command write" — the credential scan, the
-# leases, and the protected-state refusal — was bypassable with `rm`. Deleting the record
-# of a failing suite is not a write to it, and one `rm` ended an argument the rest of this
-# gate spends hundreds of lines having.
-#
-# Every path-shaped argument of these verbs counts, because `rm -rf a b c` names three.
+# DESTRUCTION is not a redirect: without this every "which paths does this write" rule (the
+# credential scan, the leases, the protected-state refusal) was one `rm` away from bypassed.
+# Every path-shaped argument of these verbs counts: `rm -rf a b c` names three.
 BASH_REMOVES = re.compile(
     _RUNS + r"(?P<verb>rm|unlink|shred|truncate)\b(?P<args>(?:\s+(?:-\S+|[\w./@+~${}-]+))+)"
 )
 
-# `cp`, `mv`, `install` and `ln` write their LAST argument and READ the rest. Taking every
-# path-shaped argument meant a source was judged as a write: `cp <main>/.env .env` from a
-# worktree was refused for touching the main checkout, when the main checkout is where the
-# bytes came FROM and the destination was inside our own tree. Reading a sibling checkout —
-# an `.env`, a shared key, a diff — is routine. Reported as issue #42.
+# `cp`, `mv`, `install` and `ln` write their LAST argument and READ the rest: reading a sibling
+# checkout (`cp <main>/.env .env`) is routine (#42).
 BASH_COPIES = re.compile(
     _RUNS + r"(?P<verb>mv|cp|install|ln)\b(?P<args>(?:\s+(?:-\S+|[\w./@+~${}-]+))*)"
 )
@@ -1471,43 +1415,27 @@ def _without_documents(command: str) -> str:
     return "".join(text)
 
 
-# `cd x && …` moves what a relative redirect means, and nothing here was reading it. A
-# command that wrote `/tmp/t9/a.py` was resolved against the repository root instead and
-# refused as a write to `<repo>/a.py` — a file it never touched. Reported from a real
-# machine, alongside the opposite error: an absolute path outside the repository raised
-# ValueError and was dropped entirely, so the same write went through unexamined.
-# A leading `(` is part of the segment, because `_SEGMENTS` splits on operators and not on
-# brackets. Without it `(cd /tmp/scratch && rm -rf work)` had its `cd` unread and `work`
-# resolved against the repository root — refused as a write into the main checkout, for a
-# directory in /tmp. Which is the shape this gate RECOMMENDS: `strands_the_shell` answers
-# with "`(cd … && ...)` leaves this shell where it is", so taking the advice was what
-# triggered the refusal (#203). A subshell's `cd` moves the commands inside it; it is only
-# the PARENT shell's final directory that it leaves alone, and that is asked elsewhere.
-#
-# The directory is read from the words the shell will see, never from the copy with quoted
-# spans blanked: that copy has no directory left in `cd "/tmp/dir with space"`, so the `cd`
-# went unread and `cd "/tmp/dir with space" && echo hi > out.txt` from the main checkout was
-# refused as a write into the checkout it had just left. This only says a segment MAY be one.
+# `cd x && …` moves what a relative redirect means; an absolute path outside the repository
+# must be resolved, not dropped.
+# A leading `(` is part of the segment, since `_SEGMENTS` splits on operators not brackets:
+# `(cd /tmp/scratch && rm -rf work)` is the shape `strands_the_shell` recommends (#203). A
+# subshell's `cd` moves the commands inside it; only the parent shell's final directory is
+# unaffected, which is asked elsewhere.
+# The directory is read from the words the shell sees, never the blanked copy, which has no
+# directory left in `cd "/tmp/dir with space"`. This only says a segment MAY be one.
 _CD = re.compile(r"^[\s({]*cd\b")
 _SEGMENTS = re.compile(r"&&|\|\||;|\n")
 
-# A subshell's brackets, at the edges of a segment. `_SEGMENTS` cuts on `&&` and `;` and
-# never on brackets, so `(cd x && git pull)` arrives as `(cd x ` and ` git pull)` — and a
-# bracket is the one piece of shell `shellcmd` declines outright. Trimmed at the edges only:
-# one anywhere else still makes it decline, which every caller here falls back from.
-# A group's brace only where bash reads one, set apart by a space or closing after `;`: a brace
-# against the word is that word's own, and `rm -rf <state>/{stage,config.json}` lost its closing
-# one here, so the expansion it spells could not be read (#417).
+# A subshell's brackets at the edges of a segment: `_SEGMENTS` never cuts on brackets, and a
+# bracket is what `shellcmd` declines outright. Edges only; one elsewhere still declines.
+# A group's brace only where bash reads one (after a space, or closing after `;`); a brace
+# against a word is that word's, as in `rm -rf <state>/{stage,config.json}` (#417).
 _EDGE_BRACKETS = re.compile(r"^(?:\s|\(|\{(?=\s))+|(?:\s|\)|(?<=[\s;])\})+$")
 
-# A path can be a variable the line itself set: `SP=/tmp/…/scratchpad; sed -i … $SP/x.py`.
-# Joined to the working directory unexpanded, that was refused as a write to
-# `backend/$SP/x.py`, a file of the repository nobody had named (#244). A variable the line
-# did not set is the shell's to fill in — the environment, a `$(…)`, `${X:-default}` — and a
-# path carrying one is not a place this gate can name. `$PWD` is where the line stands.
-#
-# Set, it is set for the rest of the line; `NAME=value` in front of a command is only that
-# command's environment, because the shell has expanded the line before it takes effect.
+# A path can be a variable the line itself set (`SP=…; sed -i … $SP/x.py`, #244). A variable
+# the line did not set is the shell's to fill in, and such a path cannot be named here. `$PWD`
+# is where the line stands. Set, it holds for the rest of the line; `NAME=value cmd` is only
+# that command's environment, since the line is expanded before it takes effect.
 _VARIABLE = re.compile(r"\$(?:\{(?P<braced>[A-Za-z_]\w*)\}|(?P<bare>[A-Za-z_]\w*))")
 _ASSIGNMENT = re.compile(r"(?P<name>[A-Za-z_]\w*)=(?P<value>.*)", re.S)
 _DECLARES = frozenset({"export", "readonly", "declare", "typeset", "local"})
@@ -1556,15 +1484,10 @@ def _assigned(piece: str, here: Path | None, known: dict[str, str | None]) -> di
             out[pair.group("name")] = _expanded(pair.group("value"), here, {**known, **out})
     return out
 
-# Git destroys a working tree without ever naming a file in it, so every rule here keyed
-# on "which paths does this write" saw nothing at all. `git -C ../main reset --hard HEAD~1`
-# discards a sibling session's uncommitted work; `clean -fd` deletes it outright; `checkout`
-# and `switch` move a HEAD that session is standing on. Reported as the incident that made
-# worktree-first a rule in the first place.
-#
-# These are the subcommands that touch a working tree or the HEAD it follows. `status`,
-# `log`, `diff`, `add`, `commit` and `fetch` are deliberately absent: they either only read,
-# or they only move things the index and the object store already own.
+# Git destroys a working tree without naming a file in it: `git -C ../main reset --hard`,
+# `clean -fd`, `checkout` and `switch` discard or move what a sibling session stands on.
+# Only subcommands that touch a working tree or its HEAD; `status`, `log`, `diff`, `add`,
+# `commit` and `fetch` read or move only what the index and object store own.
 GIT_TREE_VERBS = {
     "reset", "checkout", "switch", "restore", "clean", "stash", "rm", "mv",
     "apply", "am", "revert", "merge", "rebase", "cherry-pick", "pull", "worktree",
@@ -1574,23 +1497,14 @@ _GIT_WORK_TREE = re.compile(r"--work-tree(?:=|\s+)(?P<path>[\"']?[\w./@+~-]+[\"'
 _GIT_VERB = re.compile(r"\bgit\b(?P<rest>.*)", re.S)
 _WORKTREE_REMOVE = re.compile(r"\bworktree\s+remove\b(?P<args>(?:\s+(?:-\S+|[\w./@+-]+))*)")
 
-# `git worktree list` is `git status` for worktrees: it reads and returns. `worktree` was
-# in the verb set whole, so asking WHERE the other sessions are, from anywhere but your own
-# tree, came back refused as a command that discards uncommitted work — naming reset, clean
-# and stash, none of which it was. The cheapest way to find out what else is running was
-# the one thing you could not do, in the product whose premise is that several things are.
-# `prune` joins it: it deletes no working tree, it forgets the RECORDS of trees that are
-# already gone — which is the last step of the same tidying-up `remove` starts, and it was
-# refused as a command that discards uncommitted work (#218). `add`, `lock`, `unlock` and
-# `repair` change no tree that exists either: `add` makes a new one, the rest write git's
-# records of them. From the main checkout they were refused as acts on it (decision 0145).
+# `git worktree list` only reads. `prune` forgets records of trees already gone (#218). `add`,
+# `lock`, `unlock` and `repair` change no existing tree: `add` makes a new one, the rest write
+# git's records (decision 0145).
 _WORKTREE_READ = re.compile(r"\bworktree\s+(?:list|prune|add|lock|unlock|repair)\b")
 
-# The same for the other verbs, read off each command's own arguments wherever the line can
-# be read that way: `stash list` and `stash show` print, `clean -n` lists what it would
-# delete, and `apply --check` and its siblings report. `git -C <main> stash list` came back
-# as a command that discards uncommitted work, and so did every other way to look. Each
-# changes no working tree that exists, by git's own account of the subcommand.
+# The same for the other verbs, read off each command's own arguments where the line can be
+# read: `stash list`/`stash show` print, `clean -n` lists, `apply --check` and siblings report.
+# None changes an existing working tree, by git's own account.
 _READ_SPELLINGS = {"stash": {"list", "show"},
                    "worktree": {"list", "prune", "add", "lock", "unlock", "repair"}}
 _APPLY_REPORTS = {"--check", "--stat", "--numstat", "--summary"}
@@ -1607,12 +1521,9 @@ _INTERPRETER_WRITE = re.compile(
     re.M,
 )
 
-# ...and only where an interpreter RUNS the code: handed it with `-c` or `-e`, told `-` to
-# read it, or given no script at all so a heredoc or a pipe feeds it. Scanned in every
-# segment, `open('x', 'w')` anywhere in a command was a write whatever program ran — so
-# `grep -rn "open('config.json', 'w')" src/` was one, and a pull request body describing
-# the change, and a heredoc writing a script to /tmp. Reading taken for doing: #76, one
-# rule over, and each provisioned a worktree when run from the main checkout.
+# ...and only where an interpreter RUNS the code: given `-c` or `-e`, told `-`, or given no
+# script so a heredoc or pipe feeds it. Anywhere else `open('x', 'w')` is text: a grep pattern,
+# a pull request body, a heredoc writing a script (#76).
 _INTERPRETER = re.compile(r"^(?:python[\d.]*|pypy[\d.]*|node|nodejs|deno|bun|ruby|perl|php|"
                           r"sh|bash|zsh)$")
 _INLINE_CODE = {"-c", "-e", "-E", "-p", "-r", "--eval", "--print", "-", "eval"}
@@ -1622,20 +1533,13 @@ def _segments_with_cwd(scannable: str, cwd: Path, literal: str = "",
                        variables: dict[str, str | None] | None = None, unplaced: bool = False):
     """Each shell segment paired with the directory it would actually run in.
 
-    Both copies of the segment come back: the blanked one, which is the only copy a path
-    scan can be trusted on, and the raw one, which is the only copy where an interpreter's
-    quoted path survives at all. Blanking preserves LENGTH, so one set of offsets cuts
-    both, and the raw half is no longer scanned whole against a cwd the `cd`s have moved.
-    The offset comes back too, for a caller cutting the same span out of a third copy.
-
-    `variables`, when given, is kept up to date with what the line has set by the time each
-    segment is handed back, for a caller that expands the paths in it.
-
-    `unplaced`: past a `cd` to where only the shell knows (`cd $CLAUDE_JOB_DIR/tmp`, `cd -`), the
-    directory handed back is None rather than the one the line stood in before it, for a caller
-    that names only what it can place. Read as no `cd` at all, `cd $CLAUDE_JOB_DIR/tmp; cat >
-    show.py` from the main checkout was a write to the checkout's `show.py`, refused, and a
-    worktree and a branch were made for it (#529).
+    Both copies come back: the blanked one (the only one a path scan can trust) and the raw one
+    (the only one where an interpreter's quoted path survives). Blanking preserves LENGTH, so one
+    set of offsets cuts both; the offset is returned for a caller cutting a third copy.
+    `variables`, when given, is kept current with what the line has set by each segment.
+    `unplaced`: past a `cd` only the shell can resolve (`cd $CLAUDE_JOB_DIR/tmp`, `cd -`), the
+    directory is None rather than the previous one, for callers that name only what they can
+    place (#529).
     """
     here: Path | None = cwd
     raw = literal or scannable
@@ -1648,12 +1552,9 @@ def _segments_with_cwd(scannable: str, cwd: Path, literal: str = "",
         segment = scannable[start:end]
         moved = _moves_to(raw[start:end], here, known)
         if moved is not None:
-            # Tracked, never executed. `cd` into a path that does not exist still changes
-            # what the rest of the line means to this scanner, and guessing wrong here
-            # only costs a target that lands outside every tree, which is ignored anyway.
-            # Through `_resolve`, because `here / "~/x"` is `<here>/~/x` and `.expanduser()`
-            # does not touch it — the #37 rewrite of a home path into a repository one,
-            # still live in this half of the file long after the other half was fixed.
+            # Tracked, never executed: a `cd` into a missing path still changes what the rest of the line
+            # means, and a wrong guess lands outside every tree, which is ignored. Through `_resolve`,
+            # because `here / "~/x"` is `<here>/~/x` (#37).
             moved_to = _resolve(here, moved)
             here = moved_to if moved_to is not None else here
             continue
@@ -1703,16 +1604,10 @@ def _moves_to(segment: str, here: Path | None, known: dict[str, str | None]) -> 
 def _resolve(base: Path | None, raw: str) -> Path | None:
     """Where a path argument actually points, expanding `~` BEFORE joining.
 
-    `base / "~/x"` is `<base>/~/x`, and `.expanduser()` only expands a path that STARTS
-    with `~` — so a home-relative path was rewritten into one inside the repository and
-    then refused by the main-checkout rule, for a file the command never went near.
-    Reported as issue #37: deleting stray files under `~/.claude/projects/` came back as
-    "this is the main checkout, not a worktree".
-
-    None, too, for a path no filesystem call can take: a NUL byte raises ValueError rather
-    than OSError, and a Write naming one crashed this gate — which fails closed — instead
-    of reaching the tool that refuses the path itself. A lone surrogate raised the same
-    way, and is judged as the name it becomes on disk: the harness encodes it as U+FFFD.
+    `base / "~/x"` is `<base>/~/x` and `.expanduser()` only expands a leading `~`, so a home path
+    became a repository path (#37). None for a path no filesystem call can take: a NUL byte
+    raises ValueError, not OSError, and crashing fails this gate closed. A lone surrogate is
+    judged as the name it becomes on disk: the harness encodes it as U+FFFD.
     """
     try:
         name = raw.strip("\"'").encode("utf-16", "surrogatepass").decode("utf-16", "replace")
@@ -1869,14 +1764,9 @@ def _trees_changed(commands: list[list[str]], here: Path) -> list[tuple[Path | N
         pointed, verb, args = gitpolicy.split_git(launched)
         if verb not in GIT_TREE_VERBS or _only_reads(verb, args):
             continue
-        # ONLY the tree being removed, when it is a removal. `-C <main checkout>` is where
-        # the command RUNS, and running it there mutates nothing there: `git worktree
-        # remove` moves no HEAD, touches no index and discards nobody's uncommitted work —
-        # it deletes another directory. Counting the `-C` as a target refused a session
-        # tidying up its own tree after a merge, in the name of protecting a checkout the
-        # command does not go near, and git will not remove a tree from inside it either,
-        # so the advice to "run it in your own tree" named the one place it cannot be run
-        # (#218).
+        # ONLY the tree being removed, when it is a removal. `-C <main checkout>` is where the command
+        # RUNS, and `git worktree remove` mutates nothing there: it deletes another directory. git
+        # also refuses removing a tree from inside it (#218).
         trees = _removed_from(launched, here) or [
             _resolve(here, base) for base in pointed or ["."]
         ]
@@ -2068,12 +1958,8 @@ def bash_writes(command: str, cwd: Path) -> tuple[list[Path], str]:
 def _writes_its_words(segment: str, literal: str, here: Path | None,
                       known: dict[str, str | None]) -> list[Path]:
     """The files this segment writes its own text into."""
-    # On the RAW segment, because `_QUOTED` blanks quoted spans and an interpreter's
-    # path is always quoted — scanning the blanked copy would find nothing, every time.
-    # Per SEGMENT rather than over the whole line, because the whole line carries no
-    # `cd`: `cd /tmp/scratch && python3 -c "open('out.txt','w')…"` was resolved against
-    # the repository root and refused as a write into the main checkout, for a file in
-    # /tmp the command never went near (#203).
+    # On the RAW segment: `_QUOTED` blanks quoted spans, and an interpreter's path is always quoted.
+    # Per SEGMENT, so each segment's `cd` applies (#203).
     run = _INTERPRETER_WRITE.finditer(literal) if _runs_inline_code(literal) else ()
     coded = [_placed(here, match.group("a") or match.group("b") or "", known) for match in run]
     raws = [_target(literal, m) for m in BASH_WRITE_TARGETS.finditer(segment)]
@@ -2097,22 +1983,17 @@ def _writes_by_moving(segment: str, literal: str, here: Path | None,
                       known: dict[str, str | None]) -> list[Path]:
     """The files this segment removes, or copies and moves others onto."""
     raws: list[str] = []
-    # ...and every path a destructive verb names. `rm` is not a redirect, so none of
-    # these commands produced a target at all, and every rule keyed on "what does this
-    # write" was one `rm` away from irrelevant.
-    # Read off the words the shell hands it, as below: off the blanked text `rm -f '<dir>'/x`
-    # named `/x` (card 0109).
+    # ...and every path a destructive verb names. Read off the words the shell hands it: off the
+    # blanked text `rm -f '<dir>'/x` named `/x` (card 0109).
     for match in BASH_REMOVES.finditer(segment):
         words = shellcmd.segments(literal[match.start("verb"):])
         named = shellcmd.without_redirections(words[0])[1:] if words else \
             _OPERAND.findall(match.group("args"))
         raws += [a for a in named if not a.startswith("-")]
 
-    # Destination only, and a move's sources, which it takes away. The other sources are
-    # reads, and refusing a read is how a guard stops being about safety and starts being
-    # about obedience. Read off the words the shell hands the command: off the text with
-    # quoted spans blanked, `cp <state> "$W/copy/"` lost its destination and was refused
-    # as a write to the state it copies, and `cp -t <state> x` wrote there unseen.
+    # Destination only, plus a move's sources, which it takes away. The other sources are reads.
+    # Read off the words the shell hands the command: the blanked text lost quoted destinations,
+    # and `cp -t <state> x` names its destination first.
     for match in BASH_COPIES.finditer(segment):
         words = shellcmd.segments(literal[match.start("verb"):])
         if words:
@@ -2282,17 +2163,12 @@ def main() -> None:
     # What it keeps — the secret scan, the plugin's state, the cards — runs as under full.
     lite = config.profile(ctx) == config.LITE
 
-    # Off means off, on this call rather than after a restart. The harness reads
-    # `enabledPlugins` when a session starts and keeps running the hooks it loaded, so a
-    # founder who switched this plugin off mid-session went on being refused by it —
-    # worktrees provisioned they never asked for, `Write` and heredocs blocked, and
-    # `claude-bp set require_worktree off` refusing them from inside the session that was
-    # being blocked (#215). Nothing here can unload a hook; standing down is what it can do.
-    #
-    # Before every rule in this file, including the protected-state refusal. A gate that
-    # keeps enforcing one thing after being switched off is not switched off, and the two
-    # doors are the founder's either way: `config.json` is refused to sessions, and the
-    # project settings write that flips the other one is refused below while this is still on.
+    # Off means off, on this call rather than after a restart: the harness keeps running the
+    # hooks it loaded at session start, so switching `enabledPlugins` off mid-session must stand
+    # this gate down here (#215). Nothing here can unload a hook.
+    # Before every rule in this file, the protected-state refusal included. Both switches stay
+    # the founder's: `config.json` is refused to sessions, and the settings write that flips the
+    # other is refused below while this is on.
     if not config.enforcing(ctx)[0]:
         # SILENT, not approved. Approving would still be this plugin deciding something —
         # it suppresses the permission prompt the founder would otherwise have seen — and a
@@ -2333,10 +2209,9 @@ def main() -> None:
         hookio.emit_silent()
 
     # A dialog the session answers itself puts nothing to the founder, and its answer would come
-    # back as theirs (#326). The input the session sends is the one place that tells: the dialog
-    # writes the founder's answer into the same fields before the tool runs. A dialog asked
-    # without one is noted for `pr-opened`, which counts no answer of a dialog not noted here
-    # (decision 0094).
+    # back as theirs (#326). The input the session sends tells: the dialog writes the founder's
+    # answer into the same fields before the tool runs. One asked without them is noted for
+    # `pr-opened`, which counts no answer of a dialog not noted here (decision 0094).
     if event.tool_name == founder.QUESTION_TOOL:
         carried = founder.answered_beforehand(event.tool_input)
         if carried:
@@ -2355,13 +2230,10 @@ def main() -> None:
         if carried:
             hookio.deny_tool(founder.written_for_a_turn_refusal("shell line's `claude`", carried)
                              + REFUSAL_IS_YOURS)
-    # No record means SessionStart never ran, or something deleted it: re-registered, and
-    # enforcing goes on. Allowing here — the previous behaviour — made every gate in this
-    # file switch off for any session whose record went missing, so the secret scan and the
-    # leases could be disabled with `rm`. And a record whose stamp is a process from before
-    # a restart, or the chat's CLI from before a resume, is this session's all the same: its
-    # own hook is running. Left as it was, every sibling read the live chat as dead and its
-    # card as theirs to take, and the chat read its own tree as another process's (#312).
+    # No record means SessionStart never ran or something deleted it: re-register and keep
+    # enforcing (allowing would make `rm` of the record disable every gate). A record stamped with
+    # a process from before a restart, or the chat's CLI from before a resume, is still this
+    # session's: its own hook is running (#312).
     rec = sessions.as_read(ctx, event.session_id) if lite else \
         sessions.own_record(ctx, event.session_id, event.transcript_path)
 
@@ -2420,11 +2292,9 @@ def main() -> None:
     # had ever appeared in it, and the message named the wrong file every time.
     writing_now = shell_targets if event.tool_name == "Bash" else ([target] if target else [])
 
-    # The record is touched now, refused or not. The CEILING's counter is not: a call this plugin
-    # refused is not work the session did, and counting it meant every refusal pushed the session
-    # closer to a wall it would then hit for having been refused. It is incremented at the end of
-    # this file, where the call has actually been allowed. `last_touched` is not recorded here
-    # either — a write we refused never happened.
+    # The record is touched now, refused or not. The CEILING's counter is not: a refused call is
+    # not work done. It is incremented at the end of this file, once the call is allowed; so is
+    # `last_touched`.
     if not lite:
         sessions.touch(ctx, event.session_id, tool_signatures=kept)
     touched = ([target] + [t for t in rec.last_touched if t != target])[:12] if target else []
@@ -2485,29 +2355,16 @@ def main() -> None:
                                str(session_cwd))
         number = None if lite else pullrequest.merge_target(event.tool_name, command, ti)
         if number is not None:
-            # Green is not accepted. The checks say the code works; they say nothing about
-            # whether the founder wants what was built, and in a repository that deploys
-            # from the trunk a merge is a step towards shipping it. So the merge waits for
-            # their word — and once it is given, the assistant opens, checks and merges on
-            # its own, which is the arrangement they asked for.
-            #
-            # Asked of EVERY merge, before anything decides whose pull request it is. It
-            # sat inside the branch-matching below, so naming a number — `gh pr merge 7`,
-            # and the GitHub tool, which always sends one — went through unasked whenever
-            # the number was not this branch's recorded one: a pull request opened with
-            # `gh pr create`, one opened on the website, any merge from the main checkout.
-            #
-            # Waited for rather than read once: the founder's `+merge` can reach the session
-            # before the hook that records it has run, and the merge it prompted was refused
-            # as unaccepted while the word was on its way (#232).
-            #
-            # One word covers every pull request this session had open when it was said,
-            # each once; with none open, the one merge it always allowed.
-            #
-            # Judged in the tree the line runs `gh` in. `cd <tree> && gh pr merge` merges
-            # that tree's pull request, and it was judged, spent and settled as the one the
-            # session stood on (#248). Where the line goes cannot be told, neither can which
-            # pull request a merge naming none is, and the session is asked to name it.
+            # Green is not accepted: checks say the code works, not that the founder wants it, and the
+            # trunk deploys. So the merge waits for their word; then the assistant opens, checks and
+            # merges on its own.
+            # Asked of EVERY merge, before anything decides whose pull request it is, including a merge
+            # naming a number that is not this branch's record.
+            # Waited for, not read once: the `+merge` can reach the session before the hook recording it
+            # has run (#232). One word covers every pull request this session had open when said, each
+            # once; with none open, the one merge.
+            # Judged in the tree the line runs `gh` in (`cd <tree> && gh pr merge`, #248). Where the line
+            # goes cannot be told, a merge naming no pull request is asked to name it.
             here = pullrequest.merged_in(ctx, command, str(session_cwd))
             if here is None and not number:
                 deny(ctx, rec, pullrequest.unplaceable(command))
@@ -2523,12 +2380,9 @@ def main() -> None:
             ours = 0 if elsewhere else number
             named = None if elsewhere else pullrequest.named_by(here, number, current)
 
-            # Their word as the hook heard it, or else as the harness wrote it down: one sent
-            # while the session was working reached it with no hook at all, and every merge
-            # after it was refused as if they had said nothing (#251).
-            # Asked of `ctx`, the tree the chat stands in, which names the chat: a word is kept by
-            # the chat it was said to, and covers no other's merge (decision 0201). `here` is a
-            # tree of this clone and shares its record.
+            # Their word as the hook heard it, else as the harness wrote it down: one sent mid-turn reached
+            # no hook (#251). Asked of `ctx`, the tree the chat stands in: a word covers only the chat it
+            # was said to (decision 0201). `here` is a tree of this clone and shares its record.
             cover = founder.awaited_word(
                 ctx, event.session_id, event.transcript_path,
                 lambda: pullrequest.acceptance(ctx, named, ours, foreign,
@@ -2589,12 +2443,10 @@ def main() -> None:
                     "they did not pick among it."
                 )
             gated = None if elsewhere else pullrequest.gated_by(here, number, current)
-            # Held, and finished by `pr-opened` once the merge has run: PostToolUse fires only
-            # for a call that succeeded. Spent, settled and delivered here, a merge that then
-            # failed had taken the founder's word, called the pull request merged and closed
-            # its cards, and they were asked for `+merge` again (#232, #243, #268).
-            # The session that sends it, as it is here: the result can arrive from the tree a
-            # `cd` left the shell in, under an identity this chat never started a session as.
+            # Held, and finished by `pr-opened` once the merge has run: PostToolUse fires only for a call
+            # that succeeded, and settling here let a failed merge spend the word and close cards.
+            # The session that sends it, as it is here: the result can arrive from the tree a `cd` left
+            # the shell in, under an identity this chat never started a session as.
             merge: dict = {"named": named, "number": ours, "session": event.session_id,
                            "foreign": foreign, "word": cover}
             if gated is None:
@@ -2635,16 +2487,10 @@ def main() -> None:
                 # pipeline and every gate below this line still has its say.
                 if pullrequest.about_this_repository(ctx, event.tool_name, ti, command):
                     pr_vouch = vouch.MERGE
-                # `here.branch` is the obligation's: `gated_by` resolves it by the branch
-                # checked out where the merge runs, so a merge that reaches this line is
-                # always that branch's, and somebody else's never arrives (#135). What the
-                # result is measured against is read now, because `gh pr merge
-                # --delete-branch` leaves neither the branch nor its checkout behind.
-                #
-                # The cards that claimed this work are then closed by its delivery, without
-                # anybody being asked: having given the word to merge, the founder was asked
-                # a second question about closing them, or the row sat in `doing` for days
-                # (decision 0011).
+                # `here.branch` is the obligation's: `gated_by` resolves it by the branch checked out where the
+                # merge runs, so only that branch's merge reaches this line (#135). The baseline is read now
+                # because `gh pr merge --delete-branch` removes the branch and its checkout.
+                # The cards that claimed this work are closed by its delivery, unasked (decision 0011).
                 head = pr_branch or here.branch
                 merge.update(branch=here.branch, head=head, base=base,
                              delivered=pullrequest.delivered_paths(here, base, head),
@@ -2685,24 +2531,14 @@ def main() -> None:
             if readied:
                 pullrequest.redraft(ctx, *readied)
 
-    # Entering a worktree is the move this gate ORDERS. Making the founder authorise it
-    # through a permission prompt is the plugin interrupting them with its own
-    # instruction, which is the thing the whole design exists to remove.
-    #
-    # Approved only for a working tree of THIS repository — anywhere else this stays
-    # silent and the normal permission flow decides, because vouching for a directory
-    # this plugin knows nothing about is not the gate's to do.
+    # Entering a worktree is the move this gate ORDERS, so it is not put to the founder as a
+    # prompt. Only for a working tree of THIS repository; elsewhere the normal permission flow
+    # decides.
     if event.tool_name == "EnterWorktree" and cfg.require_worktree:
         target = _resolve(session_cwd, str(ti.get("path") or "")) if ti.get("path") else None
-        # Any working tree of this repository, asked directly. This used to lean on
-        # `foreign_tree` returning non-None to mean "a tree of ours", which stopped being
-        # true once that function learned to stay silent about trees nobody is standing in
-        # (#67) — and the tree it had just handed over is exactly such a tree, so the
-        # pre-approval fell through and the founder was asked again.
-        # Including a tree that does not exist YET. Claude Code creates its own worktrees
-        # under `.claude/worktrees`, so requiring the path to be an existing working tree
-        # left the creating call unapproved — and the founder was asked to authorise the
-        # move this gate had just ordered, which is the interruption it exists to remove.
+        # Any working tree of this repository, asked directly (not via `foreign_tree`, which is
+        # silent about trees nobody stands in, #67), including one that does not exist YET: Claude
+        # Code creates its own under `.claude/worktrees`.
         made_here = ctx.worktree_root / ".claude" / "worktrees"
         # Outside `.claude/worktrees/` Claude Code asks the founder whatever this says, and a
         # session sent home after its machine restarted asked them whether it could go (the
@@ -2731,12 +2567,10 @@ def main() -> None:
     # somebody else's, so the ordinary `git add -A` in a tree of one session's own — which
     # is what this plugin sends every session into — never meets it (#220).
     if event.tool_name == "Bash" and gitpolicy.stages(str(ti.get("command", ""))):
-        # Asked of the tree the COMMAND will run in, which is the tree this plugin sent the
-        # session into — the harness's working directory once the session stands in it, and
-        # not while it works there from the shared checkout. Judged in the checkout, a
-        # session staging its own clean tree would be refused over fifty files it cannot see.
-        # What the line stages is git's own answer (`git add --dry-run`, card 0045); a path of
-        # somebody else's the session names word for word is its own to add.
+        # Asked of the tree the COMMAND will run in, the one this plugin sent the session into, not the
+        # shared checkout it may work from. What the line stages is git's own answer
+        # (`git add --dry-run`, card 0045); a path of somebody else's named word for word is the
+        # session's own to add.
         tree_ctx = worktree.working_context(ctx, event.session_id)
         foreign, mine = gitpolicy.whose_work_is_in_the_way(tree_ctx, rec.session_id)
         if foreign:
@@ -2782,11 +2616,8 @@ def main() -> None:
                                            frozenset(cfg.release_commands))
         if deploying and not founder.awaited(ctx, config.APPROVE_RELEASE, event.session_id,
                                              event.transcript_path):
-            # The literal used to be a token IN THE COMMAND, which the session writes
-            # — so the gate on the one irreversible action was openable by the party
-            # it gates. Decision 0006 closed exactly that hole for config switches and
-            # this was left behind. The founder's own word now, consumed on use, so it
-            # can never become a standing grant. Waited for, as `+merge` is (#232).
+            # The founder's own word, consumed on use, never a token in the command the session writes
+            # (decision 0006). Waited for, as `+merge` is (#232).
             deny_for_founder(
                 ctx, rec,
                 "claude-bestpractice: promoting to production is the one action that cannot be "
@@ -2802,12 +2633,8 @@ def main() -> None:
         if deploying:
             config.spend_word(ctx, config.APPROVE_RELEASE, founder.chat_of(ctx, event.session_id))
     if event.tool_name in WRITE_TOOLS or event.tool_name == "Bash":
-        # Bash reaches migrations the same way it reaches everything else. Denying
-        # `DROP TABLE` through Write while allowing the identical bytes through
-        # `cat > migrations/x.sql <<EOF` is a gate the agent routes around by
-        # accident on its first heredoc.
-        # Every file this call writes, not the first: a command writing a README and then
-        # a migration was read by its README.
+        # Bash reaches migrations like everything else: `cat > migrations/x.sql <<EOF` must meet the
+        # same check as Write. Every file this call writes, not the first.
         migrations_now = [rel for rel in writing_now if projectfiles.is_migration_path(rel)]
         lost = [found for found in _added_to_migrations(ctx, event, migrations_now)
                 if found.kind == sqlscan.SCHEMA]
@@ -2839,18 +2666,11 @@ def main() -> None:
             config.spend_word(ctx, config.APPROVE_MIGRATION,
                               founder.chat_of(ctx, event.session_id))
 
-    # Before any write is examined: may this session write HERE at all? Writes only, so
-    # reads, searches and `git worktree add` itself stay free — a rule that blocks the
-    # command which satisfies it is a trap the agent learns to route around.
-    #
-    # Judged by the TARGET, not by where the session happens to sit. Asking the latter got
-    # it wrong in both directions on a real machine: a Write to `/tmp` was refused because
-    # the session was in the main checkout, while a session in a worktree could write into
-    # the main checkout and into a sibling session's tree and nothing objected — which is
-    # precisely the silent overwrite the refusal text warns about.
-    # `absolute`, not `touched`: `touched` holds only paths inside OUR tree, so a shell
-    # command writing into another working tree emptied it and this whole block was
-    # skipped — the one case that most needed to reach it.
+    # Before any write is examined: may this session write HERE at all? Writes only: reads,
+    # searches and `git worktree add` stay free, or the rule blocks its own remedy.
+    # Judged by the TARGET, not where the session sits (a `/tmp` write is not the checkout's, a
+    # write into a sibling's tree is). `absolute`, not `touched`: `touched` holds only paths in OUR
+    # tree, so a command writing into another tree would skip this block.
     writing = event.tool_name in WRITE_TOOLS or (event.tool_name == "Bash" and absolute)
     if writing and cfg.require_worktree:
         for path in absolute:
@@ -2858,29 +2678,15 @@ def main() -> None:
                 owner = gitpolicy.foreign_tree(ctx, path, event.session_id)
             except GitError as unlisted:
                 deny(ctx, rec, gitpolicy.unlisted_refusal(path, unlisted))
-            # Ours if this plugin made it for this session. Without this the gate was a
-            # closed loop: it refused the main checkout, handed over a worktree in the
-            # same breath, and then refused every write into that worktree as "another
-            # session's" — a tree it had created for this very session seconds earlier.
-            # Reported from a real machine, with the session left nowhere it could write.
-            # `provisioned_for` already guarded the git verbs for exactly this reason
-            # (issue #37); the write path, which is what the founder actually hits, was
-            # never given the same exemption.
+            # Ours if this plugin made it for this session; otherwise the gate refuses writes into the
+            # tree it just provisioned. `provisioned_for` guards the git verbs the same way (#37).
             if owner is not None and not gitpolicy.provisioned_for(ctx, event.session_id, owner):
                 deny(ctx, rec, gitpolicy.foreign_refusal(path, owner, ctx, event.session_id))
 
-    # The other step this session does not survive: removing the tree it is standing in.
-    # git obliges — the directory goes, and the shell is left with no working directory at
-    # all — and from there Claude Code refuses every git call as "isolated in the worktree
-    # <gone>", so the rest of the cleanup cannot be done by the session that owes it: the
-    # branch, the database this plugin gave the tree, and the merged branches beside it all
-    # stay (#224).
-    #
-    # Refusing it would be a gate standing between a session and the tidying-up this plugin
-    # asks for (decision 0017), so it is not refused: it is DONE, here, from the main
-    # checkout, where nothing is standing in the tree and nothing is left to run afterwards.
-    # What comes back to the session is the same outcome it asked for, plus the cleanup it
-    # could not have reached.
+    # Removing the tree the session stands in strands its shell, and Claude Code then refuses
+    # every git call, so the branch, database and merged siblings stay (#224). Not refused
+    # (decision 0017): DONE here, from the main checkout, with the cleanup the session could not
+    # have reached.
     if event.tool_name == "Bash":
         # The tree this plugin made for the session, or the one it made by hand and stands in
         # alone: removed from inside, either strands it there (#271). Asked only of a tree
@@ -2981,16 +2787,11 @@ def main() -> None:
                 "without stranding this session."
             )
 
-    # Kept out of `absolute` on purpose, so these never reach the worktree and trunk rules
-    # below. `git switch -c` is the command that RESOLVES a trunk violation, and a gate
-    # that refuses the fix for the thing it is complaining about is a trap the agent learns
-    # to route around. Pointed at somebody else's tree it is a different act entirely, and
-    # that is the only thing checked here.
-    #
-    # Asked BEFORE the stranding rule below, whose way out is a subshell — `(cd <main> &&
-    # ...)`. When this rule refuses what is inside it, saying so first is the only order in
-    # which the two do not give opposite advice (decision 0017): the subshell was offered,
-    # taken, and then refused here, for `git pull --ff-only` among others.
+    # Kept out of `absolute` on purpose, so these never reach the worktree and trunk rules below:
+    # `git switch -c` RESOLVES a trunk violation. Pointed at somebody else's tree is the only thing
+    # checked here.
+    # Asked BEFORE the stranding rule, whose way out is `(cd <main> && ...)`: refusing what is
+    # inside it first is the only order that gives consistent advice (decision 0017).
     if cfg.require_worktree and event.tool_name == "Bash":
         main_checkout = hostos.resolve(ctx.common_dir.parent)
         command = str(ti.get("command", ""))
@@ -3000,11 +2801,8 @@ def main() -> None:
                 owner = gitpolicy.foreign_tree(ctx, path, rec.session_id)
             except GitError as unlisted:
                 deny(ctx, rec, gitpolicy.unlisted_refusal(path, unlisted))
-            # A fast-forward of the main checkout moves it to the trunk and nowhere else:
-            # it makes no commit, and git refuses it rather than overwrite anything
-            # uncommitted. Nobody stands in that tree to lose work, and a main checkout left
-            # behind the trunk is what turned suites red on code nobody present wrote
-            # (decision 0018) — refusing it left nothing anywhere able to update it.
+            # A fast-forward of the main checkout makes no commit and git refuses it over uncommitted
+            # work; a lagging main checkout turns suites red on code nobody present wrote (decision 0018).
             if owner is None or (fast_forward and owner == main_checkout):
                 continue
             # Ours to clean up if our own hook made it for us. Otherwise the refusal that
@@ -3013,13 +2811,10 @@ def main() -> None:
             # itself from the inside.
             if gitpolicy.provisioned_for(ctx, rec.session_id, path):
                 continue
-            # And the tree this chat made by hand and finished in, removed the one way that
-            # loses nothing: without `--force`, which git refuses while anything in the tree
-            # is modified or untracked. Where no pid names a process, macOS among them, the
-            # record the chat left there is nobody it knows, and its removal of its own
-            # finished tree was refused as another session's, naming itself as the one
-            # working there (#263). Nothing else goes through on that: a write, a reset or a
-            # forced removal takes what may be a `claude -p`'s uncommitted work.
+            # And the tree this chat made by hand and finished in, removed without `--force` (git refuses
+            # while anything is modified or untracked). Where no pid names a process (macOS), the chat's
+            # own record there is unrecognisable (#263). Nothing else passes on that: a write, reset or
+            # forced removal could take a `claude -p`'s uncommitted work.
             if path in unforced and gitpolicy.only_this_chat_in(ctx, owner, rec.session_id):
                 continue
             deny(ctx, rec, gitpolicy.foreign_git_refusal(owner, ctx, rec.session_id))
@@ -3032,21 +2827,16 @@ def main() -> None:
             if taken is not None:
                 deny(ctx, rec, gitpolicy.stash_refusal(args[0], *taken))
 
-    # Before the shell takes a step it cannot take back. Claude Code refuses every Bash
-    # call whose working directory is inside the protected checkout — judged before the
-    # command runs, so `cd` back into the worktree is refused too, and the persistent
-    # shell is unusable for the rest of the session (#174). Nothing in this plugin can
-    # undo that; what it can do is not let the session walk into it, and the step it
-    # refuses was already against this plugin's own rule.
+    # Before the shell takes a step it cannot take back: Claude Code refuses every Bash call
+    # whose cwd is inside the protected checkout, even a `cd` back out, leaving the shell unusable
+    # (#174). The step is already against this plugin's own rule.
     if cfg.require_worktree and event.tool_name == "Bash":
         command_line = str(ti.get("command", ""))
         stranded = gitpolicy.strands_the_shell(command_line, session_cwd, ctx)
-        # A subagent's shell strands nowhere: Claude Code's Bash tool skips recording where a
-        # command ended when the call carries an agent id (2.1.337), and tells every agent
-        # "Agent threads always have their cwd reset between bash calls". So its look around
-        # the checkout goes; three review agents were refused `cd <main> && find …`. What
-        # else the step carries stays refused, said as what it is (decision 0188): `touch`,
-        # `git add -A` and `git commit -am` after the `cd` meet no other rule here.
+        # A subagent's shell strands nowhere: Claude Code resets an agent's cwd between Bash calls
+        # (2.1.337), so its look around the checkout goes. What else the step carries stays refused,
+        # said as what it is (decision 0188): `touch`, `git add -A` and `git commit -am` after the `cd`
+        # meet no other rule here.
         if stranded is not None and event.raw.get("agent_id"):
             if not _only_looks_around(command_line):
                 deny(
@@ -3070,18 +2860,10 @@ def main() -> None:
                 + config.switch_advice("require_worktree", False)
             )
 
-    # Outside every working tree of this repository there is no rule to apply: a scratch
-    # file in /tmp is not somebody else's work, and refusing it only taught the agent that
-    # this gate fires on things that do not matter.
-    # A path git ignores is exempt from the worktree and trunk rules as well, not only
-    # from the cross-tree one. Both rules end in "make the change somewhere else and merge
-    # it", and for a file no commit will ever carry there is nowhere else and no merge —
-    # #68 stayed open because the first fix reached only the cross-tree rule, and the
-    # session standing IN the main checkout met this one instead, with the same dead end.
-    #
-    # It also stops the refusal PROVISIONING a worktree nobody can use: three accumulated
-    # over one task, and the retired production key the session was trying to delete was
-    # still on disk at the end of it.
+    # Outside every working tree of this repository there is no rule to apply (a scratch file in
+    # /tmp is nobody's work). A path git ignores is exempt from the worktree and trunk rules too:
+    # both end in "change it elsewhere and merge", impossible for a file no commit carries (#68).
+    # It also stops the refusal provisioning worktrees nobody can use.
     ours = [
         p for p in absolute
         if gitpolicy.owned_by_session(ctx, p)
@@ -3097,11 +2879,9 @@ def main() -> None:
         if breaches:
             deny(ctx, rec, breaches[0])
 
-    # The switch above, and who is allowed to throw it. `config.json` is refused to
-    # sessions outright; the project settings file is not, and must not be — it carries
-    # permissions, hooks and env that a session edits for the founder all day. So only the
-    # ONE key that decides whether this plugin enforces anything is guarded, and only in
-    # the direction that switches it off.
+    # The switch above, and who may throw it. The project settings file is a session's to edit
+    # (permissions, hooks, env), so only the ONE key deciding whether this plugin enforces is
+    # guarded, and only in the direction that switches it off.
     if writing and absolute:
         asking = config.asked_for(ctx, "enabled")
         for path in absolute:
@@ -3137,11 +2917,10 @@ def main() -> None:
                 + config.switch_advice("protect_trunk", False)
             )
 
-    # The push gate's own verbs, and whose they are. The hook's bookkeeping records runs the
-    # hook watched, and `git push` is what starts it — never a tool call — so a session
-    # calling it is writing down an observation nobody made (decision 0013). `off` is the
-    # founder's switch on the gate over this session's own pushes: `rm` of the hook is
-    # refused below, and this plugin's own command was the same act, approved (decision 0006).
+    # The push gate's own verbs, and whose they are. The hook's bookkeeping records runs the hook
+    # watched, started by `git push`, never a tool call: a session calling it writes an observation
+    # nobody made (decision 0013). `off` is the founder's switch on the gate over this session's own
+    # pushes; `rm` of the hook is refused below, and so is this command (decision 0006).
     if event.tool_name == "Bash":
         verbs = ci.verbs_run(str(ti.get("command", "")))
         forged = [verb for verb in verbs if verb in ci.HOOK_ONLY]
@@ -3166,17 +2945,12 @@ def main() -> None:
             _replace_older_hooks(str(ti.get("command", "")), session_cwd)
 
     if event.tool_name in WRITE_TOOLS or event.tool_name == "Bash":
-        # A gate whose settings the gated party may rewrite is a suggestion. `config.json`
-        # names the command the Stop gate runs as its evidence, and it lives in committed
-        # Tier A where the agent writes freely — so `{"test_command": ["true"]}`, one
-        # Write call, bought a green finish AND deleted the red-suite ledger that was
-        # recording the real failure. Nothing else in the plugin could tell afterwards.
-        #
-        # Refused rather than ignored: the founder still edits this by hand or with
-        # `claude-bp ci`, and a rule the agent can see and route around beats one that
-        # silently discards its work.
-        # Absolute first, because the git common directory is usually not under our tree
-        # at all and `writing_now` only ever holds paths that are.
+        # A gate whose settings the gated party may rewrite is a suggestion: `config.json` names the
+        # Stop gate's evidence command, and one Write of `{"test_command": ["true"]}` bought a green
+        # finish and erased the red ledger. Refused rather than ignored: the founder edits it by hand
+        # or with `claude-bp ci`.
+        # Absolute first, because the git common directory is usually outside our tree and
+        # `writing_now` holds only paths inside it.
         for guarded in _protected_absolute(ctx):
             for path in absolute:
                 if path == guarded or guarded in path.parents or path in guarded.parents:
@@ -3240,17 +3014,11 @@ def main() -> None:
                 ".claude/claude-bestpractice/ is yours to write."
             )
 
-        # Bash is a write tool. An agent writes files with heredocs, `>`, `tee` and
-        # `sed -i` constantly, and scanning only the structured write tools left the
-        # credential check and the leases wide open to the most common way files get
-        # written: `cat > .env <<EOF` carried a live key straight past a gate whose
-        # whole purpose is to stop that, silently, while the doctor reported 23/23.
+        # Bash is a write tool: heredocs, `>`, `tee` and `sed -i` are how agents write files, and the
+        # credential check and leases must see them (`cat > .env <<EOF`).
         content = proposed_content(event)
-        # For a shell command, only the words it writes into a file. The scan is for a
-        # credential reaching a file a commit will carry, and it read every command whole:
-        # `PGPASSWORD=postgres psql …`, `docker run -e POSTGRES_PASSWORD=postgres …` and
-        # `JWT_SECRET=testsecret npm test` — the suite the Stop gate demands — were each
-        # refused as "this write" with nothing being written anywhere.
+        # For a shell command, only the words it writes into a file: the scan is for a credential
+        # reaching a committed file, and env assignments like `PGPASSWORD=postgres psql …` write nothing.
         scanned = shell_writes if event.tool_name == "Bash" else content
         # Read by the grammar of the file written; a shell command's words by none, since what it
         # writes is the shell's text and the document's both.
@@ -3259,11 +3027,8 @@ def main() -> None:
         elsewhere = bool(absolute) and not any(hookio.judged_at(str(path)) for path in absolute)
         hits = [] if elsewhere or not _a_commit_could_carry(absolute) else redact.find(scanned, grammar)
         if hits:
-            # WHERE, not just what. Naming the detector alone left a founder deleting
-            # lines they suspected, being refused again, and having no way to learn what
-            # had matched — a file that could not be written by any route (#95). The
-            # excerpt is scrubbed first: printing the value to prove a value was found
-            # would put it in the transcript, which is the thing being prevented.
+            # WHERE, not just what: naming the detector alone left no way to find the match (#95). The
+            # excerpt is scrubbed first: printing the value would put it in the transcript.
             where = "\n".join(
                 f"  line {number}: {excerpt}  [{name}]"
                 for name, number, excerpt in redact.locate(scanned, grammar)[:5]
@@ -3279,12 +3044,11 @@ def main() -> None:
                 "mark its line `# gitleaks:allow` in code, `<!-- gitleaks:allow -->` in Markdown."
             )
 
-        # A write no card covers is put on one, and goes (decision 0145). Refused, the session ran
-        # `claim` and wrote again, 154 times in a month; the gate claims instead, once the call has
-        # passed every gate below: the card it holds names the path, else the card the founder's
-        # message opened, else one titled from that message. A git command that changes the
-        # repository and writes no file is work the same way, on the whole tree. Not under lite: there
-        # cards are made and claimed by the session or the planner, never by a write (card 0230).
+        # A write no card covers is put on one, and goes (decision 0145): refusing made sessions claim
+        # and retry. Once the call has passed every gate below, the gate claims: the held card naming
+        # the path, else the card the founder's message opened, else one titled from that message. A
+        # git command changing the repository without writing a file counts as work on the whole tree.
+        # Not under lite: there cards are made and claimed by the session or planner (card 0230).
         if cfg.require_task and rec.task_statement and not lite:
             if writing_now or _lands_beside(ctx, absolute):
                 to_claim = _owed_a_card(ctx, event.session_id, absolute) or None
@@ -3304,17 +3068,9 @@ def main() -> None:
             if duplicate:
                 deny(ctx, rec, duplicate)
 
-        # Claim the path. Two sessions editing one file IN ONE TREE is not a merge
-        # conflict — it is a silent overwrite where neither side knows it happened.
-        #
-        # In one tree, and only there. Under `require_worktree`, which this plugin
-        # enforces by default, two sessions editing the same path are editing two
-        # different files on two branches: nothing is overwritten, and what comes of it
-        # is a merge, which git resolves. Refusing there was a second mechanism standing
-        # guard over a risk the first one had already removed — and it cost a real
-        # session twenty minutes of waiting on a path whose holder had committed and
-        # moved on (#163). The overlap is still worth knowing about; it is a fact, and
-        # facts go to the inbox rather than into a refusal.
+        # Claim the path: two sessions editing one file IN ONE TREE silently overwrite each other.
+        # Only in one tree: across worktrees the same path is two files on two branches, and git
+        # merges them (#163). The overlap goes to the inbox as a fact, not into a refusal.
         if cfg.leases_enabled and touched:
             agent = str(event.raw.get("agent_id") or "")
             owner = sessions.acquire_lease(
@@ -3336,13 +3092,8 @@ def main() -> None:
             if owner:
                 other = sessions.get(ctx, owner)
                 where = f" on branch {other.branch}" if other else ""
-                # The refused session learns from the denial below. The HOLDER learns
-                # nothing at all unless it is told, and it is the only one that can end
-                # the wait — by finishing with the file or letting it go.
-                # An ASK, not a notice. Telling the holder left them free to say nothing
-                # and keep the file: the blocked session waited out the full TTL while the
-                # holder had committed twenty minutes earlier and moved on. A question
-                # their Stop gate will not let them end a turn on gets an answer.
+                # The HOLDER learns nothing unless told, and only it can end the wait. An ASK, not a notice:
+                # a question their Stop gate will not let them end a turn on gets an answer.
                 inbox.ask(
                     ctx, owner,
                     f"session {sessions.label(rec)} is blocked on {touched[0]}, which you hold. "
@@ -3358,11 +3109,9 @@ def main() -> None:
                     "neither of you would notice."
                 )
 
-    # A commit ends this session's claims. A committed file is not being edited, and
-    # holding it is a false statement about the world that costs a sibling up to the whole
-    # TTL — measured at twenty minutes on a live repository, against a holder who had
-    # committed and moved on (#163). Anything it is still working on it re-claims on its
-    # next write, which is free and idempotent.
+    # A commit ends this session's claims: a committed file is not being edited, and holding it
+    # costs a sibling up to the whole TTL (#163). Still-active files are re-claimed on the next
+    # write, free and idempotent.
     if cfg.leases_enabled and event.tool_name == "Bash" and \
             gitpolicy.commits(str(ti.get("command", ""))):
         sessions.release_all(ctx, event.session_id)
@@ -3399,11 +3148,9 @@ def main() -> None:
         with contextlib.suppress(OSError, store.LockTimeout):
             plan.note_written(ctx, event.session_id, [target])
 
-    # Last, and only here. `allow_tool` ends the permission pipeline, so a vouch placed any
-    # earlier would walk past this gate's own refusals — the credential scan, the leases,
-    # the protected-state rules — on its way to sparing the founder a prompt. At this line
-    # every one of them has already allowed the call, and the only question left is whether
-    # the founder should be asked about something the plugin itself ordered.
+    # Last, and only here: `allow_tool` ends the permission pipeline, so an earlier vouch would
+    # skip this gate's own refusals (credential scan, leases, protected state). Here all of them
+    # have already allowed the call.
     if event.tool_name == "Bash":
         vouched = vouch.for_bash(ctx, str(ti.get("command", "")), cfg.test_command, session_cwd,
                                  require_worktree=cfg.require_worktree,

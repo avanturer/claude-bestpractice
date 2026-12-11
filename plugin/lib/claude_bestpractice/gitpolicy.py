@@ -1,25 +1,12 @@
 """Git working rules, enforced rather than requested.
 
-Two rules, both chosen because their violation is silent and expensive under several
-sessions at once:
-
-**Work happens in a worktree, never in the main checkout.** Worktrees are what make
-parallel sessions possible at all — separate files, separate branch, one shared object
-store. A session that edits the main checkout is sharing a working tree with every
-other session that does the same, and the symptom is not a merge conflict. It is one
-session's edit vanishing under another's, with neither told. Git has no mechanism that
-notices.
-
-**The trunk is not edited directly.** Not because a solo founder needs review, but
-because a branch is what makes work revertible as a unit and mergeable as a unit. Commit
-straight onto main and the only way to undo a bad afternoon is to pick commits apart.
-
-Then two more that are cheap and that nobody enforces on themselves: a commit message
-has to describe the change rather than the act of committing, and merge conflict markers
-must never reach a file.
-
-Every refusal here carries the exact command or edit that fixes it. A rule that only says
-no teaches the agent to route around it; a rule that says "do this instead" gets followed.
+Work happens in a worktree, never the main checkout: sessions sharing a working tree lose
+each other's edits silently, and git notices nothing.
+The trunk is not edited directly: a branch makes work revertible and mergeable as a unit.
+A commit message describes the change, not the act of committing; conflict markers never
+reach a file.
+Every refusal carries the exact command or edit that fixes it: a rule that only says no
+teaches the agent to route around it.
 """
 
 from __future__ import annotations
@@ -57,20 +44,10 @@ def worktree_advice(ctx: GitContext, task: str = "") -> str:
 def worktree_refusal(ctx: GitContext, task: str = "", session_id: str = "") -> str:
     """Refuse the write, having already done the thing that resolves it.
 
-    This used to hand the agent `git worktree add …` to run, and a command the agent runs
-    is a question the founder gets asked — as a permission prompt, or as the agent stopping
-    to ask whether it should. Reported as exactly that: a chip in the chat asking whether to
-    use a worktree.
-
-    Creating a worktree is not a decision the founder owns. This plugin's own autonomy line
-    says to ask them for money, legal exposure and product direction; this is the plugin's
-    own rule being satisfied. A hook runs without a permission prompt, so the plugin does it
-    and says where to go. The last line is there because the measured failure was the agent
-    being polite rather than the agent being unable.
-
-    Every path put into a command here is quoted for the shell. Unquoted, a repository under
-    `…/final space ü/app` was told `cd …/final space ü/app/.claude/worktrees/…`, which bash
-    answers with "too many arguments" — a refusal whose one way out does not run.
+    A command the agent must run becomes a question to the founder; creating a worktree is the
+    plugin's own rule, not the founder's decision, and a hook needs no permission prompt. So
+    the plugin creates it and says where to go. Every path in a command is shell-quoted: a
+    repository under `…/final space ü/app` otherwise gets a `cd` that does not run.
     """
     from . import worktree
     from .gitctx import GitError
@@ -204,27 +181,12 @@ def _added_path(args: list[str]) -> str | None:
 def strands_the_shell(command: str, cwd: Path, ctx: GitContext) -> Path | None:
     """The directory this command would leave the shell in, when that is a trap.
 
-    Claude Code isolates a session to its worktree by refusing any Bash call whose
-    WORKING DIRECTORY is inside the protected checkout — judged before the command runs,
-    so it refuses `cd back` as readily as anything else, and the persistent shell is then
-    unusable for the rest of the session. Read out of the CLI binary rather than inferred:
-
-        `${noun} is isolated in the worktree ${t}, but this command's working directory
-         resolved to the shared checkout (${e}). Refusing to run it there …`
-
-    with no setting that turns it off for an isolated session (the `worktree.bgIsolation`
-    escape hatch covers only background subagents). The founder reported the dead end
-    against four commands, `env -C <worktree>` among them, which is what proves the guard
-    reads the shell's cwd rather than the command's target (#174).
-
-    So this refuses the STEP INTO it. One turn's friction against a shell that cannot be
-    recovered without restarting the session — and the step was already against this
-    plugin's own rule, which is why it costs nothing to refuse.
-
-    The checkout is the main tree, not every directory under its path. Claude Code makes its
-    worktrees in `.claude/worktrees/<name>`, inside the main checkout's directory, and the
-    step into a sibling one was refused as the shared checkout, while the harness, measured
-    on 2.1.302, runs the shell there and every call after it.
+    Claude Code refuses any Bash call whose WORKING DIRECTORY is inside the protected checkout,
+    before it runs, including a `cd` back, and no setting lifts it for an isolated session
+    (`worktree.bgIsolation` covers only background subagents; #174). So the STEP INTO it is
+    refused: it already breaks this plugin's rule. The checkout is the main tree, not every
+    directory under it: Claude Code's worktrees live in `.claude/worktrees/<name>` inside it,
+    and the harness runs the shell there (2.1.302).
     """
     from . import worktree
 
@@ -278,45 +240,16 @@ def working_trees(ctx: GitContext) -> list[Path]:
 def foreign_tree(ctx: GitContext, target: Path, session_id: str = "") -> Path | None:
     """The working tree that owns `target`, when that tree is not this session's.
 
-    The rule this file opens with — one session per working tree — was enforced by asking
-    where the SESSION sat, never where the write landed. So it held in exactly one
-    direction. A session in the main checkout was refused, correctly; a session in a
-    worktree could write into the main checkout, or into a sibling session's tree, and
-    nothing said a word. That is the failure the refusal text describes, committed by the
-    gate that prints it: "one session's edit vanishing under another's, with neither
-    told."
-
-    Reported from a real machine. Leases cover part of it, but only for a file some other
-    session is holding at that moment; an unheld file went straight through.
-
-    Cheap first: a target inside our own tree is a path comparison and asks git nothing,
-    which is the overwhelmingly common case on a hook that runs on every tool call.
-
-    Two things it deliberately does NOT refuse, both reported from real machines:
-
-    A tree nobody is standing in. The condition worth defending is "another session would
-    lose work", and that is a claim about LIVE SESSIONS, not about tree identity — the
-    plugin has the session list loaded for the board, each record carrying its `worktree`.
-    The sweep already reasons this way when it removes unused trees; a tree safe to delete
-    is a tree safe to write in. Before this, a hand-made worktree was a permanent stranger,
-    because the registry only records trees the plugin provisioned, and the project's own
-    convention tells people to make them by hand (#67).
-
-    A path git cannot carry. The remedy this refusal names — make it in your own tree and
-    merge it — does not exist for a file git never tracks: it is absent from the other tree
-    and no merge can move a change to it. Both exits led back to each other, and a session
-    that had just rotated a production SSH key could not delete the retired one (#68).
-
-    The innermost tree holding the path is the one it is in. A tree this plugin provisions
-    lies inside the main checkout, which ignores `.claude/worktrees/`, so asked main checkout
-    first, every path in a sibling's provisioned tree was the main checkout's ignored file:
-    a reset, a clean, a write and a forced removal of a tree a live session worked in all
-    went through.
-
-    Raises `GitError` when git cannot list the trees, which a sibling's `git worktree add`
-    makes it do for an instant: an empty listing answered None for every path, and a write
-    or a `reset --hard` into a live sibling's tree went through (decision 0105). The callers
-    refuse with `unlisted_refusal`.
+    Judged by where the write LANDS, not where the session sits; leases cover only files held at
+    that moment. A target inside our own tree is a path comparison and asks git nothing.
+    Not refused: a tree nobody stands in (the risk is a LIVE session losing work, and hand-made
+    trees have no registry record, #67); a path git cannot carry (`ignored_by_git`), where "make
+    it in your tree and merge" is impossible (#68).
+    The innermost tree holding the path owns it: provisioned trees lie inside the main
+    checkout, which ignores `.claude/worktrees/`.
+    Raises `GitError` when git cannot list trees (mid `git worktree add`): an empty listing let
+    writes into a live sibling's tree through (decision 0105). Callers refuse with
+    `unlisted_refusal`.
     """
     if _ours(ctx, target) or in_git_dir(ctx, target):
         return None
@@ -334,15 +267,9 @@ def foreign_tree(ctx: GitContext, target: Path, session_id: str = "") -> Path | 
 def _occupied(ctx: GitContext, tree: Path, session_id: str = "") -> bool:
     """Is `tree` one somebody would lose work in?
 
-    The main checkout always is, whoever is or is not standing in it. Under this gate no
-    session is SUPPOSED to be in it, so occupancy would exempt it permanently — and its
-    tracked files belong to every branch rather than to whoever happens to be there. The
-    liveness question is about sibling worktrees, which exist because a session is working
-    in them; #68's case in the main checkout is the uncarryable path, handled separately.
-
-    Fails CLOSED. If the registry cannot be read the tree is treated as occupied, because
-    the cost of being wrong runs one way: a refusal is an inconvenience, and a silent
-    cross-tree overwrite is the thing this gate exists to prevent.
+    The main checkout always is: no session should stand in it, and its tracked files belong to
+    every branch. Fails CLOSED: an unreadable registry means occupied, since a refusal is an
+    inconvenience and a silent cross-tree overwrite is what this gate prevents.
     """
     try:
         if tree == hostos.resolve(ctx.common_dir.parent):
@@ -425,22 +352,10 @@ def nobody_else_in(ctx: GitContext, tree: Path, session_id: str) -> bool:
 def ignored_by_git(tree: Path, target: Path) -> bool:
     """Is `target` a path no other working tree could ever hold?
 
-    Two shapes, and the line between them is whether a commit could ever carry the change.
-
-    IGNORED, wherever it is. Git is told never to track it, so it exists in exactly one
-    checkout and there is no tree to make the change in (#68).
-
-    Or PRESENT AND UNTRACKED. The same dead end arrived at from the other side: the file
-    is here, no commit holds it, so nothing can carry its deletion across. The plugin's own
-    attempt ledger is exactly this — untracked files in the main checkout that an agent
-    could not clean up, offered a worktree that could not hold them (#92).
-
-    A path that does not exist yet is NOT this. Creating a file is carryable in the
-    ordinary way — write it in your own tree, commit, merge — and refusing that is the
-    whole point of the guard. Getting this loose would open every cross-tree write.
-
-    Asked of the OWNING tree, since that is the checkout the file lives in and whose index
-    and ignore rules decide.
+    Either IGNORED, wherever it is (#68), or PRESENT AND UNTRACKED (no commit can carry its
+    deletion, #92). A path that does not exist yet is NOT this: creating it is carryable, and
+    counting it would open every cross-tree write. Asked of the OWNING tree, whose index and
+    ignore rules decide.
     """
     try:
         relative = hostos.resolve(target).relative_to(tree)
@@ -479,20 +394,12 @@ def in_git_dir(ctx: GitContext, target: Path) -> bool:
     """Is `target` this clone's `info/exclude`, or a copy of it beside it, which no working tree
     holds and every tree shares?
 
-    The main checkout CONTAINS `.git`, so by path alone a new file there — a session's
-    `cp .git/info/exclude .git/info/exclude.bak`, or the `.bak` `board.unhide_command`'s `sed`
-    leaves — was the main checkout's: refused from it with "redo this write" in a worktree, and
-    from a worktree as the main checkout's file, though git never tracks it and every tree shares
-    it, so neither remedy exists (card 0131, decision 0179). `ignored_by_git` could not see it: it
-    answers False for a path not there yet.
-
-    Only that, and nothing else in the git directory. Three review rounds found each wider
-    reading opened what 2.29.5 refused: Tier B (the registry `foreign_tree` reads), every tree's
-    hooks, another tree's private git directory, a bare clone's trees, and, from a linked tree, the
-    MAIN checkout's private state at the top of the common directory (`MERGE_HEAD` made the
-    founder's next commit a merge), `refs/heads/*` written past git, and `info/attributes`, which
-    acts on every checkout. The name is compared without case, as macOS and Windows read it;
-    nothing reads an `EXCLUDE.bak` where case counts, so that costs nothing.
+    By path alone, a new file under the main checkout's `.git` (an `exclude.bak`, the one
+    `board.unhide_command`'s `sed` leaves) was the main checkout's, with no remedy anywhere (card
+    0131, decision 0179); `ignored_by_git` answers False for a path not there yet. Only that:
+    every wider reading of the git directory opened something refused before (Tier B, hooks,
+    other trees' private dirs, `MERGE_HEAD`, `refs/heads/*`, `info/attributes`). Compared without
+    case, as macOS and Windows read it.
     """
     try:
         folder = hostos.resolve(target.parent).as_posix().casefold()
@@ -511,15 +418,10 @@ def owned_by_session(ctx: GitContext, target: Path) -> bool:
 def _ours(ctx: GitContext, target: Path) -> bool:
     """Inside this session's tree, and not inside a working tree nested within it.
 
-    Plain containment stopped being the whole answer when provisioned trees moved under
-    `.claude/worktrees/` (#111): the main checkout then CONTAINS every other session's
-    tree, so a path comparison alone hands all of them to whoever is standing in the main
-    checkout — the silent cross-tree overwrite this file exists to prevent, reintroduced
-    by a change made two files away. Caught by a test that had been passing for eleven
-    versions, which is the argument for having written it.
-
-    Path arithmetic and not `git worktree list`, because this runs on every tool call and
-    the boundary is a location this plugin chooses rather than one it has to discover.
+    Provisioned trees live under `.claude/worktrees/` in the main checkout (#111), so plain
+    containment would hand every sibling's tree to the session in the main checkout. Path
+    arithmetic, not `git worktree list`: this runs on every tool call and the boundary is a
+    location this plugin chooses.
     """
     if not _within(target, ctx.worktree_root):
         return False
@@ -613,14 +515,9 @@ def _provisioned_trees(ctx: GitContext, session_id: str) -> list[Path]:
 def provisioned_for(ctx: GitContext, session_id: str, target: Path) -> bool:
     """Did this plugin create `target` for THIS session?
 
-    The refusal that hands over a worktree also made it un-removable: `git worktree remove`
-    from the main checkout came back as "operates on another session's worktree", although
-    the hook had created it for this very session seconds earlier — and a worktree cannot
-    remove itself from the inside either. Every false-positive refusal therefore left
-    permanent litter that only a terminal could clear. Reported as issue #37.
-
-    Narrow on purpose: a tree this plugin made, for the session asking, and nothing else. A
-    sibling session's tree stays refused whoever provisioned it.
+    Otherwise the tree handed over by a refusal could not be removed from the main checkout,
+    and a tree cannot remove itself from inside (#37). Narrow on purpose: a sibling's tree stays
+    refused whoever provisioned it.
     """
     try:
         resolved = hostos.resolve(target)
@@ -650,18 +547,10 @@ def provisioned_tree_of(ctx: GitContext, session_id: str, target: Path) -> Path 
 def foreign_git_refusal(owner: Path, ctx: GitContext, session_id: str = "") -> str:
     """A git command aimed at somebody else's working tree.
 
-    Separate from the file refusal because the loss is a different shape and the founder
-    should be told which one happened: no path is named, nothing appears in a diff, and
-    `reset --hard` or `clean -fd` takes uncommitted work that was never written anywhere
-    else. Every rule keyed on "which files does this write" saw nothing at all here.
-
-    Nobody owns the main checkout, so for it the second half of that advice named nobody —
-    and it is the tree decision 0018 needs kept level with the trunk. It is told the one
-    update that is allowed there instead.
-
-    A tree only this chat is registered in has no other session to defer to either. It is
-    told the removal that is allowed there, which is what a session wants of the tree it
-    finished in (#263).
+    Separate from the file refusal: no path is named, nothing shows in a diff, and `reset --hard`
+    or `clean -fd` takes uncommitted work. The main checkout has no owner to defer to, so it is
+    told the one update allowed there (decision 0018). A tree only this chat is registered in is
+    told the removal allowed there (#263).
     """
     main = owner == hostos.resolve(ctx.common_dir.parent)
     ours = not main and only_this_chat_in(ctx, owner, session_id)
@@ -898,15 +787,10 @@ def changes_the_repository(ctx: GitContext, command: str) -> str:
 def _takes_the_trunk_in(ctx: GitContext, args: list[str]) -> bool:
     """Does one of these arguments name the trunk, as git resolves it (decision 0137)?
 
-    Taking the trunk in is not the start of work — it is the maintenance step this plugin's
-    own pull-request flow ORDERS, and a gate that refuses the command satisfying it is the trap
-    every rule in this file is written to avoid. So `git merge origin/main` and `git rebase
-    main` stay free while `git merge feat/theirs` does not: the second is somebody's work
-    arriving, which is the thing a board is for.
-
-    The trunk is the local branch or the remote's copy, under any spelling git resolves to one
-    of them (`origin`, `origin/HEAD`, `heads/main`). Read off the last word, `alice/main` and
-    `upstream/main` passed as the trunk, and `feat/main` would have.
+    Taking the trunk in is maintenance the pull-request flow ORDERS, so `git merge origin/main`
+    and `git rebase main` stay free while `git merge feat/theirs` (someone's work arriving) does
+    not. The trunk is the local branch or the remote's copy under any spelling git resolves
+    (`origin`, `origin/HEAD`, `heads/main`); never the last path word (`alice/main`, `feat/main`).
     """
     found = trunk(ctx)
     if not found.name:
@@ -1153,16 +1037,9 @@ _LEDGER_PREFIX = ".claude/claude-bestpractice/plan/"
 def whose_work_is_in_the_way(ctx: GitContext, session_id: str) -> tuple[list[str], list[str]]:
     """Dirty paths in this tree that are NOT this session's, and the ones that are.
 
-    The accident this exists to stop was caught by hand, on a hair, and reported as it
-    happened: "при обычном `git add -A` в коммит затянуло ~50 файлов
-    .claude/claude-bestpractice/plan/ от чужих веток — пришлось делать reset --soft"
-    (#220). A shared checkout makes that the DEFAULT outcome of the commonest staging
-    command there is.
-
-    Somebody else's is read from what the coordination layer already knows — a lease a live
-    sibling holds, a path a live sibling's card names — plus the ledger, which belongs to
-    everybody. Everything else is this session's, because a gate that has to guess whose a
-    file is should be deciding in the session's favour.
+    In a shared checkout `git add -A` sweeps in others' files by default (#220). Others' are what
+    coordination knows (a live sibling's lease or card path) plus the ledger, which belongs to
+    everybody. Everything else is this session's: when guessing, decide in its favour.
     """
     dirty = _dirty_paths(ctx)
     if not dirty:
@@ -1179,18 +1056,12 @@ def whose_work_is_in_the_way(ctx: GitContext, session_id: str) -> tuple[list[str
 
 
 def _claimed_here(ctx: GitContext, session_id: str) -> set[str]:
-    """What the live sessions standing in THIS tree have leased or named — other than this one.
+    """What the live sessions standing in THIS tree have leased or named, other than this one.
 
-    This tree only, because a file of the same name in another tree is another file: two
-    sessions in two trees each staging their own `README.md` is a merge later, never one
-    commit carrying the other's work (#163). Counting every tree refused a session's
-    `git add -A` in its own tree over a sibling's lease in the sibling's tree.
-
-    Never this session's, under any id it has had. It files its card in the main checkout
-    and then moves into its own tree, which makes it a second identity with the first one
-    still live — and that first record, naming the very paths being staged, was read as a
-    sibling's, refusing the ordinary commit in the tree this plugin sent it to. Nor the
-    conversation this CLI held before a `/clear` (#361).
+    This tree only: a same-named file in another tree is another file, and a merge later (#163).
+    Never this session's under any id it has had (it files a card in the main checkout, then
+    moves into its tree as a second identity), nor the conversation this CLI held before a
+    `/clear` (#361).
     """
     from . import sessions
 

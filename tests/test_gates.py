@@ -3,6 +3,9 @@
 Unit tests prove the logic. These prove the wiring — the exit codes, the JSON shapes,
 and the stdin contract. Every one of the three shipped "security" plugins found during
 research was broken at precisely this layer while its internal logic looked fine.
+
+`GateCase.gate` forks each gate as a process of its own (`forked_hook`, card 0160): pipes for
+stdin and stdout, its own pid and exit status. The direct `subprocess.run` calls stay spawned.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import time
 import unittest
 from pathlib import Path
 
+import forked_hook
 from helpers import BIN, RepoCase, git, sid
 
 from claude_bestpractice import plan
@@ -25,14 +29,7 @@ JUNIT_PASS = '<?xml version="1.0"?><testsuite name="s" tests="4" failures="0" er
 class GateCase(RepoCase):
     def gate(self, name: str, event: dict, timeout: int = 120) -> subprocess.CompletedProcess:
         payload = {"cwd": str(self.repo), **event}
-        return subprocess.run(
-            [sys.executable, str(BIN / name)],
-            input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            cwd=str(self.repo),
-            timeout=timeout,
-        )
+        return forked_hook.run_gate(BIN / name, json.dumps(payload), self.repo, timeout=timeout)
 
     def after_prompts(self, *prompts: str):
         """Drive the real hook once per prompt and return the session record."""
@@ -2696,11 +2693,8 @@ class TestACardBeforeTheCode(RepoCase):
     """
 
     def gate(self, name: str, event: dict) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [sys.executable, str(BIN / name)],
-            input=json.dumps({"cwd": str(self.repo), **event}),
-            capture_output=True, text=True, cwd=str(self.repo), timeout=120,
-        )
+        return forked_hook.run_gate(BIN / name, json.dumps({"cwd": str(self.repo), **event}),
+                                    self.repo, timeout=120)
 
     def decision(self, proc) -> str | None:
         try:

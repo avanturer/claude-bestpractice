@@ -324,6 +324,17 @@ def peak_kb() -> int:
     return own + child
 
 
+def children_cpu() -> str:
+    """", N CPU-s": the CPU every finished child of this run spent, the shards and what they ran
+    and waited for, which is what card 0160 budgets; empty where it cannot be read."""
+    try:
+        import resource
+    except ImportError:
+        return ""
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return f", {used.ru_utime + used.ru_stime:.0f} CPU-s"
+
+
 def run_shard(out: str, names: list[str]) -> int:
     """One shard's body: what `python -m unittest <names> -q` does, timed per class."""
     # As `-m unittest` from the root would have it: the root first on the path, not tools/.
@@ -422,13 +433,13 @@ def main() -> int:
     if failed:
         for output in failed:
             print(output)
-        print(f"\n{len(failed)} of {len(running)} shard(s) failed in {elapsed:.0f}s", file=sys.stderr)
+        print(f"\n{len(failed)} of {len(running)} shard(s) failed in {elapsed:.0f}s{children_cpu()}", file=sys.stderr)
         # Name the one-process run: a test that fails here and passes there, or the other
         # way round, is state leaking between tests, the one thing this runner cannot see.
         print("`make test-serial` runs the same tests in one process.", file=sys.stderr)
         return 1
 
-    print(f"{len(counts)} class(es) across {len(running)} shard(s) ({why}): OK in {elapsed:.0f}s"
+    print(f"{len(counts)} class(es) across {len(running)} shard(s) ({why}): OK in {elapsed:.0f}s{children_cpu()}"
           + ("" if kept else f" (times not kept: {path} cannot be written)"))
     return 0
 
