@@ -2700,6 +2700,16 @@ class TestAPullRequestOpenedElsewhereIsAskedOfGitHub(PRCase):
         self.stop()
         self.assertEqual([], self.asked())
 
+    def test_a_detached_head_is_no_branch_to_ask_about(self):
+        """Card 0244: a tree on a detached HEAD asked GitHub for pull requests from a branch
+        named "HEAD", found none, and demanded one for work a stacked PR already carried."""
+        self.finished()
+        git(["checkout", "-q", "--detach"], self.repo)
+        self.github_has([])
+        proc = self.stop()
+        self.assertNotIn("Open it now", proc.stderr)
+        self.assertEqual([], self.asked())
+
 
 class TestTheDemandToOpenOneLeavesTheMergeToTheFounder(PRCase):
     """Issue #239 as well: the demand to open a pull request ended "Then merge it yourself once
