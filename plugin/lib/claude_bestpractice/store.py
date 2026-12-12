@@ -689,6 +689,9 @@ CARRIED = (
     # safetynet.FILE — which safety-net pieces were filed as cards. Purged, the ledger still
     # keeps them from being filed twice; the record is what spares reading it.
     "safety-net.json",
+    # config.PROFILE_FILE — the founder's `claude-bp profile full`. Purged, a clone pinned full read
+    # lite, the default, and the Stop gate, the merge gate and protect_trunk went off unsaid.
+    "profile.json",
 )
 # `failing-suite.json` is deliberately absent: the red ledger is Tier A, committed, and
 # this function never reaches it.

@@ -110,6 +110,11 @@ def make_repo(tmp: Path, relax_git_policy: bool = True) -> Path:
     repo = tmp / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    # Pinned full: the doctor proves the gates that fire, and an unpinned clone runs lite, where
+    # the Stop judges nothing and no merge is gated.
+    pinned = repo / ".git" / "claude-bestpractice" / config.PROFILE_FILE
+    pinned.parent.mkdir(parents=True, exist_ok=True)
+    pinned.write_text(json.dumps({config.PROFILE: config.FULL}), encoding="utf-8")
     subprocess.run(["git", "config", "user.email", "doctor@claude-bestpractice"], cwd=repo, check=True)
     subprocess.run(["git", "config", "user.name", "doctor"], cwd=repo, check=True)
     # The doctor runs on install, on machines whose git config we do not control.

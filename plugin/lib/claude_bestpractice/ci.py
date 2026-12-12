@@ -432,6 +432,15 @@ def _green_check() -> str:
     return f"{quote(sys.executable)} {quote(str(checker))} green-covers-tree"
 
 
+def _lite(ctx: GitContext) -> bool:
+    """Lite runs no check before a push, as the founder's profile promises. Setup writes no hook under lite, and a clone
+    that ran full keeps the one it had, so the hook's two calls into this plugin, `green-covers-tree`
+    and `run --push`, answer 0 at once here: the hook file stays, and a push runs nothing."""
+    from . import config
+
+    return config.profile(ctx) == config.LITE
+
+
 def green_covers(ctx: GitContext, commit: str = "", ref: str = "") -> int:
     """`claude-bp-ci green-covers-tree`: exit 0 only when the push's OWN check was observed green
     on EXACTLY this tree, or on `commit`'s tree when named. The hook skips on 0 and runs on
@@ -444,6 +453,9 @@ def green_covers(ctx: GitContext, commit: str = "", ref: str = "") -> int:
 
     from . import evidence
 
+    if _lite(ctx):
+        print("covered: this clone runs lite, which runs no check before a push")
+        return 0
     check = push_check(ctx)
     spelled = shlex.join(check) or "the push's check"
     if commit:
@@ -672,6 +684,10 @@ def run(ctx: GitContext, push: bool = False) -> int:
 
     from . import evidence
 
+    if push and _lite(ctx):
+        print("claude-bestpractice: this clone runs lite, which runs no check before a push "
+              "(`claude-bp profile full` brings it back)", file=sys.stderr)
+        return 0
     if push:
         # A hook of ours an older version stamped is replaced from inside its own push, as
         # `record-green` replaces one from before this mode: a session waiting on a pass is sent

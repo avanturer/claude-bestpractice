@@ -211,6 +211,14 @@ def make_repo(parent: Path, name: str = "repo", seed: bool = True, relax_git_pol
     return repo
 
 
+def pin_full(git_dir: Path) -> None:
+    """Lite is the default since 3.6.0 (decision 0204) and the suite was written for full, so every
+    clone a fixture makes is pinned full, as `claude-bp profile full` pins one; a test of lite says so."""
+    kept = git_dir / "claude-bestpractice" / "profile.json"
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_text(json.dumps({"profile": "full"}), encoding="utf-8")
+
+
 def _built_repo(parent: Path, name: str, seed: bool, relax_git_policy: bool) -> Path:
     repo = parent / name
     repo.mkdir(parents=True)
@@ -226,6 +234,7 @@ def _built_repo(parent: Path, name: str, seed: bool, relax_git_policy: bool) -> 
     # objects/maintenance.lock while make_repo copies the template (release run 48874398992).
     git(["config", "maintenance.auto", "false"], repo)
     git(["config", "gc.auto", "0"], repo)
+    pin_full(repo / ".git")
     if seed:
         (repo / "README.md").write_text("seed\n")
         if relax_git_policy:
@@ -259,6 +268,7 @@ def another_clone(origin: Path, where: Path) -> Path:
     """A second clone of `origin`, committing as somebody else: how another session's work
     reaches this one, through the remote."""
     git(["clone", "-q", str(origin), str(where)], where.parent)
+    pin_full(where / ".git")
     for key, value in (("user.email", "other@claude-bestpractice"), ("user.name", "other"),
                        ("commit.gpgsign", "false")):
         git(["config", key, value], where)

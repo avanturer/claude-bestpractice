@@ -104,11 +104,9 @@ class BriefCase(RepoCase):
                              env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(REPO_ROOT / "plugin")})
 
     def profile(self, name: str | None) -> None:
-        """The clone's profile as card 0220 keeps it; None is a clone that never switched: full."""
+        """The clone's profile as card 0220 keeps it; None is the fixture's pin: full."""
         path = store.tier_b(self.ctx(), PROFILE_FILE)
-        if name is None:
-            path.unlink(missing_ok=True)
-            return
+        name = name or "full"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"profile": name}), encoding="utf-8")
 

@@ -502,10 +502,10 @@ class World:
         held.write_text(json.dumps(config), encoding="utf-8")
         git(["add", "-A"], self.repo)
         git(["commit", "-qm", "seed"], self.repo)
-        if shape == "lite":
-            kept = self.repo / ".git" / "claude-bestpractice" / "profile.json"
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            kept.write_text(json.dumps({"profile": "lite"}), encoding="utf-8")
+        # Every shape names its profile: BEFORE read no file as full, this tree reads it as lite.
+        kept = self.repo / ".git" / "claude-bestpractice" / "profile.json"
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps({"profile": "lite" if shape == "lite" else "full"}), encoding="utf-8")
         self.transcript.write_text(json.dumps(turn("carry on", OPENED_AT)) + "\n", encoding="utf-8")
         if shape in ("written", "green", "red", "unfinished", "guarded", "lite", "off"):
             # The chat's first hook sees the tree before it writes (card 0135), by BEFORE's gate.

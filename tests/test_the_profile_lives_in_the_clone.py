@@ -91,17 +91,18 @@ class TestATerminalSwitchesTheClone(ProfileCase):
 
         self.switch("full")
         self.assertEqual("profile: full", self.shown())
-        if self.kept().exists():
-            self.assertEqual({"profile": "full"}, json.loads(self.kept().read_text(encoding="utf-8")))
+        self.assertEqual({"profile": "full"}, json.loads(self.kept().read_text(encoding="utf-8")))
 
-    def test_no_file_or_one_it_cannot_read_is_full(self):
-        self.assertFalse(self.kept().exists())
+    def test_no_file_or_one_it_cannot_read_is_lite_and_only_a_pin_is_full(self):
+        """Card 0266: lite is the default; the fixture's pin is what `claude-bp profile full` writes."""
         self.assertEqual("profile: full", self.shown())
+        self.kept().unlink()
+        self.assertEqual("profile: lite", self.shown())
         store.ensure_dir(store.tier_b(self.ctx()))
-        self.kept().write_text("{lite", encoding="utf-8")
-        self.assertEqual("profile: full", self.shown())
+        self.kept().write_text("{full", encoding="utf-8")
+        self.assertEqual("profile: lite", self.shown())
         self.kept().write_text(json.dumps({"profile": "medium"}), encoding="utf-8")
-        self.assertEqual("profile: full", self.shown())
+        self.assertEqual("profile: lite", self.shown())
 
     def test_where_the_plugin_is_off_an_ide_terminal_needs_no_word_either(self):
         """ror2_mods: the plugin is off in its project settings, so no hook records the founder's
@@ -121,7 +122,8 @@ class TestUnderClaudeCodeOnlyTheFoundersLineSwitches(ProfileCase):
         refused = self.bp("profile", "lite", claude_code=True, session="s1")
         self.assertEqual(1, refused.returncode, refused.stdout)
         self.assertIn("`profile lite`", refused.stdout + refused.stderr)
-        self.assertFalse(self.kept().exists(), "written with no word")
+        self.assertEqual({"profile": "full"}, json.loads(self.kept().read_text(encoding="utf-8")),
+                         "written with no word")
 
         self.say("profile full")
         self.assertEqual(1, self.bp("profile", "lite", claude_code=True, session="s1").returncode,

@@ -19,12 +19,13 @@ from typing import Any, NoReturn
 
 # `editcheck.EDIT_TOOLS` is this set, so the linter reads the batches this lets through.
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
-# `store.TIER_B_DIRNAME`, `config.PROFILE_FILE`, `config.PROFILE` and `config.LITE`, spelled again here so
+# `store.TIER_B_DIRNAME`, `config.PROFILE_FILE`, `config.PROFILE`, `config.LITE` and `config.FULL`, spelled again here so
 # none of those modules loads; a test holds them equal.
 TIER_B_DIRNAME = "claude-bestpractice"
 PROFILE_FILE = "profile.json"
 PROFILE = "profile"
 LITE = "lite"
+FULL = "full"
 
 
 def payload() -> dict[str, Any]:
@@ -108,10 +109,12 @@ def _common_of(git_dir: str) -> str:
 
 
 def lite(common: str) -> bool:
-    """Whether the clone of `common` runs lite, as `config.profile` reads it: no file, a torn one or
-    another name is full."""
-    kept = _read(os.path.join(common, TIER_B_DIRNAME, PROFILE_FILE)) if common else None
-    return isinstance(kept, dict) and kept.get(PROFILE) == LITE
+    """Whether the clone of `common` runs lite, as `config.profile` reads it: all but a file naming
+    full is lite. False outside a repository (`common` empty), where there is no clone to run."""
+    if not common:
+        return False
+    kept = _read(os.path.join(common, TIER_B_DIRNAME, PROFILE_FILE))
+    return not (isinstance(kept, dict) and kept.get(PROFILE) == FULL)
 
 
 def _agents_trees(common: str, chat: str) -> bool:

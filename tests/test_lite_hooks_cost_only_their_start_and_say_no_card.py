@@ -141,12 +141,29 @@ class TestTheProfileReadEarly(HooksCase):
         self.full()
         self.assertFalse(quick.lite(quick.common_dir(str(tree))))
 
-    def test_outside_a_repository_or_on_a_torn_file_it_is_not_lite(self):
+    def test_outside_a_repository_it_is_not_lite_and_a_torn_file_is(self):
         self.assertEqual("", quick.common_dir(str(Path(self.repo).anchor)))
+        self.assertFalse(quick.lite(""))
         store.ensure_dir(store.tier_b(self.ctx()))
-        store.tier_b(self.ctx(), config.PROFILE_FILE).write_text('{"profile": "li', encoding="utf-8")
-        self.assertFalse(quick.lite(quick.common_dir(str(self.repo))))
-        self.assertEqual(config.FULL, config.profile(self.ctx()))
+        store.tier_b(self.ctx(), config.PROFILE_FILE).write_text('{"profile": "fu', encoding="utf-8")
+        self.assertTrue(quick.lite(quick.common_dir(str(self.repo))))
+        self.assertEqual(config.LITE, config.profile(self.ctx()))
+
+    def test_only_a_clone_pinned_full_runs_full(self):
+        # Card 0266: lite is the default since 3.6.0. A clone with no profile.json, one that does
+        # not parse, or one naming anything but "full" runs lite; fuddy and the plugin's own
+        # repository are pinned by `claude-bp profile full`. The fixture pins full, so unpin first.
+        kept = store.tier_b(self.ctx(), config.PROFILE_FILE)
+        common = quick.common_dir(str(self.repo))
+        for text, wanted in ((None, config.LITE), ('{"profile": "full"}', config.FULL),
+                             ('{"profile": "lite"}', config.LITE), ('{"profile": "FULL"}', config.LITE),
+                             ('["full"]', config.LITE), ("full", config.LITE), ("", config.LITE)):
+            kept.unlink(missing_ok=True)
+            if text is not None:
+                store.ensure_dir(kept.parent)
+                kept.write_text(text, encoding="utf-8")
+            self.assertEqual(wanted, config.profile(self.ctx()), text)
+            self.assertEqual(wanted == config.LITE, quick.lite(common), text)
 
     def test_json_nested_past_its_bound_is_left_to_the_library(self):
         deep = "[" * 100_000 + "]" * 100_000
@@ -157,8 +174,8 @@ class TestTheProfileReadEarly(HooksCase):
         self.assertNotIn("Traceback", proc.stderr)
 
     def test_its_names_are_the_librarys(self):
-        self.assertEqual((config.PROFILE_FILE, config.PROFILE, config.LITE),
-                         (quick.PROFILE_FILE, quick.PROFILE, quick.LITE))
+        self.assertEqual((config.PROFILE_FILE, config.PROFILE, config.LITE, config.FULL),
+                         (quick.PROFILE_FILE, quick.PROFILE, quick.LITE, quick.FULL))
         self.assertEqual(store.TIER_B_DIRNAME, quick.TIER_B_DIRNAME)
 
 

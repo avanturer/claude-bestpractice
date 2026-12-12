@@ -62,7 +62,7 @@ class LiteCase(GateCase):
         store.write_json(store.tier_b(self.ctx(), PROFILE), {"profile": "lite"})
 
     def full(self) -> None:
-        store.tier_b(self.ctx(), PROFILE).unlink(missing_ok=True)
+        store.write_json(store.tier_b(self.ctx(), PROFILE), {"profile": "full"})
 
     def started(self, session: str = "S", env: dict | None = None) -> str:
         proc = self.run_hook("session-start", {"session_id": session, "hook_event_name": "SessionStart",

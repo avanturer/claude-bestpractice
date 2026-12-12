@@ -36,5 +36,4 @@ session is working", with `claim` named to take the card back (#264).
 
 ## Cost accepted
 A session can stop over a red suite by pausing its card, and the board says so in the blocker it
-wrote. Repair 0040 names who paused an older card only where one live session works on its
-branch; any other is paused again to say.
+wrote. Repair 0040, which named who paused an older card, was retired in 3.5.0 (card 0247).

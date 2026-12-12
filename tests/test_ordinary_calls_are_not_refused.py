@@ -289,7 +289,9 @@ class TestAWriteIntoARepositoryTheSessionIsNotIn(RepoCase):
         proc = self.bash(f"cd {self.project} && cp out.zip {self.downloads}/")
         self.assertNotEqual("deny", _verdict(self, proc)[0], proc.stdout + proc.stderr)
         self.assertFalse((self.downloads / ".claude").exists())
-        self.assertFalse((self.downloads / ".git" / "claude-bestpractice").exists())
+        # The fixture's own pin is all its Tier B holds: the call wrote nothing there.
+        self.assertEqual(["profile.json"],
+                         sorted(p.name for p in (self.downloads / ".git" / "claude-bestpractice").iterdir()))
 
     def test_a_repository_inside_the_project_is_still_judged(self):
         inner = make_repo(self.project, "shop")

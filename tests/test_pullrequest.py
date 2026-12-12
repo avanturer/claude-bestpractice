@@ -3342,6 +3342,7 @@ class TestTheWordIsReadWhereTheHarnessWroteIt(TranscriptCase):
         import shutil
 
         hostos.remove_tree(store.tier_b(self.ctx()))
+        store.write_json(store.tier_b(self.ctx(), config.PROFILE_FILE), {config.PROFILE: config.FULL})
         self.transcript.unlink()
 
     def test_a_pull_request_opened_after_the_word_is_not_among_them(self):

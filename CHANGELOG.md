@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.6.0
+
+- Lite is the default profile (card 0266, decision 0204 amends 0197's default clause; the founder 12.12.2026). A clone runs full only where Tier B `profile.json` holds `{"profile": "full"}` (`claude-bp profile full`); no file, an unreadable one or any other name is lite. Measured 12.12: of 12 clones on this machine 10 had no `profile.json` and ran full by default; they now run lite unless pinned. fuddy and this repository are to be pinned full by the founder (`profile full`). No repair: the profile is read at every hook call, so a clone without the file reads lite at its next call and there is nothing to move. Test fixtures are pinned full in `tests/helpers._built_repo`.
+- `claude-bp-reindex` keeps `profile.json` (review of 3.6.0): it was not in `store.CARRIED`, so a reindex on a clone pinned full deleted the pin and the clone read lite, its Stop gate, merge gate and protect_trunk off with no `profile` line said.
+- Under lite the plugin's pre-push hook runs nothing (review of 3.6.0): setup only stopped installing it, so a clone that ran full kept its hook and ran the suite on every push. Its calls into the plugin, `claude-bp-ci green-covers-tree` and `run --push`, now answer 0 at once under lite; no hook file is deleted.
+
 ## v3.5.0
 
 - Planner and implementer `autoCompactWindow` 300,000 -> 400,000; reviewer and web-researcher stay 300,000 (decision 0153 amended). 1,760 agent transcripts at 300k: 42% of planners and 16.5% of implementers compacted mid-task at 267-271k, est. 23% / 10% at 400k, seconds per turn flat to 700k. 400,000 is the ceiling: a subagent's value "still never raises" the session's window (Claude Code 2.1.312), the owned 400,000, so 500,000 would be ignored. Planner, implementer and reviewer now find the place with `grep -n`/`LSP` and read a slice of at most ~150 lines, never a whole file (whole-file reads: 21% / 14% / 10% of their result text).

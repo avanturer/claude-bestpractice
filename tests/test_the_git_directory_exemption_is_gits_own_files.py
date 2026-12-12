@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 
-from helpers import RepoCase, git
+from helpers import RepoCase, git, pin_full
 
 from claude_bestpractice import board, gitpolicy, store
 from claude_bestpractice.gitctx import resolve
@@ -44,6 +44,7 @@ class TestATreeInsideABareCloneIsATree(GateCase):
         git(["clone", "-q", "--bare", str(self.repo), str(self.bare)], self.tmp)
         git(["worktree", "add", "-q", str(self.bare / "main"), "main"], self.bare)
         self.tree = self.bare / "main"
+        pin_full(self.bare)
 
     def test_a_file_of_the_tree_is_not_in_the_git_directory(self):
         ctx = resolve(self.tree)

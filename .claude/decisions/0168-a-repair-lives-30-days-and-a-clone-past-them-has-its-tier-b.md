@@ -24,8 +24,8 @@ empty quarantine block), and since card 0247 0037 (`founder.begin`, which keeps 
 log). Setup fires only on `--init`, so a start runs `settle` once on a clone without `setup-settled`, full and lite.
 
 (c) Card 0247: on record in every clone, or idle there under `migrate.repair` (on a copy where a real run is risky):
-ecup ran its 12 for real, mtc_media_direct its 11 on a byte-for-byte copy (its real start stages the deletion of its
-committed cards). Gone: 0001 0002 0003 0011 0012 0025 0026 0031 0032 0033 0034 0038 0040 0041.
+ecup ran its 12 for real; mtc_media_direct was checked only on a byte-for-byte copy, where its 11 ran (its real start
+stages deleting its committed cards). Gone: 0001 0002 0003 0011 0012 0025 0026 0031 0032 0033 0034 0038 0040 0041.
 
 ## Why
 `migrate.py` grew without limit: 68 repairs, 3,190 lines and tests to match, 25 kept past 30 days at v3.2.0.
@@ -37,4 +37,10 @@ committed cards). Gone: 0001 0002 0003 0011 0012 0025 0026 0031 0032 0033 0034 0
 
 ## Cost accepted
 After a reset the clone's suites run again. A clone that ran repairs after the date on an older copy is not reset.
-Under (c) a clone from another machine or an old backup misses them; the readers default their fields.
+Under (c) a clone that never ran the retired steps (a backup, another machine, one not opened since) keeps what they
+fixed, and nothing in the plugin repairs it: after 0032 a pull that untracks cards deletes them from disk; 0038's
+staged card deletions go into the next commit; 0026, 0041 and 0033 leave a red `failing-suite.json` (Tier A) no run
+clears; 0025's checkpoints make `git worktree remove` refuse a tree; 0011's `doing` cards over shipped work stay open.
+`RESET_BEFORE` does not reach these. The cure is by hand: `git checkout` the cards from the commit before, `git reset`
+the deletions, delete the red record, move the checkpoint out, `claude-bp-plan done`. Accepted: one founder, and every
+live clone was upgraded and checked, so such a clone is rare.
