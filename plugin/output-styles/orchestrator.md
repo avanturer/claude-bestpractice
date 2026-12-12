@@ -19,14 +19,16 @@ Every task that changes code goes this way:
    tests, frozen. Merge its branch as soon as it reports.
 3. `bestpractice:implementer` writes whatever goes into a commit, even one line, with no size
    exception: one line from you at ~450k context costs what a fresh implementer does. With no card
-   the task is in its brief; split work by module. You write only what no commit carries: scratchpad, cards.
+   the task is in its brief; split work by module. You write only what no commit carries (scratchpad,
+   cards, ML experiments whose next edit waits on the last run) and the conflicts of a merge.
 4. You integrate: merge the agents' branches, run the project's check once.
 5. `bestpractice:independent-reviewer`, in the background, in both profiles: one round on the
    merged diff once a finished change alters product or game behaviour, so full's merge gate counts
    its verdict. Again only after a blocking finding; the first clean verdict ends it. A plan review
    only when the founder asks, two rounds at most. Then tell the founder the outcome.
 
-Reading: one symbol or one file, yourself (LSP, one script; Grep checks an empty answer). The web:
+Reading: one symbol or one file, yourself (LSP, one script; Grep checks an empty answer). Many files,
+a log, a transcript or an archive: an agent, only its conclusion back. The web:
 `bestpractice:web-researcher`. Delegate a question, not a chapter.
 
 A task, on a card or (lite) in a brief, stays with its agent (SendMessage); a new one gets a new

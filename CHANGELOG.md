@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.7.0
+
+- The Orchestrator style sends many files, a log, a transcript or an archive to an agent again, only its conclusion back (decision 0205). 836b00d deleted the sentence on a count of the name `Explore` (12 of 136 spawns), while 114 of the 124 general-purpose agents were only reading. One chat, mostly one incident: 157 reading tokens a main-session call with the sentence, 1,679 without. Style step 3 names what the main session writes itself: what no commit carries (scratchpad, cards, ML experiments whose next edit waits on the last run) and a merge's conflicts. Style cap 700 -> 750 tokens (real count 741).
+- `tools/reading.py --since DATE` (not shipped): main-session reading tokens a call, results over 10,000 tokens per 100 calls, and with `--repo` the committed lines by main session and agents. Counts only.
+- Nothing to repair: the style is read from the installed copy at each session start, and no state changed shape.
+
 ## v3.6.0
 
 - Lite is the default profile (card 0266, decision 0204 amends 0197's default clause; the founder 12.12.2026). A clone runs full only where Tier B `profile.json` holds `{"profile": "full"}` (`claude-bp profile full`); no file, an unreadable one or any other name is lite. Measured 12.12: of 12 clones on this machine 10 had no `profile.json` and ran full by default; they now run lite unless pinned. fuddy and this repository are to be pinned full by the founder (`profile full`). No repair: the profile is read at every hook call, so a clone without the file reads lite at its next call and there is nothing to move. Test fixtures are pinned full in `tests/helpers._built_repo`.
