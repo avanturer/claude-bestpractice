@@ -12,7 +12,7 @@ three of them cost ~90 tokens on every turn while this said the plugin was under
 
 Caps enforced here:
   - total always-on            <= 400 tokens (skill, agent and command descriptions)
-  - forced output style        <= 750 tokens (`plugin/output-styles/`, in every main session's
+  - forced output style        <= 730 tokens (`plugin/output-styles/`, in every main session's
     system prompt; 644 at the founder's 11.12 measurement, chars / 3.55)
   - per-skill description      <= 40 words
   - per-skill body             <= 5,000 tokens (the post-compaction re-injection cap)
@@ -45,7 +45,7 @@ KNOWLEDGE_BYTE_CAP = 10_400
 KNOWLEDGE_FILE_CAP = 4
 # The Orchestrator style the plugin forces on every main session (decision 0198), at the rate the
 # 11.12 measurement counted by.
-STYLE_TOKEN_CAP = 750
+STYLE_TOKEN_CAP = 730
 STYLE_CHARS_PER_TOKEN = 3.55
 
 # Deliberately crude and deliberately pessimistic: a real tokeniser is a dependency,

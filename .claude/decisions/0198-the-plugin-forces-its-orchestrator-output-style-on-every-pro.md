@@ -30,7 +30,7 @@ with it 3 of 3 handed the code to the implementer or the planner and committed n
 
 ## The founder's decisions of 07.12
 - No size exception: «нет код писать будет только опус»; the implementer stays opus/high. A one-line
-  edit by a main session at ~450k context costs about what a fresh implementer does (≈$0.4 each), and
+  edit by a main session at ~450k context costs about what a fresh implementer does (≈$0.4 each; history: the window's ceiling is 400k since 3.4.0), and
   «что такое мелкие правки … может сессия начнет кучу файлов читать» has no line a session can see.
 - No profile signal is needed («Зачем карточки вообще в lite?»): cards are the plugin's (pre-tool's
   `plan.claim_for` puts a write on one under full, nothing makes one under lite), so the main session

@@ -660,7 +660,7 @@ In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:r
 The main session of every project runs the plugin's **Orchestrator** output style
 (`plugin/output-styles/orchestrator.md`, forced, coding instructions kept): it leads and integrates;
 the planner, the implementer, the independent reviewer and the web-researcher do the work
-(decision 0198). It is in every request, held to its own cap of 750 tokens by `make budget`, apart
+(decision 0198). It is in every request, held to its own cap of 730 tokens by `make budget`, apart
 from the 400-token one.
 
 ## The gates

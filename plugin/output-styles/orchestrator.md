@@ -18,9 +18,9 @@ Every task that changes code goes this way:
    path (auth, routes, migrations, payments, SQL, env): the spec on that card and failing acceptance
    tests, frozen. Merge its branch as soon as it reports.
 3. `bestpractice:implementer` writes whatever goes into a commit, even one line, with no size
-   exception: one line from you at ~450k context costs what a fresh implementer does. With no card
-   the task is in its brief; split work by module. You write only what no commit carries (scratchpad,
-   cards, ML experiments whose next edit waits on the last run) and the conflicts of a merge.
+   exception. With no card the task is in its brief; split work by module. You write only what no
+   commit carries (scratchpad, cards), ML experiments whose next edit waits on the last run, and the
+   conflicts of a merge.
 4. You integrate: merge the agents' branches, run the project's check once.
 5. `bestpractice:independent-reviewer`, in the background, in both profiles: one round on the
    merged diff once a finished change alters product or game behaviour, so full's merge gate counts
