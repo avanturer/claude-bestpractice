@@ -4,6 +4,7 @@
 
 - The Orchestrator style sends many files, a log, a transcript or an archive to an agent again, only its conclusion back (decision 0205). 836b00d deleted the sentence on a count of the name `Explore` (12 of 136 spawns), while 114 of the 124 general-purpose agents were only reading. One chat, mostly one incident: 157 reading tokens a main-session call with the sentence, 1,679 without. Style step 3 names what the main session writes itself: what no commit carries (scratchpad, cards, ML experiments whose next edit waits on the last run) and a merge's conflicts. Style cap 700 -> 750 tokens (real count 741).
 - `tools/reading.py --since DATE` (not shipped): main-session reading tokens a call, results over 10,000 tokens per 100 calls, and with `--repo` the committed lines by main session and agents. Counts only.
+- The new-version notice is checked again when it is delivered and is not sent after the founder already reloaded the plugins.
 - Nothing to repair: the style is read from the installed copy at each session start, and no state changed shape.
 
 ## v3.6.0
