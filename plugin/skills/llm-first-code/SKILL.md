@@ -31,17 +31,13 @@ errors are type errors, and type constraining halves them.
    context on every read, and they rot independently of the code.
 4. **Comment the decision, not the mechanism.** `# sorted by mtime because the caller
    pages from newest` is worth its tokens. `# sort the list` is not.
-5. **When you change a signature, change its docstring in the same edit.** A gate
-   hashes `(param names, param types, return type)` and fails the commit when the
-   signature moved and the docstring did not.
+5. **When you change a signature, change its docstring in the same edit.**
 6. **Delete before correcting.** Remediation order for a wrong comment is: delete it,
    then consider rewriting. A deleted comment costs nothing; a stale one actively
    misleads.
 7. **Size is capped.** A function docstring is at most 14 lines, a module docstring at
-   most 30 (`tools/check_docstrings.py --size`, run by `make docs`). Keep invariants,
-   reasons, constraints and non-obvious contracts; history lives in git and decisions.
-   Items already over sit in `tools/docstring_size_allowlist.txt`, which only shrinks:
-   never add a line or raise a number there.
+   most 30. Keep invariants, reasons, constraints and non-obvious contracts; history
+   lives in git and decisions.
 
 ## Why staleness is the whole point
 

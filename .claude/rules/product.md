@@ -53,7 +53,3 @@ sessions in parallel, and reads almost none of the resulting code.
   the forced Orchestrator style ≤730 (`make budget`), a SessionStart text ≤1,700 (its test).
 - No daemon, no vector store, no graph database, no second model watching the first.
 - A human with root can always disable everything, and should be able to.
-
-## Current priority
-Provenance-linked staleness: stamp every persisted claim with the paths and blob SHAs
-it was derived from, and suppress claims whose subjects have moved.
