@@ -41,6 +41,8 @@ ORPHAN_MARKER = ".orphaned_at"
 LOADED_FROM = "CLAUDE_BESTPRACTICE_LOADED_FROM"
 # The founder's way back to each copy running its own code: `1` in the environment.
 NO_HANDOVER = "CLAUDE_BESTPRACTICE_NO_HANDOVER"
+# Who `stale_line` is queued from, by which `inbox` knows it and asks it again at delivery.
+SENDER = "upgrade"
 # Where the hook's process can become the newer copy's; Windows has no such `execve`.
 EXECVE = os.name == "posix"
 

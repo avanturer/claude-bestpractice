@@ -162,7 +162,7 @@ def main() -> None:
 
         # No `if` in front of it: `inbox.post` refuses an empty claim already, and a
         # guard no mutation can kill is a line that only looks like care.
-        inbox.post(ctx, event.session_id, upgrade.stale_line())
+        inbox.post(ctx, event.session_id, upgrade.stale_line(), sender=upgrade.SENDER)
         # Paths ACCUMULATE where the statement replaces. A later instruction naming more
         # files genuinely widens what is in scope, and dropping the earlier ones would lose
         # the files the founder first asked for. Bounded, because unbounded
