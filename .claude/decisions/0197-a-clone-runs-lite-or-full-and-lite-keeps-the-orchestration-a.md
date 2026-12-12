@@ -6,7 +6,7 @@ date: 2026-12-06
 
 ## Decision
 **One profile a clone, `lite` or `full`, in Tier B `profile.json`** (`config.profile`, read at every hook
-call; no file, bad JSON or another name is full). `claude-bp profile lite|full` writes that file only; under
+call; since 3.6.0 only `{"profile": "full"}` is full, anything else lite: 0204). `claude-bp profile lite|full` writes that file only; under
 Claude Code with the plugin on it needs the founder's line `profile lite|full`, spent on use (0006). "Under
 Claude Code" is 0184's test, shared with `claude-bp-ci off` (`claude_process.under_claude_code`). pre-tool
 refuses the spellings `shellcmd` reads early (`profiles_switched`), where only `config.PROFILES` name a

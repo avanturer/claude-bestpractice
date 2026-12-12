@@ -81,7 +81,8 @@ class TestASessionsLineIsRefusedInAnyShape(SwitchCase):
                 said = self.shell(line, env=session)
                 self.assertEqual("full", self.profile(), f"switched to lite unasked by: {line}")
                 self.assertIn("`profile lite`", said.stdout + said.stderr)
-        self.assertFalse(store.tier_b(self.ctx(), config.PROFILE_FILE).exists(), "written with no word")
+        self.assertEqual({"profile": "full"}, store.read_json(store.tier_b(self.ctx(), config.PROFILE_FILE)),
+                         "written with no word")
 
     @unittest.skipUnless(os.path.isdir("/proc/self"), "the ancestry is read from /proc")
     def test_with_both_variables_stripped_the_cli_above_is_enough(self):

@@ -272,8 +272,8 @@ PUSH_GATE = "pre_push"
 GLOBAL_DEFAULTS = "global_defaults"
 
 # The clone's profile (decision 0197): `full`, everything, or `lite`, orchestration without
-# what costs time on every call and Stop. Tier B, one file per clone, so a branch checkout
-# cannot flip it and an older plugin works as full. Switched by `claude-bp profile lite|full`
+# what costs time on every call and Stop, the default. Tier B, one file per clone, so a branch
+# checkout cannot flip it; full is only a clone whose file names it. Switched by `claude-bp profile lite|full`
 # on the founder's line `profile lite` or `profile full`, read by `_stand_ins` as a switch.
 PROFILE_FILE = "profile.json"
 PROFILE = "profile"
@@ -960,11 +960,12 @@ def disabled_for_project(ctx: GitContext) -> str:
 
 def profile(ctx: GitContext) -> str:
     """The clone's profile, `lite` or `full`, read from its file at every call so a running
-    session follows a switch at its next one. No file, one that does not parse, or any other name
-    is full: what every clone was before profiles existed."""
+    session follows a switch at its next one. Full only where the file holds `{"profile": "full"}`,
+    which `claude-bp profile full` writes; no file, one that does not parse, or any other name is
+    lite, the default, as the founder asked: a clone never pinned runs lite at its next call."""
     kept = store.read_json(store.tier_b(ctx, PROFILE_FILE), default={})
     named = kept.get(PROFILE) if isinstance(kept, dict) else None
-    return LITE if named == LITE else FULL
+    return FULL if named == FULL else LITE
 
 
 # The built-in agents the hooks module runs on Sonnet when the call names no model, by profile

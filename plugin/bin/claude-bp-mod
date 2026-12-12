@@ -47,7 +47,7 @@ def _settings(ctx) -> dict:
     """Which of the module's behaviours the founder has left on here, and the subagent floor."""
     cfg = config.load(ctx) if ctx is not None else config.Config()
     on = ctx is None or config.enforcing(ctx)[0]
-    profile = config.profile(ctx) if ctx is not None else config.FULL
+    profile = config.profile(ctx) if ctx is not None else config.LITE
     return {"enabled": bool(on),
             "subagent_min_model": str(cfg.subagent_min_model or "") if on else "",
             "on_sonnet": list(config.ON_SONNET[profile])}

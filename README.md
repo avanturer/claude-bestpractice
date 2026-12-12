@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-3.5.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-3.6.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -834,8 +834,9 @@ counterfactual and invisible, which is a trade a founder should get to audit.
 
 ## Lite and full
 
-One profile a clone, every tree of it, kept in `.git/claude-bestpractice/profile.json`; no file is
-full, which is everything above. **Lite** keeps the orchestration — cards claimed on a write, the
+One profile a clone, every tree of it, kept in `.git/claude-bestpractice/profile.json`. Since 3.6.0
+a clone runs lite unless that file pins `full` (`claude-bp profile full`), which is everything above;
+no file, an unreadable one or any other name is lite. **Lite** keeps the orchestration — cards claimed on a write, the
 board, the planner and its frozen tests, the implementer in its own tree, the secret scan — and drops
 what costs time: no checks or demands at the Stop, no merge gate or `protect_trunk`, no worktree for
 the main session, no leases or session-record writes on a call, no pre-push hook, no safety-net
@@ -843,7 +844,7 @@ cards, no auto-mode facts. Switching changes that one file, so the cards, trees 
 pull requests are where they were when you switch back.
 
 ```
-claude-bp profile            # profile: full
+claude-bp profile            # profile: lite
 claude-bp profile lite       # in a session, say `profile lite` first
 claude-bp profile full
 ```
