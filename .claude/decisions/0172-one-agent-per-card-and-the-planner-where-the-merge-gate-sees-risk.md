@@ -15,10 +15,11 @@ routes, payments, by any word of the path), `projectfiles.is_migration_path` and
 `mergecheck._RISKY_NAMES` (SQL, env, by the file's name). Replaces "any card past a small, clear
 change", which no session could measure. Still advisory.
 
-**On a card with no planner the implementer writes the failing test first, then the code**
-(`founder-defaults`, `implementer.md`). The bullet "A small, clear change outside the risky paths
-is yours" goes: it had the main session write a commit, against "whatever goes into a branch's
-commit is written by that branch's implementer, even three lines".
+**On a card with no planner the implementer writes the failing test first, then the code, where
+the project has a test runner** (`founder-defaults`, `implementer.md`; amended 12.12 by 0202). The
+bullet "A small, clear change outside the risky paths is yours" goes: it had the main session write
+a commit, against "whatever goes into a branch's commit is written by that branch's implementer,
+even three lines".
 
 **`web-researcher` also lists `mcp__parallel__web_search` and `mcp__parallel__web_fetch`**, a
 user-level Parallel server, beside the plugin's own. Where the plugin's Parallel server is denied

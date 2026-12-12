@@ -17,7 +17,7 @@ import os
 
 from helpers import REPO_ROOT, RepoCase, git
 
-from claude_bestpractice import ci, conflicts, config, hostos, migrate, plan, store, worktree
+from claude_bestpractice import ci, conflicts, config, founder, hostos, migrate, plan, store, worktree
 
 # The repairs this card retires: past their 30 days, and reproduced by `setup`.
 RETIRED = (
@@ -31,6 +31,26 @@ RETIRED = (
     "0021-drop-the-hook-under-a-literal-tilde",
     "0022-unchain-a-hook-that-calls-itself",
     "0023-drop-an-empty-quarantine-block",
+    "0037-begin-the-log-of-the-founders-words",
+)
+
+# Card 0247: retired because every clone on the founder's machine ran them, and they did
+# nothing where they ran last (ecup on 2026-12-12, a copy of mtc_media_direct the same day).
+RAN_IN_EVERY_CLONE = (
+    "0001-task-paths",
+    "0002-quarantine-unreadable",
+    "0003-absorb-scratch-todos",
+    "0011-close-shipped-cards",
+    "0012-carry-worktree-tasks-home",
+    "0025-carry-checkpoints-out-of-trees",
+    "0026-forget-a-red-suite-that-never-ran",
+    "0031-quote-the-status-line",
+    "0032-restore-cards-a-pull-took",
+    "0033-let-a-run-as-configured-clear-a-red-suite",
+    "0034-take-the-goal-command-off-a-statement",
+    "0038-unstage-what-another-tree-staged",
+    "0040-name-who-paused-a-card",
+    "0041-forget-a-red-suite-the-pytest-guard-left",
 )
 
 # What ecup_2026_track3_release's `migrations.json` holds: three repairs, run on 2026-08-13.
@@ -218,12 +238,23 @@ class TestThePushGateIsWhereGitRunsIt(AnOldClone):
         self.assertTrue(ci.our_hook(hooks / ci.HOOK_NAME))
 
 
+class TestTheLogOfTheFoundersWordsBegins(AnOldClone):
+    """0037: the log a word is read back against begins at the first start, before any gate reads it."""
+
+    def test_0037_setup_begins_the_log(self):
+        words = store.tier_b(self.ctx(), founder.WORDS)
+        self.assertFalse(words.exists(), "precondition: no log yet")
+        self.setup_hook()
+        self.assertTrue(any(row.get("baseline") for row in store.read_jsonl(words)), "no baseline")
+
+
 class TestTheRetiredRepairsAreGone(RepoCase):
     def test_none_of_them_is_left_in_the_table(self):
-        self.assertEqual([], [name for name in RETIRED if name in migrate._REPAIRS])
+        gone = RETIRED + RAN_IN_EVERY_CLONE
+        self.assertEqual([], [name for name in gone if name in migrate._REPAIRS])
 
     def test_decision_0168_names_each_one_and_setup(self):
         decision = next((REPO_ROOT / ".claude" / "decisions").glob("0168-*.md"))
         text = decision.read_text(encoding="utf-8")
         self.assertIn("setup", text)
-        self.assertEqual([], [name for name in RETIRED if name[:4] not in text])
+        self.assertEqual([], [name for name in RETIRED + RAN_IN_EVERY_CLONE if name[:4] not in text])

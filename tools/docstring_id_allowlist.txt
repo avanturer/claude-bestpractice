@@ -48,11 +48,11 @@ plugin/lib/claude_bestpractice/inbox.py 7
 plugin/lib/claude_bestpractice/knowledge.py 10
 plugin/lib/claude_bestpractice/limits.py 3
 plugin/lib/claude_bestpractice/mergecheck.py 23
-plugin/lib/claude_bestpractice/migrate.py 82
+plugin/lib/claude_bestpractice/migrate.py 70
 plugin/lib/claude_bestpractice/numbering.py 2
 plugin/lib/claude_bestpractice/onboard.py 1
 plugin/lib/claude_bestpractice/options.py 3
-plugin/lib/claude_bestpractice/plan.py 68
+plugin/lib/claude_bestpractice/plan.py 66
 plugin/lib/claude_bestpractice/policy.py 10
 plugin/lib/claude_bestpractice/projectfiles.py 1
 plugin/lib/claude_bestpractice/pullrequest.py 135

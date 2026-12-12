@@ -3063,68 +3063,6 @@ class TestAPauseIsNotAFinish(GateCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertIn(f"paused, not finished — {self.card.id}", proc.stderr)
 
-    def upgraded(self) -> list[str]:
-        """The repairs a session start runs once this version arrives: the ones it brings
-        are not yet on record as done in this clone."""
-        from claude_bestpractice import migrate, store
-
-        done = store.tier_b(self.ctx(), migrate.LEDGER)
-        record = store.read_json(done, default={})
-        record.pop("0040-name-who-paused-a-card", None)
-        store.write_json(done, record)
-        return migrate.repair(self.ctx())
-
-    def paused_yesterday_by_an_older_version(self) -> str:
-        """The card paused a day ago naming nobody, as versions before 2.2.0 paused it, over
-        work written before that. Its time, as the card keeps it."""
-        plan.pause(self.ctx(), self.card.id, self.WORDS)
-        then = time.time() - 86400
-        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(then))
-        card = plan.find(self.ctx(), self.card.id).path
-        card.write_text("".join(f"updated_at: {stamp}\n" if line.startswith("updated_at: ")
-                                else line for line in card.read_text("utf-8").splitlines(True)),
-                        encoding="utf-8")
-        os.utime(self.repo / "feature.py", (then - 60, then - 60))
-        return stamp
-
-    def test_a_card_paused_before_it_said_who_is_given_the_session_on_its_branch(self):
-        """Repair 0040. A card an older version paused names nobody, so the turn that ended
-        on it was refused as before. The one live session on its branch is the one that set
-        it down, and the card's time stays the moment it did."""
-        stamp = self.paused_yesterday_by_an_older_version()
-
-        said = self.upgraded()
-
-        card = plan.find(self.ctx(), self.card.id)
-        self.assertEqual((sid(self.repo, "s1"), stamp), (card.paused_by, card.updated_at))
-        self.assertIn("0040-name-who-paused-a-card: 1 paused card(s)", "; ".join(said))
-        self.assertEqual(0, self.stop(stop_hook_active=True).returncode)
-
-    def test_the_repair_names_nobody_it_cannot_tell(self):
-        """Two sessions on the card's branch, or a card that names no branch at all: it could
-        be either's, or anybody's, and it goes on naming nobody."""
-        from claude_bestpractice import sessions
-
-        from helpers import session_record_for
-
-        self.paused_yesterday_by_an_older_version()
-        loose = plan.add(self.ctx(), "found on no branch", done_when="stated")
-        plan.pause(self.ctx(), loose.id, self.WORDS)
-        sessions.register(self.ctx(), session_record_for(self.ctx(), sid(self.repo, "s2")))
-        detached = session_record_for(self.ctx(), sid(self.repo, "s3"))
-        detached.branch = ""
-        sessions.register(self.ctx(), detached)
-
-        self.upgraded()
-
-        self.assertEqual(["", ""], [plan.find(self.ctx(), card).paused_by
-                                    for card in (self.card.id, loose.id)])
-
-    def test_a_card_that_says_who_paused_it_keeps_that(self):
-        plan.pause(self.ctx(), self.card.id, self.WORDS, sid(self.repo, "s9"))
-        self.upgraded()
-        self.assertEqual(sid(self.repo, "s9"), plan.find(self.ctx(), self.card.id).paused_by)
-
     def test_a_question_from_another_session_still_holds_the_turn(self):
         from claude_bestpractice import inbox
 

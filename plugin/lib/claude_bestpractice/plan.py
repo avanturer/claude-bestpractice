@@ -775,30 +775,6 @@ def _untrack(paths: list[Path], tree: Path) -> bool:
     return _git(["rm", "--cached", "--quiet", "--ignore-unmatch", "--", *names], tree)[0] == 0
 
 
-def _tracked(path: Path, tree: Path | None = None) -> bool:
-    """Is git holding this file in the index of the checkout it sits in?
-
-    Asked in the file's OWN directory unless the caller names a tree, because a worktree
-    has its own index and asking the wrong one about a file answers no for a file that is
-    tracked.
-    """
-    code, out = _git(["ls-files", "--error-unmatch", "--", str(path)], tree or path.parent)
-    return code == 0 and bool(out)
-
-
-def follow_across_trees(source: Path) -> bool:
-    """Take a tracked ledger file out of the index of the tree it LEFT, when it changes checkout.
-
-    The deletion belongs to the tree the carry runs in, staged rather than left as a bare `D`
-    (#208). The arriving tree's index is not this one's to write: its sessions untrack the
-    ledger themselves (`migrate.keep_the_ledger_out`, #254). Same rule as `follow_in_git`: only
-    for a file git ALREADY tracks (0008).
-    """
-    if not _tracked(source):
-        return False
-    return _untrack([source], source.parent)
-
-
 def stranded_deletions(root: Path, base: Path) -> list[Path]:
     """Ledger files git still has in its index and cannot find on disk.
 
@@ -1018,20 +994,6 @@ def _write_as_it_stands(path: Path, meta: dict[str, str], body: str) -> None:
     moved."""
     head = "\n".join(f"{k}: {v}" for k, v in meta.items())
     store.atomic_write(path, f"---\n{head}\n---\n\n{body}\n", mode=0o644)
-
-
-def name_the_pauser(ctx: GitContext, task_id: str, session_id: str) -> int:
-    """Write who paused a card onto every copy of it that names nobody, and nothing else: its
-    time is the moment of the pause, which the Stop gate measures writes against. How many
-    copies it wrote."""
-    written = 0
-    for copy in copies(ctx, task_id):
-        if copy.paused_by:
-            continue
-        meta, body = _frontmatter(copy.path.read_text(encoding="utf-8", errors="replace"))
-        _write_as_it_stands(copy.path, {**meta, PAUSED_BY: _one_line(session_id)}, body)
-        written += 1
-    return written
 
 
 def blockers(ctx: GitContext, task: Task) -> list[str]:

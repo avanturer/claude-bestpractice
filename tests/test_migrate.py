@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import shlex
 import subprocess
 import sys
 import contextlib
@@ -13,7 +11,7 @@ import unittest
 
 from helpers import BIN, RepoCase, a_session_created, git, gone_as_it_is_walked
 
-from claude_bestpractice import limits, migrate, plan, store
+from claude_bestpractice import migrate, plan, store
 
 # When the pull requests these tests file were opened: within the thirty days an obligation
 # lasts, or the log keeps none of them.
@@ -242,26 +240,6 @@ class TestTheWorkaroundIsTakenOver(RepoCase):
         self.seed()
         self.assertIn("outside the work ledger", migrate.line(self.ctx()))
 
-    def test_a_scratch_stand_in_is_absorbed_by_the_upgrade(self):
-        """Reversed deliberately, and the reasoning is decision 0005.
-
-        This used to assert that an upgrade adopts nothing, on the grounds that a plugin
-        editing `docs/` on its own initiative is one nobody installs twice. That holds for
-        a document the founder CURATES — see the test below, which still guards it. It
-        does not hold for a file a previous SESSION wrote as a stand-in because the ledger
-        could not park a task yet: leaving that behind means the repository keeps its
-        workaround forever, since a founder upgrades on top of what was working and the
-        fix only ever changed what happened next.
-
-        The original is rewritten to a pointer rather than deleted, so nothing that linked
-        to it breaks and git keeps the whole text.
-        """
-        original = self.seed()
-        migrate.repair(self.ctx())
-        left = original.read_text(encoding="utf-8")
-        self.assertIn(migrate.POINTER, left)
-        self.assertEqual(1, len(plan.load_all(self.ctx(), plan.NEXT)))
-
     def test_a_document_the_founder_curates_is_still_never_touched(self):
         """The half of the old rule that stands: judgement a regex does not have."""
         self.write("docs/pre-release-audit.md", "- [ ] one\n- [ ] two\n")
@@ -275,15 +253,6 @@ class TestRepairsRunThemselvesAndRunOnce(RepoCase):
         first = migrate.repair(self.ctx())
         self.assertEqual([], migrate.pending(self.ctx()), first)
         self.assertEqual([], migrate.repair(self.ctx()))
-
-    def test_unreadable_committed_state_is_set_aside(self):
-        broken = store.tier_a(self.ctx(), "half-written.json")
-        broken.parent.mkdir(parents=True, exist_ok=True)
-        broken.write_text('{"half', encoding="utf-8")
-
-        migrate.repair(self.ctx())
-        self.assertFalse(broken.exists())
-        self.assertTrue(broken.with_suffix(".json.broken").exists(), "the original was deleted")
 
     def test_the_founders_config_is_never_set_aside(self):
         """It is theirs and committed, a file they edit by hand: moving it aside to fix a
@@ -336,14 +305,6 @@ class TestRepairsRunThemselvesAndRunOnce(RepoCase):
         migrate.repair(self.ctx())
         self.assertTrue(good.exists())
 
-    def test_a_task_from_before_the_field_is_backfilled(self):
-        task = plan.add(self.ctx(), "older task", body="detail")
-        task.path.write_text(
-            task.path.read_text(encoding="utf-8").replace("paths: \n", ""), encoding="utf-8"
-        )
-        migrate.repair(self.ctx())
-        self.assertIn("paths:", task.path.read_text(encoding="utf-8"))
-
     def test_a_failing_repair_does_not_brick_the_session(self):
         """An upgrade that dies halfway leaves the repository worse than the defect."""
         with only_repair("9999-explodes", 1, lambda ctx: 1 / 0):
@@ -352,25 +313,22 @@ class TestRepairsRunThemselvesAndRunOnce(RepoCase):
     def test_sessions_that_start_together_run_each_repair_once(self):
         """Restarting sessions after an upgrade starts them together, and each ran every
         pending repair: in five trials out of five one scratch TODO became two to four cards
-        on the one board."""
-        a_session_created(self.repo, self.write(
-            "TODO-refactor-parser.md",
-            "# Refactor the parser\n\nThe tokenizer in a.py double-counts newlines.\n"))
-        self.commit("a scratch todo from an older session")
-        starts = [
-            subprocess.Popen([sys.executable, str(BIN / "session-start")], stdin=subprocess.PIPE,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             cwd=str(self.repo), text=True)
-            for _ in range(4)
-        ]
-        for index, proc in enumerate(starts):
-            proc.stdin.write(json.dumps({"session_id": f"s{index}", "cwd": str(self.repo),
-                                         "hook_event_name": "SessionStart", "source": "startup"}))
-            proc.stdin.close()
+        on the one board. Four processes, each with one repair that is not idempotent."""
+        runs = self.tmp / "runs.txt"
+        script = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(BIN.parent / 'lib')!r})\n"
+            "from claude_bestpractice import migrate\n"
+            "from claude_bestpractice.gitctx import resolve\n"
+            f"def step(ctx):\n    open({str(runs)!r}, 'a').write('ran\\n')\n    return ''\n"
+            "migrate._REPAIRS = {'9999-counted': (1, step)}\n"
+            f"migrate.repair(resolve({str(self.repo)!r}))\n")
+        starts = [subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL) for _ in range(4)]
         for proc in starts:
             proc.wait(timeout=180)
 
-        self.assertEqual(["Refactor the parser"], [t.title for t in plan.load_all(self.ctx())])
+        self.assertEqual("ran\n", runs.read_text(encoding="utf-8"))
 
     def test_a_session_that_cannot_have_the_lock_starts_without_them(self):
         """Its sibling is running them. Waiting its whole start out, or running them beside
@@ -394,7 +352,7 @@ class TestRepairsRunThemselvesAndRunOnce(RepoCase):
         """`repair` promises never to raise, and `_ran_at` sat outside its guard: one
         revision that was not a number raised, and the session started with no board."""
         store.write_json(store.tier_b(self.ctx(), migrate.LEDGER),
-                         {"0001-task-paths": {"revision": "one"}})
+                         {next(iter(migrate._REPAIRS)): {"revision": "one"}})
         self.assertIn("OTHER LIVE SESSIONS", self.board())
         self.assertEqual([], migrate.pending(self.ctx()),
                          "a garbled record is run again and written properly")
@@ -970,203 +928,8 @@ class TestItNeverClaimsToHaveLookedEverywhere(RepoCase):
         self.assertEqual(1, proc.returncode)
 
 
-class TestAnUpgradeRepairsTheRepositoryItLandsIn(RepoCase):
-    """The founder updates the plugin on top of what was working, so behaving better on a
-    fresh repository is not the deliverable — the state in front of the upgrade is the
-    state that matters. Decision 0005.
-    """
-
-    def test_a_scratch_todo_a_session_wrote_is_absorbed_on_upgrade(self):
-        a_session_created(self.repo, self.write(
-            "TODO-importer.md", "# Fix the importer\n\nIt falls over on empty prices.\n"))
-        self.assertEqual(1, len(migrate.parked_by_hand(self.ctx())))
-
-        migrate.repair(self.ctx())
-
-        self.assertEqual([], migrate.parked_by_hand(self.ctx()),
-                         "the duplicate survived the upgrade")
-        titles = [t.title for t in plan.load_all(self.ctx())]
-        self.assertIn("Fix the importer", titles)
-        self.assertIn(migrate.POINTER, (self.repo / "TODO-importer.md").read_text(),
-                      "the original must point at the task, not vanish")
-
-    def test_the_repair_runs_once_and_is_silent_afterwards(self):
-        a_session_created(self.repo, self.write("TODO-importer.md", "# Fix the importer\n\nprose\n"))
-        self.assertTrue(any("absorb" in line for line in migrate.repair(self.ctx())))
-        self.assertEqual([], [line for line in migrate.repair(self.ctx()) if "absorb" in line])
-
-    def test_a_curated_document_is_not_absorbed_behind_the_founders_back(self):
-        """Deciding what in a curated document is a task needs judgement a regex lacks,
-        and rewriting the founder's documents on a hunch is worse than the duplicate."""
-        self.write("docs/pre-release-audit.md", "- [ ] one\n- [ ] two\n- [ ] three\n")
-
-        migrate.repair(self.ctx())
-
-        self.assertEqual("- [ ] one\n- [ ] two\n- [ ] three\n",
-                         (self.repo / "docs/pre-release-audit.md").read_text())
-
-
 if __name__ == "__main__":
     unittest.main()
-
-
-class TestTheGoalCommandIsTakenOffWhatItWasRecordedIn(RepoCase):
-    """`/goal <condition>` was captured as typed, so a session working toward a goal carried
-    "/goal довести v4 до готовности…" as its task, and the card its message opened was titled
-    the same (#236). A session running a goal is the one the founder is not talking to, so
-    nothing else would ever replace either."""
-
-    GOAL = "/goal довести v4 до готовности, все тесты зелёные"
-
-    def test_the_statement_keeps_the_condition(self):
-        from claude_bestpractice import sessions
-
-        sessions.adopt(self.ctx(), "s1")
-        sessions.touch(self.ctx(), "s1", task_statement=self.GOAL)
-        changed = migrate.repair(self.ctx())
-
-        self.assertEqual("довести v4 до готовности, все тесты зелёные",
-                         sessions.get(self.ctx(), "s1").task_statement)
-        self.assertTrue([line for line in changed if "/goal" in line], changed)
-
-    def test_an_unclaimed_card_it_opened_is_renamed_and_a_claimed_one_is_not(self):
-        opened = plan.add(self.ctx(), self.GOAL, source=plan.FROM_THE_FOUNDER, opened_by="s1")
-        planned = plan.add(self.ctx(), self.GOAL, source=plan.FROM_THE_FOUNDER, opened_by="s2",
-                           paths=["src/app.py"], done_when="stated")
-        plan.claim(self.ctx(), planned.id, "s2", "main")
-        migrate._take_the_goal_command_off_a_statement(self.ctx())
-
-        self.assertEqual("довести v4 до готовности, все тесты зелёные",
-                         plan.find(self.ctx(), opened.id).title)
-        self.assertEqual(self.GOAL, plan.find(self.ctx(), planned.id).title)
-
-    def test_a_statement_that_only_mentions_it_is_left_alone(self):
-        from claude_bestpractice import sessions
-
-        said = "почини парсер /goal в tools/cli.py"
-        sessions.adopt(self.ctx(), "s1")
-        sessions.touch(self.ctx(), "s1", task_statement=said)
-        migrate.repair(self.ctx())
-        self.assertEqual(said, sessions.get(self.ctx(), "s1").task_statement)
-
-
-class TestCardsLeftInFlightByTheMissingClosingHalf(RepoCase):
-    """Every repository that has been running this plugin carries rows saying work is in
-    flight over work that shipped weeks ago — nothing anywhere closed a card, so one left
-    `doing` only if somebody remembered a command. The new rule closes them going forward
-    and reaches nothing already on the board, which is the half an upgrade owes.
-    """
-
-    def shipped(self, *relpaths: str) -> None:
-        for rel in relpaths:
-            self.write(rel, "x = 1\n")
-        self.commit("the work")
-        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
-
-    def in_flight(self, owner: str, *paths: str):
-        ctx = self.ctx()
-        task = plan.add(ctx, "work that shipped", paths=list(paths), done_when="stated")
-        claimed, error = plan.claim(ctx, task.id, owner, ctx.branch)
-        self.assertEqual("", error)
-        return claimed
-
-    def test_a_card_over_work_already_on_the_trunk_is_closed(self):
-        task = self.in_flight("a-session-that-is-gone", "src/app.py")
-        self.shipped("src/app.py")
-
-        changed = migrate.repair(self.ctx())
-        self.assertEqual(plan.DONE, plan.find(self.ctx(), task.id).state)
-        self.assertTrue([line for line in changed if "already on the trunk" in line])
-
-    def test_a_card_whose_work_sits_unmerged_in_a_sibling_tree_is_left_alone(self):
-        """The default workflow: the work is in a worktree, and the tree that happens to run
-        the repair — the main checkout — never touched the files, so they equal the trunk
-        there. It closed the card with a delivery note over work that never left the sibling."""
-        from claude_bestpractice.gitctx import resolve
-
-        self.shipped("src/app.py")
-        tree = self.add_worktree("rework")
-        task = plan.add(self.ctx(), "rework the app", paths=["src/app.py"], done_when="stated")
-        plan.claim(resolve(tree), task.id, "a-session-that-is-gone", "rework")
-        (tree / "src" / "app.py").write_text("x = 2  # the rework\n", encoding="utf-8")
-        git(["commit", "-qam", "the rework, not merged"], tree)
-
-        migrate.repair(self.ctx())
-        self.assertEqual(plan.DOING, plan.find(self.ctx(), task.id).state)
-
-    def test_a_card_whose_branch_never_touched_its_files_is_left_alone(self):
-        """A branch standing where it was cut holds the trunk's content too."""
-        import os
-        import subprocess
-
-        self.write("src/app.py", "x = 1\n")
-        git(["add", "-A"], self.repo)
-        subprocess.run(["git", "commit", "-qm", "long before the card"], cwd=str(self.repo),
-                       check=True, env={**os.environ, "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"})
-        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
-        git(["branch", "never-started"], self.repo)
-        task = plan.add(self.ctx(), "work never begun", paths=["src/app.py"], done_when="stated")
-        plan.claim(self.ctx(), task.id, "a-session-that-is-gone", "never-started")
-
-        migrate.repair(self.ctx())
-        self.assertEqual(plan.DOING, plan.find(self.ctx(), task.id).state)
-
-    def test_a_squash_merge_is_a_delivery_too(self):
-        """Its branch is never an ancestor of the trunk; its content is on it all the same."""
-        from claude_bestpractice.gitctx import resolve
-
-        self.shipped("src/app.py")
-        tree = self.add_worktree("squashed")
-        task = plan.add(self.ctx(), "rework the app", paths=["src/app.py"], done_when="stated")
-        plan.claim(resolve(tree), task.id, "a-session-that-is-gone", "squashed")
-        (tree / "src" / "app.py").write_text("x = 2  # the rework\n", encoding="utf-8")
-        git(["commit", "-qam", "the rework"], tree)
-        self.write("src/app.py", "x = 2  # the rework\n")
-        self.commit("the rework (squashed)")
-        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.repo)
-
-        migrate.repair(self.ctx())
-        self.assertEqual(plan.DONE, plan.find(self.ctx(), task.id).state)
-
-    def test_a_card_a_live_session_is_holding_is_left_alone(self):
-        """A card a chat is holding right now is that chat's to close."""
-        from claude_bestpractice import sessions
-
-        self.shipped("src/app.py")
-        rec = self.session_record("live-one")
-        sessions.register(self.ctx(), rec)
-        task = self.in_flight(rec.session_id, "src/app.py")
-
-        migrate.repair(self.ctx())
-        self.assertEqual(plan.DOING, plan.find(self.ctx(), task.id).state)
-
-    def test_a_card_whose_work_has_not_shipped_is_left_alone(self):
-        self.shipped("src/app.py")
-        self.write("src/app.py", "x = 2  # moved on since the trunk\n")
-        self.commit("still ahead of the trunk")
-        task = self.in_flight("a-session-that-is-gone", "src/app.py")
-
-        migrate.repair(self.ctx())
-        self.assertEqual(plan.DOING, plan.find(self.ctx(), task.id).state)
-
-    def test_every_file_the_card_named_has_to_have_shipped(self):
-        """Conservative where `settle_delivered` is not: this runs unattended in somebody
-        else's repository and is inferring a delivery rather than watching one."""
-        self.shipped("src/app.py")
-        self.write("src/later.py", "y = 2\n")
-        self.commit("not on the trunk")
-        task = self.in_flight("a-session-that-is-gone", "src/app.py", "src/later.py")
-
-        migrate.repair(self.ctx())
-        self.assertEqual(plan.DOING, plan.find(self.ctx(), task.id).state)
-
-    def test_it_runs_once_and_says_nothing_the_second_time(self):
-        self.in_flight("a-session-that-is-gone", "src/app.py")
-        self.shipped("src/app.py")
-
-        migrate.repair(self.ctx())
-        self.assertEqual([], [line for line in migrate.repair(self.ctx())
-                              if "already on the trunk" in line])
 
 
 class TestRenamesGitWasNeverToldAbout(RepoCase):
@@ -1230,166 +993,6 @@ class TestRenamesGitWasNeverToldAbout(RepoCase):
         self.assertIn("D", git(["diff", "--cached", "--name-status"], self.repo))
 
 
-class TestCarryingATaskHomeIsAMoveInTheTreeItLeft(RepoCase):
-    """The carry-home repair recreated the defect the repair after it exists to undo.
-
-    `_carry_this_worktrees_tasks_home` moves a task file out of the worktree and into the
-    main checkout. Two worktrees of one clone have two indexes, so that move cannot be one
-    rename however git is asked: the deletion belongs to the tree the file left. Staging
-    nothing left a committed file gone from a tracked path with nothing anywhere to say
-    where it went — a bare `D` and an untracked copy, which is #208 dealt out by the code
-    that cleans up after #208. The tree it arrived in is another tree, and its index is not
-    the carry's to write (#254).
-    """
-
-    def a_committed_card_in_a_worktree(self):
-        """A task file git tracks, sitting in a tree that is not the ledger's."""
-        from claude_bestpractice.gitctx import resolve
-
-        tree = self.add_worktree("worker")
-        elsewhere = resolve(tree)
-        card = tree / store.TIER_A_DIRNAME / plan.PLAN_DIR / plan.NEXT / "0009-carry-me.md"
-        card.parent.mkdir(parents=True, exist_ok=True)
-        card.write_text(
-            "---\nid: 0009\ntitle: carry me\nstate: next\npaths: src/app.py\n"
-            "done_when: stated\n---\n\nbody\n",
-            encoding="utf-8",
-        )
-        git(["add", "-f", "--", str(card)], tree)
-        git(["commit", "-qm", "ledger"], tree)
-        return elsewhere, tree, card
-
-    def test_the_tree_it_left_has_the_deletion_staged(self):
-        elsewhere, tree, card = self.a_committed_card_in_a_worktree()
-        migrate.repair(elsewhere)
-
-        self.assertFalse(card.exists(), "the card was never carried home")
-        staged = git(["diff", "--cached", "--name-status"], tree)
-        self.assertIn("D\t", staged)
-        self.assertIn(card.name, staged)
-
-    def test_the_tree_it_arrived_in_gets_the_card_and_no_addition(self):
-        """This repair on its own. It used to stage the addition as well, which kept a
-        carried-home card from reading as a loss — and put the ledger back into the main
-        checkout's index, which decision 0018 took it out of. The file is the part that was
-        ever at risk, and it is there."""
-        elsewhere, _tree, card = self.a_committed_card_in_a_worktree()
-        migrate._carry_this_worktrees_tasks_home(elsewhere)
-
-        self.assertTrue((plan.plan_dir(self.ctx(), plan.NEXT) / card.name).is_file())
-        self.assertEqual("", git(["diff", "--cached", "--name-only"], self.repo))
-
-    def test_after_the_whole_upgrade_the_card_is_home_and_untracked(self):
-        elsewhere, _tree, card = self.a_committed_card_in_a_worktree()
-        migrate.repair(elsewhere)
-
-        self.assertTrue((plan.plan_dir(self.ctx(), plan.NEXT) / card.name).is_file())
-        self.assertEqual("", git(["ls-files", store.TIER_A_DIRNAME + "/plan"], self.repo))
-
-    def test_the_main_checkouts_index_is_left_as_it_was(self):
-        """Even where the main checkout's own index holds the card at the very path it
-        arrives at: that index is its own sessions' to write, not this tree's (#254)."""
-        elsewhere, _tree, card = self.a_committed_card_in_a_worktree()
-        home = plan.plan_dir(self.ctx(), plan.NEXT) / card.name
-        home.parent.mkdir(parents=True, exist_ok=True)
-        home.write_text(card.read_text(encoding="utf-8"), encoding="utf-8")
-        git(["add", "-f", "--", str(home)], self.repo)
-        git(["commit", "-qm", "the trunk tracks it too"], self.repo)
-        home.unlink()
-
-        migrate._carry_this_worktrees_tasks_home(elsewhere)
-
-        self.assertTrue(home.is_file(), "the card was never carried home")
-        self.assertEqual("", git(["diff", "--cached", "--name-only"], self.repo))
-
-    def test_a_card_the_founder_never_committed_stages_nothing(self):
-        """Decision 0008: where the ledger is not in their history, this adds it to no
-        index. A repair that commits files for them is the plugin granting itself a place
-        in their history."""
-        from claude_bestpractice.gitctx import resolve
-
-        tree = self.add_worktree("worker")
-        card = tree / store.TIER_A_DIRNAME / plan.PLAN_DIR / plan.NEXT / "0009-untracked.md"
-        card.parent.mkdir(parents=True, exist_ok=True)
-        card.write_text(
-            "---\nid: 0009\ntitle: untracked\nstate: next\npaths: src/app.py\n"
-            "done_when: stated\n---\n\nbody\n",
-            encoding="utf-8",
-        )
-
-        migrate.repair(resolve(tree))
-        self.assertEqual("", git(["diff", "--cached", "--name-only"], tree).strip())
-        self.assertEqual("", git(["diff", "--cached", "--name-only"], self.repo).strip())
-
-
-class TestARedSuiteThatNeverRanIsForgotten(RepoCase):
-    """`No module named pytest` was filed as a red suite until 1.69.0 — on every board as
-    "fix it before new work", and against every merge — for a run that reached no code.
-    The gate stopped writing them; this takes back the one already on disk, which nothing
-    the gate runs could ever clear.
-    """
-
-    def recorded(self, tail: str) -> None:
-        from claude_bestpractice import evidence
-
-        evidence.record_red(self.ctx(), ["python3", "-m", "pytest", "-q"], tail)
-
-    def test_a_record_of_a_runner_that_was_not_installed_is_dropped(self):
-        from claude_bestpractice import evidence
-
-        self.recorded("/usr/local/bin/python3: No module named pytest")
-        changed = migrate.repair(self.ctx())
-
-        self.assertIsNone(evidence.red(self.ctx()))
-        self.assertTrue([line for line in changed if "never reached the code" in line],
-                        "a repair that changes what the board says must say so")
-
-    def test_a_suite_that_really_failed_stays_red(self):
-        from claude_bestpractice import evidence
-
-        self.recorded("E   ModuleNotFoundError: No module named 'calc'\n1 error in 0.12s")
-        migrate.repair(self.ctx())
-        self.assertIsNotNone(evidence.red(self.ctx()))
-
-
-class TestARedSuiteThePytestGuardLeftIsForgotten(RepoCase):
-    """Until 2.5.0 this repository's `needs-pytest` guard stopped `make test` in words the gate
-    did not read as a missing runner: a red `make test` with no test run, which neither the
-    Stop gate (the suite outlives it) nor the pre-push hook (it runs `make check`) could clear.
-    """
-
-    GUARD = ("make: the suite needs pytest, because the Stop gate it tests drives `python3 -m "
-             "pytest`.\n      python3 -m pip install pytest\nmake: *** [Makefile:68: "
-             "needs-pytest] Error 1")
-
-    def recorded(self, tail: str, executed: int = 0) -> None:
-        from claude_bestpractice import evidence
-
-        store.write_json(store.tier_a(self.ctx(), evidence.RED_SUITE_FILE),
-                         {"command": ["make", "test"], "tail": tail, "executed": executed,
-                          "declared": 2575, "branch": "main"})
-
-    def test_the_record_the_guard_left_is_dropped(self):
-        from claude_bestpractice import evidence
-
-        self.recorded(self.GUARD)
-        changed = migrate.repair(self.ctx())
-        self.assertIsNone(evidence.red(self.ctx()))
-        self.assertTrue([line for line in changed if "before any test ran" in line],
-                        "a repair that changes what the board says must say so")
-
-    def test_a_suite_that_ran_stays_red(self):
-        from claude_bestpractice import evidence
-
-        for tail, executed in ((self.GUARD, 3),
-                               ("FAILED tests/test_x.py::test_y\nmake: *** [Makefile:61: test] "
-                                "Error 1", 0)):
-            with self.subTest(tail=tail[:30], executed=executed):
-                self.recorded(tail, executed)
-                migrate._forget_a_red_suite_the_pytest_guard_left(self.ctx())
-                self.assertIsNotNone(evidence.red(self.ctx()))
-
-
 class TestCredentialsAFailingSuitePrintedAreScrubbed(RepoCase):
     """Until 1.69.0 the end of a failing run's output was kept unscrubbed: in the red-suite
     record, and through an unverified finish's reason in its attempt, the unverified marker
@@ -1423,43 +1026,6 @@ class TestCredentialsAFailingSuitePrintedAreScrubbed(RepoCase):
         self.assertIn("kept as the session wrote it",
                       "".join(p.read_text() for p in attempts.attempts_dir(ctx).glob("*.md")))
         self.assertTrue([line for line in changed if "scrubbed" in line])
-
-
-class TestAStatusLineSplitAtASpaceIsQuoted(RepoCase):
-    """Ours was written as a bare path, and a shell split it at the first space in an
-    install path: the bar showed nothing, and installing it again said it was there."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.home = self.tmp / "home"
-        (self.home / ".claude").mkdir(parents=True)
-        self.bar = self.tmp / "Jane Doe" / "bin" / "claude-bp-statusline"
-        self.bar.parent.mkdir(parents=True)
-        self.bar.write_text("#!/bin/sh\necho bar\n", encoding="utf-8")
-        self.bar.chmod(0o755)
-
-    def start_with(self, command: str) -> str:
-        """A session start over a status line of `command`; what is configured after it."""
-        settings = self.home / ".claude" / "settings.json"
-        settings.write_text(json.dumps({"statusLine": {"type": "command", "command": command}}))
-        proc = self.run_hook(
-            "session-start",
-            {"session_id": "s1", "hook_event_name": "SessionStart", "source": "startup"},
-            env={**os.environ, "HOME": str(self.home)},
-        )
-        self.assertEqual(0, proc.returncode, proc.stderr)
-        return json.loads(settings.read_text(encoding="utf-8"))["statusLine"]["command"]
-
-    def test_the_next_session_start_quotes_it(self):
-        command = self.start_with(str(self.bar))
-        self.assertEqual(shlex.quote(str(self.bar)), command)
-        shown = subprocess.run(["sh", "-c", command], capture_output=True, text=True, timeout=30)
-        self.assertEqual("bar", shown.stdout.strip(), shown.stderr)
-        self.assertEqual("", limits.requote(self.home), "a second run has nothing left to fix")
-
-    def test_their_own_status_line_is_left_alone(self):
-        theirs = str(self.tmp / "Jane Doe" / "my bar.sh")
-        self.assertEqual(theirs, self.start_with(theirs))
 
 
 class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
@@ -1500,86 +1066,4 @@ class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
         before = clean.stat().st_mtime_ns
         self.assertFalse([line for line in migrate.repair(self.ctx()) if "0018" in line])
         self.assertEqual(before, clean.stat().st_mtime_ns)
-
-
-class TestARedSuiteCountedUnderTheWrongConfigurationCanClear(RepoCase):
-    """Until 1.69.2 the gate started pytest once, at the suite's root, and a project below it
-    with its own configuration ran under none (#230); a workspace member lost the workspace
-    root's the same way. The record of that run holds its count as the mark a green must reach,
-    and the run as configured is a different number of tests, so nothing could clear it; its
-    tree hash would also have it re-asserted instead of run."""
-
-    def a_project(self, where: str = "backend/") -> None:
-        self.write(f"{where}pyproject.toml", '[tool.pytest.ini_options]\npythonpath = ["src"]\n')
-        self.write(f"{where}src/sample/__init__.py", "def f():\n    return 1\n")
-        self.write(f"{where}tests/test_sample.py",
-                   "from sample import f\n\n\ndef test_f():\n    assert f() == 1\n")
-
-    def recorded_by_the_root_run(self, command: tuple = ("pytest",)) -> dict:
-        from claude_bestpractice import evidence
-
-        ctx = self.ctx()
-        evidence.record_red(ctx, list(command), "226 failed, 4368 passed in 60s", None,
-                            evidence.tree_hash(ctx), executed=4594)
-        return evidence.red(ctx)
-
-    def verify(self):
-        from claude_bestpractice import evidence
-
-        return evidence._verify_by_running(self.ctx(), ["make", "test"])
-
-    def test_the_run_as_configured_clears_it_after_the_upgrade(self):
-        from claude_bestpractice import evidence
-
-        self.a_project()
-        self.commit("a project with a configuration of its own")
-        self.recorded_by_the_root_run()
-        self.assertFalse(self.verify().ok, "precondition: the old failure stands on this tree")
-
-        changed = migrate.repair(self.ctx())
-
-        record = evidence.red(self.ctx())
-        self.assertEqual(["pytest"], record["command"], "the record is still red")
-        self.assertNotIn("executed", record)
-        self.assertNotIn("tree_hash", record)
-        self.assertTrue([line for line in changed if "suite's configuration" in line])
-        verdict = self.verify()
-        self.assertTrue(verdict.ok, verdict.reason)
-        self.assertIsNone(evidence.red(self.ctx()), "a passing run as configured left it red")
-
-    def test_a_suite_with_one_configuration_keeps_its_mark(self):
-        from claude_bestpractice import evidence
-
-        self.write("tests/test_sample.py", "def test_f():\n    assert True\n")
-        self.commit("one configuration")
-        before = self.recorded_by_the_root_run()
-        migrate.repair(self.ctx())
-        self.assertEqual(before, evidence.red(self.ctx()))
-
-    def test_a_record_of_the_projects_own_command_is_left_alone(self):
-        from claude_bestpractice import evidence
-
-        self.a_project()
-        self.commit("a project with a configuration of its own")
-        before = self.recorded_by_the_root_run(("make", "test"))
-        migrate.repair(self.ctx())
-        self.assertEqual(before, evidence.red(self.ctx()))
-
-    def test_a_member_run_without_the_workspace_configuration_is_uncounted_too(self):
-        from claude_bestpractice import evidence, suites
-
-        self.write("pyproject.toml", '[tool.pytest.ini_options]\npythonpath = ["packages/api/src"]\n')
-        self.write("packages/api/pyproject.toml", '[project]\nname = "api"\nversion = "0"\n')
-        self.write("packages/api/tests/test_api.py", "def test_api():\n    assert True\n")
-        self.commit("a workspace configured once, at its root")
-        member = suites.Suite("packages/api/", ("python3", "-m", "pytest", "-q"), False)
-        evidence.record_red(self.ctx(), ["pytest"], "1 failed", member,
-                            evidence.tree_hash(self.ctx()), executed=40)
-
-        migrate.repair(self.ctx())
-
-        record = evidence.red(self.ctx())
-        self.assertEqual("packages/api/", record["path"])
-        self.assertNotIn("executed", record)
-        self.assertNotIn("tree_hash", record)
 

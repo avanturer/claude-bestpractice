@@ -160,8 +160,9 @@ path in a tree with no tests frozen is told so once.
       that: it starts at about four times the context, every tool loaded. It has no shell: other
       repositories' code is read by a `general-purpose` agent with `gh`.
 - **Solo when the founder says so** ("сам", "без агентов"): the planner's and implementer's
-  steps are yours, the failing test still first. The merge check still asks for the
-  independent reviewer on a large or risky diff: an author misses their own mistakes.
+  steps are yours, the failing test still first where the project has a test runner. The merge
+  check still asks for the independent reviewer on a large or risky diff: an author misses their
+  own mistakes.
 - **Explore and general-purpose run on Sonnet when the call names no model** **[enforced]**:
   the hooks module sets it, under any chat model. A built-in that can write gets `opus` on the call; nothing
   that only reads runs at `max`.
