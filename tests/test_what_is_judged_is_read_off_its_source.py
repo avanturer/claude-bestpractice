@@ -224,7 +224,7 @@ class TestANoteIsASessionsByTheWriteThatMadeIt(RepoCase):
         a_session_created(self.repo, note)
 
         self.assertEqual([note], migrate.parked_by_hand(self.ctx()))
-        migrate.repair(self.ctx())
+        migrate.adopt(self.ctx(), note)
         self.assertIn(migrate.POINTER, note.read_text(encoding="utf-8"))
 
     def test_one_created_in_another_tree_of_this_repository_is_the_sessions_too(self):

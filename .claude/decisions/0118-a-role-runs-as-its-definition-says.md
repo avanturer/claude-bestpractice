@@ -7,9 +7,9 @@ date: 2026-11-29
 ## Decision
 **The plugin ships its roles as agent definitions that pin model and effort**: `planner` (Opus,
 xhigh: spec, criteria and failing acceptance tests before code), `implementer` (Opus, high: the
-code those tests ask for), `independent-reviewer` (Opus, high, read-only: the tests against the
-criteria, then the change against the founder's words, with a security and data lens on risky
-paths) and `web-researcher` (Sonnet, high). Code search is the session's own, through LSP and
+code those tests ask for), `independent-reviewer` (Opus, high, read-only: one round on the merged
+diff against the founder's words, its security and data lens on risky paths; the tests or a plan only
+when the founder asks, amended 12.12 by 0197) and `web-researcher` (Sonnet, high). Code search is the session's own, through LSP and
 Code Mode: no role for it.
 
 **A spawn is refused when its call names a model or effort other than its role's** (a definition

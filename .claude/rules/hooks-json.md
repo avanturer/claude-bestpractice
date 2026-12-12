@@ -28,8 +28,7 @@ Verify with `plugin/bin/claude-bp-doctor`, which proves each gate by attempting 
 known-bad action rather than reading this file back.
 
 `modules` is the hooks module, which runs inside Claude Code and is no hook entry: it
-changes what the model reads of a long result, where WebSearch goes and what a listing of
-agents says (decisions 0048, 0049, 0050). Where mods are off it is not loaded, and every
+changes what a listing of agents says and the model a subagent runs on (decisions 0050, 0051). Where mods are off it is not loaded, and every
 entry below works as before.
 
 ## SessionStart

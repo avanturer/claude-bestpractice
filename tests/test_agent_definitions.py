@@ -115,9 +115,11 @@ class EveryRoleCompactsAtItsOwnCeiling(unittest.TestCase):
     """A role that names no `autoCompactWindow` inherits the session's (400k from
     `globalsettings.OWNED`): one implementer ran 714 turns and grew to 563k, every turn re-read
     whole. Claude Code takes the field only as an integer of at least 100,000 (2.1.296+): "200k"
-    is read as 200 and ignored, so the sweep checks the value as Claude Code would."""
+    is read as 200 and ignored, so the sweep checks the value as Claude Code would. It only ever
+    lowers the session's window, "it still never raises that window" (2.1.312): a value above it
+    is ignored, so planner and implementer sit at the session's own 400k (decision 0153)."""
 
-    CEILINGS = {"planner.md": 300_000, "implementer.md": 300_000,
+    CEILINGS = {"planner.md": 400_000, "implementer.md": 400_000,
                 "independent-reviewer.md": 300_000, "web-researcher.md": 300_000}
 
     def window_of(self, path) -> str:
@@ -134,7 +136,7 @@ class EveryRoleCompactsAtItsOwnCeiling(unittest.TestCase):
                 said = self.window_of(path)
                 self.assertRegex(said, r"^[0-9]+$", "autoCompactWindow is missing or not an integer")
                 self.assertGreaterEqual(int(said), 100_000, "below Claude Code's minimum: ignored")
-                self.assertLess(int(said), session, "no lower than the session's own ceiling")
+                self.assertLessEqual(int(said), session, "above the session's window: never raised")
 
     def test_each_role_compacts_where_its_work_needs(self):
         for name, ceiling in self.CEILINGS.items():

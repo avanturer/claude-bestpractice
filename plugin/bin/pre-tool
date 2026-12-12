@@ -193,7 +193,8 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path,
                 hostos.realpath(common).casefold()) for name in GUARDED_TIER_B]
     for root in roots:
         real = hostos.realpath(root).casefold()
-        guarded += [(f"{real}/{rel.rstrip('/')}", real) for rel in GUARDED_TIER_A]
+        guarded += [(as_the_kernel_resolves(os.path.join(real, rel.rstrip("/"))).casefold(), real)
+                    for rel in GUARDED_TIER_A]
     if not shellcmd.parse(command).complete:
         # Past shellcmd.MAX_DEPTH no command can be told from the next: a guarded file spelled
         # anywhere on the line is taken as written (decision 0141 guards an honest mistake).
@@ -624,9 +625,11 @@ def _is_guarded(word, here: str | None, guarded: list[tuple[str, str]]) -> bool:
     value = word.value
     if word.expands or not value or value.startswith("~") or (here is None and value[:1] != "/"):
         return False
+    if hostos.windows() and re.match(r"/[A-Za-z]/", value):
+        value = f"{value[1]}:\\{value[3:]}"  # Git Bash's /c/... is drive C:
     path = as_the_kernel_resolves(os.path.join(here or "/", value)).casefold()
-    return any(path == target or path.startswith(target + "/")
-               or (target.startswith(path + "/") and path.startswith(floor + "/"))
+    return any(path == target or path.startswith(target + os.sep)
+               or (target.startswith(path + os.sep) and path.startswith(floor + os.sep))
                for target, floor in guarded)
 
 

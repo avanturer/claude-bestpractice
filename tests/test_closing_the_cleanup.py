@@ -373,21 +373,6 @@ class TestACheckpointDoesNotPinItsTree(TreeCase):
 
         self.assertIn("RESTORED AFTER COMPACTION", said.stdout)
 
-    def test_one_an_earlier_version_left_in_a_tree_is_carried_out(self):
-        from claude_bestpractice import migrate, store
-
-        tree, _branch = self.a_tree()
-        left = tree / ".claude" / "claude-bestpractice" / "checkpoints"
-        left.mkdir(parents=True)
-        (left / f"20260901-120000-{self.HARNESS[:8]}.md").write_text(
-            "---\nkind: checkpoint\n---\nwhat the window held\n", encoding="utf-8")
-
-        migrate.repair(self.ctx())
-
-        self.assertEqual("", git(["status", "--porcelain", "--untracked-files=all"], tree))
-        self.assertIn("what the window held", store.newest_checkpoint(self.ctx(), self.HARNESS))
-
-
 class TestABranchGoesOnlyOnItsOwnProof(RepoCase):
     """What the sweep deleted was decided by `git branch -d`, which answers whether a branch
     is merged into its UPSTREAM — or into HEAD when it has none — and by a proof computed for

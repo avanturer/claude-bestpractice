@@ -13,7 +13,6 @@ founder's files, so it is detected, surfaced, and applied by one command.
 
 from __future__ import annotations
 
-import calendar
 import contextlib
 import errno
 import json
@@ -219,7 +218,7 @@ def _repair_pending(ctx: GitContext) -> list[str]:
 
 # What `setup` reconciles, recorded in the ledger under this key: a session start runs it once on a
 # clone that has not had it, since setup fires only on `--init` (decision 0168). It is the end
-# state of the retired repairs 0005, 0013, 0014, 0015, 0017, 0019, 0020, 0021, 0022 and 0023.
+# state of the retired repairs 0005, 0013, 0014, 0015, 0017, 0019, 0020, 0021, 0022, 0023 and 0037.
 SETTLED = "setup-settled"
 _SETTLED_REVISION = 1
 
@@ -281,8 +280,11 @@ def _settle(ctx: GitContext) -> list[str]:
     repository moved under `.claude/worktrees/`), then the ledger (moves git saw as deletions
     restaged, stale copies brought to the board's state, the cards out of this tree's index).
     """
-    from . import conflicts, config, plan, worktree
+    from . import config, conflicts, founder, plan, worktree
 
+    # The log the founder's words are read back against, begun at the first start (#251): a
+    # word said before the first gate reads it would be lost otherwise. Was repair 0037.
+    founder.begin(ctx)
     trees = _trees_of(ctx)
     said = _said(sum(1 for tree in trees if _put_back(tree / store.TIER_A_DIRNAME / config.CONFIG_NAME)),
                  "config.json set aside by an earlier version put back")
@@ -396,197 +398,6 @@ def repaired_line(changed: list[str]) -> str:
     return f"\nupgrade repaired this repository: {shown}{more}"
 
 
-def _backfill_task_paths(ctx: GitContext) -> str:
-    """Task files written before tasks carried the files they were about.
-
-    Readers already default the field to empty, so nothing is broken — but a task with no
-    `paths:` line cannot be told apart from one where the field was deliberately left
-    empty, and the parking gate refuses the second. Writing the empty field makes the
-    distinction real.
-    """
-    from . import plan
-
-    touched = 0
-    for task in plan.load_all(ctx):
-        try:
-            text = task.path.read_text(encoding="utf-8")
-        except OSError:
-            continue
-        if not text.startswith("---") or "\npaths:" in text:
-            continue
-        head, sep, rest = text.partition("\n---")
-        if not sep:
-            continue
-        store.atomic_write(task.path, f"{head}\npaths: {sep}{rest}", mode=0o644)
-        touched += 1
-    return f"{touched} task file(s) given a paths field" if touched else ""
-
-
-def _quarantine_unreadable_state(ctx: GitContext) -> str:
-    """Committed state that no longer parses, moved aside instead of read past forever.
-
-    Readers default on a decode error, so nothing ever fixes it. Moved to `.broken`, original
-    kept: deleting a founder's file to fix a parse error is not this plugin's trade.
-    Never `config.json`: it is the founder's hand-edited word, not plugin state; a broken one is
-    named on the board.
-    """
-    from . import config
-
-    root = store.tier_a(ctx)
-    moved = 0
-    for path in sorted(root.glob("*.json")):
-        raw = store.read_json(path, default=None)
-        if raw is not None or path.name == config.CONFIG_NAME:
-            continue
-        try:
-            hostos.replace(path, path.with_suffix(".json.broken"))
-        except OSError:
-            continue
-        moved += 1
-    return f"{moved} unreadable state file(s) set aside as .broken" if moved else ""
-
-
-def _absorb_scratch_todos(ctx: GitContext) -> str:
-    """Pull the scratch TODO files the plugin's own absence caused into the ledger.
-
-    Only the mechanical half: `parked_by_hand` finds files a SESSION wrote as a stand-in, and
-    importing one needs no judgement. The original becomes a pointer, so links still resolve,
-    and `adopt` keeps the whole text where git does not. Prose registries the founder curates
-    are only reported: deciding what in them is a task is the agent's job.
-    """
-    adopted = []
-    for path in parked_by_hand(ctx):
-        try:
-            task_id = adopt(ctx, path)
-        except OSError:
-            continue
-        adopted.append(f"{path.relative_to(ctx.worktree_root).as_posix()} -> {task_id}")
-    return "; ".join(adopted)
-
-
-def _carry_this_worktrees_tasks_home(ctx: GitContext) -> str:
-    """Task files stranded in a worktree, moved to the main checkout where they survive.
-
-    Until #200 a task added in a worktree lived only there, and `git worktree remove` destroyed
-    it. THIS worktree's only: a session owns the tree it stands in; repair 0051 carries the
-    rest under the claim lock (decision 0106). A name already in the main checkout is not
-    overwritten: a stale `next/` copy must not clobber a `done/` one (#123).
-    """
-    from . import plan, worktree
-
-    try:
-        home = hostos.resolve(worktree.main_checkout(ctx))
-    except Exception:  # noqa: BLE001 - an unlistable clone has nowhere to carry them to
-        return ""
-    # Which is also how "run from the main checkout" ends: `main_checkout` returns the
-    # tree we are standing in, and there is nothing to carry anywhere. An `is_worktree`
-    # test above this said the same thing twice, and no mutation could tell them apart.
-    if home == hostos.resolve(ctx.worktree_root):
-        return ""
-
-    ours = ctx.worktree_root / store.TIER_A_DIRNAME / plan.PLAN_DIR
-    theirs = home / store.TIER_A_DIRNAME / plan.PLAN_DIR
-    carried = sum(
-        _carry_one(path, theirs / state / path.name)
-        for state in plan.STATES
-        for path in sorted((ours / state).glob("[0-9][0-9][0-9][0-9]-*.md"))
-        if not _already_home(theirs, path.name, plan.STATES)
-    )
-    return f"{carried} task(s) moved out of this worktree, where removal would erase them" \
-        if carried else ""
-
-
-def _already_home(home: Path, name: str, states: tuple) -> bool:
-    """Is this task file in the main checkout already, in ANY state?
-
-    Any state, because the copy there may have moved on: the reader ranks copies by how
-    far the lifecycle carried them, so carrying a stale `next` over a `done` is the
-    reversal #123 fixed, re-entered through the repair.
-    """
-    return any(hostos.exists(home / state / name) for state in states)
-
-
-def _carry_one(path: Path, target: Path) -> int:
-    """Move one task file, or leave it where it is. Returns how many moved, for the sum.
-
-    The move reaches the index when git was tracking the file. Without that this repair
-    RECREATED the defect the one after it exists to undo: a tracked file leaving a worktree
-    with git never told is a bare `D` in that tree (#208). It is a staged deletion there now,
-    and nothing is added where it lands: the ledger is out of git (decision 0018).
-    """
-    from . import plan
-
-    try:
-        store.ensure_dir(target.parent)
-        hostos.replace(path, target)
-    except OSError:
-        return 0
-    plan.follow_across_trees(path)
-    return 1
-
-
-# name -> (revision, step). Raise the revision when the step's behaviour changes; every
-# clone that ran an older revision reconciles again on its next session start.
-def _close_cards_whose_work_shipped(ctx: GitContext) -> str:
-    """Cards left in flight by a ledger that had no closing half.
-
-    Before 1.56.0 nothing closed a card, so old repositories carry `doing` rows over shipped
-    work; the new rule only reaches forward. Conservative, since it runs unattended: the owner
-    must not be a live session, and EVERY file the card named must have reached the trunk from
-    the card's own branch (`settle_delivered` needs one, but it watched the delivery; this
-    infers it).
-    """
-    from . import plan, sessions
-    from .gitctx import trunk as the_trunk
-
-    trunk = the_trunk(ctx).remote
-    closed = 0
-    for task in plan.load_all(ctx, plan.DOING):
-        holder = sessions.get(ctx, task.owner) if task.owner else None
-        if holder is not None and sessions.is_live(ctx, holder):
-            continue
-        if not trunk or not _delivered_by_its_branch(ctx, task, trunk):
-            continue
-        closed += len(plan.settle_delivered(ctx, task.owner, task.paths, "the trunk"))
-    return f"{closed} in-flight card(s) closed over work already on the trunk" if closed else ""
-
-
-def _delivered_by_its_branch(ctx: GitContext, task, trunk: str) -> bool:
-    """Did the branch this card was claimed on put every file it names on the trunk?
-
-    Asked of that BRANCH, never the tree running the repair: a tree that never touched the files
-    holds the trunk's content by definition. Content, not ancestry, so a squash counts; and the
-    branch must have touched those files since the card was filed, or the equality is about
-    work nobody did.
-    """
-    from .gitctx import _run
-
-    tip = _run(["rev-parse", "--verify", "--quiet", f"refs/heads/{task.branch}"],
-               ctx.worktree_root, check=False) if task.branch else ""
-    if not tip or not task.paths:
-        return False
-    touched = _run(["log", "-1", "--format=%ct", tip, "--", *task.paths],
-                   ctx.worktree_root, check=False)
-    if not touched.isdigit() or int(touched) < _filed_at(task.created_at):
-        return False
-    return all(_blob_at(ctx, tip, rel) == _blob_at(ctx, trunk, rel) != "" for rel in task.paths)
-
-
-def _blob_at(ctx: GitContext, rev: str, rel: str) -> str:
-    from .gitctx import _run
-
-    return _run(["rev-parse", "--verify", "--quiet", f"{rev}:{rel}"], ctx.worktree_root,
-                check=False)
-
-
-def _filed_at(created_at: str) -> float:
-    """When a card was filed; never, when it does not say — nothing is closed on a guess."""
-    try:
-        return float(calendar.timegm(time.strptime(created_at, "%Y-%m-%dT%H:%M:%SZ")))
-    except (TypeError, ValueError):
-        return float("inf")
-
-
 def keep_the_ledger_out(ctx: GitContext) -> str:
     """What `settle` does to the ledger, asked again on EVERY session start, of the session's own tree.
 
@@ -598,69 +409,6 @@ def keep_the_ledger_out(ctx: GitContext) -> str:
     the first.
     """
     return _untracked_note(max(0, untrack_ledger(ctx, ctx.worktree_root)))
-
-
-def _unstage_what_another_tree_staged(ctx: GitContext) -> str:
-    """Card deletions a transition run from ANOTHER tree staged in a worktree's index.
-
-    Before 1.73.0 a transition untracked every copy of a card in every tree, and a sibling's next
-    commit carried them (#254). Only that shape: the card gone from its tracked path and present
-    under the same file name in another state of that tree's ledger. A deletion with no card on
-    disk may be meant; one whose file still exists is the tree's own untracking (decision 0018).
-    Not the main checkout (its sessions untrack at start), not the caller's own tree.
-    Index only: `git reset` restores HEAD's entry and touches no file.
-    """
-    from . import worktree
-
-    try:
-        skipped = {hostos.resolve(worktree.main_checkout(ctx)), hostos.resolve(ctx.worktree_root)}
-    except Exception:  # noqa: BLE001 - an unlistable clone has no sibling to repair
-        return ""
-    unstaged = 0
-    refused = False
-    for tree in _trees_of(ctx):
-        if hostos.resolve(tree) in skipped:
-            continue
-        moved = _staged_by_a_move(tree)
-        if not moved:
-            continue
-        done = subprocess.run(
-            ["git", "reset", "-q", "--", *moved],
-            cwd=str(tree), capture_output=True,
-            encoding="utf-8", errors="surrogateescape", timeout=120,
-        )
-        if done.returncode == 0:
-            unstaged += len(moved)
-        else:
-            refused = True
-    said = (f"{unstaged} card deletion(s) another tree had staged in a worktree's index "
-            "taken back out of it" if unstaged else "")
-    if refused:
-        # An index held by a sibling mid-commit for a moment is not done: recorded as done,
-        # its deletions would ride into that sibling's next commit after all.
-        raise Unfinished(said)
-    return said
-
-
-def _name_who_paused_a_card(ctx: GitContext) -> str:
-    """Cards paused before a pause said who set them down.
-
-    A pause clears the owner, and until 2.2.0 it wrote nobody in its place, so the Stop gate
-    reads such a card as nobody's: a turn ending on it is asked for a green suite and sent
-    to `claim` it back (#264). A card keeps the branch it was claimed on, and the session
-    working on that branch is the one that paused it. Named where exactly one live session
-    is on it; where none is, or more, the card goes on naming nobody, and pausing it again
-    names whoever does. Its time is left alone: it is the moment of the pause.
-    """
-    from . import plan, sessions
-
-    live = sessions.live_sessions(ctx)
-    named = 0
-    for card in plan.load_all(ctx, plan.PAUSED):
-        on_it = [record for record in live if card.branch and record.branch == card.branch]
-        if len(on_it) == 1:
-            named += bool(plan.name_the_pauser(ctx, card.id, on_it[0].session_id))
-    return f"{named} paused card(s) given the session that paused them" if named else ""
 
 
 def _clear_blockers_off_cards_not_paused(ctx: GitContext) -> str:
@@ -765,23 +513,6 @@ def _keep_the_heads_of_merged_pull_requests(ctx: GitContext) -> str:
     return f"{filled} merged pull request(s) given the head GitHub merged" if filled else ""
 
 
-def _staged_by_a_move(tree: Path) -> list[str]:
-    """Card paths staged as deleted in `tree` whose card a transition moved inside it."""
-    from . import plan
-
-    listed = _git_out(tree, ["-c", "core.quotePath=false", "diff", "--cached", "--name-only",
-                             "-z", "--diff-filter=D", "--", _LEDGER_PATH])
-    base = tree.joinpath(store.TIER_A_DIRNAME, plan.PLAN_DIR)
-    moved: list[str] = []
-    for rel in (name for name in listed.split("\0") if name.strip()):
-        gone = PurePosixPath(rel)
-        if hostos.exists(tree / rel):
-            continue
-        if any(hostos.is_file(base / state / gone.name) for state in plan.STATES):
-            moved.append(rel)
-    return moved
-
-
 def untrack_ledger(ctx: GitContext, tree: Path) -> int:
     """Take whatever of the ledger ONE tree's index still holds out of it. How many files,
     or -1 when git refused that tree's index, so the repair can say it is not finished."""
@@ -809,47 +540,6 @@ def _untracked_note(untracked: int) -> str:
         return ""
     return (f"{untracked} ledger file(s) taken out of git's index and left on disk; "
             "commit the staged deletion when you next commit")
-
-
-_CHECKPOINTS = f"{store.TIER_A_DIRNAME}/checkpoints"
-
-
-def _carry_checkpoints_out_of_trees(ctx: GitContext) -> str:
-    """Checkpoints earlier versions wrote into worktrees, moved to where they are read now.
-
-    Each one was an untracked file in its tree, and `git worktree remove` without `--force`
-    refuses a tree holding one: the reaper never cleared it, a finished tree never removed
-    itself, and nothing named it, because `stranded()` exempts `.claude/`. Every tree of the
-    clone rather than this one's, since a tree whose session is gone starts no session to
-    repair itself. A checkpoint git tracks is somebody's commit and stays where it is.
-    """
-    from . import gitpolicy, worktree
-
-    home = store.checkpoint_dir(ctx)
-    main = hostos.resolve(worktree.main_checkout(ctx))
-    moved = sum(_carry_checkpoints_of(tree, home) for tree in gitpolicy.working_trees(ctx)
-                if tree != main)
-    return f"{moved} checkpoint(s) moved out of the worktrees they kept from being removed" \
-        if moved else ""
-
-
-def _carry_checkpoints_of(tree: Path, home: Path) -> int:
-    """Move one tree's untracked checkpoints to `home`. How many moved."""
-    tracked = set(subprocess.run(
-        ["git", "ls-files", "--", _CHECKPOINTS], cwd=str(tree), capture_output=True,
-        encoding="utf-8", errors="surrogateescape", timeout=60,
-    ).stdout.splitlines())
-    moved = 0
-    for path in sorted((tree / _CHECKPOINTS).glob("*.md")):
-        if f"{_CHECKPOINTS}/{path.name}" in tracked or hostos.exists(home / path.name):
-            continue
-        try:
-            store.ensure_dir(home)
-            hostos.replace(path, home / path.name)
-        except OSError:
-            continue
-        moved += 1
-    return moved
 
 
 def _carry_attempts_out_of_trees(ctx: GitContext) -> str:
@@ -974,7 +664,7 @@ def _carry_cards_only_a_tree_holds(ctx: GitContext) -> str:
     """Cards only a linked tree holds, carried to the main checkout (decision 0106).
 
     Each went with its tree: the ledger folder is ignored, and an ignored file of this plugin's
-    never keeps a tree. Repair 0012 carried them from one tree per clone. Every tree now; a card
+    never keeps a tree. Retired repair 0012 carried them from one tree per clone. Every tree now; a card
     whose number a different card holds in the main checkout stays, and keeps its tree.
     """
     from . import plan, worktree
@@ -1080,7 +770,7 @@ def _main_records(main: Path) -> tuple[list[str], bool]:
 
     base = store.TIER_A_DIRNAME
     # The leave-alone file and an aside a broken carry left beside it, one record; not the
-    # `.broken` copy `_quarantine_unreadable_state` set aside, which no carry takes.
+    # `.broken` copy retired repair 0002 set aside, which no carry takes.
     asked = [f"{base}/{kind}" for kind in _CARRY_KINDS] + [
         f"{base}/{IGNORED}", f"{base}/{IGNORED}.carry-*", f"{base}/{config.CONFIG_NAME}"]
     out = _git_out(main, ["-c", "core.quotepath=off", "status", "--porcelain", "-z",
@@ -1701,28 +1391,6 @@ def _drop_stray_hook(tree: Path, hook: Path) -> bool:
     return True
 
 
-def _forget_a_red_suite_that_never_ran(ctx: GitContext) -> str:
-    """A red-suite record written for a run that never reached the code.
-
-    Before 1.69.0, `No module named pytest` from `python3 -m pytest` was filed red, and nothing
-    can clear it since that command cannot pass on that interpreter. Only a record whose own
-    output names the module after its own `-m`; any other red stays.
-    """
-    from . import evidence
-
-    entry = evidence.red(ctx)
-    if not entry:
-        return ""
-    command = [str(part) for part in entry.get("command") or []]
-    absent = evidence._absent_module(command, str(entry.get("tail") or ""))
-    if not absent:
-        return ""
-    if not drop_untracked(ctx.worktree_root, [store.tier_a(ctx, evidence.RED_SUITE_FILE)]):
-        return ""
-    return (f"dropped the red-suite record for `{' '.join(command)}` — `{absent}` was not "
-            "installed, so that run never reached the code")
-
-
 def _forget_a_red_suite_of_lost_connections(ctx: GitContext) -> str:
     """A red record of the gate's own pytest whose every broken test lost a connection to a server
     it uses, or had it refused.
@@ -1763,30 +1431,6 @@ def _every_break_a_lost_connection(reports: list) -> bool:
         return False
     return (all(report.failed == report.disconnected for report in reports)
             and any(report.failed for report in reports))
-
-
-# What make prints when this repository's own `needs-pytest` guard stops `make test`.
-_THE_PYTEST_GUARD_STOPPED_MAKE = re.compile(r"\[Makefile:\d+: needs-pytest\] Error \d+")
-
-
-def _forget_a_red_suite_the_pytest_guard_left(ctx: GitContext) -> str:
-    """A red-suite record of `make test` that this repository's `needs-pytest` guard stopped.
-
-    Before 2.5.0 the guard's wording was not read as a missing runner, so a machine without
-    pytest filed `make test` red with no test run and nothing could clear it. Only a record of no
-    test executed whose output is that guard stopping make.
-    """
-    from . import evidence
-
-    entry = evidence.red(ctx)
-    if not entry or int(entry.get("executed") or 0):
-        return ""
-    if not _THE_PYTEST_GUARD_STOPPED_MAKE.search(str(entry.get("tail") or "")):
-        return ""
-    if not drop_untracked(ctx.worktree_root, [store.tier_a(ctx, evidence.RED_SUITE_FILE)]):
-        return ""
-    return (f"dropped the red-suite record for `{' '.join(entry.get('command') or [])}` — its "
-            "`needs-pytest` guard stopped it before any test ran")
 
 
 def _scrub_what_a_failing_suite_printed(ctx: GitContext) -> str:
@@ -1872,20 +1516,6 @@ def _scrub_the_founders_kept_words(ctx: GitContext) -> str:
     return f"scrubbed again the founder's kept words of {fixed} chat(s)" if fixed else ""
 
 
-def _quote_the_status_line(_ctx: GitContext) -> str:
-    """The status line of ours written unquoted from an install path with a space in it.
-
-    A shell split it at the space, so it showed nothing, and installing it again answered
-    that it was already there. The same path, quoted, in `~/.claude/settings.json`; the
-    founder's own status line is never touched. It belongs to no repository, so whichever
-    clone starts first after the upgrade repairs it, and every later run finds nothing.
-    """
-    from . import limits
-
-    quoted = limits.requote()
-    return f"quoted the path of the status line, which a space in it split: {quoted}" if quoted else ""
-
-
 def _unpin_the_status_line(_ctx: GitContext) -> str:
     """The status line of ours an earlier version wrote as the path into its version directory.
 
@@ -1901,115 +1531,6 @@ def _unpin_the_status_line(_ctx: GitContext) -> str:
     return f"the status line now runs whichever version is installed: {unpinned}" if unpinned else ""
 
 
-_CARD_NAME = re.compile(r"^\d{4,}-[^/]*\.md$")
-# HEAD's reflog subject for a commit, which records the disk as it is. Every other move of HEAD
-# (pull, merge, checkout, reset, rebase, and the commit that concludes a merge) may write out
-# the tree it moves to.
-_A_COMMIT = re.compile(r"^commit(?: \((?:amend|initial)\))?: ")
-
-
-def _restore_cards_a_pull_took(ctx: GitContext) -> str:
-    """Cards git deleted from the disk when a pull brought in the commit that untracked them.
-
-    To git, untracking is deleting, so pulling the untracking commit into a clone that still
-    tracks cards removes them from disk. Where this checkout crossed such a commit, each card it
-    took that is missing from every state is written back from the commit before, hidden from
-    git. A card that moved since is already on disk and is never written twice.
-    """
-    from . import plan, worktree
-
-    main = worktree.main_checkout(ctx)
-    lost = _cards_the_ledger_lost(main, _untrackings_this_checkout_crossed(main),
-                                  _card_names(plan.plan_dir(ctx)))
-    if not lost:
-        return ""
-    worktree.hide(ctx)
-    restored = 0
-    for commit, rel in lost:
-        body = _git_bytes(main, ["show", f"{commit}^:{rel}"])
-        target = main / rel
-        if body is None or hostos.exists(target):
-            continue
-        store.ensure_dir(target.parent)
-        store.atomic_write(target, body, mode=0o644)
-        restored += 1
-    return f"{restored} ledger card(s) a pull took off the disk written back from git's history" if restored else ""
-
-
-def _untrackings_this_checkout_crossed(main: Path) -> list[str]:
-    """Each commit that took the ledger out of git and was crossed here, newest first.
-
-    Such a commit removes cards and leaves none tracked. Crossing is HEAD moving over it from a
-    tracking commit by any move but a commit; HEAD's reflog is git's only record of that. A
-    clone made after the untracking, and the clone that committed it, never crossed it, so a
-    card deleted there by hand stays deleted.
-    """
-    log = [line.split("\t", 1)
-           for line in _git_out(main, ["reflog", "show", "--format=%H%x09%gs", "HEAD"]).splitlines()
-           if "\t" in line]
-    ledgers = _ledgers_in_git(main, [head for head, _ in log])
-    carried: set[str] = set()
-    for (new, how), (old, _) in zip(log, log[1:]):
-        if old in ledgers and ledgers.get(new) != ledgers[old] and not _A_COMMIT.match(how):
-            carried.update(_git_out(main, ["rev-list", new, f"^{old}"]).split())
-    if not carried:
-        return []
-    removals = _git_out(main, ["log", "--no-renames", "--diff-filter=D", "--format=%H", "--",
-                               _LEDGER_PATH]).split()
-    return [commit for commit in removals
-            if commit in carried
-            and not _git_out(main, ["ls-tree", "-r", "--name-only", commit, "--", _LEDGER_PATH]).strip()]
-
-
-def _ledgers_in_git(main: Path, commits: list[str]) -> dict[str, str]:
-    """The ledger's tree in each of these commits that tracks one, in one git call however long
-    HEAD's reflog has grown. Empty on any failure, which reads as nothing crossed."""
-    unique = list(dict.fromkeys(commits))
-    if not unique:
-        return {}
-    try:
-        done = subprocess.run(
-            ["git", "cat-file", "--batch-check"], cwd=str(main), capture_output=True,
-            input="".join(f"{commit}:{_LEDGER_PATH}\n" for commit in unique),
-            encoding="utf-8", errors="surrogateescape", timeout=60,
-        )
-    except OSError:
-        return {}
-    if done.returncode != 0:
-        return {}
-    answers = map(str.split, done.stdout.splitlines())
-    return {commit: fields[0] for commit, fields in zip(unique, answers) if fields[1:2] == ["tree"]}
-
-
-def _card_names(base: Path) -> set[str]:
-    """The file name of every card on the disk, whichever state it is in.
-
-    The name and not the id, because a card keeps its name for life (a transition moves the
-    file and an amendment rewrites it in place) while an id is not unique: two sessions in
-    two trees once took the same one, and this repository's history holds both cards 0060.
-    """
-    return {card.name for card in base.glob("*/*.md") if _CARD_NAME.match(card.name)}
-
-
-def _cards_the_ledger_lost(main: Path, untrackings: list[str],
-                           present: set[str]) -> list[tuple[str, str]]:
-    """(commit, path) for each card one of these commits removed that is not on the disk.
-
-    The newest removal of each card wins, since it carries the last version git had.
-    """
-    lost: list[tuple[str, str]] = []
-    seen = set(present)
-    for commit in untrackings:
-        names = _git_out(main, ["diff-tree", "-r", "-z", "--diff-filter=D", "--name-only",
-                                f"{commit}^", commit, "--", _LEDGER_PATH])
-        for rel in filter(None, names.split("\0")):
-            name = PurePosixPath(rel).name
-            if _CARD_NAME.match(name) and name not in seen:
-                seen.add(name)
-                lost.append((commit, rel))
-    return lost
-
-
 def _git_bytes(tree: Path, args: list[str]) -> bytes | None:
     """One read-only git call whose output is kept byte for byte. None on any failure."""
     try:
@@ -2017,62 +1538,6 @@ def _git_bytes(tree: Path, args: list[str]) -> bytes | None:
     except OSError:
         return None
     return done.stdout if done.returncode == 0 else None
-
-
-def _let_a_run_as_configured_clear_a_red_suite(ctx: GitContext) -> str:
-    """Red-suite records counted by a pytest run that never read the suite's configuration.
-
-    Before 1.69.2 a project below the suite directory, or a workspace member, ran without its
-    own configuration (#230), and the run as configured has a different count, so no run could
-    reach the record's mark, and its tree hash re-asserted it. Both the mark and the hash go,
-    from a record the gate witnessed with pytest over a suite configured apart from its
-    directory, in every tree. The record stays red; only a passing run clears it, still held to
-    the tree's declared count.
-    """
-    fixed = sum(_uncount_a_run_from_the_wrong_place(tree) for tree in _trees_of(ctx))
-    return (f"{fixed} red-suite record(s) counted by a pytest run that never read the suite's "
-            "configuration can now be cleared by one that does") if fixed else ""
-
-
-def _uncount_a_run_from_the_wrong_place(tree: Path) -> bool:
-    """Drop what one tree's red record took from a run that was not its suite as configured."""
-    from . import evidence, witness
-
-    path = tree / store.TIER_A_DIRNAME / evidence.RED_SUITE_FILE
-    entry = store.read_json(path, default=None)
-    if not isinstance(entry, dict) or entry.get("command") != ["pytest"]:
-        return False
-    stale = {"executed", "tree_hash"} & set(entry)
-    if not stale or not witness.configured_apart(tree / str(entry.get("path") or ""), tree):
-        return False
-    store.write_json(path, {key: value for key, value in entry.items() if key not in stale},
-                     mode=0o644)
-    return True
-
-
-def _take_the_goal_command_off_a_statement(ctx: GitContext) -> str:
-    """Statements and unclaimed cards recorded as `/goal <condition>`, the command and all.
-
-    `prompt-capture` now strips the command at capture (#236), but a statement is only replaced
-    when the founder says something new. A claimed card is left as planned; only one still in
-    `next` is renamed as the message would have named it.
-    """
-    from . import plan, sessions
-
-    fixed = 0
-    for rec in sessions.load_all(ctx):
-        said = sessions.without_the_goal_command(rec.task_statement)
-        if said != rec.task_statement:
-            sessions.touch(ctx, rec.session_id, task_statement=said)
-            fixed += 1
-    for task in plan.load_all(ctx, plan.NEXT):
-        said = sessions.without_the_goal_command(task.title)
-        if task.source == plan.FROM_THE_FOUNDER and said and said != task.title:
-            plan.amend(ctx, task.id, title=said)
-            fixed += 1
-    if not fixed:
-        return ""
-    return f"{fixed} task statement(s) or card(s) carried the `/goal` command; took it off"
 
 
 def _close_hand_offs_a_settled_pull_request_left(ctx: GitContext) -> str:
@@ -2112,19 +1577,6 @@ def _forget_switches_a_second_reader_recorded(ctx: GitContext) -> str:
         return ""
     return (f"forgot {len(dropped)} gate switch(es) a looser reader recorded, unspent: "
             f"{', '.join(dropped)}; the founder says one again to throw it")
-
-
-def _begin_the_log_of_the_founders_words(ctx: GitContext) -> str:
-    """Begin the log the founder's words are read back against, at this upgrade (#251).
-
-    A word the founder sent while a session worked reached no hook, and is read back from the
-    transcript from this version on. Never one said before it: that was the previous version's
-    to hear, and read back again it could allow a merge nobody asked for.
-    """
-    from . import founder
-
-    founder.begin(ctx)
-    return ""
 
 
 def _only_runtime_left(dot_git: Path) -> bool:
@@ -2673,6 +2125,18 @@ def _keep_each_word_by_its_chat(ctx: GitContext) -> str:
     return "; ".join(said)
 
 
+# Where the retired output digest kept the whole of each output it cut.
+_KEPT_OUTPUTS = "out"
+
+
+def _drop_the_kept_outputs(ctx: GitContext) -> str:
+    """The whole outputs the retired digest kept under Tier A `out/`, in every tree of the clone,
+    removed: nothing reads them now. Git-hidden and plugin-written; what git tracks there stays."""
+    gone = sum(1 for root in _trees_of(ctx)
+               if drop_untracked(root, [root / store.TIER_A_DIRNAME / _KEPT_OUTPUTS]))
+    return f"removed the outputs the retired digest kept, in {gone} tree(s)" if gone else ""
+
+
 def _hide_the_checkpoints(ctx: GitContext) -> str:
     """Card 0131: the rule that keeps the compaction checkpoints out of `git status`, written into
     this clone's `.git/info/exclude` as `worktree.hide` writes it for a new clone. A git-dir
@@ -2874,27 +2338,14 @@ def _shortcut_text(path: Path) -> str:
                       raw[1:].decode("utf-16-le", errors="replace")))
 
 
+# name -> (revision, step). Raise the revision when the step's behaviour changes; every
+# clone that ran an older revision reconciles again on its next session start.
 _REPAIRS = {
-    "0001-task-paths": (1, _backfill_task_paths),
-    "0002-quarantine-unreadable": (1, _quarantine_unreadable_state),
-    "0003-absorb-scratch-todos": (1, _absorb_scratch_todos),
-    "0011-close-shipped-cards": (1, _close_cards_whose_work_shipped),
-    "0012-carry-worktree-tasks-home": (1, _carry_this_worktrees_tasks_home),
-    "0025-carry-checkpoints-out-of-trees": (1, _carry_checkpoints_out_of_trees),
-    "0026-forget-a-red-suite-that-never-ran": (1, _forget_a_red_suite_that_never_ran),
     # Revision 3 of 0027 and 0030, 2 of 0062: run again with the known formats vendored from
     # gitleaks (decision 0142), which take keys the old list of ten formats let through:
     # `glpat-`, `npm_`, `hf_`, `dop_v1_`, `SG.`, `xoxe-`, a webhook URL and the rest.
     "0027-scrub-what-a-failing-suite-printed": (3, _scrub_what_a_failing_suite_printed),
     "0030-scrub-captured-secrets": (3, _scrub_what_was_captured_with_a_secret_in_it),
-    "0031-quote-the-status-line": (1, _quote_the_status_line),
-    "0032-restore-cards-a-pull-took": (1, _restore_cards_a_pull_took),
-    "0033-let-a-run-as-configured-clear-a-red-suite": (1, _let_a_run_as_configured_clear_a_red_suite),
-    "0034-take-the-goal-command-off-a-statement": (1, _take_the_goal_command_off_a_statement),
-    "0037-begin-the-log-of-the-founders-words": (1, _begin_the_log_of_the_founders_words),
-    "0038-unstage-what-another-tree-staged": (1, _unstage_what_another_tree_staged),
-    "0040-name-who-paused-a-card": (1, _name_who_paused_a_card),
-    "0041-forget-a-red-suite-the-pytest-guard-left": (1, _forget_a_red_suite_the_pytest_guard_left),
     "0044-forget-a-red-suite-of-lost-connections": (2, _forget_a_red_suite_of_lost_connections),
     "0046-carry-attempts-out-of-trees": (1, _carry_attempts_out_of_trees),
     "0047-clear-blockers-off-cards-not-paused": (1, _clear_blockers_off_cards_not_paused),
@@ -2934,6 +2385,7 @@ _REPAIRS = {
     "0083-keep-the-heads-of-merged-pull-requests": (1, _keep_the_heads_of_merged_pull_requests),
     "0084-take-out-the-sessions-the-checkups-left": (1, _take_out_the_sessions_the_checkups_left),
     "0085-keep-each-word-by-its-chat": (1, _keep_each_word_by_its_chat),
+    "0086-drop-the-kept-outputs": (1, _drop_the_kept_outputs),
 }
 
 

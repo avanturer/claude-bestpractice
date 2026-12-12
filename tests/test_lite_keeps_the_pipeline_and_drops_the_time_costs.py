@@ -8,7 +8,7 @@ none is made, and those left from full are not on its board or in its restore), 
 agent tree as full furnishes it. It takes away the Stop gate's judging (no run of the checks, nothing
 demanded), the merge gate and `protect_trunk`, the main session's own worktree and the held-file
 wording (its leases are card 0222's), conflict markers, what was tried, the safety net, the pre-push
-hook, the auto-mode facts, the approvals the gate gives, the digest and the `claude-bp init` request.
+hook, the auto-mode facts, the approvals the gate gives and the `claude-bp init` request.
 
 A profile is Tier B `profile.json` holding `{"profile": "lite"}` (card 0220); no file is full.
 Full is today's, and the rest of the suite holds it.
@@ -275,9 +275,6 @@ class TestACallUnderLite(LiteCase):
         self.assertIsNone(self.hook_decision(under_lite), under_lite.stdout)
 
 
-VERBOSE_RUN = "".join(f"tests/test_{n}.py::test_case PASSED\n" for n in range(4000)) + "4000 passed in 9.1s\n"
-
-
 class TestTheHooksModuleUnderLite(LiteCase):
 
     def door(self, asked: str, **request) -> dict:
@@ -288,18 +285,16 @@ class TestTheHooksModuleUnderLite(LiteCase):
         self.assertEqual(0, answered.returncode, answered.stderr)
         return json.loads(answered.stdout or "{}")
 
-    def test_no_digest_and_a_general_purpose_agent_runs_on_sonnet_as_under_full(self):
+    def test_a_general_purpose_agent_runs_on_sonnet_as_under_full(self):
         full = self.door("settings")
         self.assertEqual(["Explore", "general-purpose"], full.get("on_sonnet"))
         self.lite()
 
         said = self.door("settings")
 
-        self.assertFalse(said["compress_output"])
         # The founder, 12.12.2026: general-purpose runs on Sonnet in both profiles; model choice is cost.
         self.assertEqual(full.get("on_sonnet"), said.get("on_sonnet"))
         self.assertEqual(full["subagent_min_model"], said["subagent_min_model"])
-        self.assertEqual({}, self.door("digest", command="pytest -v", stdout=VERBOSE_RUN, session="s1"))
 
     def test_the_module_takes_the_sonnet_list_from_the_library(self):
         module = (REPO_ROOT / "plugin" / "hooks" / "bestpractice.ts").read_text(encoding="utf-8")

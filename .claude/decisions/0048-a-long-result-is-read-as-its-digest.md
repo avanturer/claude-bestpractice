@@ -1,10 +1,12 @@
 ---
 title: A long successful result is read as its digest, and the whole is kept
-paths: plugin/hooks/bestpractice.ts, plugin/lib/claude_bestpractice/digest.py, plugin/lib/claude_bestpractice/outputs.py, plugin/bin/claude-bp-mod
+paths: plugin/hooks/bestpractice.ts, plugin/bin/claude-bp-mod
 date: 2026-10-30
 ---
 
 ## Decision
+*Superseded by decision 0203: no Bash result is rewritten, and `compress_output` is a retired key.*
+
 **A test suite, build or install that succeeded and printed 6,000 characters or more reaches
 the model as a digest:** the runner's summary, every line that looks like an error or a
 warning, the head and the tail, and where the whole output is. So does any other output Claude

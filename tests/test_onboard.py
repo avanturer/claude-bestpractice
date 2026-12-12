@@ -397,9 +397,10 @@ class TestWorktreeCreate(RepoCase):
 
         Locked "initializing", as git leaves it (`a_tree_halfway_made`). Built here without the
         lock, the entry was prunable — its `gitdir` names nothing and it has no index — and from
-        git 2.56 the `git maintenance run --auto --detach` that the fixture's own commit starts
-        prunes such an entry: on a loaded runner it ran after the entry was made, and the tree
-        was made with nothing to refuse it (release run 46913596053)."""
+        git 2.56 a `git maintenance run --auto --detach` that a commit starts prunes such an
+        entry: on a loaded runner it ran after the entry was made, and the tree was made with
+        nothing to refuse it (release run 46913596053). The fixture's template now turns
+        auto-maintenance off, and the lock still keeps the entry from any other prune."""
         a_tree_halfway_made(self.repo)
 
         proc = self.hook(name="agent-x")

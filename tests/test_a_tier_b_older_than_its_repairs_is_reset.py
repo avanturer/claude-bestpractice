@@ -61,10 +61,12 @@ class TestAClonePastItsRepairsIsReset(RepoCase):
         self.seed("2026-10-01T00:00:00Z")
         migrate.repair(self.ctx())
         store.write_json(store.tier_b(self.ctx(), "defects.jsonl"), {"after": True})
-        migrate._REPAIRS["0001-task-paths"] = (2, migrate._REPAIRS["0001-task-paths"][1])
+        name = next(iter(migrate._REPAIRS))
+        revision, step = migrate._REPAIRS[name]
+        migrate._REPAIRS[name] = (revision + 1, step)
         try:
             said = migrate.repair(self.ctx())
         finally:
-            migrate._REPAIRS["0001-task-paths"] = (1, migrate._REPAIRS["0001-task-paths"][1])
+            migrate._REPAIRS[name] = (revision, step)
         self.assertFalse(any(line.startswith("reset Tier B") for line in said), said)
         self.assertEqual(["defects.jsonl"], self.present(["defects.jsonl"]))

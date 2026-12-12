@@ -24,7 +24,7 @@ plugin/lib/claude_bestpractice/gitctx.py 2
 plugin/lib/claude_bestpractice/gitpolicy.py 1
 plugin/lib/claude_bestpractice/hookio.py 1
 plugin/lib/claude_bestpractice/hostos.py 1
-plugin/lib/claude_bestpractice/migrate.py 10
+plugin/lib/claude_bestpractice/migrate.py 9
 plugin/lib/claude_bestpractice/options.py 1
 plugin/lib/claude_bestpractice/plan.py 5
 plugin/lib/claude_bestpractice/policy.py 1
@@ -35,5 +35,5 @@ plugin/lib/claude_bestpractice/stack.py 1
 plugin/lib/claude_bestpractice/store.py 4
 plugin/lib/claude_bestpractice/upgrade.py 4
 plugin/lib/claude_bestpractice/vouch.py 2
-plugin/lib/claude_bestpractice/witness.py 3
+plugin/lib/claude_bestpractice/witness.py 2
 plugin/lib/claude_bestpractice/worktree.py 6

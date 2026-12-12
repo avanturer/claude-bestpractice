@@ -145,7 +145,7 @@ instruction-load telemetry.
 
 **Tier A — durable, one file per artifact**, at `<repo>/.claude/claude-bestpractice/<kind>/`. It is
 committed, except what `worktree.hide` keeps out of git in `.git/info/exclude`: the task ledger
-(`plan/`, decision 0018), the compaction checkpoints, the test reports and the kept outputs. Lifecycle is
+(`plan/`, decision 0018), the compaction checkpoints and the test reports. Lifecycle is
 encoded in the **directory** so a state transition is `git mv`. Filenames are collision-free by
 construction (`YYYYMMDD-HHMMSS-<slug>`), so N sessions produce N distinct git adds and never a
 conflict.

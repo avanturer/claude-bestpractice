@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import ci, config, migrate, plan, store, worktree
+from claude_bestpractice import ci, config, founder, migrate, plan, store, worktree
 
 ECUP_LEDGER = {name: {"at": "2026-08-13T15:56:36Z", "detail": "", "revision": 1}
                for name in ("0001-task-paths", "0002-quarantine-unreadable", "0003-absorb-scratch-todos")}
@@ -68,6 +68,12 @@ class TestAStrandedCloneStartsRepaired(RepoCase):
         card, sibling = self.an_old_shape()
         self.start()
         self.assert_repaired(card, sibling)
+
+    def test_the_first_start_begins_the_log_of_the_founders_words(self):
+        """Was repair 0037: a fresh clone, no repair on record, has its log begun at its first start."""
+        self.start()
+        words = store.tier_b(self.ctx(), founder.WORDS)
+        self.assertTrue(any(row.get("baseline") for row in store.read_jsonl(words)), "no baseline")
 
     def test_a_fresh_clone_of_a_trunk_that_still_commits_its_cards(self):
         """No repair on record: a new clone of a repository whose trunk has the old shape."""

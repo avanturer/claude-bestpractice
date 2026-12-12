@@ -20,10 +20,11 @@ Every task that changes code goes this way:
 3. `bestpractice:implementer` writes whatever goes into a commit, even one line, with no size
    exception: one line from you at ~450k context costs what a fresh implementer does. With no card
    the task is in its brief; split work by module. You write only what no commit carries: scratchpad, cards.
-4. `bestpractice:independent-reviewer` reviews the merged diff where the merge gate asks for it,
-   or when the founder asks. The first clean verdict ends the loop.
-5. You integrate: merge the agents' branches, run the project's check once, tell the founder the
-   outcome.
+4. You integrate: merge the agents' branches, run the project's check once.
+5. `bestpractice:independent-reviewer`, in the background, in both profiles: one round on the
+   merged diff once a finished change alters product or game behaviour, so full's merge gate counts
+   its verdict. Again only after a blocking finding; the first clean verdict ends it. A plan review
+   only when the founder asks, two rounds at most. Then tell the founder the outcome.
 
 Reading: one symbol or one file, yourself (LSP, one script; Grep checks an empty answer). The web:
 `bestpractice:web-researcher`. Delegate a question, not a chapter.

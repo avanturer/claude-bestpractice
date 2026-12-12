@@ -50,8 +50,7 @@ class TestEveryRepairLeavesACommittedTreeClean(RepoCase):
         for tree in (self.repo, linked):
             migrate.repair(resolve(tree))
         ran = set(migrate._REPAIRS) - set(migrate.pending(self.ctx()))
-        self.assertLessEqual({"0026-forget-a-red-suite-that-never-ran",
-                              "0064-take-out-what-the-cut-features-left",
+        self.assertLessEqual({"0064-take-out-what-the-cut-features-left",
                               "0065-clear-what-the-stop-refusals-left",
                               "0073-let-go-of-the-commit-review"}, ran)
         for tree in (self.repo, linked):
@@ -74,11 +73,6 @@ class TestDropUntracked(RepoCase):
         self.write(f"{A}/stage/reached-1.json", "{}\n")
         self.assertEqual(1, migrate.drop_untracked(self.repo, [self.repo / A / "stage"]))
         self.assertFalse((self.repo / A / "stage").exists())
-
-    def test_a_red_record_nothing_tracks_still_goes(self):
-        record = self.write(f"{A}/failing-suite.json", WRITTEN[f"{A}/failing-suite.json"])
-        self.assertIn("never reached the code", migrate._forget_a_red_suite_that_never_ran(self.ctx()))
-        self.assertFalse(record.exists())
 
     def test_nothing_goes_where_git_cannot_list(self):
         loose = self.tmp / "not-a-repo" / "a.md"

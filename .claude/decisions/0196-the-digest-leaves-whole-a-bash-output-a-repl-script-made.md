@@ -5,6 +5,8 @@ date: 2026-12-06
 ---
 
 ## Decision
+*Superseded by decision 0203: the digest is gone for every Bash call, a script's or the model's.*
+
 **A Bash call whose `tool_use_id` starts with `repl_` goes past the digest untouched**: the hooks
 module hands it straight to Claude Code, its output comes back to the script exactly as printed, and
 a saved output keeps `persistedOutputPath` and `persistedOutputSize` (card 0227). This revises

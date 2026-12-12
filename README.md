@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-3.4.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-3.5.0-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -563,14 +563,6 @@ hosted run does not.
 
 ### Less of the window spent on noise
 
-**A long result reaches the model as what it says.** A test suite, build or install that
-succeeded and printed 6,000 characters or more is handed over as a digest: the runner's
-summary, every line that looks like an error or a warning, the head and the tail, and the path
-of the whole output, kept under `.claude/claude-bestpractice/out/` and out of git. A passing
-`pytest -v` of 10,153 tests in a real project, 2.5 MB, reached the model as 2,600 characters
-holding its verdict and its ten warnings. Anything you asked to read, and any command that
-failed, is left exactly as it was.
-
 **Search servers ship with the plugin.** Parallel's and Exa's need no key, and which one a session
 uses is your rule's to say, not the plugin's. A query carrying anything that reads as a credential
 is refused before it leaves. Queries go to Parallel ([privacy
@@ -579,7 +571,7 @@ policy](https://parallel.ai/privacy-policy)) and Exa ([privacy policy](https://e
 **Compaction keeps what you said.** The hook that saves the window before a compaction tells
 the summary what to keep: your requests and decisions, every `+merge` and what it covered, the
 cards in play — this session's own by id, title and condition — the failing tests, the agents
-still running and the paths of kept outputs; to merge an earlier summary rather than copy it
+still running; to merge an earlier summary rather than copy it
 forward; and to drop logs that can be read again. The summary itself is nobody's word: a
 `+merge` it repeats grants nothing, because the entry Claude Code writes it as is never read as
 a message of yours.
@@ -606,7 +598,7 @@ yet is told, in one line, the rule files its path falls under.
 `/bestpractice:scope-rules`, which only you start, moves what only some files need out of every
 turn, every line kept, and proves it with `claude-bp rules --since` and `--probe`.
 
-Each is a switch you say: `compress_output off`, `subagent_min_model off`, `lint_on_edit off`.
+Each is a switch you say: `subagent_min_model off`, `lint_on_edit off`.
 
 ### It takes over what fights it
 
@@ -847,7 +839,7 @@ full, which is everything above. **Lite** keeps the orchestration — cards clai
 board, the planner and its frozen tests, the implementer in its own tree, the secret scan — and drops
 what costs time: no checks or demands at the Stop, no merge gate or `protect_trunk`, no worktree for
 the main session, no leases or session-record writes on a call, no pre-push hook, no safety-net
-cards, no auto-mode facts, no output digest. Switching changes that one file, so the cards, trees and
+cards, no auto-mode facts. Switching changes that one file, so the cards, trees and
 pull requests are where they were when you switch back.
 
 ```
