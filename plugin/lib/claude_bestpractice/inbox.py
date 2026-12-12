@@ -35,7 +35,7 @@ import os
 import socket
 import time
 
-from . import hostos, sessions, store
+from . import hostos, sessions, store, upgrade
 from .gitctx import GitContext
 
 DIRNAME = "inbox"
@@ -345,6 +345,12 @@ def _send(address: str, token: str, text: str) -> bool:
     return True
 
 
+def _outdated(note: dict, now: float) -> bool:
+    """Waited too long, or the version line after a `/reload-plugins`: the hooks run from the new copy."""
+    return now - float(note.get("created_at") or now) > STALE_SECONDS or (
+        note.get("from") == upgrade.SENDER and note.get("text", "") not in upgrade.stale_line())
+
+
 def _deliver(notes: list[dict], address: str, token: str, now: float) -> int:
     sent = 0
     for note in notes:
@@ -352,7 +358,7 @@ def _deliver(notes: list[dict], address: str, token: str, now: float) -> int:
             break
         if note.get("delivered_at") is not None or now - float(note.get("joined_at") or 0) < GATHER_SECONDS:
             continue
-        if now - float(note.get("created_at") or now) > STALE_SECONDS:
+        if _outdated(note, now):
             # Retired, not delivered. Marking it keeps the queue from re-examining a note
             # that can never be sent, and `stale` is what makes that visible afterwards.
             note["delivered_at"] = now

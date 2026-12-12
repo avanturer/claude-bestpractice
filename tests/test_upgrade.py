@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, sid
 
@@ -344,13 +345,13 @@ class TestAnUpdateMidSessionReachesTheSession(RepoCase):
         self.home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-home-"))
         self.addCleanup(hostos.remove_tree, self.home)
 
-    def prompt(self, text: str = "почини экспорт CSV, он падает на пустом наборе"):
+    def prompt(self, text: str = "почини экспорт CSV, он падает на пустом наборе", **env: str):
         return subprocess.run(
             [sys.executable, str(BIN / "prompt-capture")],
             input=json.dumps({"session_id": "s1", "hook_event_name": "UserPromptSubmit",
                               "prompt": text, "cwd": str(self.repo)}),
             capture_output=True, text=True, cwd=str(self.repo), timeout=120,
-            env={**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)},
+            env={**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home), **env},
         )
 
     def unpack(self, version: str) -> None:
@@ -380,3 +381,21 @@ class TestAnUpdateMidSessionReachesTheSession(RepoCase):
         for _ in range(3):
             self.prompt()
         self.assertEqual(1, len([n for n in self.notes() if "99.0.0" in n]))
+
+    def test_a_notice_still_waiting_when_the_plugin_was_reloaded_is_not_delivered(self):
+        """Queued at 10:03:58, the founder typed `/reload-plugins` at 10:05:02, and at 10:05:39
+        it asked them for it. The hooks of a reloaded chat no longer run from the old copy."""
+        from claude_bestpractice import inbox
+
+        old = {upgrade.LOADED_FROM: "/c/market/bestpractice/1.0.0"}
+        me = sid(self.repo, "s1")
+        for after, sent in (({upgrade.LOADED_FROM: ""}, 0), (old, 1)):
+            with self.subTest(sent=sent):
+                self.prompt(**old)
+                self.assertEqual(1, len(self.notes()))
+                with mock.patch.dict(os.environ, after), \
+                        mock.patch.object(inbox, "deliverable", return_value=True), \
+                        mock.patch.object(inbox, "_send", return_value=True) as send:
+                    self.assertEqual(sent, inbox.drain(self.ctx(), me))
+                self.assertEqual(sent, send.call_count)
+                self.assertEqual([], self.notes())

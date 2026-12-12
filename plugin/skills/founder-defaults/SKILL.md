@@ -108,7 +108,8 @@ path in a tree with no tests frozen is told so once.
   through `SendMessage`; a different card gets a new agent, however related. Review is the
   exception below (decision 0169). Whatever goes into a branch's commit is written by
   that branch's `implementer`, even three lines; you write only what no commit carries (scratchpad,
-  cards). The first review is a fresh `independent-reviewer`; after a fix a new one reads only what
+  cards), ML experiments whose next edit waits on the last run, and the conflicts of a merge.
+  The first review is a fresh `independent-reviewer`; after a fix a new one reads only what
   changed, its brief handing it the earlier findings; the same one gets only a question about the
   verdict it just gave (decision 0169). A finding blocks only with a concrete failure scenario:
   these inputs or this action lead to a wrong result, a crash, a leak or lost data. Briefs to

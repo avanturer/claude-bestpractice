@@ -12,7 +12,7 @@ mechanism only). It says the main session leads and integrates; a card only for 
 unknown-cause bug or a risky path, the implementer for whatever goes into a commit, the independent
 reviewer after the merge, in the background: one round on the merged diff once a change alters
 behaviour, so full's merge gate counts its verdict, again only after a blocking finding, a plan review
-only when the founder asks and two rounds at most (amended 12.12, decision 0197), `Explore` for searches, the web-researcher for the web; that a
+only when the founder asks and two rounds at most (amended 12.12, decision 0197), an agent for bulk reading (decision 0205), the web-researcher for the web; that a
 brief names files relative to the root, as the planner and the implementer work in trees of their
 own (ror2_mods 07-08.12: 9 of 9 briefs named the shared checkout, 20 isolation refusals). No manifest
 entry: Claude Code finds `output-styles/` itself.
@@ -30,7 +30,7 @@ with it 3 of 3 handed the code to the implementer or the planner and committed n
 
 ## The founder's decisions of 07.12
 - No size exception: «нет код писать будет только опус»; the implementer stays opus/high. A one-line
-  edit by a main session at ~450k context costs about what a fresh implementer does (≈$0.4 each), and
+  edit by a main session at ~450k context costs about what a fresh implementer does (≈$0.4 each; history: the window's ceiling is 400k since 3.4.0), and
   «что такое мелкие правки … может сессия начнет кучу файлов читать» has no line a session can see.
 - No profile signal is needed («Зачем карточки вообще в lite?»): cards are the plugin's (pre-tool's
   `plan.claim_for` puts a write on one under full, nothing makes one under lite), so the main session

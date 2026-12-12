@@ -12,7 +12,7 @@ them.
 
 ## The whole file
 
-Twelve entries across ten events. Budget is 12 for the whole plugin; a thirteenth requires deleting one.
+Eleven entries across ten events. Budget is 12 for the whole plugin; a thirteenth requires deleting one.
 
 PROTOCOL, because these are the cheap ways to ship a gate that enforces nothing:
   - Exit 2 blocks. Exit 1 is a NON-blocking error and the tool RUNS.
@@ -43,7 +43,7 @@ Enforcement is unaffected either way: `evidence-gate` adopts a missing record
 at `branch_point`, never at HEAD, so an unregistered session is over-reported
 rather than let through. What a fork loses is awareness, not the gate.
 
-## PostToolUse: `TaskStop`, `AskUserQuestion`, `Agent`, the edit tools and the pull-request tools
+## PostToolUse: `TaskStop`, `AskUserQuestion`, `Agent` and the pull-request tools
 
 The only event that carries a pull request's NUMBER. PreToolUse records the
 obligation and never sees the response, so every record used to say 0 and the
@@ -66,12 +66,6 @@ agent was sent to do, which the card a session pauses keeps (decision 0082).
 decision 0094). Here, not in an entry of its own: the budget is twelve. `pre-tool`
 refuses a call that carries an answer already, and notes each one asked without.
 
-`Edit`, `Write` and `MultiEdit` because only this event holds an edit's patch: the
-lines it wrote are kept for `PostToolBatch` below, which lints them (decision 0112,
-#448). Here, not in an entry of its own, for the same budget. A process per edit, beside the one `pre-tool` already
-starts for it; the hooks module could answer with none, but no Claude Code this
-plugin is tested on shows what a module may add to an edit's result.
-
 `Agent` and `Task` because only this event holds what a spawn in the foreground said
 when it came back: an `independent-reviewer`'s `VERDICT: <n> blocking` line is recorded
 for the diff it read, and a blocking one stands in the pull request's way (#426). One sent
@@ -82,10 +76,10 @@ transcript, which the merge gate and the Stop gate read back. Here for the same 
 
 Once every call of a batch has resolved (a model reply's calls, or every call a Code Mode
 script made), before the next request: the only moment the files the batch edited are as it
-left them. A script's `edit(path, [[old, new], ...])` is one `Edit` per pair, each handed to
-PostToolUse before the next pair is written, so a linter run there reported F401/F821/E501
-that the finished file did not have (#448). `pr-opened` lints each edited file once here.
-No matcher: Claude Code 2.1.332 matches none for this event, and the hook leaves before any
+left them. A script's `edit(path, [[old, new], ...])` is one `Edit` per pair, and while
+this plugin linted at PostToolUse, before the next pair was written, the linter reported
+F401/F821/E501 that the finished file did not have (#448). `pr-opened` lints each edited
+file once here. No matcher: Claude Code 2.1.332 matches none for this event, and the hook leaves before any
 git when no call of the batch is an edit.
 
 ## PostToolUse: `Bash`

@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.7.0
+
+- The Orchestrator style sends many files, a log, a transcript or an archive to an agent again, only its conclusion back (decision 0205). 836b00d deleted the sentence on a count of the name `Explore` (12 of 136 spawns), while 114 of the 124 general-purpose agents were only reading. In the one chat that ran both ways: 206 reading tokens a main-session call with the sentence (483 calls, one result over 5,000), 1,542 without (85 calls, six over 5,000, all from one incident; 412 a call before it). One incident proves no cause. Style step 3 names what the main session writes itself: what no commit carries (scratchpad, cards), ML experiments whose next edit waits on the last run, and a merge's conflicts; its ~450k figure is gone, the window being owned at 400k since 3.4.0. Style cap 700 -> 730 tokens (real count 721).
+- `tools/reading.py --since DATE` (not shipped): main-session reading tokens a call, results over 10,000 tokens per 100 calls, and with `--repo` the committed lines by main session and agents. Counts only.
+- The new-version notice is checked again when it is delivered and is not sent after the founder already reloaded the plugins.
+- The `llm-first-code` skill, shipped to every project, no longer names or promises checks only this repository has (rules 5 and 7, the staleness section); the `founder-defaults` skill's "Who writes what" names the same exceptions as step 3 of the style.
+- This repository's rules: `hooks-json.md` counts eleven entries and drops the edit tools from PostToolUse, whose matcher no longer names them; `product.md` loses "Current priority" (provenance-linked staleness): findings and attempts are checked by blob SHA, glossary anchors and rules' `paths:` globs only that they resolve.
+- Nothing to repair: the style is read from the installed copy at each session start, and no state changed shape.
+
 ## v3.6.0
 
 - Lite is the default profile (card 0266, decision 0204 amends 0197's default clause; the founder 12.12.2026). A clone runs full only where Tier B `profile.json` holds `{"profile": "full"}` (`claude-bp profile full`); no file, an unreadable one or any other name is lite. Measured 12.12: of 12 clones on this machine 10 had no `profile.json` and ran full by default; they now run lite unless pinned. fuddy and this repository are to be pinned full by the founder (`profile full`). No repair: the profile is read at every hook call, so a clone without the file reads lite at its next call and there is nothing to move. Test fixtures are pinned full in `tests/helpers._built_repo`.
