@@ -51,7 +51,8 @@ ones — loses 21 to 43 percentage points of detection accuracy when an implemen
 changed while its docstring stayed plausible. That is exactly the drift a repository
 with several parallel sessions produces continuously.
 
-So staleness is caught mechanically, never by judgement. Your part is to not create it.
+So do not count on noticing it later: correct or delete the docstring in the edit that
+changes the code.
 
 ## Banned outright
 
