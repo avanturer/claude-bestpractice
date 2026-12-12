@@ -23,7 +23,7 @@ import shlex
 import time
 from pathlib import Path
 
-from . import hostos, store
+from . import store
 from .gitctx import GitContext
 
 FILE = "rate-limits.json"
@@ -188,24 +188,6 @@ def install(command: str, home=None) -> tuple:
     settings[SETTING] = {"type": "command", "command": command}
     policy.write(settings, home)
     return True, command
-
-
-def requote(home=None) -> str:
-    """Ours, written before its path was quoted, from a path with whitespace in it: quoted.
-
-    What older versions wrote was the bare path of this file. The shell split it at the
-    space, so nothing was shown, and a second `--install` answered that it was already
-    there. Only that exact shape is rewritten, through `install`, which leaves the
-    founder's own status line and a settings file that does not parse alone. The command
-    now installed, or "" when there was nothing of ours to fix.
-    """
-    current = installed(home)
-    if "claude-bp-statusline" not in current or not any(ch.isspace() for ch in current):
-        return ""
-    if not hostos.is_file(Path(current)):
-        return ""
-    ok, found = install(shlex.quote(current), home)
-    return found if ok else ""
 
 
 def unpin(home=None) -> str:

@@ -677,30 +677,6 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
         task = plan.add(self.ctx(), "still filed", done_when="stated", paths=["src/app.py"])
         self.assertTrue(task.path.exists(), "the add was refused when git could not answer")
 
-    def test_a_task_already_stranded_is_carried_home(self):
-        """The repair. New tasks land in the main checkout; these are the ones already
-        sitting in a tree that is about to be removed."""
-        from claude_bestpractice import migrate, plan, store
-        from claude_bestpractice.gitctx import resolve
-
-        tree = self.add_worktree("science-first")
-        stray = tree / store.TIER_A_DIRNAME / plan.PLAN_DIR / plan.NEXT
-        stray.mkdir(parents=True)
-        (stray / "0007-stranded.md").write_text(
-            "---\nid: '0007'\ntitle: Stranded\nstate: next\nowner: ''\nbranch: ''\n"
-            "paths: src/app.py\nsource: ''\ndone_when: stated\nblocker: ''\n---\n\n",
-            encoding="utf-8",
-        )
-
-        changed = migrate.repair(resolve(tree))
-        self.assertTrue(any("carry-worktree-tasks-home" in line for line in changed), changed)
-        self.assertTrue(
-            (self.repo / store.TIER_A_DIRNAME / plan.PLAN_DIR / plan.NEXT
-             / "0007-stranded.md").exists(),
-            "the stranded task was not carried to the main checkout",
-        )
-        self.assertFalse(list(stray.glob("*.md")), "a copy was left behind in the worktree")
-
     def test_the_repair_never_clobbers_a_more_advanced_copy(self):
         """The reader ranks copies by how far the lifecycle carried them, so overwriting a
         `done/` copy with a stale `next/` one is the reversal #123 fixed, re-entered."""

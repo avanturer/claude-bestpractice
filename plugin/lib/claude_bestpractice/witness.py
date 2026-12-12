@@ -645,17 +645,6 @@ def _governing(root: Path, top: Path | None) -> Path | None:
     return None
 
 
-def configured_apart(root: Path, top: Path) -> bool:
-    """Whether the tests under `root` are configured anywhere but in `root` itself.
-
-    By a project below it with a configuration of its own, or by a configuration above it
-    that pytest would read from there. Until 1.69.2 a run over `root` read neither, so a
-    count taken from such a run was a count of a different run.
-    """
-    found = _governing(root, top)
-    return len(projects(root)) > 1 or (found is not None and found.parent != root)
-
-
 def _up_to(root: Path, top: Path | None) -> list[Path]:
     """`root`, then each directory above it up to `top`. Only `root` when `top` is not above it."""
     chain = [root]
