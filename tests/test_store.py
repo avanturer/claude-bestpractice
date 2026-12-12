@@ -361,6 +361,19 @@ class TestAReindexKeepsWhatItSaysItKeeps(RepoCase):
         self.write("billing.py", "rates = {}  # per tenant now\n")
         self.assertIn("rewritten since", attempts.render_for_board(ctx, ["billing.py"]))
 
+    def test_a_clone_pinned_full_still_reads_full_after_it(self):
+        """The pin is the founder's word, not derived state: purged, a clone pinned full read lite
+        (decision 0204), and its Stop and merge gates went off with no `profile` line said."""
+        from claude_bestpractice import config
+
+        ctx = self.ctx()
+        store.write_json(store.tier_b(ctx, config.PROFILE_FILE), {"profile": "full"})
+
+        proc = self.reindex()
+
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assertEqual(config.FULL, config.profile(ctx))
+
     def test_what_an_interrupted_run_left_beside_the_root_is_put_back(self):
         ctx = self.ctx()
         store.ensure_dir(store.tier_b(ctx))
@@ -553,6 +566,8 @@ class TestGuardedJson(RepoCase):
         ctx = self.ctx()
         store.write_json(store.tier_b(ctx, "derived.json"), {"cache": True})
         for name in store.CARRIED:
+            # Written whole: the fixture's own `profile.json` pin is there already.
+            store.tier_b(ctx, name).unlink(missing_ok=True)
             store.append_jsonl(store.tier_b(ctx, name), {"kept": name})
 
         store.purge_tier_b(ctx)

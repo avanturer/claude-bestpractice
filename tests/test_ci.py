@@ -119,6 +119,26 @@ class TestTheHookStopsAPush(CICase):
         self.assertNotIn("red", deleted.stdout + deleted.stderr)
         self.assertNotEqual(0, pushed.returncode, "a push with code went out over a red check")
 
+    def test_under_lite_the_hook_a_full_clone_left_runs_nothing(self):
+        """Lite runs no check before a push (decision 0204), and a clone that ran full keeps the
+        hook setup wrote then: the 10 clones that turned lite at 3.6.0 ran their suite on every
+        push until the hook's own calls into this plugin read the profile."""
+        from claude_bestpractice import config, store
+
+        self.with_remote()
+        self.make_check(exit_code=1)
+        self.cli("local")
+        push = ["git", "push", "origin", "main"]
+        refused = subprocess.run(push, capture_output=True, text=True, cwd=str(self.repo), timeout=180)
+        store.write_json(store.tier_b(self.ctx(), config.PROFILE_FILE), {"profile": "lite"})
+
+        pushed = subprocess.run(push, capture_output=True, text=True, cwd=str(self.repo), timeout=180)
+
+        self.assertNotEqual(0, refused.returncode, "under full a red check let the push through")
+        self.assertIn("red", refused.stdout + refused.stderr)
+        self.assertEqual(0, pushed.returncode, pushed.stderr)
+        self.assertNotIn("red", pushed.stdout + pushed.stderr)
+
     def test_a_hook_it_displaced_still_reads_what_git_hands_over(self):
         """The refs are read once and handed on: a hook that refuses a push to main by them
         must still see them."""

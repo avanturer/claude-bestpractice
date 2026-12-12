@@ -23,7 +23,11 @@ by default; after this they run lite unless pinned.
 
 ## No repair
 A clone without the file reads lite at its next hook call: the profile is read at every call, so
-there is no state to move. A clone that must stay full is pinned by `claude-bp profile full`.
+there is no state to move. A clone that must stay full is pinned by `claude-bp profile full`. A clone that
+ran full keeps the pre-push hook setup wrote then, and it is not deleted: under lite its calls into
+the plugin, `claude-bp-ci green-covers-tree` and `run --push`, answer 0 at once, so a push runs no
+check. The pin itself is carried through `claude-bp-reindex` (`store.CARRIED`), the one path that
+empties Tier B; the reset of a clone older than its repairs drops named files only.
 
 ## Rejected
 - **A repair writing `full` into every clone with no file**: it would keep the old default and undo
