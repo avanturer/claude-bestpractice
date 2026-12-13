@@ -142,6 +142,18 @@ class TestTheWait(KeepAliveCase):
         self.assertEqual(2, code, err[-2000:])
         self.assertIn(f"{keepalive.MARK} 2 agents still running.", err)
 
+    def test_the_gates_own_exit_of_2_goes_out_at_once_as_it_was(self):
+        """A refusal or a question is never held back for the cache: here the reply sent back for its language."""
+        self.lite()
+        self.started()
+        self.russian()
+        english = "The agents are still working on the login screen and the tests for it. " * 5
+        code, err, took = self.run_under({**self.stop(), "last_assistant_message": english}, window=30, step=0.2)
+        self.assertEqual(2, code, err[-2000:])
+        self.assertIn("Your reply above is in English", err)
+        self.assertNotIn(keepalive.MARK, err)
+        self.assertLess(took, 10)
+
     def test_nothing_to_wait_for_ends_at_once_and_says_nothing(self):
         self.lite()
         self.started()
