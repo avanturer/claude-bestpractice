@@ -1,4 +1,4 @@
-.PHONY: check check-gates test-part test-part-run check-fast check-fast-steps replay replay-run test-run test-serial-run test-release-python-run replay-if-gates refusals checkup test test-serial test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode clean help
+.PHONY: check check-gates test-part test-part-run check-fast check-fast-steps replay replay-run test-run test-serial-run test-release-python-run replay-if-gates refusals checkup test test-serial test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode codex-agents clean help
 
 PY := python3
 
@@ -244,6 +244,12 @@ payloads:
 # Interactive: Code Mode starts in no `-p`, no cloud session and no IDE panel, only a terminal.
 payloads-code-mode:
 	@$(PY) tools/capture_payloads.py --code-mode
+
+# Codex's agent roles, written from plugin/agents/*.md: Codex takes no agents from a plugin, so the
+# installer copies these to ~/.codex/agents. Run after editing a definition or bumping the version;
+# tests/test_codex_agents_are_written_from_the_definitions.py fails until then.
+codex-agents:
+	@$(PY) tools/codex_agents.py
 
 clean:
 	@find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
