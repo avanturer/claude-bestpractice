@@ -24,9 +24,6 @@ IMAGES = frozenset({"codex", "codex.exe"})
 # How far up a walk goes: a chain longer than this is a loop of reused pids, not a process tree.
 MAX_DEPTH = 64
 
-_TH32CS_SNAPPROCESS = 0x2
-_MAX_PATH = 260
-
 
 def owner() -> tuple[int, str]:
     """(pid, start time) of the first Codex process above this one; (0, "") where none is, or
@@ -71,7 +68,7 @@ def _windows_chain() -> list[tuple[int, str]]:
     Windows keeps a parent's pid after the parent exits and hands the number out again, so a
     "parent" created after its child is a stranger holding a reused pid, and the walk stops there.
     """
-    table = _windows_processes()
+    table = hostos.windows_processes()
     chain: list[tuple[int, str]] = []
     child = os.getpid()
     born = hostos.process_created(child)
@@ -85,41 +82,3 @@ def _windows_chain() -> list[tuple[int, str]]:
         chain.append((parent, table[parent][1]))
         child, born = parent, parent_born
     return chain
-
-
-def _windows_processes() -> dict[int, tuple[int, str]]:
-    """{pid: (parent pid, image)} for every process, from CreateToolhelp32Snapshot; {} where
-    Windows will not say."""
-    import ctypes
-    from ctypes import wintypes
-
-    kernel = hostos.kernel32()
-    if kernel is None:
-        return {}
-
-    class Entry(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
-                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
-                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
-                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long),
-                    ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * _MAX_PATH)]
-
-    kernel.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
-    kernel.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
-    kernel.Process32FirstW.argtypes = (ctypes.c_void_p, ctypes.POINTER(Entry))
-    kernel.Process32NextW.argtypes = (ctypes.c_void_p, ctypes.POINTER(Entry))
-    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
-    snapshot = kernel.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
-    if not snapshot or snapshot == ctypes.c_void_p(-1).value:
-        return {}
-    try:
-        entry = Entry()
-        entry.dwSize = ctypes.sizeof(Entry)
-        found: dict[int, tuple[int, str]] = {}
-        listed = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
-        while listed:
-            found[int(entry.th32ProcessID)] = (int(entry.th32ParentProcessID), entry.szExeFile)
-            listed = kernel.Process32NextW(snapshot, ctypes.byref(entry))
-        return found
-    finally:
-        kernel.CloseHandle(snapshot)

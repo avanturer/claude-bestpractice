@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hostos
+from . import hostos, shellcmd
 
 # A Windows path: a drive letter, or a UNC share.
 _WINDOWS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
@@ -181,8 +181,7 @@ def _past_the_call(words: list[_Word]) -> list[_Word]:
 def _command_name(words: list[_Word]) -> str:
     if not words or words[0].redirect or not words[0].value:
         return ""
-    name = words[0].value.replace("/", "\\").rsplit("\\", 1)[-1].lower()
-    return name[:-4] if name.endswith(".exe") else name
+    return shellcmd.program_name(words[0].value).lower()
 
 
 def _parameter(word: _Word) -> tuple[str, str | None]:

@@ -296,7 +296,7 @@ def _opened(codex: str, timeout: float):
         server.notify("initialized")
         yield server
     finally:
-        server.close()
+        server.end()
 
 
 def _release(codex: str, home: Path | None, timeout: float) -> list[str]:

@@ -38,7 +38,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, config, hookio, hostos  # noqa: E402
+from claude_bestpractice import __version__, config, hookio, hostos, shellcmd  # noqa: E402
 
 GREEN = "\033[32m" if sys.stdout.isatty() else ""
 RED = "\033[31m" if sys.stdout.isatty() else ""
@@ -1861,7 +1861,7 @@ def _codex_gate(handler: dict) -> str:
         return ""
     if len(words) != 2 or words[1] != hookio.HOST_FLAG or not words[0].startswith(f"{spaced}/bin/"):
         return ""
-    return words[0].rsplit("/", 1)[-1]
+    return shellcmd.program_name(words[0])
 
 
 def check_codex_wiring() -> Result:

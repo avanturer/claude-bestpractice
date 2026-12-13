@@ -106,7 +106,7 @@ def trust(repos: list[Path], codex: str | None = None, timeout: float = CALL_TIM
         left = "nothing changed" if not done["hooks"] else f"{_tally(done)}, projects not"
         return {**done, "said": f"codex trust: {exc}; {left}"}
     finally:
-        server.close()
+        server.end()
 
 
 def _stale(listed: object) -> dict:
@@ -178,7 +178,9 @@ class _Server:
                 raise NoAnswer(f"codex app-server refused {method}: {json.dumps(message['error'])[:300]}")
             return message.get("result")
 
-    def close(self) -> None:
+    def end(self) -> None:
+        """Its input closed, which ends the server, killed past two seconds, and only then its output
+        closed: the reader holds that pipe until the server is gone."""
         with contextlib.suppress(OSError, ValueError):
             self.proc.stdin.close()
         try:
@@ -188,3 +190,6 @@ class _Server:
                 self.proc.kill()
             with contextlib.suppress(subprocess.TimeoutExpired):
                 self.proc.wait(timeout=2)
+        if self.proc.poll() is not None:
+            with contextlib.suppress(OSError, ValueError):
+                self.proc.stdout.close()
