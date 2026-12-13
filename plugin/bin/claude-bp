@@ -538,6 +538,28 @@ def cmd_settings(action: str) -> int:
     return 0
 
 
+def cmd_codex(action: str, origin: str) -> int:
+    """The plugin in Codex (card 0285): `install` adds and trusts it, its agent roles and its held
+    settings, `remove` undoes all of it, `status` says what is there. Run from anywhere: run
+    inside a repository, that repository is trusted as a Codex project too."""
+    from claude_bestpractice import codexinstall, worktree
+
+    if action == "status":
+        print("\n".join(codexinstall.status()))
+        return 0
+    if action == "remove":
+        done = codexinstall.remove()
+    else:
+        try:
+            ctx = resolve()
+            repos = list(dict.fromkeys([ctx.worktree_root, worktree.main_checkout(ctx)]))
+        except GitError:
+            repos = []
+        done = codexinstall.run(repos, origin=origin or None, explicit=True)
+    print("\n".join(done["said"]))
+    return 0 if done["ok"] else 1
+
+
 def cmd_diff_id(ctx) -> int:
     """The id of this tree's diff, read as the merge gate reads it (`mergecheck.patch_of` at HEAD
     against what its pull request merges into): the id a reviewer's `VERDICT: <n> blocking on
@@ -1022,6 +1044,45 @@ def cmd_safetynet(ctx) -> int:
     return 0
 
 
+def _in_the_repository(args, ctx) -> int:
+    """The commands that act on the repository they run in, `status` when none is named."""
+    if args.command == "init":
+        return cmd_init(ctx, args.force)
+    if args.command == "sweep":
+        return cmd_sweep(ctx, args.salvage)
+    if args.command == "spend":
+        return cmd_spend(ctx, args.days, args.everywhere)
+    if args.command == "verify":
+        return cmd_verify(ctx)
+    if args.command == "freeze":
+        return cmd_freeze(ctx, args)
+    if args.command == "adopt":
+        return cmd_adopt(ctx, args.dry_run, args.restore)
+    if args.command == "answer":
+        return cmd_answer(ctx, args.id, args.text)
+    if args.command == "database":
+        return cmd_database_orphans(ctx, args.python) if args.orphans else cmd_database(ctx)
+    if args.command == "safetynet":
+        return cmd_safetynet(ctx)
+    if args.command == "carry":
+        return cmd_carry(ctx)
+    if args.command == "take":
+        return cmd_take(ctx, args.branch)
+    if args.command == "diff-id":
+        return cmd_diff_id(ctx)
+    if args.command == "diff-since":
+        return cmd_diff_since(ctx, args.head, args.trunk)
+    if args.command == "rules":
+        return cmd_rules(ctx, args.since, args.accept_dropped, args.probe, args.rule)
+    if args.command == "set":
+        return cmd_set(ctx, args.key, args.value)
+    if args.command == "profile":
+        return cmd_profile(ctx, args.name)
+    if args.command == "policy":
+        return cmd_policy(ctx, args.apply)
+    return cmd_status(ctx)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="claude-bp", description="claude-bestpractice control plane")
     # The version the founder is actually running, from the one place that holds it.
@@ -1091,6 +1152,11 @@ def main() -> int:
     held = sub.add_parser(
         "settings", help="the global defaults the plugin holds in ~/.claude/settings.json")
     held.add_argument("action", nargs="?", default="show", choices=("show", "apply", "rollback"))
+    codex = sub.add_parser(
+        "codex", help="the plugin in Codex: install (with its agents, trust and settings), remove, status")
+    codex.add_argument("action", nargs="?", default="status", choices=("status", "install", "remove"))
+    codex.add_argument("--source", default="", help="the marketplace source to add (default: where "
+                                                    "this copy came from)")
     sub.add_parser(
         "diff-id", help="the id of this tree's diff that a reviewer's verdict names, not a commit sha")
     since = sub.add_parser(
@@ -1139,43 +1205,9 @@ def main() -> int:
     # that was not yet a repository, `claude-bp settings` was refused and none was applied.
     if args.command == "settings":
         return cmd_settings(args.action)
-    ctx = resolve_for_cli()
-
-    if args.command == "init":
-        return cmd_init(ctx, args.force)
-    if args.command == "sweep":
-        return cmd_sweep(ctx, args.salvage)
-    if args.command == "spend":
-        return cmd_spend(ctx, args.days, args.everywhere)
-    if args.command == "verify":
-        return cmd_verify(ctx)
-    if args.command == "freeze":
-        return cmd_freeze(ctx, args)
-    if args.command == "adopt":
-        return cmd_adopt(ctx, args.dry_run, args.restore)
-    if args.command == "answer":
-        return cmd_answer(ctx, args.id, args.text)
-    if args.command == "database":
-        return cmd_database_orphans(ctx, args.python) if args.orphans else cmd_database(ctx)
-    if args.command == "safetynet":
-        return cmd_safetynet(ctx)
-    if args.command == "carry":
-        return cmd_carry(ctx)
-    if args.command == "take":
-        return cmd_take(ctx, args.branch)
-    if args.command == "diff-id":
-        return cmd_diff_id(ctx)
-    if args.command == "diff-since":
-        return cmd_diff_since(ctx, args.head, args.trunk)
-    if args.command == "rules":
-        return cmd_rules(ctx, args.since, args.accept_dropped, args.probe, args.rule)
-    if args.command == "set":
-        return cmd_set(ctx, args.key, args.value)
-    if args.command == "profile":
-        return cmd_profile(ctx, args.name)
-    if args.command == "policy":
-        return cmd_policy(ctx, args.apply)
-    return cmd_status(ctx)
+    if args.command == "codex":
+        return cmd_codex(args.action, args.source)
+    return _in_the_repository(args, resolve_for_cli())
 
 
 if __name__ == "__main__":
