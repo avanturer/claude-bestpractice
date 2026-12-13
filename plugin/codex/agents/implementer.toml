@@ -1,4 +1,4 @@
-# managed by bestpractice 3.8.1; generated from plugin/agents/implementer.md
+# managed by bestpractice 3.8.3; generated from plugin/agents/implementer.md
 name = "implementer"
 description = "Writes the code a card's spec and frozen tests ask for."
 model = "gpt-6.3-astra"

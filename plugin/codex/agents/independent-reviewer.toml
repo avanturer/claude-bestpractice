@@ -1,4 +1,4 @@
-# managed by bestpractice 3.8.1; generated from plugin/agents/independent-reviewer.md
+# managed by bestpractice 3.8.3; generated from plugin/agents/independent-reviewer.md
 name = "independent-reviewer"
 description = "Fresh-context review of a change against its spec. Read-only."
 model = "gpt-6.3-astra"
