@@ -28,7 +28,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import background, board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
+from claude_bestpractice import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -451,6 +451,22 @@ def _the_style() -> str:
     return f"{text.strip()}\n\n{CODEX_ADDENDUM}\n"
 
 
+def _updates(ctx) -> list[str]:
+    """What the last updates brought, each said once, and the next ones set off in processes nobody
+    waits on. The plugin brings its own update to disk at most every six hours (decision 0102),
+    from every place a plugin installed for this project may have been installed from; and goes
+    into Codex where codex is on this machine, trusted there, once per version (card 0285)."""
+    lines = []
+    with contextlib.suppress(Exception):
+        lines.append(selfupdate.line())
+        selfupdate.start([ctx.worktree_root, worktree.main_checkout(ctx),
+                          *[Path(p) for p in [os.environ.get("CLAUDE_PROJECT_DIR", "")] if p]])
+    with contextlib.suppress(Exception):
+        lines.append(codexinstall.line())
+        codexinstall.start([ctx.worktree_root, worktree.main_checkout(ctx)])
+    return lines
+
+
 def main() -> None:
     event = hookio.read_event()
     # A subagent's own compaction, not a session starting: Claude Code puts the agent's id in the
@@ -592,13 +608,7 @@ def main() -> None:
         housekeeping.append(globalsettings.line(globalsettings.apply(project=ctx.worktree_root)))
     with contextlib.suppress(Exception):
         housekeeping.append(spend.weekly_line(ctx))
-    # The plugin brings its own update to disk, in a process nobody waits on, at most every
-    # six hours (decision 0102). From every place a plugin installed for this project may have
-    # been installed from.
-    with contextlib.suppress(Exception):
-        housekeeping.append(selfupdate.line())
-        selfupdate.start([ctx.worktree_root, worktree.main_checkout(ctx),
-                          *[Path(p) for p in [os.environ.get("CLAUDE_PROJECT_DIR", "")] if p]])
+    housekeeping += _updates(ctx)
     # Merged trees in the worktree home that nobody is in go, their own ignored files moved to
     # the salvage first, in a process nobody waits on, at most once an hour (card 0219, #534).
     with contextlib.suppress(Exception):

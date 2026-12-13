@@ -221,6 +221,17 @@ for target in "$INSTALL_DIR"/plugin/bin/claude-bp "$INSTALL_DIR"/plugin/bin/clau
   ln -sf "$target" "$LINK_DIR/$(basename "$target")"
 done
 
+# ------------------------------------------------------------------------ codex
+# Where codex is on this machine the plugin goes into it too, with no click: added from this
+# clone, its hooks and this repository trusted, its agent roles and approval settings in place
+# (card 0285). A session start keeps it there at every new version; `claude-bp codex remove`
+# takes all of it out.
+if command -v codex >/dev/null 2>&1 && [ -f "$INSTALL_DIR/plugin/bin/claude-bp" ]; then
+  bold "codex"
+  "$PY" "$INSTALL_DIR/plugin/bin/claude-bp" codex install --source "$INSTALL_DIR" \
+    || dim "codex: not every step went through; \`claude-bp codex status\` says what is there"
+fi
+
 echo
 bold "installed"
 cat <<TEXT
