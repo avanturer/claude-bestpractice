@@ -1,0 +1,11 @@
+{
+ "session_id": "01a26fb1-7d5b-7713-b0d4-fe300ee974c4",
+ "turn_id": "01a26fb1-9c08-7461-88ba-608fe06cacc3",
+ "transcript_path": "C:\\Users\\founder\\.codex\\sessions\\2026\\12\\13\\rollout-2026-12-13T16-57-20-01a26fb1-9aa6-7751-8e83-5155afd07407.jsonl",
+ "cwd": "C:\\Users\\founder\\AppData\\Local\\Temp\\bp-codex-spike",
+ "hook_event_name": "SubagentStart",
+ "model": "gpt-6.3-astra",
+ "permission_mode": "default",
+ "agent_id": "01a26fb1-9aa6-7751-8e83-5155afd07407",
+ "agent_type": "tester"
+}

@@ -1,0 +1,17 @@
+{
+ "session_id": "01a26fb1-7d5b-7713-b0d4-fe300ee974c4",
+ "turn_id": "01a26fb1-8159-7ca0-ad4f-c770d44e643e",
+ "transcript_path": "C:\\Users\\founder\\.codex\\sessions\\2026\\12\\13\\rollout-2026-12-13T16-57-12-01a26fb1-7d5b-7713-b0d4-fe300ee974c4.jsonl",
+ "cwd": "C:\\Users\\founder\\AppData\\Local\\Temp\\bp-codex-spike",
+ "hook_event_name": "PostToolUse",
+ "model": "gpt-6.3-astra",
+ "permission_mode": "default",
+ "tool_name": "collaborationspawn_agent",
+ "tool_input": {
+  "task_name": "test",
+  "agent_type": "tester",
+  "message": "gAAAAABrHqRA-5hvyN3U4baFt8uZa_zjHHpjRqTFxtgSkKzvbVuCOJlv56H6WTlxTeYqvBrKK9AlXTS8N2Df8fJVg7k9CiqKKaPiq9OLwpwQQA-lz6VEoQdNdKpCVsErVxncC1Q3G3pQZzOfXiJAAcuWFSl7PS1PGrRQSXgbV3dP-PFlnaRMonlekEfv3j9PFu6-D1gfz-PNIchjpKnWZHkJTtUD9pVxe4Z4mLC5nmn8TNxa9HZw_Hqr6Huxb_idjuFvZlkqEcHraY5VqcQCTDmY2cyckEDGu0Ttugr5kGNcjQimQi5-6pbnUFjLwrdSMzWXyK8VrrbA"
+ },
+ "tool_response": "{\"task_name\":\"/root/test\"}",
+ "tool_use_id": "call_507a223cb92443419265fabd1992a797"
+}

@@ -1,0 +1,16 @@
+{
+ "session_id": "01a26fb1-7d5b-7713-b0d4-fe300ee974c4",
+ "turn_id": "01a26fb1-9c08-7461-88ba-608fe06cacc3",
+ "agent_id": "01a26fb1-9aa6-7751-8e83-5155afd07407",
+ "agent_type": "tester",
+ "transcript_path": "C:\\Users\\founder\\.codex\\sessions\\2026\\12\\13\\rollout-2026-12-13T16-57-20-01a26fb1-9aa6-7751-8e83-5155afd07407.jsonl",
+ "cwd": "C:\\Users\\founder\\AppData\\Local\\Temp\\bp-codex-spike",
+ "hook_event_name": "PreToolUse",
+ "model": "gpt-6.3-astra",
+ "permission_mode": "default",
+ "tool_name": "Bash",
+ "tool_input": {
+  "command": "Set-Content -Path sub-write.txt -Value x"
+ },
+ "tool_use_id": "exec-0b79ea46-ec9d-4fd4-99aa-33ac4c6b6821"
+}
