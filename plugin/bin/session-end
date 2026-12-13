@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""SessionEnd, under Codex: the chat closed, or sat idle 30 minutes. It leaves the board now.
+
+Codex names no process that dies with a chat: one app serves many chats, so its process proves
+the app runs, not this chat (card 0281). This writes the moment on the chat's record and nothing
+else; `sessions.is_live` reads a record with no hook since as ended, and a resume (SessionStart
+`resume`) stands it up again. The next session start reaps it as it reaps any other.
+
+Codex gives this hook 3 seconds at most, so it asks git nothing: the tree and the record are read
+off the `.git` the chat's directory holds. Fails open: a close nothing recorded is one the
+rollout's age ends later.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+
+# An old copy's command runs the newest installed copy's instead (decision 0102); under Codex,
+# which trusts the installed version by its hash, it runs as it is.
+from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+
+_upgrade.handover(Path(__file__))
+
+from claude_bestpractice import hookio, sessions  # noqa: E402
+
+
+def main() -> None:
+    event = hookio.read_event()
+    tree = hookio.tree_of(event.cwd)
+    common = hookio.common_dir_of(event.cwd)
+    if tree and common is not None and event.harness_id:
+        sessions.ended(common, tree, hookio.composed_in(event.harness_id, tree))
+    hookio.emit_silent()
+
+
+if __name__ == "__main__":
+    hookio.guard(main, fail_closed=False)
