@@ -857,6 +857,29 @@ project can be switched to lite before the plugin is turned on there.
 
 ---
 
+## Codex
+
+The same plugin serves OpenAI Codex 0.177 or later, on Windows and on Linux/WSL, from the same
+`plugin/` tree (decision 0206). **Install is automatic:** `install.sh` / `install.ps1` finds `codex`
+and adds the plugin there too, and a Claude Code or Codex session start repeats it once per plugin
+version, so every update reaches Codex already trusted — no `/hooks` review, no click. That one step
+also trusts the hooks, copies the agents (planner, implementer, independent-reviewer,
+web-researcher, explorer) to `~/.codex/agents` and sets the sandbox and approval keys it owns.
+
+**Binding in Codex as in Claude Code:** the secret scan on `apply_patch` and shell writes, every
+pre-tool rule (protected paths, card before code, leases, other trees, push to trunk, the merge
+gate), `+merge` / `+release` / `+migration` only from the founder's own prompt, the Stop checks
+(a red suite holds the turn), the reviewer kept read-only and the implementer kept in its tree.
+Commits, pushes of a non-trunk branch, `gh pr` and the plugin's commands are approved by the
+plugin's PermissionRequest hook; anything else goes to Codex's `auto_review`, never to you.
+
+**What degrades:** no board line under the prompt and no statusline; the Orchestrator style arrives as
+session-start text, not an output style; the main session is told to use a worktree but not moved
+into one; the Stop holds the turn instead of waking it later; there is no AskUserQuestion; lint after
+an edit is advisory. Claude Code reads none of the Codex files and behaves exactly as before.
+
+---
+
 ## Switching it off
 
 Every gate names its own switch in the refusal it makes, and one line stands the whole
