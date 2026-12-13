@@ -1,13 +1,19 @@
 # Changelog
 
-## v3.8.2
+## v3.8.4
 
 - **After this update, run `claude-bp codex install` once on each machine with Codex.** The 3.8.1 updater runs the old code, which cannot write the user hooks; a Claude Code session start on that machine does it too, once per version. A Codex chat open from before needs one restart, the last one ever: it holds the old plugin hooks.
 - Codex gates are user hooks (decision 0208): an update made every open Codex chat refuse every tool call until Codex restarted, as Codex trusts a plugin's hooks by a hash of the whole plugin directory. Every sync now writes each handler of `plugin/hooks/codex.json` into `<CODEX_HOME>/hooks.json`, after the founder's own entries, its command calling one launcher (`plugins/data/bestpractice-claude-bestpractice/codex-gate` and `.cmd`) that runs `bin/<gate>` of the version Codex loads, and trusts exactly those entries; Codex trusts them by declaration, which an update does not change. The Codex manifest registers no hook (`"hooks": {}`). A hooks.json that is not JSON is left as it is and the sync says so. `claude-bp codex remove` takes our entries and their trust out. With the plugin removed in Codex, or an old copy registering its own hooks, the launcher exits 0 and runs nothing.
 - `claude-bp doctor --host=codex` checks the user hooks on the machine: present, trusted, and the version the launcher reaches.
 - Codex's held keys are the plugin's own: a value set by hand since is written back at the next sync, each put-back said once in one line (it was kept). `model_auto_compact_token_limit` is held at Claude Code's `autoCompactWindow` (400,000); `claude-bp codex remove` puts back what was there. Each Codex role carries its definition's compaction limit (implementer, planner 400,000; independent-reviewer, web-researcher 300,000).
 - LSP is off (card 0306): the implementer, planner and independent-reviewer no longer list it or are told to call it; they find definitions and callers with `rg` by name, several searches in one script, and claim "no other callers" only from a search of the whole repository. The style and `founder-defaults` say the same; the Codex start drops its "No LSP" line. Codex roles regenerated.
-- Nothing to repair in Tier B: the first sync of 3.8.2 (`codexinstall.due`, once per version) moves a machine from the plugin hooks to the user hooks.
+- Nothing to repair in Tier B: the first sync of 3.8.4 (`codexinstall.due`, once per version) moves a machine from the plugin hooks to the user hooks.
+## v3.8.3
+
+- The Stop gate keeps the main session's prompt cache warm while its agents work (decision 0207). A Stop it lets end with exit 0 (under lite too) while an agent of the chat still runs, over a context of 150k or more, waits in 60-second steps and at 55 minutes wakes the session with one line: "Prompt-cache keep-alive: N agents still running. Do nothing — no tool calls; one short line in <language>, end the turn." It ends at once, silently, when the founder or the session is heard (an older wait of the chat with it), when the chat's Claude Code is gone, under Codex, in a `claude -p`, where the plugin stands down, and after 4 wakes in a row. Real City, 13.12: four waits of over an hour re-wrote ~400k of cache each, $26, 30% of the main session's spend; a wake costs ~$0.1-0.34. `plugin/bin/evidence-gate-after-the-turn`, `keepalive`, `quick`; no new hook entry.
+- The plugin's held global settings win on every session start (decision 0117 amended; the founder: «наш плагин должен иметь самую высокую политику»). A value set since the plugin wrote it (`/effort`, a hand edit) is written back and said once with the value it replaced, instead of kept. A per-model `modelSettings.<model>` `autoCompactWindow` / `maxEffortLevel` in a held file goes to the top-level value: in Real City a Fable 600000 beat 400000 for a whole chat. A project's settings are only reported, never written; `model` is not held; rollback restores and stops as before. `globalsettings`; no repair: the held record keeps its format and the next start writes back.
+- Not measured: whether the entry's "claude-bestpractice: verifying" status stays on screen during the wait.
+- Nothing to repair: the wake count is a new Tier B file per chat (`keepalive/<chat>`).
 
 ## v3.8.1
 

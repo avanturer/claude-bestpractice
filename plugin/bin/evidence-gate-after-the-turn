@@ -5,10 +5,16 @@ Its own name rather than `evidence-gate --after-the-turn` because a hook command
 the shell: anything after the quoted path is a second word, and the install path is the part
 that holds spaces. It is the same gate, told it runs after the turn, where a refusal or a
 question wakes the session instead of holding a turn that is already over (decision 0046).
+
+A turn it lets end in silence while the chat's agents still work, over a large context, it keeps
+the prompt cache warm for: it waits, and wakes the session before the cache's hour is up
+(`keepalive`). An exit of 2 goes out as the gate gave it.
 """
 
+import os
 import runpy
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
@@ -20,30 +26,53 @@ _upgrade.handover(Path(__file__))
 
 from claude_bestpractice import quick  # noqa: E402
 
+_began = time.time()
 _raw = quick.payload()
+try:
+    # Where the transcript ended when the hook began: the founder's word said while the gate runs counts.
+    _offset = os.path.getsize(str(_raw.get("transcript_path") or ""))
+except (OSError, ValueError):
+    _offset = 0
 
-# The reply the founder reads is in their language (Claude Code's `language`), however much English the
-# turn read: one mostly in English goes back once to be said again in it, under either profile, unless
-# the plugin stands down here.
-_language = quick.reply_to_restate(_raw)
-if _language:
-    from claude_bestpractice import config, hookio  # noqa: E402
 
-    try:
-        _enforcing = config.enforcing(hookio.repo(str(_raw.get("cwd") or "")))[0]
-    except Exception:  # noqa: BLE001 - out of a repository the gate below decides as always
-        _enforcing = False
-    if _enforcing:
-        quick.restated(_raw)
-        hookio.after_the_turn()
-        hookio.ask(f"Your reply above is in English, but the founder's Claude Code language is "
-                   f"\"{_language}\". Say it again now in {_language}: the same content, briefly; code, "
-                   f"paths and identifiers stay as written. Agents' briefs stay in English.")
+def _the_gate() -> None:
+    # The reply the founder reads is in their language (Claude Code's `language`), however much English the
+    # turn read: one mostly in English goes back once to be said again in it, under either profile, unless
+    # the plugin stands down here.
+    language = quick.reply_to_restate(_raw)
+    if language:
+        from claude_bestpractice import config, hookio
 
-# A lite turn judges nothing and owes only its spent agents' trees: with none of this chat's on disk it
-# ends here, before the gate and the library load (decision 0197).
-if quick.a_lite_turn_with_no_tree_to_put_away(_raw):
-    quick.silent()
+        try:
+            enforcing = config.enforcing(hookio.repo(str(_raw.get("cwd") or "")))[0]
+        except Exception:  # noqa: BLE001 - out of a repository the gate below decides as always
+            enforcing = False
+        if enforcing:
+            quick.restated(_raw)
+            hookio.after_the_turn()
+            hookio.ask(f"Your reply above is in English, but the founder's Claude Code language is "
+                       f"\"{language}\". Say it again now in {language}: the same content, briefly; code, "
+                       f"paths and identifiers stay as written. Agents' briefs stay in English.")
 
-sys.argv[1:] = ["--after-the-turn"]
-runpy.run_path(str(Path(__file__).resolve().with_name("evidence-gate")), run_name="__main__")
+    # A lite turn judges nothing and owes only its spent agents' trees: with none of this chat's on disk it
+    # ends here, before the gate and the library load (decision 0197).
+    if quick.a_lite_turn_with_no_tree_to_put_away(_raw):
+        quick.silent()
+
+    sys.argv[1:] = ["--after-the-turn"]
+    runpy.run_path(str(Path(__file__).resolve().with_name("evidence-gate")), run_name="__main__")
+
+
+try:
+    _the_gate()
+except SystemExit as _done:
+    if _done.code in (None, 0):
+        _agents = quick.worth_keeping_warm(_raw)
+        if _agents:
+            try:
+                from claude_bestpractice import keepalive
+
+                keepalive.hold(_raw, _agents, stopped_at=_began, offset=_offset, since=_began)
+            except Exception:  # noqa: BLE001 - a wait that breaks leaves the gate's answer as it was
+                pass
+    raise
