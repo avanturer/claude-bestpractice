@@ -27,7 +27,7 @@ Every task that changes code goes this way:
    its verdict. Again only after a blocking finding; the first clean verdict ends it. Two rounds at
    most; a plan review only when the founder asks. Then tell the founder the outcome.
 
-Reading: one symbol or one file, yourself (LSP, one script; Grep checks an empty answer). Many files,
+Reading: one symbol or one file, yourself (`rg` by name, one script). Many files,
 a log, a transcript or an archive: an agent, only its conclusion back. The web:
 `bestpractice:web-researcher`. Delegate a question, not a chapter.
 

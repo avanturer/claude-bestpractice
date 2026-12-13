@@ -4,9 +4,11 @@ paths: plugin/hooks/codex.json
 
 # What `plugin/hooks/codex.json` cannot say itself
 
-Codex's hooks file, named by `plugin/.codex-plugin/plugin.json` (card 0273, decision on card 0270).
-Claude Code never reads it: it reads `hooks/hooks.json`, whose notes are `hooks-json.md`. Change
-one host's file and the other host is unchanged.
+The template of the gates Codex runs (decision 0208). The plugin's Codex manifest registers no hook
+(`"hooks": {}`); every sync writes each handler here into `<CODEX_HOME>/hooks.json` as a user hook,
+its commands rewritten to `"<launcher>" <gate> --host=codex` and `& "<launcher>.cmd" <gate> --host=codex`,
+every other key as written here. Claude Code never reads this file: it reads `hooks/hooks.json`,
+whose notes are `hooks-json.md`. Change one host's file and the other host is unchanged.
 
 ## The whole file
 
@@ -20,7 +22,8 @@ whole file is refused, every gate gone. Top level `description`, `hooks`; a grou
 Every command ends `--host=codex`. It is the only signal a gate has of whom it answers; hookio
 reads and strips it (card 0272). hooks.json never carries it, so no flag is Claude Code.
 
-POSIX: `"${CLAUDE_PLUGIN_ROOT}/bin/<gate>" --host=codex`, run by `$SHELL -lc`; quoted for an
+The commands keep the plugin-hook form, which `claude-bp doctor --host=codex` runs from the checkout
+and the installer reads the gate name from. POSIX: `"${CLAUDE_PLUGIN_ROOT}/bin/<gate>" --host=codex`, run by `$SHELL -lc`; quoted for an
 install path with a space, as in hooks.json. Windows: `commandWindows`
 `& "${CLAUDE_PLUGIN_ROOT}/bin/<gate>.cmd" --host=codex`, run by `powershell -NoProfile -Command`.
 Measured: an extensionless path, or a `.cmd` without `&`, runs nothing, and the call goes on.
@@ -36,8 +39,9 @@ A Code Mode script's nested calls arrive with separators stripped (`collaboratio
 `wait_agent`, `web_search`. Each matcher names both. A shell line is `Bash` either way; a patch
 is `apply_patch`, one event for every file it touches.
 
-Any byte changed here makes every plugin hook "modified" in Codex until re-trusted (cards 0278,
-0279): it ships with a version bump like any file under `plugin/`.
+Codex trusts a user hook by its declaration (event, matcher, handler with its command): a change to
+a handler here makes that entry untrusted until the next sync trusts it again, at the next session
+start of the new version. A version bump ships it like any file under `plugin/`.
 
 ## SessionStart: session-start, 30 s, additionalContextLimit 5000
 

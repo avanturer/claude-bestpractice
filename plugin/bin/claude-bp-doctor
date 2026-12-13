@@ -38,7 +38,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, config, hookio, hostos, shellcmd  # noqa: E402
+from claude_bestpractice import __version__, codexinstall, codextrust, config, hookio, hostos, shellcmd  # noqa: E402
 
 GREEN = "\033[32m" if sys.stdout.isatty() else ""
 RED = "\033[31m" if sys.stdout.isatty() else ""
@@ -1979,6 +1979,57 @@ def check_codex_handler(event: str, handler: dict, repo: Path) -> Result:
     return Result(name, ok, detail)
 
 
+_LAUNCHED_GATE = re.compile(r'" ([a-z][a-z-]*) --host=codex$')
+
+
+def _codex_user_gates(data: dict) -> list[tuple[str, str]]:
+    """(event, gate) of each handler in a hooks file whose command runs our launcher."""
+    return sorted((event, (_LAUNCHED_GATE.search(handler["command"]) or [None, ""])[1])
+                  for event, groups in (data.get("hooks") or {}).items() if isinstance(groups, list)
+                  for group in groups if isinstance(group, dict) and isinstance(group.get("hooks"), list)
+                  for handler in group["hooks"]
+                  if isinstance(handler, dict) and codextrust.launched(handler.get("command")))
+
+
+def check_codex_user_hooks() -> list[Result]:
+    """The founder's Codex runs the gates: hooks.json holds an entry of ours per handler of
+    codex.json, Codex trusts each, and the launcher reaches the version Codex loads. Read from the
+    founder's CODEX_HOME, so before HOME is the sandbox's; no app-server where nothing is ours."""
+    name = "codex user hooks: {}"
+    path, data, why = codexinstall.read_hooks_file()
+    if data is None:
+        return [Result(name.format("present"), False, f"{path} {why}")]
+    want = sorted((event, _codex_gate(handler)) for event, handler in codex_handlers())
+    have = _codex_user_gates(data)
+    if have != want:
+        return [Result(name.format("present"), False,
+                       f"{path} holds {len(have)} of the {len(want)} gates; run `claude-bp codex install`")]
+    results = [Result(name.format("present"), True, f"{len(have)} gate(s) in {path}")]
+    codex = codextrust.find()
+    try:
+        if not codex:
+            raise codextrust.NoAnswer("no codex on PATH (nor the app's CODEX_CLI_PATH)")
+        listed = codextrust.our_user_hooks(codextrust.listed(codex, [Path.cwd()]))
+        trusted = [hook for hook in listed if str(hook.get("trustStatus", "")).lower() == "trusted"]
+        results.append(Result(name.format("trusted"), bool(listed) and len(trusted) == len(have),
+                              f"{len(trusted)} of {len(have)} trusted in Codex"
+                              + ("" if len(trusted) == len(have) else "; run `claude-bp codex install`")))
+    except codextrust.NoAnswer as exc:
+        results.append(Result(name.format("trusted"), False, str(exc)))
+    launcher = codexinstall.launcher()
+    try:
+        proc = subprocess.run([sys.executable, str(launcher), "--which"], capture_output=True, text=True,
+                              timeout=60, check=False)
+        reached, said = (proc.stdout.strip() if proc.returncode == 0 else ""), proc.stderr.strip()[-200:]
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        reached, said = "", str(exc)
+    results.append(Result(name.format("reach the version Codex loads"), bool(reached),
+                          f"version {Path(reached).name}, {reached}" if reached else
+                          f"{launcher} reaches none: the plugin is not in Codex, or its copy registers "
+                          f"its own hooks; run `claude-bp codex install` {said}".rstrip()))
+    return results
+
+
 def codex_results(tmp: Path) -> list[Result]:
     """Every handler of codex.json, each in a throwaway repository of its own."""
     results = [check_environment(), check_codex_wiring(), check_codex_fails_closed()]
@@ -1993,6 +2044,17 @@ def codex_results(tmp: Path) -> list[Result]:
         except Exception as exc:  # noqa: BLE001 - a crashed check is a failed check
             results.append(Result(f"codex {event}", False, f"{type(exc).__name__}: {exc}"))
     return results
+
+
+def codex_main(tmp: Path) -> int:
+    """The doctor under Codex: the founder's user hooks, read before HOME is the sandbox's, then
+    every handler of codex.json in `tmp`, which goes after."""
+    user_hooks = check_codex_user_hooks()
+    try:
+        isolate(tmp / "home")
+        return report(user_hooks + codex_results(tmp))
+    finally:
+        hostos.remove_tree(tmp)
 
 
 def report(results: list[Result]) -> int:
@@ -2026,11 +2088,7 @@ def main() -> int:
     # whole: the HOME used to be a second directory of its own, and a run left it behind.
     tmp = Path(tempfile.mkdtemp(prefix="claude-bp-doctor-"))
     if hookio.codex():
-        try:
-            isolate(tmp / "home")
-            return report(codex_results(tmp))
-        finally:
-            hostos.remove_tree(tmp)
+        return codex_main(tmp)
     # The registry is the founder's own, read before HOME is the sandbox's.
     named = check_claude_code_names_its_cli()
     try:

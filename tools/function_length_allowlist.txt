@@ -9,7 +9,7 @@ plugin/bin/claude-bp-doctor::check_a_running_session_can_be_told 58
 plugin/bin/claude-bp-doctor::check_hooks_wiring 56
 plugin/bin/claude-bp-doctor::check_migration_gate 63
 plugin/bin/claude-bp-doctor::check_worktree_provisioning 78
-plugin/bin/claude-bp-doctor::main 67
+plugin/bin/claude-bp-doctor::main 63
 plugin/bin/claude-bp-plan::cmd_adopt 86
 plugin/bin/claude-bp-plan::main 130
 plugin/bin/claude-bp::cmd_rules 64

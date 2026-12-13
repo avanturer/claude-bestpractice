@@ -10,5 +10,6 @@
 - [0204] Lite is the default profile, and full is a clone's explicit pin — `.claude/decisions/0204-lite-is-the-default-profile-and-full-is-a-clone-s-explicit-pin.md`
 - [0205] The style sends bulk reading to an agent again, and no gate holds the main session to it — `.claude/decisions/0205-the-style-sends-bulk-reading-to-an-agent-again-and-no-gate-h.md`
 - [0206] One plugin serves Claude Code and Codex — `.claude/decisions/0206-one-plugin-serves-claude-code-and-codex.md`
+- [0208] On Codex the gates are user hooks that one launcher runs, not plugin hooks — `.claude/decisions/0208-on-codex-the-gates-are-user-hooks-that-one-launcher-runs-not.md`
 - [0207] The Stop gate keeps the main session's prompt cache warm while its agents work — `.claude/decisions/0207-the-stop-gate-keeps-the-main-session-s-prompt-cache-warm-whi.md`
 - ... 170 older, see `.claude/decisions/`

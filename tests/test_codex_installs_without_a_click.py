@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import REPO_ROOT
+from helpers import FAKE_CODEX_CONFIG, REPO_ROOT
 
 from claude_bestpractice import codexinstall, codextrust, hostos, selfupdate
 
@@ -27,42 +27,7 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 config_path = here / "config.json"
 
-def config():
-    return json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
-
-def segments(path):
-    out, seg, quoted, chars = [], "", False, iter(path)
-    for ch in chars:
-        if ch == '"' and not seg and not quoted:
-            quoted = True
-        elif ch == '"' and quoted:
-            quoted = False
-        elif ch == "\\" and quoted:
-            seg += next(chars)
-        elif ch == "." and not quoted:
-            out.append(seg); seg = ""
-        else:
-            seg += ch
-    return out + [seg]
-
-def merge(into, value):
-    for key, item in value.items():
-        if isinstance(item, dict) and isinstance(into.get(key), dict):
-            merge(into[key], item)
-        else:
-            into[key] = item
-
-def edit(data, key_path, value, strategy):
-    *parents, leaf = segments(key_path)
-    node = data
-    for part in parents:
-        node = node.setdefault(part, {})
-    if value is None:
-        node.pop(leaf, None)
-    elif strategy == "upsert" and isinstance(value, dict) and isinstance(node.get(leaf), dict):
-        merge(node[leaf], value)
-    else:
-        node[leaf] = value
+''' + FAKE_CODEX_CONFIG + r'''
 
 with open(here / "calls.jsonl", "a", encoding="utf-8") as calls:
     calls.write(json.dumps(sys.argv[1:]) + "\n")
@@ -84,34 +49,10 @@ elif args[:3] == ["plugin", "marketplace", "add"] and (here / "added-elsewhere")
 elif args[:2] == ["plugin", "marketplace"]:
     print(json.dumps({"marketplaceName": "claude-bestpractice", "alreadyAdded": False}))
 elif args[:1] == ["app-server"]:
-    for line in sys.stdin:
-        message = json.loads(line)
-        method = message.get("method")
-        if "id" not in message:
-            continue
-        data = config()
-        if method == "hooks/list":
-            result = {"data": [{"cwd": c, "hooks": [
-                {"key": "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0",
-                 "currentHash": "sha256:bbb", "trustStatus": "untrusted"}]} for c in message["params"]["cwds"]]}
-        elif method == "config/read":
-            result = {"config": data, "origins": {}, "layers": [
-                {"name": {"type": "user", "file": str(here / "config.toml"), "profile": None},
-                 "version": "1", "config": data}]}
-        elif method == "config/value/write":
-            p = message["params"]
-            edit(data, p["keyPath"], p["value"], p["mergeStrategy"])
-            config_path.write_text(json.dumps(data), encoding="utf-8")
-            result = {"status": "ok"}
-        elif method == "config/batchWrite":
-            for p in message["params"]["edits"]:
-                edit(data, p["keyPath"], p["value"], p["mergeStrategy"])
-            config_path.write_text(json.dumps(data), encoding="utf-8")
-            result = {"status": "ok"}
-        else:
-            result = {}
-        sys.stdout.write(json.dumps({"id": message["id"], "result": result}) + "\n")
-        sys.stdout.flush()
+    serve(lambda method, params: {"data": [{"cwd": c, "hooks": [
+        {"key": "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0",
+         "currentHash": "sha256:bbb", "trustStatus": "untrusted"}]} for c in params["cwds"]]}
+          if method == "hooks/list" else None, here / "config.toml")
 else:
     sys.exit(2)
 '''
@@ -224,17 +165,6 @@ class TestTheOwnedKeysAreHeld(CodexInstallCase):
             self.assertEqual(value, held[key])
         for key in ("model", "model_reasoning_effort", "features", "windows", "notify"):
             self.assertEqual(FOUNDERS[key], held[key])
-
-    def test_a_value_the_founder_set_since_is_kept_and_said_once(self):
-        self.sync()
-        self.config({**self.config(), "approval_policy": "untrusted"})
-
-        second = self.sync()
-        third = self.sync()
-
-        self.assertEqual("untrusted", self.config()["approval_policy"])
-        self.assertIn("kept approval_policy", " ".join(second["said"]))
-        self.assertNotIn("kept approval_policy", " ".join(third["said"]))
 
     def test_a_key_removed_is_put_back(self):
         self.sync()

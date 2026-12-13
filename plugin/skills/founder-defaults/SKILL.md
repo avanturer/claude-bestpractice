@@ -124,8 +124,8 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
   `gh pr merge --merge` where the repository allows merge commits, squash only where it does not:
   a squash leaves the agents' commits unreachable from main, and Claude Code then keeps every
   agent's worktree and branch. Where the trunk requires linear history, `--squash`.
-- **Search the code yourself, through LSP and Code Mode**: no agent for a lookup.
-  **[advisory]**: nothing counts whether a session used LSP or grep.
+- **Search the code yourself, with `rg` by name in one Code Mode script**: no agent for a lookup.
+  **[advisory]**: nothing counts how a session searched.
 - **Claude Code's docs for its newest release** **[advisory]**: before relying on Claude Code
   docs or settings, check the newest released version (`npm view @anthropic-ai/claude-code
   version` or the changelog) and read the docs for that version, not for the installed one.

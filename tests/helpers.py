@@ -714,3 +714,70 @@ def a_session_created(repo, file_path, moment: float | None = None, kind: str = 
             {"type": "tool_result", "tool_use_id": "toolu_1", "content": "File created"}]},
         "toolUseResult": {"type": kind, "filePath": str(file_path), "content": ""},
     })
+
+
+# The part of a fake `codex` the Codex install tests share, spliced into each one's script after it
+# defines `here` and `config_path`: config.json there stands in for config.toml, edited by keyPath
+# as codex app-server edits it, and `serve` answers the app-server's JSON lines, the config methods
+# here, any other method by the script's own `answer(method, params)` (None: not its own).
+FAKE_CODEX_CONFIG = r'''
+def config():
+    return json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+
+def segments(path):
+    out, seg, quoted, chars = [], "", False, iter(path)
+    for ch in chars:
+        if ch == '"' and not seg and not quoted:
+            quoted = True
+        elif ch == '"' and quoted:
+            quoted = False
+        elif ch == "\\" and quoted:
+            seg += next(chars)
+        elif ch == "." and not quoted:
+            out.append(seg); seg = ""
+        else:
+            seg += ch
+    return out + [seg]
+
+def merge(into, value):
+    for key, item in value.items():
+        if isinstance(item, dict) and isinstance(into.get(key), dict):
+            merge(into[key], item)
+        else:
+            into[key] = item
+
+def edit(data, key_path, value, strategy):
+    *parents, leaf = segments(key_path)
+    node = data
+    for part in parents:
+        node = node.setdefault(part, {})
+    if value is None:
+        node.pop(leaf, None)
+    elif strategy == "upsert" and isinstance(value, dict) and isinstance(node.get(leaf), dict):
+        merge(node[leaf], value)
+    else:
+        node[leaf] = value
+
+def serve(answer, layer_file):
+    for line in sys.stdin:
+        message = json.loads(line)
+        if "id" not in message:
+            continue
+        method, params, data = message.get("method"), message.get("params") or {}, config()
+        result = answer(method, params)
+        if result is not None:
+            pass
+        elif method == "config/read":
+            result = {"config": data, "origins": {}, "layers": [
+                {"name": {"type": "user", "file": str(layer_file), "profile": None},
+                 "version": "1", "config": data}]}
+        elif method in ("config/value/write", "config/batchWrite"):
+            for p in params["edits"] if method == "config/batchWrite" else [params]:
+                edit(data, p["keyPath"], p["value"], p["mergeStrategy"])
+            config_path.write_text(json.dumps(data), encoding="utf-8")
+            result = {"status": "ok"}
+        else:
+            result = {}
+        sys.stdout.write(json.dumps({"id": message["id"], "result": result}) + "\n")
+        sys.stdout.flush()
+'''

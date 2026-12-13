@@ -1,8 +1,9 @@
-# managed by bestpractice 3.8.3; generated from plugin/agents/web-researcher.md
+# managed by bestpractice 3.8.4; generated from plugin/agents/web-researcher.md
 name = "web-researcher"
 description = "All web-only research - a question, many claims to check, a survey - each linked."
 model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
+model_auto_compact_token_limit = 300000
 # A read-only role. Codex does not hold a subagent to sandbox_mode; the plugin's pre-tool does.
 sandbox_mode = "read-only"
 developer_instructions = '''

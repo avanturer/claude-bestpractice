@@ -178,13 +178,15 @@ def toml(text: str) -> dict:
 
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 _ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
-# A value that is neither a string, an array nor a table: a number, a boolean or a date, whose
-# own types nothing here reads. A date may hold one space before its time.
+# A value that is neither a string, an array nor a table: a number, a boolean or a date. A
+# decimal integer is read as an int, as tomllib reads it; the others' own types nothing here
+# reads. A date may hold one space before its time.
 _SCALAR = re.compile(r"\d{4}-\d{2}-\d{2}[ Tt]\d{2}:\d{2}[^\s,\]}#]*|[^\s,\]}#]+")
+_INTEGER = re.compile(r"[+-]?(?:0|[1-9](?:_?\d)*)")
 
 
 class _Toml:
-    """TOML 1.0 without its scalar types, for the Pythons that have no `tomllib`."""
+    """TOML 1.0 without its scalar types but the decimal integer, for the Pythons that have no `tomllib`."""
 
     def __init__(self, text: str) -> None:
         self.s, self.i = text.replace("\r\n", "\n"), 0
@@ -284,7 +286,7 @@ class _Toml:
         if not match:
             raise ValueError(f"no value at {self.i}")
         self.i = match.end()
-        return match.group()
+        return int(match.group().replace("_", "")) if _INTEGER.fullmatch(match.group()) else match.group()
 
     def _array(self) -> list:
         self.i += 1
