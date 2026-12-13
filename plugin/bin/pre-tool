@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import io
 import os
 import shlex
 import subprocess
@@ -35,7 +36,7 @@ _upgrade.handover(Path(__file__))
 import json  # noqa: E402
 import re  # noqa: E402
 
-from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, patch, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, vouch, worktree  # noqa: E402
 from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError  # noqa: E402
 
@@ -2198,6 +2199,18 @@ def main() -> None:
     heard = hookio.read_event()
     # A server's tool that writes files is judged as the write it is (decision 0060).
     heard = hookio.HookEvent(servers.as_a_write(heard.raw) or heard.raw)
+    # Codex's `apply_patch` is one call writing every file of its patch: each is judged as Claude
+    # Code's write of it, the first refused refuses the call, and the last gives its one answer
+    # (card 0274).
+    *earlier, last = [hookio.HookEvent(raw) for raw in patch.as_writes(heard.raw) or [heard.raw]]
+    said: Call | None = None
+    for write in earlier:
+        said = _judged_before(write, said)
+    judge(last, RULES, said)
+
+
+def judge(heard: hookio.HookEvent, rules, said: "Call | None" = None) -> "Call":
+    """The call judged by `rules`, told what `said`, a write of the same patch before it, was."""
     event = hookio.placed(heard, functools.partial(_written, heard))
     ctx = hookio.repo(event.place)
     cfg = config.load(ctx)
@@ -2205,9 +2218,36 @@ def main() -> None:
     # no record written, no lease, no merge gate, no conflict markers, no approvals of its own.
     # What it keeps — the secret scan, the plugin's state, the cards — runs as under full.
     call = Call(event, ctx, cfg, config.profile(ctx) == config.LITE)
+    if said is not None:
+        call.noted, call.risk_noted = list(said.noted), said.risk_noted
     # In order; the rule that decides ends the process, and the last one always decides.
-    for rule in RULES:
+    for rule in rules:
         rule(call)
+    return call
+
+
+def _judged_before(heard: hookio.HookEvent, said: "Call | None") -> "Call | None":
+    """A write of a patch before its last, judged by every rule but those the call takes once: one
+    refused ends the call with its refusal; one let through hands on what it would have been told."""
+    answer = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(answer):
+            return judge(heard, [rule for rule in RULES if rule not in ONCE_A_CALL], said)
+    except SystemExit as ended:
+        if ended.code not in (0, None) or _a_refusal(answer.getvalue()):
+            sys.stdout.write(answer.getvalue())
+            sys.stdout.flush()
+            raise
+    return said
+
+
+def _a_refusal(answer: str) -> bool:
+    try:
+        said = json.loads(answer or "{}")
+    except ValueError:
+        return False
+    specific = said.get("hookSpecificOutput") if isinstance(said, dict) else None
+    return isinstance(specific, dict) and specific.get("permissionDecision") == "deny"
 
 
 def switched_off(call: Call) -> None:
@@ -3212,7 +3252,7 @@ def risky_or_protected_paths(call: Call) -> None:
         return
     # A risky path written with nothing frozen: said once per tree, refused never (#428). A
     # frozen test is not refused here: the merge asks a review of a change to it (decision 0165).
-    call.risk_noted = freeze.unplanned_risk(ctx, writing_now)
+    call.risk_noted = freeze.unplanned_risk(ctx, writing_now) or call.risk_noted
 
     protected = [rel for rel in writing_now if _protected_state(rel)]
     protected += _founders_state(ctx, absolute)
@@ -3483,6 +3523,8 @@ RULES = (
     claim_and_note,
     vouch_and_say,
 )
+# What a call does once however many writes it makes: count itself, and give its one answer.
+ONCE_A_CALL = (count_the_call, vouch_and_say)
 
 
 if __name__ == "__main__":
