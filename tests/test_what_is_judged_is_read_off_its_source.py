@@ -182,6 +182,12 @@ class TestTheReaderForOldPythonsReadsWhatTomllibReads(unittest.TestCase):
             self.assertEqual(len(dict(_leaves(want))), len(got), text)
         self.assertGreater(compared, 300)
 
+    def test_a_bare_integer_is_an_int_as_tomllib_reads_it(self):
+        """A Codex role's model_auto_compact_token_limit is compared with the definition's number."""
+        text = 'a = 400000\nb = -7\nc = 1_000\nd = "400000"\n[t]\ne = [0, +3]\n'
+
+        self.assertEqual(tomllib.loads(text), manifests._Toml(text).document())
+
 
 @unittest.skipIf(Requirement is None, "no packaging to hold the name to")
 class TestARequirementsNameIsThePep508Name(unittest.TestCase):
