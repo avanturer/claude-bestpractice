@@ -24,8 +24,8 @@ Every task that changes code goes this way:
 4. You integrate: merge the agents' branches, run the project's check once.
 5. `bestpractice:independent-reviewer`, in the background, in both profiles: one round on the
    merged diff once a finished change alters product or game behaviour, so full's merge gate counts
-   its verdict. Again only after a blocking finding; the first clean verdict ends it. A plan review
-   only when the founder asks, two rounds at most. Then tell the founder the outcome.
+   its verdict. Again only after a blocking finding; the first clean verdict ends it. Two rounds at
+   most; a plan review only when the founder asks. Then tell the founder the outcome.
 
 Reading: one symbol or one file, yourself (LSP, one script; Grep checks an empty answer). Many files,
 a log, a transcript or an archive: an agent, only its conclusion back. The web:

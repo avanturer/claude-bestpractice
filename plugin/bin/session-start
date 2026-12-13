@@ -95,9 +95,9 @@ def build_record(ctx: GitContext, event: hookio.HookEvent) -> sessions.SessionRe
 
 _AUTONOMY_LINES = {
     "vibecode": (
-        "mode: vibecode — do it yourself. Read the PR, search the web, take credentials "
-        "from the environment, pick between options and record why. Ask the founder only "
-        "for what is genuinely theirs: money, legal exposure, product direction. Show "
+        "mode: vibecode — decide yourself; ask the founder only for what is genuinely "
+        "theirs: money, legal exposure, product direction. Read the PR, search the web, take "
+        "credentials from the environment, pick between options and record why. Show "
         "outcomes, never diffs."
     ),
     "pair": (

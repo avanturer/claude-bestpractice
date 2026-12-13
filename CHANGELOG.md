@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.8.1
+
+- The line a first write to a risky path was told when nothing was frozen ("bestpractice:planner before the code", #428) is gone: in the Real City chat it fired 7 times, 7 false (`route`, `session` in game paths), and went to implementers, which cannot start a planner (decision 0172 amended). The planner-first rule stays advisory in the style and `founder-defaults`; `mergecheck._RISKY_WORDS` and the full profile's merge gate are unchanged. Repair `0087-drop-the-risky-path-notes` removes Tier B `risky-writes/`, where the line kept which trees it had told.
+- The vibecode line at session start says "decide yourself; ask the founder only for what is genuinely theirs" instead of "do it yourself", which contradicted the Orchestrator style (agents write the code).
+- Style step 5 and `founder-defaults`: "Two rounds at most; a plan review only when the founder asks", so the cap reads as one on every review, not on plan reviews alone (style 721/730 tokens, unchanged).
+- Decision 0153 records the 13.12 re-measurement of the implementer's ceiling: 400,000 kept (mid-task compaction 18.5% of 416 implementer transcripts at 400k; 300k, 240k and 200k are over 25%). No value changed.
+
 ## v3.8.0
 
 - Codex support: one plugin for Claude Code and OpenAI Codex 0.177+, on Windows and Linux/WSL, from one `plugin/` tree (decision 0206, spec on card 0270, cards 0271-0287). Codex reads its own manifest (`plugin/.codex-plugin/plugin.json`), hooks file (`plugin/hooks/codex.json`, every command ending `--host=codex`, notes in `.claude/rules/codex-json.md`), agent TOMLs (`plugin/codex/agents`, `make codex-agents`) and marketplace (`.agents/plugins/marketplace.json`). `hookio` reads the flag and writes each decision in the host's wire; no flag is Claude Code, which reads the same files as before and behaves byte for byte as before.

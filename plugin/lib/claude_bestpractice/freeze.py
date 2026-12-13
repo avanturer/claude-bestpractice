@@ -219,49 +219,6 @@ def _removed(ctx: GitContext, which) -> list[str]:
     return gone
 
 
-ADVISED_DIR = "risky-writes"
-
-
-def unplanned_risk(ctx: GitContext, writing: list[str]) -> str:
-    """What a write of `writing` (this tree's paths) to a risky place, as `mergecheck.risky_places`
-    names one, is told where no freeze stands in the tree and the tree was not told before; ""
-    otherwise. Advisory: the founder's defaults put `bestpractice:planner` first there, and
-    nothing refuses a session that writes the code itself (#428). Under lite, which keeps no cards
-    and no freeze, it names the planner alone (card 0236)."""
-    from . import config, mergecheck
-
-    places = mergecheck.risky_places(dict.fromkeys(writing, 0), ctx)
-    if not places or _advised(ctx) or records(ctx):
-        return ""
-    kind, paths = next(iter(places.items()))
-    if config.profile(ctx) == config.LITE:
-        return (f"{paths[0]} is a risky path ({kind}). On a risky path the founder's defaults put "
-                "`bestpractice:planner` before the code: the spec from their words, the criteria and "
-                "failing acceptance tests. Said once for this tree; nothing is refused.")
-    return (f"{paths[0]} is a risky path ({kind}), and no acceptance tests are frozen in this "
-            "tree. On a risky path the founder's defaults put `bestpractice:planner` before the "
-            "code: the spec from their words, the criteria and failing acceptance tests, frozen "
-            "with `claude-bp freeze <card>`. Said once for this tree; nothing is refused, and the "
-            "merge still asks an `independent-reviewer` of this diff.")
-
-
-def _advised_path(ctx: GitContext) -> Path:
-    return store.tier_b(ctx, ADVISED_DIR, f"{_tag(ctx)}.json")
-
-
-def _advised(ctx: GitContext) -> bool:
-    """Was this tree, as its `.git` is now, told `unplanned_risk` already?"""
-    found = store.read_json(_advised_path(ctx), default=None)
-    return isinstance(found, dict) and found.get("tree") == _tree_id(ctx)
-
-
-def advised(ctx: GitContext) -> None:
-    """Keep that this tree was told, so that it is told once. A write that fails tells it again."""
-    try:
-        store.write_json(_advised_path(ctx), {"tree": _tree_id(ctx), "at": time.time()})
-    except OSError:
-        return
-
 def frozen_by_name(rel: str) -> bool:
     """Whether `rel` is a runner's file by its name alone, wherever it is and whether or not it
     exists yet."""

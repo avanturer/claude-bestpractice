@@ -4,7 +4,7 @@
 
 Under lite `claude-bp-plan add` makes no card and says the task goes in the agent's brief;
 `claude-bp freeze <card> …` freezes nothing and says why (the merge gate that reads a freeze is off under
-lite); the risky-path line still names the planner and says nothing of cards or the freeze. The other
+lite). The other
 plan commands still work on cards that exist, since a switch back to full keeps them (decision 0197).
 Under full every output is as it was.
 """
@@ -18,10 +18,9 @@ import sys
 from helpers import BIN
 from test_lite_keeps_the_pipeline_and_drops_the_time_costs import LiteCase
 
-from claude_bestpractice import freeze, mergecheck, plan
+from claude_bestpractice import freeze, plan
 
 SESSION = "S"
-RISKY = "app/payments.py"
 
 
 class LiteKeepsNoCards(LiteCase):
@@ -94,27 +93,3 @@ class TestFreeze(LiteKeepsNoCards):
         self.assertEqual(1, proc.returncode, proc.stdout)
         self.assertEqual("no open card 0099 is on the board. A freeze belongs to the card whose "
                          "tests it holds: `claude-bp-plan list` names them.\n", proc.stderr)
-
-
-class TestTheRiskyPathLine(LiteKeepsNoCards):
-
-    def kind(self) -> str:
-        return next(iter(mergecheck.risky_places({RISKY: 0}, self.ctx())))
-
-    def test_under_lite_it_names_the_planner_and_nothing_of_cards_or_the_freeze(self):
-        self.lite()
-        said = freeze.unplanned_risk(self.ctx(), [RISKY])
-        self.assertIn("bestpractice:planner", said)
-        self.assertIn(RISKY, said)
-        self.assertNotIn("card", said)
-        self.assertNotIn("freeze", said)
-        self.assertNotIn("frozen", said)
-
-    def test_under_full_it_is_as_before(self):
-        self.assertEqual(
-            f"{RISKY} is a risky path ({self.kind()}), and no acceptance tests are frozen in this "
-            "tree. On a risky path the founder's defaults put `bestpractice:planner` before the "
-            "code: the spec from their words, the criteria and failing acceptance tests, frozen "
-            "with `claude-bp freeze <card>`. Said once for this tree; nothing is refused, and the "
-            "merge still asks an `independent-reviewer` of this diff.",
-            freeze.unplanned_risk(self.ctx(), [RISKY]))

@@ -13,7 +13,9 @@ the same agent", which let one implementer carry several cards in a row.
 that touches a path the merge gate counts as risky**: the kinds of `mergecheck._RISKY_WORDS` (auth,
 routes, payments, by any word of the path), `projectfiles.is_migration_path` and
 `mergecheck._RISKY_NAMES` (SQL, env, by the file's name). Replaces "any card past a small, clear
-change", which no session could measure. Still advisory.
+change", which no session could measure. Still advisory, and said at no write: the line a first
+write to a risky path was told (#428) went 13.12.2026, 7 of 7 false in one game chat (`route` and
+`session` in its paths), and told to implementers, which cannot start a planner.
 
 **On a card with no planner the implementer writes the failing test first, then the code, where
 the project has a test runner** (`founder-defaults`, `implementer.md`; amended 12.12 by 0202). The

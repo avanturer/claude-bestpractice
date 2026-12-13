@@ -4,7 +4,7 @@ The founder, 06.12.2026: «главное правило в лайт режим�
 помощью аркестрации и самыз базовых идей который в плагине, нагараживать туда все не нужно»; «реши
 без опыта блен просто должна быть такая же оркестрация как в full без траты времени на лишнее, ведь в
 фул как то все само вызывается и главная сессия сама оркестрирует». Lite keeps no cards (card 0236:
-none is made, and those left from full are not on its board or in its restore), the planner, the implementer, the subagent brief (card 0223 holds what changes in it) and the planner-first line on a risky path, and every
+none is made, and those left from full are not on its board or in its restore), the planner, the implementer, the subagent brief (card 0223 holds what changes in it), and every
 agent tree as full furnishes it. It takes away the Stop gate's judging (no run of the checks, nothing
 demanded), the merge gate and `protect_trunk`, the main session's own worktree and the held-file
 wording (its leases are card 0222's), conflict markers, what was tried, the safety net, the pre-push
@@ -170,7 +170,7 @@ class TestTheMainSessionUnderLite(LiteCase):
         under_full = self.before_it_writes("src/app.py", "S")
         self.assertEqual("deny", self.hook_decision(under_full), under_full.stdout)
 
-    def test_it_writes_in_the_main_checkout_on_no_card_and_hears_of_the_planner_on_a_risky_path(self):
+    def test_it_writes_in_the_main_checkout_on_no_card(self):
         self.lite()
         said = self.started()
         self.asked("Add a login screen")
@@ -183,7 +183,6 @@ class TestTheMainSessionUnderLite(LiteCase):
         # The founder, 07.12: «Зачем карточки вообще в lite? Почини» — a write claims no card (card 0230).
         self.assertNotIn("is on card", told, "the write was put on a card")
         self.assertEqual([], plan.load_all(self.ctx()), "a card was made for the write")
-        self.assertIn("bestpractice:planner", told, "the planner-first line was not said")
         self.assertEqual([], self.made_for_sessions())
 
     def test_a_push_to_the_trunk_and_a_merge_are_not_judged(self):
