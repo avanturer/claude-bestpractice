@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import FAKE_CODEX_CONFIG, REPO_ROOT
+from test_codex_gates_answer_as_codex_reads import CodexCase
 
 from claude_bestpractice import codexinstall, codextrust, hostos, selfupdate
 
@@ -254,6 +255,30 @@ class TestASessionStartRunsItDetachedOncePerVersion(CodexInstallCase):
 
         self.assertIn("codex: plugin add", first)
         self.assertEqual("", second)
+
+
+class TestAKeyPutBackIsSaidAtTheNextStart(CodexCase):
+    """Card 0312, live 13.12: a hand edit of approval_policy was written back and the line saying so
+    was kept as housekeeping for `claude-bp status`, so neither the founder nor the model saw it."""
+
+    def test_the_put_back_line_reaches_the_next_session_once_and_the_rest_stays_housekeeping(self):
+        codex_home = self.tmp / "codex home"
+        codex_home.mkdir()
+        put_back = codexinstall._held_said({"approval_policy": "on-request"},  # noqa: SLF001
+                                           [("approval_policy", "never")], codex_home.parent)[-1]
+        (codex_home / codexinstall.STATE).write_text(json.dumps({
+            "version": "3.8.4", "ok": True, "finished_at": 1.0, "told": False,
+            "said": ["codex: plugin add bestpractice@claude-bestpractice -> ok", put_back]}), encoding="utf-8")
+        env = mock.patch.dict(os.environ, {"CODEX_HOME": str(codex_home), codexinstall.NO_CODEX_INSTALL: "1"})
+        env.start()
+        self.addCleanup(env.stop)
+
+        first, second = (self.codex("session-start", "SessionStart.json") for _ in range(2))
+
+        told = [json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"] for proc in (first, second)]
+        self.assertIn(put_back, told[0])
+        self.assertNotIn("codex: plugin add", told[0])
+        self.assertNotIn("approval_policy", told[1])
 
 
 class TestStatusSaysWhatIsInstalled(CodexInstallCase):

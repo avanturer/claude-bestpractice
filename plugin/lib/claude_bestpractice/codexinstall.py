@@ -56,6 +56,8 @@ OWNED: dict[str, object] = {
 MARKER = f"# managed by {PLUGIN} "
 HELD = "claude-bestpractice-held.json"
 STATE = "claude-bestpractice-install.json"
+# How a key written back over a hand edit is said, which the next session start repeats (card 0312).
+PUT_BACK = "codex settings: put "
 NO_CODEX_INSTALL = "CLAUDE_BESTPRACTICE_NO_CODEX_INSTALL"
 RETRY = 6 * 3600
 AGENTS = Path(__file__).resolve().parents[2] / "codex" / "agents"
@@ -444,8 +446,14 @@ def _held_said(due: dict[str, object], put_back: list[tuple[str, object]], home:
     said = [f"codex settings: set {', '.join(f'{k}={json.dumps(v)}' for k, v in set_now.items())} in "
             f"{codex_home(home) / 'config.toml'}; `claude-bp codex remove` restores what was there"] \
         if set_now else []
-    return said + [f"codex settings: put {key}={json.dumps(OWNED[key])} back over {json.dumps(value)}, set by "
+    return said + [f"{PUT_BACK}{key}={json.dumps(OWNED[key])} back over {json.dumps(value)}, set by "
                    f"hand; the plugin holds it (`claude-bp codex remove` lets go)" for key, value in put_back]
+
+
+def put_back_in(text: str) -> str:
+    """The lines of `text` (what `line` gave) that say a key was written back over a hand edit,
+    each on a line of its own: the session start says them, and the rest is housekeeping."""
+    return "".join(f"\n{said}" for said in text.splitlines() if said.startswith(PUT_BACK))
 
 
 def _due(user: dict, record: dict, done: dict) -> dict[str, object]:

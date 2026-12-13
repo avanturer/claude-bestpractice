@@ -617,7 +617,11 @@ def main() -> None:
         housekeeping.append(globalsettings.line(globalsettings.apply(project=ctx.worktree_root)))
     with contextlib.suppress(Exception):
         housekeeping.append(spend.weekly_line(ctx))
-    housekeeping += _updates(ctx)
+    updates = _updates(ctx)
+    housekeeping += updates
+    # Except a Codex key the plugin wrote back over the founder's hand edit, said to the session
+    # once: kept as housekeeping alone, nobody saw it (card 0312).
+    body += codexinstall.put_back_in("".join(updates))
     # Merged trees in the worktree home that nobody is in go, their own ignored files moved to
     # the salvage first, in a process nobody waits on, at most once an hour (card 0219, #534).
     with contextlib.suppress(Exception):
