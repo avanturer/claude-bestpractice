@@ -17,11 +17,14 @@ from typing import Any
 SERVED_BY = "claude_bestpractice_served_by"
 
 # By the names the servers give them: the reference filesystem server's `write_file`,
-# `edit_file`, `create_directory` and `move_file`, and Serena's editing tools (v2.1).
-_WRITES = re.compile(
-    r"^mcp__.+?__(?P<tool>write_file|edit_file|create_directory|move_file|create_text_file"
-    r"|replace_content|replace_in_files|insert_at_line|replace_symbol_body|insert_after_symbol"
-    r"|insert_before_symbol|rename_symbol|delete_lines|replace_lines|safe_delete_symbol)$")
+# `edit_file`, `create_directory` and `move_file`, and Serena's editing tools (v2.1). The
+# PreToolUse matcher of hooks/hooks.json and of hooks/codex.json each name every one
+# (tests/test_a_servers_writes.py): a name left out there is a write no gate is asked about.
+WRITING = ("write_file", "edit_file", "create_directory", "move_file", "create_text_file",
+           "replace_content", "replace_in_files", "insert_at_line", "replace_symbol_body",
+           "insert_after_symbol", "insert_before_symbol", "rename_symbol", "delete_lines",
+           "replace_lines", "safe_delete_symbol")
+_WRITES = re.compile(r"^mcp__.+?__(?P<tool>" + "|".join(WRITING) + r")$")
 # Where they take the file: the filesystem server's `path`, Serena's `relative_path`, which is
 # relative to the project the session works in.
 _PATH_KEYS = ("path", "relative_path", "file_path")

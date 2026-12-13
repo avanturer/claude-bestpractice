@@ -11,6 +11,7 @@ import json
 from helpers import REPO_ROOT, RepoCase, harness_matches
 
 from claude_bestpractice import servers
+from test_codex_reads_its_own_manifest_and_hooks_file import codex_hooks, codex_matches, gate_of
 
 CREATES = "mcp__serena__create_text_file"
 WRITES = "mcp__filesystem__write_file"
@@ -51,6 +52,21 @@ class TestWhatIsAWrite(RepoCase):
         for tool in (CREATES, WRITES, MOVES, "mcp__serena__replace_content"):
             self.assertTrue(harness_matches(matcher, tool), tool)
         self.assertFalse(harness_matches(matcher, "mcp__serena__read_file"))
+
+    def test_both_hosts_send_every_one_of_them_to_the_gate(self):
+        """Codex names a server's tools `mcp__<server>__<tool>` as Claude Code does: one its
+        matcher leaves out writes a credential no scan read. Both files answer to the one list."""
+        claude = json.loads((REPO_ROOT / "plugin" / "hooks" / "hooks.json").read_text())
+        claude_matcher = claude["hooks"]["PreToolUse"][0]["matcher"]
+        codex = [group["matcher"] for group in codex_hooks()["hooks"]["PreToolUse"]
+                 if any(gate_of(handler) == "pre-tool" for handler in group["hooks"])]
+        for name in servers.WRITING:
+            tool = f"mcp__filesystem__{name}"
+            with self.subTest(tool=tool):
+                self.assertIsNotNone(servers.as_a_write({"tool_name": tool, "tool_input": {
+                    "path": "a", "source": "a", "destination": "b"}}))
+                self.assertTrue(harness_matches(claude_matcher, tool))
+                self.assertTrue(any(codex_matches(matcher, tool) for matcher in codex))
 
 
 class TestTheGateJudgesThem(RepoCase):
