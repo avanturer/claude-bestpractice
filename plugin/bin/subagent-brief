@@ -8,6 +8,9 @@ No project rules (card 0223, decision 0194): every agent but the built-in Explor
 inherits them from Claude Code, and the session that starts an Explore or a Plan has them.
 Under the lite profile the built-in Explore and Plan are not given the founder's words either.
 
+Under Codex (card 0286) it is also where an agent's tree is made, Codex having no WorktreeCreate,
+and it answers SubagentStop: a reviewer's verdict recorded, the agent's spent tree put away.
+
 Fails open: a subagent starting without a brief is worse than one that never starts.
 """
 
@@ -111,6 +114,45 @@ def the_card_it_works_under(ctx, session_id: str) -> str:
 
 
 
+def its_tree(ctx, event: hookio.HookEvent) -> str:
+    """Under Codex, the tree made now for an agent whose role works in one, as a line of its brief;
+    "" for any other agent and under Claude Code, whose WorktreeCreate made it already. Codex runs an
+    agent's calls in the chat's directory: only a `workdir` and absolute paths put them in its tree,
+    and `pre-tool` refuses its writes anywhere else."""
+    from claude_bestpractice import config, subagents, worktree
+
+    if not (hookio.codex() and event.agent_id and subagents.works_in_a_tree(event.agent_type)):
+        return ""
+    tree, refused = worktree.tree_for_an_agent(ctx, event.agent_id,
+                                               str(event.raw.get("session_id") or ""),
+                                               carry=config.profile(ctx) == config.LITE)
+    if tree is None:
+        return (f"No tree of your own could be made ({refused}). Write nothing; tell the session "
+                "that started you.")
+    return (f"Your tree is {tree}: pass it as workdir on every shell call, and write by absolute "
+            "path there. A write anywhere else is refused.")
+
+
+def at_its_end(event: hookio.HookEvent) -> None:
+    """Codex's SubagentStop: an `independent-reviewer`'s verdict recorded against the diff its
+    brief named (Claude Code hears it in the spawn's result instead), and the agent's tree put away
+    when it left nothing in it. Silent: a block here would send the agent on."""
+    from claude_bestpractice import config, worktree
+
+    try:
+        ctx = hookio.repo(event.cwd or os.getcwd())
+    except hookio.NotApplicable:
+        hookio.emit_silent()
+    if not config.enforcing(ctx)[0]:
+        hookio.emit_silent()
+    reply = str(event.raw.get("last_assistant_message") or "")
+    if event.agent_type == mergecheck.REVIEWER and reply:
+        mergecheck.heard_a_review(ctx, event.agent_id, reply)
+    if event.agent_id and config.load(ctx).remove_finished_trees:
+        worktree.put_away_an_agents_tree(ctx, event.agent_id)
+    hookio.emit_silent()
+
+
 def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
     """The brief and the review scope, both read off the repository the agent starts in.
 
@@ -123,9 +165,12 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
     scope = mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""),
                                      str(event.raw.get("agent_id") or ""))
 
-    parts = [scope]
+    # Where it works, first: the fence cuts last. The chat's own identity names its card: under
+    # Codex `event.session_id` is the agent's (`HookEvent.harness_id`).
+    parts = [its_tree(ctx, event), scope]
     try:
-        parts.append(the_card_it_works_under(ctx, event.session_id))
+        parts.append(the_card_it_works_under(
+            ctx, hookio.compose_session_id(str(event.raw.get("session_id") or ""), event.cwd)))
     except Exception:  # noqa: BLE001 - the card is a hint; never fail a spawn over one
         pass
     # Under lite a tree that starts on the session's uncommitted work says how its commits go back:
@@ -145,6 +190,8 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
 
 def main() -> None:
     event = hookio.read_event()
+    if hookio.codex() and event.event_name == "SubagentStop":
+        at_its_end(event)
     # DELEGATION needs no repository, so it is said in a folder that is none (card 0136): there all
     # 25 agents of one chat started told nothing, and one of them started nine agents of its own.
     try:

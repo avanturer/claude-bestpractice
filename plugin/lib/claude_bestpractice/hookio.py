@@ -264,7 +264,11 @@ class HookEvent:
 
     @property
     def harness_id(self) -> str:
-        """The id the harness gave the chat, before its tree qualifies it (`session_id`)."""
+        """The id the harness gave the chat, before its tree qualifies it (`session_id`). Under
+        Codex an agent's own id (card 0286): its events carry the chat's `session_id`, and composed
+        from that in the agent's tree it held the chat's card and claims there, not its own."""
+        if codex() and self.agent_id:
+            return self.agent_id
         return str(self.raw.get("session_id") or "")
 
     @property
@@ -708,6 +712,11 @@ def placed(event: HookEvent, written: Callable[[str], Iterable[Path]] = lambda _
     no repository, and the call went through unjudged.
     """
     cwd = event.cwd or os.getcwd()
+    # A Codex agent given a tree of its own (card 0286) acts there, wherever its shell stands: Codex
+    # runs its calls in the chat's directory unless it passed the tree as `workdir`.
+    tree = _the_agents_tree(event, cwd)
+    if tree:
+        return replace(event, place=tree)
     moved = _moved_to(event, cwd)
     place = _where_the_shell_is(cwd) or (moved and _where_the_shell_is(moved)) or \
         _where_it_writes(written(cwd))
@@ -718,6 +727,19 @@ def placed(event: HookEvent, written: Callable[[str], Iterable[Path]] = lambda _
         if tree:
             return replace(event, place=tree)
     return replace(event, place=cwd)
+
+
+def _the_agents_tree(event: HookEvent, cwd: str) -> str:
+    """The tree SubagentStart made for this Codex agent, "" for none and under Claude Code."""
+    if not (codex() and event.agent_id):
+        return ""
+    common = common_dir_of(cwd)
+    if common is None:
+        return ""
+    from . import worktree
+
+    tree = worktree.an_agents_tree(common, event.agent_id)
+    return str(tree) if tree is not None else ""
 
 
 def _moved_to(event: HookEvent, cwd: str) -> str:

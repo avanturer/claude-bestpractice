@@ -86,7 +86,20 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/subagent-brief\" --host=codex",
             "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/subagent-brief.cmd\" --host=codex",
-            "timeout": 15
+            "timeout": 60,
+            "statusMessage": "claude-bestpractice: agent brief"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/subagent-brief\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/subagent-brief.cmd\" --host=codex",
+            "timeout": 60
           }
         ]
       }

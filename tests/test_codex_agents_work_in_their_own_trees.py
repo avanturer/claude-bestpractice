@@ -1,0 +1,173 @@
+"""Card 0286: agents under Codex. Codex makes no tree for an agent (it has no WorktreeCreate) and holds
+no agent to its TOML's `sandbox_mode` (measured on 0.177.4), so the plugin does both: SubagentStart
+makes the tree of a role whose definition says `isolation: worktree` and tells the agent where it is,
+pre-tool refuses that agent a write outside it and refuses a read-only role every write, and
+SubagentStop records a reviewer's verdict and puts away a tree its agent left nothing in.
+
+An agent's events carry the chat's `session_id` and the agent's own `agent_id`, and stand in the
+chat's directory unless the agent passed its tree as `workdir`.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from helpers import BIN, add_origin, git
+from test_codex_gates_answer_as_codex_reads import FIXTURES, CodexCase, codex_refusal
+
+from claude_bestpractice import hookio, mergecheck, store
+
+AGENT = "01a26fb1-9aa6-7751-8e83-5155afd07407"
+
+
+class AgentCase(CodexCase):
+    def as_codex(self, gate: str, fixture: str, **changed) -> subprocess.CompletedProcess:
+        """`gate` run as Codex runs it, on the real payload `fixture` with `changed` over it."""
+        payload = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
+        payload.update(cwd=str(self.repo), transcript_path=str(self.tmp / "agent-rollout.jsonl"))
+        payload.update(changed)
+        return subprocess.run([sys.executable, str(BIN / gate), "--host=codex"],
+                              input=json.dumps(payload), capture_output=True, text=True,
+                              cwd=str(self.repo), timeout=180, check=False)
+
+    def started(self, role: str, agent: str = AGENT) -> str:
+        """The agent `role` started from this repository: what its brief says."""
+        proc = self.as_codex("subagent-brief", "SubagentStart.json", agent_id=agent, agent_type=role)
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        return json.loads(proc.stdout or "{}").get("hookSpecificOutput", {}).get("additionalContext", "")
+
+    def its_call(self, role: str, command: str, agent: str = AGENT, **changed) -> subprocess.CompletedProcess:
+        return self.as_codex("pre-tool", "PreToolUse.subagent.Bash.json", agent_id=agent,
+                             agent_type=role, tool_input={"command": command}, **changed)
+
+    def its_patch(self, role: str, *body: str, agent: str = AGENT) -> subprocess.CompletedProcess:
+        text = "\n".join(("*** Begin Patch", *body, "*** End Patch"))
+        return self.as_codex("pre-tool", "PreToolUse.apply_patch.json", agent_id=agent,
+                             agent_type=role, tool_input={"command": text})
+
+    def ended(self, role: str, reply: str = "Done.", agent: str = AGENT) -> subprocess.CompletedProcess:
+        proc = self.as_codex("subagent-brief", "SubagentStop.json", agent_id=agent, agent_type=role,
+                             last_assistant_message=reply)
+        self.assertEqual("", codex_refusal("SubagentStop", proc), proc.stdout + proc.stderr)
+        return proc
+
+    def trees(self) -> list[Path]:
+        listed = git(["worktree", "list", "--porcelain"], self.repo)
+        return [Path(line.split(" ", 1)[1]).resolve() for line in listed.splitlines()
+                if line.startswith("worktree ")][1:]
+
+
+class TestAnImplementerWorksInATreeOfItsOwn(AgentCase):
+    def test_its_start_makes_a_tree_and_its_brief_names_it(self):
+        brief = self.started("implementer")
+        self.assertEqual(1, len(self.trees()), brief)
+        tree = self.trees()[0]
+        self.assertIn(str(tree), brief)
+        self.assertIn("workdir", brief)
+
+    def test_a_second_start_of_the_same_agent_gets_the_same_tree(self):
+        self.started("implementer")
+        self.started("implementer")
+        self.assertEqual(1, len(self.trees()))
+
+    def test_a_role_without_isolation_gets_no_tree(self):
+        self.started("independent-reviewer")
+        self.assertEqual([], self.trees())
+
+    def test_a_write_outside_its_tree_is_refused_naming_the_tree(self):
+        self.started("implementer")
+        tree = self.trees()[0]
+        self.assert_refused(self.its_call("implementer", "echo x > notes.txt"), str(tree))
+        self.assert_refused(self.its_patch("implementer", f"*** Add File: {self.repo / 'src' / 'a.py'}",
+                                           "+x = 1"), str(tree))
+
+    def test_a_write_in_its_tree_goes_through(self):
+        self.started("implementer")
+        tree = self.trees()[0]
+        self.assert_let_through(self.its_call("implementer", f"echo x > {tree / 'notes.txt'}"))
+        self.assert_let_through(self.its_call("implementer", "echo x > notes.txt", cwd=str(tree)))
+        self.assert_let_through(self.its_patch("implementer", f"*** Add File: {tree / 'src' / 'a.py'}",
+                                               "+x = 1"))
+
+    def test_a_commit_run_outside_its_tree_is_refused(self):
+        self.started("implementer")
+        self.assert_refused(self.its_call("implementer", "git commit -am work"), str(self.trees()[0]))
+
+    def test_it_is_refused_a_push(self):
+        self.started("implementer")
+        proc = self.its_call("implementer", "git push origin HEAD", cwd=str(self.trees()[0]))
+        self.assert_refused(proc, "an implementer does not push")
+
+    def test_a_cli_it_runs_is_told_the_agents_own_session(self):
+        """Its card and its claims are its own, in its own tree: `claude-bp-plan` there runs as
+        the agent, not as the chat that started it."""
+        self.started("implementer")
+        proc = self.its_call("implementer", f"{BIN / 'claude-bp-plan'} list", cwd=str(self.trees()[0]))
+        self.assertEqual("", codex_refusal("PreToolUse", proc), proc.stdout + proc.stderr)
+        said = json.loads(proc.stdout)["hookSpecificOutput"]["updatedInput"]["command"]
+        self.assertIn(AGENT, said)
+        self.assertNotIn("01a26fb1-7d5b-7713-b0d4-fe300ee974c4", said)
+
+
+class TestAReadOnlyRoleWritesNothing(AgentCase):
+    def test_a_reviewer_is_refused_any_write(self):
+        for proc in (self.its_call("independent-reviewer", "echo x > notes.txt"),
+                     self.its_call("independent-reviewer", f"echo x > {self.tmp / 'scratch.txt'}"),
+                     self.its_patch("independent-reviewer", "*** Add File: notes.txt", "+x"),
+                     self.its_call("independent-reviewer", "git commit -am work")):
+            self.assert_refused(proc, "independent-reviewer")
+
+    def test_the_explorer_and_the_web_researcher_are_refused_a_write(self):
+        for role in ("explorer", "web-researcher"):
+            self.assert_refused(self.its_call(role, "echo x > notes.txt"), role)
+
+    def test_a_reviewer_reads_freely(self):
+        self.assert_let_through(self.its_call("independent-reviewer", "git log --oneline -5"))
+
+    def test_an_agent_of_no_role_the_plugin_defines_is_not_held(self):
+        self.assert_let_through(self.its_call("tester", "echo x > notes.txt"))
+
+
+class TestAnAgentsEnd(AgentCase):
+    def test_a_reviewers_verdict_is_recorded_for_the_diff_it_read(self):
+        git(["checkout", "-q", "-b", "feat/x"], self.repo)
+        self.write("src/app.py", "x = 1\n")
+        self.commit("the work")
+        brief = self.started("independent-reviewer", agent="r1")
+        named = mergecheck.patch_of(self.ctx(), mergecheck._record_here(self.ctx()), "HEAD")[:8]
+        self.assertIn(named, brief)
+        self.ended("independent-reviewer", f"1. src/app.py:1 is wrong.\nVERDICT: 1 blocking on {named}",
+                   agent="r1")
+        held = store.read_json(mergecheck._reviews_file(self.ctx(), "feat/x"), default={})
+        verdicts = list(mergecheck._kept(held, mergecheck.VERDICTS).values())
+        self.assertEqual([1], [row["blocking"] for row in verdicts])
+
+    def test_a_tree_its_agent_left_nothing_in_is_put_away(self):
+        add_origin(self.repo, self.tmp)
+        self.started("implementer")
+        self.assertEqual(1, len(self.trees()))
+        self.ended("implementer")
+        self.assertEqual([], self.trees())
+
+    def test_a_tree_holding_work_stays(self):
+        add_origin(self.repo, self.tmp)
+        self.started("implementer")
+        tree = self.trees()[0]
+        (tree / "work.py").write_text("y = 2\n")
+        self.ended("implementer")
+        self.assertEqual([tree], self.trees())
+
+
+class TestClaudeCodeIsUnchanged(AgentCase):
+    def test_claude_codes_subagent_start_makes_no_tree(self):
+        """Claude Code makes an isolated agent's tree itself, through WorktreeCreate."""
+        self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
+                                     "agent_id": "a1", "agent_type": "bestpractice:implementer"})
+        self.assertEqual([], self.trees())
+
+    def test_an_identity_is_composed_from_the_chat_on_claude_code(self):
+        event = hookio.HookEvent({"session_id": "s1", "agent_id": "a1", "cwd": str(self.repo)})
+        self.assertEqual(hookio.compose_session_id("s1", str(self.repo)), event.session_id)
