@@ -453,6 +453,9 @@ def _due(user: dict, record: dict, done: dict) -> dict[str, object]:
     first = record.get("pending", True)
     before = record.setdefault("before", {})
     written = record.get("written") or {}
+    # A key the plugin took over is in `before` too, which an older version's sync keeps: 3.8.1
+    # rewrote `written` with the keys it knew, and the compaction limit's put-back went unsaid.
+    taken = set(before)
     due = {}
     for key, want in OWNED.items():
         found, value = key in user, user.get(key)
@@ -460,7 +463,7 @@ def _due(user: dict, record: dict, done: dict) -> dict[str, object]:
             continue
         before.setdefault(key, {"value": value} if found else {})
         due[key] = want
-        if not first and found and key in written and value != written[key]:
+        if not first and found and (key in written or key in taken) and value != written.get(key, want):
             done["put_back"].append((key, value))
     return due
 

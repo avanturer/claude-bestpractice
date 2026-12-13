@@ -610,6 +610,23 @@ class TestAHandEditOfAHeldKeyIsWrittenBack(CodexHomeCase):
         self.assertEqual(1, len(naming(fourth)), f"the same hand edit made again was put back unsaid: {fourth['said']}")
 
 
+    def test_a_key_an_older_version_left_out_of_written_is_still_said_when_put_back(self):
+        """Card 0309: a Claude Code 3.8.1 sync after 3.8.2 rewrites `written` with the keys it knows,
+        without the compaction limit; a hand edit of it was then written back unsaid."""
+        key = "model_auto_compact_token_limit"
+        self.sync()
+        held = self.codex_home / codexinstall.HELD
+        record = json.loads(held.read_text(encoding="utf-8"))
+        record["written"].pop(key)
+        held.write_text(json.dumps(record), encoding="utf-8")
+        self.config({**self.config(), key: 600000})
+
+        done = self.sync()
+
+        self.assertEqual(codexinstall.OWNED[key], self.config()[key])
+        self.assertEqual(1, len([line for line in done["said"] if key in line and "back" in line]), done["said"])
+
+
 class TestEachCodexRoleCompactsAsItsClaudeDefinition(unittest.TestCase):
     def test_each_role_carries_its_definitions_compaction_limit_and_one_without_carries_none(self):
         roles = {path.stem: manifests.toml(path.read_text(encoding="utf-8")) for path in ROLES.glob("*.toml")}
