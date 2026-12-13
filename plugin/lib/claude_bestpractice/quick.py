@@ -40,8 +40,17 @@ def payload() -> dict[str, Any]:
     return raw if isinstance(raw, dict) else {}
 
 
+def codex() -> bool:
+    """`hookio.codex()`, without loading it: the flag is still in `argv` until `hookio` loads and takes
+    it out, and from then on `hookio` holds what it said."""
+    hookio = sys.modules.get("claude_bestpractice.hookio")
+    return getattr(hookio, "HOST", "") == "codex" if hookio else "--host=codex" in sys.argv[1:]
+
+
 def silent() -> NoReturn:
-    """`hookio.emit_silent()`, byte for byte."""
+    """`hookio.emit_silent()`, byte for byte: under Codex, nothing at all."""
+    if codex():
+        raise SystemExit(0)
     sys.stdout.write(json.dumps({"continue": True, "suppressOutput": True}))
     sys.stdout.flush()
     raise SystemExit(0)

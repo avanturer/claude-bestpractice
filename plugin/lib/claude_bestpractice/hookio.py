@@ -77,6 +77,38 @@ PROVENANCE = "[claude-bestpractice — automated, generated from repository stat
 BLOCK = 2
 OK = 0
 
+# The host, said by a flag and never guessed (decision 0206): every command of `hooks/codex.json`
+# ends with it and `hooks/hooks.json` never carries it, so a gate without it answers Claude Code
+# byte for byte as it always has. Read once, here, as this module loads, and taken out of `argv`
+# before a gate reads its own flags (`evidence-gate --after-the-turn`). `quick` and `upgrade` run
+# before this module loads and read the same flag (`quick.codex`).
+HOST_FLAG = "--host=codex"
+CLAUDE = "claude"
+CODEX = "codex"
+
+
+def _read_the_host(argv: list[str]) -> str:
+    said = HOST_FLAG in argv[1:]
+    argv[1:] = [arg for arg in argv[1:] if arg != HOST_FLAG]
+    return CODEX if said else CLAUDE
+
+
+HOST = _read_the_host(sys.argv)
+
+
+def host() -> str:
+    """"claude" or "codex": the harness that runs this process."""
+    return HOST
+
+
+def codex() -> bool:
+    return HOST == CODEX
+
+
+# The event this process answers, as `read_event` read it: Codex takes a refusal of a Stop as JSON
+# on exit 0 and of a tool call as exit 2, and the decisions below write the one that event reads.
+_EVENT_NAME = ""
+
 
 _WORKTREE_CACHE: dict[str, str] = {}
 
@@ -229,6 +261,51 @@ class HookEvent:
     def prompt(self) -> str:
         return str(self.raw.get("prompt") or "")
 
+    @property
+    def agent_id(self) -> str:
+        """The agent whose call this is, "" for the main session's."""
+        return str(self.raw.get("agent_id") or "")
+
+    @property
+    def agent_type(self) -> str:
+        """The agent's role, without the "<plugin>:" Claude Code puts before a plugin's own."""
+        return str(self.raw.get("agent_type") or "").rsplit(":", 1)[-1]
+
+
+# Codex's names for the tools Claude Code has under others. Code Mode's nested calls lose their
+# separators (`collaborationspawn_agent`, `webrun`); the plain names are what Codex sends without it.
+_CODEX_SPAWN = frozenset({"collaborationspawn_agent", "spawn_agent"})
+_CODEX_SEARCH = frozenset({"webrun", "web_search"})
+
+
+def _as_claude_sends_it(raw: dict[str, Any]) -> dict[str, Any]:
+    """A Codex payload in the shape the gates read Claude Code's: an agent spawn as `Agent`, a web
+    search as `WebSearch`, a prompt without the line end Codex on Windows adds, a tool's response
+    as Claude Code's `{"stdout": ...}` where Codex sends the text alone."""
+    raw = dict(raw)
+    if isinstance(raw.get("prompt"), str):
+        raw["prompt"] = raw["prompt"].rstrip("\r\n")
+    if "tool_name" in raw:
+        given = raw.get("tool_input")
+        raw["tool_name"], raw["tool_input"] = _claudes_tool(str(raw["tool_name"] or ""),
+                                                            given if isinstance(given, dict) else {})
+    if isinstance(raw.get("tool_response"), str):
+        raw["tool_response"] = {"stdout": raw["tool_response"]}
+    return raw
+
+
+def _claudes_tool(name: str, given: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Claude Code's name and input for a Codex tool call; any other call as it came."""
+    if name in _CODEX_SPAWN:
+        return "Agent", {**given, "subagent_type": str(given.get("agent_type") or ""),
+                         "description": str(given.get("task_name") or "")}
+    if name in _CODEX_SEARCH:
+        asked = given.get("search_query")
+        queries = [str(q.get("q") or "") for q in (asked if isinstance(asked, list) else [])
+                   if isinstance(q, dict)]
+        return "WebSearch", {**given, "query": " ".join(q for q in queries if q)}
+    return name, given
+
 
 def read_event(stream: Any = None) -> HookEvent:
     stream = stream if stream is not None else sys.stdin
@@ -248,7 +325,9 @@ def read_event(stream: Any = None) -> HookEvent:
         raise HookInputError("event payload nested past what can be read") from exc
     if not isinstance(raw, dict):
         raise HookInputError("event payload was not an object")
-    return HookEvent(raw)
+    global _EVENT_NAME
+    _EVENT_NAME = str(raw.get("hook_event_name") or "")
+    return HookEvent(_as_claude_sends_it(raw) if codex() else raw)
 
 
 def fence(body: str, limit: int = MAX_ADDITIONAL_CONTEXT_CHARS) -> str:
@@ -282,6 +361,10 @@ def emit_context(event_name: str, body: str, limit: int = MAX_ADDITIONAL_CONTEXT
     an instruction this plugin wrote. Never put repository text in it. With a lead, an empty body
     adds no fence, and the two together stay within `limit`.
     """
+    if codex() and event_name in ("Stop", "PreCompact"):
+        # Codex reads no context from these two: a Stop says only a block (`ask`), and a compaction
+        # takes no word from a hook.
+        raise SystemExit(OK)
     said = fence(body, max(0, limit - len(lead) - 1) if lead else limit) if body.strip() or not lead else ""
     payload = {
         "hookSpecificOutput": {
@@ -302,12 +385,33 @@ def emit_silent(note: str = "") -> NoReturn:
     shows the human and not the model — so it is never where an instruction goes. A gate
     with an instruction blocks and says it.
     """
+    if codex():
+        # Codex's PreToolUse refuses `suppressOutput` and counts the hook failed, which under
+        # `onFailure: block` refuses the call: there an empty stdout is "no opinion".
+        _say_to_codex({"systemMessage": note} if note else {})
     payload: dict[str, Any] = {"continue": True, "suppressOutput": True}
     if note:
         payload["systemMessage"] = note
     sys.stdout.write(json.dumps(payload))
     sys.stdout.flush()
     raise SystemExit(OK)
+
+
+def _say_to_codex(payload: dict[str, Any]) -> NoReturn:
+    """Exit 0 saying `payload`, or nothing where it is empty."""
+    if payload:
+        sys.stdout.write(json.dumps(payload))
+        sys.stdout.flush()
+    raise SystemExit(OK)
+
+
+def _block_codex(reason: str, note: str = "") -> NoReturn:
+    """A refusal Codex acts on at any event: `decision: block` with its reason, on exit 0. At Stop the
+    turn goes on and the model is handed `reason`."""
+    payload: dict[str, Any] = {"decision": "block", "reason": reason.rstrip()}
+    if note:
+        payload["systemMessage"] = note
+    _say_to_codex(payload)
 
 
 # What Claude Code keeps of one PreCompact hook's stdout; it cuts the rest (2.1.314).
@@ -323,6 +427,9 @@ def instruct_the_compaction(instructions: str) -> NoReturn:
     nothing, and what to keep reached it only through the hooks module, which is off wherever
     mods are (decision 0071).
     """
+    if codex():
+        # Codex takes no instructions for its compaction from a hook.
+        raise SystemExit(OK)
     sys.stdout.write(instructions.strip()[:COMPACTION_CHARS] + "\n")
     sys.stdout.flush()
     raise SystemExit(OK)
@@ -351,6 +458,8 @@ def _the_cli_waits() -> bool:
     """`waits_for_the_hook` of the CLI Claude Code names to this process (decision 0134), never
     one found by its name: a `claude -p` started by its real path was a chat to it. False where
     none is named, which keeps the exit of 2 that wakes a session the turn does not wait for."""
+    if codex():
+        return False
     cli = claude_process.cli_of_this_process()
     if not cli:
         return False
@@ -369,7 +478,8 @@ def after_the_turn() -> None:
     the whole suite (#277's fix stopped the run for a message they could not send).
     """
     global _AFTER_THE_TURN
-    _AFTER_THE_TURN = True
+    # Codex has no `asyncRewake`: its Stop gate always runs inside the turn.
+    _AFTER_THE_TURN = not codex()
 
 
 def block(reason: str) -> NoReturn:
@@ -378,7 +488,11 @@ def block(reason: str) -> NoReturn:
     stderr plus exit 2 — never both a JSON body and exit 2, since the body is ignored
     in that path. The reason is written for the agent to act on, not for a human to
     read: it is the next turn's instruction.
+
+    Codex acts on a Stop's refusal only as JSON on exit 0; elsewhere on exit 2 as Claude Code does.
     """
+    if codex() and _EVENT_NAME == "Stop":
+        _block_codex(reason)
     sys.stderr.write(reason.rstrip() + "\n")
     sys.stderr.flush()
     raise SystemExit(BLOCK)
@@ -411,6 +525,9 @@ def ask(reason: str, note: str = "") -> NoReturn:
     response only with the next one, and only an exit of 2 wakes the session to act on it. Unless
     Claude Code holds the turn for this gate after all (`waits_for_the_hook`).
     """
+    if codex():
+        # Codex has no Stop feedback but the block, which goes on with the turn all the same.
+        _block_codex(reason, note)
     if _AFTER_THE_TURN and not _the_cli_waits():
         block(reason)
     payload: dict[str, Any] = {
@@ -430,6 +547,8 @@ def tell(reason: str) -> NoReturn:
     """An instruction that is not a refusal, a pull request's hand-off: `ask` after the turn, so
     it wakes a chat and is Stop feedback where Claude Code waits, never a hook error. In the turn
     it stays the exit of 2 it always was."""
+    if codex():
+        _block_codex(reason)
     if _AFTER_THE_TURN:
         ask(reason)
     block(reason)
@@ -480,7 +599,14 @@ def allow_tool(reason: str, context: str = "") -> NoReturn:
     Silence is not the same answer. `emit_silent` leaves the normal permission flow to
     decide; this ends it. So it is only ever returned for a call this plugin can vouch
     for, and everything else falls through untouched.
+
+    Codex takes `allow` only with `updatedInput` and counts a hook failed without it, which under
+    `onFailure: block` refuses the call vouched for: there it says only its context, and the vouch
+    is Codex's own approval to give.
     """
+    if codex():
+        _say_to_codex({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                              "additionalContext": fence(context)}} if context else {})
     payload: dict[str, Any] = {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
