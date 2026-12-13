@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import shlex
 import subprocess
+import sys
 
 from claude_bestpractice import hookio
 from helpers import BIN, git
@@ -141,6 +142,55 @@ class TestAnEscalationTheGateVouchesForIsApproved(CodexCase):
                                       "tool_input": {"command": "git push -u origin feature"}})
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertNotEqual("allow", self.hook_decision(proc), proc.stdout)
+
+
+class TestAPowerShellEscalationIsReadAsPowerShellReadsIt(CodexCase):
+    """Card 0296: Codex on Windows asks about the PowerShell line it will run. In the founder's live
+    test it left to `auto_review` the plugin's own CLI run by its path through PowerShell's call
+    operator `&`, and a line that moves with `Set-Location` first: read as PowerShell reads them,
+    they are what the vouch approves word for word. What it does not approve stays with Codex."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        git(["switch", "-q", "-c", "work"], self.repo)
+        git(["worktree", "add", "-q", "-b", "feature/ship-upgrades", ".worktrees/ship-upgrades"], self.repo)
+
+    def decision(self, command: str) -> str:
+        """The answer to the captured request, from Windows as it came, carrying `command`."""
+        payload = dict(_CAPTURED, cwd=str(self.repo), tool_input={"command": command, "description": "why"})
+        proc = subprocess.run([sys.executable, str(BIN / "pre-tool"), "--host=codex"],
+                              input=json.dumps(payload), capture_output=True, text=True,
+                              cwd=str(self.repo), timeout=180, check=False)
+        self.assertEqual("", codex_refusal(proc), proc.stdout + proc.stderr)
+        return decided(proc)[0]
+
+    def test_the_plugins_cli_behind_the_call_operator_is_approved(self):
+        plan, bp = (BIN / "claude-bp-plan.cmd").as_posix(), (BIN / "claude-bp.cmd").as_posix()
+        self.assertEqual("allow", self.decision(f'& "{plan}" show 0001\n& "{bp}" diff-id'))
+        self.assertEqual("allow", self.decision(f"& '{plan}' done 0005; git status --short --branch"))
+
+    def test_the_plugins_cli_as_the_plugin_tells_it_on_windows_is_approved_told_its_session(self):
+        """Card 0295 tells the model `& "<PLUGIN_ROOT>\\bin\\<cli>.cmd" <args>`; PreToolUse may put the
+        chat's session in front of it."""
+        own = f'& "{BIN / "claude-bp-plan.cmd"}" claim 0001'
+        self.assertEqual("allow", self.decision(own))
+        self.assertEqual("allow", self.decision(hookio.told_its_session(own, SESSION)))
+        self.assertEqual("", self.decision(hookio.told_its_session(own, "another-chat")))
+
+    def test_a_line_that_moves_with_set_location_first_is_approved(self):
+        self.assertEqual("allow", self.decision(
+            "Set-Location -LiteralPath .worktrees/ship-upgrades; git diff --check 20a04a3..HEAD; "
+            "python -m pytest -q"))
+
+    def test_what_the_vouch_does_not_approve_stays_with_codex(self):
+        plan = (BIN / "claude-bp-plan.cmd").as_posix()
+        other = "C:/Users/hedge/.codex/plugins/cache/claude-bestpractice/bestpractice/3.8.1-test/bin"
+        self.assertEqual("", self.decision(f"& '{other}/claude-bp-plan.cmd' --help"))
+        self.assertEqual("", self.decision(
+            '$env:Path="C:\\Users\\hedge\\AppData\\Local\\Programs\\Python\\Python312;$env:Path"; '
+            f"& '{plan}' pause 0006 --blocker 'Тесты сам не запускай.'"))
+        self.assertEqual("", self.decision(f"& '{plan}' show 0001 > card.txt"))
+        self.assertEqual("", self.decision("git merge --ff-only feature/ship-upgrades"))
 
 
 if __name__ == "__main__":

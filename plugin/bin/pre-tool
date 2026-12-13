@@ -3649,21 +3649,24 @@ def answer_the_request(call: Call) -> None:
     # every call, it saves a reviewer's on an escalation. Never in a server's place.
     if event.tool_name != "Bash" or event.raw.get(servers.SERVED_BY):
         return
-    line = _without_its_session(call, str(call.ti.get("command", "")))
+    # Codex on Windows runs the PowerShell line it asks about: the vouch reads it word for word as
+    # PowerShell does, `& "<bin>\\claude-bp-plan.cmd"` and `Set-Location` included (card 0296).
+    read = pwsh.word_for_word if pwsh.speaks(event.cwd, event.transcript_path) else str
+    line = read(_without_its_session(call, str(call.ti.get("command", "")), read))
     call.escalation = vouch.for_bash(
         ctx, line, cfg.test_command, call.session_cwd,
         require_worktree=cfg.require_worktree, protect_trunk=cfg.protect_trunk, pushes=True,
     ) or call.pr_vouch
 
 
-def _without_its_session(call: Call, line: str) -> str:
+def _without_its_session(call: Call, line: str, read=str) -> str:
     """The line without the session `_told_its_session` put in front of the plugin's own CLIs:
     Codex applies PreToolUse's `updatedInput` before it asks. That exact prefix, for this chat,
-    and the plugin's CLIs alone behind it; any other line whole."""
+    and the plugin's CLIs alone behind it, as `read` reads them; any other line whole."""
     harness = call.event.harness_id
     told = hookio.told_its_session("", harness)
     rest = line[len(told):]
-    if harness and line.startswith(told) and vouch.own_command(rest):
+    if harness and line.startswith(told) and vouch.own_command(read(rest)):
         return rest
     return line
 
