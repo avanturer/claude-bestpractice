@@ -144,6 +144,26 @@ class TestAnEscalationTheGateVouchesForIsApproved(CodexCase):
         self.assertNotEqual("allow", self.hook_decision(proc), proc.stdout)
 
 
+class TestAnEscalationSpendsNothingTwice(CodexCase):
+    """Card 0292: the request re-runs the refusal rules after PreToolUse ran them on the same call.
+    A rule that spends the founder's word as it lets a call through spent it at PreToolUse, and
+    asked again it found the word gone and refused the promotion the word had allowed."""
+
+    def test_a_promotion_let_through_on_the_founders_word_is_not_refused_when_codex_asks(self):
+        said = self.codex("prompt-capture", "UserPromptSubmit.json", session_id=SESSION,
+                          prompt="checked the preview\n+release")
+        self.assertEqual(0, said.returncode, said.stdout + said.stderr)
+        deploy = {"command": "fly deploy", "description": "why"}
+        before = self.codex("pre-tool", "PreToolUse.Bash.json", session_id=SESSION, tool_input=deploy)
+        self.assertNotIn("+release", before.stdout + before.stderr)
+        asked = self.codex("pre-tool", FIXTURE, tool_input=deploy)
+        self.assertEqual("", codex_refusal(asked), asked.stdout + asked.stderr)
+        self.assertNotEqual("deny", decided(asked)[0], asked.stdout + asked.stderr)
+        # And the word went once: a second promotion is refused.
+        again = self.codex("pre-tool", "PreToolUse.Bash.json", session_id=SESSION, tool_input=deploy)
+        self.assertIn("+release", again.stdout + again.stderr)
+
+
 class TestAPowerShellEscalationIsReadAsPowerShellReadsIt(CodexCase):
     """Card 0296: Codex on Windows asks about the PowerShell line it will run. In the founder's live
     test it left to `auto_review` the plugin's own CLI run by its path through PowerShell's call
