@@ -325,6 +325,25 @@ class TestTheSyncWritesTheGatesAsUserHooks(CodexHomeCase):
         self.assertFalse(done["ok"], done["said"])
         self.assertIn("hooks.json", "\n".join(done["said"]))
 
+    def test_a_hooks_file_kept_as_a_link_stays_a_link_and_keeps_its_words(self):
+        """Card 0307: a dotfile manager keeps hooks.json as a link into its own repository. The sync
+        and the remove replaced the link with a plain file, and wrote non-ASCII as \\uXXXX."""
+        kept = self.root / "dotfiles" / "hooks.json"
+        kept.parent.mkdir()
+        founders = {**FOUNDERS_HOOKS, "description": "хуки основателя"}
+        kept.write_text(json.dumps(founders, ensure_ascii=False), encoding="utf-8")
+        self.hooks_file().symlink_to(kept)
+
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(self.hooks_file().is_symlink(), "the sync replaced the link")
+        self.assertIn("хуки основателя", kept.read_text(encoding="utf-8"))
+        self.assertEqual(len(template()), len(self.ours()))
+
+        codexinstall.remove(home=self.home, timeout=30)
+        self.assertTrue(self.hooks_file().is_symlink(), "the remove replaced the link")
+        self.assertEqual(founders, json.loads(kept.read_text(encoding="utf-8")))
+        self.assertIn("хуки основателя", kept.read_text(encoding="utf-8"))
+
     def test_the_sync_trusts_exactly_our_entries(self):
         self.hooks_file().write_text(json.dumps(FOUNDERS_HOOKS), encoding="utf-8")
 

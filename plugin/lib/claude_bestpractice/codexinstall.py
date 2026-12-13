@@ -231,10 +231,17 @@ def write_user_hooks(home: Path | None, shipped: tuple[dict, dict[str, bytes]] |
             store.atomic_write(there, content, mode=0o755)
         if not _placed(data, user_hooks(template, launcher(home))):
             return True, "codex hooks.json: the gates are there, up to date"
-        store.atomic_write(path, json.dumps(data, indent=2) + "\n", mode=0o644)
+        _write_hooks(path, data)
     except OSError as exc:
         return False, f"codex hooks.json: not written ({exc}); the next run tries again"
     return True, f"codex hooks.json: the gates written as user hooks in {path}"
+
+
+def _write_hooks(path: Path, data: dict) -> None:
+    """hooks.json written as the founder's own file: through a dotfile manager's link, which a
+    replace would break, and its words as he wrote them, not as \\uXXXX."""
+    store.atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", mode=0o644,
+                       follow_symlink=True)
 
 
 def _our_places(data: dict) -> set[tuple[str, int, int]]:
@@ -504,7 +511,7 @@ def _take_out_user_hooks(path: Path, data: dict | None, why: str) -> tuple[bool,
         return False, f"codex hooks.json: {path} {why}; left as it is, our gates still in it"
     try:
         if _placed(data, {}):
-            store.atomic_write(path, json.dumps(data, indent=2) + "\n", mode=0o644)
+            _write_hooks(path, data)
     except OSError as exc:
         return False, f"codex hooks.json: our gates not taken out ({exc})"
     return True, "codex hooks.json: our gates taken out, every other entry kept"
