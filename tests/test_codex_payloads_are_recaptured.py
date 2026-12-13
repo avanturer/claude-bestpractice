@@ -18,6 +18,8 @@ from pathlib import Path
 
 from helpers import REPO_ROOT
 
+from claude_bestpractice import hostos
+
 TOOL = REPO_ROOT / "tools" / "capture_codex_payloads.py"
 _SPEC = importlib.util.spec_from_file_location("capture_codex_payloads", TOOL)
 capture = importlib.util.module_from_spec(_SPEC)
@@ -42,7 +44,7 @@ def a_record(payload: dict, stamp: float) -> dict:
 class TestARecapture(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.captured = self.tmp / "captured"
         self.captured.mkdir()
         self.out = self.tmp / "fixtures"
