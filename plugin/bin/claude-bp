@@ -369,7 +369,8 @@ def cmd_init(ctx, force: bool) -> int:
 
 
 def cmd_doctor() -> int:
-    return subprocess.run([sys.executable, str(BIN / "claude-bp-doctor")]).returncode
+    host = [hookio.HOST_FLAG] if hookio.codex() else []
+    return subprocess.run([sys.executable, str(BIN / "claude-bp-doctor"), *host]).returncode
 
 
 def cmd_adopt(ctx, dry_run: bool, restore: bool) -> int:
