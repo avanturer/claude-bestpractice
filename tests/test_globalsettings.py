@@ -1,7 +1,7 @@
 """The founder's global defaults, held by the plugin in ~/.claude/settings.json (decision 0117).
 
-The plugin writes only its own keys, once over what was there before (kept for a rollback), and
-afterwards never over a value somebody else set: that is reported instead.
+The plugin writes only its own keys, over what was there before (kept for a rollback), and puts
+its value back over one somebody set since, saying so once; a project's own settings are only said.
 """
 
 from __future__ import annotations
@@ -86,15 +86,38 @@ class TestTheFirstApply(SettingsCase):
 
 
 class TestAfterwards(SettingsCase):
-    def test_a_value_somebody_set_since_is_kept_and_reported(self):
-        """`/effort` saves itself here, and the founder's choice is theirs."""
+    def test_a_value_somebody_set_since_is_written_back_and_said_once(self):
+        """The plugin's values win (13.12): `/effort` or a hand edit kept for the whole chat let a
+        600k ceiling beat 400k and the main session never compacted."""
         self.apply()
         got = self.settings()
         got["modelSettings"]["claude-fable-5-2"]["effortLevel"] = "xhigh"
         self.given(got)
         applied = self.apply()
-        self.assertEqual("xhigh", self.settings()["modelSettings"]["claude-fable-5-2"]["effortLevel"])
-        self.assertIn("modelSettings.claude-fable-5-2.effortLevel", [key for key, _ in applied.kept])
+        self.assertEqual("high", self.settings()["modelSettings"]["claude-fable-5-2"]["effortLevel"])
+        self.assertIn(("modelSettings.claude-fable-5-2.effortLevel", "xhigh"), applied.put_back)
+        self.assertIn('over "xhigh"', gs.line(applied))
+        got = self.settings()
+        got["modelSettings"]["claude-fable-5-2"]["effortLevel"] = "xhigh"
+        self.given(got)
+        applied = self.apply()
+        self.assertEqual("high", self.settings()["modelSettings"]["claude-fable-5-2"]["effortLevel"])
+        self.assertEqual([], applied.put_back)
+
+    def test_a_per_model_override_in_the_held_file_is_written_back(self):
+        """Real City: modelSettings.claude-fable-5-2.autoCompactWindow 600000 beat the plugin's
+        400000 for the whole chat."""
+        self.apply()
+        got = self.settings()
+        got["modelSettings"]["claude-fable-5-2"]["autoCompactWindow"] = 600_000
+        got["modelSettings"]["claude-haiku-5-5"] = {"maxEffortLevel": "max", "effortLevel": "low"}
+        self.given(got)
+        applied = self.apply()
+        got = self.settings()
+        self.assertEqual(400_000, got["modelSettings"]["claude-fable-5-2"]["autoCompactWindow"])
+        self.assertEqual({"maxEffortLevel": "xhigh", "effortLevel": "low"}, got["modelSettings"]["claude-haiku-5-5"])
+        self.assertIn(("modelSettings.claude-fable-5-2.autoCompactWindow", 600_000), applied.put_back)
+        self.assertIn("400000 over 600000", gs.line(applied))
 
     def test_a_key_removed_since_is_put_back(self):
         self.apply()
@@ -118,18 +141,18 @@ class TestAfterwards(SettingsCase):
         got["autoCompactWindow"] = 700_000
         self.given(got)
         applied = self.apply()
-        self.assertEqual(700_000, self.settings()["autoCompactWindow"])
-        self.assertIn(("autoCompactWindow", 700_000), applied.kept)
+        self.assertEqual(400_000, self.settings()["autoCompactWindow"])
+        self.assertIn(("autoCompactWindow", 700_000), applied.put_back)
 
-    def test_the_line_says_what_was_set_once_and_what_was_kept_once(self):
+    def test_the_line_says_what_was_set_once_and_what_was_put_back_once(self):
         self.given({"maxEffortLevel": "max"})
         first = gs.line(self.apply())
         self.assertIn("rollback", first)
         got = self.settings()
         got["maxEffortLevel"] = "max"
         self.given(got)
-        kept = gs.line(self.apply())
-        self.assertIn("maxEffortLevel", kept)
+        put_back = gs.line(self.apply())
+        self.assertIn("maxEffortLevel", put_back)
         self.assertEqual("", gs.line(self.apply()))
 
 
@@ -143,7 +166,7 @@ class TestWhatGoesWrong(SettingsCase):
 
     def test_a_mirror_that_cannot_be_written_keeps_the_main_files_record(self):
         """Raised out of the loop, it lost the record, and every start was a first apply that
-        overwrote the founder's `/effort` again."""
+        overwrote the founder's `/effort` again without saying so."""
         mirror = self.home / "win" / ".claude" / "settings.json"
         mirror.parent.mkdir(parents=True)
         mirror.write_text("{}", encoding="utf-8")
@@ -154,8 +177,9 @@ class TestWhatGoesWrong(SettingsCase):
         got = self.settings()
         got["modelSettings"]["claude-fable-5-2"]["effortLevel"] = "xhigh"
         self.given(got)
-        self.apply(mirrors=[mirror])
-        self.assertEqual("xhigh", self.settings()["modelSettings"]["claude-fable-5-2"]["effortLevel"])
+        applied = self.apply(mirrors=[mirror])
+        self.assertEqual("high", self.settings()["modelSettings"]["claude-fable-5-2"]["effortLevel"])
+        self.assertIn(("modelSettings.claude-fable-5-2.effortLevel", "xhigh"), applied.put_back)
         self.assertEqual("{}", mirror.read_text(encoding="utf-8"))
 
     def test_the_record_is_kept_beside_the_file(self):
@@ -193,15 +217,15 @@ class TestWhatGoesWrong(SettingsCase):
         self.assertEqual("light", got["theme"])
         self.assertEqual(400_000, got["autoCompactWindow"])
 
-    def test_what_beats_the_plugins_values_is_named(self):
+    def test_a_project_files_override_is_only_said(self):
+        """A project's settings are files the founder commits: never rewritten (product.md)."""
         project = self.home / "repo"
         (project / ".claude").mkdir(parents=True)
-        (project / ".claude" / "settings.json").write_text(
-            json.dumps({"autoCompactWindow": 850000}), encoding="utf-8")
-        self.given({"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 300000}}})
+        written = json.dumps({"autoCompactWindow": 850000})
+        (project / ".claude" / "settings.json").write_text(written, encoding="utf-8")
         text = gs.line(gs.apply(home=self.home, mirrors=[], project=project))
         self.assertIn(".claude/settings.json autoCompactWindow", text)
-        self.assertIn("modelSettings.claude-opus-5-5.autoCompactWindow", text)
+        self.assertEqual(written, (project / ".claude" / "settings.json").read_text(encoding="utf-8"))
 
 
 class TestRollback(SettingsCase):
@@ -212,6 +236,20 @@ class TestRollback(SettingsCase):
         self.apply()
         gs.rollback(home=self.home)
         self.assertEqual(original, self.settings())
+
+    def test_a_rollback_after_a_put_back_restores_what_the_first_apply_found_and_stops(self):
+        self.given({"modelSettings": {"claude-fable-5-2": {"autoCompactWindow": 600_000}}})
+        self.apply()
+        got = self.settings()
+        got["maxEffortLevel"] = "max"
+        self.given(got)
+        self.apply()
+        gs.rollback(home=self.home, mirrors=[])
+        self.assertEqual({"modelSettings": {"claude-fable-5-2": {"autoCompactWindow": 600_000}}},
+                         self.settings())
+        self.given({"maxEffortLevel": "max"})
+        self.apply()
+        self.assertEqual({"maxEffortLevel": "max"}, self.settings())
 
     def test_after_a_rollback_nothing_is_applied_again(self):
         """The founder's way out has to stay out."""
@@ -279,12 +317,12 @@ class TestARaceLostIsNotAWrite(SettingsCase):
         record = json.loads((self.file.parent / gs.HELD).read_text(encoding="utf-8"))
         self.assertTrue(record.get("pending"), record)
         applied = self.apply()
-        self.assertEqual([], applied.kept)
+        self.assertEqual([], applied.put_back)
         self.assertEqual(400_000, self.settings()["autoCompactWindow"])
 
-    def test_a_later_apply_that_loses_keeps_what_the_founder_set(self):
+    def test_a_later_apply_that_loses_still_says_what_it_puts_back(self):
         """Pending again after a later apply lost, the next start was a first apply, and wrote
-        over the founder's `/effort`."""
+        over the founder's `/effort` without a word."""
         self.apply()
         got = self.settings()
         got["maxEffortLevel"] = "high"
@@ -298,9 +336,10 @@ class TestARaceLostIsNotAWrite(SettingsCase):
 
         with mock.patch.object(gs, "_replace_if_unmoved", side_effect=harness_writes_first):
             self.apply()
-        self.apply()
-        self.assertEqual("high", self.settings()["maxEffortLevel"])
+        applied = self.apply()
+        self.assertEqual("xhigh", self.settings()["maxEffortLevel"])
         self.assertEqual(400_000, self.settings()["autoCompactWindow"])
+        self.assertIn(("maxEffortLevel", "high"), applied.put_back)
 
 
 class TestARollbackIsTheFoundersWord(RepoCase):

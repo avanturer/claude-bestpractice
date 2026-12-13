@@ -958,14 +958,17 @@ class Listener:
 
     Under Codex the transcript is the thread's rollout, and a message the founder typed is a
     `UserMessage` it files after the listener was made (`rollout.typed`).
+
+    `offset` and `since` make it at an earlier moment: the size the transcript had then, and the time.
     """
 
-    def __init__(self, transcript_path: str, after_the_turn: bool = False) -> None:
+    def __init__(self, transcript_path: str, after_the_turn: bool = False, *,
+                 offset: int | None = None, since: float | None = None) -> None:
         self._path = Path(transcript_path) if transcript_path else None
-        self._offset = self._size()
+        self._offset = self._size() if offset is None else offset
         self._heard = False
         self._after_the_turn = after_the_turn
-        self._since = time.time()
+        self._since = time.time() if since is None else since
 
     def _size(self) -> int:
         try:
