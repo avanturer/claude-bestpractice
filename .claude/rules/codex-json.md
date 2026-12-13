@@ -64,9 +64,18 @@ a merge ran, what an agent answered. `apply_patch` for the lint after an edit: C
 PostToolBatch. `wait_agent` both names for an agent's reply. No `if` in Codex, so it starts on
 every shell line and leaves before any git when the line runs no `gh pr`.
 
-## SubagentStart: subagent-brief, 15 s
+## SubagentStart: subagent-brief, 60 s
 
 The brief and the founder's words to every agent. Codex lets it add context, not stop the agent.
+Codex has no WorktreeCreate: here the tree of a role whose definition says `isolation: worktree` is
+made (card 0286), waiting up to `worktree.HOOK_WAIT_SECONDS` for the clone's tree lock, hence the
+60 s WorktreeCreate has on Claude Code.
+
+## SubagentStop: subagent-brief, 60 s
+
+The one event that carries an agent's last message on Codex: an `independent-reviewer`'s verdict
+is recorded from it, and the agent's tree removed when it left nothing there (`git worktree
+remove`, hence the time). Silent: a block would send the agent on.
 
 ## PreCompact: checkpoint, 60 s
 
@@ -82,5 +91,5 @@ answer after the turn.
 
 ## Later
 
-PermissionRequest (card 0283), SessionEnd (0281, Codex clamps it to 3 s, no `onFailure`),
-SubagentStop (0286) are added by their cards, each with its section here.
+PermissionRequest (card 0283), SessionEnd (0281, Codex clamps it to 3 s, no `onFailure`) are
+added by their cards, each with its section here.

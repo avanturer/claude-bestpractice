@@ -167,6 +167,50 @@ def _agents_of(root: Path) -> list[Path]:
 
 
 # ---------------------------------------------------------------------------------------------
+# Codex's roles (card 0286). Codex names an agent by its role alone (`implementer`), defined by the
+# TOMLs `tools/codex_agents.py` writes off this plugin's own definitions, plus the built-in explorer
+# it overrides read-only. Codex holds no agent to a TOML's `sandbox_mode` (measured, 0.177.4), so
+# `pre-tool` holds these roles to what their definitions say, read here.
+
+PLUGIN_AGENTS = Path(__file__).resolve().parents[2] / "agents"
+# The built-ins `tools/codex_agents.py` overrides with a read-only role of the plugin's.
+CODEX_READ_ONLY_BUILTINS = frozenset({"explorer"})
+# What `tools/codex_agents.py` reads a role that writes files by, as it does.
+FILE_WRITING_TOOLS = frozenset({"Write", "Edit", "NotebookEdit"})
+_ISOLATED = re.compile(r"^isolation\s*:\s*[\"']?worktree[\"']?\s*$", re.M)
+
+
+def _plugins_role(kind: str) -> str:
+    """The frontmatter of the plugin's own definition of the Codex role `kind`, or "" for none."""
+    name = (kind or "").strip().rsplit(":", 1)[-1]
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        return ""
+    try:
+        return _frontmatter((PLUGIN_AGENTS / f"{name}.md").read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return ""
+
+
+def works_in_a_tree(kind: str) -> bool:
+    """Whether the plugin's role `kind` works in a tree of its own: its definition says
+    `isolation: worktree`, which Claude Code acts on and Codex cannot."""
+    return bool(_ISOLATED.search(_plugins_role(kind)))
+
+
+def writes_nothing(kind: str) -> bool:
+    """Whether the Codex role `kind` is one of the plugin's read-only roles: the explorer it
+    overrides, or a definition naming its tools and none that writes a file."""
+    if (kind or "").strip().rsplit(":", 1)[-1] in CODEX_READ_ONLY_BUILTINS:
+        return True
+    match = _TOOLS_LINE.search(_plugins_role(kind))
+    if not match:
+        return False
+    named = {name.strip().strip("\"'[]-") for name in
+             (match["inline"] + "," + ",".join(match["listed"].splitlines())).split(",")}
+    return not named & FILE_WRITING_TOOLS
+
+
+# ---------------------------------------------------------------------------------------------
 # How each spawn stands, read off the chat's transcript.
 
 # Measured on Claude Code 2.1.322. A spawn is an assistant `tool_use` of `Agent`; its result is

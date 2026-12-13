@@ -36,7 +36,7 @@ _upgrade.handover(Path(__file__))
 import json  # noqa: E402
 import re  # noqa: E402
 
-from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, patch, plan, projectfiles, pullrequest, pwsh, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, patch, plan, projectfiles, pullrequest, pwsh, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
 from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError  # noqa: E402
 
@@ -2390,6 +2390,60 @@ def what_it_writes(call: Call) -> None:
     call.writing_now = writing_now
 
 
+def _an_agents_refusal(role: str, tree: Path | None, written: Path) -> str:
+    """Why a Codex agent may not write `written`: its role writes nothing, or it is outside the
+    agent's own `tree`."""
+    if tree is None:
+        return (f"claude-bestpractice: an {role} writes nothing, and this call writes {written}. "
+                "Report what you found to the session that started you; it makes the change.")
+    return (f"claude-bestpractice: this {role or 'agent'} works in its own tree, {tree}, and this call "
+            f"writes {written}, outside it.\n  Pass {tree} as the shell call's workdir and write by "
+            "absolute path there; the session that started you merges your branch.")
+
+
+# What a git line writes besides a working tree: the index and the branch.
+_GIT_REPOSITORY_WRITES = frozenset({"add", "commit"})
+
+
+def _git_writes_in(command: str, cwd: Path) -> list[Path]:
+    """The trees a git line writes into, its index and branch included: where each git command runs
+    (`-C`, else the directory it stands in) when it changes a tree or commits there."""
+    scannable = _QUOTED.sub(lambda m: " " * len(m.group(0)), command)
+    out: list[Path] = []
+    for segment, literal, here, _start in _segments_with_cwd(scannable, cwd, command):
+        if not _GIT_VERB.search(segment):
+            continue
+        for argv in _commands_in(literal):
+            pointed, verb, args = gitpolicy.split_git(_launched(argv, "git"))
+            if verb in _GIT_REPOSITORY_WRITES or (verb in GIT_TREE_VERBS and not _only_reads(verb, args)):
+                out += [tree for tree in (_resolve(here, base) for base in pointed or ["."]) if tree]
+    return out
+
+
+def an_agents_writes(call: Call) -> None:
+    """Card 0286: Codex holds no agent to its TOML's `sandbox_mode` (measured) and makes no tree for
+    one, so the plugin does. A read-only role (`subagents.writes_nothing`) is refused every write; an
+    agent SubagentStart made a tree for is refused a write in any repository outside that tree.
+    Writes as the rules below read them, and the trees a git line changes: `git commit` run in the
+    chat's directory commits there. A scratch file outside every repository is no one's work."""
+    ctx, event, rec = call.ctx, call.event, call.rec
+    if not (hookio.codex() and event.agent_id):
+        return
+    command = str(call.ti.get("command", "")) if event.tool_name == "Bash" else ""
+    written = list(call.absolute) + (_git_writes_in(command, call.session_cwd) if command else [])
+    if not written and event.tool_name not in WRITE_TOOLS:
+        return
+    if subagents.writes_nothing(event.agent_type):
+        deny(ctx, rec, _an_agents_refusal(event.agent_type, None, written[0] if written else
+                                          Path(str(call.ti.get("file_path") or "a file"))))
+    tree = worktree.an_agents_tree(ctx.common_dir, event.agent_id)
+    if tree is None:
+        return
+    for path in written:
+        if not _within_dir(path, tree) and hookio.tree_of(str(path)):
+            deny(ctx, rec, _an_agents_refusal(event.agent_type, tree, path))
+
+
 def _where_it_lands(ctx, session_cwd: Path, raw: str) -> tuple[list[Path], str]:
     resolved_target = _resolve(session_cwd, raw)
     absolute = [resolved_target] if resolved_target else []
@@ -3518,6 +3572,7 @@ RULES = (
     claude_on_a_shell_line,
     the_session,
     what_it_writes,
+    an_agents_writes,
     touch_the_record,
     ceiling,
     pull_requests,
