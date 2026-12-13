@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.8.3
+
+- The Stop gate keeps the main session's prompt cache warm while its agents work (decision 0207). A Stop it lets end with exit 0 (under lite too) while an agent of the chat still runs, over a context of 150k or more, waits in 60-second steps and at 55 minutes wakes the session with one line: "Prompt-cache keep-alive: N agents still running. Do nothing — no tool calls; one short line in <language>, end the turn." It ends at once, silently, when the founder or the session is heard (an older wait of the chat with it), when the chat's Claude Code is gone, under Codex, in a `claude -p`, where the plugin stands down, and after 4 wakes in a row. Real City, 13.12: four waits of over an hour re-wrote ~400k of cache each, $26, 30% of the main session's spend; a wake costs ~$0.1-0.34. `plugin/bin/evidence-gate-after-the-turn`, `keepalive`, `quick`; no new hook entry.
+- The plugin's held global settings win on every session start (decision 0117 amended; the founder: «наш плагин должен иметь самую высокую политику»). A value set since the plugin wrote it (`/effort`, a hand edit) is written back and said once with the value it replaced, instead of kept. A per-model `modelSettings.<model>` `autoCompactWindow` / `maxEffortLevel` in a held file goes to the top-level value: in Real City a Fable 600000 beat 400000 for a whole chat. A project's settings are only reported, never written; `model` is not held; rollback restores and stops as before. `globalsettings`; no repair: the held record keeps its format and the next start writes back.
+- Not measured: whether the entry's "claude-bestpractice: verifying" status stays on screen during the wait.
+- Nothing to repair: the wake count is a new Tier B file per chat (`keepalive/<chat>`).
+
 ## v3.8.1
 
 - The line a first write to a risky path was told when nothing was frozen ("bestpractice:planner before the code", #428) is gone: in the Real City chat it fired 7 times, 7 false (`route`, `session` in game paths), and went to implementers, which cannot start a planner (decision 0172 amended). The planner-first rule stays advisory in the style and `founder-defaults`; `mergecheck._RISKY_WORDS` and the full profile's merge gate are unchanged. Repair `0087-drop-the-risky-path-notes` removes Tier B `risky-writes/`, where the line kept which trees it had told.

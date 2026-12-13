@@ -66,6 +66,71 @@ def batch_without_an_edit(raw: dict[str, Any]) -> bool:
                    for call in (calls if isinstance(calls, list) else []))
 
 
+# What a Stop's `background_tasks` lists that reports back, and the statuses of one still at it: the evidence gate's
+# `_REPORTS_BACK` and `subagents.UNDER_WAY`, spelled again here so neither loads; a test holds them equal.
+AGENT_KINDS = frozenset({"subagent", "workflow", "cloud session"})
+UNDER_WAY = frozenset({"running", "pending", "in_progress", "starting", "queued"})
+# The context the keep-alive waits for (`keepalive`): under it a cold re-read costs too little to bother.
+KEEP_WARM_FLOOR = 150_000
+# How much of the transcript's end is read for its last request.
+TAIL_BYTES = 4 * 1024 * 1024
+
+
+def agents_running(raw: dict[str, Any]) -> int:
+    """How many of this chat's agents the Stop says are still at work: agent kinds only, never a shell, which
+    may never end (the evidence gate's `_agents_at_work`)."""
+    tasks = raw.get("background_tasks")
+    return sum(1 for task in (tasks if isinstance(tasks, list) else [])
+               if isinstance(task, dict) and str(task.get("type") or "").strip().lower() in AGENT_KINDS
+               and str(task.get("status") or "").strip().lower() in UNDER_WAY)
+
+
+def tail_lines(path: str, size: int = TAIL_BYTES) -> list[str]:
+    """The whole lines in the last `size` bytes of `path`, oldest first; [] where it cannot be read."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            end = handle.tell()
+            handle.seek(max(0, end - size))
+            text = handle.read(size)
+    except (OSError, TypeError, ValueError):
+        return []
+    lines = text.decode("utf-8", "replace").split("\n")
+    return lines[1:] if end > size else lines
+
+
+def context_of(path: str) -> int:
+    """The context of the chat's last request: input + cache writes + cache reads of the transcript's last
+    main-thread assistant row (`spend.Turn.context`); 0 where the tail holds none."""
+    for line in reversed(tail_lines(path)):
+        usage = _main_usage(line) if '"usage"' in line else None
+        if usage is not None:
+            return sum(value for value in (usage.get(key) for key in (
+                "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+                if isinstance(value, int) and value > 0)
+    return 0
+
+
+def _main_usage(line: str) -> dict | None:
+    """The `usage` of a main-thread reply the model made (not one the harness wrote, `<synthetic>`), or None."""
+    row = _loads(line)
+    message = row.get("message") if isinstance(row, dict) else None
+    if not isinstance(message, dict) or row.get("type") != "assistant" or row.get("isSidechain") \
+            or str(message.get("model") or "").startswith("<"):
+        return None
+    usage = message.get("usage")
+    return usage if isinstance(usage, dict) else None
+
+
+def worth_keeping_warm(raw: dict[str, Any]) -> int:
+    """The agents a Stop waits on when its chat's prompt cache is worth keeping warm, else 0: at least one
+    agent still running and a context of `KEEP_WARM_FLOOR` or more. Under Codex, 0."""
+    if codex():
+        return 0
+    running = agents_running(raw)
+    return running if running and context_of(str(raw.get("transcript_path") or "")) >= KEEP_WARM_FLOOR else 0
+
+
 def a_lite_turn_with_no_tree_to_put_away(raw: dict[str, Any]) -> bool:
     """A Stop in a clone running lite, by a chat with no agent tree of its own on disk. The lite Stop judges
     nothing; what a turn still owes there is its spent agents' trees (decision 0077), and with one recorded

@@ -106,5 +106,9 @@ and the run their message would have stopped (#277) never heard one. A refusal o
 a question wakes the session (exit 2); a message from the founder, or the session
 at work again, stops the run. An hour, because nobody waits on it now.
 
+The hour also bounds the prompt-cache keep-alive (decision 0207): a turn let end in silence
+while the chat's agents work over a large context waits up to 55 minutes in this process and
+wakes the session with one line. Its `statusMessage` may show for that wait; not measured.
+
 A `claude -p` whose process ends with its turn stops this hook with it: its finish
 is judged where it lands instead, since a merge needs a green run (decision 0046).
