@@ -7,10 +7,12 @@ the plugin holds, and nothing else in the file is touched. Only on the founder's
 account `gh` files as owns `defects.REPORT_REPO`. Anyone else who installs the plugin keeps their
 settings as they are.
 
-THE FIRST APPLY on a file writes every owned value over whatever was there, and keeps what was
-there for `rollback`: the founder asked for the plugin to set these, in those words. AFTERWARDS a
-value somebody set since the plugin wrote it — `/effort` saves itself here, and so do the
-founder's own edits — is kept and said once, never overwritten; a key removed is put back. After
+EVERY APPLY writes every owned value over whatever is there, and the first keeps what was there for
+`rollback`: the founder asked for the plugin's values to win ("наш плагин должен иметь самую
+высокую политику"). A value somebody set since — `/effort`, a hand edit, a per-model
+`modelSettings.<model>.autoCompactWindow` or `maxEffortLevel` that beats the top-level one — is
+written back and said once with the value it replaced; a key removed is put back. A project's own
+settings, which the founder commits, are never written: what beats a held key there is said. After
 a rollback nothing is applied again.
 
 The record of a file lives beside it (`HELD`), not in the plugin's data directory, which an
@@ -51,10 +53,12 @@ OWNED: dict[str, object] = {
     "env.CLAUDE_CODE_SUBAGENT_MODEL": "opus",
     "env.CLAUDE_CODE_SUBAGENT_EFFORT": "high",
 }
-# Keys that, set in a project's settings or per model, beat an owned one where Claude Code reads
-# them: said, never written.
+# Keys that, set in a project's settings, beat an owned one where Claude Code reads them: said,
+# never written (the project's files are the founder's).
 _OVERRIDES = ("autoCompactWindow", "maxEffortLevel", "effortLevel")
-_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2")
+# Top-level owned keys a `modelSettings.<model>` entry in a held file beats for that model: held
+# there too, at the top-level value, wherever one is set.
+_PER_MODEL = ("autoCompactWindow", "maxEffortLevel")
 
 HELD = "claude-bestpractice-held.json"
 LOCK = "claude-bestpractice-held.lock"
@@ -70,7 +74,7 @@ class Applied:
     """What one apply did, and what is new to say about it."""
 
     changed: list[str] = field(default_factory=list)
-    kept: list[tuple[str, object]] = field(default_factory=list)
+    put_back: list[tuple[str, object]] = field(default_factory=list)
     unreadable: list[str] = field(default_factory=list)
     unwritable: list[str] = field(default_factory=list)
     overridden: list[str] = field(default_factory=list)
@@ -180,13 +184,16 @@ def _write_due(path: Path, text: str, settings: dict, first: bool, record: dict,
     after it as one "set since", and the defaults never landed."""
     held = path.parent / HELD
     for _ in range(_RETRIES):
-        due = _due(settings, first, record, applied)
+        put_back: list[tuple[str, object]] = []
+        due = _due(settings, first, record, put_back)
         if not due:
             return _NOTHING_DUE
         record["pending"] = first
         store.write_json(held, record)
         if _replace_if_unmoved(path, text, settings):
             applied.changed += [key for key in due if key not in applied.changed]
+            for key, value in put_back:  # said once the write landed, once per value
+                _say(record, applied.put_back, f"put back {key}", (key, value), value)
             return _WROTE
         text, again = _read(path)
         if again is None:
@@ -195,20 +202,31 @@ def _write_due(path: Path, text: str, settings: dict, first: bool, record: dict,
     return _LOST
 
 
-def _due(settings: dict, first: bool, record: dict, applied: Applied) -> list[str]:
-    """The owned keys `settings` is given now, the value each had kept in `record["before"]`."""
+def _due(settings: dict, first: bool, record: dict, put_back: list) -> list[str]:
+    """The held keys `settings` is given now, the value each had kept in `record["before"]`. A
+    value set since the plugin wrote is put on `put_back`; one still as an older release wrote it
+    moves silently."""
     changed, written = [], record.get("written") or {}
-    for key, want in OWNED.items():
+    for key, want in _held(settings):
         found, value = _get(settings, key)
         if found and value == want:
             continue
-        if first or not found or written.get(key) == value:
-            record["before"].setdefault(key, {"value": value} if found else {})
-            _set(settings, key, want)
-            changed.append(key)
-        else:
-            _say(record, applied.kept, key, (key, value), value)
+        record["before"].setdefault(key, {"value": value} if found else {})
+        _set(settings, key, want)
+        changed.append(key)
+        if found and not first and written.get(key) != value:
+            put_back.append((key, value))
     return changed
+
+
+def _held(settings: dict) -> list[tuple[str, object]]:
+    """Every key held in `settings`, with its value: `OWNED`, and each per-model key set there
+    that would beat an owned top-level one."""
+    models = settings.get("modelSettings")
+    per_model = [(f"modelSettings.{model}.{key}", OWNED[key])
+                 for model, entry in (models.items() if isinstance(models, dict) else ())
+                 if isinstance(entry, dict) for key in _PER_MODEL if key in entry]
+    return [*OWNED.items(), *((key, want) for key, want in per_model if key not in OWNED)]
 
 
 def _say(record: dict, into: list, key: str, item: object, value: object = True) -> None:
@@ -220,18 +238,13 @@ def _say(record: dict, into: list, key: str, item: object, value: object = True)
 
 
 def _say_model(record: dict, applied: Applied, settings: dict) -> None:
-    """The model new chats open on, once per value, and the per-model keys that replace a held
-    top-level one for that model."""
+    """The model new chats open on, once per value."""
     named = settings.get("model")
     model = named if isinstance(named, str) else ""
     said = record.setdefault("said", {})
     if model not in QUIET_MODELS and said.get("model") != model:
         applied.model = model
     said["model"] = model
-    for key in (f"modelSettings.{m}.{k}" for m in _MODELS for k in ("autoCompactWindow", "maxEffortLevel")):
-        found, value = _get(settings, key)
-        if found:
-            _say(record, applied.overridden, key, key, value)
 
 
 def _project_overrides(project: Path | None) -> list[str]:
@@ -307,11 +320,13 @@ def _restore(path: Path, text: str, settings: dict, before: dict) -> bool:
 def line(applied: Applied) -> str:
     """The session start's lines about the global settings, empty when nothing is new."""
     lines = []
-    if applied.changed:
-        lines.append(f"global settings: the plugin set {', '.join(applied.changed)} in "
+    put_back = {key for key, _ in applied.put_back}
+    first = [key for key in applied.changed if key not in put_back]
+    if first:
+        lines.append(f"global settings: the plugin set {', '.join(first)} in "
                      "~/.claude/settings.json; `claude-bp settings rollback` restores what was there.")
-    lines += [f"global settings: kept {key}={json.dumps(value)}, set since the plugin wrote "
-              f"{json.dumps(OWNED[key])}." for key, value in applied.kept]
+    lines += [f"global settings: put back {key}={json.dumps(_want(key))} over {json.dumps(value)} "
+              "set since: the plugin's values win (decision 0117)." for key, value in applied.put_back]
     if applied.overridden:
         lines.append("global settings: these beat the plugin's where Claude Code reads them: "
                      f"{', '.join(applied.overridden)}.")
@@ -323,6 +338,11 @@ def line(applied: Applied) -> str:
     lines += [f"global settings: {path} could not be written; the next start tries again."
               for path in applied.unwritable]
     return "".join(f"\n{text}" for text in lines)
+
+
+def _want(key: str) -> object:
+    """The plugin's value for a held key, a per-model one at its top-level key's."""
+    return OWNED[key] if key in OWNED else OWNED[key.rsplit(".", 1)[-1]]
 
 
 def _read(path: Path) -> tuple[str, dict | None]:
