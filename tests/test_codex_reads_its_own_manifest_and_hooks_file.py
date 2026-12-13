@@ -4,7 +4,8 @@ reads the ones it always read.
 Codex 0.177.4 looks for `plugin/.codex-plugin/plugin.json` before `.claude-plugin/plugin.json`, so the
 two manifests sit side by side. It parses a hooks file with `deny_unknown_fields`: Claude's
 `hooks.json` (top-level `modules`, handler keys `once`, `asyncRewake`, `rewakeMessage`, `if`) is
-refused whole, so Codex reads `hooks/codex.json`, which its manifest names. Every command there passes
+refused whole, so Codex runs `hooks/codex.json`: the installer writes each of its handlers into
+CODEX_HOME/hooks.json as a user hook (the manifest registers none). Every command there passes
 `--host=codex`, which is how a gate learns whom it answers. On Windows Codex runs each hook as
 `powershell.exe -NoProfile -Command <commandWindows>`, where only `& "<path>.cmd"` starts one
 (measured: an extensionless path, or a `.cmd` without `&`, runs nothing and the call goes on).
@@ -83,7 +84,8 @@ def codex_manifest() -> dict:
 
 
 def codex_hooks_path() -> Path:
-    return (PLUGIN / codex_manifest()["hooks"]).resolve()
+    """The template of the user hooks the installer writes into CODEX_HOME/hooks.json."""
+    return (PLUGIN / "hooks" / "codex.json").resolve()
 
 
 def codex_hooks() -> dict:
@@ -118,7 +120,6 @@ class TestEachHostReadsItsOwnFiles(unittest.TestCase):
                 with self.subTest(key=key, path=path):
                     self.assertTrue(path.startswith("./"), "Codex ignores a path not under ./")
                     self.assertTrue((PLUGIN / path).exists())
-        self.assertIsInstance(manifest["hooks"], str)
 
     def test_codex_reads_its_hooks_file_and_claude_code_reads_its_own(self):
         self.assertTrue(codex_hooks_path().is_file())

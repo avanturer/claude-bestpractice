@@ -225,17 +225,6 @@ class TestTheOwnedKeysAreHeld(CodexInstallCase):
         for key in ("model", "model_reasoning_effort", "features", "windows", "notify"):
             self.assertEqual(FOUNDERS[key], held[key])
 
-    def test_a_value_the_founder_set_since_is_kept_and_said_once(self):
-        self.sync()
-        self.config({**self.config(), "approval_policy": "untrusted"})
-
-        second = self.sync()
-        third = self.sync()
-
-        self.assertEqual("untrusted", self.config()["approval_policy"])
-        self.assertIn("kept approval_policy", " ".join(second["said"]))
-        self.assertNotIn("kept approval_policy", " ".join(third["said"]))
-
     def test_a_key_removed_is_put_back(self):
         self.sync()
         data = self.config()

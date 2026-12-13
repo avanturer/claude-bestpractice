@@ -13,8 +13,10 @@ JSON-RPC lines, as its own settings screen does:
   config/value/write {keyPath: "projects", mergeStrategy: "upsert",
                       value: {<path>: {trust_level: "trusted"}}} for each repository named.
 
-Only keys that start `bestpractice@claude-bestpractice:` are touched: another plugin's hooks, and
-the founder's own, are the founder's call. Writes come after every read, hooks before projects, so
+Only our hooks are touched: the gates the installer writes into `<CODEX_HOME>/hooks.json`, known by
+their command naming the launcher (`launched`), and the plugin's own keys, which start
+`bestpractice@claude-bestpractice:` and which a Codex still holding a copy that registers its hooks
+runs. Another plugin's hooks, and the founder's own, are the founder's call. Writes come after every read, hooks before projects, so
 a codex that is missing, does not answer within `CALL_TIMEOUT`, or refuses a read leaves the
 config as it was; `said` tells what was done and what was not. Which repositories to trust and
 when to run is the installer's and the self-update's.
@@ -37,6 +39,11 @@ from . import MARKETPLACE, PLUGIN, hostos, selfupdate
 
 CALL_TIMEOUT = selfupdate.CALL_TIMEOUT
 OURS = f"{PLUGIN}@{MARKETPLACE}:"
+# The launcher every user hook of ours runs, in the plugin's data directory, and the two forms of its
+# command: hooks/list answers `command`, or on Windows `commandWindows` in its place.
+LAUNCHER = "codex-gate"
+LAUNCHER_DIR = f"plugins/data/{PLUGIN}-{MARKETPLACE}"
+_LAUNCHED = re.compile(r'^(?:& )?"(?P<path>[^"]+)" [a-z][a-z-]* --host=codex$')
 # Where the Windows app names the CLI it ships (WindowsApps, not on PATH): an MCP server's env.
 _CLI_PATH = re.compile(r"""^\s*CODEX_CLI_PATH\s*=\s*(?:'([^'\n]*)'|("(?:[^"\\\n]|\\.)*"))""", re.M)
 
@@ -65,6 +72,28 @@ def _app_cli_path(home: Path | None) -> str:
         return ""
 
 
+def launched(command: object) -> bool:
+    """Whether a hook's command runs a gate through our launcher, in either form."""
+    found = _LAUNCHED.match(command) if isinstance(command, str) else None
+    path = found["path"].replace("\\", "/") if found else ""
+    return path.endswith((f"/{LAUNCHER_DIR}/{LAUNCHER}", f"/{LAUNCHER_DIR}/{LAUNCHER}.cmd"))
+
+
+def listed(codex: str, cwds: list[Path], timeout: float = CALL_TIMEOUT) -> list[dict]:
+    """Every hook Codex lists for `cwds`, as hooks/list answers it; NoAnswer where it does not."""
+    try:
+        server = _Server(codex, timeout)
+    except OSError as exc:
+        raise NoAnswer(f"could not start {codex} app-server ({exc})") from exc
+    try:
+        server.call("initialize", {"clientInfo": {"name": PLUGIN, "title": PLUGIN, "version": "0"},
+                                   "capabilities": {"experimentalApi": True}})
+        server.notify("initialized")
+        return _hooks(server.call("hooks/list", {"cwds": [str(cwd) for cwd in cwds]}))
+    finally:
+        server.end()
+
+
 def project_key(repo: Path) -> str:
     """The key Codex looks a project up by: the path, lowercased on Windows, as Codex does."""
     path = hostos.realpath(repo)
@@ -90,8 +119,7 @@ def trust(repos: list[Path], codex: str | None = None, timeout: float = CALL_TIM
         server.call("initialize", {"clientInfo": {"name": PLUGIN, "title": PLUGIN, "version": "0"},
                                    "capabilities": {"experimentalApi": True}})
         server.notify("initialized")
-        listed = server.call("hooks/list", {"cwds": [str(repo) for repo in repos]})
-        stale = _stale(listed)
+        stale = _stale(server.call("hooks/list", {"cwds": [str(repo) for repo in repos]}))
         if stale:
             server.call("config/value/write", {"keyPath": "hooks.state", "mergeStrategy": "upsert",
                                                "value": stale})
@@ -109,10 +137,11 @@ def trust(repos: list[Path], codex: str | None = None, timeout: float = CALL_TIM
         server.end()
 
 
-def _stale(listed: object) -> dict:
+def _stale(answer: object) -> dict:
     """Our hooks Codex does not trust at their current hash, as the hooks.state upsert names them."""
-    return {hook["key"]: {"trusted_hash": hook["currentHash"]} for hook in _hooks(listed)
-            if str(hook.get("key", "")).startswith(OURS) and isinstance(hook.get("currentHash"), str)
+    return {hook["key"]: {"trusted_hash": hook["currentHash"]} for hook in _hooks(answer)
+            if (str(hook.get("key", "")).startswith(OURS) or launched(hook.get("command")))
+            and isinstance(hook.get("currentHash"), str)
             and hook["currentHash"] and str(hook.get("trustStatus", "")).lower() != "trusted"}
 
 

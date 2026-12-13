@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.8.2
+
+- **After this update, run `claude-bp codex install` once on each machine with Codex.** The 3.8.1 updater runs the old code, which cannot write the user hooks; a Claude Code session start on that machine does it too, once per version. A Codex chat open from before needs one restart, the last one ever: it holds the old plugin hooks.
+- Codex gates are user hooks (decision 0208): an update made every open Codex chat refuse every tool call until Codex restarted, as Codex trusts a plugin's hooks by a hash of the whole plugin directory. Every sync now writes each handler of `plugin/hooks/codex.json` into `<CODEX_HOME>/hooks.json`, after the founder's own entries, its command calling one launcher (`plugins/data/bestpractice-claude-bestpractice/codex-gate` and `.cmd`) that runs `bin/<gate>` of the version Codex loads, and trusts exactly those entries; Codex trusts them by declaration, which an update does not change. The Codex manifest registers no hook (`"hooks": {}`). A hooks.json that is not JSON is left as it is and the sync says so. `claude-bp codex remove` takes our entries and their trust out. With the plugin removed in Codex, or an old copy registering its own hooks, the launcher exits 0 and runs nothing.
+- `claude-bp doctor --host=codex` checks the user hooks on the machine: present, trusted, and the version the launcher reaches.
+- Codex's held keys are the plugin's own: a value set by hand since is written back at the next sync, each put-back said once in one line (it was kept). `model_auto_compact_token_limit` is held at Claude Code's `autoCompactWindow` (400,000); `claude-bp codex remove` puts back what was there. Each Codex role carries its definition's compaction limit (implementer, planner 400,000; independent-reviewer, web-researcher 300,000).
+- Nothing to repair in Tier B: the first sync of 3.8.2 (`codexinstall.due`, once per version) moves a machine from the plugin hooks to the user hooks.
+
 ## v3.8.1
 
 - The line a first write to a risky path was told when nothing was frozen ("bestpractice:planner before the code", #428) is gone: in the Real City chat it fired 7 times, 7 false (`route`, `session` in game paths), and went to implementers, which cannot start a planner (decision 0172 amended). The planner-first rule stays advisory in the style and `founder-defaults`; `mergecheck._RISKY_WORDS` and the full profile's merge gate are unchanged. Repair `0087-drop-the-risky-path-notes` removes Tier B `risky-writes/`, where the line kept which trees it had told.

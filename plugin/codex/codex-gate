@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Codex runs every gate of this plugin through this file, named by CODEX_HOME/hooks.json.
+
+Codex trusts a hook of hooks.json by its declaration (event, matcher, handler with its command),
+and a plugin's own hooks by the hash of the whole plugin directory, which every update changes. So
+each gate is a user hook whose command names this launcher, which never changes, and the launcher
+runs `bin/<gate>` of the version Codex loads. The sync copies it into the plugin's data directory,
+which Codex's uninstall leaves, and it finds Codex's cache from its own place, not the environment.
+
+`codex-gate <gate> [args]`: the gate of the version Codex loads (`local` if there, else the highest
+by semver), with the environment Codex gives a plugin hook; stdin, stdout, stderr and the exit code
+are the gate's. No version installed, no such gate, or a version whose manifest registers hooks of
+its own (Codex runs those itself): exit 0 and no output, so a removed plugin never holds a call and
+no gate runs twice. `codex-gate --which`: the directory it runs gates from, or nothing and exit 1.
+Standard library only, and nothing of the plugin imported: the copy it would import may be gone.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+DATA = Path(__file__).resolve().parent
+CACHE = DATA.parent.parent / "cache" / "claude-bestpractice" / "bestpractice"
+# A directory name Codex takes as a version, and the semver it orders by (else by name).
+SEGMENT = re.compile(r"[A-Za-z0-9._+-]+")
+SEMVER = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?")
+GATE = re.compile(r"[a-z][a-z-]*")
+
+
+def _order(name: str) -> tuple:
+    """Semver over a name that is not one; a release over its pre-release."""
+    found = SEMVER.fullmatch(name)
+    if not found:
+        return (0, (), 0, name)
+    return (1, (int(found[1]), int(found[2]), int(found[3])), 0 if found[4] else 1, found[4] or "")
+
+
+def _registers_hooks(root: Path) -> bool:
+    """Whether the version's Codex manifest names hooks of its own, as older copies' do, or is unreadable."""
+    try:
+        manifest = json.loads((root / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    hooks = manifest.get("hooks") if isinstance(manifest, dict) else None
+    return bool(hooks.get("hooks")) if isinstance(hooks, dict) else bool(hooks)
+
+
+def loaded() -> Path | None:
+    """The version directory Codex loads, where its gates are ours to run."""
+    try:
+        names = [path.name for path in CACHE.iterdir()
+                 if path.is_dir() and SEGMENT.fullmatch(path.name) and path.name not in (".", "..")]
+    except OSError:
+        return None
+    if not names:
+        return None
+    root = CACHE / ("local" if "local" in names else max(names, key=_order))
+    return None if _registers_hooks(root) else root
+
+
+def main(argv: list[str]) -> int:
+    root = loaded()
+    if argv[:1] == ["--which"]:
+        if root is None:
+            return 1
+        print(root)
+        return 0
+    gate = root / "bin" / argv[0] if root is not None and argv and GATE.fullmatch(argv[0]) else None
+    if gate is None or not gate.is_file():
+        return 0
+    os.environ.update(CLAUDE_PLUGIN_ROOT=str(root), PLUGIN_ROOT=str(root),
+                      CLAUDE_PLUGIN_DATA=str(DATA), PLUGIN_DATA=str(DATA))
+    command = [sys.executable, str(gate), *argv[1:]]
+    if os.name == "nt":
+        return subprocess.run(command, check=False).returncode
+    os.execv(sys.executable, command)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

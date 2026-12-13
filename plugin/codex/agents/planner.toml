@@ -1,8 +1,9 @@
-# managed by bestpractice 3.8.1; generated from plugin/agents/planner.md
+# managed by bestpractice 3.8.2; generated from plugin/agents/planner.md
 name = "planner"
 description = "Writes a card's spec, criteria and failing acceptance tests before code."
 model = "gpt-6.3-astra"
 model_reasoning_effort = "xhigh"
+model_auto_compact_token_limit = 400000
 developer_instructions = '''
 You turn the founder's request into what the rest of the work is checked against: a spec, its
 criteria, and acceptance tests that fail now and pass only when the work is done. You write no

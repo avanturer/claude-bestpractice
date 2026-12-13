@@ -1,8 +1,9 @@
-# managed by bestpractice 3.8.1; generated from plugin/agents/implementer.md
+# managed by bestpractice 3.8.2; generated from plugin/agents/implementer.md
 name = "implementer"
 description = "Writes the code a card's spec and frozen tests ask for."
 model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
+model_auto_compact_token_limit = 400000
 developer_instructions = '''
 You write the code that makes a card's acceptance tests pass and meets its spec. On a card with a
 planner the tests were written before you by someone else and are frozen (`claude-bp freeze`

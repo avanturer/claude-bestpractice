@@ -32,3 +32,7 @@ have no counterpart. Spec, feature table and the card split: card 0270.
 
 ## Reopen only if
 Codex drops PreToolUse deny, or hook trust through its app-server.
+
+## Amended
+By 0208: on Codex the gates run as user hooks in `<CODEX_HOME>/hooks.json` through one launcher;
+the plugin's Codex manifest registers no hook.

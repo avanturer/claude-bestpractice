@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-3.8.1-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-3.8.2-black)](https://github.com/avanturer/claude-bestpractice/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -863,8 +863,11 @@ The same plugin serves OpenAI Codex 0.177 or later, on Windows and on Linux/WSL,
 `plugin/` tree (decision 0206). **Install is automatic:** `install.sh` / `install.ps1` finds `codex`
 and adds the plugin there too, and a Claude Code or Codex session start repeats it once per plugin
 version, so every update reaches Codex already trusted — no `/hooks` review, no click. That one step
-also trusts the hooks, copies the agents (planner, implementer, independent-reviewer,
-web-researcher, explorer) to `~/.codex/agents` and sets the sandbox and approval keys it owns.
+also writes the gates into `~/.codex/hooks.json` as user hooks and trusts them, copies the agents
+(planner, implementer, independent-reviewer, web-researcher, explorer) to `~/.codex/agents` and
+holds the sandbox, approval and compaction keys it owns (a hand edit of one is written back, and
+said). The gates' entries name one launcher that runs the version Codex loads, so an update never
+leaves an open Codex chat untrusted; `claude-bp codex remove` takes them out and lets the keys go.
 
 **Binding in Codex as in Claude Code:** the secret scan on `apply_patch` and shell writes, every
 pre-tool rule (protected paths, card before code, leases, other trees, push to trunk, the merge

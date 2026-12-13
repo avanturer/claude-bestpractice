@@ -1,6 +1,5 @@
 # Decisions
 
-- [0195] The empty-Poll guard waits while a script the session started this turn still runs — `.claude/decisions/0195-the-empty-poll-guard-waits-while-a-script-the-session-starte.md`
 - [0197] A clone runs lite or full, and lite keeps the orchestration and drops what costs time — `.claude/decisions/0197-a-clone-runs-lite-or-full-and-lite-keeps-the-orchestration-a.md`
 - [0198] The plugin forces its Orchestrator output style on every project's main session — `.claude/decisions/0198-the-plugin-forces-its-orchestrator-output-style-on-every-pro.md`
 - [0199] A chat is live in a repository while its project or an unfinished agent's tree is there — `.claude/decisions/0199-a-chat-is-live-in-a-repository-while-its-project-or-an-unfin.md`
@@ -11,4 +10,5 @@
 - [0204] Lite is the default profile, and full is a clone's explicit pin — `.claude/decisions/0204-lite-is-the-default-profile-and-full-is-a-clone-s-explicit-pin.md`
 - [0205] The style sends bulk reading to an agent again, and no gate holds the main session to it — `.claude/decisions/0205-the-style-sends-bulk-reading-to-an-agent-again-and-no-gate-h.md`
 - [0206] One plugin serves Claude Code and Codex — `.claude/decisions/0206-one-plugin-serves-claude-code-and-codex.md`
-- ... 169 older, see `.claude/decisions/`
+- [0208] On Codex the gates are user hooks that one launcher runs, not plugin hooks — `.claude/decisions/0208-on-codex-the-gates-are-user-hooks-that-one-launcher-runs-not.md`
+- ... 170 older, see `.claude/decisions/`

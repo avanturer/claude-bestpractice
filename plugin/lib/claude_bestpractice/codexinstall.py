@@ -1,32 +1,31 @@
 """The plugin goes into Codex, and stays there, with no click.
 
-Codex installs a plugin from a marketplace and runs its hooks only once they are trusted; it reads
-agent roles only from `<CODEX_HOME>/agents/*.toml`, and its approval settings only from
-`config.toml`. `sync` does each of those, in this order, as the founder would by hand:
+`sync` does, in this order, what the founder would by hand:
 
   codex plugin marketplace add <the source this copy came from>   (none named and Codex holds it: kept)
   codex plugin marketplace upgrade claude-bestpractice --json      (the self-update's run only)
   codex plugin add bestpractice@claude-bestpractice --json
   the owned config keys (`OWNED`) through the app-server's `config/batchWrite`;
-  `codextrust.trust`: our hooks at their current hash, and each repository as a project;
+  every handler of `plugin/hooks/codex.json` into `<CODEX_HOME>/hooks.json`, its command calling
+    the launcher `codex-gate` in the plugin's data directory; the founder's entries stay put;
+  `codextrust.trust`: those hooks at their current hash, and each repository as a project;
   the agent TOMLs of `plugin/codex/agents` into `<CODEX_HOME>/agents`, a file there replaced
     or removed only when its first line is our managed marker: a role of the founder's own is his.
 
-The owned keys are held as `globalsettings` holds Claude Code's: the first apply writes them and
-keeps what was there; afterwards a value somebody set since is kept and said once, a key removed is
-put back; `remove` puts back what the first apply found, and nothing is applied again until an
-explicit `install`. Every other key of `config.toml` (model, effort, context window,
-features.code_mode, windows.sandbox, notify, ...) is never read for writing and never written. The
-record lives beside `config.toml` (`HELD`), with the state of the last run (`STATE`).
+The gates are user hooks, and the manifest registers none: Codex trusts a plugin's hooks by the
+hash of the whole plugin directory, so an update left every open chat refusing every call; a user
+hook is trusted by its declaration, which an update never changes, and the launcher runs the
+gate of whichever version Codex loads.
 
-Triggers: `install.sh` and `install.ps1` run `claude-bp codex install` where codex is found; a
-session start of either host calls `start`, which runs `sync` in a process nobody waits on, at
-most once per plugin version (a run that ended failed again at the next start, one still running or
-killed after `RETRY`), only from a copy a CLI installed, never after `remove`. The self-update
-calls `update`: where the plugin went into Codex, `codex plugin marketplace upgrade` fetches the
-marketplace again before `plugin add`, and the trust follows in the same run, since any byte changed
-leaves every hook "modified" and skipped until trusted again. A running Codex thread keeps the
-version it loaded (no handover: Codex trusts by hash); the next one loads the new one, trusted.
+The owned keys are the plugin's: the first apply keeps what was there for `remove`; a value set by
+hand since is written back at every sync, each put-back said in one line. After `remove` nothing is
+applied until an explicit `install`. Every other key of `config.toml` is never written.
+
+Triggers: `install.sh` / `install.ps1` run `claude-bp codex install`; a session start of either
+host calls `start`, which runs `sync` in a process nobody waits on, at most once per plugin version
+(a failed run again at the next start, one still running or killed after `RETRY`), only from a copy
+a CLI installed, never after `remove`. The self-update calls `update`, which fetches the marketplace
+again before `plugin add`.
 """
 
 from __future__ import annotations
@@ -34,22 +33,25 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from . import MARKETPLACE, PLUGIN, __version__, codextrust, hostos, manifests, store, upgrade
+from . import MARKETPLACE, PLUGIN, __version__, codextrust, globalsettings, hostos, manifests, store, upgrade
 from .defects import REPORT_REPO
 
 CALL_TIMEOUT = codextrust.CALL_TIMEOUT
 PLUGIN_ID = f"{PLUGIN}@{MARKETPLACE}"
 # The keys this plugin holds in Codex's config.toml (D4): the OS sandbox stays on, an escalation
-# goes to Codex's own reviewer and to the PermissionRequest hook, never to the founder.
-OWNED: dict[str, str] = {
+# goes to Codex's own reviewer and to the PermissionRequest hook, never to the founder; the main
+# session compacts where Claude Code's does.
+OWNED: dict[str, object] = {
     "approval_policy": "on-request",
     "approvals_reviewer": "auto_review",
     "sandbox_mode": "workspace-write",
+    "model_auto_compact_token_limit": globalsettings.OWNED["autoCompactWindow"],
 }
 MARKER = f"# managed by {PLUGIN} "
 HELD = "claude-bestpractice-held.json"
@@ -57,6 +59,10 @@ STATE = "claude-bestpractice-install.json"
 NO_CODEX_INSTALL = "CLAUDE_BESTPRACTICE_NO_CODEX_INSTALL"
 RETRY = 6 * 3600
 AGENTS = Path(__file__).resolve().parents[2] / "codex" / "agents"
+TEMPLATE = Path(__file__).resolve().parents[2] / "hooks" / "codex.json"
+LAUNCHERS = tuple(Path(__file__).resolve().parents[2] / "codex" / name
+                  for name in (codextrust.LAUNCHER, f"{codextrust.LAUNCHER}.cmd"))
+_TEMPLATE_GATE = re.compile(r'^"\$\{CLAUDE_PLUGIN_ROOT\}/bin/(?P<gate>[a-z][a-z-]*)" --host=codex$')
 
 
 def codex_home(home: Path | None = None) -> Path:
@@ -96,17 +102,22 @@ def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
     if not codex:
         return {"codex": None, "ok": False, "steps": [], "hooks": [],
                 "said": ["codex: no codex on PATH (nor the app's CODEX_CLI_PATH); nothing installed"]}
+    # Read before `plugin add`: the copy this runs from may be Codex's cache, which it replaces.
+    shipped = _shipped()
     steps = _added(codex, origin, home, timeout, upgrade)
     said = [f"codex: {step['call']} -> {'ok' if step['exit'] == 0 else step['said'] or step['exit']}"
             for step in steps]
     held = hold(repos, codex, home, timeout, explicit)
     said += held["said"]
+    wired_ok, wired_said = write_user_hooks(home, shipped)
+    said.append(wired_said)
     trusted = codextrust.trust(repos, codex, timeout, home)
     said += _trust_said(trusted)
     agents_ok, agents_said = _agents(home)
     said.append(agents_said)
-    ok = _steps_ok(steps) and held["ok"] and trusted["ok"] and agents_ok
-    return {"codex": codex, "ok": ok, "steps": steps, "hooks": trusted["hooks"], "said": said}
+    ok = _steps_ok(steps) and held["ok"] and wired_ok and trusted["ok"] and agents_ok
+    return {"codex": codex, "ok": ok, "steps": steps, "hooks": trusted["hooks"], "put_back": held["put_back"],
+            "said": said}
 
 
 def _trust_said(trusted: dict) -> list[str]:
@@ -114,6 +125,142 @@ def _trust_said(trusted: dict) -> list[str]:
     return [trusted["said"]] + ([] if trusted["ok"] else [
         "codex: the plugin's hooks are not trusted, so Codex skips them; the next session start "
         "tries again (`claude-bp codex install` does it now)"])
+
+
+# ------------------------------------------------------------------------------- user hooks
+
+def data_dir(home: Path | None = None) -> Path:
+    """The plugin's data directory in Codex, which Codex's uninstall of the plugin leaves."""
+    return codex_home(home) / codextrust.LAUNCHER_DIR
+
+
+def launcher(home: Path | None = None) -> Path:
+    return data_dir(home) / codextrust.LAUNCHER
+
+
+def _shipped() -> tuple[dict, dict[str, bytes]] | str:
+    """The hooks template and the launcher files of this copy, or why they could not be read."""
+    try:
+        template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
+        return template, {path.name: path.read_bytes() for path in LAUNCHERS}
+    except (OSError, ValueError) as exc:
+        return f"{type(exc).__name__}: {exc}"
+
+
+def user_hooks(template: dict, path: Path) -> dict[str, list[dict]]:
+    """Each group of the template, by event, every handler's commands calling the launcher at `path`."""
+    out: dict[str, list[dict]] = {}
+    for event, groups in template["hooks"].items():
+        for group in groups:
+            handlers = []
+            for handler in group["hooks"]:
+                gate = _TEMPLATE_GATE.match(handler["command"])["gate"]
+                handlers.append({**handler, "command": f'"{path}" {gate} --host=codex',
+                                 "commandWindows": f'& "{path}.cmd" {gate} --host=codex'})
+            out.setdefault(event, []).append({**group, "hooks": handlers})
+    return out
+
+
+def _ours_group(group: object) -> bool:
+    """A group whose every handler runs a gate through our launcher."""
+    handlers = group.get("hooks") if isinstance(group, dict) else None
+    return isinstance(handlers, list) and bool(handlers) and all(
+        isinstance(handler, dict) and codextrust.launched(handler.get("command")) for handler in handlers)
+
+
+def _placed(data: dict, want: dict[str, list[dict]]) -> bool:
+    """`data`'s hooks with our groups replaced, in their places, by `want`'s: one left over
+    dropped, one more added after the founder's; an event only ours had and no longer has goes.
+    Whether anything changed."""
+    hooks = data.setdefault("hooks", {})
+    changed = False
+    for event in [*want, *(name for name in list(hooks) if name not in want)]:
+        groups = hooks.get(event, [])
+        if not isinstance(groups, list):
+            continue
+        left, placed = list(want.get(event, [])), []
+        for group in groups:
+            if not _ours_group(group):
+                placed.append(group)
+            elif left:
+                placed.append(left.pop(0))
+        placed += left
+        if placed == groups:
+            continue
+        changed = True
+        if placed:
+            hooks[event] = placed
+        else:
+            del hooks[event]
+    return changed
+
+
+def read_hooks_file(home: Path | None = None) -> tuple[Path, dict | None, str]:
+    """hooks.json, what it holds (empty where missing), and why it cannot be written to (None)."""
+    path = codex_home(home) / "hooks.json"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return path, {}, ""
+    except (OSError, UnicodeDecodeError) as exc:
+        return path, None, f"unreadable ({exc})"
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return path, None, f"not JSON ({exc})"
+    if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+        return path, None, "not a hooks file (no `hooks` object)"
+    return path, data, ""
+
+
+def write_user_hooks(home: Path | None, shipped: tuple[dict, dict[str, bytes]] | str) -> tuple[bool, str]:
+    """The launcher copied and every gate of the template in hooks.json, the founder's entries left
+    as they are; a hooks.json that does not parse is left byte for byte, and said."""
+    if isinstance(shipped, str):
+        return False, f"codex hooks.json: this copy's template or launcher unreadable ({shipped}); not written"
+    template, launchers = shipped
+    path, data, why = read_hooks_file(home)
+    if data is None:
+        return False, f"codex hooks.json: {path} {why}; left as it is, so no gate runs in Codex until it parses"
+    try:
+        for name, content in launchers.items():
+            there = data_dir(home) / name
+            with contextlib.suppress(OSError):
+                if there.read_bytes() == content:
+                    continue
+            store.atomic_write(there, content, mode=0o755)
+        if not _placed(data, user_hooks(template, launcher(home))):
+            return True, "codex hooks.json: the gates are there, up to date"
+        store.atomic_write(path, json.dumps(data, indent=2) + "\n", mode=0o644)
+    except OSError as exc:
+        return False, f"codex hooks.json: not written ({exc}); the next run tries again"
+    return True, f"codex hooks.json: the gates written as user hooks in {path}"
+
+
+def _our_places(data: dict) -> set[tuple[str, int, int]]:
+    """(event label, group, handler) of each handler of ours, as Codex's hook keys end."""
+    places = set()
+    for event, groups in (data.get("hooks") or {}).items():
+        label = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
+        for group_index, group in enumerate(groups if isinstance(groups, list) else []):
+            handlers = group.get("hooks") if isinstance(group, dict) else None
+            for index, handler in enumerate(handlers if isinstance(handlers, list) else []):
+                if isinstance(handler, dict) and codextrust.launched(handler.get("command")):
+                    places.add((label, group_index, index))
+    return places
+
+
+def _user_keys(path: Path, data: dict, state: dict) -> list[str]:
+    """The trust entries of `state` that name a handler of ours in hooks.json at `path`:
+    `<path>:<event label>:<group>:<handler>`, the path as Codex printed it."""
+    places, keys = _our_places(data), []
+    for key in state:
+        parts = key.rsplit(":", 3)
+        if len(parts) == 4 and parts[2].isdigit() and parts[3].isdigit() \
+                and (parts[1], int(parts[2]), int(parts[3])) in places \
+                and os.path.normcase(os.path.abspath(parts[0])) == os.path.normcase(os.path.abspath(path)):
+            keys.append(key)
+    return keys
 
 
 def _steps_ok(steps: list[dict]) -> bool:
@@ -238,9 +385,9 @@ def _held_path(home: Path | None) -> Path:
 def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float = CALL_TIMEOUT,
          explicit: bool = False) -> dict:
     """Write the owned keys where they are due, and note each project not yet trusted, which
-    `remove` takes back. Returns {"ok", "written", "kept", "said"}."""
+    `remove` takes back. Returns {"ok", "written", "put_back", "said"}."""
     path = _held_path(home)
-    done: dict = {"ok": False, "written": [], "kept": [], "said": []}
+    done: dict = {"ok": False, "written": [], "put_back": [], "said": []}
     try:
         with store.file_lock(path.with_suffix(".lock")):
             record = store.read_json(path, default={}) or {}
@@ -260,38 +407,39 @@ def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float
                         {"keyPath": key, "value": value, "mergeStrategy": "replace"}
                         for key, value in due.items()]})
             record["pending"], record["written"] = False, dict(OWNED)
+            record.pop("said", None)
             store.write_json(path, record)
     except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
         return {**done, "said": [f"codex settings: not applied ({exc}); the next run tries again"]}
-    return {**done, "ok": True, "written": list(due), "said": _held_said(due, done["kept"], home)}
+    return {**done, "ok": True, "written": list(due), "said": _held_said(due, done["put_back"], home)}
 
 
-def _held_said(due: dict[str, str], kept: list[tuple[str, object]], home: Path | None) -> list[str]:
-    said = [f"codex settings: set {', '.join(f'{k}={json.dumps(v)}' for k, v in due.items())} in "
+def _held_said(due: dict[str, object], put_back: list[tuple[str, object]], home: Path | None) -> list[str]:
+    """One line for the keys set, and one for each key written back over a hand edit."""
+    back = {key for key, _value in put_back}
+    set_now = {key: value for key, value in due.items() if key not in back}
+    said = [f"codex settings: set {', '.join(f'{k}={json.dumps(v)}' for k, v in set_now.items())} in "
             f"{codex_home(home) / 'config.toml'}; `claude-bp codex remove` restores what was there"] \
-        if due else []
-    return said + [f"codex settings: kept {key}={json.dumps(value)}, set since the plugin wrote "
-                   f"{json.dumps(OWNED[key])}" for key, value in kept]
+        if set_now else []
+    return said + [f"codex settings: put {key}={json.dumps(OWNED[key])} back over {json.dumps(value)}, set by "
+                   f"hand; the plugin holds it (`claude-bp codex remove` lets go)" for key, value in put_back]
 
 
-def _due(user: dict, record: dict, done: dict) -> dict[str, str]:
-    """The owned keys to write now, what each held before kept in `record["before"]`; a value
-    somebody set since the plugin wrote is put on `done["kept"]` once per value."""
+def _due(user: dict, record: dict, done: dict) -> dict[str, object]:
+    """The owned keys to write now, what each held before the first write kept in
+    `record["before"]`; a value set by hand since the plugin wrote it goes on `done["put_back"]`."""
     first = record.get("pending", True)
     before = record.setdefault("before", {})
     written = record.get("written") or {}
-    said = record.setdefault("said", {})
     due = {}
     for key, want in OWNED.items():
         found, value = key in user, user.get(key)
         if found and value == want:
             continue
-        if first or not found or written.get(key) == value:
-            before.setdefault(key, {"value": value} if found else {})
-            due[key] = want
-        elif said.get(key) != value:
-            said[key] = value
-            done["kept"].append((key, value))
+        before.setdefault(key, {"value": value} if found else {})
+        due[key] = want
+        if not first and found and key in written and value != written[key]:
+            done["put_back"].append((key, value))
     return due
 
 
@@ -322,31 +470,50 @@ def _opened(codex: str, timeout: float):
         server.end()
 
 
-def _release(codex: str, home: Path | None, timeout: float) -> list[str]:
+def _release(codex: str, home: Path | None, timeout: float) -> tuple[bool, list[str]]:
     """The owned keys back to what the first apply found, our hooks' trust and the projects this
-    plugin trusted taken out; after it nothing is applied until an explicit install."""
+    plugin trusted taken out, then our entries out of hooks.json; after it nothing is applied
+    until an explicit install. Whether it all went, and what it did."""
     path = _held_path(home)
+    hooks_path, data, why = read_hooks_file(home)
     try:
         with store.file_lock(path.with_suffix(".lock")):
             record = store.read_json(path, default={}) or {}
             with _opened(codex, timeout) as server:
-                edits = _release_edits(record, _user_layer(server.call("config/read", {"includeLayers": True})))
+                user = _user_layer(server.call("config/read", {"includeLayers": True}))
+                edits = _release_edits(record, user, hooks_path, data or {})
                 if edits:
                     server.call("config/batchWrite", {"edits": edits})
             store.write_json(path, {"rolled_back": True})
     except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
-        return [f"codex settings: not restored ({exc}); what was held is kept for the next remove"]
-    return [f"codex settings: restored {', '.join(record.get('before') or {}) or 'nothing held'}; "
-            f"{len(record.get('projects') or [])} project trust(s) and our hooks' trust taken out"]
+        return False, [f"codex settings: not restored ({exc}); what was held is kept for the next remove"]
+    said = f"codex settings: restored {', '.join(record.get('before') or {}) or 'nothing held'}; " \
+           f"{len(record.get('projects') or [])} project trust(s) and our hooks' trust taken out"
+    taken, line = _take_out_user_hooks(hooks_path, data, why)
+    return taken, [said, line]
 
 
-def _release_edits(record: dict, user: dict) -> list[dict]:
+def _take_out_user_hooks(path: Path, data: dict | None, why: str) -> tuple[bool, str]:
+    """Every entry of ours out of hooks.json, every other one left where it is."""
+    if data is None:
+        return False, f"codex hooks.json: {path} {why}; left as it is, our gates still in it"
+    try:
+        if _placed(data, {}):
+            store.atomic_write(path, json.dumps(data, indent=2) + "\n", mode=0o644)
+    except OSError as exc:
+        return False, f"codex hooks.json: our gates not taken out ({exc})"
+    return True, "codex hooks.json: our gates taken out, every other entry kept"
+
+
+def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> list[dict]:
     """The writes that undo what `record` holds: each owned key back to what was there (null
-    removes it), each trust of our hooks and each project this plugin trusted taken out."""
+    removes it), each trust of our hooks (read off hooks.json before our entries leave it, as
+    the keys are positional) and each project this plugin trusted taken out."""
     hooks = user.get("hooks") if isinstance(user.get("hooks"), dict) else {}
     state = hooks.get("state") if isinstance(hooks.get("state"), dict) else {}
+    ours = {key for key in state if key.startswith(codextrust.OURS)} | set(_user_keys(hooks_path, data, state))
     back = {key: was.get("value") for key, was in (record.get("before") or {}).items()}
-    back.update({f"hooks.state.{_quoted(key)}": None for key in state if key.startswith(codextrust.OURS)})
+    back.update({f"hooks.state.{_quoted(key)}": None for key in sorted(ours)})
     back.update({f"projects.{_quoted(key)}": None for key in record.get("projects") or []})
     return [{"keyPath": key, "value": value, "mergeStrategy": "replace"} for key, value in back.items()]
 
@@ -361,12 +528,13 @@ def remove(codex: str | None = None, home: Path | None = None, timeout: float = 
     if not codex:
         return {"codex": None, "ok": False, "said": [*said, "codex: no codex found; settings, trust "
                                                            "and the plugin left as they are"]}
-    said += _release(codex, home, timeout)
+    released, lines = _release(codex, home, timeout)
+    said += lines
     for argv in (["plugin", "remove", PLUGIN_ID, "--json"],
                  ["plugin", "marketplace", "remove", MARKETPLACE, "--json"]):
         step = _cli(codex, argv, timeout)
         said.append(f"codex: {step['call']} -> {'ok' if step['exit'] == 0 else step['said'] or step['exit']}")
-    return {"codex": codex, "ok": not any("not restored" in line for line in said), "said": said}
+    return {"codex": codex, "ok": released, "said": said}
 
 
 # --------------------------------------------------------------------------- runs and state
@@ -433,9 +601,10 @@ def start(repos: list[Path], home: Path | None = None) -> None:
 def run(repos: list[Path], home: Path | None = None, origin: str | None = None,
         explicit: bool = False, upgrade: bool = False) -> dict:
     """`sync`, and its outcome kept for `status` and told once at a later start. A self-update
-    (`upgrade`) that went through and found every hook already trusted brought nothing: kept, not told."""
+    (`upgrade`) that went through, found every hook already trusted and put no key back brought
+    nothing: kept, not told."""
     done = sync(repos, origin=origin, home=home, explicit=explicit, upgrade=upgrade)
-    quiet = upgrade and done["ok"] and not done["hooks"]
+    quiet = upgrade and done["ok"] and not done["hooks"] and not done.get("put_back")
     fields: dict = {"version": __version__, "ok": done["ok"], "finished_at": time.time(),
                     "said": done["said"], "told": quiet}
     if explicit:
@@ -484,6 +653,9 @@ def status(codex: str | None = None, home: Path | None = None, timeout: float = 
     target = codex_home(home) / "agents"
     ours = [path.stem for path in sorted(target.glob("*.toml")) if _ours(path)] if hostos.is_dir(target) else []
     lines.append(f"agents in {target}: {', '.join(ours) or 'none of ours'}")
+    hooks_path, data, why = read_hooks_file(home)
+    lines.append(f"gates in {hooks_path}: {why}" if data is None
+                 else f"gates in {hooks_path}: {len(_our_places(data))} user hook(s) of ours")
     lines.append(_settings_line(store.read_json(_held_path(home), default={}) or {}))
     return lines + _last_run(store.read_json(_state_path(home), default={}) or {})
 
@@ -494,8 +666,7 @@ def _settings_line(record: dict) -> str:
     if not record.get("written"):
         return "settings: none applied yet"
     held = ", ".join(f"{k}={json.dumps(v)}" for k, v in record["written"].items())
-    kept = ", ".join(f"{k}={json.dumps(v)}" for k, v in (record.get("said") or {}).items())
-    return f"settings held: {held}" + (f"; kept as set since: {kept}" if kept else "")
+    return f"settings held: {held}"
 
 
 def _last_run(state: dict) -> list[str]:

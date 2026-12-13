@@ -1,6 +1,6 @@
 {
   "name": "bestpractice",
-  "version": "3.8.1",
+  "version": "3.8.2",
   "description": "Enforcement, memory and parallel-session coordination for solo founders running several Claude Code and Codex sessions on one repository.",
   "keywords": [
     "hooks",
@@ -11,7 +11,7 @@
   ],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
-  "hooks": "./hooks/codex.json",
+  "hooks": {},
   "interface": {
     "displayName": "bestpractice",
     "shortDescription": "Gates, a shared board and evidence before done, for several sessions on one repository.",
