@@ -1580,12 +1580,12 @@ def check_sessions_see_each_other(repo: Path) -> Result:
 
     for name in ("doctor-peer-a", "doctor-peer-b"):
         event = json.dumps({"session_id": name, "cwd": str(repo), "hook_event_name": "SessionStart"})
-        # The trailing `exit` is load-bearing: a shell handed one simple command execs
-        # it in place, which would leave the hook's parent as this still-live process
-        # and reproduce nothing. A second statement forces the fork, so the wrapper is
-        # a real intermediate that is gone before liveness is asked about.
+        # A Python stands in for that shell: it starts the hook as a child and exits with it, so
+        # the hook's parent is a real intermediate that is gone before liveness is asked about.
+        # Not `sh`: Git for Windows puts only Git\cmd on PATH, where there is none (card 0294).
         subprocess.run(
-            ["sh", "-c", f'"{sys.executable}" "{BIN / "session-start"}"; exit 0'],
+            [sys.executable, "-c", "import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:]).returncode)",
+             sys.executable, str(BIN / "session-start")],
             input=event, capture_output=True, text=True, cwd=repo, timeout=60,
             env=gate_env(),
         )

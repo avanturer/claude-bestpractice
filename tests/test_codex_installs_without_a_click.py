@@ -77,6 +77,10 @@ elif args[:2] == ["plugin", "list"]:
 elif args[:2] == ["plugin", "remove"]:
     (here / "installed.json").write_text("[]", encoding="utf-8")
     print(json.dumps({"pluginId": args[2]}))
+elif args[:3] == ["plugin", "marketplace", "add"] and (here / "added-elsewhere").exists():
+    sys.stderr.write("Error: marketplace 'claude-bestpractice' is already added from a different source; "
+                     "remove it before adding this source\n")
+    sys.exit(1)
 elif args[:2] == ["plugin", "marketplace"]:
     print(json.dumps({"marketplaceName": "claude-bestpractice", "alreadyAdded": False}))
 elif args[:1] == ["app-server"]:
@@ -165,6 +169,17 @@ class TestInstallPutsThePluginIntoCodex(CodexInstallCase):
         held = self.config()
         self.assertEqual({"trusted_hash": "sha256:bbb"}, held["hooks"]["state"][HOOK_KEY])
         self.assertEqual("trusted", held["projects"][codextrust.project_key(self.repo)]["trust_level"])
+
+    def test_an_install_whose_marketplace_add_fails_does_not_report_ok(self):
+        """Card 0294, live on Windows: `claude-bp codex install --source <clone>` over a marketplace
+        Codex holds from another source printed Codex's refusal and reported ok."""
+        (self.bin / "added-elsewhere").write_text("")
+
+        done = codexinstall.run([self.repo], home=self.home, explicit=True,
+                                origin=r"C:\Users\hedge\AppData\Local\Temp\bp-e2e\plugin-src")
+
+        self.assertFalse(done["ok"], done["said"])
+        self.assertIn("already added from a different source", "\n".join(done["said"]))
 
     def test_every_shipped_agent_role_is_in_codex_agents(self):
         self.sync()
@@ -367,6 +382,25 @@ if args[:1] == ["app-server"] and (here / "server-fails").exists():
 '''
 
 
+# The head of the founder's C:\Users\hedge\.codex\config.toml after install.ps1 ran from a clone
+# (Codex 0.177.4, card 0294).
+CONFIG_AFTER_A_CLONE_INSTALL = r'''model_context_window = 1000000
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+approval_policy = "on-request"
+approvals_reviewer = "auto_review"
+sandbox_mode = "workspace-write"
+
+[marketplaces.openai-bundled]
+source_type = "local"
+source = '\\?\C:\Users\hedge\.codex\.tmp\bundled-marketplaces\openai-bundled'
+
+[marketplaces.claude-bestpractice]
+source_type = "local"
+source = '\\?\C:\Users\hedge\AppData\Local\Temp\bp-e2e\plugin-src'
+'''
+
+
 class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
     """Card 0279: a changed plugin is skipped by Codex until its hooks are trusted again, so the
     self-update upgrades, adds and trusts in one run, and a failed trust is tried again and said."""
@@ -406,6 +440,20 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
         self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
         self.assertTrue((self.root / "claude-calls").exists(), "Claude Code's half ran in the same run")
         self.assertIn("codex: ok", selfupdate.summary(self.home))
+
+    def test_an_update_keeps_the_marketplace_source_codex_already_has(self):
+        """Card 0294, live on Windows: installed from a local clone, the first session's update ran
+        from Codex's cache copy, found no marketplace there, re-pointed Codex's marketplace at GitHub
+        and installed an older version Codex could not load. Codex's own config.toml, as it was."""
+        (self.codex_home / "config.toml").write_text(CONFIG_AFTER_A_CLONE_INSTALL, encoding="utf-8")
+        before = len(self.calls())
+
+        selfupdate.run([self.repo], self.home)
+
+        cli = [call[:3] for call in self.calls()[before:] if call[0] == "plugin"]
+        self.assertNotIn(["plugin", "marketplace", "add"], cli)
+        self.assertIn(["plugin", "add", "bestpractice@claude-bestpractice"], cli)
+        self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
 
     def test_a_failed_add_still_leaves_what_is_installed_trusted(self):
         (self.bin / "add-fails").write_text("")

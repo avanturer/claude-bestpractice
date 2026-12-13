@@ -4,7 +4,7 @@ Codex installs a plugin from a marketplace and runs its hooks only once they are
 agent roles only from `<CODEX_HOME>/agents/*.toml`, and its approval settings only from
 `config.toml`. `sync` does each of those, in this order, as the founder would by hand:
 
-  codex plugin marketplace add <the source this copy came from>   (already added: no change)
+  codex plugin marketplace add <the source this copy came from>   (none named and Codex holds it: kept)
   codex plugin marketplace upgrade claude-bestpractice --json      (the self-update's run only)
   codex plugin add bestpractice@claude-bestpractice --json
   the owned config keys (`OWNED`) through the app-server's `config/batchWrite`;
@@ -39,7 +39,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import MARKETPLACE, PLUGIN, __version__, codextrust, hostos, store, upgrade
+from . import MARKETPLACE, PLUGIN, __version__, codextrust, hostos, manifests, store, upgrade
 from .defects import REPORT_REPO
 
 CALL_TIMEOUT = codextrust.CALL_TIMEOUT
@@ -89,12 +89,14 @@ def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
     `remove` no longer stops the owned keys. `upgrade`: the self-update's run, which fetches the
     marketplace again first (a marketplace added from a local path answers that it is not a Git one,
     and is read where it lies). The trust runs whatever a step before it answered, so no run leaves
-    an installed version untrusted. Returns {"codex", "ok", "steps", "hooks": keys trusted now, "said"}."""
+    an installed version untrusted. With no `origin` named, a marketplace Codex already holds keeps
+    its source: the copy that runs may be Codex's cache, which knows no source (card 0294). Returns
+    {"codex", "ok", "steps", "hooks": keys trusted now, "said"}."""
     codex = codex or codextrust.find(home)
     if not codex:
         return {"codex": None, "ok": False, "steps": [], "hooks": [],
                 "said": ["codex: no codex on PATH (nor the app's CODEX_CLI_PATH); nothing installed"]}
-    steps = _added(codex, origin or source(home), timeout, upgrade)
+    steps = _added(codex, origin, home, timeout, upgrade)
     said = [f"codex: {step['call']} -> {'ok' if step['exit'] == 0 else step['said'] or step['exit']}"
             for step in steps]
     held = hold(repos, codex, home, timeout, explicit)
@@ -103,7 +105,7 @@ def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
     said += _trust_said(trusted)
     agents_ok, agents_said = _agents(home)
     said.append(agents_said)
-    ok = steps[-1]["exit"] == 0 and held["ok"] and trusted["ok"] and agents_ok
+    ok = _steps_ok(steps) and held["ok"] and trusted["ok"] and agents_ok
     return {"codex": codex, "ok": ok, "steps": steps, "hooks": trusted["hooks"], "said": said}
 
 
@@ -114,9 +116,28 @@ def _trust_said(trusted: dict) -> list[str]:
         "tries again (`claude-bp codex install` does it now)"])
 
 
-def _added(codex: str, origin: str, timeout: float, upgrade: bool) -> list[dict]:
-    """The CLI calls that put the plugin into Codex, the marketplace fetched again first on `upgrade`."""
-    calls = [["plugin", "marketplace", "add", origin, "--json"],
+def _steps_ok(steps: list[dict]) -> bool:
+    """Every CLI call went through but the upgrade, which a marketplace added from a local path
+    answers is not a Git one."""
+    return all(step["exit"] == 0 for step in steps if step["call"] != "plugin marketplace upgrade")
+
+
+def _marketplace_held(home: Path | None) -> bool:
+    """Whether Codex's config.toml holds this marketplace (`[marketplaces.claude-bestpractice]`)."""
+    try:
+        text = (codex_home(home) / "config.toml").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    held = manifests.toml(text).get("marketplaces")
+    return isinstance(held, dict) and MARKETPLACE in held
+
+
+def _added(codex: str, origin: str | None, home: Path | None, timeout: float, upgrade: bool) -> list[dict]:
+    """The CLI calls that put the plugin into Codex: the marketplace added from `origin`, else from
+    `source` unless Codex holds it already, fetched again first on `upgrade`, and the plugin added."""
+    if origin is None and not _marketplace_held(home):
+        origin = source(home)
+    calls = [*([["plugin", "marketplace", "add", origin, "--json"]] if origin else []),
              *([["plugin", "marketplace", "upgrade", MARKETPLACE, "--json"]] if upgrade else []),
              ["plugin", "add", PLUGIN_ID, "--json"]]
     return [_cli(codex, argv, timeout) for argv in calls]
