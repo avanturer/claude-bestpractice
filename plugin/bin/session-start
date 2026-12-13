@@ -28,7 +28,7 @@ from vibecode_bestway import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from vibecode_bestway import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
+from vibecode_bestway import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, moveinstall, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
 from vibecode_bestway.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -479,6 +479,18 @@ def _limits_line(ctx, event) -> str:
     return limits.line(ctx)
 
 
+def _what_to_move(ctx) -> str:
+    """The command that moves what is left behind, at every start while it is: the plugin's own
+    records the main checkout holds and no commit has, into this worktree (card 0155); a machine
+    still on the old marketplace, which nothing updates past 3.x, off it."""
+    said = ""
+    with contextlib.suppress(Exception):
+        said += migrate.carry_line(ctx)
+    with contextlib.suppress(Exception):
+        said += moveinstall.unmoved_line()
+    return said
+
+
 def main() -> None:
     event = hookio.read_event()
     # A subagent's own compaction, not a session starting: Claude Code puts the agent's id in the
@@ -580,10 +592,7 @@ def main() -> None:
         body += board.founders_todo_line(ctx, lite)
     # Records Claude Code still loads from the rules: the exact move, for this session to ship.
     body += knowledge.records_to_move_line(ctx)
-    # The plugin's own records the main checkout holds and no commit has: the command that moves
-    # them into this worktree, at every start while one is left (card 0155).
-    with contextlib.suppress(Exception):
-        body += migrate.carry_line(ctx)
+    body += _what_to_move(ctx)
     # Brought up to date here rather than named as a command, because the command was
     # refused by the classifier it exists to inform (#116). Writes nothing when nothing
     # moved, which is every session after the first.

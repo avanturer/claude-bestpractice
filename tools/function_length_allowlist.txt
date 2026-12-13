@@ -15,12 +15,12 @@ plugin/bin/vbw-plan::main 130
 plugin/bin/vbw::cmd_rules 64
 plugin/bin/vbw::cmd_set 56
 plugin/bin/vbw::cmd_status 210
-plugin/bin/vbw::main 125
+plugin/bin/vbw::main 118
 plugin/bin/pr-opened::main 82
 plugin/bin/pre-tool::_refuse_the_unspoken_merge 58
 plugin/bin/pre-tool::_tar_create_writes 60
 plugin/bin/prompt-capture::main 124
-plugin/bin/session-start::main 160
+plugin/bin/session-start::main 157
 plugin/bin/setup::main 71
 plugin/bin/worktree-create::main 66
 plugin/lib/vibecode_bestway/evidence.py::_judge_by_counts 60
