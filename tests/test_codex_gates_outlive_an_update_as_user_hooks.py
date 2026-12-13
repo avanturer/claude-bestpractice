@@ -30,7 +30,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN, REPO_ROOT
+from helpers import BIN, FAKE_CODEX_CONFIG, REPO_ROOT
 
 from claude_bestpractice import codexinstall, globalsettings, hostos, manifests
 
@@ -60,42 +60,7 @@ LABELS = {"PreToolUse": "pre_tool_use", "PermissionRequest": "permission_request
           "UserPromptSubmit": "user_prompt_submit", "SubagentStart": "subagent_start",
           "SubagentStop": "subagent_stop", "Stop": "stop"}
 
-def config():
-    return json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
-
-def segments(path):
-    out, seg, quoted, chars = [], "", False, iter(path)
-    for ch in chars:
-        if ch == '"' and not seg and not quoted:
-            quoted = True
-        elif ch == '"' and quoted:
-            quoted = False
-        elif ch == "\\" and quoted:
-            seg += next(chars)
-        elif ch == "." and not quoted:
-            out.append(seg); seg = ""
-        else:
-            seg += ch
-    return out + [seg]
-
-def merge(into, value):
-    for key, item in value.items():
-        if isinstance(item, dict) and isinstance(into.get(key), dict):
-            merge(into[key], item)
-        else:
-            into[key] = item
-
-def edit(data, key_path, value, strategy):
-    *parents, leaf = segments(key_path)
-    node = data
-    for part in parents:
-        node = node.setdefault(part, {})
-    if value is None:
-        node.pop(leaf, None)
-    elif strategy == "upsert" and isinstance(value, dict) and isinstance(node.get(leaf), dict):
-        merge(node[leaf], value)
-    else:
-        node[leaf] = value
+''' + FAKE_CODEX_CONFIG + r'''
 
 def user_hooks():
     path = codex_home / "hooks.json"
@@ -150,32 +115,9 @@ elif args[:2] == ["plugin", "marketplace"]:
 elif args[:2] == ["plugin", "list"]:
     print(json.dumps({"installed": [], "available": []}))
 elif args[:1] == ["app-server"]:
-    for line in sys.stdin:
-        message = json.loads(line)
-        if "id" not in message:
-            continue
-        method, data = message.get("method"), config()
-        if method == "hooks/list":
-            result = {"data": [{"cwd": c, "hooks": user_hooks(), "warnings": [], "errors": []}
-                               for c in message["params"]["cwds"]]}
-        elif method == "config/read":
-            result = {"config": data, "origins": {}, "layers": [
-                {"name": {"type": "user", "file": str(codex_home / "config.toml"), "profile": None},
-                 "version": "1", "config": data}]}
-        elif method == "config/value/write":
-            p = message["params"]
-            edit(data, p["keyPath"], p["value"], p["mergeStrategy"])
-            config_path.write_text(json.dumps(data), encoding="utf-8")
-            result = {"status": "ok"}
-        elif method == "config/batchWrite":
-            for p in message["params"]["edits"]:
-                edit(data, p["keyPath"], p["value"], p["mergeStrategy"])
-            config_path.write_text(json.dumps(data), encoding="utf-8")
-            result = {"status": "ok"}
-        else:
-            result = {}
-        sys.stdout.write(json.dumps({"id": message["id"], "result": result}) + "\n")
-        sys.stdout.flush()
+    serve(lambda method, params: {"data": [{"cwd": c, "hooks": user_hooks(), "warnings": [], "errors": []}
+                                           for c in params["cwds"]]} if method == "hooks/list" else None,
+          codex_home / "config.toml")
 else:
     sys.exit(2)
 '''
@@ -450,7 +392,7 @@ class TestTheLauncherRunsTheVersionCodexLoads(CodexHomeCase):
     def test_with_the_plugin_removed_from_codex_every_command_exits_0_and_says_nothing(self):
         commands = [handler["command"] for *_rest, handler in self.ours()]
         self.assertTrue(commands, "the sync wrote no entry of ours")
-        shutil.rmtree(self.cache())
+        hostos.remove_tree(self.cache())
 
         for command in commands:
             proc = self.run_command(command)
@@ -458,7 +400,7 @@ class TestTheLauncherRunsTheVersionCodexLoads(CodexHomeCase):
         self.assertEqual([], self.ran())
 
     def test_a_copy_that_registers_its_own_hooks_is_not_run_a_second_time(self):
-        shutil.rmtree(self.cache())
+        hostos.remove_tree(self.cache())
         make_copy(self.cache(), "3.8.0", registers_hooks=True)
 
         proc = self.run_command(self.command("PreToolUse"))
@@ -467,25 +409,31 @@ class TestTheLauncherRunsTheVersionCodexLoads(CodexHomeCase):
         self.assertEqual([], self.ran(), "a 3.8.0 copy's gate ran from the user hook beside its own plugin hook")
 
 
+FALLBACK_HOOKS = [("falls back to hooks/hooks.json", PLUGIN / "hooks" / "hooks.json")]
+
+
+def loaded_from_paths(paths: list[str]) -> list:
+    """The events of the hooks files a manifest names by path; none under ./ is the legacy file."""
+    named = [item for item in paths if item.startswith("./")]
+    if not named:
+        return FALLBACK_HOOKS
+    return [event for item in named
+            for event in json.loads((PLUGIN / item).read_text(encoding="utf-8")).get("hooks") or {}]
+
+
 class TestTheCodexManifestRegistersNoHook(unittest.TestCase):
     def loaded(self, manifest: dict) -> list:
         """The hook events Codex 0.177.4 loads from this plugin (core-plugins loader.rs:1195-1260,
         manifest.rs:150-158 and 407-430): a manifest with no `hooks` (or one naming no path) is a
         legacy one, read from hooks/hooks.json."""
         hooks = manifest.get("hooks")
-        if isinstance(hooks, str):
-            hooks = [hooks]
-        if isinstance(hooks, list) and all(isinstance(item, str) for item in hooks):
-            paths = [item for item in hooks if item.startswith("./")]
-            if not paths:
-                return [("falls back to hooks/hooks.json", PLUGIN / "hooks" / "hooks.json")]
-            return [event for item in paths
-                    for event in json.loads((PLUGIN / item).read_text(encoding="utf-8")).get("hooks") or {}]
-        if isinstance(hooks, dict):
-            hooks = [hooks]
-        if isinstance(hooks, list) and hooks and all(isinstance(item, dict) for item in hooks):
+        hooks = [hooks] if isinstance(hooks, (str, dict)) else hooks if isinstance(hooks, list) else []
+        kinds = {type(item) for item in hooks}
+        if kinds == {str}:
+            return loaded_from_paths(hooks)
+        if kinds == {dict}:
             return [event for item in hooks for event in item.get("hooks") or {}]
-        return [("falls back to hooks/hooks.json", PLUGIN / "hooks" / "hooks.json")]
+        return FALLBACK_HOOKS
 
     def test_codex_loads_no_hook_of_the_plugin_and_still_its_skills_and_servers(self):
         manifest = json.loads(CODEX_MANIFEST.read_text(encoding="utf-8"))
@@ -577,7 +525,7 @@ class TestTheDoctorProvesTheUserHooks(CodexHomeCase):
         self.config({**state, "hooks": {"state": {}}})
         self.assertRegex(self.doctor(), failed, "synced, but Codex trusts none of them")
         self.config(state)
-        shutil.rmtree(self.cache())
+        hostos.remove_tree(self.cache())
         self.assertRegex(self.doctor(), failed, "synced and trusted, but no version of the plugin is in Codex")
 
 
