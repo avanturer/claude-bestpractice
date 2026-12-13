@@ -21,6 +21,8 @@ from unittest import mock
 
 from helpers import REPO_ROOT
 
+from vibecode_bestway import hostos
+
 NEW = "vibecode-bestway"
 OLD_DATA = Path("plugins") / "data" / "bestpractice-claude-bestpractice"
 NEW_DATA = Path("plugins") / "data" / f"{NEW}-{NEW}"
@@ -28,8 +30,8 @@ NEW_DATA = Path("plugins") / "data" / f"{NEW}-{NEW}"
 
 class CodexHome(unittest.TestCase):
     def setUp(self) -> None:
-        self.home = Path(tempfile.mkdtemp(prefix="vbw-codex-home-"))
-        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.home = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
+        self.addCleanup(hostos.remove_tree, self.home)
         self.codex = self.home / ".codex"
         self.codex.mkdir()
         env = {key: value for key, value in os.environ.items() if key != "CODEX_HOME"}

@@ -8,13 +8,14 @@ installs `vibecode-bestway@vibecode-bestway`; no link is left pointing into a fo
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from helpers import REPO_ROOT, git
+
+from vibecode_bestway.hostos import remove_tree
 
 INSTALLER = REPO_ROOT / "install.sh"
 DOCTOR = "#!/usr/bin/env python3\nprint('All 1 checks passed.')\n"
@@ -23,8 +24,8 @@ DOCTOR = "#!/usr/bin/env python3\nprint('All 1 checks passed.')\n"
 @unittest.skipIf(os.name == "nt", "install.sh is the POSIX installer")
 class TestAnInstallUnderTheOldNameIsMoved(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="vbw-installer-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
+        self.addCleanup(remove_tree, self.tmp)
         self.home = self.tmp / "home"
         self.stubs = self.tmp / "stubs"
         self.stubs.mkdir(parents=True)

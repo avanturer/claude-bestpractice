@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +23,8 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import BIN, RepoCase, git
+
+from vibecode_bestway import hostos
 
 OLD_ID, NEW_ID = "bestpractice@claude-bestpractice", "vibecode-bestway@vibecode-bestway"
 OLD_LANDING, NEW_LANDING = "landing-not-slop@claude-bestpractice", "landing-not-slop@vibecode-bestway"
@@ -115,8 +116,8 @@ class AMachine3x(unittest.TestCase):
     """A machine 3.8.5 runs on: user, project and local installs, settings, data and the held record."""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="vbw-machine-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
+        self.addCleanup(hostos.remove_tree, self.tmp)
         self.home = self.tmp / "home"
         self.claude = self.home / ".claude"
         plugins = self.claude / "plugins"
