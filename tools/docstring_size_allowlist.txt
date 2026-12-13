@@ -15,7 +15,6 @@ plugin/lib/claude_bestpractice/gitctx.py::brought_in 29
 plugin/lib/claude_bestpractice/gitctx.py::stash_baseline 16
 plugin/lib/claude_bestpractice/gitctx.py::trunk 20
 plugin/lib/claude_bestpractice/hookio.py::HookEvent.session_id 19
-plugin/lib/claude_bestpractice/hookio.py::allow_tool 16
 plugin/lib/claude_bestpractice/hookio.py::ask 26
 plugin/lib/claude_bestpractice/policy.py::refresh 21
 plugin/lib/claude_bestpractice/rulescope.py::_read_denied 15

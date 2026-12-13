@@ -1,0 +1,134 @@
+{
+  "description": "claude-bestpractice gates for Codex. Every command passes --host=codex; Claude Code reads hooks.json, never this file. Why each entry: .claude/rules/codex-json.md.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/session-start\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/session-start.cmd\" --host=codex",
+            "timeout": 30,
+            "statusMessage": "claude-bestpractice: session board",
+            "additionalContextLimit": 5000
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/session-end\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/session-end.cmd\" --host=codex",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/prompt-capture\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/prompt-capture.cmd\" --host=codex",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch|collaborationspawn_agent|spawn_agent|webrun|web_search)$|__((create|merge|update)_pull_request|enable_pr_auto_merge|pull_request_read|web_search(_advanced)?(_exa)?|web_fetch(_exa)?|web_decisions|write_file|edit_file|create_directory|move_file|create_text_file|replace_content|replace_in_files|insert_at_line|replace_symbol_body|insert_after_symbol|insert_before_symbol|rename_symbol|delete_lines|replace_lines|safe_delete_symbol)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/pre-tool\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/pre-tool.cmd\" --host=codex",
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/pre-tool\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/pre-tool.cmd\" --host=codex",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch|collaborationspawn_agent|spawn_agent|collaborationwait_agent|wait_agent)$|__((create|update|merge)_pull_request|enable_pr_auto_merge)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/pr-opened\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/pr-opened.cmd\" --host=codex",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/subagent-brief\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/subagent-brief.cmd\" --host=codex",
+            "timeout": 60,
+            "statusMessage": "claude-bestpractice: agent brief"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/subagent-brief\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/subagent-brief.cmd\" --host=codex",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/checkpoint\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/checkpoint.cmd\" --host=codex",
+            "timeout": 60,
+            "statusMessage": "claude-bestpractice: checkpoint"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/evidence-gate\" --host=codex",
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/evidence-gate.cmd\" --host=codex",
+            "timeout": 3600,
+            "statusMessage": "claude-bestpractice: verifying"
+          }
+        ]
+      }
+    ]
+  }
+}

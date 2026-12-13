@@ -1,0 +1,221 @@
+"""Card 0270: under Codex a gate judges what it judges under Claude Code, and answers in the shape
+Codex 0.177.4 acts on.
+
+A gate learns its host from `--host=codex`, which every command of `plugin/hooks/codex.json` passes;
+without it every gate answers Claude Code as it always has (the rest of the suite holds that).
+
+Codex refuses a PreToolUse answer that says `suppressOutput`, `continue: false`, `stopReason`,
+`permissionDecision: ask`, or `allow` without `updatedInput`: the hook counts as failed, and
+`pre-tool` runs there with `onFailure: block`, so any of them refuses the call it meant to let
+through. A Stop gate answers in JSON on exit 0, `{"decision": "block", "reason": ...}`: the turn
+goes on and the model is handed `reason`. Both from `codex-rs/hooks/src/engine/output_parser.rs` and
+`codex-rs/hooks/src/schema.rs`, rust-v0.177.4, and measured on Codex 0.177.4.
+
+`apply_patch` is ONE call per patch, the whole patch in `tool_input.command`: every file it adds or
+updates is a write the credential scan reads by the lines the patch adds to it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+
+from helpers import BIN, REPO_ROOT
+from test_gates import GateCase
+
+FIXTURES = REPO_ROOT / "tests" / "fixtures" / "codex"
+# A token GitHub's scanners know the shape of, put together here so this file carries none.
+TOKEN = "ghp_" + "Zx8Lq2Wv9Rt4Yp1NZx8Lq2Wv9Rt4Yp1NAbCd"
+AWS_KEY = "AKIA" + "Q2W3E4R5T6Y7U2I3"
+
+UNIVERSAL = {"continue", "stopReason", "suppressOutput", "systemMessage"}
+PRE_TOOL_SPECIFIC = {"hookEventName", "permissionDecision", "permissionDecisionReason",
+                     "updatedInput", "additionalContext"}
+
+
+def codex_refusal(event: str, proc: subprocess.CompletedProcess) -> str:
+    """Why Codex 0.177.4 would count this gate's answer as a failed hook, or "" when it acts on it.
+
+    Exit 2 is acted on when stderr says why; any other exit but 0 fails. On exit 0 an empty stdout
+    is "no opinion", and anything else must be one JSON object of the keys Codex parses for the
+    event, none of the ones it refuses there.
+    """
+    if proc.returncode == 2:
+        return "" if proc.stderr.strip() else "exit 2 with nothing on stderr"
+    if proc.returncode != 0:
+        return f"exit {proc.returncode}"
+    if not proc.stdout.strip():
+        return ""
+    try:
+        said = json.loads(proc.stdout)
+    except ValueError:
+        return "stdout is not JSON"
+    if not isinstance(said, dict):
+        return "stdout is not a JSON object"
+    if event == "Stop":
+        return _stop_refusal(said)
+    return _pre_tool_refusal(said)
+
+
+def _stop_refusal(said: dict) -> str:
+    unknown = set(said) - UNIVERSAL - {"decision", "reason"}
+    if unknown:
+        return f"keys Codex does not parse for Stop: {sorted(unknown)}"
+    if "decision" in said and (said["decision"] != "block" or not str(said.get("reason", "")).strip()):
+        return "a Stop decision other than block with a reason"
+    return ""
+
+
+def _pre_tool_refusal(said: dict) -> str:
+    unknown = set(said) - UNIVERSAL - {"decision", "reason", "hookSpecificOutput"}
+    if unknown:
+        return f"keys Codex does not parse for PreToolUse: {sorted(unknown)}"
+    return (_universal_refusal(said) or _legacy_refusal(said)
+            or _specific_refusal(said.get("hookSpecificOutput") or {}))
+
+
+def _universal_refusal(said: dict) -> str:
+    if said.get("continue") is False or "stopReason" in said or said.get("suppressOutput"):
+        return "continue:false, stopReason or suppressOutput, which PreToolUse refuses"
+    return ""
+
+
+def _legacy_refusal(said: dict) -> str:
+    if said.get("decision") == "approve" or ("reason" in said and "decision" not in said):
+        return "a legacy decision Codex refuses"
+    return ""
+
+
+def _specific_refusal(specific: dict) -> str:
+    unknown = set(specific) - PRE_TOOL_SPECIFIC
+    if unknown:
+        return f"hookSpecificOutput keys Codex does not parse: {sorted(unknown)}"
+    if specific and specific.get("hookEventName") != "PreToolUse":
+        return "hookSpecificOutput for another event"
+    decision = specific.get("permissionDecision")
+    if decision == "ask":
+        return "permissionDecision ask"
+    if (decision == "allow") != ("updatedInput" in specific):
+        return "allow without updatedInput, or updatedInput without allow"
+    if decision == "deny" and not str(specific.get("permissionDecisionReason", "")).strip():
+        return "deny without a reason"
+    return ""
+
+
+class CodexCase(GateCase):
+    """Gates run as Codex runs them on a POSIX host: `"<bin>/<gate>" --host=codex`, a real
+    Codex payload on stdin with this repository as its directory."""
+
+    def codex(self, gate: str, fixture: str, **changed) -> subprocess.CompletedProcess:
+        payload = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
+        payload.update(cwd=str(self.repo), transcript_path=str(self.tmp / "rollout.jsonl"), **changed)
+        return subprocess.run([sys.executable, str(BIN / gate), "--host=codex"],
+                              input=json.dumps(payload), capture_output=True, text=True,
+                              cwd=str(self.repo), timeout=180, check=False)
+
+    def patch(self, *body: str) -> subprocess.CompletedProcess:
+        text = "\n".join(("*** Begin Patch", *body, "*** End Patch"))
+        return self.codex("pre-tool", "PreToolUse.apply_patch.json",
+                          tool_input={"command": text})
+
+    def assert_refused(self, proc: subprocess.CompletedProcess, why: str) -> None:
+        self.assertEqual("", codex_refusal("PreToolUse", proc), proc.stdout + proc.stderr)
+        self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
+        self.assertIn(why, self.hook_reason(proc))
+
+    def assert_let_through(self, proc: subprocess.CompletedProcess) -> None:
+        self.assertEqual("", codex_refusal("PreToolUse", proc), proc.stdout + proc.stderr)
+        self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
+
+
+class TestAPatchIsJudgedAsTheWritesItMakes(CodexCase):
+    def test_a_secret_in_a_file_the_patch_adds_is_refused(self):
+        proc = self.patch("*** Add File: src/settings.py", f'+API_TOKEN = "{TOKEN}"')
+        self.assert_refused(proc, "credential")
+
+    def test_a_secret_added_to_a_file_the_patch_updates_is_refused(self):
+        self.write("deploy.env", "REGION=eu\n")
+        self.commit("the deploy settings")
+        proc = self.patch("*** Update File: deploy.env", "@@", " REGION=eu", f"+AWS_ACCESS_KEY_ID={AWS_KEY}")
+        self.assert_refused(proc, "credential")
+
+    def test_the_second_file_of_a_patch_is_judged_as_much_as_the_first(self):
+        proc = self.patch("*** Add File: notes.txt", "+nothing secret here",
+                          "*** Add File: src/client.py", f'+TOKEN = "{TOKEN}"')
+        self.assert_refused(proc, "credential")
+
+    def test_a_patch_that_takes_a_secret_out_is_let_through(self):
+        """Only what a patch adds reaches the file: the line it removes is the fix."""
+        self.write("src/client.py", f'TOKEN = "{TOKEN}"\n')
+        proc = self.patch("*** Update File: src/client.py", "@@",
+                          f'-TOKEN = "{TOKEN}"', '+TOKEN = os.environ["TOKEN"]')
+        self.assert_let_through(proc)
+
+    def test_the_patch_codex_sent_goes_through_on_an_answer_codex_takes(self):
+        self.write("README.md", "line one\n")
+        proc = self.codex("pre-tool", "PreToolUse.apply_patch.json")
+        self.assert_let_through(proc)
+
+    def test_a_write_outside_every_repository_hides_no_later_secret(self):
+        """Card 0290: a patch run from outside every repository, writing a scratch file there and a
+        secret into the repository, is refused whichever of the two it writes first."""
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        scratch = f"*** Add File: {outside / 'notes.txt'}", "+hello"
+        secret = f"*** Add File: {self.repo / 'config.py'}", f'+TOKEN = "{TOKEN}"'
+        payload = json.loads((FIXTURES / "PreToolUse.apply_patch.json").read_text(encoding="utf-8"))
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        for first, second in ((secret, scratch), (scratch, secret)):
+            text = "\n".join(("*** Begin Patch", *first, *second, "*** End Patch"))
+            payload.update(cwd=str(outside), transcript_path=str(self.tmp / "rollout.jsonl"),
+                           tool_input={"command": text})
+            proc = subprocess.run([sys.executable, str(BIN / "pre-tool"), "--host=codex"],
+                                  input=json.dumps(payload), capture_output=True, text=True,
+                                  cwd=str(outside), env=env, timeout=180, check=False)
+            self.assert_refused(proc, "credential")
+
+
+class TestOneRuleForBothHosts(CodexCase):
+    def test_both_hosts_refuse_the_same_secret_for_the_same_reason(self):
+        content = f'API_TOKEN = "{TOKEN}"\n'
+        claude = self.gate("pre-tool", {
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": str(self.repo / "src" / "settings.py"), "content": content}})
+        codex = self.patch("*** Add File: src/settings.py", "+" + content.rstrip("\n"))
+        self.assertEqual("deny", self.hook_decision(claude), claude.stdout)
+        self.assert_refused(codex, "credential")
+        self.assertEqual(self.hook_reason(claude).splitlines()[0], self.hook_reason(codex).splitlines()[0])
+
+
+class TestAnOrdinaryCodexCall(CodexCase):
+    def test_a_shell_call_goes_through_on_an_answer_codex_takes(self):
+        self.assert_let_through(self.codex("pre-tool", "PreToolUse.Bash.json"))
+
+    def test_a_call_the_gate_vouches_for_is_not_turned_into_a_refusal(self):
+        """Claude Code is told `allow` for a read like this one. Codex takes `allow` only with
+        `updatedInput`, and counts it a failed hook without: under `onFailure: block` that
+        refuses the very call the gate vouched for."""
+        proc = self.codex("pre-tool", "PreToolUse.Bash.json",
+                          tool_input={"command": "git log --oneline -5"})
+        self.assert_let_through(proc)
+
+
+class TestTheTurnEndsAsCodexReadsIt(CodexCase):
+    def test_a_red_suite_holds_the_turn_with_a_block_codex_acts_on(self):
+        self.a_red_suite()
+        self.codex("session-start", "SessionStart.json")
+        self.write("feature.py", "x = 1\n")
+        proc = self.codex("evidence-gate", "Stop.json")
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertEqual("", codex_refusal("Stop", proc), proc.stdout + proc.stderr)
+        said = json.loads(proc.stdout)
+        self.assertEqual("block", said.get("decision"), proc.stdout)
+        self.assertIn("not done yet", said["reason"])
+
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()

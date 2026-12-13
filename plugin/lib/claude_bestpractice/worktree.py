@@ -2858,6 +2858,78 @@ def _agents_trees(ctx: GitContext, harness_id: str) -> list[Path]:
     return [tree for tree in trees if hostos.is_dir(tree) and hostos.resolve(tree) != main]
 
 
+# ---------------------------------------------------------------------------------------------
+# A Codex agent's tree. Codex has no WorktreeCreate: SubagentStart makes the tree of a
+# role that works in one (`subagents.works_in_a_tree`), recorded as `worktree-create` records Claude
+# Code's, under the chat's harness id, so the chat's Stop puts it away once its branch is in the trunk
+# (`release_agents_trees`). It is kept here by the agent's id too, which every later event of that
+# agent carries and nothing else names: its calls stand in the chat's directory unless it passed its
+# tree as `workdir`.
+AGENT_TREES_DIR = "codex-agents"
+
+
+def _agent_entry(common_dir: Path, agent_id: str) -> Path | None:
+    name = re.sub(r"[^A-Za-z0-9_-]", "", agent_id or "")
+    return Path(common_dir, store.TIER_B_DIRNAME, AGENT_TREES_DIR, f"{name}.json") if name else None
+
+
+def an_agents_tree(common_dir: Path | str, agent_id: str) -> Path | None:
+    """The tree made for the Codex agent `agent_id` in the clone whose git common directory is
+    `common_dir`, while it is on disk; None for none. Asks git nothing: every call of the agent
+    reads it."""
+    entry = _agent_entry(Path(common_dir), agent_id)
+    body = store.read_json(entry, default={}) if entry is not None else {}
+    path = str(body.get("path") or "") if isinstance(body, dict) else ""
+    return Path(path) if path and hostos.is_dir(Path(path)) else None
+
+
+def tree_for_an_agent(ctx: GitContext, agent_id: str, harness_id: str,
+                      carry: bool = False) -> tuple[Path | None, str]:
+    """The tree the Codex agent `agent_id` of the chat `harness_id` works in, made now unless it
+    was: (the tree, "") or (None, what stopped it). Named as Claude Code names an agent's tree,
+    `worktree-agent-<id>`, furnished as `worktree-create` furnishes one, its slow part in a process
+    of its own: Codex waits for this hook before the agent runs."""
+    known = an_agents_tree(ctx.common_dir, agent_id)
+    entry = _agent_entry(ctx.common_dir, agent_id)
+    if known is not None or entry is None:
+        return known, "" if known is not None else "the agent carries no id"
+    # A Codex id is a UUIDv7: its head is the time, the same for agents started together.
+    slug = "agent-" + (re.sub(r"[^0-9a-f]", "", agent_id.lower())[-16:] or slugify(agent_id))
+    branch = f"worktree-{slug}"
+    target, refused = make_tree(ctx, slug, branch, wait=HOOK_WAIT_SECONDS, carry=carry)
+    if refused or target is None:
+        return None, refused or "git made no tree"
+    absolute = str(target)
+    body = record(ctx, slug, absolute, branch, trust(absolute), harness_id=harness_id)
+    store.write_json(entry, {"agent_id": agent_id, "path": absolute, "branch": branch,
+                             "harness_id": harness_id})
+    furnish(ctx, target, str(body.get("database") or ""), later=True)
+    return target, ""
+
+
+def put_away_an_agents_tree(ctx: GitContext, agent_id: str) -> str:
+    """At the Codex agent's end, its tree removed as the Stop gate removes a spent agent's: nobody
+    else in it, `git status` empty, its branch in the trunk. The path removed, or "". A tree holding
+    work stays for the chat to merge, and its Stop removes it once the branch is in the trunk."""
+    from . import hookio
+
+    entry = _agent_entry(ctx.common_dir, agent_id)
+    tree = an_agents_tree(ctx.common_dir, agent_id)
+    if tree is None:
+        if entry is not None:
+            with contextlib.suppress(OSError):
+                entry.unlink()
+        return ""
+    if _someone_in(ctx, hostos.resolve(tree), hookio.composed_in(agent_id, str(tree)), None):
+        return ""
+    found = _in_the_trunk(tree)
+    if not (found and _nothing_left_in(ctx, tree) and _release(ctx, found, record_for(ctx, tree)[0])):
+        return ""
+    with contextlib.suppress(OSError):
+        entry.unlink()
+    return found[0]
+
+
 def release_now(ctx: GitContext, tree: Path, force: bool = False,
                 kept: list[str] | None = None) -> tuple[str, str, list[str]] | None:
     """Remove the session's own `tree` because the session asked to, not because it is finished.

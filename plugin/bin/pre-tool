@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import io
 import os
 import shlex
 import subprocess
@@ -35,7 +36,7 @@ _upgrade.handover(Path(__file__))
 import json  # noqa: E402
 import re  # noqa: E402
 
-from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, patch, plan, projectfiles, pullrequest, pwsh, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
 from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError  # noqa: E402
 
@@ -159,6 +160,10 @@ _LOOKS = frozenset({"cat", "less", "head", "tail", "grep", "rg", "jq", "wc", "st
 # folder and `sed -n` over a record were refused as writes: 9 of the 12 refusals the replay held
 # (card 0107).
 _LOOKS_AS_SPELLED = frozenset({"find", "sed", "gsed", "du"})
+# PowerShell's readers and their aliases, the line Codex runs on Windows, in any case of their name:
+# `Get-ChildItem -Force -Name .claude` was refused in three live Codex sessions, a read refused as a write.
+_POWERSHELL_LOOKS = frozenset({"get-childitem", "gci", "dir", "get-content", "gc", "type",
+                               "test-path", "select-string", "get-item", "resolve-path"})
 # The Python modules that look as they are spelled (`shellcmd.module_run`): json.tool, and `json`,
 # its name since 3.14, write only to a second operand (card 0140).
 _MODULES_AS_SPELLED = frozenset({"json", "json.tool"})
@@ -603,7 +608,7 @@ def _only_looks(argv: list[str]) -> bool:
             not shellcmd.opens_a_door("git", shellcmd.without_redirections(argv[1:]))
     if program in _LOOKS_AS_SPELLED:
         return _reads_what_it_names(argv)
-    return program in _LOOKS
+    return program in _LOOKS or program.casefold() in _POWERSHELL_LOOKS
 
 
 def _writes_a_card(argv: list[str]) -> bool:
@@ -2150,8 +2155,17 @@ def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
         target = _resolve(Path(cwd), str(ti["file_path"]))
         return [target] if target else []
     if event.tool_name == "Bash":
-        return bash_writes(str(ti.get("command", "")), Path(cwd))[0]
+        return line_writes(event, Path(cwd))[0]
     return []
+
+
+def line_writes(event: hookio.HookEvent, cwd: Path) -> tuple[list[Path], str]:
+    """`bash_writes` for the shell this line runs in: under Codex on Windows that is PowerShell
+    5.1, whose writes a POSIX reading does not see."""
+    command = str(event.tool_input.get("command", ""))
+    if hookio.codex() and pwsh.speaks(event.cwd, event.transcript_path):
+        return pwsh.writes(command, cwd, _resolve)
+    return bash_writes(command, cwd)
 
 
 class Call:
@@ -2192,12 +2206,30 @@ class Call:
         # The paths of this call no card covers, claimed for the session once every gate has passed;
         # none for work that writes no file. None where nothing is owed a card.
         self.to_claim: list[str] | None = None
+        # Why Codex's escalation of this call is approved (`answer_the_request`), "" to leave it.
+        self.escalation = ""
+        # The shell line as the rules reading git's own arguments read it: POSIX words, which a
+        # PowerShell line under Codex on Windows is put into (`pwsh.as_posix`).
+        self.line = str(self.ti.get("command", ""))
+        if hookio.codex() and event.tool_name == "Bash" and pwsh.speaks(event.cwd, event.transcript_path):
+            self.line = pwsh.as_posix(self.line)
 
 
 def main() -> None:
     heard = hookio.read_event()
     # A server's tool that writes files is judged as the write it is (decision 0060).
     heard = hookio.HookEvent(servers.as_a_write(heard.raw) or heard.raw)
+    # Codex's `apply_patch` is one call writing every file of its patch: each is judged as Claude
+    # Code's write of it, the first refused refuses the call, and the last gives its one answer.
+    *earlier, last = [hookio.HookEvent(raw) for raw in patch.as_writes(heard.raw) or [heard.raw]]
+    said: Call | None = None
+    for write in earlier:
+        said = _judged_before(write, said)
+    judge(last, RULES, said)
+
+
+def judge(heard: hookio.HookEvent, rules, said: "Call | None" = None) -> "Call":
+    """The call judged by `rules`, told what `said`, a write of the same patch before it, was."""
     event = hookio.placed(heard, functools.partial(_written, heard))
     ctx = hookio.repo(event.place)
     cfg = config.load(ctx)
@@ -2205,9 +2237,42 @@ def main() -> None:
     # no record written, no lease, no merge gate, no conflict markers, no approvals of its own.
     # What it keeps — the secret scan, the plugin's state, the cards — runs as under full.
     call = Call(event, ctx, cfg, config.profile(ctx) == config.LITE)
+    if said is not None:
+        call.noted, call.risk_noted = list(said.noted), said.risk_noted
+    if event.event_name == PERMISSION_REQUEST:
+        answer_the_escalation(call)
     # In order; the rule that decides ends the process, and the last one always decides.
-    for rule in RULES:
+    for rule in rules:
         rule(call)
+    return call
+
+
+def _judged_before(heard: hookio.HookEvent, said: "Call | None") -> "Call | None":
+    """A write of a patch before its last, judged by every rule but those the call takes once: one
+    refused ends the call with its refusal; one let through hands on what it would have been told.
+    One outside every repository is no one's work and hands on nothing: ending the call there left
+    every later write of the patch, a secret in a repository's file among them, unjudged."""
+    answer = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(answer):
+            return judge(heard, [rule for rule in RULES if rule not in ONCE_A_CALL], said)
+    except hookio.NotApplicable:
+        return said
+    except SystemExit as ended:
+        if ended.code not in (0, None) or _a_refusal(answer.getvalue()):
+            sys.stdout.write(answer.getvalue())
+            sys.stdout.flush()
+            raise
+    return said
+
+
+def _a_refusal(answer: str) -> bool:
+    try:
+        said = json.loads(answer or "{}")
+    except ValueError:
+        return False
+    specific = said.get("hookSpecificOutput") if isinstance(said, dict) else None
+    return isinstance(specific, dict) and specific.get("permissionDecision") == "deny"
 
 
 def switched_off(call: Call) -> None:
@@ -2322,7 +2387,7 @@ def what_it_writes(call: Call) -> None:
     if event.tool_name in WRITE_TOOLS and ti.get("file_path"):
         absolute, target = _where_it_lands(ctx, session_cwd, str(ti["file_path"]))
     elif event.tool_name == "Bash":
-        absolute, shell_writes = bash_writes(str(ti.get("command", "")), session_cwd)
+        absolute, shell_writes = line_writes(event, session_cwd)
         # Repo-relative is what the leases, the board and the protected-state refusal all
         # speak, so the ones inside our tree are converted and the rest stay out of it.
         for path in absolute:
@@ -2339,6 +2404,70 @@ def what_it_writes(call: Call) -> None:
     writing_now = shell_targets if event.tool_name == "Bash" else ([target] if target else [])
     call.target, call.absolute, call.shell_writes = target, absolute, shell_writes
     call.writing_now = writing_now
+
+
+def _an_agents_refusal(role: str, tree: Path | None, written: Path, unmade: bool = False) -> str:
+    """Why a Codex agent may not write `written`: its role writes nothing, its role works in a tree
+    of its own that was not made (`unmade`), or it is outside the agent's own `tree`."""
+    if unmade:
+        return (f"claude-bestpractice: this {role} works in a tree of its own, and that tree could not "
+                f"be made when it started, so it writes nothing, and this call writes {written}. "
+                "Report that to the session that started you; it makes the change or starts you again.")
+    if tree is None:
+        return (f"claude-bestpractice: an {role} writes nothing, and this call writes {written}. "
+                "Report what you found to the session that started you; it makes the change.")
+    return (f"claude-bestpractice: this {role or 'agent'} works in its own tree, {tree}, and this call "
+            f"writes {written}, outside it.\n  Pass {tree} as the shell call's workdir and write by "
+            "absolute path there; the session that started you merges your branch.")
+
+
+# What a git line writes besides a working tree: the index and the branch.
+_GIT_REPOSITORY_WRITES = frozenset({"add", "commit"})
+
+
+def _git_writes_in(command: str, cwd: Path) -> list[Path]:
+    """The trees a git line writes into, its index and branch included: where each git command runs
+    (`-C`, else the directory it stands in) when it changes a tree or commits there."""
+    scannable = _QUOTED.sub(lambda m: " " * len(m.group(0)), command)
+    out: list[Path] = []
+    for segment, literal, here, _start in _segments_with_cwd(scannable, cwd, command):
+        if not _GIT_VERB.search(segment):
+            continue
+        for argv in _commands_in(literal):
+            pointed, verb, args = gitpolicy.split_git(_launched(argv, "git"))
+            if verb in _GIT_REPOSITORY_WRITES or (verb in GIT_TREE_VERBS and not _only_reads(verb, args)):
+                out += [tree for tree in (_resolve(here, base) for base in pointed or ["."]) if tree]
+    return out
+
+
+def an_agents_writes(call: Call) -> None:
+    """Codex holds no agent to its TOML's `sandbox_mode` (measured) and makes no tree for
+    one, so the plugin does. A read-only role (`subagents.writes_nothing`) is refused every write; an
+    agent SubagentStart made a tree for is refused a write in any repository outside that tree, and one
+    whose role works in a tree that was not made is refused every write.
+    Writes as the rules below read them, and the trees a git line changes: `git commit` run in the
+    chat's directory commits there. A scratch file outside every repository is no one's work."""
+    ctx, event, rec = call.ctx, call.event, call.rec
+    if not (hookio.codex() and event.agent_id):
+        return
+    command = str(call.ti.get("command", "")) if event.tool_name == "Bash" else ""
+    written = list(call.absolute) + (_git_writes_in(command, call.session_cwd) if command else [])
+    if not written and event.tool_name not in WRITE_TOOLS:
+        return
+    if subagents.writes_nothing(event.agent_type):
+        deny(ctx, rec, _an_agents_refusal(event.agent_type, None, written[0] if written else
+                                          Path(str(call.ti.get("file_path") or "a file"))))
+    tree = worktree.an_agents_tree(ctx.common_dir, event.agent_id)
+    if tree is None and subagents.works_in_a_tree(event.agent_type):
+        # SubagentStart timed out or could not make it: the agent stands in the chat's tree, and a
+        # write there is the chat's work done unseen. Fail closed.
+        deny(ctx, rec, _an_agents_refusal(event.agent_type, None, written[0] if written else
+                                          Path(str(call.ti.get("file_path") or "a file")), unmade=True))
+    if tree is None:
+        return
+    for path in written:
+        if not _within_dir(path, tree) and hookio.tree_of(str(path)):
+            deny(ctx, rec, _an_agents_refusal(event.agent_type, tree, path))
 
 
 def _where_it_lands(ctx, session_cwd: Path, raw: str) -> tuple[list[Path], str]:
@@ -2681,12 +2810,12 @@ def _moved_home_first(call: Call, target: Path | None) -> None:
 
 
 def staging_others_work(call: Call) -> None:
-    ctx, event, ti, rec = call.ctx, call.event, call.ti, call.rec
+    ctx, event, rec = call.ctx, call.event, call.rec
     # A shared checkout turns `git add -A` into one session committing another's
     # half-finished work. Only ever raised over paths the coordination layer can NAME as
     # somebody else's, so the ordinary `git add -A` in a tree of one session's own — which
     # is what this plugin sends every session into — never meets it (#220).
-    if event.tool_name == "Bash" and gitpolicy.stages(str(ti.get("command", ""))):
+    if event.tool_name == "Bash" and gitpolicy.stages(call.line):
         # Asked of the tree the COMMAND will run in, the one this plugin sent the session into, not the
         # shared checkout it may work from. What the line stages is git's own answer
         # (`git add --dry-run`, card 0045); a path of somebody else's named word for word is the
@@ -2694,7 +2823,7 @@ def staging_others_work(call: Call) -> None:
         tree_ctx = worktree.working_context(ctx, event.session_id)
         foreign, mine = gitpolicy.whose_work_is_in_the_way(tree_ctx, rec.session_id)
         if foreign:
-            foreign = _named_or_left_unstaged(str(ti.get("command", "")), tree_ctx, foreign)
+            foreign = _named_or_left_unstaged(call.line, tree_ctx, foreign)
         if foreign:
             deny(ctx, rec, _staging_refusal(foreign, mine))
 
@@ -2831,7 +2960,7 @@ def writes_into_other_trees(call: Call) -> None:
 
 
 def removing_a_tree(call: Call) -> None:
-    ctx, event, ti, rec = call.ctx, call.event, call.ti, call.rec
+    ctx, event, rec = call.ctx, call.event, call.rec
     session_cwd = call.session_cwd
     # Removing the tree the session stands in strands its shell, and Claude Code then refuses
     # every git call, so the branch, database and merged siblings stay (#224). Not refused
@@ -2842,7 +2971,7 @@ def removing_a_tree(call: Call) -> None:
     # The tree this plugin made for the session, or the one it made by hand and stands in
     # alone: removed from inside, either strands it there (#271). Asked only of a tree
     # the line removes, because who stands where is a read of every session's record.
-    command_line = str(ti.get("command", ""))
+    command_line = call.line
     removals = worktree_removals(command_line, session_cwd)
     _kept_from_removal(call, removals)
     own = next((hostos.resolve(path) for path in removals
@@ -2851,7 +2980,7 @@ def removing_a_tree(call: Call) -> None:
     # turn: done here, the removal would go before the rest, and the rest would never run.
     # Refused only where a process still runs in the tree, which is this shell when it
     # stands there (decision 0145); 40 of 46 refusals of such lines stood nowhere near it.
-    if own is not None and not _removal_alone(str(ti.get("command", ""))):
+    if own is not None and not _removal_alone(command_line):
         if _within_dir(gitpolicy.final_directory(command_line, session_cwd) or session_cwd, own):
             deny(
                 ctx, rec,
@@ -2896,7 +3025,7 @@ def _kept_from_removal(call: Call, removals: list[Path]) -> None:
 
 
 def _removed_from_the_main_checkout(call: Call, own: Path) -> None:
-    ctx, ti, rec = call.ctx, call.ti, call.rec
+    ctx, rec = call.ctx, call.rec
     released = None
     # Before the removal, never after: when the session stands in the tree it is
     # removing, that tree IS `ctx`, and every git call takes it as a working
@@ -2910,7 +3039,7 @@ def _removed_from_the_main_checkout(call: Call, own: Path) -> None:
         # `--force` only where the session typed it: it is the session's own act
         # being carried out somewhere it survives, not a judgement this gate makes
         # about whose work may be discarded.
-        forced = _forced_removal(str(ti.get("command", "")))
+        forced = _forced_removal(call.line)
         released = worktree.release_now(ctx, own, force=forced, kept=kept)
     except Exception:  # noqa: BLE001 - a refusal is better than a crashing gate
         released = None
@@ -2950,7 +3079,7 @@ def _removed_from_the_main_checkout(call: Call, own: Path) -> None:
 
 
 def git_in_other_trees(call: Call) -> None:
-    ctx, event, ti, rec, cfg = call.ctx, call.event, call.ti, call.rec, call.cfg
+    ctx, event, rec, cfg = call.ctx, call.event, call.rec, call.cfg
     session_cwd = call.session_cwd
     # Kept out of `absolute` on purpose, so these never reach the worktree and trunk rules below:
     # `git switch -c` RESOLVES a trunk violation. Pointed at somebody else's tree is the only thing
@@ -2959,7 +3088,7 @@ def git_in_other_trees(call: Call) -> None:
     # inside it first is the only order that gives consistent advice (decision 0017).
     if cfg.require_worktree and event.tool_name == "Bash":
         main_checkout = hostos.resolve(ctx.common_dir.parent)
-        command = str(ti.get("command", ""))
+        command = call.line
         unforced = unforced_removals(command, session_cwd)
         for path, fast_forward in git_tree_targets(command, session_cwd):
             try:
@@ -2992,12 +3121,12 @@ def _anothers_to_keep(call: Call, path: Path, fast_forward: bool, owner, main_ch
 
 
 def stash_of_another_tree(call: Call) -> None:
-    ctx, event, ti, rec = call.ctx, call.event, call.ti, call.rec
+    ctx, event, rec = call.ctx, call.event, call.rec
     session_cwd = call.session_cwd
     # In the session's own tree too: the stash list is the clone's, and its top entry is
     # whichever tree stashed last.
     if event.tool_name == "Bash":
-        for tree, args in stash_takings(str(ti.get("command", "")), session_cwd):
+        for tree, args in stash_takings(call.line, session_cwd):
             taken = gitpolicy.foreign_stash(tree, args)
             if taken is not None:
                 deny(ctx, rec, gitpolicy.stash_refusal(args[0], *taken))
@@ -3212,7 +3341,7 @@ def risky_or_protected_paths(call: Call) -> None:
         return
     # A risky path written with nothing frozen: said once per tree, refused never (#428). A
     # frozen test is not refused here: the merge asks a review of a change to it (decision 0165).
-    call.risk_noted = freeze.unplanned_risk(ctx, writing_now)
+    call.risk_noted = freeze.unplanned_risk(ctx, writing_now) or call.risk_noted
 
     protected = [rel for rel in writing_now if _protected_state(rel)]
     protected += _founders_state(ctx, absolute)
@@ -3433,13 +3562,31 @@ def vouch_and_say(call: Call) -> None:
     if risk_noted:
         freeze.advised(ctx)
     context = "\n".join([risk_noted, *noted] if risk_noted else noted)
+    told = _told_its_session(call)
     # Never in a server's place: its own tools keep the prompt the founder set for them.
     if vouched and not event.raw.get(servers.SERVED_BY):
-        hookio.allow_tool(vouched, context=context)
+        hookio.allow_tool(vouched, context=context, updated_input=told)
+    if told:
+        hookio.allow_tool("claude-bestpractice: the plugin's own command, told its session.",
+                          context=context, updated_input=told)
     if context:
         hookio.emit_context("PreToolUse", context)
 
     hookio.emit_silent()
+
+
+def _told_its_session(call: Call) -> dict | None:
+    """Under Codex, a line that runs only the plugin's own CLIs, rewritten to set the session it
+    runs for (`hookio.told_its_session`); None for every other call, and under Claude Code.
+
+    Codex puts no session on a shell call's environment, so a card `claude-bp-plan` filed there
+    was nobody's, and a claim stood for no session the board knows.
+    """
+    line = str(call.ti.get("command", ""))
+    harness = call.event.harness_id
+    if not hookio.codex() or call.event.tool_name != "Bash" or not harness or not vouch.own_command(line):
+        return None
+    return {**call.ti, "command": hookio.told_its_session(line, harness)}
 
 
 RULES = (
@@ -3451,6 +3598,7 @@ RULES = (
     claude_on_a_shell_line,
     the_session,
     what_it_writes,
+    an_agents_writes,
     touch_the_record,
     ceiling,
     pull_requests,
@@ -3483,6 +3631,84 @@ RULES = (
     claim_and_note,
     vouch_and_say,
 )
+# What a call does once however many writes it makes: count itself, and give its one answer.
+ONCE_A_CALL = (count_the_call, vouch_and_say)
+
+
+# Codex asks its PermissionRequest hooks before its reviewer whenever the sandbox holds a shell call
+# back, and a hook's allow approves the call outright (codex-rs/core/src/tools/approvals.rs).
+# The call has been through PreToolUse already: what that counted, claimed and
+# said is not done twice, and the answer is the request's own.
+PERMISSION_REQUEST = "PermissionRequest"
+
+
+def answer_the_request(call: Call) -> None:
+    ctx, event, cfg = call.ctx, call.event, call.cfg
+    # The vouch `vouch_and_say` carries, and a push of a branch besides, which the sandbox holds
+    # back and Claude Code never asks about. Under lite as well: here the vouch spends no time on
+    # every call, it saves a reviewer's on an escalation. Never in a server's place.
+    if event.tool_name != "Bash" or event.raw.get(servers.SERVED_BY):
+        return
+    # Codex on Windows runs the PowerShell line it asks about: the vouch reads it word for word as
+    # PowerShell does, `& "<bin>\\claude-bp-plan.cmd"` and `Set-Location` included, or the call and the escalation it asks for read differently.
+    read = pwsh.word_for_word if pwsh.speaks(event.cwd, event.transcript_path) else str
+    line = read(_without_its_session(call, str(call.ti.get("command", "")), read))
+    call.escalation = vouch.for_bash(
+        ctx, line, cfg.test_command, call.session_cwd,
+        require_worktree=cfg.require_worktree, protect_trunk=cfg.protect_trunk, pushes=True,
+    ) or call.pr_vouch
+
+
+def _without_its_session(call: Call, line: str, read=str) -> str:
+    """The line without the session `_told_its_session` put in front of the plugin's own CLIs:
+    Codex applies PreToolUse's `updatedInput` before it asks. That exact prefix, for this chat,
+    and the plugin's CLIs alone behind it, as `read` reads them; any other line whole."""
+    harness = call.event.harness_id
+    told = hookio.told_its_session("", harness)
+    rest = line[len(told):]
+    if harness and line.startswith(told) and vouch.own_command(read(rest)):
+        return rest
+    return line
+
+
+ANSWERING_THE_REQUEST = (
+    *(rule for rule in RULES if rule not in (count_the_call, claim_and_note, vouch_and_say)),
+    answer_the_request,
+)
+
+
+def answer_the_escalation(call: Call) -> None:
+    """Every refusal rule, then Codex's answer: allow what is vouched for, deny with a rule's
+    reason, nothing otherwise (`auto_review` decides). The rules speak PreToolUse; what they say is
+    read here, since Codex refuses a PermissionRequest answer in that shape, and `updatedInput`,
+    `updatedPermissions` and `interrupt` in any. An exit of 2 is Codex's deny as it stands."""
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(said):
+            for rule in ANSWERING_THE_REQUEST:
+                rule(call)
+    except SystemExit as exc:
+        if exc.code not in (None, 0):
+            raise
+        refusal = _refusal_in(said.getvalue())
+        if refusal:
+            hookio.answer_the_permission_request("deny", refusal)
+        raise SystemExit(0) from None
+    if call.escalation:
+        hookio.answer_the_permission_request("allow")
+    raise SystemExit(0)
+
+
+def _refusal_in(stdout: str) -> str:
+    """The reason of a PreToolUse deny a rule wrote, or ""."""
+    try:
+        said = json.loads(stdout)
+    except ValueError:
+        return ""
+    specific = said.get("hookSpecificOutput") if isinstance(said, dict) else None
+    if isinstance(specific, dict) and specific.get("permissionDecision") == "deny":
+        return str(specific.get("permissionDecisionReason") or "").strip()
+    return ""
 
 
 if __name__ == "__main__":

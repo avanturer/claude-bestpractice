@@ -26,7 +26,7 @@ from dataclasses import dataclass, asdict, field, replace
 from pathlib import Path
 from typing import Any
 
-from . import claude_process, hookio, hostos, store
+from . import claude_process, codex_process, hookio, hostos, store
 from .claude_process import start_time as pid_fingerprint
 # The one probe (`hostos.pid_alive`), by the name this module's callers and tests know it.
 from .hostos import pid_alive  # noqa: F401
@@ -59,6 +59,9 @@ TRUNCATED = " […truncated; this is not the whole instruction]"
 # means nothing at all. Empty: written before this field existed; see `_pid_says_dead`.
 PID_TRUST_OWNER = "owner"
 PID_TRUST_PARENT = "parent"
+# CODEX: the first Codex process above the hook (`codex_process.owner`). It proves the app runs,
+# never that the chat does: one app serves many chats, so none of Claude Code's CLI rules read it.
+PID_TRUST_CODEX = "codex"
 
 LEASES_FILE = "leases.json"
 REAPED_LOG = "reaped.jsonl"
@@ -130,6 +133,11 @@ class SessionRecord:
     # version before 2.29.7 adopted with a bare commit, read every file the tree held as the
     # session's, and is re-adopted once by `own_record` (card 0135).
     snapshot: bool = False
+    # The harness the session runs in, "claude" or "codex", and for Codex what tells its life:
+    # when `SessionEnd` came (a close, or 30 minutes idle) and the rollout it writes as it works.
+    host: str = hookio.CLAUDE
+    ended_at: float = 0.0
+    rollout: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -174,14 +182,24 @@ def resolve_owner() -> tuple[int, str]:
     the one Claude Code names to the hook (`claude_process.cli_of_this_process`), never one found
     by name (that mistook `exec -a claude` wrappers and a chat above its `claude -p`; card 0046).
     Where none is named (no `/proc`, macOS, older Claude Code) the parent is returned with PARENT
-    trust, and its death is evidence of nothing.
+    trust, and its death is evidence of nothing. Under Codex it is the Codex process above
+    (`codex_process.owner`), trusted as CODEX.
     """
+    if hookio.under_codex():
+        app = codex_process.owner()[0]
+        return (app, PID_TRUST_CODEX) if app else (os.getppid(), PID_TRUST_PARENT)
     cli = claude_process.cli_of_this_process()
     return (cli, PID_TRUST_OWNER) if cli else (os.getppid(), PID_TRUST_PARENT)
 
 
 def _pid_says_dead(rec: SessionRecord) -> bool:
-    """Positive evidence that the process behind this record is gone.
+    """Positive evidence that the process behind this record is gone: a Codex record's as
+    `_codex_runs` says, any other's as `_cli_says_dead` does."""
+    return not _codex_runs(rec) if rec.host == hookio.CODEX else _cli_says_dead(rec)
+
+
+def _cli_says_dead(rec: SessionRecord) -> bool:
+    """Positive evidence that the Claude Code CLI behind this record is gone.
 
     Only a POSITIVE mismatch kills; "cannot tell" is live, since a wrong reap disarms a session.
     An OWNER pid is the CLI: its death decides. A PARENT pid is the hook's wrapper, which proves
@@ -237,16 +255,75 @@ def _pid_proves_life(rec: SessionRecord) -> bool:
     )
 
 
+def _codex_runs(rec: SessionRecord) -> bool:
+    """Is this Codex chat running? No `SessionEnd` since its last hook, and its app still running
+    with its start time; where the app cannot be read here, its rollout written within the dead
+    ceiling.
+
+    The app proves only that the app runs, so a `SessionEnd` outranks it, and a resume (any hook
+    after it) outranks the `SessionEnd`. Its death ends the chat, as a Claude CLI's ends its
+    session: `codex exec` exits without firing `SessionEnd`, and its record stood live on
+    the rollout alone, on later boards and holding leases. The last hook stands in for a rollout
+    this machine cannot read: hooks fire as the chat works, so it is never later than the chat's
+    last write.
+    """
+    if rec.ended_at and rec.ended_at >= rec.heartbeat_at:
+        return False
+    if _codex_app_gone(rec):
+        return False
+    if _codex_app_runs(rec):
+        return True
+    written = rec.heartbeat_at
+    if rec.rollout:
+        with contextlib.suppress(OSError, ValueError):
+            written = max(written, os.stat(rec.rollout).st_mtime)
+    return (time.time() - written) <= HEARTBEAT_DEAD_SECONDS
+
+
+def _codex_app_runs(rec: SessionRecord) -> bool:
+    """Is the Codex process this record names still the one it named, read where it was?"""
+    return _codex_app_readable(rec) and codex_process.runs(rec.pid, rec.pid_fingerprint)
+
+
+def _codex_app_gone(rec: SessionRecord) -> bool:
+    """Positive evidence that the Codex process this record names has exited: read where it was,
+    its pid dead or held by a process with another start time. A start time this machine cannot
+    read proves nothing, as under `_cli_says_dead`."""
+    if not (_codex_app_readable(rec) and rec.pid > 0 and rec.pid_fingerprint):
+        return False
+    if not pid_alive(rec.pid):
+        return True
+    current = pid_fingerprint(rec.pid)
+    return bool(current) and current != rec.pid_fingerprint
+
+
+def _codex_app_readable(rec: SessionRecord) -> bool:
+    """Was the record's pid a Codex process named on this boot of this machine?"""
+    return (
+        rec.pid_trust == PID_TRUST_CODEX
+        and rec.boot_id == current_boot()
+        and rec.pid_identity == store.lock_identity()
+    )
+
+
+def _gone(rec: SessionRecord) -> bool:
+    """Does the record's own evidence say its session ended? A Codex chat's as `_codex_runs` reads
+    it; a Claude Code session's by its CLI, and by the ceiling where the CLI cannot speak."""
+    if rec.host == hookio.CODEX:
+        return not _codex_runs(rec)
+    if _pid_says_dead(rec) or superseded(rec):
+        return True
+    # The ceiling is the backstop for a pid that cannot speak for itself — one resolved
+    # to a wrapper, one with no fingerprint, one from before a reboot or from another pid
+    # namespace. Over a pid that can, it was overruling the evidence it exists to back up.
+    return (time.time() - rec.heartbeat_at) > HEARTBEAT_DEAD_SECONDS and not _pid_proves_life(rec)
+
+
 def is_live(ctx: GitContext, rec: SessionRecord, known_worktrees: set[str] | None = None,
             records: list[SessionRecord] | None = None) -> bool:
     """Is this record's session running? `records`, every record as the caller read them,
     spares a caller that asks of each of them a second reading for `_resumed_past`."""
-    if _pid_says_dead(rec) or superseded(rec):
-        return False
-    # The ceiling is the backstop for a pid that cannot speak for itself — one resolved
-    # to a wrapper, one with no fingerprint, one from before a reboot or from another pid
-    # namespace. Over a pid that can, it was overruling the evidence it exists to back up.
-    if (time.time() - rec.heartbeat_at) > HEARTBEAT_DEAD_SECONDS and not _pid_proves_life(rec):
+    if _gone(rec):
         return False
     if known_worktrees is None:
         known_worktrees = _registered(ctx)
@@ -564,6 +641,9 @@ def _stamp(rec: SessionRecord) -> None:
     # And the registry it is listed in: a sibling started under another config dir is not in
     # this one's, and read against it, its tree was nobody's while it ran.
     rec.config_dir = str(claude_process.config_dir())
+    rec.host = hookio.CODEX if hookio.under_codex() else hookio.CLAUDE
+    if rec.host == hookio.CODEX:
+        rec.rollout = hookio.rollout() or rec.rollout
 
 
 def _config_dir(rec: SessionRecord) -> Path | None:
@@ -1044,6 +1124,36 @@ def settled_since(ctx: GitContext, rec: SessionRecord) -> bool:
     settled = (subagents.settled_under(ctx, rec.session_id, tag)
                if isinstance(tag, str) and tag else settled_at(ctx, rec.session_id))
     return settled > float(rec.heartbeat_at or 0)
+
+
+def ended(common_dir: Path, tree: str, session_id: str) -> SessionRecord | None:
+    """Mark the Codex chat `session_id` ended now, as its `SessionEnd` says; None where it has
+    no record. Only `ended_at`, not the heartbeat: `_codex_runs` reads a record with no hook
+    since as ended. Asks git nothing, for the 3 seconds Codex gives the hook: the record's place
+    is read off `common_dir`, and none is made where there is none."""
+    path = common_dir / store.TIER_B_DIRNAME / SESSIONS_DIR / f"{safe_id(session_id)}.json"
+    if not hostos.is_file(path):
+        return None
+    ctx = GitContext(worktree_root=Path(tree), common_dir=common_dir, head="", branch="",
+                     is_worktree=False)
+
+    def end(rec: SessionRecord) -> None:
+        rec.ended_at = time.time()
+
+    return _rewrite(ctx, session_id, end, beat=False)
+
+
+def an_agent_ended(ctx: GitContext, agent_id: str) -> None:
+    """The Codex agent `agent_id` finished (its SubagentStop): each record of it, one a tree it
+    worked in, marked ended as `ended` marks a chat's, and every lease it holds released. Codex
+    sends `SessionEnd` for the chat alone: left live, a finished agent stood on the board, kept the
+    chat from removing its merged tree and from the files it had leased."""
+    for rec in load_all(ctx):
+        if hookio.composed_from(rec.session_id, agent_id):
+            ended(ctx.common_dir, rec.worktree, rec.session_id)
+    table = _lease_table(store.read_json(_leases_path(ctx), default={}))
+    _release_many(ctx, {str(holder.get("session_id")) for holder in table.values()
+                        if hookio.composed_from(str(holder.get("session_id") or ""), agent_id)})
 
 
 def unregister(ctx: GitContext, session_id: str) -> None:

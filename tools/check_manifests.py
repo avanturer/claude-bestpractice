@@ -14,6 +14,10 @@ under one stopped loading, its plugins with it — every gate gone, and nothing 
 So `make check` asks the CLI, every time, about both manifests: the marketplace at the
 repository root and the plugin it lists. With no `claude` on PATH there is nobody to ask,
 and it says so instead of passing in silence.
+
+Codex reads a manifest of its own, `plugin/.codex-plugin/plugin.json` (card 0273), and caches an
+install by its version: one left behind at a release keeps every Codex install on the old code.
+No `claude` is asked about it, so it is held to Claude Code's name and version first, CLI or not.
 """
 
 from __future__ import annotations
@@ -32,6 +36,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # The marketplace, the plugin, and each optional plugin the marketplace lists beside it.
 TARGETS = (".", "plugin", *sorted(str(manifest.parent.parent.relative_to(ROOT))
                                   for manifest in ROOT.glob("extras/*/.claude-plugin/plugin.json")))
+
+# Codex's manifest and the one it must agree with (card 0273).
+CODEX_MANIFEST = "plugin/.codex-plugin/plugin.json"
+CLAUDE_MANIFEST = "plugin/.claude-plugin/plugin.json"
 
 # Validation reads local files. A CLI that takes longer than this is not answering.
 TIMEOUT = 120
@@ -122,7 +130,29 @@ def ask(claude: str, target: pathlib.Path) -> tuple[list[str], bool]:
     return [said[-1] if said else f"`claude plugin validate` exited {proc.returncode}"], False
 
 
-def main() -> int:
+def codex_disagreement(root: pathlib.Path = ROOT) -> str | None:
+    """Why Codex's manifest does not name the plugin at Claude Code's version; None when it does."""
+    try:
+        codex, claude = (json.loads((root / rel).read_text(encoding="utf-8"))
+                         for rel in (CODEX_MANIFEST, CLAUDE_MANIFEST))
+    except (OSError, ValueError) as exc:
+        return f"{CODEX_MANIFEST} or {CLAUDE_MANIFEST} cannot be read: {exc}"
+    for key in ("name", "version"):
+        if codex.get(key) != claude.get(key):
+            return (f"{CODEX_MANIFEST} says {key} {codex.get(key)!r} and {CLAUDE_MANIFEST} says "
+                    f"{claude.get(key)!r}: Codex would cache this release as another one")
+    return None
+
+
+def _codex_refused() -> int:
+    """1, said on stderr, when Codex's manifest disagrees with Claude Code's; else 0."""
+    codex = codex_disagreement()
+    if codex:
+        print(f"manifests: {codex}", file=sys.stderr)
+    return int(bool(codex))
+
+
+def _ask_the_cli() -> int:
     claude = shutil.which("claude")
     if not claude:
         print("manifests: no `claude` on PATH, so no CLI was asked — not checked")
@@ -153,6 +183,10 @@ def main() -> int:
             if let_through else "")
     print(f"manifests: claude {version} accepts all {len(TARGETS)}, under --strict{seen}")
     return 0
+
+
+def main() -> int:
+    return max(_codex_refused(), _ask_the_cli())
 
 
 if __name__ == "__main__":

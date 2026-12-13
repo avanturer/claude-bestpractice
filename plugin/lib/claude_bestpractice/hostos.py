@@ -270,6 +270,49 @@ def process_created(pid: int) -> str:
         kernel.CloseHandle(handle)
 
 
+_TH32CS_SNAPPROCESS = 0x2
+_MAX_PATH = 260
+
+
+def windows_processes() -> dict[int, tuple[int, str]]:
+    """{pid: (parent pid, image)} for every process, from CreateToolhelp32Snapshot; {} where
+    Windows will not say or this is not Windows."""
+    if not windows():
+        return {}
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = kernel32()
+    if kernel is None:
+        return {}
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long),
+                    ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * _MAX_PATH)]
+
+    kernel.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    kernel.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel.Process32FirstW.argtypes = (ctypes.c_void_p, ctypes.POINTER(Entry))
+    kernel.Process32NextW.argtypes = (ctypes.c_void_p, ctypes.POINTER(Entry))
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    snapshot = kernel.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+    if not snapshot or snapshot == ctypes.c_void_p(-1).value:
+        return {}
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        found: dict[int, tuple[int, str]] = {}
+        listed = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while listed:
+            found[int(entry.th32ProcessID)] = (int(entry.th32ParentProcessID), entry.szExeFile)
+            listed = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        return found
+    finally:
+        kernel.CloseHandle(snapshot)
+
 _KERNEL32: list[Any] = []
 
 

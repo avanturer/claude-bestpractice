@@ -14,6 +14,7 @@ import errno
 import json
 import os
 import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path, PureWindowsPath
@@ -320,6 +321,24 @@ class TestTheDoctorWhereNoProcIs(RepoCase):
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(config_dir), "CLAUDE_PID": "999999999"}):
             result = doctor().check_claude_code_names_its_cli()
         self.assertFalse(result.ok, result.detail)
+
+
+class TestTheDoctorWhereNoShIsOnPath(unittest.TestCase):
+    """Card 0294: Git for Windows puts only `Git\\cmd` on PATH, so there is no `sh`; install.ps1's
+    doctor failed `check_sessions_see_each_other` with FileNotFoundError and refused the install."""
+
+    def test_sessions_started_through_an_intermediate_still_see_each_other(self):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        tmp = Path(held.name)
+        git_cmd = tmp / "Git" / "cmd"
+        git_cmd.mkdir(parents=True)
+        (git_cmd / "git").symlink_to(shutil.which("git"))
+        doc = doctor()
+        env = {**hostos.sandbox_env(tmp / "home"), "PATH": str(git_cmd)}
+        with mock.patch.dict(os.environ, env, clear=True):
+            result = doc.check_sessions_see_each_other(doc.make_repo(tmp))
+        self.assertTrue(result.ok, result.detail)
 
 
 class TestAPathTheGateComparesIsGitsForm(RepoCase):

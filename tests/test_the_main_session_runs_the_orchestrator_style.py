@@ -9,11 +9,18 @@ The body names the agents it hands work to, so a rename of one of them shows her
 
 from __future__ import annotations
 
+import json
 import unittest
 
 from helpers import REPO_ROOT
+from test_codex_gates_answer_as_codex_reads import CodexCase
+
+from claude_bestpractice import hookio
 
 STYLE = REPO_ROOT / "plugin" / "output-styles" / "orchestrator.md"
+CODEX_HOOKS = REPO_ROOT / "plugin" / "hooks" / "codex.json"
+# Codex counts a hook's text at four bytes a token (`approx_token_count`, rust-v0.177.4).
+CODEX_BYTES_PER_TOKEN = 4
 
 
 def split(text: str) -> tuple[dict[str, str], str]:
@@ -49,6 +56,63 @@ class TestTheOrchestratorStyle(unittest.TestCase):
     def test_every_plugin_agent_it_names_exists(self):
         for name in ("planner", "implementer", "independent-reviewer", "web-researcher"):
             self.assertTrue((REPO_ROOT / "plugin" / "agents" / f"{name}.md").is_file(), name)
+
+
+
+class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
+    """Card 0282: Codex has no output styles, so session-start under Codex leads its context with
+    the style's body, the plugin's own words outside the fence, at every source: a compaction
+    drops the developer context it was given at the start."""
+
+    SOURCES = ("startup", "resume", "clear", "compact", "fork")
+
+    def style_body(self) -> str:
+        return split(STYLE.read_text(encoding="utf-8"))[1].strip()
+
+    def context(self, proc) -> str:
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+
+    def test_every_start_of_a_main_session_leads_with_the_style_before_the_board(self):
+        style = self.style_body()
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                said = self.context(self.codex("session-start", "SessionStart.json", source=source))
+                self.assertIn(style, said)
+                fenced = said.find(hookio.PROVENANCE)
+                self.assertGreater(fenced, 0, said)
+                self.assertLess(said.find(style), fenced, "the style is not before the board")
+                self.assertIn("OTHER LIVE SESSIONS", said[fenced:])
+                self.assertNotIn("force-for-plugin", said)
+
+    def test_a_subagents_start_carries_no_style(self):
+        proc = self.codex("session-start", "SessionStart.json",
+                          agent_id="019b0000-0000-7000-8000-000000000001", agent_type="implementer")
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assertNotIn(self.style_body()[:200], proc.stdout)
+
+    def test_a_claude_code_start_carries_no_style(self):
+        """Claude Code applies the style itself; the start it is given is unchanged."""
+        proc = self.gate("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
+                                           "source": "startup"})
+        said = self.context(proc)
+        self.assertNotIn(self.style_body()[:200], said)
+        self.assertTrue(said.startswith(hookio.PROVENANCE), said[:200])
+
+    def test_the_most_a_start_can_say_never_spills_to_a_file(self):
+        """Codex replaces a text over the handler's `additionalContextLimit` with a head, a tail and
+        a path. The fence cuts the board to what the lead leaves of MAX_ADDITIONAL_CONTEXT_CHARS;
+        written in Russian, two bytes a character, that is the most bytes the start can carry."""
+        hooks = json.loads(CODEX_HOOKS.read_text(encoding="utf-8"))["hooks"]["SessionStart"]
+        limits = [handler.get("additionalContextLimit") for group in hooks for handler in group["hooks"]
+                  if "session-start" in handler["command"]]
+        self.assertEqual(1, len(limits), hooks)
+        said = self.context(self.codex("session-start", "SessionStart.json", source="compact"))
+        lead = said[: said.find(hookio.PROVENANCE)].rstrip("\n")
+        room = hookio.MAX_ADDITIONAL_CONTEXT_CHARS - len(lead) - 1
+        most = len(lead.encode()) + 1 + len(hookio.fence("ж" * room, room).encode())
+        self.assertLessEqual(-(-most // CODEX_BYTES_PER_TOKEN), limits[0] or float("inf"))
+        self.assertLessEqual(-(-len(said.encode()) // CODEX_BYTES_PER_TOKEN), limits[0] or float("inf"))
 
 
 if __name__ == "__main__":

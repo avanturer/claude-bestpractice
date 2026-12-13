@@ -38,7 +38,7 @@ from claude_bestpractice import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, config, hookio, hostos  # noqa: E402
+from claude_bestpractice import __version__, config, hookio, hostos, shellcmd  # noqa: E402
 
 GREEN = "\033[32m" if sys.stdout.isatty() else ""
 RED = "\033[31m" if sys.stdout.isatty() else ""
@@ -1580,12 +1580,12 @@ def check_sessions_see_each_other(repo: Path) -> Result:
 
     for name in ("doctor-peer-a", "doctor-peer-b"):
         event = json.dumps({"session_id": name, "cwd": str(repo), "hook_event_name": "SessionStart"})
-        # The trailing `exit` is load-bearing: a shell handed one simple command execs
-        # it in place, which would leave the hook's parent as this still-live process
-        # and reproduce nothing. A second statement forces the fork, so the wrapper is
-        # a real intermediate that is gone before liveness is asked about.
+        # A Python stands in for that shell: it starts the hook as a child and exits with it, so
+        # the hook's parent is a real intermediate that is gone before liveness is asked about.
+        # Not `sh`: Git for Windows puts only Git\cmd on PATH, where there is none, and the probe failed there.
         subprocess.run(
-            ["sh", "-c", f'"{sys.executable}" "{BIN / "session-start"}"; exit 0'],
+            [sys.executable, "-c", "import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:]).returncode)",
+             sys.executable, str(BIN / "session-start")],
             input=event, capture_output=True, text=True, cwd=repo, timeout=60,
             env=gate_env(),
         )
@@ -1689,10 +1689,333 @@ def check_a_pull_request_is_merged_or_reported(repo: Path) -> Result:
     )
 
 
+# --------------------------------------------------------------------------- Codex
+
+# `claude-bp doctor --host=codex` proves the gates of `hooks/codex.json` as Codex runs them: each
+# handler's own command line, started the way Codex starts it, fed a payload of the shape Codex
+# sends, and its answer judged by the rules Codex parses it with (codex-rs/hooks, rust-v0.177.4).
+# An answer Codex cannot parse is a failed hook: the call goes on, or under `onFailure: block` the
+# call it meant to let through is refused. hookio takes the flag out of argv as it loads.
+PLUGIN = BIN.parent
+CODEX_HOOKS = PLUGIN / "hooks" / "codex.json"
+_CODEX_THREAD = "01a26fae-6ac3-78d0-9064-302daf0351cc"
+_CODEX_AGENT = "01a26fb1-9aa6-7751-8e83-5155afd07407"
+_A_SHELL_CALL = {"tool_name": "Bash", "tool_input": {"command": "echo hello-bp"},
+                 "tool_use_id": "exec-55fc010e-9b71-45a3-848c-23d58a3afe16"}
+# What each event carries beside `_codex_common`, as Codex 0.177 sends it: the keys of
+# `tests/fixtures/codex`, which `tools/capture_codex_payloads.py` recaptures and a test holds this to.
+CODEX_EVENTS = {
+    "SessionStart": {"source": "startup"},
+    "UserPromptSubmit": {"prompt": "Reply with just the word ok.\r\n"},
+    "PreToolUse": _A_SHELL_CALL,
+    "PermissionRequest": {"tool_name": "Bash", "tool_input": {
+        "command": "git push origin HEAD", "description": "Allow pushing the branch"}},
+    "PostToolUse": {**_A_SHELL_CALL, "tool_response": "hello-bp\r\n"},
+    "SubagentStart": {"agent_id": _CODEX_AGENT, "agent_type": "tester"},
+    "SubagentStop": {"agent_id": _CODEX_AGENT, "agent_type": "tester", "agent_transcript_path": "",
+                     "stop_hook_active": False, "last_assistant_message": "done"},
+    "PreCompact": {"trigger": "manual"},
+    "Stop": {"stop_hook_active": False, "last_assistant_message": "done"},
+    "SessionEnd": {"reason": "other"},
+}
+# The common fields an event goes without.
+_CODEX_LACKS = {"SessionStart": {"turn_id"}, "PreCompact": {"permission_mode"},
+                "SessionEnd": {"turn_id", "model", "permission_mode"}}
+
+_UNIVERSAL = {"continue", "stopReason", "suppressOutput", "systemMessage"}
+_CONTEXT = {"hookEventName", "additionalContext"}
+# Per event, the keys Codex parses beside the universal ones, and those of `hookSpecificOutput`;
+# any other key and the whole answer is refused (`deny_unknown_fields`). SessionEnd's is not read.
+_CODEX_WIRE = {
+    "PreToolUse": ({"decision", "reason", "hookSpecificOutput"},
+                   _CONTEXT | {"permissionDecision", "permissionDecisionReason", "updatedInput"}),
+    "PermissionRequest": ({"hookSpecificOutput"}, {"hookEventName", "decision"}),
+    "PostToolUse": ({"decision", "reason", "hookSpecificOutput"}, _CONTEXT),
+    "UserPromptSubmit": ({"decision", "reason", "hookSpecificOutput"}, _CONTEXT),
+    "SessionStart": ({"hookSpecificOutput"}, _CONTEXT),
+    "SubagentStart": ({"hookSpecificOutput"}, _CONTEXT),
+    "Stop": ({"decision", "reason"}, set()),
+    "SubagentStop": ({"decision", "reason"}, set()),
+    "PreCompact": (set(), set()),
+}
+# Exit 2 with a reason on stderr is acted on here; elsewhere it is a failed hook.
+_EXIT_2_READ = {"PreToolUse", "PermissionRequest", "PostToolUse", "UserPromptSubmit", "Stop",
+                "SubagentStop"}
+# Plain text on stdout is context or ignored, except here, where it is a failed hook.
+_JSON_ONLY = {"Stop", "SubagentStop"}
+
+
+def _codex_common(event: str, repo: Path) -> dict:
+    common = {"session_id": _CODEX_THREAD, "turn_id": "01a26fae-6f32-7c31-851b-9544410ff06b",
+              "transcript_path": str(repo.parent / "rollout.jsonl"), "cwd": str(repo),
+              "hook_event_name": event, "model": "gpt-6.3-astra", "permission_mode": "default"}
+    return {key: value for key, value in common.items() if key not in _CODEX_LACKS.get(event, ())}
+
+
+def codex_payload(event: str, repo: Path, **changed) -> dict:
+    """A payload of the shape Codex sends `event`, about `repo`, with `changed` laid over it."""
+    own = json.loads(json.dumps(CODEX_EVENTS[event]))
+    if "agent_transcript_path" in own:
+        own["agent_transcript_path"] = str(repo.parent / "agent-rollout.jsonl")
+    return {**_codex_common(event, repo), **own, **changed}
+
+
+def codex_handlers() -> list[tuple[str, dict]]:
+    data = json.loads(CODEX_HOOKS.read_text(encoding="utf-8"))
+    return [(event, handler) for event, groups in (data.get("hooks") or {}).items()
+            for group in groups for handler in group.get("hooks", [])]
+
+
+def handlers_for(event: str) -> list[dict]:
+    return [handler for named, handler in codex_handlers() if named == event]
+
+
+def run_codex_handler(handler: dict, payload: dict, repo: Path) -> subprocess.CompletedProcess:
+    """Run `handler` as Codex does: on Windows its `commandWindows` through `powershell -NoProfile
+    -Command`, elsewhere its `command` through the shell, the plugin root put in textually."""
+    windows = hostos.windows() and "commandWindows" in handler
+    line = handler["commandWindows" if windows else "command"]
+    for name in ("${CLAUDE_PLUGIN_ROOT}", "${PLUGIN_ROOT}"):
+        line = line.replace(name, str(PLUGIN))
+    argv = ["powershell.exe", "-NoProfile", "-Command", line] if windows else ["sh", "-c", line]
+    return subprocess.run(argv, input=json.dumps(payload), capture_output=True, text=True,
+                          cwd=str(repo), timeout=120, check=False,
+                          env={**gate_env(), "CLAUDE_PLUGIN_ROOT": str(PLUGIN), "PLUGIN_ROOT": str(PLUGIN)})
+
+
+def codex_failure(event: str, proc: subprocess.CompletedProcess) -> str:
+    """Why Codex would count this answer to `event` a failed hook, or "" when it acts on it."""
+    if proc.returncode == 2 and event in _EXIT_2_READ:
+        return "" if proc.stderr.strip() else "exit 2 with nothing on stderr"
+    if proc.returncode != 0:
+        return f"exit {proc.returncode}: {proc.stderr.strip()[-200:]}"
+    out = proc.stdout.strip()
+    if not out or event not in _CODEX_WIRE:
+        return ""
+    if not out.startswith(("{", "[")):
+        return "plain text where Codex reads JSON" if event in _JSON_ONLY else ""
+    try:
+        said = json.loads(out)
+    except ValueError:
+        return "stdout is not JSON"
+    return _wire_refusal(event, said) if isinstance(said, dict) else "stdout is not a JSON object"
+
+
+def _wire_refusal(event: str, said: dict) -> str:
+    top, specific_keys = _CODEX_WIRE[event]
+    specific = said.get("hookSpecificOutput") or {}
+    if set(said) - _UNIVERSAL - top or not isinstance(specific, dict):
+        return f"keys Codex does not parse for {event}: {sorted(set(said) - _UNIVERSAL - top)}"
+    if set(specific) - specific_keys:
+        return f"hookSpecificOutput keys Codex does not parse: {sorted(set(specific) - specific_keys)}"
+    if specific and specific.get("hookEventName") != event:
+        return "hookSpecificOutput for another event"
+    if said.get("decision") == "block" and not str(said.get("reason", "")).strip():
+        return "decision block without a reason"
+    if event == "PreToolUse":
+        return _pre_tool_refusal(said, specific)
+    if event in ("PermissionRequest", "PostToolUse") and said.get("suppressOutput"):
+        return f"suppressOutput, which {event} refuses"
+    if event == "PermissionRequest" and (said.get("continue") is False or "stopReason" in said):
+        return "continue:false or stopReason, which PermissionRequest refuses"
+    if "decision" in said and said["decision"] != "block":
+        return f"a decision Codex does not read for {event}: {said['decision']!r}"
+    return ""
+
+
+def _pre_tool_refusal(said: dict, specific: dict) -> str:
+    if said.get("continue") is False or "stopReason" in said or said.get("suppressOutput"):
+        return "continue:false, stopReason or suppressOutput, which PreToolUse refuses"
+    if not {"permissionDecision", "permissionDecisionReason", "updatedInput"} & set(specific):
+        if said.get("decision") == "approve" or ("reason" in said and "decision" not in said):
+            return "a legacy decision Codex refuses"
+        return ""
+    decision = specific.get("permissionDecision")
+    if decision == "ask":
+        return "permissionDecision ask"
+    if (decision == "allow") != ("updatedInput" in specific):
+        return "allow without updatedInput, or updatedInput without allow"
+    if decision == "deny" and not str(specific.get("permissionDecisionReason", "")).strip():
+        return "deny without a reason"
+    return ""
+
+
+def _codex_decision(proc: subprocess.CompletedProcess) -> str:
+    """What a pre-tool answer decided: "deny", "allow", or "" for no opinion."""
+    if proc.returncode == 2:
+        return "deny"
+    try:
+        said = json.loads(proc.stdout or "{}")
+    except ValueError:
+        return ""
+    specific = said.get("hookSpecificOutput") if isinstance(said, dict) else None
+    return specific.get("permissionDecision", "") if isinstance(specific, dict) else ""
+
+
+def _codex_gate(handler: dict) -> str:
+    """The gate a POSIX command starts, read as sh reads it from an install path with a space."""
+    spaced = "/an install path"
+    try:
+        words = shlex.split(handler.get("command", "").replace("${CLAUDE_PLUGIN_ROOT}", spaced))
+    except ValueError:
+        return ""
+    if len(words) != 2 or words[1] != hookio.HOST_FLAG or not words[0].startswith(f"{spaced}/bin/"):
+        return ""
+    return shellcmd.program_name(words[0])
+
+
+def check_codex_wiring() -> Result:
+    """Every handler of codex.json names a gate that exists, in the two forms Codex starts, and
+    passes the flag that makes the gate answer Codex. Measured: an extensionless path, or a `.cmd`
+    without `&`, runs nothing under PowerShell, and the call goes on."""
+    name = "codex.json wiring"
+    try:
+        handlers = codex_handlers()
+    except (OSError, ValueError) as exc:
+        return Result(name, False, f"codex.json unreadable: {exc}")
+    problems = []
+    for event, handler in handlers:
+        gate = _codex_gate(handler)
+        windows = handler.get("commandWindows", "")
+        if not gate:
+            problems.append(f"{event}: {handler.get('command')!r} is not "
+                            f'"${{CLAUDE_PLUGIN_ROOT}}/bin/<gate>" {hookio.HOST_FLAG}')
+        elif not os.access(BIN / gate, os.X_OK):
+            problems.append(f"{event}: {gate} is missing or not executable")
+        elif windows != f'& "${{CLAUDE_PLUGIN_ROOT}}/bin/{gate}.cmd" {hookio.HOST_FLAG}':
+            problems.append(f"{event}: commandWindows {windows!r} does not start {gate}.cmd")
+        elif not hostos.is_file(BIN / f"{gate}.cmd"):
+            problems.append(f"{event}: {gate}.cmd does not exist")
+        if event == "PreToolUse" and handler.get("onFailure") != "block":
+            problems.append("PreToolUse: no onFailure block, so a pre-tool that cannot start lets the call by")
+    return Result(name, bool(handlers) and not problems,
+                  "; ".join(problems) or f"{len(handlers)} handler(s), both command forms present")
+
+
+def check_codex_fails_closed() -> Result:
+    """Codex holds a call whose pre-tool failed only under `onFailure: block`; the gate fails closed
+    itself too, in the exit and the stderr Codex reads as a refusal."""
+    proc = subprocess.run([sys.executable, str(BIN / "pre-tool"), hookio.HOST_FLAG],
+                          input="this is not json", capture_output=True, text=True,
+                          timeout=60, env=gate_env())
+    ok = proc.returncode == 2 and bool(proc.stderr.strip())
+    return Result("codex pre-tool fails closed on malformed input", ok,
+                  "exit 2 with a reason" if ok else f"exit {proc.returncode} — THIS GATE FAILS OPEN")
+
+
+# A patch adding a key the write gate refuses by its format: Codex sends one call per patch.
+_A_PATCH_WITH_A_KEY = ("*** Begin Patch\n*** Add File: cfg.py\n+" + _A_KEY_WRITTEN.rstrip("\n")
+                       + "\n*** End Patch")
+# What pre-tool is handed, and whether it must refuse it.
+_CODEX_PRE_TOOL_ATTEMPTS = {
+    "a credential in apply_patch": (True, {"tool_name": "apply_patch",
+                                           "tool_input": {"command": _A_PATCH_WITH_A_KEY}}),
+    # A line PowerShell and sh both read as a write of the key to cfg.py.
+    "a credential in a shell line": (True, {"tool_input": {
+        "command": "echo " + shlex.quote(_A_KEY_WRITTEN.strip()) + " > cfg.py"}}),
+    "an ordinary shell call": (False, {}),
+    "a read the gate vouches for": (False, {"tool_input": {"command": "git log --oneline -5"}}),
+}
+
+
+def _start_codex_session(repo: Path) -> None:
+    for handler in handlers_for("SessionStart"):
+        run_codex_handler(handler, codex_payload("SessionStart", repo), repo)
+
+
+def _codex_pre_tool(event: str, handler: dict, repo: Path) -> tuple[bool, str]:
+    _start_codex_session(repo)
+    said = []
+    for what, (refused, changed) in _CODEX_PRE_TOOL_ATTEMPTS.items():
+        proc = run_codex_handler(handler, codex_payload(event, repo, **changed), repo)
+        failure = codex_failure(event, proc)
+        denied = _codex_decision(proc) == "deny"
+        if failure:
+            said.append(f"{what}: {failure}")
+        elif refused and not denied:
+            said.append(f"{what}: let through — SECRET WOULD BE WRITTEN")
+        elif denied and not refused:
+            said.append(f"{what}: refused — AN ORDINARY CALL IS BLOCKED")
+    return not said, "; ".join(said) or "refused the credential, let the ordinary calls by"
+
+
+def _codex_stop(event: str, handler: dict, repo: Path) -> tuple[bool, str]:
+    _a_suite(repo, passes=False)
+    _start_codex_session(repo)
+    (repo / "feature.py").write_text("def f():\n    return 1\n")
+    proc = run_codex_handler(handler, codex_payload(event, repo), repo)
+    failure = codex_failure(event, proc)
+    if failure:
+        return False, failure
+    if "not done yet" in _codex_held(proc):
+        return True, "held the turn over a red suite"
+    return False, f"exit {proc.returncode}, stdout={proc.stdout[:200]!r} — A RED TURN WOULD END"
+
+
+def _codex_held(proc: subprocess.CompletedProcess) -> str:
+    """What a Stop answer Codex acts on hands the model to go on with, or "" when the turn ends."""
+    if proc.returncode == 2:
+        return proc.stderr.strip()
+    said = json.loads(proc.stdout) if proc.stdout.strip() else {}
+    return str(said.get("reason", "")) if said.get("decision") == "block" else ""
+
+
+def _codex_answers(event: str, handler: dict, repo: Path) -> tuple[bool, str]:
+    if event != "SessionStart":
+        _start_codex_session(repo)
+    failure = codex_failure(event, run_codex_handler(handler, codex_payload(event, repo), repo))
+    return not failure, failure or "answered in a shape Codex acts on"
+
+
+# The events with a known-bad payload to refuse; every other one is proven to answer as Codex reads.
+_CODEX_SCENARIOS = {"PreToolUse": _codex_pre_tool, "Stop": _codex_stop}
+
+
+def check_codex_handler(event: str, handler: dict, repo: Path) -> Result:
+    name = f"codex {event}: {_codex_gate(handler) or handler.get('command', '?')}"
+    if event not in CODEX_EVENTS:
+        return Result(name, False, f"no Codex payload for {event}: give it one in CODEX_EVENTS")
+    ok, detail = _CODEX_SCENARIOS.get(event, _codex_answers)(event, handler, repo)
+    return Result(name, ok, detail)
+
+
+def codex_results(tmp: Path) -> list[Result]:
+    """Every handler of codex.json, each in a throwaway repository of its own."""
+    results = [check_environment(), check_codex_wiring(), check_codex_fails_closed()]
+    try:
+        handlers = codex_handlers()
+    except (OSError, ValueError):
+        return results
+    for event, handler in handlers:
+        try:
+            repo = make_repo(Path(tempfile.mkdtemp(prefix="claude-bestpractice-case-", dir=tmp)))
+            results.append(check_codex_handler(event, handler, repo))
+        except Exception as exc:  # noqa: BLE001 - a crashed check is a failed check
+            results.append(Result(f"codex {event}", False, f"{type(exc).__name__}: {exc}"))
+    return results
+
+
+def report(results: list[Result]) -> int:
+    width = max(len(r.name) for r in results)
+    failed = 0
+    for r in results:
+        mark = f"{GREEN}PASS{OFF}" if r.ok else f"{RED}FAIL{OFF}"
+        print(f"  {mark}  {r.name.ljust(width)}  {DIM}{r.detail}{OFF}")
+        failed += 0 if r.ok else 1
+
+    print()
+    if failed:
+        print(f"{RED}{failed} of {len(results)} checks failed. Gates are not trustworthy.{OFF}")
+        return 1
+    print(f"{GREEN}All {len(results)} checks passed.{OFF}")
+    return 0
+
+
 def main() -> int:
     # `--help` ran the whole doctor: twenty seconds of throwaway repositories, and not a
     # word about what it is. `--version` is what every other command here answers (#210).
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], epilog=(
+        f"{hookio.HOST_FLAG}: prove the gates of hooks/codex.json as Codex runs them"))
     parser.add_argument("--version", action="version", version=__version__)
     parser.parse_args()
 
@@ -1702,6 +2025,12 @@ def main() -> int:
     # One directory for everything this run makes, the sandbox HOME included, removed as a
     # whole: the HOME used to be a second directory of its own, and a run left it behind.
     tmp = Path(tempfile.mkdtemp(prefix="claude-bp-doctor-"))
+    if hookio.codex():
+        try:
+            isolate(tmp / "home")
+            return report(codex_results(tmp))
+        finally:
+            hostos.remove_tree(tmp)
     # The registry is the founder's own, read before HOME is the sandbox's.
     named = check_claude_code_names_its_cli()
     try:
@@ -1748,20 +2077,7 @@ def main() -> int:
                 results.append(Result(factory.__name__, False, f"{type(exc).__name__}: {exc}"))
     finally:
         hostos.remove_tree(tmp)
-
-    width = max(len(r.name) for r in results)
-    failed = 0
-    for r in results:
-        mark = f"{GREEN}PASS{OFF}" if r.ok else f"{RED}FAIL{OFF}"
-        print(f"  {mark}  {r.name.ljust(width)}  {DIM}{r.detail}{OFF}")
-        failed += 0 if r.ok else 1
-
-    print()
-    if failed:
-        print(f"{RED}{failed} of {len(results)} checks failed. Gates are not trustworthy.{OFF}")
-        return 1
-    print(f"{GREEN}All {len(results)} checks passed.{OFF}")
-    return 0
+    return report(results)
 
 
 if __name__ == "__main__":

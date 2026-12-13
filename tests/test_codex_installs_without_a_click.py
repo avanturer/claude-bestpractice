@@ -1,0 +1,522 @@
+"""Card 0285: the plugin goes into Codex with no click, and comes out whole.
+
+A fake codex here answers the CLI calls the installer makes (`plugin marketplace add`, `plugin add`,
+`plugin list`, `plugin remove`, `plugin marketplace remove`) and `app-server --listen stdio://` as
+0.177.4 does, keeping the user layer of `config.toml` as JSON beside it, so each test reads what a
+real Codex would hold afterwards: the founder's keys, ours, and what a removal put back.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from helpers import REPO_ROOT
+
+from claude_bestpractice import codexinstall, codextrust, hostos, selfupdate
+
+FAKE_CODEX = r'''#!{python}
+import json, sys
+from pathlib import Path
+here = Path(__file__).resolve().parent
+config_path = here / "config.json"
+
+def config():
+    return json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+
+def segments(path):
+    out, seg, quoted, chars = [], "", False, iter(path)
+    for ch in chars:
+        if ch == '"' and not seg and not quoted:
+            quoted = True
+        elif ch == '"' and quoted:
+            quoted = False
+        elif ch == "\\" and quoted:
+            seg += next(chars)
+        elif ch == "." and not quoted:
+            out.append(seg); seg = ""
+        else:
+            seg += ch
+    return out + [seg]
+
+def merge(into, value):
+    for key, item in value.items():
+        if isinstance(item, dict) and isinstance(into.get(key), dict):
+            merge(into[key], item)
+        else:
+            into[key] = item
+
+def edit(data, key_path, value, strategy):
+    *parents, leaf = segments(key_path)
+    node = data
+    for part in parents:
+        node = node.setdefault(part, {})
+    if value is None:
+        node.pop(leaf, None)
+    elif strategy == "upsert" and isinstance(value, dict) and isinstance(node.get(leaf), dict):
+        merge(node[leaf], value)
+    else:
+        node[leaf] = value
+
+with open(here / "calls.jsonl", "a", encoding="utf-8") as calls:
+    calls.write(json.dumps(sys.argv[1:]) + "\n")
+args = sys.argv[1:]
+if args[:2] == ["plugin", "add"]:
+    (here / "installed.json").write_text(json.dumps([args[2]]), encoding="utf-8")
+    print(json.dumps({"pluginId": args[2], "version": "3.7.0"}))
+elif args[:2] == ["plugin", "list"]:
+    ids = json.loads((here / "installed.json").read_text()) if (here / "installed.json").exists() else []
+    print(json.dumps({"installed": [{"pluginId": i, "version": "3.7.0", "enabled": True} for i in ids],
+                      "available": []}))
+elif args[:2] == ["plugin", "remove"]:
+    (here / "installed.json").write_text("[]", encoding="utf-8")
+    print(json.dumps({"pluginId": args[2]}))
+elif args[:3] == ["plugin", "marketplace", "add"] and (here / "added-elsewhere").exists():
+    sys.stderr.write("Error: marketplace 'claude-bestpractice' is already added from a different source; "
+                     "remove it before adding this source\n")
+    sys.exit(1)
+elif args[:2] == ["plugin", "marketplace"]:
+    print(json.dumps({"marketplaceName": "claude-bestpractice", "alreadyAdded": False}))
+elif args[:1] == ["app-server"]:
+    for line in sys.stdin:
+        message = json.loads(line)
+        method = message.get("method")
+        if "id" not in message:
+            continue
+        data = config()
+        if method == "hooks/list":
+            result = {"data": [{"cwd": c, "hooks": [
+                {"key": "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0",
+                 "currentHash": "sha256:bbb", "trustStatus": "untrusted"}]} for c in message["params"]["cwds"]]}
+        elif method == "config/read":
+            result = {"config": data, "origins": {}, "layers": [
+                {"name": {"type": "user", "file": str(here / "config.toml"), "profile": None},
+                 "version": "1", "config": data}]}
+        elif method == "config/value/write":
+            p = message["params"]
+            edit(data, p["keyPath"], p["value"], p["mergeStrategy"])
+            config_path.write_text(json.dumps(data), encoding="utf-8")
+            result = {"status": "ok"}
+        elif method == "config/batchWrite":
+            for p in message["params"]["edits"]:
+                edit(data, p["keyPath"], p["value"], p["mergeStrategy"])
+            config_path.write_text(json.dumps(data), encoding="utf-8")
+            result = {"status": "ok"}
+        else:
+            result = {}
+        sys.stdout.write(json.dumps({"id": message["id"], "result": result}) + "\n")
+        sys.stdout.flush()
+else:
+    sys.exit(2)
+'''
+
+HOOK_KEY = "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0"
+FOUNDERS = {"model": "gpt-6.3-astra", "model_reasoning_effort": "high", "approval_policy": "never",
+            "features": {"code_mode": True}, "windows": {"sandbox": "elevated"}, "notify": ["app"]}
+
+
+@unittest.skipIf(hostos.windows(), "the fake codex is a POSIX script")
+class CodexInstallCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.home = self.root / "home"
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.codex_home = self.home / ".codex"
+        self.agents = self.codex_home / "agents"
+        self.repo = self.root / "Game Repo"
+        self.repo.mkdir()
+        codex = self.bin / "codex"
+        codex.write_text(FAKE_CODEX.replace("{python}", sys.executable), encoding="utf-8")
+        codex.chmod(0o755)
+        self.config(FOUNDERS)
+        env = mock.patch.dict(os.environ, {"PATH": f"{self.bin}{os.pathsep}/usr/bin:/bin",
+                                           "CODEX_HOME": str(self.codex_home)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def config(self, data: dict | None = None) -> dict:
+        path = self.bin / "config.json"
+        if data is not None:
+            path.write_text(json.dumps(data), encoding="utf-8")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def calls(self) -> list[list[str]]:
+        path = self.bin / "calls.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def sync(self, **kw) -> dict:
+        return codexinstall.sync([self.repo], origin="avanturer/claude-bestpractice", home=self.home,
+                                 timeout=30, **kw)
+
+
+class TestInstallPutsThePluginIntoCodex(CodexInstallCase):
+    def test_the_marketplace_and_the_plugin_are_added_and_the_hooks_trusted(self):
+        done = self.sync()
+
+        self.assertTrue(done["ok"], done["said"])
+        cli = [call for call in self.calls() if call[0] == "plugin"]
+        self.assertEqual([["plugin", "marketplace", "add", "avanturer/claude-bestpractice", "--json"],
+                          ["plugin", "add", "bestpractice@claude-bestpractice", "--json"]], cli)
+        held = self.config()
+        self.assertEqual({"trusted_hash": "sha256:bbb"}, held["hooks"]["state"][HOOK_KEY])
+        self.assertEqual("trusted", held["projects"][codextrust.project_key(self.repo)]["trust_level"])
+
+    def test_an_install_whose_marketplace_add_fails_does_not_report_ok(self):
+        """Card 0294, live on Windows: `claude-bp codex install --source <clone>` over a marketplace
+        Codex holds from another source printed Codex's refusal and reported ok."""
+        (self.bin / "added-elsewhere").write_text("")
+
+        done = codexinstall.run([self.repo], home=self.home, explicit=True,
+                                origin=r"C:\Users\hedge\AppData\Local\Temp\bp-e2e\plugin-src")
+
+        self.assertFalse(done["ok"], done["said"])
+        self.assertIn("already added from a different source", "\n".join(done["said"]))
+
+    def test_every_shipped_agent_role_is_in_codex_agents(self):
+        self.sync()
+
+        shipped = sorted(p.name for p in codexinstall.AGENTS.glob("*.toml"))
+        self.assertTrue(shipped)
+        self.assertEqual(shipped, sorted(p.name for p in self.agents.glob("*.toml")))
+        for name in shipped:
+            self.assertEqual((codexinstall.AGENTS / name).read_text(), (self.agents / name).read_text())
+
+    def test_a_role_file_without_the_managed_marker_is_never_replaced_or_removed(self):
+        self.agents.mkdir(parents=True)
+        (self.agents / "planner.toml").write_text('name = "planner"\n# my own planner\n')
+        (self.agents / "game-designer.toml").write_text('name = "game-designer"\n')
+        (self.agents / "retired.toml").write_text(f"{codexinstall.MARKER}0.1.0; old role\nname = 'x'\n")
+
+        self.sync()
+        codexinstall.remove(home=self.home, timeout=30)
+
+        self.assertEqual('name = "planner"\n# my own planner\n', (self.agents / "planner.toml").read_text())
+        self.assertTrue((self.agents / "game-designer.toml").exists())
+        self.assertFalse((self.agents / "retired.toml").exists())
+        self.assertFalse((self.agents / "implementer.toml").exists())
+
+    def test_no_codex_installs_nothing_and_says_so(self):
+        os.environ["PATH"] = "/usr/bin:/bin"
+
+        done = self.sync()
+
+        self.assertFalse(done["ok"])
+        self.assertIn("no codex", " ".join(done["said"]))
+        self.assertFalse(self.agents.exists())
+        self.assertEqual(FOUNDERS, self.config())
+
+
+class TestTheOwnedKeysAreHeld(CodexInstallCase):
+    def test_the_first_install_sets_ours_and_leaves_every_other_key_alone(self):
+        self.sync()
+
+        held = self.config()
+        for key, value in codexinstall.OWNED.items():
+            self.assertEqual(value, held[key])
+        for key in ("model", "model_reasoning_effort", "features", "windows", "notify"):
+            self.assertEqual(FOUNDERS[key], held[key])
+
+    def test_a_value_the_founder_set_since_is_kept_and_said_once(self):
+        self.sync()
+        self.config({**self.config(), "approval_policy": "untrusted"})
+
+        second = self.sync()
+        third = self.sync()
+
+        self.assertEqual("untrusted", self.config()["approval_policy"])
+        self.assertIn("kept approval_policy", " ".join(second["said"]))
+        self.assertNotIn("kept approval_policy", " ".join(third["said"]))
+
+    def test_a_key_removed_is_put_back(self):
+        self.sync()
+        data = self.config()
+        del data["sandbox_mode"]
+        self.config(data)
+
+        self.sync()
+
+        self.assertEqual("workspace-write", self.config()["sandbox_mode"])
+
+    def test_remove_puts_back_what_the_first_install_found_and_takes_our_trust_out(self):
+        trusted_before = self.root / "trusted already"
+        trusted_before.mkdir()
+        self.config({**FOUNDERS, "projects": {codextrust.project_key(trusted_before): {"trust_level": "trusted"}}})
+        codexinstall.sync([self.repo, trusted_before], origin="x", home=self.home, timeout=30)
+
+        done = codexinstall.remove(home=self.home, timeout=30)
+
+        self.assertTrue(done["ok"], done["said"])
+        after = self.config()
+        self.assertEqual("never", after["approval_policy"])
+        self.assertNotIn("approvals_reviewer", after)
+        self.assertNotIn("sandbox_mode", after)
+        self.assertEqual({}, after.get("hooks", {}).get("state", {}))
+        self.assertEqual({codextrust.project_key(trusted_before): {"trust_level": "trusted"}}, after["projects"])
+        self.assertIn(["plugin", "remove", "bestpractice@claude-bestpractice", "--json"], self.calls())
+        self.assertIn(["plugin", "marketplace", "remove", "claude-bestpractice", "--json"], self.calls())
+
+    def test_after_remove_only_an_explicit_install_applies_them_again(self):
+        self.sync()
+        codexinstall.remove(home=self.home, timeout=30)
+
+        self.sync()
+        self.assertEqual("never", self.config()["approval_policy"])
+        self.assertFalse(codexinstall.due(self.home))
+
+        self.sync(explicit=True)
+        self.assertEqual("on-request", self.config()["approval_policy"])
+
+
+class TestASessionStartRunsItDetachedOncePerVersion(CodexInstallCase):
+    def start(self) -> mock.MagicMock:
+        with mock.patch.object(codexinstall.upgrade, "installed_copy", return_value=True), \
+                mock.patch.object(codexinstall.subprocess, "Popen") as popen:
+            codexinstall.start([self.repo], self.home)
+        return popen
+
+    def test_the_first_start_sets_it_off_in_a_process_nobody_waits_on(self):
+        popen = self.start()
+
+        popen.assert_called_once()
+        self.assertTrue(popen.call_args.kwargs["start_new_session"])
+        self.assertIn(str(self.repo), popen.call_args.args[0])
+
+    def test_a_later_start_on_the_same_version_runs_nothing(self):
+        self.start()
+        codexinstall._record(self.home, ok=True)
+
+        self.start().assert_not_called()
+
+    def test_a_new_version_runs_it_again(self):
+        self.start()
+        codexinstall._record(self.home, ok=True)
+
+        self.assertFalse(codexinstall.due(self.home))
+        self.assertTrue(codexinstall.due(self.home, version="99.0.0"))
+
+    def test_a_failed_run_is_retried_after_a_while(self):
+        self.start()
+        later = codexinstall.time.time() + codexinstall.RETRY + 1
+
+        self.assertFalse(codexinstall.due(self.home))
+        self.assertTrue(codexinstall.due(self.home, now=later))
+
+    def test_no_codex_or_a_development_checkout_starts_nothing(self):
+        with mock.patch.object(codexinstall.subprocess, "Popen") as popen:
+            codexinstall.start([self.repo], self.home)
+        popen.assert_not_called()
+        os.environ["PATH"] = "/usr/bin:/bin"
+        self.start().assert_not_called()
+
+    def test_the_detached_run_installs_and_is_told_once(self):
+        codexinstall.run([self.repo], home=self.home, origin="x")
+
+        first, second = codexinstall.line(self.home), codexinstall.line(self.home)
+
+        self.assertIn("codex: plugin add", first)
+        self.assertEqual("", second)
+
+
+class TestStatusSaysWhatIsInstalled(CodexInstallCase):
+    def claude_bp(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(REPO_ROOT / "plugin" / "bin" / "claude-bp"), *args],
+                              capture_output=True, text=True, timeout=120, cwd=self.root,
+                              env={**os.environ, "HOME": str(self.home)})
+
+    def test_status_names_the_plugin_the_agents_and_the_held_keys(self):
+        codexinstall.run([self.repo], home=self.home, origin="x")
+
+        proc = self.claude_bp("codex", "status")
+
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertIn("bestpractice@claude-bestpractice 3.7.0 installed, enabled", proc.stdout)
+        self.assertIn("implementer", proc.stdout)
+        self.assertIn('approvals_reviewer="auto_review"', proc.stdout)
+
+    def test_status_before_any_install_says_nothing_is_there(self):
+        proc = self.claude_bp("codex", "status")
+
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertIn("bestpractice@claude-bestpractice not installed", proc.stdout)
+        self.assertIn("none of ours", proc.stdout)
+
+
+# The fake above, where the marketplace can hold a newer version than the one installed (`market.txt`):
+# `plugin marketplace upgrade` fetches it and reinstalls what it holds, as rust-v0.177.4 does
+# (core-plugins manager.rs, ForceReinstall), `plugin add` installs it, and our hook's hash is the
+# installed copy's, trusted only at the hash it was trusted at; `add-fails` and `server-fails` break
+# a step.
+UPDATING = '''
+def text(name, default="3.7.0"):
+    p = here / name
+    return p.read_text().strip() if p.exists() else default
+
+def current():
+    return "sha256:" + text("cache.txt")
+
+def status():
+    held = config().get("hooks", {}).get("state", {}).get(HOOK, {})
+    return "trusted" if held.get("trusted_hash") == current() else "modified"
+
+HOOK = "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0"
+if args[:3] == ["plugin", "marketplace", "upgrade"]:
+    (here / "cache.txt").write_text(text("market.txt"))
+    print(json.dumps({"upgradedRoots": [str(here)], "errors": []}))
+    sys.exit(0)
+if args[:2] == ["plugin", "add"]:
+    if (here / "add-fails").exists():
+        print("network down")
+        sys.exit(1)
+    (here / "cache.txt").write_text(text("market.txt"))
+if args[:1] == ["app-server"] and (here / "server-fails").exists():
+    sys.exit(1)
+'''
+
+
+# The head of the founder's C:\Users\hedge\.codex\config.toml after install.ps1 ran from a clone
+# (Codex 0.177.4, card 0294).
+CONFIG_AFTER_A_CLONE_INSTALL = r'''model_context_window = 1000000
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+approval_policy = "on-request"
+approvals_reviewer = "auto_review"
+sandbox_mode = "workspace-write"
+
+[marketplaces.openai-bundled]
+source_type = "local"
+source = '\\?\C:\Users\hedge\.codex\.tmp\bundled-marketplaces\openai-bundled'
+
+[marketplaces.claude-bestpractice]
+source_type = "local"
+source = '\\?\C:\Users\hedge\AppData\Local\Temp\bp-e2e\plugin-src'
+'''
+
+
+class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
+    """Card 0279: a changed plugin is skipped by Codex until its hooks are trusted again, so the
+    self-update upgrades, adds and trusts in one run, and a failed trust is tried again and said."""
+
+    def setUp(self):
+        super().setUp()
+        fake = FAKE_CODEX.replace("{python}", sys.executable)
+        for old, new in (("args = sys.argv[1:]\n", "args = sys.argv[1:]\n" + UPDATING),
+                         ('"currentHash": "sha256:bbb", "trustStatus": "untrusted"',
+                          '"currentHash": current(), "trustStatus": status()')):
+            self.assertIn(old, fake)
+            fake = fake.replace(old, new)
+        (self.bin / "codex").write_text(fake, encoding="utf-8")
+        self.claude_bin = self.root / "claude-bin"
+        self.claude_bin.mkdir()
+        claude = self.claude_bin / "claude"
+        claude.write_text(f'#!/bin/sh\necho "$@" >> "{self.root}/claude-calls"\necho "Successfully updated"\n')
+        claude.chmod(0o755)
+        env = mock.patch.dict(os.environ, {
+            "PATH": f"{self.claude_bin}{os.pathsep}{os.environ['PATH']}", "CLAUDE_PLUGIN_DATA": "",
+            selfupdate.NO_SELF_UPDATE: "", codexinstall.NO_CODEX_INSTALL: ""})
+        env.start()
+        self.addCleanup(env.stop)
+        codexinstall.run([self.repo], home=self.home, origin="avanturer/claude-bestpractice")
+        self.assertEqual({"trusted_hash": "sha256:3.7.0"}, self.trusted())
+        (self.bin / "market.txt").write_text("3.8.0")
+
+    def trusted(self) -> dict:
+        return self.config().get("hooks", {}).get("state", {}).get(HOOK_KEY, {})
+
+    def test_one_run_upgrades_the_marketplace_adds_the_new_version_and_trusts_it(self):
+        selfupdate.run([self.repo], self.home)
+
+        cli = [call[:3] for call in self.calls() if call[0] == "plugin"]
+        upgraded = cli.index(["plugin", "marketplace", "upgrade"])
+        self.assertIn(["plugin", "add", "bestpractice@claude-bestpractice"], cli[upgraded:])
+        self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
+        self.assertTrue((self.root / "claude-calls").exists(), "Claude Code's half ran in the same run")
+        self.assertIn("codex: ok", selfupdate.summary(self.home))
+
+    def test_an_update_keeps_the_marketplace_source_codex_already_has(self):
+        """Card 0294, live on Windows: installed from a local clone, the first session's update ran
+        from Codex's cache copy, found no marketplace there, re-pointed Codex's marketplace at GitHub
+        and installed an older version Codex could not load. Codex's own config.toml, as it was."""
+        (self.codex_home / "config.toml").write_text(CONFIG_AFTER_A_CLONE_INSTALL, encoding="utf-8")
+        before = len(self.calls())
+
+        selfupdate.run([self.repo], self.home)
+
+        cli = [call[:3] for call in self.calls()[before:] if call[0] == "plugin"]
+        self.assertNotIn(["plugin", "marketplace", "add"], cli)
+        self.assertIn(["plugin", "add", "bestpractice@claude-bestpractice"], cli)
+        self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
+
+    def test_a_failed_add_still_leaves_what_is_installed_trusted(self):
+        (self.bin / "add-fails").write_text("")
+
+        selfupdate.run([self.repo], self.home)
+
+        self.assertEqual("3.8.0", (self.bin / "cache.txt").read_text())
+        self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
+
+    def test_a_failed_trust_is_said_and_tried_again_at_the_next_start(self):
+        (self.bin / "server-fails").write_text("")
+        selfupdate.run([self.repo], self.home)
+
+        said = codexinstall.line(self.home)
+        with mock.patch.object(codexinstall.upgrade, "installed_copy", return_value=True), \
+                mock.patch.object(codexinstall.subprocess, "Popen") as popen:
+            codexinstall.start([self.repo], self.home)
+
+        self.assertIn("not trusted", said)
+        popen.assert_called_once()
+        (self.bin / "server-fails").unlink()
+        codexinstall.run([self.repo], home=self.home)
+        self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
+
+    def test_a_run_that_found_everything_trusted_tells_nothing(self):
+        selfupdate.run([self.repo], self.home)
+        codexinstall.line(self.home)
+
+        selfupdate.run([self.repo], self.home)
+
+        self.assertEqual("", codexinstall.line(self.home))
+
+    def test_an_update_from_a_copy_whose_roles_are_gone_leaves_the_roles_in_codex(self):
+        """Live on Windows: the detached self-update ran from the cache copy that `plugin add` had
+        just replaced, found no role files there, and removed all five from CODEX_HOME/agents until
+        the next start put them back."""
+        roles = sorted(p.name for p in self.agents.glob("*.toml"))
+        self.assertTrue(roles)
+
+        with mock.patch.object(codexinstall, "AGENTS", self.root / "replaced-cache" / "codex" / "agents"):
+            selfupdate.run([self.repo], self.home)
+
+        self.assertEqual(roles, sorted(p.name for p in self.agents.glob("*.toml")))
+
+    def test_where_the_plugin_is_not_in_codex_the_run_leaves_codex_alone(self):
+        codexinstall.remove(home=self.home, timeout=30)
+        before = len(self.calls())
+
+        selfupdate.run([self.repo], self.home)
+
+        self.assertEqual(before, len(self.calls()))
+
+    def test_a_start_where_only_codex_is_found_sets_a_run_off(self):
+        os.environ["PATH"] = f"{self.bin}{os.pathsep}/usr/bin:/bin"
+        which = selfupdate.shutil.which
+        with mock.patch.object(selfupdate.upgrade, "installed_copy", return_value=True), \
+                mock.patch.object(selfupdate.shutil, "which",
+                                  side_effect=lambda name: None if name == "claude" else which(name)), \
+                mock.patch.object(selfupdate.subprocess, "Popen") as popen:
+            selfupdate.start([self.repo], self.home)
+
+        popen.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

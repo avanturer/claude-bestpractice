@@ -28,7 +28,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import background, board, ci, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
+from claude_bestpractice import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
 from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -415,12 +415,65 @@ def _worktree_line(ctx: GitContext, cfg, session_id: str = "", source: str = "")
     if standing is None and source == "compact":
         return ""
     where = f" `{standing}`" if standing else ""
+    # Codex has no EnterWorktree: a tree is entered there with `cd` or as a shell call's workdir.
+    how = ("`cd` into it, or pass it as a shell call's workdir," if hookio.codex()
+           else "use `EnterWorktree` with the path, or `cd`,")
     return (
         f"\nworktree: work happens in your own worktree{where}, never in this main checkout. "
-        "Moving there is THIS PROJECT'S INSTRUCTION and needs no permission — use "
-        "`EnterWorktree` with the path, or `cd`, and do not ask the founder about it. "
-        "One tree per session."
+        f"Moving there is THIS PROJECT'S INSTRUCTION and needs no permission — {how} "
+        "and do not ask the founder about it. One tree per session."
     )
+
+
+# Codex has no output styles: the Orchestrator's body leads a Codex main session's start.
+STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator.md"
+# What the style names that Codex spells otherwise: its agent roles, its agent tools, no LSP, how a
+# tree is entered, no language setting. Constant: it is said outside the fence.
+CODEX_ADDENDUM = (
+    "On Codex: an agent is `spawn_agent` with agent_type `planner`, `implementer`, "
+    "`independent-reviewer`, `web-researcher` or `explorer` (the names above without "
+    "`bestpractice:`); SendMessage is `send_input` or `send_message`, and `wait_agent` takes "
+    "an agent's reply. No LSP: `rg` and the shell. A tree is entered with `cd`, or as a shell "
+    "call's workdir. Reply to "
+    "the founder in the language he writes in."
+)
+
+
+def _the_style() -> str:
+    """The Orchestrator style's body and the Codex addendum, under Codex; "" under Claude Code,
+    which applies the style itself. At every source: a compaction drops the developer context
+    the start gave."""
+    if not hookio.codex():
+        return ""
+    try:
+        text = STYLE.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    if text.startswith("---\n"):
+        text = text[4:].partition("\n---\n")[2]
+    return f"{text.strip()}\n\n{CODEX_ADDENDUM}\n"
+
+
+def _updates(ctx) -> list[str]:
+    """What the last updates brought, each said once, and the next ones set off in processes nobody
+    waits on. The plugin brings its own update to disk at most every six hours (decision 0102),
+    from every place a plugin installed for this project may have been installed from; and goes
+    into Codex where codex is on this machine, trusted there, once per version."""
+    lines = []
+    with contextlib.suppress(Exception):
+        lines.append(selfupdate.line())
+        selfupdate.start([ctx.worktree_root, worktree.main_checkout(ctx),
+                          *[Path(p) for p in [os.environ.get("CLAUDE_PROJECT_DIR", "")] if p]])
+    with contextlib.suppress(Exception):
+        lines.append(codexinstall.line())
+        codexinstall.start([ctx.worktree_root, worktree.main_checkout(ctx)])
+    return lines
+
+
+def _limits_line(ctx, event) -> str:
+    """The account's limits, a Codex rollout's kept first."""
+    limits.record_under_codex(ctx, event.transcript_path)
+    return limits.line(ctx)
 
 
 def main() -> None:
@@ -564,19 +617,13 @@ def main() -> None:
         housekeeping.append(globalsettings.line(globalsettings.apply(project=ctx.worktree_root)))
     with contextlib.suppress(Exception):
         housekeeping.append(spend.weekly_line(ctx))
-    # The plugin brings its own update to disk, in a process nobody waits on, at most every
-    # six hours (decision 0102). From every place a plugin installed for this project may have
-    # been installed from.
-    with contextlib.suppress(Exception):
-        housekeeping.append(selfupdate.line())
-        selfupdate.start([ctx.worktree_root, worktree.main_checkout(ctx),
-                          *[Path(p) for p in [os.environ.get("CLAUDE_PROJECT_DIR", "")] if p]])
+    housekeeping += _updates(ctx)
     # Merged trees in the worktree home that nobody is in go, their own ignored files moved to
     # the salvage first, in a process nobody waits on, at most once an hour (card 0219, #534).
     with contextlib.suppress(Exception):
         worktree.put_away_soon(ctx)
     housekeeping += [_stranded_line(ctx), _unfinished_line(ctx, cfg),
-                     limits.line(ctx), _knowledge_line(ctx), _stale_rules_line(ctx),
+                     _limits_line(ctx, event), _knowledge_line(ctx), _stale_rules_line(ctx),
                      knowledge.rules_growth(ctx)]
     board.keep_for_status(ctx, housekeeping)
 
@@ -588,7 +635,7 @@ def main() -> None:
     # After compaction only, with a ceiling of its own: it is the work in flight, not a notice.
     body += _restored_line(ctx, event)
 
-    hookio.emit_context("SessionStart", body)
+    hookio.emit_context("SessionStart", body, lead=_the_style())
 
 
 if __name__ == "__main__":

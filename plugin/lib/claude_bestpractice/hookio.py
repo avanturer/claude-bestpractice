@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass, replace
@@ -77,6 +78,104 @@ PROVENANCE = "[claude-bestpractice — automated, generated from repository stat
 BLOCK = 2
 OK = 0
 
+# The host, said by a flag and never guessed: every command of `hooks/codex.json`
+# ends with it and `hooks/hooks.json` never carries it, so a gate without it answers Claude Code
+# byte for byte as it always has. Read once, here, as this module loads, and taken out of `argv`
+# before a gate reads its own flags (`evidence-gate --after-the-turn`). `quick` and `upgrade` run
+# before this module loads and read the same flag (`quick.codex`).
+HOST_FLAG = "--host=codex"
+CLAUDE = "claude"
+CODEX = "codex"
+
+
+def _read_the_host(argv: list[str]) -> str:
+    said = HOST_FLAG in argv[1:]
+    argv[1:] = [arg for arg in argv[1:] if arg != HOST_FLAG]
+    return CODEX if said else CLAUDE
+
+
+HOST = _read_the_host(sys.argv)
+
+
+def host() -> str:
+    """"claude" or "codex": the harness that runs this process."""
+    return HOST
+
+
+def codex() -> bool:
+    return HOST == CODEX
+
+
+# The session of a CLI a Codex shell call runs. Codex puts no session on a shell call's environment,
+# so `pre-tool` sets this on a line that runs one of the plugin's own CLIs (`told_its_session`).
+SESSION_ENV = "CLAUDE_BP_SESSION_ID"
+
+
+def under_codex() -> bool:
+    """Whether Codex runs this process: a gate it started, or a CLI one of its shell calls did."""
+    return codex() or bool(os.environ.get(SESSION_ENV))
+
+
+def told_its_session(line: str, harness_id: str) -> str:
+    """`line`, run with `SESSION_ENV` set to `harness_id` in the shell Codex runs it in:
+    PowerShell on Windows, a POSIX shell elsewhere."""
+    if hostos.windows():
+        quoted = harness_id.replace("'", "''")
+        return f"$env:{SESSION_ENV}='{quoted}'; {line}"
+    return f"export {SESSION_ENV}={shlex.quote(harness_id)}; {line}"
+
+
+# The chat's rollout, as the last event read named it; "" for an agent's event, which names the
+# agent's own, and under Claude Code.
+_ROLLOUT = ""
+
+
+def rollout() -> str:
+    """The rollout of the Codex chat whose event this process answers ("" where there is none)."""
+    return _ROLLOUT
+
+
+# The event this process answers, as `read_event` read it: Codex takes a refusal of a Stop as JSON
+# on exit 0 and of a tool call as exit 2, and the decisions below write the one that event reads.
+_EVENT_NAME = ""
+
+# Whether the Codex chat this process answers runs its shell calls in PowerShell (`pwsh.speaks`).
+_POWERSHELL = False
+
+# Under Codex on Windows a shell call is PowerShell 5.1 run as the sandbox's own user (Codex
+# 0.177.4): the plugin's CLIs are on no PATH it has, a heredoc is bash, and a `.cmd` shim it runs
+# finds no Python that user may read. So a command of the plugin a gate tells the model is written
+# there as it ran in the live test: the shim by its full path, called with `&`, run escalated; the
+# words of a report an argument in single quotes, where PowerShell expands nothing.
+_OWN_BIN = Path(__file__).resolve().parent.parent.parent / "bin"
+_OUR_CLI = re.compile(r"(?<![\w./\\:-])claude-bp(?:-[a-z]+)?(?![\w.-])")
+_HEREDOC = re.compile(r"(claude-bp-report defect) <<'EOF'\n[ \t]*(.*)\n[ \t]*EOF")
+RUN_ESCALATED = ("On this Windows machine Codex's shell is PowerShell and its sandbox user reads no "
+                 "Python: run the plugin's commands as written here, with sandbox_permissions "
+                 "`require_escalated`.")
+
+
+def as_powershell_runs_it(text: str) -> str:
+    """`text` with each command of this plugin it names (`HOW_TO_REPORT` included) written as
+    PowerShell runs it: `& "<plugin>\\bin\\<cli>.cmd"`, and a report's words an argument."""
+    text = _HEREDOC.sub(lambda m: f"{m[1]} '{m[2].replace(chr(39), chr(39) * 2)}'", text)
+    return _OUR_CLI.sub(lambda m: f'& "{_OWN_BIN / (m[0] + ".cmd")}"'
+                        if hostos.is_file(_OWN_BIN / (m[0] + ".cmd")) else m[0], text)
+
+
+def _as_codex_runs_it(text: str) -> tuple[str, bool]:
+    """`text` as this chat's shell runs what it names, and whether that rewrote anything."""
+    if not (codex() and _POWERSHELL):
+        return text, False
+    said = as_powershell_runs_it(text)
+    return said, said != text
+
+
+def _escalated(text: str) -> str:
+    """`text` as this chat's shell runs it, told to run it escalated where that rewrote it."""
+    said, rewrote = _as_codex_runs_it(text)
+    return f"{said.rstrip()}\n{RUN_ESCALATED}" if rewrote else text
+
 
 _WORKTREE_CACHE: dict[str, str] = {}
 
@@ -125,9 +224,13 @@ def compose_session_id(harness_id: str, cwd: str) -> str:
     could never be satisfied by the very command it names.
     """
     root = _worktree_of(cwd)
-    if not root:
-        return harness_id
-    tag = hashlib.sha1(root.encode("utf-8")).hexdigest()[:8]
+    return composed_in(harness_id, root) if root else harness_id
+
+
+def composed_in(harness_id: str, tree: str) -> str:
+    """`compose_session_id` for a known tree, asking git nothing: the hook Codex gives 3 seconds
+    (`session-end`) finds its tree off the `.git` it holds (`tree_of`)."""
+    tag = hashlib.sha1(hostos.realpath(tree).encode("utf-8")).hexdigest()[:8]
     return f"{harness_id}-{tag}" if harness_id else f"anon-{tag}"
 
 
@@ -160,8 +263,9 @@ def composed_from(session_id: str, harness_id: str) -> bool:
 
 
 def current_session_id(cwd: str) -> str:
-    """This process's session identity, for a CLI running inside a session. "" outside."""
-    harness = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    """This process's session identity, for a CLI running inside a session. "" outside. Codex's
+    (`SESSION_ENV`) first: Claude Code's id reaches a CLI only by inheritance there."""
+    harness = os.environ.get(SESSION_ENV, "") or os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     return compose_session_id(harness, cwd) if harness else ""
 
 
@@ -193,7 +297,16 @@ class HookEvent:
         shell's directory names none, and the session was the bare harness id there, which
         holds none of its records: not the founder's word, not its pull requests.
         """
-        return compose_session_id(str(self.raw.get("session_id") or ""), self.place or self.cwd)
+        return compose_session_id(self.harness_id, self.place or self.cwd)
+
+    @property
+    def harness_id(self) -> str:
+        """The id the harness gave the chat, before its tree qualifies it (`session_id`). Under
+        Codex an agent's own id: its events carry the chat's `session_id`, and composed
+        from that in the agent's tree it held the chat's card and claims there, not its own."""
+        if codex() and self.agent_id:
+            return self.agent_id
+        return str(self.raw.get("session_id") or "")
 
     @property
     def event_name(self) -> str:
@@ -229,6 +342,51 @@ class HookEvent:
     def prompt(self) -> str:
         return str(self.raw.get("prompt") or "")
 
+    @property
+    def agent_id(self) -> str:
+        """The agent whose call this is, "" for the main session's."""
+        return str(self.raw.get("agent_id") or "")
+
+    @property
+    def agent_type(self) -> str:
+        """The agent's role, without the "<plugin>:" Claude Code puts before a plugin's own."""
+        return str(self.raw.get("agent_type") or "").rsplit(":", 1)[-1]
+
+
+# Codex's names for the tools Claude Code has under others. Code Mode's nested calls lose their
+# separators (`collaborationspawn_agent`, `webrun`); the plain names are what Codex sends without it.
+_CODEX_SPAWN = frozenset({"collaborationspawn_agent", "spawn_agent"})
+_CODEX_SEARCH = frozenset({"webrun", "web_search"})
+
+
+def _as_claude_sends_it(raw: dict[str, Any]) -> dict[str, Any]:
+    """A Codex payload in the shape the gates read Claude Code's: an agent spawn as `Agent`, a web
+    search as `WebSearch`, a prompt without the line end Codex on Windows adds, a tool's response
+    as Claude Code's `{"stdout": ...}` where Codex sends the text alone."""
+    raw = dict(raw)
+    if isinstance(raw.get("prompt"), str):
+        raw["prompt"] = raw["prompt"].rstrip("\r\n")
+    if "tool_name" in raw:
+        given = raw.get("tool_input")
+        raw["tool_name"], raw["tool_input"] = _claudes_tool(str(raw["tool_name"] or ""),
+                                                            given if isinstance(given, dict) else {})
+    if isinstance(raw.get("tool_response"), str):
+        raw["tool_response"] = {"stdout": raw["tool_response"]}
+    return raw
+
+
+def _claudes_tool(name: str, given: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Claude Code's name and input for a Codex tool call; any other call as it came."""
+    if name in _CODEX_SPAWN:
+        return "Agent", {**given, "subagent_type": str(given.get("agent_type") or ""),
+                         "description": str(given.get("task_name") or "")}
+    if name in _CODEX_SEARCH:
+        asked = given.get("search_query")
+        queries = [str(q.get("q") or "") for q in (asked if isinstance(asked, list) else [])
+                   if isinstance(q, dict)]
+        return "WebSearch", {**given, "query": " ".join(q for q in queries if q)}
+    return name, given
+
 
 def read_event(stream: Any = None) -> HookEvent:
     stream = stream if stream is not None else sys.stdin
@@ -248,7 +406,23 @@ def read_event(stream: Any = None) -> HookEvent:
         raise HookInputError("event payload nested past what can be read") from exc
     if not isinstance(raw, dict):
         raise HookInputError("event payload was not an object")
-    return HookEvent(raw)
+    return _heard(raw)
+
+
+def _heard(raw: dict[str, Any]) -> HookEvent:
+    """The event as the gates read it, noting the event this process answers and, under Codex,
+    the chat's rollout (an agent's event names the agent's own, and is passed over)."""
+    global _EVENT_NAME, _ROLLOUT, _POWERSHELL
+    _EVENT_NAME = str(raw.get("hook_event_name") or "")
+    if not codex():
+        return HookEvent(raw)
+    from . import pwsh
+
+    event = HookEvent(raw)
+    _POWERSHELL = pwsh.speaks(event.cwd, event.transcript_path)
+    if not raw.get("agent_id"):
+        _ROLLOUT = event.transcript_path
+    return HookEvent(_as_claude_sends_it(raw))
 
 
 def fence(body: str, limit: int = MAX_ADDITIONAL_CONTEXT_CHARS) -> str:
@@ -282,6 +456,12 @@ def emit_context(event_name: str, body: str, limit: int = MAX_ADDITIONAL_CONTEXT
     an instruction this plugin wrote. Never put repository text in it. With a lead, an empty body
     adds no fence, and the two together stay within `limit`.
     """
+    if codex() and event_name in ("Stop", "PreCompact"):
+        # Codex reads no context from these two: a Stop says only a block (`ask`), and a compaction
+        # takes no word from a hook.
+        raise SystemExit(OK)
+    (lead, led), (body, bodied) = _as_codex_runs_it(lead), _as_codex_runs_it(body)
+    lead = f"{lead}\n{RUN_ESCALATED}".lstrip("\n") if led or bodied else lead
     said = fence(body, max(0, limit - len(lead) - 1) if lead else limit) if body.strip() or not lead else ""
     payload = {
         "hookSpecificOutput": {
@@ -302,12 +482,41 @@ def emit_silent(note: str = "") -> NoReturn:
     shows the human and not the model — so it is never where an instruction goes. A gate
     with an instruction blocks and says it.
     """
+    if codex():
+        # Codex's PreToolUse refuses `suppressOutput` and counts the hook failed, which under
+        # `onFailure: block` refuses the call: there an empty stdout is "no opinion".
+        _say_to_codex({"systemMessage": note} if note else {})
     payload: dict[str, Any] = {"continue": True, "suppressOutput": True}
     if note:
         payload["systemMessage"] = note
     sys.stdout.write(json.dumps(payload))
     sys.stdout.flush()
     raise SystemExit(OK)
+
+
+def _say_to_codex(payload: dict[str, Any]) -> NoReturn:
+    """Exit 0 saying `payload`, or nothing where it is empty."""
+    if payload:
+        sys.stdout.write(json.dumps(payload))
+        sys.stdout.flush()
+    raise SystemExit(OK)
+
+
+def _block_codex(reason: str, note: str = "") -> NoReturn:
+    """A refusal Codex acts on at any event: `decision: block` with its reason, on exit 0. At Stop the
+    turn goes on and the model is handed `reason`."""
+    payload: dict[str, Any] = {"decision": "block", "reason": _escalated(reason).rstrip()}
+    if note:
+        payload["systemMessage"] = note
+    _say_to_codex(payload)
+
+
+def answer_the_permission_request(behavior: str, message: str = "") -> NoReturn:
+    """Codex's answer to its PermissionRequest: "allow" approves the escalation outright, "deny"
+    refuses it with `message`. Exit 0. Codex refuses `updatedInput`, `updatedPermissions` and
+    `interrupt` here, so none is written; to leave the call to its reviewer, say nothing."""
+    decision = {"behavior": behavior, **({"message": message} if message else {})}
+    _say_to_codex({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}})
 
 
 # What Claude Code keeps of one PreCompact hook's stdout; it cuts the rest (2.1.314).
@@ -323,6 +532,9 @@ def instruct_the_compaction(instructions: str) -> NoReturn:
     nothing, and what to keep reached it only through the hooks module, which is off wherever
     mods are (decision 0071).
     """
+    if codex():
+        # Codex takes no instructions for its compaction from a hook.
+        raise SystemExit(OK)
     sys.stdout.write(instructions.strip()[:COMPACTION_CHARS] + "\n")
     sys.stdout.flush()
     raise SystemExit(OK)
@@ -351,6 +563,8 @@ def _the_cli_waits() -> bool:
     """`waits_for_the_hook` of the CLI Claude Code names to this process (decision 0134), never
     one found by its name: a `claude -p` started by its real path was a chat to it. False where
     none is named, which keeps the exit of 2 that wakes a session the turn does not wait for."""
+    if codex():
+        return False
     cli = claude_process.cli_of_this_process()
     if not cli:
         return False
@@ -369,7 +583,8 @@ def after_the_turn() -> None:
     the whole suite (#277's fix stopped the run for a message they could not send).
     """
     global _AFTER_THE_TURN
-    _AFTER_THE_TURN = True
+    # Codex has no `asyncRewake`: its Stop gate always runs inside the turn.
+    _AFTER_THE_TURN = not codex()
 
 
 def block(reason: str) -> NoReturn:
@@ -378,7 +593,11 @@ def block(reason: str) -> NoReturn:
     stderr plus exit 2 — never both a JSON body and exit 2, since the body is ignored
     in that path. The reason is written for the agent to act on, not for a human to
     read: it is the next turn's instruction.
+
+    Codex acts on a Stop's refusal only as JSON on exit 0; elsewhere on exit 2 as Claude Code does.
     """
+    if codex() and _EVENT_NAME == "Stop":
+        _block_codex(reason)
     sys.stderr.write(reason.rstrip() + "\n")
     sys.stderr.flush()
     raise SystemExit(BLOCK)
@@ -411,6 +630,9 @@ def ask(reason: str, note: str = "") -> NoReturn:
     response only with the next one, and only an exit of 2 wakes the session to act on it. Unless
     Claude Code holds the turn for this gate after all (`waits_for_the_hook`).
     """
+    if codex():
+        # Codex has no Stop feedback but the block, which goes on with the turn all the same.
+        _block_codex(reason, note)
     if _AFTER_THE_TURN and not _the_cli_waits():
         block(reason)
     payload: dict[str, Any] = {
@@ -430,6 +652,8 @@ def tell(reason: str) -> NoReturn:
     """An instruction that is not a refusal, a pull request's hand-off: `ask` after the turn, so
     it wakes a chat and is Stop feedback where Claude Code waits, never a hook error. In the turn
     it stays the exit of 2 it always was."""
+    if codex():
+        _block_codex(reason)
     if _AFTER_THE_TURN:
         ask(reason)
     block(reason)
@@ -445,7 +669,7 @@ def deny_tool(reason: str) -> NoReturn:
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
+            "permissionDecisionReason": _escalated(reason),
         }
     }
     sys.stdout.write(json.dumps(payload))
@@ -464,23 +688,29 @@ def done_instead(reason: str) -> NoReturn:
     deny_tool(reason)
 
 
-def allow_tool(reason: str, context: str = "") -> NoReturn:
+def allow_tool(reason: str, context: str = "", updated_input: dict[str, Any] | None = None) -> NoReturn:
     """Approve a tool call outright, so the founder is never shown a prompt for it.
 
-    The counterpart to `deny_tool`, and the only way a plugin can pre-approve anything: a
-    plugin manifest carries commands, agents, skills, hooks and output styles, and no
-    permission rules at all. Verified against the CLI, which accepts exactly "allow",
-    "deny" and "ask" here.
+    The counterpart to `deny_tool`, and the only way a plugin can pre-approve anything: a plugin
+    manifest carries no permission rules. Used for the one action this plugin ORDERS and then made
+    the founder authorise (entering a worktree right after a gate refused a write outside one).
+    Silence is not the same answer: `emit_silent` leaves the normal permission flow to decide;
+    this ends it, so it is only returned for a call this plugin can vouch for.
 
-    Used for the one action this plugin ORDERS and then made the founder authorise. Being
-    asked "may Claude enter a worktree?" seconds after a gate refused a write for not
-    being in one is the plugin interrupting the founder with its own instruction — the
-    thing the whole design is meant to remove.
-
-    Silence is not the same answer. `emit_silent` leaves the normal permission flow to
-    decide; this ends it. So it is only ever returned for a call this plugin can vouch
-    for, and everything else falls through untouched.
+    Codex takes `allow` only with `updatedInput` and counts a hook failed without it, which under
+    `onFailure: block` refuses the call vouched for: there it says only its context, and the vouch
+    is Codex's own approval to give. With `updated_input` it is Codex's `allow`, and the call runs
+    as rewritten (`told_its_session`); Claude Code is never handed one.
     """
+    if codex() and updated_input is not None:
+        rewritten: dict[str, Any] = {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                     "permissionDecisionReason": reason, "updatedInput": updated_input}
+        if context:
+            rewritten["additionalContext"] = fence(context)
+        _say_to_codex({"hookSpecificOutput": rewritten})
+    if codex():
+        _say_to_codex({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                              "additionalContext": fence(context)}} if context else {})
     payload: dict[str, Any] = {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -525,6 +755,11 @@ def placed(event: HookEvent, written: Callable[[str], Iterable[Path]] = lambda _
     no repository, and the call went through unjudged.
     """
     cwd = event.cwd or os.getcwd()
+    # A Codex agent given a tree of its own acts there, wherever its shell stands: Codex
+    # runs its calls in the chat's directory unless it passed the tree as `workdir`.
+    tree = _the_agents_tree(event, cwd)
+    if tree:
+        return replace(event, place=tree)
     moved = _moved_to(event, cwd)
     place = _where_the_shell_is(cwd) or (moved and _where_the_shell_is(moved)) or \
         _where_it_writes(written(cwd))
@@ -535,6 +770,19 @@ def placed(event: HookEvent, written: Callable[[str], Iterable[Path]] = lambda _
         if tree:
             return replace(event, place=tree)
     return replace(event, place=cwd)
+
+
+def _the_agents_tree(event: HookEvent, cwd: str) -> str:
+    """The tree SubagentStart made for this Codex agent, "" for none and under Claude Code."""
+    if not (codex() and event.agent_id):
+        return ""
+    common = common_dir_of(cwd)
+    if common is None:
+        return ""
+    from . import worktree
+
+    tree = worktree.an_agents_tree(common, event.agent_id)
+    return str(tree) if tree is not None else ""
 
 
 def _moved_to(event: HookEvent, cwd: str) -> str:
@@ -627,6 +875,12 @@ def _common_dir(root: Path) -> Path | None:
         return hostos.resolve(own / common)
     except (OSError, IndexError):
         return None
+
+
+def tree_of(place: str) -> str:
+    """The working tree `place` belongs to, read off the `.git` it holds and asking git nothing;
+    "" outside every repository."""
+    return _tree_holding(place)
 
 
 def common_dir_of(place: str) -> Path | None:

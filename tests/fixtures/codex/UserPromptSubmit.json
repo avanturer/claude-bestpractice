@@ -1,0 +1,10 @@
+{
+ "session_id": "01a26fb3-3c8c-70c3-919f-aa41698241c2",
+ "turn_id": "01a26fb3-426d-77d2-888d-8184526e7064",
+ "transcript_path": "C:\\Users\\founder\\.codex\\sessions\\2026\\12\\13\\rollout-2026-12-13T16-59-07-01a26fb3-3c8c-70c3-919f-aa41698241c2.jsonl",
+ "cwd": "C:\\Users\\founder\\AppData\\Local\\Temp\\bp-codex-spike",
+ "hook_event_name": "UserPromptSubmit",
+ "model": "gpt-6.3-astra",
+ "permission_mode": "default",
+ "prompt": "Reply with just the word ok.\r\n"
+}

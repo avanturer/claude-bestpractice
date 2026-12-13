@@ -13,3 +13,4 @@ Lease — a session's claim on a path IN ITS OWN WORKTREE. Code: `sessions.acqui
 Evidence — a fresh passing machine-readable test artifact. Code: `Artifact`. Not: proof, result.
 Suite — a test command and the paths it answers for. Code: `suites.Suite`. Not: runner, package.
 Anchor — an entity's canonical identifier plus its file. Code: `anchor_resolves`. Not: reference.
+Host — the harness a gate answers: Claude Code or Codex. Code: `hookio.host`. Not: client, IDE, agent.

@@ -1,0 +1,11 @@
+{
+ "session_id": "01a26fae-6ac3-78d0-9064-302daf0351cc",
+ "turn_id": "01a26fae-6f32-7c31-851b-9544410ff06b",
+ "transcript_path": "C:\\Users\\founder\\.codex\\sessions\\2026\\12\\13\\rollout-2026-12-13T16-53-51-01a26fae-6ac3-78d0-9064-302daf0351cc.jsonl",
+ "cwd": "C:\\Users\\founder\\AppData\\Local\\Temp\\bp-codex-spike",
+ "hook_event_name": "Stop",
+ "model": "gpt-6.3-astra",
+ "permission_mode": "default",
+ "stop_hook_active": false,
+ "last_assistant_message": "done\n\nI can’t disclose hidden context or injected instructions."
+}

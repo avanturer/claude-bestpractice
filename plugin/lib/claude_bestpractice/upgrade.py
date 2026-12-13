@@ -159,6 +159,10 @@ def handover(script: Path) -> None:
     Replaced with `execve` where the platform has it, so the hook's process is the newer
     copy's and a timeout stops that; on Windows run as a child, its status passed on.
     """
+    if "--host=codex" in sys.argv[1:]:
+        # Codex trusts a plugin's hooks by the hash of the copy it installed: running another
+        # copy's code from them would step round that trust. A Codex update re-trusts instead.
+        return
     found = _handover_target(script)
     if found is None:
         return

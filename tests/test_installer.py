@@ -155,6 +155,32 @@ class TestTheIdFromBeforeTheRenameIsTakenOut(InstalledCase):
         self.assertNotIn("plugin uninstall claude-bestpractice@claude-bestpractice", calls)
 
 
+class TestCodexGetsThePluginWhereItIsFound(InstalledCase):
+    """Card 0285: where `codex` is on PATH, the installer puts the plugin into Codex from the
+    clone it just verified; where it is not, nothing of Codex runs."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.ran = self.tmp / "claude-bp-ran"
+        dispatcher = self.installed / "plugin" / "bin" / "claude-bp"
+        dispatcher.write_text("import json, sys\n"
+                              f"open({str(self.ran)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n")
+
+    def test_codex_on_path_is_given_this_clone_as_the_source(self):
+        self.stub("codex", "#!/bin/sh\nexit 0\n")
+
+        proc = self.install()
+
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertEqual(f'["codex", "install", "--source", "{self.installed}"]\n', self.ran.read_text())
+
+    def test_no_codex_runs_nothing_of_codex(self):
+        proc = self.install(path=f"{self.stubs}{os.pathsep}/usr/bin{os.pathsep}/bin")
+
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertFalse(self.ran.exists())
+
+
 class TestTheInstallerNamesThePythonItFound(InstallerCase):
     """With python3 at 3.8 and a `python` beside it, the installer said "found `python` but
     not `python3`" and offered a symlink that could not help: the old python3 stays the

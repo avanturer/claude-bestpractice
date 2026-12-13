@@ -569,9 +569,13 @@ PAUSE_AFTER_REFUSALS = 2
 PAUSE_WORDS_BYTES = 8 * 1024 * 1024
 
 
+_QUOTE_MARKS = str.maketrans("", "", "\"'«»“”„")
+
+
 def _plain(text: str) -> str:
-    """`text` as it is compared for a quotation: lower case, one space, no outer quotes or stops."""
-    return " ".join(str(text or "").lower().split()).strip(" \"'«»“”.,!…")
+    """`text` as it is compared for a quotation: lower case, one space, no quote marks anywhere
+    (a shell retry drops the inner ones, and the quote then no longer matched), no outer stops."""
+    return " ".join(str(text or "").lower().translate(_QUOTE_MARKS).split()).strip(" .,!…")
 
 
 def _spares_the_finish(ctx, event, rec, card, blocked: int) -> bool:

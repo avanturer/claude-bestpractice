@@ -1,21 +1,21 @@
 """What the project's own linter says about the lines the edits of a batch wrote (decision 0112).
 
-The Stop gate runs the suite once a turn ends, after every edit of the turn, so a typo in
-the first one is found ten edits later, by the slowest check there is, and paid for as a
-turn the gate refuses. The linter the project already configured answers in a fraction of a
-second about one file. Asked once a batch of calls has resolved, its findings on the lines
-that batch's `Edit`, `Write` and `MultiEdit` calls wrote reach the session before its next
-request, and nothing else does.
+Under Codex (no PostToolBatch) a batch is one `apply_patch`, linted at its PostToolUse once on each
+file it wrote (`patched`); a Code Mode script of several patches is linted after each.
 
-Linted at `PostToolBatch`, never at `PostToolUse` (#448). A Code Mode script's
-`edit(path, [[old, new], ...])` is one `Edit` call per pair, each written to disk before the
-next pair is applied. Linted per call, pair 1's import was F401 because pair 2 had not yet
-written its use. PostToolBatch fires once every call has resolved, when the file on disk is the
-one the batch wrote, and it alone runs: one hook process per batch, not three per edit (card
-0105, decision 0164). Its `tool_calls` carry each call's input, `old_string`/`new_string`
-included, and no patch (measured on 2.1.333), so the lines are read off `git diff -U0 HEAD` of
-each file the batch wrote (`written_in`, `lines_written`): what the branch changed in it and has
-not committed, this batch's lines and the earlier batches' since the last commit.
+The Stop gate runs the suite once a turn ends, so a typo in the first edit is found ten edits later
+by the slowest check there is. The linter the project already configured answers in a fraction of a
+second about one file: asked once a batch of calls has resolved, its findings on the lines that
+batch's `Edit`, `Write` and `MultiEdit` calls wrote reach the session before its next request, and
+nothing else does.
+
+Linted at `PostToolBatch`, never at `PostToolUse`: a Code Mode script's `edit(path, [[old, new]])`
+is one `Edit` call per pair, each written before the next, so linted per call pair 1's import was
+F401 before pair 2 wrote its use. PostToolBatch fires once every call has resolved, one hook process
+per batch. Its `tool_calls` carry each call's input and no patch (measured on 2.1.333), so the lines
+are read off `git diff -U0 HEAD` of each file the batch wrote (`written_in`, `lines_written`): what
+the branch changed in it and has not committed, this batch's lines and the earlier ones since the
+last commit.
 
 Only a linter the project configured AND installed is run, found where the project keeps it:
 ruff where a `ruff.toml`, `.ruff.toml` or a `[tool.ruff]` table governs the file, ESLint where
@@ -41,10 +41,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import hostos, quick
+from . import hostos, patch, quick
 from .gitctx import GitContext
 
 EDIT_TOOLS = quick.EDIT_TOOLS
+# Codex's one tool that writes files: a patch of any number of them, one call.
+PATCH_TOOL = patch.TOOL
 
 # How long one linter may take on one file before the batch's result goes on without it. The
 # hook holds the session's next step, and a cold ESLint start is about a second.
@@ -169,6 +171,44 @@ def written_in(calls: object) -> list[Path]:
         if path is not None and path not in written:
             written.append(path)
     return written
+
+
+# Where Codex's answer to a patch lists the files it changed, one "<A|M|D> <path>" a line.
+_UPDATED = "Updated the following files:"
+_LISTED = re.compile(r"^([AMD]) (.+)$")
+
+
+def patched(tool_input: object, response: object, cwd: str) -> list[Path]:
+    """Each file an `apply_patch` left written, once, from the event's directory: the ones Codex's
+    answer lists as added or changed, or where it lists none, the ones the patch adds, updates or
+    moves to. A deleted file is none: nothing is left to lint."""
+    written: list[Path] = []
+    for name in _named(tool_input, response):
+        path = Path(name) if os.path.isabs(name) else Path(cwd) / name
+        if path not in written:
+            written.append(path)
+    return written
+
+
+def _named(tool_input: object, response: object) -> list[str]:
+    """The paths `patched` places: Codex's list where it gave one, else the patch's."""
+    text = response.get("stdout") if isinstance(response, dict) else response
+    named = _listed(text) if isinstance(text, str) else None
+    if named is not None:
+        return named
+    given = tool_input.get("command") if isinstance(tool_input, dict) else None
+    hunks = patch.parse(given) if isinstance(given, str) else None
+    return [moved or path for verb, path, moved, _ in hunks or () if verb != "delete"]
+
+
+def _listed(text: str) -> list[str] | None:
+    """The paths after Codex's "Updated the following files:" but the deleted ones; None without it."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    at = next((n for n, line in enumerate(lines) if line.strip() == _UPDATED), None)
+    if at is None:
+        return None
+    found = (_LISTED.match(line.rstrip()) for line in lines[at + 1:])
+    return [match[2].strip() for match in found if match and match[1] != "D"]
 
 
 _HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.M)
