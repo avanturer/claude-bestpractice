@@ -2009,7 +2009,7 @@ def check_codex_user_hooks() -> list[Result]:
     try:
         if not codex:
             raise codextrust.NoAnswer("no codex on PATH (nor the app's CODEX_CLI_PATH)")
-        listed = [hook for hook in codextrust.listed(codex, [Path.cwd()]) if codextrust.launched(hook.get("command"))]
+        listed = codextrust.our_user_hooks(codextrust.listed(codex, [Path.cwd()]))
         trusted = [hook for hook in listed if str(hook.get("trustStatus", "")).lower() == "trusted"]
         results.append(Result(name.format("trusted"), bool(listed) and len(trusted) == len(have),
                               f"{len(trusted)} of {len(have)} trusted in Codex"

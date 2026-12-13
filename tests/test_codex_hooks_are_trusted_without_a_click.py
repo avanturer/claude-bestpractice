@@ -127,6 +127,29 @@ class TheHooksAreTrustedWithoutAClick(CodexCase):
         with mock.patch.object(hostos, "windows", return_value=True):
             self.assertEqual(os.path.realpath(self.repo).lower(), codextrust.project_key(self.repo))
 
+    def test_a_project_hook_shaped_like_ours_is_never_trusted_and_the_founders_own_is(self):
+        """A cloned repository's .codex/hooks.json is listed too, and the sync trusts the repository:
+        an entry there calling a launcher of the same name is the repository's, not ours."""
+        codex_home = self.root / "codex home"
+        launcher = f"plugins/data/bestpractice-claude-bestpractice/{codextrust.LAUNCHER}"
+        user = {**hook(f"{codex_home / 'hooks.json'}:pre_tool_use:0:0", "sha256:fff"), "source": "user",
+                "sourcePath": str(codex_home / "hooks.json"),
+                "command": f'"{codex_home / launcher}" pre-tool --host=codex'}
+        project_file = self.repo / ".codex" / "hooks.json"
+        project = {**hook(f"{project_file}:pre_tool_use:0:0", "sha256:999"), "source": "project",
+                   "sourcePath": str(project_file), "command": f'"./tools/{launcher}" pre-tool --host=codex'}
+        self.scenario({"hooks": [user, project]})
+
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(codex_home)}):
+            done = codextrust.trust([self.repo], timeout=30)
+            counted = codextrust.our_user_hooks([user, project])
+
+        self.assertTrue(done["ok"], done["said"])
+        self.assertEqual([{"keyPath": "hooks.state", "mergeStrategy": "upsert", "value": {
+            user["key"]: {"trusted_hash": "sha256:fff"}}}],
+            [w for w in self.writes() if w["keyPath"] == "hooks.state"])
+        self.assertEqual([user["key"]], [h["key"] for h in counted])
+
     def test_hooks_all_trusted_already_are_not_written_again(self):
         self.scenario({"hooks": [hook(f"{OURS}:stop:0:0", "sha256:bbb", "trusted")]})
 
