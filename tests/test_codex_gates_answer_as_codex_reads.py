@@ -18,6 +18,7 @@ updates is a write the credential scan reads by the lines the patch adds to it.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 
@@ -156,6 +157,24 @@ class TestAPatchIsJudgedAsTheWritesItMakes(CodexCase):
         self.write("README.md", "line one\n")
         proc = self.codex("pre-tool", "PreToolUse.apply_patch.json")
         self.assert_let_through(proc)
+
+    def test_a_write_outside_every_repository_hides_no_later_secret(self):
+        """Card 0290: a patch run from outside every repository, writing a scratch file there and a
+        secret into the repository, is refused whichever of the two it writes first."""
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        scratch = f"*** Add File: {outside / 'notes.txt'}", "+hello"
+        secret = f"*** Add File: {self.repo / 'config.py'}", f'+TOKEN = "{TOKEN}"'
+        payload = json.loads((FIXTURES / "PreToolUse.apply_patch.json").read_text(encoding="utf-8"))
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        for first, second in ((secret, scratch), (scratch, secret)):
+            text = "\n".join(("*** Begin Patch", *first, *second, "*** End Patch"))
+            payload.update(cwd=str(outside), transcript_path=str(self.tmp / "rollout.jsonl"),
+                           tool_input={"command": text})
+            proc = subprocess.run([sys.executable, str(BIN / "pre-tool"), "--host=codex"],
+                                  input=json.dumps(payload), capture_output=True, text=True,
+                                  cwd=str(outside), env=env, timeout=180, check=False)
+            self.assert_refused(proc, "credential")
 
 
 class TestOneRuleForBothHosts(CodexCase):

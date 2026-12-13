@@ -92,6 +92,15 @@ class TestAnImplementerWorksInATreeOfItsOwn(AgentCase):
         self.assert_let_through(self.its_patch("implementer", f"*** Add File: {tree / 'src' / 'a.py'}",
                                                "+x = 1"))
 
+    def test_an_implementer_whose_tree_was_not_made_is_refused_every_write(self):
+        """Card 0290: SubagentStart timed out or could not make the tree, so the agent stands in the
+        chat's tree; it is refused every write there, told its tree could not be made, and reads."""
+        for proc in (self.its_call("implementer", "echo x > notes.txt"),
+                     self.its_patch("implementer", f"*** Add File: {self.repo / 'src' / 'a.py'}", "+x = 1"),
+                     self.its_call("implementer", "git commit -am work")):
+            self.assert_refused(proc, "could not be made")
+        self.assert_let_through(self.its_call("implementer", "git log --oneline -5"))
+
     def test_a_commit_run_outside_its_tree_is_refused(self):
         self.started("implementer")
         self.assert_refused(self.its_call("implementer", "git commit -am work"), str(self.trees()[0]))

@@ -2245,11 +2245,15 @@ def judge(heard: hookio.HookEvent, rules, said: "Call | None" = None) -> "Call":
 
 def _judged_before(heard: hookio.HookEvent, said: "Call | None") -> "Call | None":
     """A write of a patch before its last, judged by every rule but those the call takes once: one
-    refused ends the call with its refusal; one let through hands on what it would have been told."""
+    refused ends the call with its refusal; one let through hands on what it would have been told.
+    One outside every repository is no one's work and hands on nothing: ending the call there left
+    every later write of the patch, a secret in a repository's file among them, unjudged."""
     answer = io.StringIO()
     try:
         with contextlib.redirect_stdout(answer):
             return judge(heard, [rule for rule in RULES if rule not in ONCE_A_CALL], said)
+    except hookio.NotApplicable:
+        return said
     except SystemExit as ended:
         if ended.code not in (0, None) or _a_refusal(answer.getvalue()):
             sys.stdout.write(answer.getvalue())
@@ -2398,9 +2402,13 @@ def what_it_writes(call: Call) -> None:
     call.writing_now = writing_now
 
 
-def _an_agents_refusal(role: str, tree: Path | None, written: Path) -> str:
-    """Why a Codex agent may not write `written`: its role writes nothing, or it is outside the
-    agent's own `tree`."""
+def _an_agents_refusal(role: str, tree: Path | None, written: Path, unmade: bool = False) -> str:
+    """Why a Codex agent may not write `written`: its role writes nothing, its role works in a tree
+    of its own that was not made (`unmade`), or it is outside the agent's own `tree`."""
+    if unmade:
+        return (f"claude-bestpractice: this {role} works in a tree of its own, and that tree could not "
+                f"be made when it started, so it writes nothing, and this call writes {written}. "
+                "Report that to the session that started you; it makes the change or starts you again.")
     if tree is None:
         return (f"claude-bestpractice: an {role} writes nothing, and this call writes {written}. "
                 "Report what you found to the session that started you; it makes the change.")
@@ -2431,7 +2439,8 @@ def _git_writes_in(command: str, cwd: Path) -> list[Path]:
 def an_agents_writes(call: Call) -> None:
     """Codex holds no agent to its TOML's `sandbox_mode` (measured) and makes no tree for
     one, so the plugin does. A read-only role (`subagents.writes_nothing`) is refused every write; an
-    agent SubagentStart made a tree for is refused a write in any repository outside that tree.
+    agent SubagentStart made a tree for is refused a write in any repository outside that tree, and one
+    whose role works in a tree that was not made is refused every write.
     Writes as the rules below read them, and the trees a git line changes: `git commit` run in the
     chat's directory commits there. A scratch file outside every repository is no one's work."""
     ctx, event, rec = call.ctx, call.event, call.rec
@@ -2445,6 +2454,11 @@ def an_agents_writes(call: Call) -> None:
         deny(ctx, rec, _an_agents_refusal(event.agent_type, None, written[0] if written else
                                           Path(str(call.ti.get("file_path") or "a file"))))
     tree = worktree.an_agents_tree(ctx.common_dir, event.agent_id)
+    if tree is None and subagents.works_in_a_tree(event.agent_type):
+        # SubagentStart timed out or could not make it: the agent stands in the chat's tree, and a
+        # write there is the chat's work done unseen. Fail closed.
+        deny(ctx, rec, _an_agents_refusal(event.agent_type, None, written[0] if written else
+                                          Path(str(call.ti.get("file_path") or "a file")), unmade=True))
     if tree is None:
         return
     for path in written:
