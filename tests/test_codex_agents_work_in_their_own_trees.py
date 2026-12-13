@@ -18,9 +18,10 @@ from pathlib import Path
 from helpers import BIN, add_origin, git
 from test_codex_gates_answer_as_codex_reads import FIXTURES, CodexCase, codex_refusal
 
-from claude_bestpractice import hookio, mergecheck, store
+from claude_bestpractice import hookio, mergecheck, sessions, store
 
 AGENT = "01a26fb1-9aa6-7751-8e83-5155afd07407"
+CHAT = "01a26fb1-7d5b-7713-b0d4-fe300ee974c4"
 
 
 class AgentCase(CodexCase):
@@ -168,6 +169,40 @@ class TestAnAgentsEnd(AgentCase):
         (tree / "work.py").write_text("y = 2\n")
         self.ended("implementer")
         self.assertEqual([tree], self.trees())
+
+    def the_chats_call(self, command: str) -> subprocess.CompletedProcess:
+        """A call of the chat that started the agent, in its own directory."""
+        return self.as_codex("pre-tool", "PreToolUse.Bash.json", session_id=CHAT,
+                             tool_input={"command": command})
+
+    def test_a_finished_agent_leaves_the_board_and_the_chat_may_remove_its_merged_tree(self):
+        """Card 0293: Codex sends SessionEnd for the chat alone, so an agent's end is its
+        SubagentStop. Left live, it stood on the board, and the chat was refused the removal of
+        the tree whose work it had just merged."""
+        add_origin(self.repo, self.tmp)
+        self.started("implementer")
+        tree = self.trees()[0]
+        self.assert_let_through(self.its_patch("implementer", f"*** Add File: {tree / 'work.py'}",
+                                               "+y = 2"))
+        (tree / "work.py").write_text("y = 2\n")
+        git(["add", "work.py"], tree)
+        git(["commit", "-q", "-m", "the work"], tree)
+        self.ended("implementer")
+        self.assertEqual([tree], self.trees())
+        git(["merge", "-q", "--no-edit", git(["branch", "--show-current"], tree).strip()], self.repo)
+        self.assertEqual([], [r.session_id for r in sessions.live_sessions(self.ctx())
+                              if hookio.composed_from(r.session_id, AGENT)])
+        self.assert_let_through(self.the_chats_call(f"git worktree remove {tree}"))
+
+    def test_a_finished_agent_holds_no_lease(self):
+        """A worker of no tree leases in the chat's own checkout: at its end the file is free."""
+        self.assert_let_through(self.its_patch("tester", "*** Add File: notes.txt", "+x"))
+        self.assertTrue(sessions.leases_held_by(self.ctx(), hookio.compose_session_id(AGENT, str(self.repo))))
+        self.ended("tester")
+        self.assertEqual([], sessions.leases_held_by(self.ctx(),
+                                                     hookio.compose_session_id(AGENT, str(self.repo))))
+        self.assert_let_through(self.as_codex("pre-tool", "PreToolUse.apply_patch.json", session_id=CHAT,
+                                              tool_input={"command": "*** Begin Patch\n*** Update File: notes.txt\n@@\n-x\n+y\n*** End Patch"}))
 
 
 class TestClaudeCodeIsUnchanged(AgentCase):

@@ -135,9 +135,10 @@ def its_tree(ctx, event: hookio.HookEvent) -> str:
 
 def at_its_end(event: hookio.HookEvent) -> None:
     """Codex's SubagentStop: an `independent-reviewer`'s verdict recorded against the diff its
-    brief named (Claude Code hears it in the spawn's result instead), and the agent's tree put away
-    when it left nothing in it. Silent: a block here would send the agent on."""
-    from claude_bestpractice import config, worktree
+    brief named (Claude Code hears it in the spawn's result instead), the agent ended and its
+    leases released (Codex sends no SessionEnd for an agent), and its tree put away when it left
+    nothing in it. Silent: a block here would send the agent on."""
+    from claude_bestpractice import config, sessions, worktree
 
     try:
         ctx = hookio.repo(event.cwd or os.getcwd())
@@ -148,6 +149,8 @@ def at_its_end(event: hookio.HookEvent) -> None:
     reply = str(event.raw.get("last_assistant_message") or "")
     if event.agent_type == mergecheck.REVIEWER and reply:
         mergecheck.heard_a_review(ctx, event.agent_id, reply)
+    if event.agent_id:
+        sessions.an_agent_ended(ctx, event.agent_id)
     if event.agent_id and config.load(ctx).remove_finished_trees:
         worktree.put_away_an_agents_tree(ctx, event.agent_id)
     hookio.emit_silent()

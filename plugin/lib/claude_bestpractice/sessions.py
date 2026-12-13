@@ -1121,6 +1121,19 @@ def ended(common_dir: Path, tree: str, session_id: str) -> SessionRecord | None:
     return _rewrite(ctx, session_id, end, beat=False)
 
 
+def an_agent_ended(ctx: GitContext, agent_id: str) -> None:
+    """The Codex agent `agent_id` finished (its SubagentStop): each record of it, one a tree it
+    worked in, marked ended as `ended` marks a chat's, and every lease it holds released. Codex
+    sends `SessionEnd` for the chat alone: left live, a finished agent stood on the board, kept the
+    chat from removing its merged tree and from the files it had leased (card 0293)."""
+    for rec in load_all(ctx):
+        if hookio.composed_from(rec.session_id, agent_id):
+            ended(ctx.common_dir, rec.worktree, rec.session_id)
+    table = _lease_table(store.read_json(_leases_path(ctx), default={}))
+    _release_many(ctx, {str(holder.get("session_id")) for holder in table.values()
+                        if hookio.composed_from(str(holder.get("session_id") or ""), agent_id)})
+
+
 def unregister(ctx: GitContext, session_id: str) -> None:
     hostos.unlink(_record_path(ctx, session_id))
     release_all(ctx, session_id)
