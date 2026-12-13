@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import FAKE_CODEX_CONFIG, REPO_ROOT
+from test_codex_gates_answer_as_codex_reads import CodexCase
 
 from claude_bestpractice import codexinstall, codextrust, hostos, selfupdate
 
@@ -256,6 +257,30 @@ class TestASessionStartRunsItDetachedOncePerVersion(CodexInstallCase):
         self.assertEqual("", second)
 
 
+class TestAKeyPutBackIsSaidAtTheNextStart(CodexCase):
+    """Card 0312, live 13.12: a hand edit of approval_policy was written back and the line saying so
+    was kept as housekeeping for `claude-bp status`, so neither the founder nor the model saw it."""
+
+    def test_the_put_back_line_reaches_the_next_session_once_and_the_rest_stays_housekeeping(self):
+        codex_home = self.tmp / "codex home"
+        codex_home.mkdir()
+        put_back = codexinstall._held_said({"approval_policy": "on-request"},  # noqa: SLF001
+                                           [("approval_policy", "never")], codex_home.parent)[-1]
+        (codex_home / codexinstall.STATE).write_text(json.dumps({
+            "version": "3.8.4", "ok": True, "finished_at": 1.0, "told": False,
+            "said": ["codex: plugin add bestpractice@claude-bestpractice -> ok", put_back]}), encoding="utf-8")
+        env = mock.patch.dict(os.environ, {"CODEX_HOME": str(codex_home), codexinstall.NO_CODEX_INSTALL: "1"})
+        env.start()
+        self.addCleanup(env.stop)
+
+        first, second = (self.codex("session-start", "SessionStart.json") for _ in range(2))
+
+        told = [json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"] for proc in (first, second)]
+        self.assertIn(put_back, told[0])
+        self.assertNotIn("codex: plugin add", told[0])
+        self.assertNotIn("approval_policy", told[1])
+
+
 class TestStatusSaysWhatIsInstalled(CodexInstallCase):
     def claude_bp(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(REPO_ROOT / "plugin" / "bin" / "claude-bp"), *args],
@@ -298,6 +323,9 @@ def status():
     return "trusted" if held.get("trusted_hash") == current() else "modified"
 
 HOOK = "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0"
+if args[:3] == ["plugin", "marketplace", "upgrade"] and (here / "upgrade-fails").exists():
+    sys.stderr.write((here / "upgrade-fails").read_text())
+    sys.exit(1)
 if args[:3] == ["plugin", "marketplace", "upgrade"]:
     (here / "cache.txt").write_text(text("market.txt"))
     print(json.dumps({"upgradedRoots": [str(here)], "errors": []}))
@@ -384,6 +412,18 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
         self.assertNotIn(["plugin", "marketplace", "add"], cli)
         self.assertIn(["plugin", "add", "bestpractice@claude-bestpractice"], cli)
         self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
+
+    def test_a_marketplace_whose_fetch_failed_is_not_ok(self):
+        """Card 0303: only a marketplace Codex says is not a Git one may fail its upgrade and the
+        run still read as ok; a Git marketplace whose fetch failed left the old version."""
+        (self.bin / "upgrade-fails").write_text(
+            "Failed to upgrade marketplace `claude-bestpractice`: failed to fetch: network down\n"
+            "Error: 1 upgrade failure(s) occurred.\n")
+        self.assertFalse(self.sync(upgrade=True)["ok"])
+        # Codex 0.177.4 for a marketplace added from a local path (core-plugins manager.rs).
+        (self.bin / "upgrade-fails").write_text(
+            "Error: marketplace `claude-bestpractice` is not configured as a Git marketplace\n")
+        self.assertTrue(self.sync(upgrade=True)["ok"])
 
     def test_a_failed_add_still_leaves_what_is_installed_trusted(self):
         (self.bin / "add-fails").write_text("")

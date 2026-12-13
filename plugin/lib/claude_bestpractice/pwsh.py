@@ -114,7 +114,9 @@ def writes(command: str, cwd: Path | None,
     out: list[Path] = []
     written = [char if char == "\n" else " " for char in command]
     here = cwd
+    set_here: list[tuple[str, int, int]] = []
     for pipeline in _statements(command):
+        set_here += _assignment(command, pipeline)
         for at, cmd in enumerate(pipeline):
             words = _past_the_call(cmd.words)
             name = _command_name(words)
@@ -129,7 +131,35 @@ def writes(command: str, cwd: Path | None,
             if carries:
                 start, end = pipeline[0].words[0].start, cmd.words[-1].end
                 written[start:end] = command[start:end]
+    _with_what_it_names(command, written, set_here)
     return out, "".join(written)
+
+
+# `$line = ...`, `$line='...'`: a variable set by the line itself.
+_ASSIGNED = re.compile(r"\$([\w:]+)\s*[+]?=(?!=)")
+
+
+def _assignment(command: str, pipeline: list[_Command]) -> list[tuple[str, int, int]]:
+    """The variable a statement sets, and where the statement lies; none for any other."""
+    words = pipeline[0].words if len(pipeline) == 1 else []
+    assigned = _ASSIGNED.match(command, words[0].start) if words else None
+    return [(assigned[1], words[0].start, words[-1].end)] if assigned else []
+
+
+def _with_what_it_names(command: str, written: list[str], set_here: list[tuple[str, int, int]]) -> None:
+    """Each variable the line sets whose name the written words carry, its setting counted as
+    written too, through a chain of them: Codex's model set the credential in `$line` and wrote
+    `-Value $line` on the next line. A variable no write names stays unscanned."""
+    left = list(set_here)
+    while left:
+        text = "".join(written)
+        named = [one for one in left
+                 if re.search(rf"\$(?:{re.escape(one[0])})(?![\w:])", text, re.IGNORECASE)]
+        if not named:
+            return
+        for one in named:
+            left.remove(one)
+            written[one[1]:one[2]] = command[one[1]:one[2]]
 
 
 def as_posix(command: str) -> str:

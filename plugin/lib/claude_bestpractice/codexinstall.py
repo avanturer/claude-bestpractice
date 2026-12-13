@@ -56,6 +56,8 @@ OWNED: dict[str, object] = {
 MARKER = f"# managed by {PLUGIN} "
 HELD = "claude-bestpractice-held.json"
 STATE = "claude-bestpractice-install.json"
+# How a key written back over a hand edit is said, which the next session start repeats.
+PUT_BACK = "codex settings: put "
 NO_CODEX_INSTALL = "CLAUDE_BESTPRACTICE_NO_CODEX_INSTALL"
 RETRY = 6 * 3600
 AGENTS = Path(__file__).resolve().parents[2] / "codex" / "agents"
@@ -231,10 +233,17 @@ def write_user_hooks(home: Path | None, shipped: tuple[dict, dict[str, bytes]] |
             store.atomic_write(there, content, mode=0o755)
         if not _placed(data, user_hooks(template, launcher(home))):
             return True, "codex hooks.json: the gates are there, up to date"
-        store.atomic_write(path, json.dumps(data, indent=2) + "\n", mode=0o644)
+        _write_hooks(path, data)
     except OSError as exc:
         return False, f"codex hooks.json: not written ({exc}); the next run tries again"
     return True, f"codex hooks.json: the gates written as user hooks in {path}"
+
+
+def _write_hooks(path: Path, data: dict) -> None:
+    """hooks.json written as the founder's own file: through a dotfile manager's link, which a
+    replace would break, and its words as he wrote them, not as \\uXXXX."""
+    store.atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", mode=0o644,
+                       follow_symlink=True)
 
 
 def _our_places(data: dict) -> set[tuple[str, int, int]]:
@@ -252,21 +261,36 @@ def _our_places(data: dict) -> set[tuple[str, int, int]]:
 
 def _user_keys(path: Path, data: dict, state: dict) -> list[str]:
     """The trust entries of `state` that name a handler of ours in hooks.json at `path`:
-    `<path>:<event label>:<group>:<handler>`, the path as Codex printed it."""
+    `<path>:<event label>:<group>:<handler>`, the path as Codex printed it, long form or not."""
     places, keys = _our_places(data), []
     for key in state:
         parts = key.rsplit(":", 3)
         if len(parts) == 4 and parts[2].isdigit() and parts[3].isdigit() \
                 and (parts[1], int(parts[2]), int(parts[3])) in places \
-                and os.path.normcase(os.path.abspath(parts[0])) == os.path.normcase(os.path.abspath(path)):
+                and _plain(parts[0]) == _plain(str(path)):
             keys.append(key)
     return keys
 
 
+def _plain(path: str) -> str:
+    """A path as Codex may print it on Windows, `\\\\?\\C:\\...` or `\\\\?\\UNC\\server\\...`, in the form
+    the path it is compared with takes."""
+    if path.startswith("\\\\?\\UNC\\"):
+        path = "\\\\" + path[8:]
+    elif path.startswith("\\\\?\\"):
+        path = path[4:]
+    return os.path.normcase(os.path.abspath(path))
+
+
+# What Codex answers an upgrade of a marketplace added from a local path (core-plugins manager.rs).
+NOT_GIT = "is not configured as a Git marketplace"
+
+
 def _steps_ok(steps: list[dict]) -> bool:
-    """Every CLI call went through but the upgrade, which a marketplace added from a local path
-    answers is not a Git one."""
-    return all(step["exit"] == 0 for step in steps if step["call"] != "plugin marketplace upgrade")
+    """Every CLI call went through, but an upgrade Codex answered is of a marketplace that is not a
+    Git one: a Git marketplace whose fetch failed is a failure."""
+    return all(step["exit"] == 0 or (step["call"] == "plugin marketplace upgrade" and NOT_GIT in step["out"])
+               for step in steps)
 
 
 def _marketplace_held(home: Path | None) -> bool:
@@ -400,6 +424,7 @@ def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float
                 user = _user_layer(server.call("config/read", {"includeLayers": True}))
                 due = _due(user, record, done)
                 _note_projects(user, repos, record)
+                record.setdefault("created", _absent_tables(user))
                 record["pending"] = record.get("pending", True)
                 store.write_json(path, record)
                 if due:
@@ -421,8 +446,14 @@ def _held_said(due: dict[str, object], put_back: list[tuple[str, object]], home:
     said = [f"codex settings: set {', '.join(f'{k}={json.dumps(v)}' for k, v in set_now.items())} in "
             f"{codex_home(home) / 'config.toml'}; `claude-bp codex remove` restores what was there"] \
         if set_now else []
-    return said + [f"codex settings: put {key}={json.dumps(OWNED[key])} back over {json.dumps(value)}, set by "
+    return said + [f"{PUT_BACK}{key}={json.dumps(OWNED[key])} back over {json.dumps(value)}, set by "
                    f"hand; the plugin holds it (`claude-bp codex remove` lets go)" for key, value in put_back]
+
+
+def put_back_in(text: str) -> str:
+    """The lines of `text` (what `line` gave) that say a key was written back over a hand edit,
+    each on a line of its own: the session start says them, and the rest is housekeeping."""
+    return "".join(f"\n{said}" for said in text.splitlines() if said.startswith(PUT_BACK))
 
 
 def _due(user: dict, record: dict, done: dict) -> dict[str, object]:
@@ -431,6 +462,9 @@ def _due(user: dict, record: dict, done: dict) -> dict[str, object]:
     first = record.get("pending", True)
     before = record.setdefault("before", {})
     written = record.get("written") or {}
+    # A key the plugin took over is in `before` too, which a sync of a copy that knows fewer keys
+    # keeps while it rewrites `written` with only those: a put-back of the others went unsaid.
+    held = set(written) | set(before)
     due = {}
     for key, want in OWNED.items():
         found, value = key in user, user.get(key)
@@ -438,7 +472,7 @@ def _due(user: dict, record: dict, done: dict) -> dict[str, object]:
             continue
         before.setdefault(key, {"value": value} if found else {})
         due[key] = want
-        if not first and found and key in written and value != written[key]:
+        if not first and found and key in held and value != written.get(key, want):
             done["put_back"].append((key, value))
     return due
 
@@ -452,6 +486,36 @@ def _note_projects(user: dict, repos: list[Path], record: dict) -> None:
         trusted = isinstance(entry, dict) and entry.get("trust_level") == "trusted"
         if not trusted and key not in noted:
             noted.append(key)
+
+
+# The tables a sync may add to config.toml, the outer before the inner.
+TABLES = ("projects", "hooks", "hooks.state")
+
+
+def _table(user: dict, name: str) -> dict | None:
+    node: object = user
+    for part in name.split("."):
+        node = node.get(part) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else None
+
+
+def _absent_tables(user: dict) -> list[str]:
+    """The tables config.toml does not hold before the plugin first writes to it: the ones
+    `remove` may drop once they are left empty. A record from before this was kept names none,
+    since its tables are there by now: the founder's are never dropped."""
+    return [name for name in TABLES if _table(user, name) is None]
+
+
+def _emptied_tables(user: dict, record: dict, keys: set[str]) -> dict[str, None]:
+    """Each table the plugin created (`record["created"]`) that is empty once `keys` (of hooks.state)
+    and the projects it trusted are taken out, each with the null that drops it, the inner before
+    the outer, as those writes must go."""
+    created = record.get("created") or []
+    left = {"projects": set(_table(user, "projects") or {}) - set(record.get("projects") or []),
+            "hooks.state": set(_table(user, "hooks.state") or {}) - keys}
+    gone = "hooks.state" in created and not left["hooks.state"]
+    left["hooks"] = set(_table(user, "hooks") or {}) - ({"state"} if gone else set())
+    return {name: None for name in reversed(TABLES) if name in created and not left[name]}
 
 
 @contextlib.contextmanager
@@ -499,7 +563,7 @@ def _take_out_user_hooks(path: Path, data: dict | None, why: str) -> tuple[bool,
         return False, f"codex hooks.json: {path} {why}; left as it is, our gates still in it"
     try:
         if _placed(data, {}):
-            store.atomic_write(path, json.dumps(data, indent=2) + "\n", mode=0o644)
+            _write_hooks(path, data)
     except OSError as exc:
         return False, f"codex hooks.json: our gates not taken out ({exc})"
     return True, "codex hooks.json: our gates taken out, every other entry kept"
@@ -508,13 +572,15 @@ def _take_out_user_hooks(path: Path, data: dict | None, why: str) -> tuple[bool,
 def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> list[dict]:
     """The writes that undo what `record` holds: each owned key back to what was there (null
     removes it), each trust of our hooks (read off hooks.json before our entries leave it, as
-    the keys are positional) and each project this plugin trusted taken out."""
+    the keys are positional) and each project this plugin trusted taken out, and then each table
+    the plugin created that this leaves empty."""
     hooks = user.get("hooks") if isinstance(user.get("hooks"), dict) else {}
     state = hooks.get("state") if isinstance(hooks.get("state"), dict) else {}
     ours = {key for key in state if key.startswith(codextrust.OURS)} | set(_user_keys(hooks_path, data, state))
     back = {key: was.get("value") for key, was in (record.get("before") or {}).items()}
     back.update({f"hooks.state.{_quoted(key)}": None for key in sorted(ours)})
     back.update({f"projects.{_quoted(key)}": None for key in record.get("projects") or []})
+    back.update(_emptied_tables(user, record, ours))
     return [{"keyPath": key, "value": value, "mergeStrategy": "replace"} for key, value in back.items()]
 
 

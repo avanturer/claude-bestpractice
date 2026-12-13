@@ -119,6 +119,19 @@ class TestAfterwards(SettingsCase):
         self.assertIn(("modelSettings.claude-fable-5-2.autoCompactWindow", 600_000), applied.put_back)
         self.assertIn("400000 over 600000", gs.line(applied))
 
+    def test_a_per_model_override_under_a_dotted_model_id_is_written_back_in_its_place(self):
+        """A Bedrock model id carries dots (`us.anthropic.claude-fable-5-2`): read as a key path it
+        named no entry, so its override was never written back."""
+        self.apply()
+        got = self.settings()
+        got["modelSettings"]["us.anthropic.claude-fable-5-2"] = {"autoCompactWindow": 600_000}
+        self.given(got)
+        applied = self.apply()
+        models = self.settings()["modelSettings"]
+        self.assertEqual({"autoCompactWindow": 400_000}, models["us.anthropic.claude-fable-5-2"])
+        self.assertNotIn("us", models)
+        self.assertIn(("modelSettings.us.anthropic.claude-fable-5-2.autoCompactWindow", 600_000), applied.put_back)
+
     def test_a_key_removed_since_is_put_back(self):
         self.apply()
         got = self.settings()

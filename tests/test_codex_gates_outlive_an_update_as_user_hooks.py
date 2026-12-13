@@ -325,6 +325,25 @@ class TestTheSyncWritesTheGatesAsUserHooks(CodexHomeCase):
         self.assertFalse(done["ok"], done["said"])
         self.assertIn("hooks.json", "\n".join(done["said"]))
 
+    def test_a_hooks_file_kept_as_a_link_stays_a_link_and_keeps_its_words(self):
+        """Card 0307: a dotfile manager keeps hooks.json as a link into its own repository. The sync
+        and the remove replaced the link with a plain file, and wrote non-ASCII as \\uXXXX."""
+        kept = self.root / "dotfiles" / "hooks.json"
+        kept.parent.mkdir()
+        founders = {**FOUNDERS_HOOKS, "description": "хуки основателя"}
+        kept.write_text(json.dumps(founders, ensure_ascii=False), encoding="utf-8")
+        self.hooks_file().symlink_to(kept)
+
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(self.hooks_file().is_symlink(), "the sync replaced the link")
+        self.assertIn("хуки основателя", kept.read_text(encoding="utf-8"))
+        self.assertEqual(len(template()), len(self.ours()))
+
+        codexinstall.remove(home=self.home, timeout=30)
+        self.assertTrue(self.hooks_file().is_symlink(), "the remove replaced the link")
+        self.assertEqual(founders, json.loads(kept.read_text(encoding="utf-8")))
+        self.assertIn("хуки основателя", kept.read_text(encoding="utf-8"))
+
     def test_the_sync_trusts_exactly_our_entries(self):
         self.hooks_file().write_text(json.dumps(FOUNDERS_HOOKS), encoding="utf-8")
 
@@ -471,6 +490,44 @@ class TestRemoveTakesOutOursAndLeavesTheFounders(CodexHomeCase):
                          (self.config().get("hooks") or {}).get("state"))
 
 
+    def test_our_trust_is_taken_out_when_codex_printed_its_path_in_the_long_form(self):
+        """Card 0308: Codex on Windows may name hooks.json \\\\?\\C:\\..., and the remove compared it with
+        the path it reads, so our trust keys were left in config.toml."""
+        self.sync()
+        config = self.config()
+        state = config["hooks"]["state"]
+        config["hooks"]["state"] = {("\\\\?\\" + key if key.startswith(str(self.hooks_file())) else key): value
+                                    for key, value in state.items()}
+        self.assertTrue(any(key.startswith("\\\\?\\") for key in config["hooks"]["state"]))
+        self.config(config)
+
+        codexinstall.remove(home=self.home, timeout=30)
+
+        self.assertEqual({}, (self.config().get("hooks") or {}).get("state") or {})
+
+
+    def test_a_table_the_install_created_goes_when_the_remove_leaves_it_empty(self):
+        """Card 0310, live 13.12: after the remove config.toml kept empty [projects] and [hooks.state]
+        tables the install had added."""
+        self.sync()
+        self.assertTrue(self.config().get("projects") and self.config()["hooks"]["state"])
+
+        codexinstall.remove(home=self.home, timeout=30)
+
+        self.assertNotIn("projects", self.config())
+        self.assertNotIn("hooks", self.config())
+
+    def test_a_table_the_founder_had_stays_even_empty(self):
+        other = {"/elsewhere/repo": {"trust_level": "trusted"}}
+        self.config({**FOUNDERS_CONFIG, "projects": dict(other), "hooks": {"state": {}}})
+        self.sync()
+
+        codexinstall.remove(home=self.home, timeout=30)
+
+        self.assertEqual(other, self.config().get("projects"))
+        self.assertEqual({"state": {}}, self.config().get("hooks"))
+
+
 class TestFromThePluginHooksOf380(CodexHomeCase):
     def test_the_first_sync_of_the_new_version_leaves_user_hooks_trusted_and_no_plugin_hook(self):
         """What 3.8.0 left: its copy in Codex's cache registering its hooks, trusted, and the run of
@@ -573,6 +630,23 @@ class TestAHandEditOfAHeldKeyIsWrittenBack(CodexHomeCase):
         self.assertEqual(1, len(naming(second)), second["said"])
         self.assertEqual([], naming(third), third["said"])
         self.assertEqual(1, len(naming(fourth)), f"the same hand edit made again was put back unsaid: {fourth['said']}")
+
+
+    def test_a_key_an_older_version_left_out_of_written_is_still_said_when_put_back(self):
+        """Card 0309: a Claude Code 3.8.1 sync after 3.8.2 rewrites `written` with the keys it knows,
+        without the compaction limit; a hand edit of it was then written back unsaid."""
+        key = "model_auto_compact_token_limit"
+        self.sync()
+        held = self.codex_home / codexinstall.HELD
+        record = json.loads(held.read_text(encoding="utf-8"))
+        record["written"].pop(key)
+        held.write_text(json.dumps(record), encoding="utf-8")
+        self.config({**self.config(), key: 600000})
+
+        done = self.sync()
+
+        self.assertEqual(codexinstall.OWNED[key], self.config()[key])
+        self.assertEqual(1, len([line for line in done["said"] if key in line and "back" in line]), done["said"])
 
 
 class TestEachCodexRoleCompactsAsItsClaudeDefinition(unittest.TestCase):
