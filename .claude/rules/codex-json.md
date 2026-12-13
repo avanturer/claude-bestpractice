@@ -64,9 +64,11 @@ The founder's words, `+merge`, `+release`, `+migration` among them, are recorded
 
 ## PreToolUse: pre-tool, 15 s, onFailure block
 
-Every tool that writes (`Bash`, `apply_patch`), spawns (`spawn_agent` both names), searches
-(`web_search` both names, MCP search and fetch tools), or opens, reads, updates or merges a pull
-request through MCP. `onFailure: block`: a pre-tool that cannot start holds the call, as on
+Every tool that writes (`Bash`, `apply_patch`, an MCP server's file tools), spawns
+(`spawn_agent` both names), searches (`web_search` both names, MCP search and fetch tools), or
+opens, reads, updates or merges a pull request through MCP. Codex names a server's tool
+`mcp__<server>__<tool>` as Claude Code does; the file-writing names are `servers.WRITING`, and
+`tests/test_a_servers_writes.py` holds this matcher and hooks.json's to every one of them. `onFailure: block`: a pre-tool that cannot start holds the call, as on
 Claude Code. Codex refuses `ask`, `continue:false`, `stopReason`, `suppressOutput`, and an
 `allow` without `updatedInput` here, and with `block` any of them would refuse the call: hookio
 writes none of them under `--host=codex` (card 0272).
