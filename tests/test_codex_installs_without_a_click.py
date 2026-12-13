@@ -486,6 +486,18 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
 
         self.assertEqual("", codexinstall.line(self.home))
 
+    def test_an_update_from_a_copy_whose_roles_are_gone_leaves_the_roles_in_codex(self):
+        """Live on Windows: the detached self-update ran from the cache copy that `plugin add` had
+        just replaced, found no role files there, and removed all five from CODEX_HOME/agents until
+        the next start put them back."""
+        roles = sorted(p.name for p in self.agents.glob("*.toml"))
+        self.assertTrue(roles)
+
+        with mock.patch.object(codexinstall, "AGENTS", self.root / "replaced-cache" / "codex" / "agents"):
+            selfupdate.run([self.repo], self.home)
+
+        self.assertEqual(roles, sorted(p.name for p in self.agents.glob("*.toml")))
+
     def test_where_the_plugin_is_not_in_codex_the_run_leaves_codex_alone(self):
         codexinstall.remove(home=self.home, timeout=30)
         before = len(self.calls())

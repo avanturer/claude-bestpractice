@@ -176,7 +176,7 @@ def _ours(path: Path) -> bool:
 
 def copy_agents(home: Path | None = None) -> dict[str, list[str]]:
     """Each shipped role into `<CODEX_HOME>/agents`: written where the file is missing or ours,
-    kept where it is somebody else's; a role of ours no longer shipped goes."""
+    kept where it is somebody else's; a role of ours no longer shipped goes, unless this copy ships none."""
     target = codex_home(home) / "agents"
     shipped = {path.name: path for path in sorted(AGENTS.glob("*.toml"))}
     done: dict[str, list[str]] = {"written": [], "kept": [], "removed": []}
@@ -191,7 +191,9 @@ def copy_agents(home: Path | None = None) -> dict[str, list[str]]:
                 continue
         store.atomic_write(there, text, mode=0o644)
         done["written"].append(name)
-    done["removed"] = remove_agents(home, keep=frozenset(shipped))
+    # A copy that holds no roles (the self-update runs from a cache copy `plugin add` has just
+    # replaced) cannot tell a retired role from a current one: it removes nothing.
+    done["removed"] = remove_agents(home, keep=frozenset(shipped)) if shipped else []
     return done
 
 
