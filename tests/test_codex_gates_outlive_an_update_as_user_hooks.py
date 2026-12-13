@@ -490,6 +490,22 @@ class TestRemoveTakesOutOursAndLeavesTheFounders(CodexHomeCase):
                          (self.config().get("hooks") or {}).get("state"))
 
 
+    def test_our_trust_is_taken_out_when_codex_printed_its_path_in_the_long_form(self):
+        """Card 0308: Codex on Windows may name hooks.json \\\\?\\C:\\..., and the remove compared it with
+        the path it reads, so our trust keys were left in config.toml."""
+        self.sync()
+        config = self.config()
+        state = config["hooks"]["state"]
+        config["hooks"]["state"] = {("\\\\?\\" + key if key.startswith(str(self.hooks_file())) else key): value
+                                    for key, value in state.items()}
+        self.assertTrue(any(key.startswith("\\\\?\\") for key in config["hooks"]["state"]))
+        self.config(config)
+
+        codexinstall.remove(home=self.home, timeout=30)
+
+        self.assertEqual({}, (self.config().get("hooks") or {}).get("state") or {})
+
+
 class TestFromThePluginHooksOf380(CodexHomeCase):
     def test_the_first_sync_of_the_new_version_leaves_user_hooks_trusted_and_no_plugin_hook(self):
         """What 3.8.0 left: its copy in Codex's cache registering its hooks, trusted, and the run of

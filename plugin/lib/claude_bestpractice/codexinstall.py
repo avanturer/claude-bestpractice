@@ -259,15 +259,25 @@ def _our_places(data: dict) -> set[tuple[str, int, int]]:
 
 def _user_keys(path: Path, data: dict, state: dict) -> list[str]:
     """The trust entries of `state` that name a handler of ours in hooks.json at `path`:
-    `<path>:<event label>:<group>:<handler>`, the path as Codex printed it."""
+    `<path>:<event label>:<group>:<handler>`, the path as Codex printed it, long form or not."""
     places, keys = _our_places(data), []
     for key in state:
         parts = key.rsplit(":", 3)
         if len(parts) == 4 and parts[2].isdigit() and parts[3].isdigit() \
                 and (parts[1], int(parts[2]), int(parts[3])) in places \
-                and os.path.normcase(os.path.abspath(parts[0])) == os.path.normcase(os.path.abspath(path)):
+                and _plain(parts[0]) == _plain(str(path)):
             keys.append(key)
     return keys
+
+
+def _plain(path: str) -> str:
+    """A path as Codex may print it on Windows, `\\\\?\\C:\\...` or `\\\\?\\UNC\\server\\...`, in the form
+    the path it is compared with takes."""
+    if path.startswith("\\\\?\\UNC\\"):
+        path = "\\\\" + path[8:]
+    elif path.startswith("\\\\?\\"):
+        path = path[4:]
+    return os.path.normcase(os.path.abspath(path))
 
 
 # What Codex answers an upgrade of a marketplace added from a local path (core-plugins manager.rs).
