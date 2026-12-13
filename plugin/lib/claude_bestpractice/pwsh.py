@@ -13,6 +13,7 @@ stages) read the line through `as_posix`, the same words put as a POSIX shell wo
 
 from __future__ import annotations
 
+import itertools
 import re
 import shlex
 from collections.abc import Callable
@@ -142,6 +143,35 @@ def as_posix(command: str) -> str:
         if commands:
             statements.append(" | ".join(commands))
     return "; ".join(statements)
+
+
+def word_for_word(command: str) -> str:
+    """The line in POSIX words for a vouch, each word as PowerShell hands it and the program by the
+    path it is called by: `& 'x.cmd' a` is `x.cmd a`, a directory change is `cd`. "" where any word
+    is one only PowerShell knows, an array, or a redirection: a vouch claims nothing it cannot read.
+    Unlike `as_posix`, it drops no command and does not shorten the program to its name."""
+    statements: list[str] = []
+    for pipeline in _statements(command):
+        commands = [_word_for_word_command(cmd) for cmd in pipeline]
+        if not all(commands):
+            return ""
+        statements.append(" | ".join(commands))
+    return "; ".join(statements)
+
+
+def _word_for_word_command(cmd: _Command) -> str:
+    """One command of `word_for_word`, "" where it cannot be read whole."""
+    words = list(itertools.dropwhile(lambda word: word.raw == "&", cmd.words))
+    if not words or not all(map(_literal, words)):
+        return ""
+    if _command_name(words) in _MOVES_HERE:
+        return shlex.join(["cd", *(str(w.value) for w in words[1:] if not _parameter(w)[0])])
+    return shlex.join(str(w.value) for w in words)
+
+
+def _literal(word: _Word) -> bool:
+    """A word POSIX can be handed as it is: no value only PowerShell knows, no redirection, no array."""
+    return word.value is not None and not word.redirect and not word.joined
 
 
 def _as_posix_command(cmd: _Command) -> str:
