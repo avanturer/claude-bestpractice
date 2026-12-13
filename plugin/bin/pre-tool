@@ -3663,7 +3663,7 @@ def _without_its_session(call: Call, line: str, read=str) -> str:
     return line
 
 
-# Nor the rules that spend the founder's word as they let a call through (card 0292): PreToolUse
+# Nor the rules that spend the founder's word as they let a call through: PreToolUse
 # spent it on this very call, and asked again they found it gone and refused what it had allowed.
 SPEND_THE_WORD = (promotion_to_production, destructive_migration)
 ANSWERING_THE_REQUEST = (

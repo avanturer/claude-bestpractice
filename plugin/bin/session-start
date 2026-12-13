@@ -454,11 +454,13 @@ def _the_style() -> str:
     return f"{text.strip()}\n\n{CODEX_ADDENDUM}\n"
 
 
-def _updates(ctx) -> list[str]:
-    """What the last updates brought, each said once, and the next ones set off in processes nobody
-    waits on. The plugin brings its own update to disk at most every six hours (decision 0102),
-    from every place a plugin installed for this project may have been installed from; and goes
-    into Codex where codex is on this machine, trusted there, once per version."""
+def _updates(ctx, housekeeping: list[str]) -> str:
+    """What the last updates brought, each said once into `housekeeping`, and the next ones set off
+    in processes nobody waits on. The plugin brings its own update to disk at most every six hours
+    (decision 0102), from every place a plugin installed for this project may have been installed
+    from; and goes into Codex where codex is on this machine, trusted there, once per version.
+    Returned, for the session: a Codex key written back over the founder's hand edit, which kept as
+    housekeeping alone nobody saw."""
     lines = []
     with contextlib.suppress(Exception):
         lines.append(selfupdate.line())
@@ -467,7 +469,8 @@ def _updates(ctx) -> list[str]:
     with contextlib.suppress(Exception):
         lines.append(codexinstall.line())
         codexinstall.start([ctx.worktree_root, worktree.main_checkout(ctx)])
-    return lines
+    housekeeping += lines
+    return codexinstall.put_back_in("".join(lines))
 
 
 def _limits_line(ctx, event) -> str:
@@ -617,11 +620,7 @@ def main() -> None:
         housekeeping.append(globalsettings.line(globalsettings.apply(project=ctx.worktree_root)))
     with contextlib.suppress(Exception):
         housekeeping.append(spend.weekly_line(ctx))
-    updates = _updates(ctx)
-    housekeeping += updates
-    # Except a Codex key the plugin wrote back over the founder's hand edit, said to the session
-    # once: kept as housekeeping alone, nobody saw it (card 0312).
-    body += codexinstall.put_back_in("".join(updates))
+    body += _updates(ctx, housekeeping)
     # Merged trees in the worktree home that nobody is in go, their own ignored files moved to
     # the salvage first, in a process nobody waits on, at most once an hour (card 0219, #534).
     with contextlib.suppress(Exception):

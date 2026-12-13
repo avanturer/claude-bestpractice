@@ -56,7 +56,7 @@ OWNED: dict[str, object] = {
 MARKER = f"# managed by {PLUGIN} "
 HELD = "claude-bestpractice-held.json"
 STATE = "claude-bestpractice-install.json"
-# How a key written back over a hand edit is said, which the next session start repeats (card 0312).
+# How a key written back over a hand edit is said, which the next session start repeats.
 PUT_BACK = "codex settings: put "
 NO_CODEX_INSTALL = "CLAUDE_BESTPRACTICE_NO_CODEX_INSTALL"
 RETRY = 6 * 3600
@@ -462,9 +462,9 @@ def _due(user: dict, record: dict, done: dict) -> dict[str, object]:
     first = record.get("pending", True)
     before = record.setdefault("before", {})
     written = record.get("written") or {}
-    # A key the plugin took over is in `before` too, which an older version's sync keeps: 3.8.1
-    # rewrote `written` with the keys it knew, and the compaction limit's put-back went unsaid.
-    taken = set(before)
+    # A key the plugin took over is in `before` too, which a sync of a copy that knows fewer keys
+    # keeps while it rewrites `written` with only those: a put-back of the others went unsaid.
+    held = set(written) | set(before)
     due = {}
     for key, want in OWNED.items():
         found, value = key in user, user.get(key)
@@ -472,7 +472,7 @@ def _due(user: dict, record: dict, done: dict) -> dict[str, object]:
             continue
         before.setdefault(key, {"value": value} if found else {})
         due[key] = want
-        if not first and found and (key in written or key in taken) and value != written.get(key, want):
+        if not first and found and key in held and value != written.get(key, want):
             done["put_back"].append((key, value))
     return due
 
@@ -506,14 +506,16 @@ def _absent_tables(user: dict) -> list[str]:
     return [name for name in TABLES if _table(user, name) is None]
 
 
-def _emptied_tables(user: dict, created: list[str], keys: set[str], projects: list[str]) -> list[str]:
-    """Each table the plugin created that is empty once `keys` (of hooks.state) and `projects`
-    are taken out, the inner before the outer, as the writes that drop them must go."""
-    left = {"projects": set(_table(user, "projects") or {}) - set(projects),
+def _emptied_tables(user: dict, record: dict, keys: set[str]) -> dict[str, None]:
+    """Each table the plugin created (`record["created"]`) that is empty once `keys` (of hooks.state)
+    and the projects it trusted are taken out, each with the null that drops it, the inner before
+    the outer, as those writes must go."""
+    created = record.get("created") or []
+    left = {"projects": set(_table(user, "projects") or {}) - set(record.get("projects") or []),
             "hooks.state": set(_table(user, "hooks.state") or {}) - keys}
     gone = "hooks.state" in created and not left["hooks.state"]
     left["hooks"] = set(_table(user, "hooks") or {}) - ({"state"} if gone else set())
-    return [name for name in reversed(TABLES) if name in created and not left[name]]
+    return {name: None for name in reversed(TABLES) if name in created and not left[name]}
 
 
 @contextlib.contextmanager
@@ -578,8 +580,7 @@ def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> li
     back = {key: was.get("value") for key, was in (record.get("before") or {}).items()}
     back.update({f"hooks.state.{_quoted(key)}": None for key in sorted(ours)})
     back.update({f"projects.{_quoted(key)}": None for key in record.get("projects") or []})
-    back.update({name: None for name in _emptied_tables(user, record.get("created") or [], ours,
-                                                         record.get("projects") or [])})
+    back.update(_emptied_tables(user, record, ours))
     return [{"keyPath": key, "value": value, "mergeStrategy": "replace"} for key, value in back.items()]
 
 
