@@ -15,12 +15,18 @@ from __future__ import annotations
 import json
 import shlex
 import subprocess
+import sys
 
+from claude_bestpractice import hookio
 from helpers import BIN, git
-from test_codex_gates_answer_as_codex_reads import UNIVERSAL, CodexCase
+from test_codex_gates_answer_as_codex_reads import FIXTURES, UNIVERSAL, CodexCase
 from test_codex_gates_answer_as_codex_reads import codex_refusal as exit_refusal
 
 FIXTURE = "PermissionRequest.json"
+# The chat the captured request is for, and its rollout under `C:\\Users\\...`: Codex on Windows,
+# which runs a shell line in PowerShell.
+_CAPTURED = json.loads((FIXTURES / FIXTURE).read_text(encoding="utf-8"))
+SESSION = _CAPTURED["session_id"]
 
 
 def codex_refusal(proc: subprocess.CompletedProcess) -> str:
@@ -74,6 +80,15 @@ class TestAnEscalationTheGateVouchesForIsApproved(CodexCase):
         self.assertEqual("", codex_refusal(proc), proc.stdout + proc.stderr)
         return proc
 
+    def asked_on_windows(self, command: str) -> subprocess.CompletedProcess:
+        """`asked` with the captured rollout path, under `C:\\Users\\...`: Codex on Windows."""
+        payload = {**_CAPTURED, "cwd": str(self.repo), "tool_input": {"command": command}}
+        proc = subprocess.run([sys.executable, str(BIN / "pre-tool"), "--host=codex"],
+                              input=json.dumps(payload), capture_output=True, text=True,
+                              cwd=str(self.repo), timeout=180, check=False)
+        self.assertEqual("", codex_refusal(proc), proc.stdout + proc.stderr)
+        return proc
+
     def assert_approved(self, command: str) -> None:
         proc = self.asked(command)
         self.assertEqual("allow", decided(proc)[0], proc.stdout + proc.stderr)
@@ -94,7 +109,29 @@ class TestAnEscalationTheGateVouchesForIsApproved(CodexCase):
 
     def test_a_command_of_the_plugin_is_approved(self):
         # By its path in this install: a `claude-bp-plan` on PATH may be another install's.
-        self.assert_approved(f"{shlex.quote(str(BIN / 'claude-bp-plan'))} list")
+        own = f"{shlex.quote(str(BIN / 'claude-bp-plan'))} list"
+        self.assert_approved(own)
+        # As Codex asks it: PreToolUse's `updatedInput` is applied first, so the line carries the
+        # session the gate told it.
+        self.assert_approved(hookio.told_its_session(own, SESSION))
+        proc = self.asked_on_windows(hookio.told_its_session(own, SESSION))
+        self.assertEqual("allow", decided(proc)[0], proc.stdout + proc.stderr)
+
+    def test_a_session_set_otherwise_than_the_gate_tells_it_is_left_to_codex(self):
+        own = f"{shlex.quote(str(BIN / 'claude-bp-plan'))} list"
+        self.assert_left_to_codex(hookio.told_its_session(own, "another-chat"))
+        self.assert_left_to_codex(hookio.told_its_session(f"{own}; rm -rf src", SESSION))
+        self.assert_left_to_codex(f"export CLAUDE_BP_SESSION_ID={SESSION}; git push origin main")
+
+    def test_on_windows_a_line_powershell_reads_as_more_commands_is_left_to_codex(self):
+        # A backslash escapes nothing in PowerShell: the quote closes, and two more commands run.
+        line = 'git commit -m "y\\" ; Remove-Item -Recurse -Force C:\\Users\\f\\.ssh ; \\""'
+        proc = self.asked_on_windows(line)
+        self.assertEqual(("", ""), decided(proc), proc.stdout + proc.stderr)
+
+    def test_on_windows_a_commit_both_shells_read_alike_is_approved(self):
+        proc = self.asked_on_windows("git commit -m 'work'")
+        self.assertEqual("allow", decided(proc)[0], proc.stdout + proc.stderr)
 
     def test_a_push_to_the_trunk_is_left_to_codex(self):
         self.assert_left_to_codex("git push origin main")
