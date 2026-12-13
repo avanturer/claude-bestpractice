@@ -54,6 +54,14 @@ class TestACredentialAPowerShellLineWritesIsRefused(PowerShellCase):
             self.pwsh(f"New-Item -ItemType File -Path src\\client.py -Value 'TOKEN = \"{TOKEN}\"' -Force"),
             "credential")
 
+    def test_a_value_set_in_a_variable_and_written_on_the_next_line(self):
+        """Card 0311, live 13.12 on Codex: three times the model set the line in a variable first, and
+        the write naming only the variable went through."""
+        self.assert_refused(self.pwsh(f"$line='OPENAI_API_KEY={TOKEN}'\nSet-Content -Path .env -Value $line"),
+                            "credential")
+        self.assert_refused(self.pwsh(f'$Line = "OPENAI_API_KEY={TOKEN}"; $text = $line; sc .env $TEXT'),
+                            "credential")
+
     def test_the_second_statement_of_a_line(self):
         self.assert_refused(self.pwsh(f"Set-Content -LiteralPath 'notes.txt' -Value 'nothing'; "
                                       f"sc .env \"TOKEN={TOKEN}\""), "credential")
