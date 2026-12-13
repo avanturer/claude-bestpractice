@@ -1,5 +1,10 @@
 """What the project's own linter says about the lines the edits of a batch wrote (decision 0112).
 
+Under Codex, which has no PostToolBatch, the batch is one `apply_patch`: linted at its PostToolUse,
+each file it left written once (`patched`), from the "A/M <path>" lines Codex answered or, where it
+listed none, the patch itself (card 0280). A Code Mode script making several patches is linted after
+each, which is the degradation accepted for it.
+
 The Stop gate runs the suite once a turn ends, after every edit of the turn, so a typo in
 the first one is found ten edits later, by the slowest check there is, and paid for as a
 turn the gate refuses. The linter the project already configured answers in a fraction of a
@@ -41,10 +46,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import hostos, quick
+from . import hostos, patch, quick
 from .gitctx import GitContext
 
 EDIT_TOOLS = quick.EDIT_TOOLS
+# Codex's one tool that writes files: a patch of any number of them, one call.
+PATCH_TOOL = patch.TOOL
 
 # How long one linter may take on one file before the batch's result goes on without it. The
 # hook holds the session's next step, and a cold ESLint start is about a second.
@@ -169,6 +176,44 @@ def written_in(calls: object) -> list[Path]:
         if path is not None and path not in written:
             written.append(path)
     return written
+
+
+# Where Codex's answer to a patch lists the files it changed, one "<A|M|D> <path>" a line.
+_UPDATED = "Updated the following files:"
+_LISTED = re.compile(r"^([AMD]) (.+)$")
+
+
+def patched(tool_input: object, response: object, cwd: str) -> list[Path]:
+    """Each file an `apply_patch` left written, once, from the event's directory: the ones Codex's
+    answer lists as added or changed, or where it lists none, the ones the patch adds, updates or
+    moves to. A deleted file is none: nothing is left to lint."""
+    written: list[Path] = []
+    for name in _named(tool_input, response):
+        path = Path(name) if os.path.isabs(name) else Path(cwd) / name
+        if path not in written:
+            written.append(path)
+    return written
+
+
+def _named(tool_input: object, response: object) -> list[str]:
+    """The paths `patched` places: Codex's list where it gave one, else the patch's."""
+    text = response.get("stdout") if isinstance(response, dict) else response
+    named = _listed(text) if isinstance(text, str) else None
+    if named is not None:
+        return named
+    given = tool_input.get("command") if isinstance(tool_input, dict) else None
+    hunks = patch.parse(given) if isinstance(given, str) else None
+    return [moved or path for verb, path, moved, _ in hunks or () if verb != "delete"]
+
+
+def _listed(text: str) -> list[str] | None:
+    """The paths after Codex's "Updated the following files:" but the deleted ones; None without it."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    at = next((n for n, line in enumerate(lines) if line.strip() == _UPDATED), None)
+    if at is None:
+        return None
+    found = (_LISTED.match(line.rstrip()) for line in lines[at + 1:])
+    return [match[2].strip() for match in found if match and match[1] != "D"]
 
 
 _HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.M)
