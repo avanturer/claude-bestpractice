@@ -104,14 +104,10 @@ class TestARerunKeepsWorkOfYourOwn(InstalledCase):
         self.assertEqual("edited here, not committed\n", (self.installed / "NOTES").read_text())
 
 
-class TestTheIdFromBeforeTheRenameIsTakenOut(InstalledCase):
-    """2.0.0 renamed the plugin from `vibecode-bestway` to `vibecode-bestway`: Claude Code
-    2.1.289 reserves plugin names that start `claude-` (decision 0029).
-
-    Both ids load the same hooks. An upgrade that installed the new one beside the old would
-    run every gate twice, two refusals for one call and two writers on one ledger, so the
-    old one goes first.
-    """
+class TestAnInstalledCopyIsRefreshed(InstalledCase):
+    """`claude plugin update` does nothing while the version string is unchanged, which is every
+    run during development, so a listed install is uninstalled and installed again; an id it is
+    the tail of is not taken for it."""
 
     def listing(self, *ids: str) -> None:
         """A `claude` that lists `ids` as installed and records every call it is given."""
@@ -130,29 +126,18 @@ class TestTheIdFromBeforeTheRenameIsTakenOut(InstalledCase):
     def calls_made(self) -> list[str]:
         return self.calls.read_text(encoding="utf-8").splitlines()
 
-    def test_the_former_id_is_uninstalled_before_the_new_one_goes_in(self):
+    def test_an_install_under_the_current_id_is_refreshed(self):
         self.listing("vibecode-bestway@vibecode-bestway")
         proc = self.install()
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         calls = self.calls_made()
         removed = calls.index("plugin uninstall vibecode-bestway@vibecode-bestway")
-        added = calls.index("plugin install vibecode-bestway@vibecode-bestway")
-        self.assertLess(removed, added)
+        self.assertLess(removed, calls.index("plugin install vibecode-bestway@vibecode-bestway"))
 
-    def test_the_new_id_is_not_mistaken_for_the_former_one(self):
-        """`vibecode-bestway@vibecode-bestway` is the tail of the former id, so a plain grep
-        for it matches both."""
-        self.listing("vibecode-bestway@vibecode-bestway")
+    def test_an_id_that_only_ends_in_it_is_not_taken_for_it(self):
+        self.listing("my-vibecode-bestway@vibecode-bestway")
         self.install()
         self.assertNotIn("plugin uninstall vibecode-bestway@vibecode-bestway", self.calls_made())
-
-    def test_an_install_under_the_new_id_is_refreshed_and_nothing_else_removed(self):
-        self.listing("vibecode-bestway@vibecode-bestway")
-        proc = self.install()
-        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
-        calls = self.calls_made()
-        self.assertIn("plugin uninstall vibecode-bestway@vibecode-bestway", calls)
-        self.assertNotIn("plugin uninstall vibecode-bestway@vibecode-bestway", calls)
 
 
 class TestCodexGetsThePluginWhereItIsFound(InstalledCase):

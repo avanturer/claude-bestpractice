@@ -147,8 +147,8 @@ never reached, the other asserted tolerance that a lower layer was already provi
    On a machine that has never had it, `claude plugin install
    vibecode-bestway@vibecode-bestway --scope project` once; the marketplace and the
    enablement are already committed in `.claude/settings.json`. The same once on a machine
-   that had it as `vibecode-bestway` before 2.0.0: the marketplace's `renames` map moves
-   the key, and installs nothing (decision 0029).
+   that had it under an earlier id: the marketplace's `renames` map moves the key, and
+   installs nothing (decisions 0029, 0209).
 
 ## An optional plugin
 

@@ -15,9 +15,6 @@ REPO_URL="${VIBECODE_BESTWAY_REPO:-https://github.com/avanturer/vibecode-bestway
 INSTALL_DIR="${VIBECODE_BESTWAY_DIR:-$HOME/.vibecode-bestway}"
 MARKETPLACE="vibecode-bestway"
 PLUGIN="vibecode-bestway"
-# The plugin's id until 2.0.0, when Claude Code 2.1.289 reserved plugin names that start
-# `claude-`. Taken out before the new one goes in, so the two never run side by side.
-FORMER_PLUGIN="vibecode-bestway"
 
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 dim()  { printf '\033[2m%s\033[0m\n' "$*"; }
@@ -118,16 +115,12 @@ if ! claude plugin marketplace add "$INSTALL_DIR" >/dev/null 2>&1; then
 fi
 
 # `claude plugin list` indents and bullets its entries, so a "^name@" grep never matched
-# and the upgrade branch was dead. Matched after whitespace instead, because the current id
-# is the tail of the former one: `vibecode-bestway@…` alone also matches `vibecode-bestway@…`.
+# and the upgrade branch was dead. Matched after whitespace instead, so that an id this one
+# is the tail of is not taken for it.
 # `update` is also a no-op when the version string has not changed, which is exactly the
 # case during development — so uninstall and reinstall, which does refresh the cache.
 LOG="$(mktemp -t vibecode-bestway-register.XXXXXX)"
 listed() { claude plugin list 2>/dev/null | grep -qE "[[:space:]]$1@${MARKETPLACE}([[:space:]]|\$)"; }
-if listed "$FORMER_PLUGIN"; then
-  dim "taking out ${FORMER_PLUGIN}@${MARKETPLACE}, which this version replaces"
-  claude plugin uninstall "${FORMER_PLUGIN}@${MARKETPLACE}" >"$LOG" 2>&1 || true
-fi
 if listed "$PLUGIN"; then
   dim "refreshing the installed copy"
   claude plugin uninstall "${PLUGIN}@${MARKETPLACE}" >"$LOG" 2>&1 || true
@@ -156,9 +149,8 @@ EOF
 #
 # Two rounds of this check were wrong in the same way. Searching by `-name vibecode-bestway`
 # cannot work at all: the cache is `cache/<marketplace>/<plugin>/<version>/`, MARKETPLACE and
-# PLUGIN were both the literal string "vibecode-bestway" until 2.0.0, and the matching
-# directories are version-UNSCOPED — so `cache/vibecode-bestway` and `cache/vibecode-bestway/vibecode-bestway`
-# hash identically, and after one version bump either of them hashes both versions at
+# PLUGIN are one string (as they were before 2.0.0), and the matching directories are
+# version-UNSCOPED — so `cache/<name>` and `cache/<name>/<name>` hash identically, and after one version bump either of them hashes both versions at
 # once against a source tree containing one. Neither "-print -quit" nor "newest by mtime"
 # fixes that; the search itself is the bug, whatever the two names are.
 #

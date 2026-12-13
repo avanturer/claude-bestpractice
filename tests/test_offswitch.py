@@ -21,7 +21,7 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, git
 
-from vibecode_bestway import config, worktree
+from vibecode_bestway import config, formerly, worktree
 from vibecode_bestway.gitctx import resolve
 
 PLUGIN = config.PLUGIN_KEY
@@ -235,7 +235,7 @@ class TestOnlyTheFounderThrowsIt(OffCase):
 
 
 class TestTheKeyFromBeforeTheRenameIsStillTheSwitch(OffCase):
-    """Until 2.0.0 this plugin was enabled as `vibecode-bestway@vibecode-bestway`.
+    """Until 2.0.0 this plugin was enabled as `<marketplace>@<marketplace>` of `formerly`.
 
     Claude Code 2.1.289 reserves plugin names that start `claude-`, so the plugin was renamed,
     and the marketplace's `renames` map has Claude Code rewrite the old key in the user,
@@ -244,7 +244,7 @@ class TestTheKeyFromBeforeTheRenameIsStillTheSwitch(OffCase):
     switch, and still not a session's to throw (decision 0029).
     """
 
-    FORMER = "vibecode-bestway@vibecode-bestway"
+    FORMER = f"{formerly.MARKETPLACE}@{formerly.MARKETPLACE}"
 
     def setUp(self) -> None:
         super().setUp()

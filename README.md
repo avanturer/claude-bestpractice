@@ -753,34 +753,20 @@ runs a copy in its own plugin cache, so `git pull` in the clone updates the term
 and leaves every session's gates on the old code. The installer fetches, runs the doctor,
 and refreshes that copy.
 
-### From 3.x to 4.0: one move, once
+### From 3.x to 4.0: one name
 
 4.0.0 renames everything to `vibecode-bestway` (decision 0209): the marketplace `claude-bestpractice`
 and the plugin `bestpractice` are `vibecode-bestway`, its id `vibecode-bestway@vibecode-bestway`, the
-repository `avanturer/vibecode-bestway` (the old URL redirects), the commands `claude-bp` and
-`claude-bp-<x>` are `vbw` and `vbw-<x>`, the environment `CLAUDE_BESTPRACTICE_<X>` and `CLAUDE_BP_<X>` is
+repository `avanturer/vibecode-bestway` (the old URL redirects), the commands `claude-bp*` are
+`vbw*` (`claude-bp-plan` is `vbw-plan`), the environment `CLAUDE_BESTPRACTICE_<X>` and `CLAUDE_BP_<X>` is
 `VIBECODE_BESTWAY_<X>` and `VBW_<X>`, the in-session commands `/vibecode-bestway:…`, and the state
 folders `.claude/vibecode-bestway/` and `<git dir>/vibecode-bestway/`.
 
-A self-update cannot cross a marketplace rename, so a 3.x install stays on 3.x until you move it.
-Close every chat (Claude Code and Codex), then in a terminal:
-
-```sh
-python3 <a 4.0 checkout>/plugin/bin/vbw move-install --dry-run
-python3 <a 4.0 checkout>/plugin/bin/vbw move-install
-```
-
-or run `install.sh` / `install.ps1` again from the new URL, which does the same. It adds the new
-marketplace, installs at every scope the old one had, carries the plugin's data, re-applies every
-switch and setting under the new keys, keeps a backup, and removes the old marketplace last.
-
 Nothing of what you set under the old names stops working: `claude-bp*` still runs, as an alias
 of its `vbw*` namesake; `CLAUDE_BESTPRACTICE_NO_SELF_UPDATE=1` and every other old variable is
-still read; `enabledPlugins` `false` under `bestpractice@claude-bestpractice` still switches it
-off. The aliases and the old variables go in a later release; switch your scripts to the new names.
-Each repository's first 4.0 session moves the git-dir state on its own and names one command,
-`vbw move-here`, which moves `.claude/claude-bestpractice/` and the project's settings keys in that
-session's tree, for it to ship as work.
+still read when the new one is unset; `enabledPlugins` `false` under `bestpractice@claude-bestpractice`
+still switches it off. The aliases and the old variables go in a later release: switch your scripts
+to the new names.
 
 ### From 1.x to 2.0: one install, once
 

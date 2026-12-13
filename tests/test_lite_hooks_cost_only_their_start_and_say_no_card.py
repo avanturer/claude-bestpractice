@@ -30,8 +30,9 @@ from vibecode_bestway import config, editcheck, plan, quick, store
 SILENT = json.dumps({"continue": True, "suppressOutput": True})
 # What may load before a hook that has nothing to do leaves: the package itself, the handover to a newer
 # installed copy (decision 0102) and the reader of the event.
+# `formerly` holds names and nothing else: the handover reads the environment by both.
 BEFORE_THE_LIBRARY = {"vibecode_bestway", "vibecode_bestway.upgrade", "vibecode_bestway.hostos",
-                      "vibecode_bestway.quick"}
+                      "vibecode_bestway.quick", "vibecode_bestway.formerly"}
 CARD_WORDS = ("NEXT:", "IN FLIGHT:", "PAUSED:", "this session holds", "held no card", "CARD-MARK",
               "The work this window was doing")
 

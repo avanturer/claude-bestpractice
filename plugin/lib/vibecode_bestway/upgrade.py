@@ -224,7 +224,7 @@ def newer_in_the_cache(home: Path | None = None) -> str | None:
     try:
         # The glob does the filtering that a name check used to: whichever marketplace it
         # came from, only OUR plugin's directory is opened. Under its current name only:
-        # the CLI never unpacks a version past 1.73.0 under `vibecode-bestway/`.
+        # the CLI never unpacks a version past 1.73.0 under the 1.x name.
         cached = [
             entry.name
             for plugin_dir in root.glob(f"*/{PLUGIN}")

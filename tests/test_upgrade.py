@@ -19,7 +19,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, sid
 
-from vibecode_bestway import PLUGIN, hostos, upgrade
+from vibecode_bestway import PLUGIN, formerly, hostos, upgrade
 
 TOOL = REPO_ROOT / "tools" / "check_shipped.py"
 
@@ -303,11 +303,11 @@ class TestACopyOutsideTheCacheIsStillTold(unittest.TestCase):
         self.assertEqual("99.1.0", upgrade.newer_in_the_cache(self.cache("99.0.0", "99.1.0")))
 
     def test_the_name_from_before_the_rename_is_not_ours_any_more(self):
-        """The CLI unpacks nothing past 1.73.0 under `vibecode-bestway/`. A version found
+        """The CLI unpacks nothing past 1.73.0 under the 1.x plugin name. A version found
         there belongs to some other install, not to a newer copy of this plugin."""
         home = Path(tempfile.mkdtemp(prefix="vibecode-bestway-home-"))
         self.addCleanup(hostos.remove_tree, home)
-        (home / upgrade.CACHE / "vibecode-bestway" / "vibecode-bestway" / "99.0.0").mkdir(
+        (home / upgrade.CACHE / formerly.MARKETPLACE / formerly.MARKETPLACE / "99.0.0").mkdir(
             parents=True)
         self.assertIsNone(upgrade.newer_in_the_cache(home))
 

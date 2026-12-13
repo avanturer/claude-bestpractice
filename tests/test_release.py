@@ -22,6 +22,8 @@ from pathlib import Path
 
 from helpers import BIN, REPO_ROOT, RepoCase, session_record_for
 
+from vibecode_bestway import formerly
+
 READMES = ("README.md",)
 
 
@@ -192,7 +194,7 @@ class TestInstallPath(unittest.TestCase):
     def test_every_command_named_anywhere_exists(self) -> None:
         """Six bugs in one shape: prose naming a binary that is not there.
 
-        The installer linked `vibecode-bestway` (dangling) and not `vbw` (the
+        The installer linked the plugin's name (dangling) and not `vbw` (the
         dispatcher), so every command in the README was `command not found` after a clean
         install — including the ones the installer's own closing message printed. `status`
         advised `vibecode-bestway adopt`; `adopt` advised `vibecode-bestway adopt
@@ -211,7 +213,7 @@ class TestInstallPath(unittest.TestCase):
         # Prose and printed output only. `install.sh` refers to these paths as shell
         # globs and in comments about this very bug, and has its own structural test.
         sources = [*bin_dir.glob("vbw*"), REPO_ROOT / "README.md"]
-        named = re.compile(r"`(claude-b[\w-]*)((?: [a-z-]+)?)")
+        named = re.compile(r"`(vbw[\w-]*)((?: [a-z-]+)?)")
 
         problems = []
         for path in sources:
@@ -436,7 +438,8 @@ class TestThePluginHasANameTheCliAccepts(unittest.TestCase):
 
     RESERVED_PREFIXES = ("claude-", "anthropic-", "anthropics-", "cc-plugin-")
     RESERVED_NAMES = {"claude", "anthropic", "anthropics", "claude-code", "claude-mods"}
-    FORMER = "vibecode-bestway"
+    # Every name the plugin had before, which the map resolves to the current one.
+    FORMER = formerly.PLUGINS
 
     def manifests(self) -> tuple[dict, dict]:
         return (json.loads(read("plugin/.claude-plugin/plugin.json")),
@@ -465,13 +468,14 @@ class TestThePluginHasANameTheCliAccepts(unittest.TestCase):
         """Without the map, an installed 1.x reports `not found in marketplace` and loads
         nothing; with it, Claude Code rewrites `enabledPlugins` to the new id."""
         plugin, market = self.manifests()
-        self.assertEqual({self.FORMER: plugin["name"]}, market.get("renames"))
+        self.assertEqual({name: plugin["name"] for name in self.FORMER}, market.get("renames"))
 
     def test_the_former_key_still_switches_the_plugin_off(self):
         from vibecode_bestway import config
 
         self.assertEqual(f"{plugin_name()}@vibecode-bestway", config.PLUGIN_KEY)
-        self.assertIn(f"{self.FORMER}@vibecode-bestway", config.PLUGIN_KEYS)
+        for name in self.FORMER:
+            self.assertIn(f"{name}@{formerly.MARKETPLACE}", config.PLUGIN_KEYS)
 
 
 def plugin_name() -> str:
@@ -566,8 +570,8 @@ class TestTheCliIsAskedAboutTheManifests(unittest.TestCase):
 class TestEveryCommandMayRunWhatItRuns(unittest.TestCase):
     """A command's `!` line runs before the model sees anything, under its `allowed-tools`.
 
-    `/status` ran `vbw status` under `Bash(vibecode-bestway:*)`, a prefix no command
-    of this plugin has had since the commands were renamed `vbw`, so the one line the
+    `/status` ran its status command under a `Bash(…)` prefix no command of this plugin
+    had since the commands were renamed, so the one line the
     command exists to show needed a permission it never asked for.
     """
 

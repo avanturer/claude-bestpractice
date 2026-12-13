@@ -191,9 +191,9 @@ class TestWhatAnUpdateRuns(SelfUpdateCase):
                      design=[{"scope": "user"}])
         self.assertEqual([
             ("plugin marketplace update vibecode-bestway", None),
+            ("plugin update design@vibecode-bestway --scope user", None),
             ("plugin update vibecode-bestway@vibecode-bestway --scope user", None),
             ("plugin update vibecode-bestway@vibecode-bestway --scope project", self.project),
-            ("plugin update design@vibecode-bestway --scope user", None),
         ], self.calls())
 
     def test_curated_is_uninstalled_where_a_run_installed_it_and_never_updated(self):

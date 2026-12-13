@@ -13,8 +13,8 @@ __version__ = "4.0.0"
 
 # What Claude Code calls this plugin, and the marketplace that lists it: `plugin.json` and
 # `marketplace.json` say the same, and `PLUGIN@MARKETPLACE` is the id `enabledPlugins` and
-# `claude plugin install` use. The plugin is not called `vibecode-bestway` because Claude
-# Code 2.1.289 reserves every plugin name that starts `claude-` (decision 0029).
+# `claude plugin install` use. One name for both; none may start `claude-`, which Claude
+# Code 2.1.289 reserves (decision 0029). The names before are in `formerly`.
 PLUGIN = "vibecode-bestway"
 MARKETPLACE = "vibecode-bestway"
 

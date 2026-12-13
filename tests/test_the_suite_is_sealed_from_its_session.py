@@ -33,7 +33,8 @@ SESSION = {
 def environment_after_helpers(extra: dict[str, str]) -> dict[str, str]:
     """What a test process holds once `helpers` ran, under a session's environment."""
     probe = ("import helpers, json, os\n"
-             "print(json.dumps({k: v for k, v in os.environ.items() if k.startswith('CLAUDE')}))")
+             "print(json.dumps({k: v for k, v in os.environ.items()\n"
+             "                  if k.startswith(('CLAUDE', 'VIBECODE_BESTWAY_', 'VBW_'))}))")
     proc = subprocess.run([sys.executable, "-c", probe], cwd=str(TESTS), capture_output=True,
                           text=True, timeout=60, env={**os.environ, **extra}, check=True)
     return json.loads(proc.stdout)
