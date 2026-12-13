@@ -26,8 +26,9 @@ sessions in parallel, and reads almost none of the resulting code.
 - **Not a persuasion layer.** Anything that only asks the model nicely belongs in a
   prompt, not here.
 - **Not for teams.** Every design trade-off assumes one owner and no reviewer.
-- **Not cross-harness.** The enforcement surface is Claude Code specific, and the
-  portable half would be the advisory half, which is the useless half.
+- **Two harnesses, one plugin.** Claude Code and OpenAI Codex run the same gates from one
+  plugin/ tree; the host is a flag on Codex's hooks file, read only in hookio. Nothing is
+  added for one host that changes the other, and no third harness is planned (decision 0206).
 
 ## Non-negotiable, on every change
 - **Never build beside the plugin what the plugin already has.** Task list, status,
