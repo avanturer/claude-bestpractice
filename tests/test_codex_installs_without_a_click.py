@@ -298,6 +298,9 @@ def status():
     return "trusted" if held.get("trusted_hash") == current() else "modified"
 
 HOOK = "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0"
+if args[:3] == ["plugin", "marketplace", "upgrade"] and (here / "upgrade-fails").exists():
+    sys.stderr.write((here / "upgrade-fails").read_text())
+    sys.exit(1)
 if args[:3] == ["plugin", "marketplace", "upgrade"]:
     (here / "cache.txt").write_text(text("market.txt"))
     print(json.dumps({"upgradedRoots": [str(here)], "errors": []}))
@@ -384,6 +387,18 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
         self.assertNotIn(["plugin", "marketplace", "add"], cli)
         self.assertIn(["plugin", "add", "bestpractice@claude-bestpractice"], cli)
         self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
+
+    def test_a_marketplace_whose_fetch_failed_is_not_ok(self):
+        """Card 0303: only a marketplace Codex says is not a Git one may fail its upgrade and the
+        run still read as ok; a Git marketplace whose fetch failed left the old version."""
+        (self.bin / "upgrade-fails").write_text(
+            "Failed to upgrade marketplace `claude-bestpractice`: failed to fetch: network down\n"
+            "Error: 1 upgrade failure(s) occurred.\n")
+        self.assertFalse(self.sync(upgrade=True)["ok"])
+        # Codex 0.177.4 for a marketplace added from a local path (core-plugins manager.rs).
+        (self.bin / "upgrade-fails").write_text(
+            "Error: marketplace `claude-bestpractice` is not configured as a Git marketplace\n")
+        self.assertTrue(self.sync(upgrade=True)["ok"])
 
     def test_a_failed_add_still_leaves_what_is_installed_trusted(self):
         (self.bin / "add-fails").write_text("")

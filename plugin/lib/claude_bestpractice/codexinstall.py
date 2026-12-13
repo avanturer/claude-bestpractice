@@ -263,10 +263,15 @@ def _user_keys(path: Path, data: dict, state: dict) -> list[str]:
     return keys
 
 
+# What Codex answers an upgrade of a marketplace added from a local path (core-plugins manager.rs).
+NOT_GIT = "is not configured as a Git marketplace"
+
+
 def _steps_ok(steps: list[dict]) -> bool:
-    """Every CLI call went through but the upgrade, which a marketplace added from a local path
-    answers is not a Git one."""
-    return all(step["exit"] == 0 for step in steps if step["call"] != "plugin marketplace upgrade")
+    """Every CLI call went through, but an upgrade Codex answered is of a marketplace that is not a
+    Git one: a Git marketplace whose fetch failed is a failure."""
+    return all(step["exit"] == 0 or (step["call"] == "plugin marketplace upgrade" and NOT_GIT in step["out"])
+               for step in steps)
 
 
 def _marketplace_held(home: Path | None) -> bool:
