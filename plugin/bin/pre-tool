@@ -161,7 +161,7 @@ _LOOKS = frozenset({"cat", "less", "head", "tail", "grep", "rg", "jq", "wc", "st
 # (card 0107).
 _LOOKS_AS_SPELLED = frozenset({"find", "sed", "gsed", "du"})
 # PowerShell's readers and their aliases, the line Codex runs on Windows, in any case of their name:
-# `Get-ChildItem -Force -Name .claude` was refused in three live Codex sessions (card 0295).
+# `Get-ChildItem -Force -Name .claude` was refused in three live Codex sessions, a read refused as a write.
 _POWERSHELL_LOOKS = frozenset({"get-childitem", "gci", "dir", "get-content", "gc", "type",
                                "test-path", "select-string", "get-item", "resolve-path"})
 # The Python modules that look as they are spelled (`shellcmd.module_run`): json.tool, and `json`,
@@ -3650,7 +3650,7 @@ def answer_the_request(call: Call) -> None:
     if event.tool_name != "Bash" or event.raw.get(servers.SERVED_BY):
         return
     # Codex on Windows runs the PowerShell line it asks about: the vouch reads it word for word as
-    # PowerShell does, `& "<bin>\\claude-bp-plan.cmd"` and `Set-Location` included (card 0296).
+    # PowerShell does, `& "<bin>\\claude-bp-plan.cmd"` and `Set-Location` included, or the call and the escalation it asks for read differently.
     read = pwsh.word_for_word if pwsh.speaks(event.cwd, event.transcript_path) else str
     line = read(_without_its_session(call, str(call.ti.get("command", "")), read))
     call.escalation = vouch.for_bash(

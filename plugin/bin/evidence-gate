@@ -574,7 +574,7 @@ _QUOTE_MARKS = str.maketrans("", "", "\"'«»“”„")
 
 def _plain(text: str) -> str:
     """`text` as it is compared for a quotation: lower case, one space, no quote marks anywhere
-    (a shell retry drops the inner ones, card 0297), no outer stops."""
+    (a shell retry drops the inner ones, and the quote then no longer matched), no outer stops."""
     return " ".join(str(text or "").lower().translate(_QUOTE_MARKS).split()).strip(" .,!…")
 
 

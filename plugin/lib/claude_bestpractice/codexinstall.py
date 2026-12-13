@@ -90,7 +90,7 @@ def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
     marketplace again first (a marketplace added from a local path answers that it is not a Git one,
     and is read where it lies). The trust runs whatever a step before it answered, so no run leaves
     an installed version untrusted. With no `origin` named, a marketplace Codex already holds keeps
-    its source: the copy that runs may be Codex's cache, which knows no source (card 0294). Returns
+    its source: the copy that runs may be Codex's cache, which knows no source, and naming it broke the install. Returns
     {"codex", "ok", "steps", "hooks": keys trusted now, "said"}."""
     codex = codex or codextrust.find(home)
     if not codex:

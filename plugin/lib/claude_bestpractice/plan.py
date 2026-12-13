@@ -1080,7 +1080,7 @@ def pause(ctx: GitContext, task_id: str, blocker: str,
         if refused:
             return None, refused
         # A CLI that knows no session (a line pre-tool did not read as the plugin's) still pauses
-        # for the session holding the card, or its Stop never sees the pause (card 0297).
+        # for the session holding the card, or its Stop never sees the pause and keeps refusing the turn.
         moved = _move_every(ctx, task_id, PAUSED, blocker=blocker.strip(),
                             paused_by=session_id or task.owner)
         return moved or task, ""

@@ -835,7 +835,7 @@ def _the_trunks_too(ctx: GitContext, trunk: str, same: list[str], changed: list[
     """The failing files identical to the trunk, or none while the session's diff differs from it.
 
     A test file identical to the trunk fails as easily over code this session changed, and JUnit
-    names the test file, never the code it runs (card 0297). Only once all of the session's change
+    names the test file, never the code it runs, so a red suite over the session's own change was called the trunk's. Only once all of the session's change
     is on the trunk too is such a failure the trunk's.
     """
     mine = [path.replace("\\", "/") for path in changed if path]

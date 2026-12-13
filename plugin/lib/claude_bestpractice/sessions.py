@@ -1125,7 +1125,7 @@ def an_agent_ended(ctx: GitContext, agent_id: str) -> None:
     """The Codex agent `agent_id` finished (its SubagentStop): each record of it, one a tree it
     worked in, marked ended as `ended` marks a chat's, and every lease it holds released. Codex
     sends `SessionEnd` for the chat alone: left live, a finished agent stood on the board, kept the
-    chat from removing its merged tree and from the files it had leased (card 0293)."""
+    chat from removing its merged tree and from the files it had leased."""
     for rec in load_all(ctx):
         if hookio.composed_from(rec.session_id, agent_id):
             ended(ctx.common_dir, rec.worktree, rec.session_id)

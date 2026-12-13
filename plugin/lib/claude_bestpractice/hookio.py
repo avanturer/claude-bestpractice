@@ -146,7 +146,7 @@ _POWERSHELL = False
 # 0.177.4): the plugin's CLIs are on no PATH it has, a heredoc is bash, and a `.cmd` shim it runs
 # finds no Python that user may read. So a command of the plugin a gate tells the model is written
 # there as it ran in the live test: the shim by its full path, called with `&`, run escalated; the
-# words of a report an argument in single quotes, where PowerShell expands nothing (card 0295).
+# words of a report an argument in single quotes, where PowerShell expands nothing.
 _OWN_BIN = Path(__file__).resolve().parent.parent.parent / "bin"
 _OUR_CLI = re.compile(r"(?<![\w./\\:-])claude-bp(?:-[a-z]+)?(?![\w.-])")
 _HEREDOC = re.compile(r"(claude-bp-report defect) <<'EOF'\n[ \t]*(.*)\n[ \t]*EOF")
@@ -160,7 +160,7 @@ def as_powershell_runs_it(text: str) -> str:
     PowerShell runs it: `& "<plugin>\\bin\\<cli>.cmd"`, and a report's words an argument."""
     text = _HEREDOC.sub(lambda m: f"{m[1]} '{m[2].replace(chr(39), chr(39) * 2)}'", text)
     return _OUR_CLI.sub(lambda m: f'& "{_OWN_BIN / (m[0] + ".cmd")}"'
-                        if (_OWN_BIN / (m[0] + ".cmd")).is_file() else m[0], text)
+                        if hostos.is_file(_OWN_BIN / (m[0] + ".cmd")) else m[0], text)
 
 
 def _as_codex_runs_it(text: str) -> tuple[str, bool]:
@@ -418,9 +418,10 @@ def _heard(raw: dict[str, Any]) -> HookEvent:
         return HookEvent(raw)
     from . import pwsh
 
-    _POWERSHELL = pwsh.speaks(str(raw.get("cwd") or ""), str(raw.get("transcript_path") or ""))
+    event = HookEvent(raw)
+    _POWERSHELL = pwsh.speaks(event.cwd, event.transcript_path)
     if not raw.get("agent_id"):
-        _ROLLOUT = str(raw.get("transcript_path") or "")
+        _ROLLOUT = event.transcript_path
     return HookEvent(_as_claude_sends_it(raw))
 
 

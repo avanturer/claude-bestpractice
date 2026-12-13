@@ -1582,7 +1582,7 @@ def check_sessions_see_each_other(repo: Path) -> Result:
         event = json.dumps({"session_id": name, "cwd": str(repo), "hook_event_name": "SessionStart"})
         # A Python stands in for that shell: it starts the hook as a child and exits with it, so
         # the hook's parent is a real intermediate that is gone before liveness is asked about.
-        # Not `sh`: Git for Windows puts only Git\cmd on PATH, where there is none (card 0294).
+        # Not `sh`: Git for Windows puts only Git\cmd on PATH, where there is none, and the probe failed there.
         subprocess.run(
             [sys.executable, "-c", "import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:]).returncode)",
              sys.executable, str(BIN / "session-start")],
