@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import unittest
+from unittest import mock
 
 from helpers import RepoCase, git
 
@@ -38,6 +39,45 @@ class TestEventParsing(unittest.TestCase):
     def test_tool_input_of_wrong_type_is_normalised(self):
         event = hookio.read_event(io.StringIO(json.dumps({"tool_input": "oops"})))
         self.assertEqual(event.tool_input, {})
+
+
+class TestACodexEventIsReadAsClaudeCodeSendsIt(unittest.TestCase):
+    """Under `--host=codex` the gates' rules see Codex's calls under Claude Code's names: a spawn the
+    rules for `Agent` miss is an agent no rule governs (card 0272)."""
+
+    def read(self, raw: dict, host: str = hookio.CODEX) -> hookio.HookEvent:
+        with mock.patch.object(hookio, "HOST", host):
+            return hookio.read_event(io.StringIO(json.dumps(raw)))
+
+    def test_a_code_mode_spawn_is_an_agent_of_its_role(self):
+        event = self.read({"tool_name": "collaborationspawn_agent",
+                           "tool_input": {"agent_type": "implementer", "task_name": "card 7"}})
+        self.assertEqual(("Agent", "implementer", "card 7"), (
+            event.tool_name, event.tool_input["subagent_type"], event.tool_input["description"]))
+
+    def test_a_code_mode_search_is_a_web_search_of_its_queries(self):
+        event = self.read({"tool_name": "webrun",
+                           "tool_input": {"search_query": [{"q": "one"}, {"q": "two"}]}})
+        self.assertEqual(("WebSearch", "one two"), (event.tool_name, event.tool_input["query"]))
+
+    def test_a_prompt_and_a_response_read_as_claude_codes(self):
+        event = self.read({"prompt": "+merge\r\n", "tool_response": "hello\r\n"})
+        self.assertEqual("+merge", event.prompt)
+        self.assertEqual({"stdout": "hello\r\n"}, event.raw["tool_response"])
+
+    def test_claude_codes_event_is_read_as_it_came(self):
+        raw = {"tool_name": "webrun", "prompt": "x\r\n", "tool_response": "y"}
+        self.assertEqual(raw, self.read(raw, hookio.CLAUDE).raw)
+
+    def test_a_role_is_named_without_its_plugin(self):
+        self.assertEqual("independent-reviewer",
+                         self.read({"agent_type": "bestpractice:independent-reviewer"}, hookio.CLAUDE).agent_type)
+
+    def test_the_host_flag_is_taken_out_before_a_gate_reads_its_own(self):
+        argv = ["evidence-gate", "--host=codex", "--after-the-turn"]
+        self.assertEqual(hookio.CODEX, hookio._read_the_host(argv))
+        self.assertEqual(["evidence-gate", "--after-the-turn"], argv)
+        self.assertEqual(hookio.CLAUDE, hookio._read_the_host(["evidence-gate"]))
 
 
 class TestFencing(unittest.TestCase):

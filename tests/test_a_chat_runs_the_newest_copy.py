@@ -102,6 +102,17 @@ class TestAnOldCopyHandsOver(unittest.TestCase):
         self.copy("2.19.0")
         self.assertEqual("2.18.0", self.ran(old, **{upgrade.NO_HANDOVER: "1"})[0]["ran"])
 
+    def test_under_codex_each_copy_runs_its_own_code(self):
+        """Codex trusts a plugin's hooks by the hash of the copy it installed: an old copy's command
+        running a newer copy's code would run code Codex never trusted (card 0272)."""
+        old = self.copy("2.18.0")
+        self.copy("2.19.0")
+        proc = subprocess.run([sys.executable, str(old / "bin" / "probe"), "--host=codex"],
+                              input="the event", capture_output=True, text=True, timeout=60,
+                              env={k: v for k, v in os.environ.items()
+                                   if k not in (upgrade.LOADED_FROM, upgrade.NO_HANDOVER)})
+        self.assertEqual("2.18.0", json.loads(proc.stdout)["ran"], proc.stderr)
+
     def test_a_newer_name_for_this_same_copy_runs_it_once(self):
         """The newer copy's process is never handed over again: a version directory that is
         this one under another name would otherwise exec itself for ever."""
