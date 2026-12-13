@@ -423,6 +423,34 @@ def _worktree_line(ctx: GitContext, cfg, session_id: str = "", source: str = "")
     )
 
 
+# Codex has no output styles (card 0282): the Orchestrator's body leads a Codex main session's start.
+STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator.md"
+# What the style names that Codex spells otherwise: its agent roles, its agent tools, no LSP, no
+# EnterWorktree, no language setting. Constant: it is said outside the fence.
+CODEX_ADDENDUM = (
+    "On Codex: an agent is `spawn_agent` with agent_type `planner`, `implementer`, "
+    "`independent-reviewer`, `web-researcher` or `explorer` (the names above without "
+    "`bestpractice:`); SendMessage is `send_input` or `send_message`, and `wait_agent` takes "
+    "an agent's reply. No LSP: `rg` and the shell. No EnterWorktree: `cd` into the tree. Reply to "
+    "the founder in the language he writes in."
+)
+
+
+def _the_style() -> str:
+    """The Orchestrator style's body and the Codex addendum, under Codex; "" under Claude Code,
+    which applies the style itself. At every source: a compaction drops the developer context
+    the start gave."""
+    if not hookio.codex():
+        return ""
+    try:
+        text = STYLE.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    if text.startswith("---\n"):
+        text = text[4:].partition("\n---\n")[2]
+    return f"{text.strip()}\n\n{CODEX_ADDENDUM}\n"
+
+
 def main() -> None:
     event = hookio.read_event()
     # A subagent's own compaction, not a session starting: Claude Code puts the agent's id in the
@@ -588,7 +616,7 @@ def main() -> None:
     # After compaction only, with a ceiling of its own: it is the work in flight, not a notice.
     body += _restored_line(ctx, event)
 
-    hookio.emit_context("SessionStart", body)
+    hookio.emit_context("SessionStart", body, lead=_the_style())
 
 
 if __name__ == "__main__":

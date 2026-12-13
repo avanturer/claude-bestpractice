@@ -9,7 +9,8 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/session-start\" --host=codex",
             "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/session-start.cmd\" --host=codex",
             "timeout": 30,
-            "statusMessage": "claude-bestpractice: session board"
+            "statusMessage": "claude-bestpractice: session board",
+            "additionalContextLimit": 5000
           }
         ]
       }
