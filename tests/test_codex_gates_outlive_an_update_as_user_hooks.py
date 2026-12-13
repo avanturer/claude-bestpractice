@@ -506,6 +506,28 @@ class TestRemoveTakesOutOursAndLeavesTheFounders(CodexHomeCase):
         self.assertEqual({}, (self.config().get("hooks") or {}).get("state") or {})
 
 
+    def test_a_table_the_install_created_goes_when_the_remove_leaves_it_empty(self):
+        """Card 0310, live 13.12: after the remove config.toml kept empty [projects] and [hooks.state]
+        tables the install had added."""
+        self.sync()
+        self.assertTrue(self.config().get("projects") and self.config()["hooks"]["state"])
+
+        codexinstall.remove(home=self.home, timeout=30)
+
+        self.assertNotIn("projects", self.config())
+        self.assertNotIn("hooks", self.config())
+
+    def test_a_table_the_founder_had_stays_even_empty(self):
+        other = {"/elsewhere/repo": {"trust_level": "trusted"}}
+        self.config({**FOUNDERS_CONFIG, "projects": dict(other), "hooks": {"state": {}}})
+        self.sync()
+
+        codexinstall.remove(home=self.home, timeout=30)
+
+        self.assertEqual(other, self.config().get("projects"))
+        self.assertEqual({"state": {}}, self.config().get("hooks"))
+
+
 class TestFromThePluginHooksOf380(CodexHomeCase):
     def test_the_first_sync_of_the_new_version_leaves_user_hooks_trusted_and_no_plugin_hook(self):
         """What 3.8.0 left: its copy in Codex's cache registering its hooks, trusted, and the run of

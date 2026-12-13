@@ -422,6 +422,7 @@ def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float
                 user = _user_layer(server.call("config/read", {"includeLayers": True}))
                 due = _due(user, record, done)
                 _note_projects(user, repos, record)
+                record.setdefault("created", _absent_tables(user))
                 record["pending"] = record.get("pending", True)
                 store.write_json(path, record)
                 if due:
@@ -479,6 +480,34 @@ def _note_projects(user: dict, repos: list[Path], record: dict) -> None:
             noted.append(key)
 
 
+# The tables a sync may add to config.toml, the outer before the inner.
+TABLES = ("projects", "hooks", "hooks.state")
+
+
+def _table(user: dict, name: str) -> dict | None:
+    node: object = user
+    for part in name.split("."):
+        node = node.get(part) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else None
+
+
+def _absent_tables(user: dict) -> list[str]:
+    """The tables config.toml does not hold before the plugin first writes to it: the ones
+    `remove` may drop once they are left empty. A record from before this was kept names none,
+    since its tables are there by now: the founder's are never dropped."""
+    return [name for name in TABLES if _table(user, name) is None]
+
+
+def _emptied_tables(user: dict, created: list[str], keys: set[str], projects: list[str]) -> list[str]:
+    """Each table the plugin created that is empty once `keys` (of hooks.state) and `projects`
+    are taken out, the inner before the outer, as the writes that drop them must go."""
+    left = {"projects": set(_table(user, "projects") or {}) - set(projects),
+            "hooks.state": set(_table(user, "hooks.state") or {}) - keys}
+    gone = "hooks.state" in created and not left["hooks.state"]
+    left["hooks"] = set(_table(user, "hooks") or {}) - ({"state"} if gone else set())
+    return [name for name in reversed(TABLES) if name in created and not left[name]]
+
+
 @contextlib.contextmanager
 def _opened(codex: str, timeout: float):
     """An app-server, initialized, closed after use."""
@@ -533,13 +562,16 @@ def _take_out_user_hooks(path: Path, data: dict | None, why: str) -> tuple[bool,
 def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> list[dict]:
     """The writes that undo what `record` holds: each owned key back to what was there (null
     removes it), each trust of our hooks (read off hooks.json before our entries leave it, as
-    the keys are positional) and each project this plugin trusted taken out."""
+    the keys are positional) and each project this plugin trusted taken out, and then each table
+    the plugin created that this leaves empty."""
     hooks = user.get("hooks") if isinstance(user.get("hooks"), dict) else {}
     state = hooks.get("state") if isinstance(hooks.get("state"), dict) else {}
     ours = {key for key in state if key.startswith(codextrust.OURS)} | set(_user_keys(hooks_path, data, state))
     back = {key: was.get("value") for key, was in (record.get("before") or {}).items()}
     back.update({f"hooks.state.{_quoted(key)}": None for key in sorted(ours)})
     back.update({f"projects.{_quoted(key)}": None for key in record.get("projects") or []})
+    back.update({name: None for name in _emptied_tables(user, record.get("created") or [], ours,
+                                                         record.get("projects") or [])})
     return [{"keyPath": key, "value": value, "mergeStrategy": "replace"} for key, value in back.items()]
 
 
