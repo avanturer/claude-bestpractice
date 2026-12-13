@@ -385,9 +385,18 @@ def _replace_if_unmoved(path: Path, text: str, settings: dict) -> bool:
             temp.unlink()
 
 
+def _parts(key: str) -> list[str]:
+    """A held key's path: `modelSettings.<model>.<key>` is three segments however many dots the
+    model id carries (a Bedrock id is `us.anthropic.<model>`); any other splits at each dot."""
+    if key.startswith("modelSettings."):
+        model, _, leaf = key[len("modelSettings."):].rpartition(".")
+        return ["modelSettings", model, leaf]
+    return key.split(".")
+
+
 def _get(settings: dict, key: str) -> tuple[bool, object]:
     node: object = settings
-    for part in key.split("."):
+    for part in _parts(key):
         if not isinstance(node, dict) or part not in node:
             return False, None
         node = node[part]
@@ -395,7 +404,7 @@ def _get(settings: dict, key: str) -> tuple[bool, object]:
 
 
 def _set(settings: dict, key: str, value: object) -> None:
-    *parents, leaf = key.split(".")
+    *parents, leaf = _parts(key)
     node = settings
     for part in parents:
         if not isinstance(node.get(part), dict):
@@ -406,7 +415,7 @@ def _set(settings: dict, key: str, value: object) -> None:
 
 def _drop(settings: dict, key: str) -> None:
     """Remove `key`, and every parent it leaves empty."""
-    *parents, leaf = key.split(".")
+    *parents, leaf = _parts(key)
     trail = [settings]
     for part in parents:
         child = trail[-1].get(part)
