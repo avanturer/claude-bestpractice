@@ -60,23 +60,27 @@ class EveryToolARoleIsToldToUseIsOneItHas(unittest.TestCase):
                 self.assertFalse(missing, f"{path.name} tells its role to use {sorted(missing)}, "
                                           f"which its tools line does not give it")
 
-    def test_a_role_given_lsp_is_shown_the_call(self):
-        """In Code Mode a role's tools become REPL and Poll, and LSP is reached only as
-        `tools.LSP({...})` (#446): 43 of 45 runs were there and none made the call."""
-        for path in AGENTS:
-            if "LSP" not in tools_line(path):
-                continue
+    def test_a_role_that_reads_code_finds_callers_by_name(self):
+        """LSP is off (card 0306: 6% of its calls told more than rg, the rest errored without a
+        server): a role that reads the repository is told to find definitions and callers by
+        searching the name, to claim "no other callers" only from a search of the whole
+        repository, and its report says which searches it made."""
+        readers = [path for path in AGENTS
+                   if path.stem in ("implementer", "planner", "independent-reviewer")]
+        self.assertEqual(len(readers), 3, "a code-reading role is missing: the sweep is broken")
+        for path in readers:
             body = _split(path)[1]
             with self.subTest(path.name):
-                for word in ("operation", "filePath", "line", "character", "1-based",
-                             "tools.LSP(", "findReferences"):
-                    self.assertTrue(word in body, f"the call's {word!r} is not shown")
+                self.assertNotIn("LSP", tools_line(path))
+                self.assertIn("`rg -n`", body)
+                self.assertIn("covers the whole repository", " ".join(body.split()),
+                              "a no-callers claim is not tied to a whole-repository search")
                 output = body.split("## Output", 1)[1]
-                self.assertTrue("LSP" in output, "its report does not say which calls it made")
+                self.assertIn("search", output, "its report does not say which searches it made")
 
     def test_a_role_that_writes_code_lists_repl(self):
         """On Windows (2.1.345) an explicit tools line without REPL keeps a role out of Code Mode,
-        one file read per turn; with REPL listed it gets REPL and LSP, and a harness without Code
+        one file read per turn; with REPL listed it gets REPL, and a harness without Code
         Mode ignores the name."""
         writers = [path for path in AGENTS if {"Write", "Edit"} & set(tools_line(path))]
         self.assertTrue(writers, "no role writes code: the sweep is broken")

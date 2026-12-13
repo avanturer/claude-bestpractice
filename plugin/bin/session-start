@@ -427,13 +427,13 @@ def _worktree_line(ctx: GitContext, cfg, session_id: str = "", source: str = "")
 
 # Codex has no output styles: the Orchestrator's body leads a Codex main session's start.
 STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator.md"
-# What the style names that Codex spells otherwise: its agent roles, its agent tools, no LSP, how a
-# tree is entered, no language setting. Constant: it is said outside the fence.
+# What the style names that Codex spells otherwise: its agent roles, its agent tools, how a tree is
+# entered, no language setting. Constant: it is said outside the fence.
 CODEX_ADDENDUM = (
     "On Codex: an agent is `spawn_agent` with agent_type `planner`, `implementer`, "
     "`independent-reviewer`, `web-researcher` or `explorer` (the names above without "
     "`bestpractice:`); SendMessage is `send_input` or `send_message`, and `wait_agent` takes "
-    "an agent's reply. No LSP: `rg` and the shell. A tree is entered with `cd`, or as a shell "
+    "an agent's reply. A tree is entered with `cd`, or as a shell "
     "call's workdir. Reply to "
     "the founder in the language he writes in."
 )
