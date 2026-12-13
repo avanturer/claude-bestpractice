@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.8.5
+
+- A Codex escalation no longer refuses what the founder's word allowed (card 0292): PermissionRequest re-ran every refusal rule after PreToolUse, and the promotion and migration rules, which spend `+release` / `+migration` as they let a call through, found the word already spent and denied the call. The request now skips those two rules; PreToolUse judged that very call.
+- A failed `codex plugin marketplace upgrade` reads as a failure unless Codex answers that the marketplace "is not configured as a Git marketplace" (card 0303); a Git marketplace whose fetch failed read as ok.
+- Codex `hooks.json` is written through a dotfile manager's symlink instead of replacing it, and its non-ASCII text stays as written instead of `\uXXXX` (card 0307).
+- `claude-bp codex remove` takes out our hook trust keys when Codex printed hooks.json in the `\\?\C:\` long form (card 0308).
+- A held Codex key that a 3.8.1 sync left out of `written` (the compaction limit) is still said in one line when it is put back over a hand edit (card 0309).
+- `claude-bp codex remove` drops the `[projects]`, `[hooks]` and `[hooks.state]` tables the install created once they are left empty; a table the founder had stays, even empty (card 0310). An install made before 3.8.5 names no table as created, so its remove leaves them as before.
+- A credential a PowerShell line sets in a variable and then writes by the variable's name (`$line='KEY=...'` then `Set-Content -Value $line`) is refused (card 0311, live on Codex 13.12); a variable no write names stays unscanned.
+- A Codex key the plugin wrote back over a hand edit is said at the next session start, once, in the session's context; it was kept only for `claude-bp status` (card 0312).
+- A per-model held global setting under a model id with dots (`modelSettings.us.anthropic.<model>.autoCompactWindow`) is one path segment and is written back (card 0313).
+- Kept, not changed: the "trunk is red too" hint stays silent while the session's diff differs from the trunk (card 0301): a third fix on it would be a classifier of what a test imports.
+- Nothing to repair: each fix reads the state earlier versions left.
+
 ## v3.8.4
 
 - **After this update, run `claude-bp codex install` once on each machine with Codex.** The 3.8.1 updater runs the old code, which cannot write the user hooks; a Claude Code session start on that machine does it too, once per version. A Codex chat open from before needs one restart, the last one ever: it holds the old plugin hooks.
