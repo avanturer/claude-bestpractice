@@ -3631,10 +3631,34 @@ def answer_the_request(call: Call) -> None:
     # every call, it saves a reviewer's on an escalation. Never in a server's place.
     if event.tool_name != "Bash" or event.raw.get(servers.SERVED_BY):
         return
+    line = _without_its_session(call, str(call.ti.get("command", "")))
+    # On Windows Codex runs the line in PowerShell, where a backslash escapes nothing: the vouch's
+    # POSIX reading of `-m "y\" ; Remove-Item …"` is one argument, PowerShell's three commands.
+    # Vouched only where both read one command, word for word alike.
+    if pwsh.speaks(event.cwd, event.transcript_path) and not _read_alike(line):
+        return
     call.escalation = vouch.for_bash(
-        ctx, str(call.ti.get("command", "")), cfg.test_command, call.session_cwd,
+        ctx, line, cfg.test_command, call.session_cwd,
         require_worktree=cfg.require_worktree, protect_trunk=cfg.protect_trunk, pushes=True,
     ) or call.pr_vouch
+
+
+def _without_its_session(call: Call, line: str) -> str:
+    """The line without the session `_told_its_session` put in front of the plugin's own CLIs:
+    Codex applies PreToolUse's `updatedInput` before it asks. That exact prefix, for this chat,
+    and the plugin's CLIs alone behind it; any other line whole."""
+    harness = call.event.harness_id
+    told = hookio.told_its_session("", harness)
+    rest = line[len(told):]
+    if harness and line.startswith(told) and vouch.own_command(rest):
+        return rest
+    return line
+
+
+def _read_alike(line: str) -> bool:
+    """Whether a POSIX shell and PowerShell both read `line` as the same one command."""
+    posix = shellcmd.segments(line)
+    return len(posix) == 1 and posix[0] == pwsh.one_command(line)
 
 
 ANSWERING_THE_REQUEST = (

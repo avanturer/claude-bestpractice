@@ -144,6 +144,19 @@ def as_posix(command: str) -> str:
     return "; ".join(statements)
 
 
+def one_command(command: str) -> list[str] | None:
+    """The words PowerShell hands the one command of this line, as written: no `&` taken off, no
+    name looked up. None for a line of more than one command, or one with a redirection, an array
+    argument or a word only PowerShell knows (`$x`, a subexpression)."""
+    statements = _statements(command)
+    if len(statements) != 1 or len(statements[0]) != 1:
+        return None
+    words = statements[0][0].words
+    if any(word.redirect or word.joined or word.value is None for word in words):
+        return None
+    return [str(word.value) for word in words]
+
+
 def _as_posix_command(cmd: _Command) -> str:
     words = _redirections(_past_the_call(cmd.words))[0]
     if not words or any(word.value is None for word in words):
