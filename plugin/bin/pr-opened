@@ -37,6 +37,12 @@ calls wrote to the project's own linter, once per file, on the file the whole ba
 they wrote, so one process per batch does what three per edit did (decision 0164). The edits
 have happened; this only says what the linter said.
 
+Under Codex (card 0280), which has no PostToolBatch and no `if`, every shell line, patch and agent
+call reaches PostToolUse here. A patch is linted there, once, on the files it wrote; a shell line
+without `gh` leaves before the library loads; and a `wait_agent` that hands back a finished agent's
+reply has its reviewer's verdict heard as an `Agent` result's is. Where a wait carries no reply, the
+verdict is heard at SubagentStop.
+
 And the only one that sees a merge the gate let through has run, so it is where the clone's trunk
 follows it: one fetch, then a fast-forward of the local branch, and a line to the chat that merged
 where its trunk stays behind and why (decision 0187). `gh pr merge` fetches nothing.
@@ -49,6 +55,7 @@ cost the founder a tool call.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -70,7 +77,18 @@ _upgrade.handover(Path(__file__))
 # was most of the 0.3 s each of 2,290 batches cost one Windows chat (decision 0197).
 from claude_bestpractice import quick  # noqa: E402
 
-if quick.batch_without_an_edit(quick.payload()):
+
+
+def _a_shell_line_without_gh(raw: dict) -> bool:
+    """A shell line that cannot open, close, retarget or merge a pull request: no `gh` in it."""
+    given = raw.get("tool_input")
+    return raw.get("tool_name") == "Bash" and not (
+        isinstance(given, dict) and "gh" in str(given.get("command") or ""))
+
+
+_RAW = quick.payload()
+# Under Codex every shell line reaches this hook, which Claude Code's `if: Bash(gh pr *)` spares.
+if quick.batch_without_an_edit(_RAW) or quick.codex() and _a_shell_line_without_gh(_RAW):
     quick.silent()
 
 from claude_bestpractice import (  # noqa: E402
@@ -99,6 +117,8 @@ def _an_agent_came_back(event: hookio.HookEvent) -> None:
     """Record what an `independent-reviewer` came back with, and say it on the status line of a
     pull request handed off as ready. Any other agent, or a reviewer still at work in the
     background, is nothing here. Stands down with the plugin."""
+    if event.tool_name in _WAITS:
+        _agents_came_back_to_a_wait(event)
     kind = str(event.tool_input.get("subagent_type") or "")
     if kind.rsplit(":", 1)[-1] != mergecheck.REVIEWER:
         hookio.emit_silent()
@@ -114,12 +134,54 @@ def _an_agent_came_back(event: hookio.HookEvent) -> None:
     hookio.emit_silent()
 
 
+# Codex's wait for its agents: Code Mode's nested name and the plain one.
+_WAITS = ("collaborationwait_agent", "wait_agent")
+
+
+def _agents_came_back_to_a_wait(event: hookio.HookEvent) -> None:
+    """Record the verdict each finished agent a Codex wait hands back said, as an `Agent` result's
+    is. The wait names no agent's kind: only a verdict naming a diff a reviewer's brief handed out
+    counts (`mergecheck.heard_a_review`). Stands down with the plugin."""
+    replies = _replies_in(event.raw.get("tool_response"))
+    if not replies:
+        hookio.emit_silent()
+    event = hookio.placed(event)
+    ctx = hookio.repo(event.place)
+    if not config.enforcing(ctx)[0]:
+        hookio.emit_silent()
+    heard = [mergecheck.heard_a_review(ctx, agent, reply) for agent, reply in replies]
+    if any(heard):
+        pullrequest.refresh_blockers(ctx, ctx.branch)
+    hookio.emit_silent()
+
+
+def _replies_in(response: object) -> list[tuple[str, str]]:
+    """Each finished agent and its last message in a wait's answer (multi-agent v1:
+    `{"status": {"<agent>": {"completed": "<reply>"}}}`); none in v2's, which carries no reply."""
+    text = response.get("stdout") if isinstance(response, dict) else response
+    try:
+        said = json.loads(text) if isinstance(text, str) else None
+    except ValueError:
+        return []
+    status = said.get("status") if isinstance(said, dict) else None
+    return [(str(agent), state["completed"]) for agent, state in
+            (status.items() if isinstance(status, dict) else ())
+            if isinstance(state, dict) and isinstance(state.get("completed"), str)]
+
+
 def _a_batch_resolved(event: hookio.HookEvent) -> None:
     """Tell the session, once, what the project's linter finds in each file the batch's edits
     wrote, on the lines they wrote, or nothing. Every call has resolved, so the file on disk is
     the one the batch left. Judged per file in its own repository, and stood down there with
-    the plugin or with `lint_on_edit off`; a batch without an edit leaves before any git."""
-    written = editcheck.written_in(event.raw.get("tool_calls"))
+    the plugin or with `lint_on_edit off`; a batch without an edit leaves before any git.
+
+    Codex has no PostToolBatch: its one call that writes files, `apply_patch`, is a batch of its
+    own, linted at its PostToolUse on the files it wrote (card 0280)."""
+    if event.event_name == "PostToolBatch":
+        written = editcheck.written_in(event.raw.get("tool_calls"))
+    else:
+        written = editcheck.patched(event.tool_input, event.raw.get("tool_response"),
+                                    event.cwd or os.getcwd())
     found = []
     for path in written:
         if not editcheck.lintable(path):
@@ -134,7 +196,7 @@ def _a_batch_resolved(event: hookio.HookEvent) -> None:
         if said:
             found.append(said)
     if found:
-        hookio.emit_context("PostToolBatch", "\n\n".join(found))
+        hookio.emit_context(event.event_name, "\n\n".join(found))
     hookio.emit_silent()
 
 
@@ -171,11 +233,11 @@ def _the_founder_answered(event: hookio.HookEvent) -> None:
 
 def main() -> None:
     event = hookio.read_event()
-    if event.event_name == "PostToolBatch":
+    if event.event_name == "PostToolBatch" or event.tool_name == editcheck.PATCH_TOOL:
         _a_batch_resolved(event)
     if event.tool_name == subagents.STOP_TOOL:
         _an_agent_stopped(event)
-    if event.tool_name in subagents.SPAWN_TOOLS:
+    if event.tool_name in subagents.SPAWN_TOOLS + _WAITS:
         _an_agent_came_back(event)
     if event.tool_name == founder.QUESTION_TOOL:
         _the_founder_answered(event)
