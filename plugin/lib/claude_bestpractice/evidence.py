@@ -801,7 +801,7 @@ def not_this_trees_code(ctx: GitContext, failing: list[str], changed: list[str])
     by running the trunk's suite (a second full run in the longest hook, without dependencies).
     It never claims the trunk is green, which it has not observed. Silent whenever any failing
     file IS in the session's diff: excusing part of a set that includes its own would help ship
-    a break.
+    a break. Silent too while any file of the session's diff differs from the trunk.
     """
     from .gitctx import trunk as the_trunk
 
@@ -820,7 +820,7 @@ def not_this_trees_code(ctx: GitContext, failing: list[str], changed: list[str])
             f"code's: `git merge --ff-only {trunk}` (`git rebase {trunk}` if that is refused), "
             "then run the suite again."
         )
-    same = [path for path in files if path not in differs]
+    same = _the_trunks_too(ctx, trunk, [path for path in files if path not in differs], changed)
     if not same:
         return ""
     return (
@@ -829,6 +829,17 @@ def not_this_trees_code(ctx: GitContext, failing: list[str], changed: list[str])
         f"Report that rather than chasing it — `git log -1 {trunk} -- {same[0]}` names what last "
         "touched it."
     )
+
+
+def _the_trunks_too(ctx: GitContext, trunk: str, same: list[str], changed: list[str]) -> list[str]:
+    """The failing files identical to the trunk, or none while the session's diff differs from it.
+
+    A test file identical to the trunk fails as easily over code this session changed, and JUnit
+    names the test file, never the code it runs (card 0297). Only once all of the session's change
+    is on the trunk too is such a failure the trunk's.
+    """
+    mine = [path.replace("\\", "/") for path in changed if path]
+    return [] if mine and _differing_from(ctx, trunk, mine) else same
 
 
 def _none_of_them_mine(failing: list[str], changed: list[str]) -> list[str]:
