@@ -139,6 +139,43 @@ def rollout() -> str:
 # on exit 0 and of a tool call as exit 2, and the decisions below write the one that event reads.
 _EVENT_NAME = ""
 
+# Whether the Codex chat this process answers runs its shell calls in PowerShell (`pwsh.speaks`).
+_POWERSHELL = False
+
+# Under Codex on Windows a shell call is PowerShell 5.1 run as the sandbox's own user (Codex
+# 0.177.4): the plugin's CLIs are on no PATH it has, a heredoc is bash, and a `.cmd` shim it runs
+# finds no Python that user may read. So a command of the plugin a gate tells the model is written
+# there as it ran in the live test: the shim by its full path, called with `&`, run escalated; the
+# words of a report an argument in single quotes, where PowerShell expands nothing (card 0295).
+_OWN_BIN = Path(__file__).resolve().parent.parent.parent / "bin"
+_OUR_CLI = re.compile(r"(?<![\w./\\:-])claude-bp(?:-[a-z]+)?(?![\w.-])")
+_HEREDOC = re.compile(r"(claude-bp-report defect) <<'EOF'\n[ \t]*(.*)\n[ \t]*EOF")
+RUN_ESCALATED = ("On this Windows machine Codex's shell is PowerShell and its sandbox user reads no "
+                 "Python: run the plugin's commands as written here, with sandbox_permissions "
+                 "`require_escalated`.")
+
+
+def as_powershell_runs_it(text: str) -> str:
+    """`text` with each command of this plugin it names (`HOW_TO_REPORT` included) written as
+    PowerShell runs it: `& "<plugin>\\bin\\<cli>.cmd"`, and a report's words an argument."""
+    text = _HEREDOC.sub(lambda m: f"{m[1]} '{m[2].replace(chr(39), chr(39) * 2)}'", text)
+    return _OUR_CLI.sub(lambda m: f'& "{_OWN_BIN / (m[0] + ".cmd")}"'
+                        if (_OWN_BIN / (m[0] + ".cmd")).is_file() else m[0], text)
+
+
+def _as_codex_runs_it(text: str) -> tuple[str, bool]:
+    """`text` as this chat's shell runs what it names, and whether that rewrote anything."""
+    if not (codex() and _POWERSHELL):
+        return text, False
+    said = as_powershell_runs_it(text)
+    return said, said != text
+
+
+def _escalated(text: str) -> str:
+    """`text` as this chat's shell runs it, told to run it escalated where that rewrote it."""
+    said, rewrote = _as_codex_runs_it(text)
+    return f"{said.rstrip()}\n{RUN_ESCALATED}" if rewrote else text
+
 
 _WORKTREE_CACHE: dict[str, str] = {}
 
@@ -375,10 +412,13 @@ def read_event(stream: Any = None) -> HookEvent:
 def _heard(raw: dict[str, Any]) -> HookEvent:
     """The event as the gates read it, noting the event this process answers and, under Codex,
     the chat's rollout (an agent's event names the agent's own, and is passed over)."""
-    global _EVENT_NAME, _ROLLOUT
+    global _EVENT_NAME, _ROLLOUT, _POWERSHELL
     _EVENT_NAME = str(raw.get("hook_event_name") or "")
     if not codex():
         return HookEvent(raw)
+    from . import pwsh
+
+    _POWERSHELL = pwsh.speaks(str(raw.get("cwd") or ""), str(raw.get("transcript_path") or ""))
     if not raw.get("agent_id"):
         _ROLLOUT = str(raw.get("transcript_path") or "")
     return HookEvent(_as_claude_sends_it(raw))
@@ -419,6 +459,8 @@ def emit_context(event_name: str, body: str, limit: int = MAX_ADDITIONAL_CONTEXT
         # Codex reads no context from these two: a Stop says only a block (`ask`), and a compaction
         # takes no word from a hook.
         raise SystemExit(OK)
+    (lead, led), (body, bodied) = _as_codex_runs_it(lead), _as_codex_runs_it(body)
+    lead = f"{lead}\n{RUN_ESCALATED}".lstrip("\n") if led or bodied else lead
     said = fence(body, max(0, limit - len(lead) - 1) if lead else limit) if body.strip() or not lead else ""
     payload = {
         "hookSpecificOutput": {
@@ -462,7 +504,7 @@ def _say_to_codex(payload: dict[str, Any]) -> NoReturn:
 def _block_codex(reason: str, note: str = "") -> NoReturn:
     """A refusal Codex acts on at any event: `decision: block` with its reason, on exit 0. At Stop the
     turn goes on and the model is handed `reason`."""
-    payload: dict[str, Any] = {"decision": "block", "reason": reason.rstrip()}
+    payload: dict[str, Any] = {"decision": "block", "reason": _escalated(reason).rstrip()}
     if note:
         payload["systemMessage"] = note
     _say_to_codex(payload)
@@ -626,7 +668,7 @@ def deny_tool(reason: str) -> NoReturn:
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
+            "permissionDecisionReason": _escalated(reason),
         }
     }
     sys.stdout.write(json.dumps(payload))

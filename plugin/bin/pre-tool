@@ -160,6 +160,10 @@ _LOOKS = frozenset({"cat", "less", "head", "tail", "grep", "rg", "jq", "wc", "st
 # folder and `sed -n` over a record were refused as writes: 9 of the 12 refusals the replay held
 # (card 0107).
 _LOOKS_AS_SPELLED = frozenset({"find", "sed", "gsed", "du"})
+# PowerShell's readers and their aliases, the line Codex runs on Windows, in any case of their name:
+# `Get-ChildItem -Force -Name .claude` was refused in three live Codex sessions (card 0295).
+_POWERSHELL_LOOKS = frozenset({"get-childitem", "gci", "dir", "get-content", "gc", "type",
+                               "test-path", "select-string", "get-item", "resolve-path"})
 # The Python modules that look as they are spelled (`shellcmd.module_run`): json.tool, and `json`,
 # its name since 3.14, write only to a second operand (card 0140).
 _MODULES_AS_SPELLED = frozenset({"json", "json.tool"})
@@ -604,7 +608,7 @@ def _only_looks(argv: list[str]) -> bool:
             not shellcmd.opens_a_door("git", shellcmd.without_redirections(argv[1:]))
     if program in _LOOKS_AS_SPELLED:
         return _reads_what_it_names(argv)
-    return program in _LOOKS
+    return program in _LOOKS or program.casefold() in _POWERSHELL_LOOKS
 
 
 def _writes_a_card(argv: list[str]) -> bool:
