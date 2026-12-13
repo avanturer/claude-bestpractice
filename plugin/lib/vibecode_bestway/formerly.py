@@ -34,8 +34,10 @@ HOME_CLONE = ".claude-bestpractice"
 HELD = "claude-bestpractice-held.json"
 HELD_LOCK = "claude-bestpractice-held.lock"
 CODEX_STATE = "claude-bestpractice-install.json"
-# What marked a Codex agent role the plugin wrote.
+# What marked a Codex agent role the plugin wrote, and the folder in `<CODEX_HOME>` its gates'
+# launcher lay in, which the user hooks it wrote name.
 CODEX_ROLE_MARKER = "# managed by bestpractice"
+CODEX_LAUNCHER_DIR = f"plugins/data/{PLUGIN}-{MARKETPLACE}"
 
 # The pre-push hook 3.x wrote: its marker and version stamp, the backup of what it replaced, and
 # the name a hook it chained was kept under.

@@ -337,10 +337,10 @@ def _cli(codex: str, argv: list[str], timeout: float) -> dict:
 # ------------------------------------------------------------------------------------ agents
 
 def _ours(path: Path) -> bool:
-    """Whether the file's first line is this plugin's managed marker."""
+    """Whether the file's first line is this plugin's managed marker, or the one 3.x wrote."""
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
-            return handle.readline().startswith(MARKER)
+            return handle.readline().startswith((MARKER, f"{formerly.CODEX_ROLE_MARKER} "))
     except OSError:
         return False
 

@@ -36,7 +36,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import MARKETPLACE, PLUGIN, hostos, selfupdate
+from . import MARKETPLACE, PLUGIN, formerly, hostos, selfupdate
 
 CALL_TIMEOUT = selfupdate.CALL_TIMEOUT
 OURS = f"{PLUGIN}@{MARKETPLACE}:"
@@ -74,10 +74,12 @@ def _app_cli_path(home: Path | None) -> str:
 
 
 def launched(command: object) -> bool:
-    """Whether a hook's command runs a gate through our launcher, in either form."""
+    """Whether a hook's command runs a gate through our launcher, in either form: the one in our data
+    directory, or the one 3.x put in its own, whose hooks a sync replaces."""
     found = _LAUNCHED.match(command) if isinstance(command, str) else None
     path = found["path"].replace("\\", "/") if found else ""
-    return path.endswith((f"/{LAUNCHER_DIR}/{LAUNCHER}", f"/{LAUNCHER_DIR}/{LAUNCHER}.cmd"))
+    return path.endswith(tuple(f"/{folder}/{LAUNCHER}{suffix}" for folder in (LAUNCHER_DIR, formerly.CODEX_LAUNCHER_DIR)
+                               for suffix in ("", ".cmd")))
 
 
 def our_user_hooks(hooks: list[dict], home: Path | None = None) -> list[dict]:
