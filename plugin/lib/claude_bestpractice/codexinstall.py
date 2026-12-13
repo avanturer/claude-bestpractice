@@ -5,11 +5,12 @@ agent roles only from `<CODEX_HOME>/agents/*.toml`, and its approval settings on
 `config.toml`. `sync` does each of those, in this order, as the founder would by hand:
 
   codex plugin marketplace add <the source this copy came from>   (already added: no change)
+  codex plugin marketplace upgrade claude-bestpractice --json      (the self-update's run only)
   codex plugin add bestpractice@claude-bestpractice --json
-  the agent TOMLs of `plugin/codex/agents` into `<CODEX_HOME>/agents`, a file there replaced
-    or removed only when its first line is our managed marker: a role of the founder's own is his;
   the owned config keys (`OWNED`) through the app-server's `config/batchWrite`;
-  `codextrust.trust`: our hooks at their current hash, and each repository as a project.
+  `codextrust.trust`: our hooks at their current hash, and each repository as a project;
+  the agent TOMLs of `plugin/codex/agents` into `<CODEX_HOME>/agents`, a file there replaced
+    or removed only when its first line is our managed marker: a role of the founder's own is his.
 
 The owned keys are held as `globalsettings` holds Claude Code's: the first apply writes them and
 keeps what was there; afterwards a value somebody set since is kept and said once, a key removed is
@@ -20,8 +21,13 @@ record lives beside `config.toml` (`HELD`), with the state of the last run (`STA
 
 Triggers: `install.sh` and `install.ps1` run `claude-bp codex install` where codex is found; a
 session start of either host calls `start`, which runs `sync` in a process nobody waits on, at
-most once per plugin version (a failed run again after `RETRY`), only from a copy a CLI installed,
-never after `remove`. `claude-bp codex install|remove|status`.
+most once per plugin version (a run that ended failed again at the next start, one still running or
+killed after `RETRY`), only from a copy a CLI installed, never after `remove`. The self-update
+(card 0279) calls `update`: where the plugin went into Codex, `codex plugin marketplace upgrade`
+fetches the marketplace again before `plugin add`, and the trust follows in the same run, since any
+byte changed in the plugin leaves every hook of it "modified" and skipped until trusted again. A
+running Codex thread keeps the version it loaded (no handover under Codex: it trusts by hash); the
+next one loads the new version, already trusted. `claude-bp codex install|remove|status`.
 """
 
 from __future__ import annotations
@@ -78,24 +84,51 @@ def source(home: Path | None = None) -> str:
 
 
 def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
-         home: Path | None = None, timeout: float = CALL_TIMEOUT, explicit: bool = False) -> dict:
+         home: Path | None = None, timeout: float = CALL_TIMEOUT, explicit: bool = False,
+         upgrade: bool = False) -> dict:
     """Install, update and trust the plugin in Codex. `explicit`: the founder asked, so a past
-    `remove` no longer stops the owned keys. Returns {"codex", "ok", "steps", "said"}."""
+    `remove` no longer stops the owned keys. `upgrade`: the self-update's run, which fetches the
+    marketplace again first (a marketplace added from a local path answers that it is not a Git one,
+    and is read where it lies). The trust runs whatever a step before it answered, so no run leaves
+    an installed version untrusted. Returns {"codex", "ok", "steps", "hooks": keys trusted now, "said"}."""
     codex = codex or codextrust.find(home)
     if not codex:
-        return {"codex": None, "ok": False, "steps": [],
+        return {"codex": None, "ok": False, "steps": [], "hooks": [],
                 "said": ["codex: no codex on PATH (nor the app's CODEX_CLI_PATH); nothing installed"]}
-    steps = [_cli(codex, ["plugin", "marketplace", "add", origin or source(home), "--json"], timeout),
-             _cli(codex, ["plugin", "add", PLUGIN_ID, "--json"], timeout)]
+    steps = _added(codex, origin or source(home), timeout, upgrade)
     said = [f"codex: {step['call']} -> {'ok' if step['exit'] == 0 else step['said'] or step['exit']}"
             for step in steps]
-    said.append(_agents_line(copy_agents(home)))
     held = hold(repos, codex, home, timeout, explicit)
     said += held["said"]
     trusted = codextrust.trust(repos, codex, timeout, home)
-    said.append(trusted["said"])
-    ok = steps[1]["exit"] == 0 and held["ok"] and trusted["ok"]
-    return {"codex": codex, "ok": ok, "steps": steps, "said": said}
+    said += _trust_said(trusted)
+    agents_ok, agents_said = _agents(home)
+    said.append(agents_said)
+    ok = steps[-1]["exit"] == 0 and held["ok"] and trusted["ok"] and agents_ok
+    return {"codex": codex, "ok": ok, "steps": steps, "hooks": trusted["hooks"], "said": said}
+
+
+def _trust_said(trusted: dict) -> list[str]:
+    """The trust's line, and where it failed what that leaves: Codex skipping every hook of ours."""
+    return [trusted["said"]] + ([] if trusted["ok"] else [
+        "codex: the plugin's hooks are not trusted, so Codex skips them; the next session start "
+        "tries again (`claude-bp codex install` does it now)"])
+
+
+def _added(codex: str, origin: str, timeout: float, upgrade: bool) -> list[dict]:
+    """The CLI calls that put the plugin into Codex, the marketplace fetched again first on `upgrade`."""
+    calls = [["plugin", "marketplace", "add", origin, "--json"],
+             *([["plugin", "marketplace", "upgrade", MARKETPLACE, "--json"]] if upgrade else []),
+             ["plugin", "add", PLUGIN_ID, "--json"]]
+    return [_cli(codex, argv, timeout) for argv in calls]
+
+
+def _agents(home: Path | None) -> tuple[bool, str]:
+    """The roles copied, and the line that says so; a failed copy said, for the next run to redo."""
+    try:
+        return True, _agents_line(copy_agents(home))
+    except OSError as exc:
+        return False, f"codex agents: not copied ({exc}); the next run tries again"
 
 
 def _cli(codex: str, argv: list[str], timeout: float) -> dict:
@@ -330,21 +363,30 @@ def _record(home: Path | None, **fields: object) -> dict:
 
 
 def due(home: Path | None = None, now: float | None = None, version: str = __version__) -> bool:
-    """Whether a run may start now, claimed under the lock when it may: once per version, a
-    failed one again after `RETRY`, none after `remove`."""
+    """Whether a run may start now, claimed under the lock when it may: once per version, one that
+    ended failed again at once (hooks left untrusted are skipped by Codex until a run trusts them),
+    one claimed and not ended after `RETRY`, none after `remove`."""
     path = _state_path(home)
     store.ensure_dir(path.parent)
     with store.file_lock(path.with_suffix(".lock")):
         state = store.read_json(path, default={})
         state = state if isinstance(state, dict) else {}
         moment = time.time() if now is None else now
-        if state.get("removed"):
-            return False
-        if state.get("version") == version and (
-                state.get("ok") or moment - float(state.get("started_at") or 0) < RETRY):
+        if state.get("removed") or _settled(state, moment, version):
             return False
         store.write_json(path, {**state, "version": version, "started_at": moment, "ok": False})
     return True
+
+
+def _settled(state: dict, moment: float, version: str) -> bool:
+    """Whether the run for `version` went through, or is under way: claimed within `RETRY` and not
+    ended failed."""
+    if state.get("version") != version:
+        return False
+    if state.get("ok"):
+        return True
+    started = float(state.get("started_at") or 0)
+    return moment - started < RETRY and not float(state.get("finished_at") or 0) >= started > 0
 
 
 def start(repos: list[Path], home: Path | None = None) -> None:
@@ -367,16 +409,35 @@ def start(repos: list[Path], home: Path | None = None) -> None:
 
 
 def run(repos: list[Path], home: Path | None = None, origin: str | None = None,
-        explicit: bool = False) -> dict:
-    """`sync`, and its outcome kept for `status` and told once at a later start."""
-    done = sync(repos, origin=origin, home=home, explicit=explicit)
+        explicit: bool = False, upgrade: bool = False) -> dict:
+    """`sync`, and its outcome kept for `status` and told once at a later start. A self-update
+    (`upgrade`) that went through and found every hook already trusted brought nothing: kept, not told."""
+    done = sync(repos, origin=origin, home=home, explicit=explicit, upgrade=upgrade)
+    quiet = upgrade and done["ok"] and not done["hooks"]
     fields: dict = {"version": __version__, "ok": done["ok"], "finished_at": time.time(),
-                    "said": done["said"], "told": False}
+                    "said": done["said"], "told": quiet}
     if explicit:
         fields["removed"] = False
     with contextlib.suppress(OSError, store.LockTimeout):
         _record(home, **fields)
     return done
+
+
+def update(repos: list[Path], home: Path | None = None) -> dict | None:
+    """The self-update's step for Codex (card 0279): where a run put the plugin into Codex and no
+    `remove` took it out, claim a run as `due` does and make it with `upgrade`: the marketplace
+    fetched again, the version it now holds added, its hooks trusted. None where nothing ran."""
+    if os.environ.get(NO_CODEX_INSTALL) == "1" or not codextrust.find(home):
+        return None
+    path = _state_path(home)
+    if not hostos.is_file(path):
+        return None
+    with store.file_lock(path.with_suffix(".lock")):
+        state = store.read_json(path, default={})
+        if not isinstance(state, dict) or not state.get("version") or state.get("removed"):
+            return None
+        store.write_json(path, {**state, "version": __version__, "started_at": time.time(), "ok": False})
+    return run(repos, home, upgrade=True)
 
 
 def line(home: Path | None = None) -> str:

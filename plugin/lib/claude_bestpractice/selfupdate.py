@@ -14,11 +14,16 @@ skill packs left the marketplace with card 0105, and the marketplace's
 running then gates on the new copy through `upgrade.handover`; what Claude Code loaded for it
 itself waits for a new chat.
 
+Where the plugin went into Codex (`codexinstall`), the same run updates it there too, in one step
+with the trust Codex needs before it runs a changed hook (`codexinstall.update`, card 0279); a run
+starts where either CLI is found. A Codex thread keeps the version it loaded: Codex trusts a hook by
+the hash of the installed copy, so nothing hands over to the new one there.
+
 Nothing runs where Claude Code's own switches turn updates off (`DISABLE_AUTOUPDATER`,
 `DISABLE_UPDATES`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` without
 `FORCE_AUTOUPDATE_PLUGINS`), where the founder set this marketplace's `autoUpdate` to false,
-where `CLAUDE_BESTPRACTICE_NO_SELF_UPDATE=1`, from a development checkout, or with no `claude`
-on the PATH.
+where `CLAUDE_BESTPRACTICE_NO_SELF_UPDATE=1`, from a development checkout, or with neither `claude`
+nor `codex` found.
 """
 
 from __future__ import annotations
@@ -132,8 +137,7 @@ def start(projects: list[Path], home: Path | None = None) -> None:
     Only from a copy the CLI installed: a development checkout has no version directory, and
     an update run from it would replace what the founder is testing.
     """
-    if not upgrade.installed_copy() or off(home) or shutil.which("claude") is None \
-            or not due(home):
+    if not upgrade.installed_copy() or off(home) or not _a_cli(home) or not due(home):
         return
     library = Path(__file__).resolve().parent.parent
     code = ("import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; "
@@ -154,13 +158,35 @@ def run(projects: list[Path], home: Path | None = None) -> list[dict]:
     state = store.read_json(path, default={})
     state = state if isinstance(state, dict) else {}
     ran = [_call(claude, argv, cwd) for argv, cwd in plan(projects, state, home)] if claude else []
+    codex = _codex(projects, home)
     with store.file_lock(path.with_suffix(".lock")):
         state = store.read_json(path, default={})
-        state = state if isinstance(state, dict) else {}
-        if any(r["exit"] == 0 and r["call"].startswith(f"plugin uninstall {CURATED}") for r in ran):
-            state.pop("curated_installed_at", None)
+        state = _kept(state if isinstance(state, dict) else {}, ran, codex)
         store.write_json(path, {**state, "finished_at": time.time(), "ran": ran, "told": False})
     return ran
+
+
+def _kept(state: dict, ran: list[dict], codex: dict | None) -> dict:
+    """The state a run leaves: `curated` no longer marked once uninstalled, Codex's outcome named."""
+    if any(r["exit"] == 0 and r["call"].startswith(f"plugin uninstall {CURATED}") for r in ran):
+        state.pop("curated_installed_at", None)
+    state.pop("codex", None)
+    return {**state, "codex": "ok" if codex["ok"] else "not ok"} if codex is not None else state
+
+
+def _a_cli(home: Path | None) -> bool:
+    """Whether `claude` or `codex` is on this machine: a run has something to update."""
+    from . import codextrust  # here: codextrust reads this module's CALL_TIMEOUT as it loads
+    return shutil.which("claude") is not None or bool(codextrust.find(home))
+
+
+def _codex(projects: list[Path], home: Path | None) -> dict | None:
+    """The Codex half of a run: `codexinstall.update`'s outcome, None where nothing ran there."""
+    from . import codexinstall  # here: it imports codextrust, which reads this module as it loads
+    try:
+        return codexinstall.update(projects, home)
+    except (OSError, store.LockTimeout):
+        return None
 
 
 def _call(claude: str, argv: list[str], cwd: Path | None) -> dict:
@@ -197,4 +223,5 @@ def summary(home: Path | None = None) -> str:
         return f"self-update: none run yet{f' ({off(home)})' if off(home) else ''}"
     calls = ", ".join(f"{r.get('call')} → {r.get('exit')}" for r in state.get("ran") or [])
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(state["finished_at"])))
-    return f"self-update: {when}: {calls or 'nothing to run'}"
+    codex = f"; codex: {state['codex']}" if state.get("codex") else ""
+    return f"self-update: {when}: {calls or 'nothing to run'}{codex}"

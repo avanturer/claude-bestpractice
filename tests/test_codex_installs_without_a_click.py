@@ -19,7 +19,7 @@ from unittest import mock
 
 from helpers import REPO_ROOT
 
-from claude_bestpractice import codexinstall, codextrust, hostos
+from claude_bestpractice import codexinstall, codextrust, hostos, selfupdate
 
 FAKE_CODEX = r'''#!{python}
 import json, sys
@@ -333,6 +333,129 @@ class TestStatusSaysWhatIsInstalled(CodexInstallCase):
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("bestpractice@claude-bestpractice not installed", proc.stdout)
         self.assertIn("none of ours", proc.stdout)
+
+
+# The fake above, where the marketplace can hold a newer version than the one installed (`market.txt`):
+# `plugin marketplace upgrade` fetches it and reinstalls what it holds, as rust-v0.177.4 does
+# (core-plugins manager.rs, ForceReinstall), `plugin add` installs it, and our hook's hash is the
+# installed copy's, trusted only at the hash it was trusted at; `add-fails` and `server-fails` break
+# a step.
+UPDATING = '''
+def text(name, default="3.7.0"):
+    p = here / name
+    return p.read_text().strip() if p.exists() else default
+
+def current():
+    return "sha256:" + text("cache.txt")
+
+def status():
+    held = config().get("hooks", {}).get("state", {}).get(HOOK, {})
+    return "trusted" if held.get("trusted_hash") == current() else "modified"
+
+HOOK = "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0"
+if args[:3] == ["plugin", "marketplace", "upgrade"]:
+    (here / "cache.txt").write_text(text("market.txt"))
+    print(json.dumps({"upgradedRoots": [str(here)], "errors": []}))
+    sys.exit(0)
+if args[:2] == ["plugin", "add"]:
+    if (here / "add-fails").exists():
+        print("network down")
+        sys.exit(1)
+    (here / "cache.txt").write_text(text("market.txt"))
+if args[:1] == ["app-server"] and (here / "server-fails").exists():
+    sys.exit(1)
+'''
+
+
+class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
+    """Card 0279: a changed plugin is skipped by Codex until its hooks are trusted again, so the
+    self-update upgrades, adds and trusts in one run, and a failed trust is tried again and said."""
+
+    def setUp(self):
+        super().setUp()
+        fake = FAKE_CODEX.replace("{python}", sys.executable)
+        for old, new in (("args = sys.argv[1:]\n", "args = sys.argv[1:]\n" + UPDATING),
+                         ('"currentHash": "sha256:bbb", "trustStatus": "untrusted"',
+                          '"currentHash": current(), "trustStatus": status()')):
+            self.assertIn(old, fake)
+            fake = fake.replace(old, new)
+        (self.bin / "codex").write_text(fake, encoding="utf-8")
+        self.claude_bin = self.root / "claude-bin"
+        self.claude_bin.mkdir()
+        claude = self.claude_bin / "claude"
+        claude.write_text(f'#!/bin/sh\necho "$@" >> "{self.root}/claude-calls"\necho "Successfully updated"\n')
+        claude.chmod(0o755)
+        env = mock.patch.dict(os.environ, {
+            "PATH": f"{self.claude_bin}{os.pathsep}{os.environ['PATH']}", "CLAUDE_PLUGIN_DATA": "",
+            selfupdate.NO_SELF_UPDATE: "", codexinstall.NO_CODEX_INSTALL: ""})
+        env.start()
+        self.addCleanup(env.stop)
+        codexinstall.run([self.repo], home=self.home, origin="avanturer/claude-bestpractice")
+        self.assertEqual({"trusted_hash": "sha256:3.7.0"}, self.trusted())
+        (self.bin / "market.txt").write_text("3.8.0")
+
+    def trusted(self) -> dict:
+        return self.config().get("hooks", {}).get("state", {}).get(HOOK_KEY, {})
+
+    def test_one_run_upgrades_the_marketplace_adds_the_new_version_and_trusts_it(self):
+        selfupdate.run([self.repo], self.home)
+
+        cli = [call[:3] for call in self.calls() if call[0] == "plugin"]
+        upgraded = cli.index(["plugin", "marketplace", "upgrade"])
+        self.assertIn(["plugin", "add", "bestpractice@claude-bestpractice"], cli[upgraded:])
+        self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
+        self.assertTrue((self.root / "claude-calls").exists(), "Claude Code's half ran in the same run")
+        self.assertIn("codex: ok", selfupdate.summary(self.home))
+
+    def test_a_failed_add_still_leaves_what_is_installed_trusted(self):
+        (self.bin / "add-fails").write_text("")
+
+        selfupdate.run([self.repo], self.home)
+
+        self.assertEqual("3.8.0", (self.bin / "cache.txt").read_text())
+        self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
+
+    def test_a_failed_trust_is_said_and_tried_again_at_the_next_start(self):
+        (self.bin / "server-fails").write_text("")
+        selfupdate.run([self.repo], self.home)
+
+        said = codexinstall.line(self.home)
+        with mock.patch.object(codexinstall.upgrade, "installed_copy", return_value=True), \
+                mock.patch.object(codexinstall.subprocess, "Popen") as popen:
+            codexinstall.start([self.repo], self.home)
+
+        self.assertIn("not trusted", said)
+        popen.assert_called_once()
+        (self.bin / "server-fails").unlink()
+        codexinstall.run([self.repo], home=self.home)
+        self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
+
+    def test_a_run_that_found_everything_trusted_tells_nothing(self):
+        selfupdate.run([self.repo], self.home)
+        codexinstall.line(self.home)
+
+        selfupdate.run([self.repo], self.home)
+
+        self.assertEqual("", codexinstall.line(self.home))
+
+    def test_where_the_plugin_is_not_in_codex_the_run_leaves_codex_alone(self):
+        codexinstall.remove(home=self.home, timeout=30)
+        before = len(self.calls())
+
+        selfupdate.run([self.repo], self.home)
+
+        self.assertEqual(before, len(self.calls()))
+
+    def test_a_start_where_only_codex_is_found_sets_a_run_off(self):
+        os.environ["PATH"] = f"{self.bin}{os.pathsep}/usr/bin:/bin"
+        which = selfupdate.shutil.which
+        with mock.patch.object(selfupdate.upgrade, "installed_copy", return_value=True), \
+                mock.patch.object(selfupdate.shutil, "which",
+                                  side_effect=lambda name: None if name == "claude" else which(name)), \
+                mock.patch.object(selfupdate.subprocess, "Popen") as popen:
+            selfupdate.start([self.repo], self.home)
+
+        popen.assert_called_once()
 
 
 if __name__ == "__main__":
