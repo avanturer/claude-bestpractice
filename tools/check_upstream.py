@@ -48,7 +48,7 @@ def fetch(url: str) -> object:
     request = urllib.request.Request(url, headers={
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "claude-bestpractice-upstream-check",
+        "User-Agent": "vibecode-bestway-upstream-check",
     })
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if token:
@@ -86,7 +86,7 @@ def copies() -> list[tuple[Path, tuple[str, str, str, str], str]]:
     """Each copy of another repository's files with (owner, repo, path, commit) it was taken
     from and the command that rebuilds it: gitleaks' credential formats."""
     found: list[tuple[Path, tuple[str, str, str, str], str]] = []
-    formats = ROOT / "plugin" / "lib" / "claude_bestpractice" / "secretformats.py"
+    formats = ROOT / "plugin" / "lib" / "vibecode_bestway" / "secretformats.py"
     if formats.is_file():
         upstream = _assigned(formats, "UPSTREAM")
         owner, repo = upstream["repo"].split("/", 1)

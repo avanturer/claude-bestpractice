@@ -28,7 +28,7 @@ from pathlib import Path
 
 from helpers import REPO_ROOT
 
-from claude_bestpractice.store import TIER_B_DIRNAME as TIER_B
+from vibecode_bestway.store import TIER_B_DIRNAME as TIER_B
 
 
 def git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -41,7 +41,7 @@ def git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
 # Set by the release workflow's serial job (decision 0157): every tag is walked there, once per
 # release. The everyday suite walks a sample, since the walk is one subprocess chain per tag and
 # at 160 tags it alone held the sharded run at 140 s.
-EVERY_TAG_ENV = "CLAUDE_BESTPRACTICE_EVERY_TAG"
+EVERY_TAG_ENV = "VIBECODE_BESTWAY_EVERY_TAG"
 
 
 def released_tags() -> list[str]:
@@ -150,7 +150,7 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
         (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
         # The gates under test are not the point here; leaving them on would mean every
         # older version refused the writes and produced no state to carry forward.
-        cfg = repo / ".claude" / "claude-bestpractice" / "config.json"
+        cfg = repo / ".claude" / "vibecode-bestway" / "config.json"
         cfg.parent.mkdir(parents=True, exist_ok=True)
         cfg.write_text(json.dumps({"require_worktree": False, "protect_trunk": False}), encoding="utf-8")
         git(["add", "-A"], repo)
@@ -167,7 +167,7 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
     def _last_ran_when_released(self, tag: str, repo: Path) -> bool:
         """Date the repairs that release recorded to its own release, and answer whether the
         current one resets on them. A release before the ledger recorded none: no reset."""
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         ledger = repo / ".git" / TIER_B / migrate.LEDGER
         if not ledger.is_file():
@@ -224,7 +224,7 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
                 denied = self._run(
                     current, "pre-tool",
                     {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Write",
-                     "tool_input": {"file_path": str(repo / ".claude/claude-bestpractice/config.json"),
+                     "tool_input": {"file_path": str(repo / ".claude/vibecode-bestway/config.json"),
                                     "content": "{}"},
                      "cwd": str(repo)},
                     repo,
@@ -249,7 +249,7 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
         bump. Asked of HEAD as a whole, this went red on the default branch the first time it
         was asked of a v2 tag, the moment a test-only change landed after a release.
         """
-        from claude_bestpractice import __version__
+        from vibecode_bestway import __version__
 
         self.assertTrue(self.tags, "no tags to compare against")
         tag = f"v{__version__}"

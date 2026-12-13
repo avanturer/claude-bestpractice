@@ -21,7 +21,7 @@ from pathlib import Path
 
 from helpers import git, make_repo
 
-from claude_bestpractice import hostos, shellcmd
+from vibecode_bestway import hostos, shellcmd
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "plugin" / "bin" / "pre-tool"
@@ -30,24 +30,24 @@ BARE = "$(git rev-parse --git-common-dir)"
 
 TAKEN = (
     # A program that writes what it is pointed at, whatever its name says about reading.
-    "tree -o .claude/claude-bestpractice/config.json .",
-    "git grep --open-files-in-pager=rm x -- .claude/claude-bestpractice",
-    "git grep -Orm x -- .claude/claude-bestpractice",
+    "tree -o .claude/vibecode-bestway/config.json .",
+    "git grep --open-files-in-pager=rm x -- .claude/vibecode-bestway",
+    "git grep -Orm x -- .claude/vibecode-bestway",
     # ANSI-C quoting and a backslash-newline, read as bash reads them.
-    "rm -rf .claude/$'\\x63'laude-bestpractice/config.json",
-    "rm -rf .claude/c\\\nlaude-bestpractice/config.json",
+    "rm -rf .claude/$'\\x76'ibecode-bestway/config.json",
+    "rm -rf .claude/v\\\nibecode-bestway/config.json",
     # A shell's -c line and a document a shell reads, judged as lines.
-    "bash -c 'rm -rf .claude/claude-bestpractice'",
-    "bash <<'EOF'\nrm -rf .claude/claude-bestpractice\nEOF",
+    "bash -c 'rm -rf .claude/vibecode-bestway'",
+    "bash <<'EOF'\nrm -rf .claude/vibecode-bestway\nEOF",
 )
 
 
 class _Repository(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(hostos.remove_tree, self.tmp)
         self.repo = make_repo(self.tmp)
-        state = self.repo / ".claude" / "claude-bestpractice"
+        state = self.repo / ".claude" / "vibecode-bestway"
         state.mkdir(parents=True, exist_ok=True)
         (state / "failing-suite.json").write_text("{}")
         git(["add", "-A"], self.repo)
@@ -96,7 +96,7 @@ class TestOneReadingOfTheLine(unittest.TestCase):
 
 from test_one_session_two_trees import MovedSession, resolve  # noqa: E402
 
-from claude_bestpractice import sessions  # noqa: E402
+from vibecode_bestway import sessions  # noqa: E402
 
 
 class TestWhatIsStagedIsGitsAnswer(MovedSession):
@@ -176,7 +176,7 @@ class TestARepositoryTheSessionDoesNotWorkInIsItsOwn(unittest.TestCase):
     (decision 0124). The project itself is still judged."""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(hostos.remove_tree, self.tmp)
         self.repo = make_repo(self.tmp / "project")
         self.other = self.tmp / "scratch" / "throwaway"
@@ -216,7 +216,7 @@ class TestAGhAliasIsWhatItExpandsTo(unittest.TestCase):
     def setUp(self) -> None:
         from unittest import mock
 
-        home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-gh-"))
+        home = Path(tempfile.mkdtemp(prefix="vibecode-bestway-gh-"))
         self.addCleanup(hostos.remove_tree, home)
         (home / "config.yml").write_text("version: 1\naliases:\n    mm: pr merge\n"
                                          "    co: pr checkout\ngit_protocol: https\n")
@@ -225,7 +225,7 @@ class TestAGhAliasIsWhatItExpandsTo(unittest.TestCase):
         self.addCleanup(patched.stop)
 
     def test_an_alias_that_merges_is_a_merge(self):
-        from claude_bestpractice import pullrequest
+        from vibecode_bestway import pullrequest
 
         self.assertEqual(12, pullrequest.merge_target("Bash", "gh mm 12", {}))
         self.assertEqual(0, pullrequest.merge_target("Bash", 'gh alias set mm "pr merge"', {}))

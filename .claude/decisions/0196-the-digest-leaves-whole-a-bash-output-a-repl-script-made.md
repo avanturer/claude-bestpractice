@@ -1,6 +1,6 @@
 ---
 title: The digest leaves whole a Bash output a REPL script made
-paths: plugin/hooks/bestpractice.ts
+paths: plugin/hooks/vibecode-bestway.ts
 date: 2026-12-06
 ---
 

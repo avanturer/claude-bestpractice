@@ -31,7 +31,7 @@ import os
 
 from helpers import REPO_ROOT, RepoCase, gate_module, sid
 
-from claude_bestpractice import knowledge, plan, store
+from vibecode_bestway import knowledge, plan, store
 
 # Where card 0220 keeps the clone's profile, in Tier B. The one line that follows 0220's choice.
 PROFILE_FILE = "profile.json"
@@ -58,19 +58,19 @@ ASK = "Сделай экран входа по коду из письма, бе�
 
 # Every kind of agent a session starts: the built-ins, this plugin's own, a fork.
 KINDS = ("Explore", "Plan", "general-purpose", "claude-code-guide", "fork",
-         "bestpractice:implementer", "bestpractice:planner", "bestpractice:independent-reviewer",
-         "bestpractice:web-researcher")
+         "vibecode-bestway:implementer", "vibecode-bestway:planner", "vibecode-bestway:independent-reviewer",
+         "vibecode-bestway:web-researcher")
 # The kinds lite briefs exactly as full does: all but Explore and Plan.
 AS_UNDER_FULL = tuple(kind for kind in KINDS if kind not in ("Explore", "Plan"))
 # The kinds given the founder's messages today, under full; lite keeps them.
-HEAR_THE_FOUNDER = ("general-purpose", "bestpractice:implementer", "bestpractice:planner",
-                    "bestpractice:independent-reviewer")
+HEAR_THE_FOUNDER = ("general-purpose", "vibecode-bestway:implementer", "vibecode-bestway:planner",
+                    "vibecode-bestway:independent-reviewer")
 # What marks the rules block: the product's non-goals and the domain's entities.
 RULES_MARKS = ("NONGOAL-MARK", "# Non-goals", "ENTITY-MARK", "## Entities")
 # What marks the founder-message block.
 FOUNDER_MARKS = ("FOUNDER-MARK", "The founder's messages")
 # What marks the card section: the held card's title and where its spec is.
-CARD_MARKS = ("HELD-MARK", "claude-bp-plan show")
+CARD_MARKS = ("HELD-MARK", "vbw-plan show")
 
 
 class BriefCase(RepoCase):
@@ -135,11 +135,11 @@ def rules_in(said: str) -> list[str]:
 
 class TestNoAgentIsHandedTheProjectRules(BriefCase):
     def test_the_fixture_has_rules_to_hand(self):
-        """The rules block is still what the knowledge layer says: `claude-bp-knowledge brief`."""
+        """The rules block is still what the knowledge layer says: `vbw-knowledge brief`."""
         held = knowledge.subagent_brief(self.ctx())
         self.assertIn("NONGOAL-MARK", held)
         self.assertIn("ENTITY-MARK", held)
-        self.assert_no_rules(self.brief("bestpractice:implementer"))
+        self.assert_no_rules(self.brief("vibecode-bestway:implementer"))
 
     def test_no_kind_is_handed_them_under_full(self):
         self.assert_no_kind_is_handed_rules(None)

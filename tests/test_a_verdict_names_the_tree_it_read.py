@@ -6,7 +6,7 @@ Claude Code started each in the session's tree, and SubagentStart is handed no p
 brief measured s2: "The current diff of this tree: `dafd6394`". All three ended "VERDICT: 2
 blocking on dafd6394", every verdict was filed under feat/32-cards, and its merge was refused for
 findings about packages its diff does not hold. A fourth saw the id was not its tree's and wrote
-a commit range instead, which counts for nothing; and `claude-bp diff-id`, run in the tree a
+a commit range instead, which counts for nothing; and `vbw diff-id`, run in the tree a
 reviewer reads, prints an id no brief handed out, so a verdict naming it counted for nothing too.
 """
 
@@ -20,8 +20,8 @@ from helpers import BIN, REPO_ROOT, git
 from test_a_merge_is_judged_by_its_diff import REVIEWER
 from test_a_review_counts_by_the_diff_it_names import BIG, ReviewCase
 
-from claude_bestpractice import mergecheck, pullrequest
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import mergecheck, pullrequest
+from vibecode_bestway.gitctx import resolve
 
 # The other package: past the short path, so its own merge needs a review of its own diff.
 OTHER = "".join(f"other_{n} = {n}\n" for n in range(120))
@@ -42,8 +42,8 @@ class TwoTreesCase(ReviewCase):
         return tree
 
     def diff_id_in(self, tree: Path) -> str:
-        """`claude-bp diff-id` as a reviewer runs it in the tree its task names."""
-        said = subprocess.run([sys.executable, str(BIN / "claude-bp"), "diff-id"], cwd=tree,
+        """`vbw diff-id` as a reviewer runs it in the tree its task names."""
+        said = subprocess.run([sys.executable, str(BIN / "vbw"), "diff-id"], cwd=tree,
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(0, said.returncode, said.stderr)
         return said.stdout.strip()
@@ -71,7 +71,7 @@ class TwoTreesCase(ReviewCase):
     def sent_to_the_other_tree(self) -> tuple[Path, str]:
         """The incident's start: the session's pull request open and past the short path, a
         second tree with another package, a reviewer started in the session's tree (where Claude
-        Code starts it) and sent to the second, where it runs `claude-bp diff-id`. The tree and
+        Code starts it) and sent to the second, where it runs `vbw diff-id`. The tree and
         the id it printed."""
         self.ready({"src/big.py": BIG})
         tree = self.other_tree()
@@ -96,13 +96,13 @@ class TestTheBriefSaysWhoseIdItHands(TwoTreesCase):
     def test_the_brief_says_where_another_trees_id_comes_from(self):
         """Criterion 1: a reviewer sent to another tree is told the command that prints its id."""
         self.ready({"src/big.py": BIG})
-        self.assertIn("claude-bp diff-id", self.brief("a1"))
+        self.assertIn("vbw diff-id", self.brief("a1"))
 
     def test_the_reviewers_definition_says_where_another_trees_id_comes_from(self):
         """Criterion 1: the definition's Output says the same as the brief, so neither contradicts
         the other."""
         text = (REPO_ROOT / "plugin" / "agents" / "independent-reviewer.md").read_text(encoding="utf-8")
-        self.assertIn("claude-bp diff-id", text)
+        self.assertIn("vbw diff-id", text)
 
 
 class TestAVerdictIsFiledUnderTheTreeItRead(TwoTreesCase):

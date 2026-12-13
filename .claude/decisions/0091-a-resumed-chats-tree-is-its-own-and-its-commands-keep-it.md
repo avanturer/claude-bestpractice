@@ -1,6 +1,6 @@
 ---
 title: A resumed chat's tree is its own, and a removal ends no process a session started
-paths: plugin/lib/claude_bestpractice/sessions.py, plugin/lib/claude_bestpractice/worktree.py, plugin/bin/pre-tool, plugin/bin/session-start
+paths: plugin/lib/vibecode_bestway/sessions.py, plugin/lib/vibecode_bestway/worktree.py, plugin/bin/pre-tool, plugin/bin/session-start
 date: 2026-11-12
 ---
 

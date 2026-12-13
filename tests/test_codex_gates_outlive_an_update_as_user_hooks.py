@@ -6,7 +6,7 @@ thread, so every update left each open chat refusing every tool call (PreToolUse
 block) until Codex restarted. A hook in CODEX_HOME/hooks.json is trusted by its declaration alone
 (event, matcher, handler with its command: codex-rs/hooks/src/engine/discovery.rs:1047-1072), so the
 sync writes the gates there, each command calling one launcher that lives outside the versioned
-cache (<CODEX_HOME>/plugins/data/bestpractice-claude-bestpractice/codex-gate, which Codex's own
+cache (<CODEX_HOME>/plugins/data/vibecode-bestway-vibecode-bestway/codex-gate, which Codex's own
 uninstall leaves: core-plugins/src/store.rs:343) and runs the gate of the version Codex loads.
 
 A fake codex here answers the CLI calls and the app-server lines the installer makes, as 0.177.4
@@ -32,15 +32,15 @@ from unittest import mock
 
 from helpers import BIN, FAKE_CODEX_CONFIG, REPO_ROOT
 
-from claude_bestpractice import codexinstall, globalsettings, hostos, manifests
+from vibecode_bestway import codexinstall, globalsettings, hostos, manifests
 
 PLUGIN = REPO_ROOT / "plugin"
 TEMPLATE = PLUGIN / "hooks" / "codex.json"
 CODEX_MANIFEST = PLUGIN / ".codex-plugin" / "plugin.json"
 ROLES = PLUGIN / "codex" / "agents"
 DEFINITIONS = PLUGIN / "agents"
-DATA = Path("plugins") / "data" / "bestpractice-claude-bestpractice"
-CACHE = Path("plugins") / "cache" / "claude-bestpractice" / "bestpractice"
+DATA = Path("plugins") / "data" / "vibecode-bestway-vibecode-bestway"
+CACHE = Path("plugins") / "cache" / "vibecode-bestway" / "vibecode-bestway"
 TEMPLATE_GATE = re.compile(r'^"\$\{CLAUDE_PLUGIN_ROOT\}/bin/(?P<gate>[a-z][a-z-]*)" --host=codex$')
 POSIX = re.compile(r'^"(?P<launcher>[^"]+)" (?P<gate>[a-z][a-z-]*) --host=codex$')
 WINDOWS = re.compile(r'^& "(?P<launcher>[^"]+\.cmd)" (?P<gate>[a-z][a-z-]*) --host=codex$')
@@ -53,7 +53,7 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 config_path = here / "config.json"
 codex_home = Path(os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex"))
-base = codex_home / "plugins" / "cache" / "claude-bestpractice" / "bestpractice"
+base = codex_home / "plugins" / "cache" / "vibecode-bestway" / "vibecode-bestway"
 LABELS = {"PreToolUse": "pre_tool_use", "PermissionRequest": "permission_request",
           "PostToolUse": "post_tool_use", "PreCompact": "pre_compact", "PostCompact": "post_compact",
           "SessionStart": "session_start", "SessionEnd": "session_end",
@@ -111,7 +111,7 @@ elif args[:2] == ["plugin", "remove"]:
     shutil.rmtree(base, ignore_errors=True)
     print(json.dumps({"pluginId": args[2]}))
 elif args[:2] == ["plugin", "marketplace"]:
-    print(json.dumps({"marketplaceName": "claude-bestpractice", "alreadyAdded": False}))
+    print(json.dumps({"marketplaceName": "vibecode-bestway", "alreadyAdded": False}))
 elif args[:2] == ["plugin", "list"]:
     print(json.dumps({"installed": [], "available": []}))
 elif args[:1] == ["app-server"]:
@@ -170,13 +170,13 @@ def make_copy(root: Path, version: str, registers_hooks: bool = False) -> Path:
     copy = root / version
     (copy / ".codex-plugin").mkdir(parents=True)
     (copy / ".claude-plugin").mkdir(parents=True)
-    manifest = {"name": "bestpractice", "version": version, "skills": "./skills/"}
+    manifest = {"name": "vibecode-bestway", "version": version, "skills": "./skills/"}
     if registers_hooks:
         manifest["hooks"] = "./hooks/codex.json"
         (copy / "hooks").mkdir()
         shutil.copy(TEMPLATE, copy / "hooks" / "codex.json")
     (copy / ".codex-plugin" / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
-    (copy / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "bestpractice", "version": version}),
+    (copy / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "vibecode-bestway", "version": version}),
                                                        encoding="utf-8")
     (copy / "bin").mkdir()
     for gate in gates():
@@ -237,7 +237,7 @@ class CodexHomeCase(unittest.TestCase):
         return self.codex_home / CACHE
 
     def sync(self, **kw) -> dict:
-        return codexinstall.sync([self.repo], origin="avanturer/claude-bestpractice", home=self.home,
+        return codexinstall.sync([self.repo], origin="avanturer/vibecode-bestway", home=self.home,
                                  timeout=30, **kw)
 
     def listed(self) -> list[dict]:
@@ -534,7 +534,7 @@ class TestFromThePluginHooksOf380(CodexHomeCase):
         3.8.0 settled. The next run (a session start's, once per version) is the new version's."""
         make_copy(self.cache(), "3.8.0", registers_hooks=True)
         self.config({**FOUNDERS_CONFIG, "hooks": {"state": {
-            "bestpractice@claude-bestpractice:hooks/codex.json:pre_tool_use:0:0": {"trusted_hash": "sha256:old"}}}})
+            "vibecode-bestway@vibecode-bestway:hooks/codex.json:pre_tool_use:0:0": {"trusted_hash": "sha256:old"}}}})
         moment = time.time() - 60
         (self.codex_home / codexinstall.STATE).write_text(json.dumps(
             {"version": "3.8.0", "ok": True, "started_at": moment, "finished_at": moment, "told": True}))
@@ -558,7 +558,7 @@ class TestTheDoctorProvesTheUserHooks(CodexHomeCase):
         made = self.root / "doctor-tmp"
         made.mkdir(exist_ok=True)
         env = {key: value for key, value in os.environ.items() if key != "CODEX_HOME"}
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "doctor", "--host=codex"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "doctor", "--host=codex"],
                               capture_output=True, text=True, timeout=600, check=False,
                               env={**env, "HOME": str(self.home), "TMPDIR": str(made)})
         return proc.stdout + proc.stderr

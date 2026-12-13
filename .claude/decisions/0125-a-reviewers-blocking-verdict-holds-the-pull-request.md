@@ -1,6 +1,6 @@
 ---
 title: A reviewer's blocking verdict holds the pull request until a clean one, new code, or the founder's word
-paths: plugin/lib/claude_bestpractice/mergecheck.py, plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/subagents.py, plugin/bin/pr-opened, plugin/bin/subagent-brief, plugin/hooks/hooks.json, plugin/skills/founder-defaults/SKILL.md
+paths: plugin/lib/vibecode_bestway/mergecheck.py, plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/subagents.py, plugin/bin/pr-opened, plugin/bin/subagent-brief, plugin/hooks/hooks.json, plugin/skills/founder-defaults/SKILL.md
 date: 2026-11-30
 ---
 

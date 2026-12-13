@@ -1,6 +1,6 @@
 ---
 title: Off means off, on the next tool call, and only the founder says it
-paths: plugin/lib/claude_bestpractice/config.py, plugin/bin/pre-tool
+paths: plugin/lib/vibecode_bestway/config.py, plugin/bin/pre-tool
 date: 2026-09-21
 ---
 

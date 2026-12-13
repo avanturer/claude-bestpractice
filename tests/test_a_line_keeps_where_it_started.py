@@ -2,7 +2,7 @@
 
 Review of 4dd1b4ac: `_named_in` kept the last sixteen places a line may stand in, so sixteen
 `if false; then cd /tmp/xN; fi;` (or five relative ones, thirty-two places) dropped the directory
-the line started in, and `rm -f .claude/claude-bestpractice/config.json` after them passed where
+the line started in, and `rm -f .claude/vibecode-bestway/config.json` after them passed where
 origin/main refused it. The place no `cd` that may not run moved is kept whatever is dropped.
 """
 

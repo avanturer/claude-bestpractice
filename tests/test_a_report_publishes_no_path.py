@@ -4,7 +4,7 @@ names its code (#437).
 
 #440: the scrub knew POSIX paths only. A Windows drive path, the doubled backslashes `str()` of an
 OSError writes, a UNC share and a folder with a space went out whole, in the body and the title.
-#436: sessions were taught `claude-bp-report defect "…"`, and inside double quotes bash runs
+#436: sessions were taught `vbw-report defect "…"`, and inside double quotes bash runs
 backticks and `$(…)`: the report lost exactly the code it quoted. #437: a gate run from a git
 checkout of the plugin filed a public issue under a version that did not name the code it ran.
 """
@@ -23,7 +23,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase
 
-from claude_bestpractice import __version__, defects, hostos
+from vibecode_bestway import __version__, defects, hostos
 
 # The founder's own names, which no report may carry.
 PRIVATE = ("alice", "алиса", "acme", "clients", "billing", "fileserver", "Проекты", "My Project")
@@ -35,8 +35,8 @@ def _os_error(cls, number: int, words: str, *paths: str) -> str:
 
 
 WINDOWS = str(PureWindowsPath(r"C:\Users\alice\clients\acme\billing.py"))
-SPACED = str(PureWindowsPath(r"C:\Users\alice\My Project\.git\claude-bestpractice\sessions\s.json"))
-INSTALLED = r"C:\Users\alice\.claude\plugins\cache\claude-bestpractice\bestpractice\2.25.0"
+SPACED = str(PureWindowsPath(r"C:\Users\alice\My Project\.git\vibecode-bestway\sessions\s.json"))
+INSTALLED = r"C:\Users\alice\.claude\plugins\cache\vibecode-bestway\vibecode-bestway\2.25.0"
 
 LEAKS = (
     f"FileNotFoundError: {WINDOWS}",
@@ -83,12 +83,12 @@ class TestAWindowsPathIsNeverPublished(unittest.TestCase):
                     self.assertNotIn("alice", defects.sanitize(text))
 
     def test_the_plugins_own_frame_is_kept(self):
-        for path in (INSTALLED + r"\lib\claude_bestpractice\store.py",
-                     INSTALLED.replace("\\", "\\\\") + r"\\lib\\claude_bestpractice\\store.py",
-                     INSTALLED.replace("\\", "/") + "/lib/claude_bestpractice/store.py"):
+        for path in (INSTALLED + r"\lib\vibecode_bestway\store.py",
+                     INSTALLED.replace("\\", "\\\\") + r"\\lib\\vibecode_bestway\\store.py",
+                     INSTALLED.replace("\\", "/") + "/lib/vibecode_bestway/store.py"):
             with self.subTest(path=path):
                 clean = defects.sanitize(f"KeyError at {path} line 306")
-                self.assertIn("claude_bestpractice/store.py line 306", clean)
+                self.assertIn("vibecode_bestway/store.py line 306", clean)
                 self.assertNotIn("alice", clean)
         clean = defects.sanitize(f"crashed in {INSTALLED}\\bin\\pre-tool")
         self.assertIn("pre-tool", clean)
@@ -99,15 +99,15 @@ class TestAWindowsPathIsNeverPublished(unittest.TestCase):
         self.assertNotIn(sid, defects.sanitize(f"no record for {sid}"))
 
     def test_ordinary_words_and_links_are_kept(self):
-        for text in ("KeyError: 'artifact_globs'", "the gate refused claude_bestpractice/store.py",
-                     "see https://github.com/avanturer/claude-bestpractice/issues/440 for more",
+        for text in ("KeyError: 'artifact_globs'", "the gate refused vibecode_bestway/store.py",
+                     "see https://github.com/avanturer/vibecode-bestway/issues/440 for more",
                      "ratio 3/4 of runs, a/b test"):
             with self.subTest(text=text):
                 self.assertEqual(text, defects.sanitize(text))
 
 
 class TestEveryFieldPublishedIsScrubbed(unittest.TestCase):
-    """`title` and `body` put `report["gate"]`, free text from `claude-bp-report defect --gate`,
+    """`title` and `body` put `report["gate"]`, free text from `vbw-report defect --gate`,
     into a public issue unscrubbed, beside the fields that were scrubbed. Every field a report
     holds is scrubbed on the way out, through one view, and the two read the report only
     through it."""
@@ -153,9 +153,9 @@ class TestACrashNamesTheFrameAFixTouches(unittest.TestCase):
     def test_a_recursion_names_the_frame_that_repeats(self):
         """A RecursionError's deepest frame is wherever the limit happened to land; the frame
         that repeats is the loop."""
-        tmp = Path(__import__("tempfile").mkdtemp(prefix="claude-bestpractice-origin-"))
+        tmp = Path(__import__("tempfile").mkdtemp(prefix="vibecode-bestway-origin-"))
         self.addCleanup(hostos.remove_tree, tmp)
-        module = tmp / "claude_bestpractice" / "loop.py"
+        module = tmp / "vibecode_bestway" / "loop.py"
         module.parent.mkdir()
         module.write_text(textwrap.dedent("""\
             def leaf(n):
@@ -171,7 +171,7 @@ class TestACrashNamesTheFrameAFixTouches(unittest.TestCase):
         try:
             scope["walk"](0)
         except RecursionError as exc:
-            self.assertEqual("claude_bestpractice/loop.py:7", defects._origin(exc))
+            self.assertEqual("vibecode_bestway/loop.py:7", defects._origin(exc))
         else:
             self.fail("no RecursionError")
 
@@ -179,11 +179,11 @@ class TestACrashNamesTheFrameAFixTouches(unittest.TestCase):
         try:
             defects._shorten(None)  # type: ignore[arg-type]
         except (AttributeError, TypeError) as exc:
-            self.assertTrue(defects._origin(exc).startswith("claude_bestpractice/defects.py:"),
+            self.assertTrue(defects._origin(exc).startswith("vibecode_bestway/defects.py:"),
                             defects._origin(exc))
 
 
-REPORT = BIN / "claude-bp-report"
+REPORT = BIN / "vbw-report"
 SPANS = ("Tokens: `.claude/worktrees/<name>` is the linked tree's path, read by "
          "`worktree_path` after `Path.resolve()`, and `hookio.judged_at` names it; $(id) stays text")
 
@@ -208,7 +208,7 @@ class TestAReportsWordsArriveAsWritten(RepoCase):
     def test_the_heredoc_sessions_are_taught_runs_as_written(self):
         """The instruction itself, through bash: nothing in the words is expanded or run."""
         script = defects.HOW_TO_REPORT.replace(defects.REPORT_PLACEHOLDER, SPANS)
-        proc = subprocess.run(["bash", "-c", script.replace("claude-bp-report", f"'{sys.executable}' '{REPORT}'", 1)],
+        proc = subprocess.run(["bash", "-c", script.replace("vbw-report", f"'{sys.executable}' '{REPORT}'", 1)],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=60)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn(SPANS, [r["error"] for r in defects.load(self.ctx())])
@@ -231,7 +231,7 @@ class TestOneInstructionTeachesTheReport(unittest.TestCase):
                     text = path.read_text(encoding="utf-8")
                 except UnicodeDecodeError:
                     continue
-                if 'claude-bp-report defect "' in text:
+                if 'vbw-report defect "' in text:
                     found.append(str(path.relative_to(REPO_ROOT)))
         self.assertEqual([], found)
 

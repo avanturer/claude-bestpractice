@@ -1,6 +1,6 @@
 ---
 title: A founder's +merge, +release or +migration is spent only by the chat it was said to
-paths: plugin/lib/claude_bestpractice/founder.py,plugin/lib/claude_bestpractice/pullrequest.py,plugin/lib/claude_bestpractice/config.py,plugin/lib/claude_bestpractice/mergecheck.py,plugin/lib/claude_bestpractice/migrate.py,plugin/bin/pre-tool,plugin/bin/evidence-gate
+paths: plugin/lib/vibecode_bestway/founder.py,plugin/lib/vibecode_bestway/pullrequest.py,plugin/lib/vibecode_bestway/config.py,plugin/lib/vibecode_bestway/mergecheck.py,plugin/lib/vibecode_bestway/migrate.py,plugin/bin/pre-tool,plugin/bin/evidence-gate
 date: 2026-12-11
 ---
 

@@ -15,7 +15,7 @@ import unittest
 from helpers import REPO_ROOT
 from test_codex_gates_answer_as_codex_reads import CodexCase
 
-from claude_bestpractice import hookio
+from vibecode_bestway import hookio
 
 STYLE = REPO_ROOT / "plugin" / "output-styles" / "orchestrator.md"
 CODEX_HOOKS = REPO_ROOT / "plugin" / "hooks" / "codex.json"
@@ -48,9 +48,9 @@ class TestTheOrchestratorStyle(unittest.TestCase):
         self.assertTrue(self.meta.get("description"))
 
     def test_its_body_names_every_agent_it_hands_work_to(self):
-        for agent in ("bestpractice:planner", "bestpractice:implementer",
-                      "bestpractice:independent-reviewer",
-                      "bestpractice:web-researcher"):
+        for agent in ("vibecode-bestway:planner", "vibecode-bestway:implementer",
+                      "vibecode-bestway:independent-reviewer",
+                      "vibecode-bestway:web-researcher"):
             self.assertIn(agent, self.body)
 
     def test_every_plugin_agent_it_names_exists(self):

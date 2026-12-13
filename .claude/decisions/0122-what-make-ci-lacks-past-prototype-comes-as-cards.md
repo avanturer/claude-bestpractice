@@ -1,6 +1,6 @@
 ---
 title: What `make ci` lacks of the safety net past prototype comes as cards, once each
-paths: plugin/lib/claude_bestpractice/safetynet.py, plugin/bin/session-start, plugin/bin/claude-bp
+paths: plugin/lib/vibecode_bestway/safetynet.py, plugin/bin/session-start, plugin/bin/vbw
 date: 2026-11-29
 ---
 

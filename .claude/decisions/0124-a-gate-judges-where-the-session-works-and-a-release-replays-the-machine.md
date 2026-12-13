@@ -1,6 +1,6 @@
 ---
 title: A gate judges where the session works, and a release is asked about every call this machine's sessions made
-paths: plugin/bin/pre-tool, plugin/lib/claude_bestpractice/hookio.py, plugin/lib/claude_bestpractice/redact.py, plugin/lib/claude_bestpractice/gitpolicy.py, plugin/lib/claude_bestpractice/shellcmd.py, plugin/lib/claude_bestpractice/defects.py, plugin/bin/claude-bp-report, tools/replay.py, Makefile
+paths: plugin/bin/pre-tool, plugin/lib/vibecode_bestway/hookio.py, plugin/lib/vibecode_bestway/redact.py, plugin/lib/vibecode_bestway/gitpolicy.py, plugin/lib/vibecode_bestway/shellcmd.py, plugin/lib/vibecode_bestway/defects.py, plugin/bin/vbw-report, tools/replay.py, Makefile
 date: 2026-11-29
 ---
 

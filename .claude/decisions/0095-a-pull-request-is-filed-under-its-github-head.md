@@ -1,6 +1,6 @@
 ---
 title: A pull request is filed under its head on GitHub, and a branch gone from the clone settles nothing
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/lib/vibecode_bestway/migrate.py
 date: 2026-11-12
 ---
 

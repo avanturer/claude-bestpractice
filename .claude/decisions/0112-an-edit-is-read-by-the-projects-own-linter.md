@@ -1,6 +1,6 @@
 ---
 title: An edit is read by the project's own linter, on the lines it wrote
-paths: plugin/lib/claude_bestpractice/editcheck.py, plugin/bin/pr-opened, plugin/hooks/hooks.json
+paths: plugin/lib/vibecode_bestway/editcheck.py, plugin/bin/pr-opened, plugin/hooks/hooks.json
 date: 2026-11-22
 ---
 

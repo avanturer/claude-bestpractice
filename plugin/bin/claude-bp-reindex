@@ -1,78 +1,22 @@
 #!/usr/bin/env python3
-"""Drop and rebuild Tier B.
+"""A 3.x name of a command: `claude-bp` is `vbw` and `claude-bp-<x>` is `vbw-<x>` since 4.0.0.
 
-Tier B is mostly derived state: the session registry, leases, caches. That part is dropped,
-and the path is exercised rather than assumed — every store that cannot be rebuilt eventually
-becomes a store nobody dares touch. A few records cannot be rebuilt (`store.CARRIED`, its
-patterns and directories: open items, the repairs ledger, the inbox, the founder's words,
-numbering), so the purge keeps them byte for byte; deleting the directory by hand loses them.
-
-Live sessions are re-registered from nothing but their own next heartbeat, so the
-worst outcome of running this mid-flight is a board that looks empty for one turn.
+Runs its namesake, with its arguments, stdin and exit code, so a line a committed doc or a running
+3.x chat still types keeps working for as long as a repair lives. Every alias is this file.
 """
 
-from __future__ import annotations
-
-import argparse
+import runpy
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
-# An old copy's command runs the newest installed copy's instead, so a chat started
-# before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
-from claude_bestpractice import hostos  # noqa: E402
+# The newest installed copy's alias runs instead, as every command of the plugin does.
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, hookio, sessions, store  # noqa: E402
-from claude_bestpractice.gitctx import resolve_for_cli  # noqa: E402
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Rebuild claude-bestpractice derived state.")
-    # The version the founder is actually running, from the one place that holds it.
-    # `claude-bp-plan --version` printed nothing and exited 2, so a bug report
-    # against this plugin could not state which version it was against (#210).
-    parser.add_argument("--version", action="version", version=__version__)
-    parser.add_argument("--dry-run", action="store_true", help="report without deleting")
-    args = parser.parse_args()
-
-    ctx = resolve_for_cli()
-    root = store.tier_b(ctx)
-
-    before = sessions.load_all(ctx)
-    size = sum(f.stat().st_size for f in root.rglob("*") if hostos.is_file(f)) if hostos.exists(root) else 0
-
-    print(f"repo:    {ctx.worktree_root}")
-    print(f"tier b:  {root}")
-    print(f"holding: {len(before)} session record(s), {size / 1024:.0f}KB")
-
-    if args.dry_run:
-        print("\ndry run: nothing removed")
-        return 0
-
-    carried = store.carried_files(ctx)
-    # One family named once: a clone with forty dead ends on record has forty stamps.
-    stamps = [name for name in carried if name not in store.CARRIED]
-    carried = [name for name in carried if name in store.CARRIED]
-    carried += [f"{len(stamps)} attempt stamp(s)"] if stamps else []
-
-    store.purge_tier_b(ctx)
-    store.ensure_dir(root)
-
-    print("\nrebuilt.")
-
-    print("\nLive sessions re-register on their next hook.")
-    print("Tier A (checkpoints, decisions, plan, attempts, config) is committed and untouched.")
-    if carried:
-        # Named, not merely preserved. "Nothing durable was lost" used to be printed over
-        # the top of deleting every one of these, and a claim that specific is the kind a
-        # founder stops checking.
-        print(f"Kept, because nothing can rebuild them: {', '.join(carried)}")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(hookio.run_cli(main))
+here = Path(__file__).resolve()
+target = here.with_name("vbw" + here.name[len("claude-bp"):])
+sys.argv[0] = str(target)
+runpy.run_path(str(target), run_name="__main__")

@@ -20,7 +20,7 @@ import time
 from helpers import BIN, git, harness_matches, queued, sid
 from test_pullrequest import PRCase
 
-from claude_bestpractice import config, evidence, founder, pullrequest, store
+from vibecode_bestway import config, evidence, founder, pullrequest, store
 
 ASKED = "Merge #48?"
 

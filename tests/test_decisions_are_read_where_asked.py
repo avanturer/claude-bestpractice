@@ -20,7 +20,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, git
 
-from claude_bestpractice import knowledge, mergecheck, rulescope
+from vibecode_bestway import knowledge, mergecheck, rulescope
 
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
@@ -43,7 +43,7 @@ class TestNewRecordsGoOutsideTheRules(DecisionCase):
     def test_a_new_record_is_written_there(self):
         self.write("src/app.py", "x = 1\n")
         self.commit("the app")
-        done = subprocess.run([sys.executable, str(BIN / "claude-bp-knowledge"), "decision",
+        done = subprocess.run([sys.executable, str(BIN / "vbw-knowledge"), "decision",
                                "Keep the importer", "--paths", "src/app.py"],
                               cwd=self.repo, capture_output=True, text=True, timeout=120)
         self.assertEqual(0, done.returncode, done.stderr)
@@ -114,7 +114,7 @@ class TestTheReviewerIsToldWhichRecordsToRead(DecisionCase):
         self.commit("the work")
 
     def brief(self) -> str:
-        return mergecheck.note_a_review(self.ctx(), "bestpractice:independent-reviewer", "a1")
+        return mergecheck.note_a_review(self.ctx(), "vibecode-bestway:independent-reviewer", "a1")
 
     def test_each_record_covering_a_changed_file_is_named_by_number_and_title(self):
         self.a_branch_changing("src/billing/order.py")
@@ -129,7 +129,7 @@ class TestTheReviewerIsToldWhichRecordsToRead(DecisionCase):
 
     def test_another_agent_is_told_nothing_of_them(self):
         self.a_branch_changing("src/billing/order.py")
-        self.assertEqual("", mergecheck.note_a_review(self.ctx(), "bestpractice:implementer", "a1"))
+        self.assertEqual("", mergecheck.note_a_review(self.ctx(), "vibecode-bestway:implementer", "a1"))
 
     def test_it_stays_inside_the_briefs_budget(self):
         for number in range(10, 160):

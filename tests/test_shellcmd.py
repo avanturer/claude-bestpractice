@@ -19,8 +19,8 @@ import uuid
 
 from helpers import BIN, REPO_ROOT, RepoCase
 
-from claude_bestpractice import ci, gitpolicy, pullrequest, shellcmd, vouch
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import ci, gitpolicy, pullrequest, shellcmd, vouch
+from vibecode_bestway.gitctx import resolve
 
 
 def gate_decision(repo: pathlib.Path, command: str) -> str:

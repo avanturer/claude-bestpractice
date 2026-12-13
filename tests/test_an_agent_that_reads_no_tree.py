@@ -12,9 +12,9 @@ from unittest import mock
 from helpers import REPO_ROOT
 from test_subagents import SpawnCase
 
-from claude_bestpractice import subagents
+from vibecode_bestway import subagents
 
-RESEARCHER = "bestpractice:web-researcher"
+RESEARCHER = "vibecode-bestway:web-researcher"
 
 
 class TestOnlyAnAgentThatCannotReadTheTreeReadsNone(SpawnCase):

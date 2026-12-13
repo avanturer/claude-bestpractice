@@ -35,7 +35,7 @@ eleven-second failure was found fourteen minutes later.
 Then `make check-fast`, once, before the push: every cheap check (lint, docs, slop,
 polyglot, knowledge, shipped) and the suite across shards. That is the local gate. The shards
 are the CPUs the 1-minute load average leaves free, never fewer than half of them
-(`tools/run_tests.py`; `CLAUDE_BP_TEST_JOBS` sets the count by hand), and the cores are what
+(`tools/run_tests.py`; `VBW_TEST_JOBS` sets the count by hand), and the cores are what
 bounds it: the suite is a process per hook call, most of each call the interpreter starting and
 importing the library, with no one module to blame.
 
@@ -129,8 +129,8 @@ never reached, the other asserted tolerance that a lower layer was already provi
    hooks over to the new copy (decision 0102). By hand, to have it now:
 
    ```
-   claude plugin marketplace update claude-bestpractice
-   claude plugin update bestpractice@claude-bestpractice --scope project
+   claude plugin marketplace update vibecode-bestway
+   claude plugin update vibecode-bestway@vibecode-bestway --scope project
    ```
 
    `--scope project` is not optional: the enablement is committed in the repository, so
@@ -145,9 +145,9 @@ never reached, the other asserted tolerance that a lower layer was already provi
    which is why it is a step and not a hope.
 
    On a machine that has never had it, `claude plugin install
-   bestpractice@claude-bestpractice --scope project` once; the marketplace and the
+   vibecode-bestway@vibecode-bestway --scope project` once; the marketplace and the
    enablement are already committed in `.claude/settings.json`. The same once on a machine
-   that had it as `claude-bestpractice` before 2.0.0: the marketplace's `renames` map moves
+   that had it as `vibecode-bestway` before 2.0.0: the marketplace's `renames` map moves
    the key, and installs nothing (decision 0029).
 
 ## An optional plugin
@@ -165,7 +165,7 @@ serving it, so an old release always looks fine from the outside — which is ex
 someone stays on a version that cannot push.
 
 So the plugin says it itself. Add the version to `upgrade.KNOWN_BAD` with one line of why,
-and every session running it is told, on the board and in `claude-bp status`. That reaches
+and every session running it is told, on the board and in `vbw status`. That reaches
 the person on the bad version, which release notes never do.
 
 A version belongs there when it **broke something that worked** — not when a later release

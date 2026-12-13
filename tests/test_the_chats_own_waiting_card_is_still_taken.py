@@ -13,7 +13,7 @@ from __future__ import annotations
 from helpers import sid
 from test_another_chats_waiting_card_is_not_taken import NEW_TEST, AnotherChatsCard
 
-from claude_bestpractice import plan
+from vibecode_bestway import plan
 
 
 class TestTheChatsOwnWaitingCardIsTaken(AnotherChatsCard):

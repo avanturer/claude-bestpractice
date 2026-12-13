@@ -1,6 +1,6 @@
 ---
 title: A word names what the chat showed, not only what it opened
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/founder.py, plugin/bin/pre-tool, plugin/bin/prompt-capture, plugin/hooks/hooks.json
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/founder.py, plugin/bin/pre-tool, plugin/bin/prompt-capture, plugin/hooks/hooks.json
 date: 2026-10-17
 ---
 

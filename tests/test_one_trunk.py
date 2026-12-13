@@ -19,7 +19,7 @@ from pathlib import Path
 
 from helpers import RepoCase, add_origin, git
 
-from claude_bestpractice import delivery, gitctx, gitpolicy, options, sessions, worktree
+from vibecode_bestway import delivery, gitctx, gitpolicy, options, sessions, worktree
 
 
 class _Trunks(RepoCase):

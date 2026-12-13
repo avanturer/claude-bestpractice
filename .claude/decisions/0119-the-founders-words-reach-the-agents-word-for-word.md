@@ -1,6 +1,6 @@
 ---
 title: The founder's words reach the agents word for word, and a dialog asks three at most
-paths: plugin/lib/claude_bestpractice/verbatim.py, plugin/bin/prompt-capture, plugin/bin/subagent-brief, plugin/bin/checkpoint, plugin/lib/claude_bestpractice/plan.py, plugin/lib/claude_bestpractice/founder.py, plugin/bin/pre-tool, plugin/skills/founder-defaults/SKILL.md
+paths: plugin/lib/vibecode_bestway/verbatim.py, plugin/bin/prompt-capture, plugin/bin/subagent-brief, plugin/bin/checkpoint, plugin/lib/vibecode_bestway/plan.py, plugin/lib/vibecode_bestway/founder.py, plugin/bin/pre-tool, plugin/skills/founder-defaults/SKILL.md
 date: 2026-11-29
 ---
 

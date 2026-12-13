@@ -19,7 +19,7 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import freeze, hostos, migrate, plan, store
+from vibecode_bestway import freeze, hostos, migrate, plan, store
 
 NEW_SYMBOL = "from app.core import new\n\n\ndef test_new():\n    assert new() == 2\n"
 OLD_BEHAVIOUR = "from app.core import old\n\n\ndef test_old():\n    assert old() == 1\n"
@@ -44,8 +44,8 @@ class FrozenCase(RepoCase):
         self.card = plan.add(self.ctx(), "the new symbol", done_when="new() is 2").id
 
     def freeze_cli(self, *args: str) -> subprocess.CompletedProcess:
-        """`claude-bp freeze`, run as a session runs it."""
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "freeze", *args],
+        """`vbw freeze`, run as a session runs it."""
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "freeze", *args],
                               cwd=str(self.repo), capture_output=True, text=True, timeout=300,
                               env=dict(os.environ))
 
@@ -103,7 +103,7 @@ class TestATestMustFailBeforeTheCode(FrozenCase):
     def test_a_package_a_level_or_two_down_is_the_projects_own(self):
         """fuddy keeps its package at backend/src/fuddy: its new symbol was read as a third-party
         import, and a failing acceptance test there could not be frozen."""
-        root = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        root = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(hostos.remove_tree, root)
         (root / "backend" / "src" / "fuddy" / "scoring").mkdir(parents=True)
         (root / "backend" / "src" / "fuddy" / "scoring" / "formula.py").write_text("", "utf-8")
@@ -216,7 +216,7 @@ class TestNothingIsRefusedAtWrite(FrozenCase):
             self.assertNotEqual("deny", self.hook_decision(proc), rel + proc.stdout)
 
     def test_the_word_and_the_commands_that_took_it_are_gone(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.assertNotIn("refreeze", config.APPROVAL_WORDS)
         for gone in ("refusal", "lift", "restore", "moved", "reached", "amendable"):
@@ -285,13 +285,13 @@ class TestACardWithNoSpecIsToldSo(FrozenCase):
     def test_a_card_with_no_detail_is_named(self):
         self.write("tests/test_new.py", NEW_SYMBOL)
         done = self.frozen("tests/test_new.py")
-        self.assertIn("claude-bp-plan update", done.stdout)
+        self.assertIn("vbw-plan update", done.stdout)
 
     def test_a_card_with_its_spec_is_told_nothing(self):
         self.card = plan.add(self.ctx(), "specced", body="1. new() is 2", done_when="it is").id
         self.write("tests/test_new.py", NEW_SYMBOL)
         done = self.frozen("tests/test_new.py")
-        self.assertNotIn("claude-bp-plan update", done.stdout)
+        self.assertNotIn("vbw-plan update", done.stdout)
 
 
 def _plugin_sources() -> list[Path]:
@@ -300,7 +300,7 @@ def _plugin_sources() -> list[Path]:
     gates = [path for path in sorted((plugin / "bin").iterdir())
              if path.is_file() and not path.suffix
              and path.read_text(encoding="utf-8").startswith("#!/usr/bin/env python")]
-    return [*sorted((plugin / "lib" / "claude_bestpractice").glob("*.py")), *gates]
+    return [*sorted((plugin / "lib" / "vibecode_bestway").glob("*.py")), *gates]
 
 
 def _called(node) -> str:

@@ -1,6 +1,6 @@
 ---
 title: A repair lives 30 days, and a clone past them has its Tier B reset
-paths: plugin/lib/claude_bestpractice/migrate.py,.claude/rules/product.md,plugin/bin/setup
+paths: plugin/lib/vibecode_bestway/migrate.py,.claude/rules/product.md,plugin/bin/setup
 date: 2026-12-02
 ---
 

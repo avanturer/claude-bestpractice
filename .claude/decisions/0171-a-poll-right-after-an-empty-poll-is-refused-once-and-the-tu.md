@@ -1,6 +1,6 @@
 ---
 title: A Poll right after an empty Poll is refused once, and the turn ends instead
-paths: plugin/hooks/bestpractice.ts
+paths: plugin/hooks/vibecode-bestway.ts
 date: 2026-12-02
 ---
 

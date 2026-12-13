@@ -2,7 +2,7 @@
 
 Issue #506. In dovodchik on 05.12 a chat started on 2.29.9 ran `git push` at 11:26 мск. Its
 pre-push hook was 2.29.9's, which ran `make check` in its own shell and then reported the pass
-through `claude-bp-ci record-green`. 2.30.0 landed at 11:41, while that check ran, and since
+through `vbw-ci record-green`. 2.30.0 landed at 11:41, while that check ran, and since
 card 0166 (decision 0184) `record-green` records nothing: 1948 tests passed, the push went
 through, nothing went on record, and `gh pr merge 77` was refused at 12:07 with "the suite has
 not passed on 419aeceb". Only a session start, or the older hook's own push, replaced that hook, so
@@ -10,7 +10,7 @@ every chat open across an update made its next push through the older body and i
 for nothing.
 
 So a hook of ours that another version stamped is replaced before the session's push runs, in the
-repository the push acts in, and the push runs the current body: `claude-bp-ci run --push` runs
+repository the push acts in, and the push runs the current body: `vbw-ci run --push` runs
 the check and records what it watched. A push already running when the update lands is decision
 0184's accepted cost and is not held here: its pass was reported by a second process.
 
@@ -30,7 +30,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, git, make_repo
 
-CLI = BIN / "claude-bp-ci"
+CLI = BIN / "vbw-ci"
 BRANCH = "feat"
 # The version that wrote the hook in the live repository.
 OLDER = "2.29.9"
@@ -41,7 +41,7 @@ def a_hook_from_before_card_0166(version: str = OLDER) -> str:
     covered, runs `make check` in its own shell, then reports the outcome through
     `record-green` or `record-run` with their status swallowed. The program it names is this
     checkout's, as an old copy's hands over to the newest installed one (decision 0102)."""
-    from claude_bestpractice import ci
+    from vibecode_bestway import ci
 
     run = f"{shlex.quote(sys.executable)} {shlex.quote(str(CLI))}"
     return (
@@ -80,21 +80,21 @@ class AChatOpenAcrossAnUpdate(RepoCase):
         self.commit("the push's check")
 
     def hook(self, repo: Path | None = None) -> Path:
-        from claude_bestpractice import ci
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import ci
+        from vibecode_bestway.gitctx import resolve
 
         return ci.hook_path(resolve(repo or self.repo))
 
     def install_current(self, repo: Path | None = None) -> None:
-        """The hook as `claude-bp-ci local` installs it, a founder's hook moved aside and chained."""
+        """The hook as `vbw-ci local` installs it, a founder's hook moved aside and chained."""
         installed = subprocess.run([sys.executable, str(CLI), "local"], capture_output=True,
                                    text=True, cwd=str(repo or self.repo), timeout=180)
         self.assertEqual(0, installed.returncode, installed.stdout + installed.stderr)
 
     def install_older(self, repo: Path | None = None) -> None:
         """The hook a session start of 2.29.9 left in place of ours."""
-        from claude_bestpractice import ci
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import ci
+        from vibecode_bestway.gitctx import resolve
 
         self.install_current(repo)
         self.hook(repo).write_text(a_hook_from_before_card_0166(), encoding="utf-8")
@@ -113,8 +113,8 @@ class AChatOpenAcrossAnUpdate(RepoCase):
         return self.count.read_text().split() if self.count.exists() else []
 
     def assert_current(self, repo: Path | None = None) -> None:
-        from claude_bestpractice import __version__, ci
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import __version__, ci
+        from vibecode_bestway.gitctx import resolve
 
         ctx = resolve(repo or self.repo)
         self.assertEqual(__version__, ci.stamped_version(ctx),
@@ -128,7 +128,7 @@ class TestAPushAfterAnUpdateCountsForTheMerge(AChatOpenAcrossAnUpdate):
     then the push itself through git and its hook, then the merge's question."""
 
     def test_a_chat_outside_the_repository_pushes_after_an_update_and_the_merge_finds_the_pass(self):
-        from claude_bestpractice import mergecheck
+        from vibecode_bestway import mergecheck
 
         self.install_older()
         # The live chat stood in a folder no repository holds and pushed with `cd <tree> &&`.
@@ -176,7 +176,7 @@ class TestOnlyAHookOfOursIsReplaced(AChatOpenAcrossAnUpdate):
     """Criterion 4: the founder's own hook is never touched, and a push installs no hook of ours."""
 
     def test_the_founders_own_hook_is_left_as_it_was_and_ours_in_front_of_it_is_replaced(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         hook = self.hook()
         hook.parent.mkdir(parents=True, exist_ok=True)

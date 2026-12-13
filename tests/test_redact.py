@@ -11,7 +11,7 @@ import unittest
 
 from helpers import RepoCase
 
-from claude_bestpractice import hostos, redact
+from vibecode_bestway import hostos, redact
 
 DRAWN = "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U"
 AT = "@"
@@ -194,7 +194,7 @@ class TestTheScanTakesTimeInProportionToTheText(RepoCase):
         holds most of them, five times over."""
         import inspect
 
-        from claude_bestpractice import secretformats
+        from vibecode_bestway import secretformats
 
         text = inspect.getsource(secretformats) * 5
         started = time.process_time()
@@ -262,7 +262,7 @@ class TestTheWholeCredentialIsTakenOut(unittest.TestCase):
 
 
 class TestWhatFuddysSessionsWereRefusedFor(unittest.TestCase):
-    """Lines fuddy's sessions were refused for, each reported with `claude-bp-report`: ordinary
+    """Lines fuddy's sessions were refused for, each reported with `vbw-report`: ordinary
     code a session had to rename to get written, and the reviewer then named on the merge."""
 
     REFUSED = (

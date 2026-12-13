@@ -1,6 +1,6 @@
 ---
 title: A line that merges is one merge, written so the gate can read it
-paths: plugin/bin/pre-tool, plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/shellcmd.py, plugin/hooks/hooks.json
+paths: plugin/bin/pre-tool, plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/shellcmd.py, plugin/hooks/hooks.json
 date: 2026-10-16
 ---
 

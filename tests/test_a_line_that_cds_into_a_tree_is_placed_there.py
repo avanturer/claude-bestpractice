@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import subprocess
 
-from claude_bestpractice import hookio
+from vibecode_bestway import hookio
 
 from test_a_tree_entered_to_read_files_no_card import EnteredCase
 

@@ -20,7 +20,7 @@ import test_the_state_gate_reads_each_word_where_it_acts as state_gate
 from helpers import session_record_for, sid
 from test_a_cli_is_who_claude_code_says_it_is import RegistryCase
 
-from claude_bestpractice import sessions, shellcmd
+from vibecode_bestway import sessions, shellcmd
 
 STATE = state_gate.STATE
 

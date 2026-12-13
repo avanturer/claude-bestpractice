@@ -28,17 +28,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
-from claude_bestpractice import hostos  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
 import json  # noqa: E402
 import re  # noqa: E402
 
-from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, patch, plan, projectfiles, pullrequest, pwsh, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
-from claude_bestpractice import gitctx  # noqa: E402
-from claude_bestpractice.gitctx import GitError  # noqa: E402
+from vibecode_bestway import ci, config, defects, evidence, formerly, founder, freeze, gitpolicy, hookio, inbox, mergecheck, patch, plan, projectfiles, pullrequest, pwsh, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
+from vibecode_bestway import gitctx  # noqa: E402
+from vibecode_bestway.gitctx import GitError  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
@@ -47,9 +47,9 @@ WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 # from state; decisions 0013, 0141). Guards honest mistakes, not an adversary. Tier A, in each
 # tree and the main checkout, by path from the tree's root:
 GUARDED_TIER_A = {
-    ".claude/claude-bestpractice/config.json": "the gate switches and the suites the founder named",
-    ".claude/claude-bestpractice/slop-budget.json": "the slop ratchet's budget: raised, more passes",
-    ".claude/claude-bestpractice/last-green.json": "an older copy's green record, still read as one",
+    ".claude/vibecode-bestway/config.json": "the gate switches and the suites the founder named",
+    ".claude/vibecode-bestway/slop-budget.json": "the slop ratchet's budget: raised, more passes",
+    ".claude/vibecode-bestway/last-green.json": "an older copy's green record, still read as one",
 }
 PROTECTED_STATE = tuple(GUARDED_TIER_A)
 # And in Tier B, by name under it:
@@ -69,19 +69,19 @@ GUARDED_TIER_B = {
 
 
 # The command whose `profile <name>` switches which gates run (decision 0197), as Claude Code's shell
-# and Windows' launcher name it.
-_PROFILE_SWITCH = frozenset({"claude-bp", "claude-bp.cmd"})
+# and Windows' launcher name it, under its 3.x name too.
+_PROFILE_SWITCH = frozenset({"vbw", "vbw.cmd", formerly.COMMAND, f"{formerly.COMMAND}.cmd"})
 # Its words, for a line the shell reader cannot read whole: a name only as a whole word, so the `2` of
 # `profile 2>&1` and the target of `profile >lite` are no name (card 0229).
-_PROFILE_IN_TEXT = re.compile(r"(?<![\w.-])claude-bp(?:\.cmd)?\s+profile\s+['\"]?([^\s;&|()<>'\"]+)['\"]?(?=$|[\s;&|()<>])")
+_PROFILE_IN_TEXT = re.compile(rf"(?<![\w.-])(?:vbw|{formerly.COMMAND})(?:\.cmd)?\s+profile\s+['\"]?([^\s;&|()<>'\"]+)['\"]?(?=$|[\s;&|()<>])")
 
 
 def profiles_switched(command: str) -> list[str]:
-    """The profile each `claude-bp profile <name>` this line runs switches to, in every shape the
+    """The profile each `vbw profile <name>` this line runs switches to, in every shape the
     shell reader knows: behind `env -u CLAUDECODE` and the other wrappers, in a group, an `if` or a
     subshell, and in a line `bash -c`, `eval` or a substitution runs (`shellcmd.lines_inside`),
     `MAX_DEPTH` lines deep; a line past that, or one the reader cannot read whole, by its words.
-    `claude-bp profile` with no name only prints. Only `config.PROFILES` name a profile, read from the
+    `vbw profile` with no name only prints. Only `config.PROFILES` name a profile, read from the
     words the program receives: `profile 2>&1`, `>out` or `| head` is a look (card 0229, the
     fuddy line refused as "profile 2"). An early refusal of the spellings it can read:
     a name built at run time or a script file is not read here, and the command refuses those
@@ -129,7 +129,7 @@ def _protected_state(relpath: str) -> bool:
         for p in PROTECTED_STATE
     ):
         return True
-    # And an ANCESTOR of anything protected. `rm -rf .claude/claude-bestpractice` names neither a
+    # And an ANCESTOR of anything protected. `rm -rf .claude/vibecode-bestway` names neither a
     # protected file nor a protected directory, and takes every one of them with it —
     # a rule that guards the leaves and not the branch guards nothing.
     return any(p.startswith(rel.rstrip("/") + "/") for p in PROTECTED_STATE)
@@ -175,10 +175,10 @@ _DEEPEST = 32
 # paths). None is a file it writes, and a card about the plugin's records names them (card
 # 0176). `adopt` reads the documents it names and is judged as any program. Redirections are
 # judged apart, as for every command.
-_LEDGER = "claude-bp-plan"
+_LEDGER = "vbw-plan"
 _CARD_VERBS = frozenset({"add", "update", "park", "claim", "done", "pause", "resume", "reopen",
                          "show", "list"})
-# The name a Python goes by, for the ledger run as `python3 …/claude-bp-plan`.
+# The name a Python goes by, for the ledger run as `python3 …/vbw-plan`.
 _PYTHON = re.compile(r"python(?:\d+(?:\.\d+)?)?")
 
 
@@ -212,9 +212,9 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path,
 def _guarded_spelled_in(command: str) -> str:
     """The first guarded file whose name, under this plugin's state folder, the raw line holds."""
     folded = command.casefold()
-    for name in [*GUARDED_TIER_A, *(f"claude-bestpractice/{name}" for name in GUARDED_TIER_B)]:
-        tail = name.rstrip("/").split("claude-bestpractice/", 1)[-1]
-        if f"claude-bestpractice/{tail}".casefold() in folded:
+    for name in [*GUARDED_TIER_A, *(f"vibecode-bestway/{name}" for name in GUARDED_TIER_B)]:
+        tail = name.rstrip("/").split("vibecode-bestway/", 1)[-1]
+        if f"vibecode-bestway/{tail}".casefold() in folded:
             return name
     return ""
 
@@ -330,7 +330,7 @@ def _what_a_copy_writes(run: list, tar_told: bool) -> list | None:
     """The words of a `cp` or a `tar -c` that are not only its sources, which it reads: its
     destination, its archive, its options. None for any other command, and for one that also acts
     on its sources (`cp` linking to them, `tar` deleting them or running a program), whose every
-    word is asked about (card 0186, #510: `cp -a .claude/claude-bestpractice/. <outside>`), as is
+    word is asked about (card 0186, #510: `cp -a .claude/vibecode-bestway/. <outside>`), as is
     every word of a `tar` on a line that sets TAR_OPTIONS (`tar_told`). GNU `cp` reads no
     variable that moves what it writes."""
     program = shellcmd.program_name(run[0].value) if run else ""
@@ -618,7 +618,7 @@ def _writes_a_card(argv: list[str]) -> bool:
     if len(words) > 1 and _PYTHON.fullmatch(shellcmd.program_name(words[0])) \
             and not words[1].startswith("-"):
         words = words[1:]
-    if not words or shellcmd.program_name(words[0]) != _LEDGER:
+    if not words or shellcmd.program_name(words[0]) not in (_LEDGER, formerly.command(_LEDGER)):
         return False
     verb = next((word for word in words[1:] if not word.startswith("-")), "list")
     return verb in _CARD_VERBS
@@ -1065,11 +1065,11 @@ def _cards_only_there(tree, left: list) -> str:
     """Why a removal is refused while `tree` holds cards the main checkout could not take."""
     names = ", ".join(card.name for card in left[:3]) + (f" (+{len(left) - 3})" if len(left) > 3 else "")
     return (
-        f"claude-bestpractice: {tree} holds {len(left)} card(s) the main checkout has no copy "
+        f"vibecode-bestway: {tree} holds {len(left)} card(s) the main checkout has no copy "
         f"of, which `git worktree remove` would delete with the tree's ignored files: {names}. "
         "They could not be carried there: another card holds the number, or the ledger was "
         "busy.\n  For a busy ledger, make the same call again. Otherwise file what the card "
-        "says again with `claude-bp-plan add`, delete this copy, and the tree can go:\n"
+        "says again with `vbw-plan add`, delete this copy, and the tree can go:\n"
         f"  cat {shlex.quote(str(left[0]))}"
     )
 
@@ -1089,16 +1089,16 @@ def _lost_with_it(tree: Path, lost: list[str] | None, detached: bool = False) ->
     which takes no detached tree (#527)."""
     where = shlex.quote(str(tree))
     if lost is None:
-        return (f"claude-bestpractice: git would not list what is ignored in {tree}, so whether "
+        return (f"vibecode-bestway: git would not list what is ignored in {tree}, so whether "
                 "removing it takes files nothing else holds is not known, and the tree is kept. "
                 f"What git says:\n  git -C {where} status --ignored --short")
     shown = ", ".join(lost[:6]) + (f" and {len(lost) - 6} more" if len(lost) > 6 else "")
-    return (f"claude-bestpractice: removing {tree} would take files nothing else holds, which "
+    return (f"vibecode-bestway: removing {tree} would take files nothing else holds, which "
             f"`git worktree remove` deletes without a word, `--force` or not: {shown}. Move "
             "what is worth keeping out of the tree, then remove it, or, the founder agreeing, "
             + (f"`git -C {where} switch -c <name>` to put it on a branch first, as it is on a "
                "detached HEAD, then " if detached else "")
-            + "`claude-bp sweep --salvage <dir>` moves such files of every merged tree nobody is "
+            + "`vbw sweep --salvage <dir>` moves such files of every merged tree nobody is "
             "in to <dir>/<tree>/ and removes those trees; what is left is listed by\n"
             f"  git -C {where} status --ignored --short")
 
@@ -1114,7 +1114,7 @@ def _holds_a_card(ctx, session_id: str, touched: list[str] | None = None) -> boo
     main checkout and then works in its own tree, where it is a second identity with the
     same card.
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     # Any card in `doing` covers any path: what a write beyond its files is, is the Stop
     # gate's drift check to say. So a write passing is no proof the card names it, which is
@@ -1260,7 +1260,7 @@ def remember_refusal(ctx, rec, reason: str) -> None:
 
     The last few because a defect report is filed after the refusal it is about, and often after
     another: #422 and #423 went out quoting a card refusal that came later, the only one the
-    report could see. `claude-bp-report` carries the one its words name (`defects.refusal_meant`).
+    report could see. `vbw-report` carries the one its words name (`defects.refusal_meant`).
     """
     # Under lite no Stop asks about it, and the record is the start's alone (decision 0197).
     if config.profile(ctx) == config.LITE:
@@ -1409,7 +1409,7 @@ def _without_documents(command: str) -> str:
     the segment of its command.
 
     A pattern over the raw text took `echo '<<EOF'` for a heredoc and hid the commands after it,
-    hid `> .claude/claude-bestpractice/config.json` after a real one's operator, and ended one on
+    hid `> .claude/vibecode-bestway/config.json` after a real one's operator, and ended one on
     a delimiter with a space before it, where bash reads on."""
     blank = shellcmd.comments(command)
     for opened, closed, at, after in shellcmd.heredocs(command):
@@ -2126,7 +2126,7 @@ def _replace_older_hooks(command: str, cwd: Path) -> None:
 PUSHES_NEVER = "implementer"
 
 IMPLEMENTER_PUSH_REFUSAL = (
-    "claude-bestpractice: an implementer does not push. Commit on your branch and report the "
+    "vibecode-bestway: an implementer does not push. Commit on your branch and report the "
     "branch and its head commit; the session that started you merges it into its own branch "
     "and pushes once, where the pre-push hook runs the whole check on that tree."
 )
@@ -2147,7 +2147,7 @@ def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
     outside every repository, the first of them in one places the call there.
 
     Read off the shell alone, a session left standing in `/home/user` was outside every rule:
-    `rm <tree>/.claude/claude-bestpractice/failing-suite.json` went through, and a merge with the
+    `rm <tree>/.claude/vibecode-bestway/failing-suite.json` went through, and a merge with the
     GitHub tool was judged by nothing, which is how 2.4.1's own release merged over a red record.
     """
     ti = event.tool_input
@@ -2311,7 +2311,7 @@ def searches(call: Call) -> None:
         if leaked:
             hookio.deny_tool(search.refusal(event.tool_name, leaked) + REFUSAL_IS_YOURS)
         if search.vouched(event.tool_name):
-            hookio.allow_tool("claude-bestpractice: a search through Parallel or Exa, with no "
+            hookio.allow_tool("vibecode-bestway: a search through Parallel or Exa, with no "
                               "credential in it.")
         hookio.emit_silent()
 
@@ -2408,13 +2408,13 @@ def _an_agents_refusal(role: str, tree: Path | None, written: Path, unmade: bool
     """Why a Codex agent may not write `written`: its role writes nothing, its role works in a tree
     of its own that was not made (`unmade`), or it is outside the agent's own `tree`."""
     if unmade:
-        return (f"claude-bestpractice: this {role} works in a tree of its own, and that tree could not "
+        return (f"vibecode-bestway: this {role} works in a tree of its own, and that tree could not "
                 f"be made when it started, so it writes nothing, and this call writes {written}. "
                 "Report that to the session that started you; it makes the change or starts you again.")
     if tree is None:
-        return (f"claude-bestpractice: an {role} writes nothing, and this call writes {written}. "
+        return (f"vibecode-bestway: an {role} writes nothing, and this call writes {written}. "
                 "Report what you found to the session that started you; it makes the change.")
-    return (f"claude-bestpractice: this {role or 'agent'} works in its own tree, {tree}, and this call "
+    return (f"vibecode-bestway: this {role or 'agent'} works in its own tree, {tree}, and this call "
             f"writes {written}, outside it.\n  Pass {tree} as the shell call's workdir and write by "
             "absolute path there; the session that started you merges your branch.")
 
@@ -2511,13 +2511,13 @@ def ceiling(call: Call) -> None:
     if over_ceiling and not escaping:
         deny_for_founder(
             ctx, rec,
-            f"claude-bestpractice: this session has made {rec.tool_calls} tool calls, past the "
+            f"vibecode-bestway: this session has made {rec.tool_calls} tool calls, past the "
             f"ceiling of {cfg.max_tool_calls}. Calls this gate refused are not counted, so "
             "that is work that actually happened.\n"
             "  A long measuring session legitimately runs into thousands of calls. The "
             "ceiling is the config key `max_tool_calls`, and raising it takes one line from "
             f"the founder — `max_tool_calls {cfg.max_tool_calls * 2}` — and then:\n"
-            f"  claude-bp set max_tool_calls {cfg.max_tool_calls * 2}\n"
+            f"  vbw set max_tool_calls {cfg.max_tool_calls * 2}\n"
             "  Otherwise: stop and summarise what is done and what remains."
         )
 
@@ -2651,7 +2651,7 @@ def _refuse_the_unspoken_merge(call: Call, command: str, number: int, here, curr
             found = pullrequest.found_before_the_word(problems)
     deny_for_founder(
         ctx, rec,
-        "claude-bestpractice: "
+        "vibecode-bestway: "
         + (f"{why} No word that covers it arrived in the {waited}." if why else
            "no `+merge` from the founder is on record for this merge, and none "
            f"arrived in the {waited}.")
@@ -2788,7 +2788,7 @@ def entering_a_worktree(call: Call) -> None:
                 _listed_tree(ctx, target) or \
                 _within_dir(target, made_here):
             hookio.allow_tool(
-                "claude-bestpractice: this gate requires a worktree, so entering one needs no "
+                "vibecode-bestway: this gate requires a worktree, so entering one needs no "
                 "further permission. Asking the founder to authorise the move it just "
                 "ordered is the interruption this plugin exists to remove."
             )
@@ -2800,7 +2800,7 @@ def _moved_home_first(call: Call, target: Path | None) -> None:
         home, _why = worktree.bring_home(ctx, target, event.session_id)
         if home is not None:
             deny(ctx, rec,
-                 "claude-bestpractice: Claude Code asks the founder before `EnterWorktree` "
+                 "vibecode-bestway: Claude Code asks the founder before `EnterWorktree` "
                  "takes a path outside .claude/worktrees/, whatever a hook or a permission "
                  f"rule says. This gate moved {target} to {home} with `git worktree move`, "
                  "its branch and uncommitted work with it, where it is entered without "
@@ -2839,7 +2839,7 @@ def _staging_refusal(foreign: list[str], mine: list[str]) -> str:
     shown = ", ".join(foreign[:4]) + (f" (+{len(foreign) - 4} more)" if len(foreign) > 4 else "")
     yours = " ".join(shlex.quote(path) for path in mine[:8]) if mine else ""
     return (
-        f"claude-bestpractice: this stages {len(foreign)} path(s) that are not this "
+        f"vibecode-bestway: this stages {len(foreign)} path(s) that are not this "
         f"session's: {shown}. In a checkout several sessions share, that "
         "is how one commit carries somebody else's unfinished work — it happened in this "
         "repository and was caught by hand, one `reset --soft` from being merged.\n"
@@ -2855,7 +2855,7 @@ def conflict_markers(call: Call) -> None:
     if not call.lite and call.may_write:
         conflicted = gitpolicy.conflict_complaint(proposed_content(event))
         if conflicted:
-            deny(ctx, rec, f"claude-bestpractice: {conflicted}")
+            deny(ctx, rec, f"vibecode-bestway: {conflicted}")
 
 
 def scoped_rule_of_a_new_file(call: Call) -> None:
@@ -2886,7 +2886,7 @@ def promotion_to_production(call: Call) -> None:
             # (decision 0006). Waited for, as `+merge` is (#232).
             deny_for_founder(
                 ctx, rec,
-                "claude-bestpractice: promoting to production is the one action that cannot be "
+                "vibecode-bestway: promoting to production is the one action that cannot be "
                 "undone by re-running it, and no `+release` from the founder is on "
                 "record for it.\n"
                 "  If their last message already says `+release`, do not ask them for it "
@@ -2917,7 +2917,7 @@ def destructive_migration(call: Call) -> None:
                                    event.transcript_path):
                 deny_for_founder(
                     ctx, rec,
-                    "claude-bestpractice: destructive DDL in a migration. This is irreversible "
+                    "vibecode-bestway: destructive DDL in a migration. This is irreversible "
                     "and data-shaped — the tests pass either way and corruption surfaces "
                     "only under production concurrency.\n"
                     "  If their last message already says `+migration`, do not ask them "
@@ -2982,7 +2982,7 @@ def removing_a_tree(call: Call) -> None:
         if _within_dir(gitpolicy.final_directory(command_line, session_cwd) or session_cwd, own):
             deny(
                 ctx, rec,
-                f"claude-bestpractice: this line removes {own}, where this shell stands, and "
+                f"vibecode-bestway: this line removes {own}, where this shell stands, and "
                 "does more besides: the shell would be left in a directory that is gone. Run "
                 "the rest first, then the removal as a command of its own, which this gate "
                 "performs from the main checkout:\n"
@@ -3057,7 +3057,7 @@ def _removed_from_the_main_checkout(call: Call, own: Path) -> None:
         # Not `deny`: this is a success, and a refusal's footer and record on it sent a
         # session to file a defect about a removal that worked (#518).
         hookio.done_instead(
-            f"claude-bestpractice: done — {what}"
+            f"vibecode-bestway: done — {what}"
             f"{carried}\n"
             "  It ran from the main checkout rather than from inside the tree: removing "
             "the directory a shell stands in strands the session in it.\n"
@@ -3066,7 +3066,7 @@ def _removed_from_the_main_checkout(call: Call, own: Path) -> None:
         )
     deny(
         ctx, rec,
-        f"claude-bestpractice: git refused to remove {own}, so it is still there and so "
+        f"vibecode-bestway: git refused to remove {own}, so it is still there and so "
         "is this shell. `git worktree remove` without `--force` will not delete a tree "
         "holding a modified or untracked file.\n"
         f"  git -C {shlex.quote(str(own))} status --porcelain --untracked-files=all\n"
@@ -3147,7 +3147,7 @@ def stranding_the_shell(call: Call) -> None:
             if not _only_looks_around(command_line):
                 deny(
                     ctx, rec,
-                    f"claude-bestpractice: this line acts in {stranded}, which is the shared "
+                    f"vibecode-bestway: this line acts in {stranded}, which is the shared "
                     f"checkout, and this session is isolated in {ctx.worktree_root}.\n"
                     "  A subagent's look around there goes through; what it changes there is "
                     f"another tree's. Run it from {ctx.worktree_root}.\n"
@@ -3156,7 +3156,7 @@ def stranding_the_shell(call: Call) -> None:
         elif stranded is not None:
             deny(
                 ctx, rec,
-                f"claude-bestpractice: this would leave the shell in {stranded}, which is the "
+                f"vibecode-bestway: this would leave the shell in {stranded}, which is the "
                 f"shared checkout, and this session is isolated in {ctx.worktree_root}.\n"
                 "  Claude Code then refuses EVERY later Bash call from there — including the "
                 "`cd` back — and the shell stays unusable until the session restarts. It is "
@@ -3206,11 +3206,11 @@ def switching_the_plugin_off(call: Call) -> None:
             if _disables_the_plugin(ctx, path, proposed_content(event)) and asking != "off":
                 deny(
                     ctx, rec,
-                    "claude-bestpractice: that write switches this plugin off for the project, "
+                    "vibecode-bestway: that write switches this plugin off for the project, "
                     "and a gate the gated party can switch off is a suggestion.\n"
                     "  It is the founder's to throw, and they have two ways: this same edit "
                     "made by them rather than by a session, or one line from them — "
-                    "`enabled off` — and then: claude-bp set enabled off\n"
+                    "`enabled off` — and then: vbw set enabled off\n"
                     "  Either one stands the whole plugin down on the next tool call, with no "
                     "restart. Do not work around this by editing the file another way."
                 )
@@ -3234,11 +3234,11 @@ def push_to_the_trunk(call: Call) -> None:
         if written:
             deny(
                 ctx, rec,
-                f"claude-bestpractice: this pushes straight to `{written}`, the trunk. Work "
+                f"vibecode-bestway: this pushes straight to `{written}`, the trunk. Work "
                 "reaches the trunk through a pull request the founder has accepted: a push "
                 "there is a merge nobody was asked about and no check was run for.\n"
                 "  Push your own branch and open a pull request for it:\n"
-                "  claude-bp-ship --pr\n"
+                "  vbw-ship --pr\n"
                 + config.switch_advice("protect_trunk", False)
             )
 
@@ -3264,11 +3264,11 @@ def the_push_gates_verbs(call: Call) -> None:
         if unasked:
             deny_for_founder(
                 ctx, rec,
-                f"claude-bestpractice: the founder has not asked for profile {unasked[0]}. The "
+                f"vibecode-bestway: the founder has not asked for profile {unasked[0]}. The "
                 "profile decides which gates run, so it is the founder's to switch, not this "
                 "session's, whatever the line strips from its environment.\n"
                 f"  Ask them, and one line back is enough: `profile {unasked[0]}`. Then run "
-                f"`claude-bp profile {unasked[0]}`."
+                f"`vbw profile {unasked[0]}`."
             )
         if "push" in str(ti.get("command", "")):
             _replace_older_hooks(str(ti.get("command", "")), session_cwd)
@@ -3281,7 +3281,7 @@ def the_plugins_state(call: Call) -> None:
     # A gate whose settings the gated party may rewrite is a suggestion: `config.json` names the
     # Stop gate's evidence command, and one Write of `{"test_command": ["true"]}` bought a green
     # finish and erased the red ledger. Refused rather than ignored: the founder edits it by hand
-    # or with `claude-bp ci`.
+    # or with `vbw ci`.
     # Absolute first, because the git common directory is usually outside our tree and
     # `writing_now` holds only paths inside it.
     for guarded in _protected_absolute(ctx):
@@ -3289,7 +3289,7 @@ def the_plugins_state(call: Call) -> None:
             if path == guarded or guarded in path.parents or path in guarded.parents:
                 deny_for_founder(
                     ctx, rec,
-                    f"claude-bestpractice: {path} is the plugin's own enforcement state — "
+                    f"vibecode-bestway: {path} is the plugin's own enforcement state — "
                     "session records, the baseline the diff is measured from, and the "
                     "block counter the Stop gate reads.\n"
                     "  Editing it is how a blocked turn gets ended without doing the "
@@ -3304,7 +3304,7 @@ def the_plugins_state(call: Call) -> None:
         if founder.writes_the_record(path, event.transcript_path):
             deny_for_founder(
                 ctx, rec,
-                f"claude-bestpractice: {path} is the harness's record of this "
+                f"vibecode-bestway: {path} is the harness's record of this "
                 "conversation. The founder's own words are read back from it, so no "
                 "session writes it.\n"
                 "  If a gate is wrong, say so to the founder — do not rewrite what it reads."
@@ -3323,11 +3323,11 @@ def the_plugins_state_named(call: Call) -> None:
     if named:
         deny(
             ctx, rec,
-            f"claude-bestpractice: this line names `{named}`, which is this plugin's "
+            f"vibecode-bestway: this line names `{named}`, which is this plugin's "
             "own enforcement state, in a command that is not a plain read. The session "
             "a gate judges does not write what the gate reads.\n"
-            "  To look at it: `cat`, `ls`, or `claude-bp status`. To change a switch: "
-            "`claude-bp set <key> <value>`, which needs the founder to have asked.\n"
+            "  To look at it: `cat`, `ls`, or `vbw status`. To change a switch: "
+            "`vbw set <key> <value>`, which needs the founder to have asked.\n"
             "  If the line changes nothing there, read the state in a command of its "
             "own and run the rest without naming it."
         )
@@ -3343,15 +3343,15 @@ def protected_paths(call: Call) -> None:
     if protected:
         deny_for_founder(
             ctx, rec,
-            f"claude-bestpractice: {protected[0]} is the plugin's own enforcement state, and the "
+            f"vibecode-bestway: {protected[0]} is the plugin's own enforcement state, and the "
             "session being enforced does not get to edit it — pointing `test_command` at "
             "`true` would buy a green finish and erase the record of the real failure.\n"
-            "Change a gate switch with `claude-bp set <key> <value>`, which needs the "
+            "Change a gate switch with `vbw set <key> <value>`, which needs the "
             "founder to have asked for it in their own words. `test_command` is not one "
             "of those: no command sets it, it is detected from the project, and where "
             "detection is wrong the founder edits this file themselves — so ask them "
             "rather than looking for a command. Everything else under "
-            ".claude/claude-bestpractice/ is yours to write."
+            ".claude/vibecode-bestway/ is yours to write."
         )
 
 
@@ -3389,7 +3389,7 @@ def _credential_refusal(scanned: str, grammar: str | None, hits: list[str]) -> s
         for name, number, excerpt in redact.locate(scanned, grammar)[:5]
     )
     return (
-        f"claude-bestpractice: refusing this write — it contains what looks like a credential "
+        f"vibecode-bestway: refusing this write — it contains what looks like a credential "
         f"({', '.join(hits)}).\n{where}\n"
         "Put it in an environment variable and reference it. Post-hoc cleanup does "
         "not work: the value is already on disk and in the transcript, which "
@@ -3429,7 +3429,7 @@ def a_second_ledger(call: Call) -> None:
     # that merely QUOTES a checkbox is not a registry, and this refuses rather than
     # warns, so a false positive costs the founder a document they meant to write.
     if event.tool_name in WRITE_TOOLS and absolute:
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         duplicate = migrate.second_ledger(ctx, absolute[0], proposed_content(event))
         if duplicate:
@@ -3474,7 +3474,7 @@ def leases(call: Call) -> None:
             )
             deny(
                 ctx, rec,
-                f"claude-bestpractice: session {sessions.called(ctx, owner)}{where} is editing "
+                f"vibecode-bestway: session {sessions.called(ctx, owner)}{where} is editing "
                 f"{touched[0]} "
                 "right now, in this same worktree. Work on something else, or coordinate "
                 "before touching this file — whoever writes second wins silently and "
@@ -3524,9 +3524,9 @@ def claim_and_note(call: Call) -> None:
             card = plan.claim_for(ctx, event.session_id, str(event.raw.get("session_id") or ""),
                                   rec.task_statement, to_claim)
             if card is not None:
-                noted.append(f"claude-bestpractice: {', '.join(to_claim) or 'this work'} is on "
+                noted.append(f"vibecode-bestway: {', '.join(to_claim) or 'this work'} is on "
                              f"card {card.id} (\"{plan.shorten(card.title, 80)}\"), claimed for this session; "
-                             f"`claude-bp-plan update {card.id}` says it better.")
+                             f"`vbw-plan update {card.id}` says it better.")
     # The card this session holds says the file, beside the files it named, so a sibling reading
     # it is told every file in flight (`plan.note_written`). Not a shell line's: its redirects
     # are logs and build output as often as code. A card that cannot be written refuses nothing.
@@ -3559,7 +3559,7 @@ def vouch_and_say(call: Call) -> None:
     if vouched and not event.raw.get(servers.SERVED_BY):
         hookio.allow_tool(vouched, context=context, updated_input=told)
     if told:
-        hookio.allow_tool("claude-bestpractice: the plugin's own command, told its session.",
+        hookio.allow_tool("vibecode-bestway: the plugin's own command, told its session.",
                           context=context, updated_input=told)
     if context:
         hookio.emit_context("PreToolUse", context)
@@ -3571,7 +3571,7 @@ def _told_its_session(call: Call) -> dict | None:
     """Under Codex, a line that runs only the plugin's own CLIs, rewritten to set the session it
     runs for (`hookio.told_its_session`); None for every other call, and under Claude Code.
 
-    Codex puts no session on a shell call's environment, so a card `claude-bp-plan` filed there
+    Codex puts no session on a shell call's environment, so a card `vbw-plan` filed there
     was nobody's, and a claim stood for no session the board knows.
     """
     line = str(call.ti.get("command", ""))
@@ -3642,7 +3642,7 @@ def answer_the_request(call: Call) -> None:
     if event.tool_name != "Bash" or event.raw.get(servers.SERVED_BY):
         return
     # Codex on Windows runs the PowerShell line it asks about: the vouch reads it word for word as
-    # PowerShell does, `& "<bin>\\claude-bp-plan.cmd"` and `Set-Location` included, or the call and the escalation it asks for read differently.
+    # PowerShell does, `& "<bin>\\vbw-plan.cmd"` and `Set-Location` included, or the call and the escalation it asks for read differently.
     read = pwsh.word_for_word if pwsh.speaks(event.cwd, event.transcript_path) else str
     line = read(_without_its_session(call, str(call.ti.get("command", "")), read))
     call.escalation = vouch.for_bash(

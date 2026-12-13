@@ -1,6 +1,6 @@
 ---
 title: A session's CLI is the one Claude Code names, and its registry says which conversation it holds
-paths: plugin/lib/claude_bestpractice/claude_process.py, plugin/lib/claude_bestpractice/sessions.py, plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/hookio.py, plugin/bin/claude-bp-doctor
+paths: plugin/lib/vibecode_bestway/claude_process.py, plugin/lib/vibecode_bestway/sessions.py, plugin/lib/vibecode_bestway/worktree.py, plugin/lib/vibecode_bestway/hookio.py, plugin/bin/vbw-doctor
 date: 2026-11-30
 ---
 

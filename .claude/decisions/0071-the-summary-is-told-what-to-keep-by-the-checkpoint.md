@@ -1,6 +1,6 @@
 ---
 title: The compaction summary is told what to keep by the hook that saves the window
-paths: plugin/bin/checkpoint, plugin/lib/claude_bestpractice/hookio.py, plugin/hooks/bestpractice.ts
+paths: plugin/bin/checkpoint, plugin/lib/vibecode_bestway/hookio.py, plugin/hooks/vibecode-bestway.ts
 date: 2026-11-06
 ---
 

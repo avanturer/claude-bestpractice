@@ -22,7 +22,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, gate_module
 
-from claude_bestpractice import claude_process, hostos, sessions, store, worktree
+from vibecode_bestway import claude_process, hostos, sessions, store, worktree
 
 
 def on_windows():
@@ -49,7 +49,7 @@ class TestAFileAReaderHoldsIsWaitedFor(unittest.TestCase):
     met a sibling's read on any busy machine and the gate crashed."""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-hostos-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-hostos-"))
         self.addCleanup(lambda: hostos.remove_tree(self.tmp))
         self.path = self.tmp / "record.json"
         self.path.write_text("old", encoding="utf-8")
@@ -163,7 +163,7 @@ class TestOnePidProbe(unittest.TestCase):
         self.assertFalse(hostos.pid_alive(-1))
 
     def lock_held_by(self, pid: int) -> Path:
-        tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-lock-"))
+        tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-lock-"))
         self.addCleanup(lambda: hostos.remove_tree(tmp))
         lock = tmp / "x.lock"
         lock.write_text(json.dumps({"pid": pid, "identity": store.lock_identity()}))
@@ -176,7 +176,7 @@ def doctor():
     import importlib.util
     import sys
 
-    loader = importlib.machinery.SourceFileLoader("doctor_on_windows", str(BIN / "claude-bp-doctor"))
+    loader = importlib.machinery.SourceFileLoader("doctor_on_windows", str(BIN / "vbw-doctor"))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     sys.modules[loader.name] = module
     loader.exec_module(module)
@@ -200,7 +200,7 @@ class TestTheDoctorsSandboxIsWindowsToo(unittest.TestCase):
 
     def setUp(self) -> None:
         self.doctor = doctor()
-        self.home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-doctor-home-"))
+        self.home = Path(tempfile.mkdtemp(prefix="vibecode-bestway-doctor-home-"))
         self.addCleanup(lambda: hostos.remove_tree(self.home))
 
     def test_gate_env_keeps_windows_variables(self):
@@ -215,7 +215,7 @@ class TestTheDoctorsSandboxIsWindowsToo(unittest.TestCase):
 
     def test_the_suite_sandbox_names_the_same_homes(self):
         """`tests/helpers.py` sets its sandbox through the same function."""
-        test_home = os.environ["CLAUDE_BP_TEST_HOME"]
+        test_home = os.environ["VBW_TEST_HOME"]
         for name in ("HOME", "USERPROFILE"):
             self.assertEqual(test_home, os.environ[name])
         self.assertTrue(os.environ["APPDATA"].startswith(test_home))
@@ -285,9 +285,9 @@ class TestTheSandboxCarriesOnlyWhatAProgramNeedsToStart(unittest.TestCase):
         self.assertNotIn("Git_Dir", env)
 
     def test_what_the_caller_keeps_is_carried_and_nothing_beside_it(self):
-        env = hostos.sandbox_env(self.HOME, keep=("CLAUDE_BP_", "GH_HOST"),
-                                 base={**self.FOUNDERS, "CLAUDE_BP_X": "1"})
-        self.assertEqual("1", env["CLAUDE_BP_X"])
+        env = hostos.sandbox_env(self.HOME, keep=("VBW_", "GH_HOST"),
+                                 base={**self.FOUNDERS, "VBW_X": "1"})
+        self.assertEqual("1", env["VBW_X"])
         self.assertEqual("ghe.example", env["GH_HOST"])
         for name in ("GH_CONFIG_DIR", "CLAUDE_CODE_SESSION_ID", "GIT_DIR"):
             self.assertNotIn(name, env)
@@ -448,7 +448,7 @@ class TestEveryPlatformCallIsInOneModule(unittest.TestCase):
             if calls:
                 found[str(path.relative_to(REPO_ROOT))] = calls
         self.maxDiff = None
-        self.assertEqual({}, found, "use claude_bestpractice.hostos instead")
+        self.assertEqual({}, found, "use vibecode_bestway.hostos instead")
 
     def test_the_sweep_sees_each_form(self):
         source = ("import os, ctypes\nfrom pathlib import Path\nos.replace(a, b)\nos.kill(1, 0)\n"

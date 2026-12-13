@@ -99,7 +99,7 @@ session's baseline commit; and a one-line health footer. Fenced as data with a p
 
 **Substrate.** Tier A file-per-artifact with directory-encoded lifecycle, committed but for the ledger; Tier B in the git
 common directory with atomic writes, `O_EXCL` locks, TTL leases and a reaper. Plus
-`claude-bp-reindex` as a tested command.
+`vbw-reindex` as a tested command.
 
 **Policy floor.** Managed settings carrying: the deny set for self-tamper paths, the sandbox with
 `failIfUnavailable`, the nag suppression, auto-memory off, spawn-depth and concurrency fuses, and the
@@ -121,7 +121,7 @@ worktrees.
 **4. The knowledge layer.** ✅ Four always-on files under 10,400 bytes, with `entities.yaml` as the
 centrepiece and its `code:` anchor checked against the tree, so a rename fails validation instead of
 leaving the layer describing a ghost.
-Records are written with `claude-bp-knowledge decision`; auto-drafting them was built and cut (card 0104).
+Records are written with `vbw-knowledge decision`; auto-drafting them was built and cut (card 0104).
 
 **5. Provenance staleness.** ✅ Every claim carries `subject_paths[]` with git **blob** hashes, not
 mtimes — creating a worktree or switching branches resets every mtime in the tree, which this

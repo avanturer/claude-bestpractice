@@ -34,8 +34,8 @@ from pathlib import Path
 
 from helpers import a_transcript, add_origin, git, session_record_for, sid, turn
 
-from claude_bestpractice import plan, sessions, store
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import plan, sessions, store
+from vibecode_bestway.gitctx import resolve
 
 from test_bookkeeping_never_interrupts_a_turn import BookkeepingCase
 from test_gates import GateCase
@@ -44,7 +44,7 @@ DAY = 86400.0
 
 # What the dovodchik tree held, untracked, since 30.11: a test under .claude/, which the Stop
 # judges (a test is never exempt), and a source file of the project.
-LEFT_UNDER_CLAUDE = ".claude/claude-bestpractice/amend0002/test_chat_limits.py"
+LEFT_UNDER_CLAUDE = ".claude/vibecode-bestway/amend0002/test_chat_limits.py"
 LEFT_IN_THE_PROJECT = "scratch/pay_test_card.py"
 LEFT = (LEFT_UNDER_CLAUDE, LEFT_IN_THE_PROJECT)
 # Written half an hour ago by the tree's own session: after the chat started, before it came.

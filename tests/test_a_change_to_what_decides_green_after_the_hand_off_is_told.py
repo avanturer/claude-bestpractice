@@ -9,7 +9,7 @@ import time
 
 from test_pullrequest import HandOffCase
 
-from claude_bestpractice import evidence, pullrequest
+from vibecode_bestway import evidence, pullrequest
 
 
 class TestAChangeToWhatDecidesGreenAfterTheHandOff(HandOffCase):

@@ -1,6 +1,6 @@
 ---
 title: A question about a path never raises, and the founder's word is waited for one way
-paths: plugin/lib/claude_bestpractice/hostos.py,plugin/lib/claude_bestpractice/founder.py,plugin/lib/claude_bestpractice/config.py,plugin/lib/claude_bestpractice/freeze.py
+paths: plugin/lib/vibecode_bestway/hostos.py,plugin/lib/vibecode_bestway/founder.py,plugin/lib/vibecode_bestway/config.py,plugin/lib/vibecode_bestway/freeze.py
 date: 2026-12-01
 ---
 

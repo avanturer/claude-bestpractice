@@ -11,7 +11,7 @@ import json
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import sessions
+from vibecode_bestway import sessions
 
 
 class TestTheMainCheckoutIsBroughtUp(RepoCase):
@@ -26,7 +26,7 @@ class TestTheMainCheckoutIsBroughtUp(RepoCase):
         self.trunk = git(["rev-parse", "origin/main"], self.repo).strip()
 
     def start(self, session_id: str = "s1", cwd=None) -> str:
-        """What the start said, and what it kept for `claude-bp status` (card 0101)."""
+        """What the start said, and what it kept for `vbw status` (card 0101)."""
         proc = self.run_hook("session-start", {"session_id": session_id,
                                                "hook_event_name": "SessionStart"}, cwd=cwd)
         said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]

@@ -9,7 +9,7 @@ import unittest
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import knowledge
+from vibecode_bestway import knowledge
 
 GOOD_PRODUCT = """# Product
 
@@ -266,7 +266,7 @@ class TestSubagentBrief(KnowledgeCase):
 class TestCli(KnowledgeCase):
     def run_cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-knowledge"), *args],
+            [sys.executable, str(BIN / "vbw-knowledge"), *args],
             capture_output=True,
             text=True,
             cwd=str(self.repo),
@@ -347,7 +347,7 @@ class TestEveryAgentIsToldHowToDelegate(KnowledgeCase):
 
         line = gate_module("subagent-brief").DELEGATION
         self.seed()
-        for kind in ("Explore", "Plan", "general-purpose", "bestpractice:implementer", "fork"):
+        for kind in ("Explore", "Plan", "general-purpose", "vibecode-bestway:implementer", "fork"):
             with self.subTest(kind):
                 said = self.brief(kind)
                 self.assertTrue(said.startswith(line + "\n"), said[:300])
@@ -357,14 +357,14 @@ class TestEveryAgentIsToldHowToDelegate(KnowledgeCase):
 
         line = gate_module("subagent-brief").DELEGATION
         for words in ("cannot answer by reading", "one agent per stream of work",
-                      "bestpractice:implementer", "Explore"):
+                      "vibecode-bestway:implementer", "Explore"):
             self.assertIn(words, line)
         self.assertNotIn("\n", line)
 
     def test_it_takes_its_share_of_the_briefs_budget_rather_than_adding_to_it(self):
         from helpers import gate_module
 
-        from claude_bestpractice import hookio
+        from vibecode_bestway import hookio
 
         budget = gate_module("subagent-brief").BRIEF_CHAR_BUDGET
         many = "\n".join(f"- Not a thing number {n} that this product deliberately skips" for n in range(80))
@@ -442,13 +442,13 @@ class TestASubagentIsNotBriefedWithATemplate(RepoCase):
     """
 
     def test_an_unanswered_section_is_not_injected(self):
-        from claude_bestpractice import knowledge, onboard
+        from vibecode_bestway import knowledge, onboard
 
         onboard.write(self.ctx())
         self.assertEqual("", knowledge.subagent_brief(self.ctx()).strip())
 
     def test_an_answered_section_is_injected_verbatim(self):
-        from claude_bestpractice import knowledge, onboard
+        from vibecode_bestway import knowledge, onboard
 
         onboard.write(self.ctx())
         path = self.repo / knowledge.RULES_DIR / knowledge.PRODUCT
@@ -465,7 +465,7 @@ class TestASubagentIsNotBriefedWithATemplate(RepoCase):
 
     def test_the_counter_and_the_brief_agree_on_what_a_placeholder_is(self):
         """Two patterns for one concept is how they drift apart."""
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.assertEqual(1, knowledge.placeholders("<ANSWER THIS. Who is it for?>"))
         self.assertTrue(knowledge.unanswered_only("- <a second one>\n- <a third one>\n"))
@@ -484,7 +484,7 @@ class TestADecisionIsRetiredNotRewritten(RepoCase):
     """
 
     def decide(self, number: int, paths: str, supersedes: str = "") -> None:
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         body = ["---", f"title: policy {number}", f"paths: {paths}"]
         if supersedes:
@@ -495,12 +495,12 @@ class TestADecisionIsRetiredNotRewritten(RepoCase):
         path.write_text("\n".join(body), encoding="utf-8")
 
     def live(self) -> list[str]:
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         return [n for n, _, _ in knowledge.live_decisions(self.ctx())]
 
     def test_a_retired_decision_leaves_the_context_but_not_the_disk(self):
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.decide(1, "release.py")
         self.decide(2, "release.py", supersedes="0001")
@@ -517,7 +517,7 @@ class TestADecisionIsRetiredNotRewritten(RepoCase):
         self.assertEqual(["0003"], self.live())
 
     def test_a_supersedes_pointing_nowhere_is_reported(self):
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.decide(1, "release.py", supersedes="0042")
         problems = " ".join(str(p) for p in knowledge.validate_decisions(self.ctx()))
@@ -526,7 +526,7 @@ class TestADecisionIsRetiredNotRewritten(RepoCase):
     def test_a_quoted_number_retires_what_it_names(self):
         """YAML habit writes `supersedes: "0001"`, and read with its quotes it retired
         nothing — this repository's own 0004 and 0018 among the records it failed."""
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.decide(1, "release.py")
         self.decide(2, "ci/publish.yml")
@@ -538,7 +538,7 @@ class TestADecisionIsRetiredNotRewritten(RepoCase):
     def test_a_supersedes_that_names_no_number_is_reported(self):
         """It retires nothing, and said nothing about it: the record read as a retirement
         to anyone who looked, and to the index as none."""
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.decide(1, "release.py")
         self.decide(2, "release.py", supersedes="the old release policy")
@@ -547,14 +547,14 @@ class TestADecisionIsRetiredNotRewritten(RepoCase):
         self.assertEqual(["0001", "0002"], self.live())
 
     def test_a_record_naming_itself_is_reported(self):
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.decide(1, "release.py", supersedes="0001")
         problems = " ".join(str(p) for p in knowledge.validate_decisions(self.ctx()))
         self.assertIn("names itself", problems)
 
     def test_the_collision_a_founder_needs_to_see(self):
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.decide(1, "release.py")
         self.decide(2, "docs/guide.md")
@@ -563,7 +563,7 @@ class TestADecisionIsRetiredNotRewritten(RepoCase):
 
     def test_a_retired_record_no_longer_collides(self):
         """Otherwise every new policy would be flagged against the ones it replaced."""
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.decide(1, "release.py")
         self.decide(2, "release.py", supersedes="0001")

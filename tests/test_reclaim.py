@@ -13,7 +13,7 @@ import unittest
 
 from helpers import RepoCase, session_record_for, sid
 
-from claude_bestpractice import plan, sessions, store
+from vibecode_bestway import plan, sessions, store
 
 
 class RestartCase(RepoCase):

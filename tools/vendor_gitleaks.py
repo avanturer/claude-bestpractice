@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make `plugin/lib/claude_bestpractice/secretformats.py` from gitleaks' default config.
+"""Make `plugin/lib/vibecode_bestway/secretformats.py` from gitleaks' default config.
 
     curl -sSfLo /tmp/gitleaks.toml \
       https://raw.githubusercontent.com/gitleaks/gitleaks/<commit>/config/gitleaks.toml
@@ -26,7 +26,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "plugin" / "lib" / "claude_bestpractice" / "secretformats.py"
+OUT = ROOT / "plugin" / "lib" / "vibecode_bestway" / "secretformats.py"
 UPSTREAM = "gitleaks/gitleaks"
 
 # The operator group gitleaks' `GenerateSemiGenericRegex` puts between a keyword and its value:

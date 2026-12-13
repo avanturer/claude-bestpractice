@@ -1,6 +1,6 @@
 ---
 title: Windows is answered in one module, and only a release files a defect
-paths: plugin/lib/claude_bestpractice/hostos.py,plugin/lib/claude_bestpractice/store.py,plugin/lib/claude_bestpractice/sessions.py,plugin/lib/claude_bestpractice/worktree.py,plugin/lib/claude_bestpractice/defects.py,plugin/bin/claude-bp-report,plugin/bin/claude-bp-doctor
+paths: plugin/lib/vibecode_bestway/hostos.py,plugin/lib/vibecode_bestway/store.py,plugin/lib/vibecode_bestway/sessions.py,plugin/lib/vibecode_bestway/worktree.py,plugin/lib/vibecode_bestway/defects.py,plugin/bin/vbw-report,plugin/bin/vbw-doctor
 date: 2026-11-30
 ---
 

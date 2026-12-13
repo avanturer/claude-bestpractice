@@ -1,5 +1,5 @@
 {
-  "description": "claude-bestpractice gates for Codex. Every command passes --host=codex; Claude Code reads hooks.json, never this file. Why each entry: .claude/rules/codex-json.md.",
+  "description": "vibecode-bestway gates for Codex. Every command passes --host=codex; Claude Code reads hooks.json, never this file. Why each entry: .claude/rules/codex-json.md.",
   "hooks": {
     "SessionStart": [
       {
@@ -9,7 +9,7 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/session-start\" --host=codex",
             "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/session-start.cmd\" --host=codex",
             "timeout": 30,
-            "statusMessage": "claude-bestpractice: session board",
+            "statusMessage": "vibecode-bestway: session board",
             "additionalContextLimit": 5000
           }
         ]
@@ -87,7 +87,7 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/subagent-brief\" --host=codex",
             "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/subagent-brief.cmd\" --host=codex",
             "timeout": 60,
-            "statusMessage": "claude-bestpractice: agent brief"
+            "statusMessage": "vibecode-bestway: agent brief"
           }
         ]
       }
@@ -112,7 +112,7 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/checkpoint\" --host=codex",
             "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/checkpoint.cmd\" --host=codex",
             "timeout": 60,
-            "statusMessage": "claude-bestpractice: checkpoint"
+            "statusMessage": "vibecode-bestway: checkpoint"
           }
         ]
       }
@@ -125,7 +125,7 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/evidence-gate\" --host=codex",
             "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/bin/evidence-gate.cmd\" --host=codex",
             "timeout": 3600,
-            "statusMessage": "claude-bestpractice: verifying"
+            "statusMessage": "vibecode-bestway: verifying"
           }
         ]
       }

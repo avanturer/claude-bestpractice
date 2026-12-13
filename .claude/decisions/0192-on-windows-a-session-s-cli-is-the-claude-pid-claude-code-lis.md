@@ -1,6 +1,6 @@
 ---
 title: On Windows a session's CLI is the CLAUDE_PID Claude Code lists under its conversation
-paths: plugin/lib/claude_bestpractice/claude_process.py,plugin/lib/claude_bestpractice/hostos.py
+paths: plugin/lib/vibecode_bestway/claude_process.py,plugin/lib/vibecode_bestway/hostos.py
 date: 2026-12-06
 ---
 

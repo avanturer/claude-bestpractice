@@ -29,7 +29,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, make_repo, stub_program
 
-from claude_bestpractice import sessions
+from vibecode_bestway import sessions
 
 HOUR = 3600.0
 # A field the fixture leaves out of a job's state.
@@ -84,7 +84,7 @@ def a_job(config: Path, short: str, cwd, **fields) -> Path:
 
 def background():
     """The module the card adds."""
-    return importlib.import_module("claude_bestpractice.background")
+    return importlib.import_module("vibecode_bestway.background")
 
 
 class JobsCase(RepoCase):
@@ -292,7 +292,7 @@ class ClaudeCase(JobsCase):
         return bool(condition())
 
     def sweep(self, cwd=None) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "sweep"],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "sweep"],
                               cwd=str(cwd or self.repo), env=self.env, capture_output=True,
                               text=True, timeout=180)
 
@@ -313,7 +313,7 @@ class ClaudeCase(JobsCase):
 
 
 class TestTheSweepRemovesThemAndSaysSo(ClaudeCase):
-    """`claude-bp sweep`: each finished session asked for by `claude rm <id>`, one line each."""
+    """`vbw sweep`: each finished session asked for by `claude rm <id>`, one line each."""
 
     def setUp(self) -> None:
         super().setUp()

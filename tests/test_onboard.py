@@ -11,7 +11,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, a_tree_halfway_made
 
-from claude_bestpractice import hostos, knowledge, onboard
+from vibecode_bestway import hostos, knowledge, onboard
 
 SLOP = REPO_ROOT / "tools" / "check_slop.py"
 
@@ -104,7 +104,7 @@ class TestWriting(RepoCase):
         self.assertIn("3 source files", (self.repo / knowledge.RULES_DIR / knowledge.PRODUCT).read_text())
 
     def test_force_never_takes_an_answer(self):
-        """`claude-bp init` said "use --force to regenerate", and `--force` replaced an
+        """`vbw init` said "use --force to regenerate", and `--force` replaced an
         answered product.md and glossary with placeholders, keeping no copy."""
         self.seed_code()
         onboard.write(self.ctx())
@@ -121,11 +121,11 @@ class TestWriting(RepoCase):
         self.assertIn("what a bakery bills", glossary.read_text())
 
     def test_init_force_names_what_it_kept(self):
-        subprocess.run([sys.executable, str(BIN / "claude-bp"), "init"],
+        subprocess.run([sys.executable, str(BIN / "vbw"), "init"],
                        capture_output=True, text=True, cwd=str(self.repo), timeout=180)
         product = self.repo / knowledge.RULES_DIR / knowledge.PRODUCT
         product.write_text(product.read_text() + "\nSold to bakeries.\n")
-        said = subprocess.run([sys.executable, str(BIN / "claude-bp"), "init", "--force"],
+        said = subprocess.run([sys.executable, str(BIN / "vbw"), "init", "--force"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=180).stdout
         self.assertIn("kept, because they carry your answers", said)
         self.assertIn(f"{knowledge.RULES_DIR}/{knowledge.PRODUCT}", said.split("kept,")[1])
@@ -158,14 +158,14 @@ class TestTheFirstThingAFreshInstallSays(RepoCase):
 
     def cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), *args],
+            [sys.executable, str(BIN / "vbw"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=300,
         )
 
     def test_a_layer_that_was_never_built_is_not_called_broken(self):
         """`Repair the knowledge layer` was printed about something that did not exist."""
         out = self.cli("status").stdout
-        self.assertIn("`claude-bp init`", out)
+        self.assertIn("`vbw init`", out)
         self.assertNotIn("Repair the knowledge layer", out)
 
     def test_a_built_layer_is_no_longer_offered_the_build_advice(self):
@@ -189,12 +189,12 @@ class TestTheFirstThingAFreshInstallSays(RepoCase):
 class TestALayerInAnotherShapeIsNotAnAbsentOne(RepoCase):
     """The plugin put its own layer in `.claude/rules/` and then judged the layer by
     whether its own four files were there. A repository with `CLAUDE.md` and eight rule
-    files in that exact directory was told, every session, to run `claude-bp init` — which
+    files in that exact directory was told, every session, to run `vbw init` — which
     from the founder's side is being told to start what they finished months ago (#112)."""
 
     def cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), *args],
+            [sys.executable, str(BIN / "vbw"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=300,
         )
 
@@ -345,7 +345,7 @@ class TestWorktreeCreate(RepoCase):
 
         from helpers import LIB
 
-        code = ("import sys, time; from claude_bestpractice import worktree; "
+        code = ("import sys, time; from vibecode_bestway import worktree; "
                 "time.sleep(max(0.0, float(sys.argv[2]) - time.time())); "
                 "worktree.trust(sys.argv[1])")
         start = str(time.time() + 1.5)
@@ -425,7 +425,7 @@ class TestWorktreeCreate(RepoCase):
         gate, with fifteen seconds for everything, falls back to naming the command."""
         from unittest import mock
 
-        from claude_bestpractice import gitpolicy, store, worktree
+        from vibecode_bestway import gitpolicy, store, worktree
 
         ctx = self.ctx()
         with store.file_lock(store.tier_b(ctx, worktree.ADD_LOCK)), \
@@ -439,7 +439,7 @@ class TestWorktreeCreate(RepoCase):
         self.assertFalse((self.repo / ".claude" / "worktrees").exists())
 
     def test_the_waits_end_before_their_hooks_are_stopped(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         hooks = json.loads((BIN.parent / "hooks" / "hooks.json").read_text())["hooks"]
         given = {entry["command"].rsplit("/", 1)[-1].strip('"'): entry["timeout"]
@@ -451,7 +451,7 @@ class TestWorktreeCreate(RepoCase):
     def test_derives_a_deterministic_port_and_database(self):
         """Worktrees isolate files but share the daemon, ports and caches."""
         self.hook(branch="feature-z")
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         record = store.read_json(store.tier_b(self.ctx(), "worktrees", "feature-z.json"))
         self.assertIsNotNone(record)
@@ -461,7 +461,7 @@ class TestWorktreeCreate(RepoCase):
     def test_two_branches_get_different_ports(self):
         self.hook(branch="alpha")
         self.hook(branch="beta")
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         ctx = self.ctx()
         a = store.read_json(store.tier_b(ctx, "worktrees", "alpha.json"))
@@ -472,7 +472,7 @@ class TestWorktreeCreate(RepoCase):
 class TestStatusCommand(RepoCase):
     def status(self) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), "status"],
+            [sys.executable, str(BIN / "vbw"), "status"],
             capture_output=True,
             text=True,
             cwd=str(self.repo),
@@ -489,7 +489,7 @@ class TestStatusCommand(RepoCase):
         """The board sends a session here for this branch's open items when it leaves them off.
         Status took the five newest of every branch and kept this branch's of those: under
         five newer items about another branch, it listed none."""
-        from claude_bestpractice import board
+        from vibecode_bestway import board
 
         subprocess.run(["git", "-C", str(self.repo), "branch", "other"], check=True)
         ctx = self.ctx()
@@ -508,7 +508,7 @@ class TestStatusCommand(RepoCase):
     def test_init_derives_and_reports(self):
         self.write("models.py", "class Invoice:\n    pass\n")
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), "init"],
+            [sys.executable, str(BIN / "vbw"), "init"],
             capture_output=True,
             text=True,
             cwd=str(self.repo),
@@ -520,7 +520,7 @@ class TestStatusCommand(RepoCase):
 
 
 class TestTheMachineWideCommandsRunAnywhere(unittest.TestCase):
-    """`claude-bp doctor`, `statusline` and `policy --prune` are about this machine: the
+    """`vbw doctor`, `statusline` and `policy --prune` are about this machine: the
     doctor builds throwaway repositories of its own, and the other two touch only the
     settings in the home directory. Each refused with "not inside a git repository"."""
 
@@ -529,48 +529,48 @@ class TestTheMachineWideCommandsRunAnywhere(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-anywhere-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-anywhere-"))
         self.addCleanup(hostos.remove_tree, self.tmp)
         self.home = self.tmp / "home"
         self.nowhere = self.tmp / "not-a-repository"
         self.home.mkdir()
         self.nowhere.mkdir()
 
-    def claude_bp(self, *args: str, timeout: int = 120) -> subprocess.CompletedProcess:
+    def vbw(self, *args: str, timeout: int = 120) -> subprocess.CompletedProcess:
         import os
 
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), *args],
                               capture_output=True, text=True, cwd=str(self.nowhere),
                               timeout=timeout, env={**os.environ, "HOME": str(self.home)})
 
     def test_the_status_line_and_the_prune(self):
         for args in (["statusline"], ["statusline", "--install"], ["policy", "--prune"]):
             with self.subTest(args=args):
-                proc = self.claude_bp(*args)
+                proc = self.vbw(*args)
                 self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         settings = json.loads((self.home / ".claude" / "settings.json").read_text())
-        self.assertIn("claude-bp-statusline", settings["statusLine"]["command"])
+        self.assertIn("vbw-statusline", settings["statusLine"]["command"])
 
     def test_the_doctor(self):
-        """`claude-bp doctor` outside a repository reaches the doctor and is not refused.
+        """`vbw doctor` outside a repository reaches the doctor and is not refused.
 
         The doctor itself is not run here: forty seconds of throwaway repositories proved only
-        that it was reached. `claude-bp` is driven as it is on the command line, with its
+        that it was reached. `vbw` is driven as it is on the command line, with its
         `cmd_doctor` standing in for the run; the doctor's own checks pass in `make doctor`
         (`check-gates`, the release's gates job, and check.yml's Doctor step).
         """
         driver = (
             "import importlib.machinery, importlib.util, sys\n"
-            "loader = importlib.machinery.SourceFileLoader('claude_bp', sys.argv[1])\n"
+            "loader = importlib.machinery.SourceFileLoader('vbw', sys.argv[1])\n"
             "cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))\n"
             "loader.exec_module(cli)\n"
             "cli.cmd_doctor = lambda: print('the doctor was reached') or 0\n"
-            "sys.argv = ['claude-bp', 'doctor']\n"
+            "sys.argv = ['vbw', 'doctor']\n"
             "sys.exit(cli.main())\n"
         )
         import os
 
-        proc = subprocess.run([sys.executable, "-c", driver, str(BIN / "claude-bp")],
+        proc = subprocess.run([sys.executable, "-c", driver, str(BIN / "vbw")],
                               capture_output=True, text=True, cwd=str(self.nowhere), timeout=120,
                               env={**os.environ, "HOME": str(self.home)})
         self.assertNotIn("not inside a git repository", proc.stderr)
@@ -675,7 +675,7 @@ class TestSlopChecker(RepoCase):
         self.slop("--all", "--ratchet")
         (self.repo / "long.py").unlink()
         self.slop("--all", "--ratchet")
-        budget = json.loads((self.repo / ".claude/claude-bestpractice/slop-budget.json").read_text())
+        budget = json.loads((self.repo / ".claude/vibecode-bestway/slop-budget.json").read_text())
         self.assertEqual(budget["long_functions"], 0)
 
 

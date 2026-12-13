@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from helpers import RepoCase
 
-SCRATCH = "/tmp/claude-1000/-home-x-claude-bestpractice/abc/scratchpad"
+SCRATCH = "/tmp/claude-1000/-home-x-vibecode-bestway/abc/scratchpad"
 
 
 class TestAQuotedRedirectNamesItsFile(RepoCase):
@@ -33,14 +33,14 @@ class TestAQuotedRedirectNamesItsFile(RepoCase):
         """Card 0109: `rm` read its operands off the blanked text, so `'<dir>'/x` was `/x`."""
         for line in ("rm -f '/tmp/x'/'y'", f"rm -rf '{SCRATCH}'/'drill-yk'"):
             self.assertNotEqual("deny", self.ask(line)[0], line)
-        decision, reason = self.ask("rm -f '.git/claude-bestpractice'/sessions")
+        decision, reason = self.ask("rm -f '.git/vibecode-bestway'/sessions")
         self.assertEqual("deny", decision)
-        self.assertIn(str(self.repo / ".git" / "claude-bestpractice" / "sessions"), reason)
+        self.assertIn(str(self.repo / ".git" / "vibecode-bestway" / "sessions"), reason)
 
     def test_the_state_is_still_refused(self):
-        for line in ("rm -rf .git/claude-bestpractice/sessions",
-                     "echo {} > '.git/claude-bestpractice'/'sessions/a.json'",
-                     "echo {} > \"./.git/claude-bestpractice\"/'sessions/b.json'"):
+        for line in ("rm -rf .git/vibecode-bestway/sessions",
+                     "echo {} > '.git/vibecode-bestway'/'sessions/a.json'",
+                     "echo {} > \"./.git/vibecode-bestway\"/'sessions/b.json'"):
             decision, reason = self.ask(line)
             self.assertEqual("deny", decision, line)
             self.assertIn("enforcement state", reason, line)

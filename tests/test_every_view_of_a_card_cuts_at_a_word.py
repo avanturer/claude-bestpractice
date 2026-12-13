@@ -10,7 +10,7 @@ from __future__ import annotations
 from helpers import gate_module
 from test_a_card_keeps_its_whole_text import WholeTextCase
 
-from claude_bestpractice import plan, sessions
+from vibecode_bestway import plan, sessions
 
 LONG_TITLE = " ".join(["Implementers read the title of a card that ran on and on"] * 6)
 LONG_DONE_WHEN = " ".join(["the done-when of a card runs long and is read whole by the show"] * 8)
@@ -47,7 +47,7 @@ class TestTheRestShortenAtAWord(WholeTextCase):
         head, rest = done.split("done when: ", 1)[1].split(" […", 1)
         self.assertTrue(LONG_DONE_WHEN.startswith(head), done)
         self.assertEqual(" ", LONG_DONE_WHEN[len(head)], f"cut inside a word: {head!r}")
-        self.assertIn(f"claude-bp-plan show {card.id}", rest)
+        self.assertIn(f"vbw-plan show {card.id}", rest)
 
     def test_what_the_summary_is_told_to_keep(self):
         ctx, rec, _ = self.held()

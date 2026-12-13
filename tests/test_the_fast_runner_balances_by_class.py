@@ -20,14 +20,14 @@ from unittest import mock
 
 from helpers import REPO_ROOT
 
-from claude_bestpractice import hostos
+from vibecode_bestway import hostos
 
 RUNNER = REPO_ROOT / "tools" / "run_tests.py"
 
 
 def runner():
     """`tools/run_tests.py` loaded by path — `tools/` is not a package."""
-    spec = importlib.util.spec_from_file_location("claude_bp_run_tests_units", RUNNER)
+    spec = importlib.util.spec_from_file_location("vbw_run_tests_units", RUNNER)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

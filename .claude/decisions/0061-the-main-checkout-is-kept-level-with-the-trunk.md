@@ -1,6 +1,6 @@
 ---
 title: A session starting in the main checkout brings it level with the trunk
-paths: plugin/lib/claude_bestpractice/worktree.py, plugin/bin/session-start
+paths: plugin/lib/vibecode_bestway/worktree.py, plugin/bin/session-start
 date: 2026-10-30
 ---
 

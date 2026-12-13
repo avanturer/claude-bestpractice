@@ -1,6 +1,6 @@
 ---
 title: A stash another branch left is not taken off the list
-paths: plugin/lib/claude_bestpractice/gitpolicy.py, plugin/bin/pre-tool
+paths: plugin/lib/vibecode_bestway/gitpolicy.py, plugin/bin/pre-tool
 date: 2026-10-30
 ---
 

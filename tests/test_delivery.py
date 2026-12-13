@@ -14,7 +14,7 @@ from helpers import BIN, RepoCase, git, stub_program
 class DeliveryCase(RepoCase):
     def ship(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-ship"), *args],
+            [sys.executable, str(BIN / "vbw-ship"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=180,
         )
 
@@ -33,7 +33,7 @@ class DeliveryCase(RepoCase):
     def a_clone_with_other_peoples_cards(self):
         """The shape reported: last week's closed card, a sibling's card in flight, and this
         branch's own, with one file changed on `feat/login`."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         old = plan.add(self.ctx(), "Old work from last week: migrate DB driver",
                        paths=["db/driver.py"], done_when="stated", branch="feat/db")
@@ -52,14 +52,14 @@ class DeliveryCase(RepoCase):
 
 class TestMergeState(DeliveryCase):
     def test_a_clean_repository_reports_nothing(self):
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         state = delivery.merge_state(self.ctx())
         self.assertFalse(state.in_progress)
         self.assertEqual(state.render(), "")
 
     def test_an_unresolved_merge_is_detected_and_named(self):
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.conflict()
         state = delivery.merge_state(self.ctx())
@@ -69,7 +69,7 @@ class TestMergeState(DeliveryCase):
 
     def test_the_advice_names_both_ways_out(self):
         """Resolving and abandoning are both legitimate; only guessing is not."""
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.conflict()
         rendered = delivery.merge_state(self.ctx()).render()
@@ -114,7 +114,7 @@ class TestMergeState(DeliveryCase):
         repository permanently: ship refused, every pull request blocked, every session
         opened with UNRESOLVED REBASE, and nothing on earth cleared it.
         """
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.rebase_through_a_conflict()
         self.assertTrue(
@@ -128,7 +128,7 @@ class TestMergeState(DeliveryCase):
 
     def test_a_stopped_rebase_is_still_caught(self):
         """Removing the false positive must not remove the true one."""
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.stop_a_rebase()
         state = delivery.merge_state(self.ctx())
@@ -141,7 +141,7 @@ class TestWhatShipped(DeliveryCase):
     """The founder looks at outcomes. Every other surface here faces the agent."""
 
     def test_it_reports_delivered_work_not_files(self):
-        from claude_bestpractice import delivery, plan
+        from vibecode_bestway import delivery, plan
 
         task = plan.add(self.ctx(), "Add CSV export to the billing page", done_when="stated", paths=["src/app.py"])
         plan.claim(self.ctx(), task.id, "s1", "main")
@@ -152,19 +152,19 @@ class TestWhatShipped(DeliveryCase):
         self.assertIn("DELIVERED", rendered)
 
     def test_it_reports_what_was_ruled_out(self):
-        from claude_bestpractice import attempts, delivery
+        from vibecode_bestway import attempts, delivery
 
         attempts.record(self.ctx(), "server-side PDF", "headless chrome ate 900MB", ["a.py"])
         self.assertIn("RULED OUT BY TRYING", delivery.shipped(self.ctx(), "main"))
 
     def test_a_red_suite_is_the_headline_not_a_footnote(self):
-        from claude_bestpractice import delivery, evidence
+        from vibecode_bestway import delivery, evidence
 
         evidence.record_red(self.ctx(), ["pytest"], "1 failed")
         self.assertIn("RED SUITE", delivery.shipped(self.ctx(), "main"))
 
     def test_the_diff_is_one_line_at_the_bottom(self):
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.write("a.py", "x = 1\n")
         self.commit()
@@ -190,7 +190,7 @@ class TestWhatShipped(DeliveryCase):
 
     def test_a_card_claimed_elsewhere_over_a_file_this_branch_changes_is_its_work(self):
         """Claimed in the main checkout, it keeps `main` as its branch after the work moves."""
-        from claude_bestpractice import delivery, plan
+        from vibecode_bestway import delivery, plan
 
         git(["switch", "-qc", "feat/export"], self.repo)
         self.write("src/export.py", "x = 1\n")
@@ -208,11 +208,11 @@ class TestWhatShipped(DeliveryCase):
 
 
 class TestShipOpensAnObligation(DeliveryCase):
-    """`claude-bp-ship --pr` runs `gh` in its own process, where no hook sees it."""
+    """`vbw-ship --pr` runs `gh` in its own process, where no hook sees it."""
 
     def ship_a_finished_branch(self, gh: str) -> subprocess.CompletedProcess:
-        """`claude-bp-ship --pr` on a pushed branch with green work, `gh` being the script `gh`."""
-        from claude_bestpractice import evidence
+        """`vbw-ship --pr` on a pushed branch with green work, `gh` being the script `gh`."""
+        from vibecode_bestway import evidence
 
         bare = self.tmp / "origin.git"
         git(["init", "-q", "--bare", str(bare)], self.tmp)
@@ -227,11 +227,11 @@ class TestShipOpensAnObligation(DeliveryCase):
         stubs.mkdir()
         stub_program(stubs, "gh", gh)
         env = {**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}"}
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-ship"), "--pr"],
+        return subprocess.run([sys.executable, str(BIN / "vbw-ship"), "--pr"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=180, env=env)
 
     def test_the_pull_request_it_opens_is_on_the_board(self):
-        from claude_bestpractice import pullrequest
+        from vibecode_bestway import pullrequest
 
         proc = self.ship_a_finished_branch("#!/bin/sh\necho https://github.com/o/r/pull/77\n")
         self.assertEqual(0, proc.returncode, proc.stderr)
@@ -244,7 +244,7 @@ class TestShipOpensAnObligation(DeliveryCase):
         """Not a draft. A draft is paused work, which the gates leave alone, and GitHub
         merges no draft: the finished work this command is for was opened as one, and so
         skipped the demand that shows it to the founder (#239)."""
-        from claude_bestpractice import pullrequest
+        from vibecode_bestway import pullrequest
 
         asked = self.tmp / "gh-argv"
         proc = self.ship_a_finished_branch(
@@ -262,13 +262,13 @@ class TestShipOpensAnObligation(DeliveryCase):
 
 class TestPullRequestReadiness(DeliveryCase):
     def test_an_unfinished_merge_blocks_it(self):
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.conflict()
         self.assertIn("a merge is unfinished", delivery.ready(self.ctx(), "main"))
 
     def test_uncommitted_changes_block_it(self):
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.write("dirty.py", "x = 1\n")
         self.assertIn("there are uncommitted changes: dirty.py", delivery.ready(self.ctx(), "main"))
@@ -277,7 +277,7 @@ class TestPullRequestReadiness(DeliveryCase):
         """The merge refusal hands this line to the founder word for word, and "there are
         uncommitted changes" left them to find out that the only one was the test report the
         Stop gate had asked for (#261). Three, then a count."""
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         for name in ("a.py", "b.py", "c.py", "d.py", "e.py"):
             self.write(name, "x = 1\n")
@@ -286,7 +286,7 @@ class TestPullRequestReadiness(DeliveryCase):
         self.assertEqual(["there are uncommitted changes: a.py, b.py, c.py (+2 more)"], said)
 
     def test_no_commits_blocks_it(self):
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.assertIn("no commits on top of main", delivery.ready(self.ctx(), "main"))
 
@@ -294,14 +294,14 @@ class TestPullRequestReadiness(DeliveryCase):
         """`.claude/` holds the founder's decisions and settings beside this plugin's own
         state, and the whole prefix was exempt: both read as a clean tree, and the pull
         request opened without them."""
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.write(".claude/decisions/0001-keep-the-importer.md", "decided\n")
         self.assertIn("there are uncommitted changes: .claude/decisions/",
                       delivery.ready(self.ctx(), "main"))
 
     def test_an_edited_settings_file_is_uncommitted_work(self):
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.write(".claude/settings.json", "{}\n")
         self.commit("the project's settings")
@@ -309,16 +309,16 @@ class TestPullRequestReadiness(DeliveryCase):
         self.assertTrue(delivery.dirty(self.ctx()))
 
     def test_the_plugins_own_state_is_still_not_the_founders_work(self):
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
-        self.write(".claude/claude-bestpractice/stage.json", "{}\n")
+        self.write(".claude/vibecode-bestway/stage.json", "{}\n")
         self.write(".claude/worktrees/feat-x/scratch.py", "x = 1\n")
         self.assertFalse(delivery.dirty(self.ctx()))
 
     def test_a_claude_directory_nothing_was_committed_from_is_looked_inside(self):
         """Wholly untracked, `.claude/` is one line of `git status`, and that line is this
         plugin's state until something of the founder's is in it."""
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         git(["rm", "-r", "-q", "--cached", ".claude"], self.repo)
         git(["commit", "-qm", "nothing under .claude is committed here"], self.repo)
@@ -328,7 +328,7 @@ class TestPullRequestReadiness(DeliveryCase):
         self.assertTrue(delivery.dirty(self.ctx()))
 
     def test_the_body_is_written_for_someone_who_does_not_read_diffs(self):
-        from claude_bestpractice import delivery, plan
+        from vibecode_bestway import delivery, plan
 
         task = plan.add(self.ctx(), "Add CSV export to the billing page", done_when="stated", paths=["src/app.py"])
         plan.claim(self.ctx(), task.id, "s1", "main")
@@ -340,7 +340,7 @@ class TestPullRequestReadiness(DeliveryCase):
         self.assertNotIn("diff --git", body)
 
     def test_the_body_says_what_this_pull_request_does_and_nothing_else(self):
-        from claude_bestpractice import delivery
+        from vibecode_bestway import delivery
 
         self.a_clone_with_other_peoples_cards()
 

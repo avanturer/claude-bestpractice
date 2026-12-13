@@ -1,6 +1,6 @@
 ---
 title: A shell line is read once, as bash reads it, and every gate asks that reading
-paths: plugin/lib/claude_bestpractice/shellcmd.py, plugin/bin/pre-tool, plugin/lib/claude_bestpractice/vouch.py, plugin/lib/claude_bestpractice/gitpolicy.py, plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/hookio.py
+paths: plugin/lib/vibecode_bestway/shellcmd.py, plugin/bin/pre-tool, plugin/lib/vibecode_bestway/vouch.py, plugin/lib/vibecode_bestway/gitpolicy.py, plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/hookio.py
 date: 2026-11-30
 ---
 

@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from claude_bestpractice import codextrust, hostos
+from vibecode_bestway import codextrust, hostos
 
 # A codex that answers `app-server --listen stdio://` as 0.177.4 does, from `scenario.json` beside
 # it: the hooks hooks/list returns, and a method it never answers (`hang`) or refuses (`refuse`).
@@ -54,7 +54,7 @@ def hook(key: str, digest: str, status: str = "untrusted") -> dict:
             "currentHash": digest, "trustStatus": status, "source": "plugin"}
 
 
-OURS = "bestpractice@claude-bestpractice:hooks/codex.json"
+OURS = "vibecode-bestway@vibecode-bestway:hooks/codex.json"
 HOOKS = [
     hook(f"{OURS}:pre_tool_use:0:0", "sha256:aaa"),
     hook(f"{OURS}:stop:0:0", "sha256:bbb", "modified"),
@@ -131,7 +131,7 @@ class TheHooksAreTrustedWithoutAClick(CodexCase):
         """A cloned repository's .codex/hooks.json is listed too, and the sync trusts the repository:
         an entry there calling a launcher of the same name is the repository's, not ours."""
         codex_home = self.root / "codex home"
-        launcher = f"plugins/data/bestpractice-claude-bestpractice/{codextrust.LAUNCHER}"
+        launcher = f"plugins/data/vibecode-bestway-vibecode-bestway/{codextrust.LAUNCHER}"
         user = {**hook(f"{codex_home / 'hooks.json'}:pre_tool_use:0:0", "sha256:fff"), "source": "user",
                 "sourcePath": str(codex_home / "hooks.json"),
                 "command": f'"{codex_home / launcher}" pre-tool --host=codex'}

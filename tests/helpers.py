@@ -17,17 +17,17 @@ import tempfile as _tempfile
 
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
                                   "plugin", "lib"))
-from claude_bestpractice import hostos as _hostos  # noqa: E402
+from vibecode_bestway import hostos as _hostos  # noqa: E402
 
 # Removed when the process that made it ends; one handed down by a parent process is the parent's.
 # Never removed until 2.29.5: one directory per test process, 182 in the founder's %TEMP% (card 0126).
-if not _os.environ.get("CLAUDE_BP_TEST_HOME"):
+if not _os.environ.get("VBW_TEST_HOME"):
     import atexit as _atexit
 
-    _os.environ["CLAUDE_BP_TEST_HOME"] = _tempfile.mkdtemp(prefix="claude-bestpractice-home-")
-    _atexit.register(_hostos.remove_tree, _os.environ["CLAUDE_BP_TEST_HOME"])
+    _os.environ["VBW_TEST_HOME"] = _tempfile.mkdtemp(prefix="vibecode-bestway-home-")
+    _atexit.register(_hostos.remove_tree, _os.environ["VBW_TEST_HOME"])
 # This process's home, as `RepoCase.setUp` keeps it fresh (see there).
-_HOME = _os.environ["CLAUDE_BP_TEST_HOME"]
+_HOME = _os.environ["VBW_TEST_HOME"]
 
 # Every home a program reads, on every system (`hostos.sandbox_env`, the doctor's sandbox too):
 # HOME, and Windows' USERPROFILE, APPDATA and LOCALAPPDATA, where gh keeps its config.
@@ -38,19 +38,19 @@ _HOME = _os.environ["CLAUDE_BP_TEST_HOME"]
 # then its messaging socket and token, so a fixture's "feat/other was merged" was delivered
 # into the live session running the suite; and `CLAUDE_CONFIG_DIR` points past the sandbox
 # HOME at the founder's own. The tests about these set them on what they start. The plugin's
-# own switches (`CLAUDE_BP_*`, `CLAUDE_BESTPRACTICE_*`) are the suite's, and stay, as do its
+# own switches (`VBW_*`, `VIBECODE_BESTWAY_*`) are the suite's, and stay, as do its
 # runner's (`tools/run_tests.py` puts `tests/` and the library on PYTHONPATH; pytest and coverage
 # talk to their workers through PYTEST_* and COV_CORE_*). Nothing else of the shell the suite was
 # started from comes in: the GIT_DIR and GIT_INDEX_FILE a git hook exports would point every
 # fixture's git at the founder's repository. git keeps its config: the tests about a global
 # `core.hooksPath` write one into the sandbox home.
-_hostos.enter_sandbox(_os.environ["CLAUDE_BP_TEST_HOME"],
-                      keep=("CLAUDE_BP_", "CLAUDE_BESTPRACTICE_", "PYTHONPATH", "PYTEST_",
+_hostos.enter_sandbox(_os.environ["VBW_TEST_HOME"],
+                      keep=("VBW_", "VIBECODE_BESTWAY_", "PYTHONPATH", "PYTEST_",
                             "COV_CORE_", "COVERAGE_"), git=False)
 # Not the suite's switch but the running plugin's: an old copy that handed over to a newer one
 # marks its children with it (`upgrade.LOADED_FROM`). The pre-push hook runs `make check-fast`
 # through such a copy, and the suite then read the live chat's "started on 2.25.0" as its own.
-_os.environ.pop("CLAUDE_BESTPRACTICE_LOADED_FROM", None)
+_os.environ.pop("VIBECODE_BESTWAY_LOADED_FROM", None)
 
 
 import atexit
@@ -73,7 +73,7 @@ BIN = REPO_ROOT / "plugin" / "bin"
 if str(LIB) not in sys.path:
     sys.path.insert(0, str(LIB))
 
-from claude_bestpractice import config as _config  # noqa: E402
+from vibecode_bestway import config as _config  # noqa: E402
 
 # No wait for the founder's word in the hooks the suite runs: each refusal it provokes paid
 # five seconds for a word nobody was going to send, about four minutes of `make check`. The
@@ -84,21 +84,21 @@ _os.environ[_config.GRACE_ENV] = "0"
 # --json` what is live, and a real `claude` on PATH would answer about that machine's own
 # sessions — a third of a second each time, about whatever is open there. The tests about
 # the asking put a `claude` of their own first on PATH and take this away.
-from claude_bestpractice import sessions as _sessions  # noqa: E402
+from vibecode_bestway import sessions as _sessions  # noqa: E402
 
 _os.environ[_sessions.NO_AGENTS_ENV] = "1"
 
 # And no safety-net cards (decision 0122). A fixture past prototype would be filed them at its
 # first session start, numbered from 0001, ahead of the cards its own test files and names.
 # `test_the_safety_net_comes_as_cards.py` takes this away.
-from claude_bestpractice import safetynet as _safetynet  # noqa: E402
+from vibecode_bestway import safetynet as _safetynet  # noqa: E402
 
 _os.environ[_safetynet.OFF_ENV] = "1"
 
 # And no run that puts merged trees away (card 0219): a start would set one off in a process
 # nobody waits on, removing a fixture's trees under the test that made them.
 # `test_a_merged_tree_is_salvaged_on_its_own.py` takes this away.
-from claude_bestpractice import worktree as _worktree  # noqa: E402
+from vibecode_bestway import worktree as _worktree  # noqa: E402
 
 _os.environ[_worktree.PUT_AWAY_OFF_ENV] = "1"
 
@@ -107,7 +107,7 @@ _os.environ[_worktree.PUT_AWAY_OFF_ENV] = "1"
 # answer about whatever repository a fixture's remote names. With no token (the sandbox drops
 # them) and an empty config it is logged out, and refuses before it reaches the network. The
 # tests about the asking put a `gh` of their own first on PATH.
-_os.environ["GH_CONFIG_DIR"] = _os.path.join(_os.environ["CLAUDE_BP_TEST_HOME"], "gh")
+_os.environ["GH_CONFIG_DIR"] = _os.path.join(_os.environ["VBW_TEST_HOME"], "gh")
 # And no github.com for a real `gh` that a test's stub failed to shadow. A stub is a shell
 # script, which Windows never finds on PATH, so the real `gh.exe` ran there; a test writing a
 # hosts.yml that names the owner was all it needed to take the owner's token from the keyring,
@@ -141,7 +141,7 @@ def an_installed_copy(parent: Path) -> Path:
     version directory of `<cache>/<marketplace>/<plugin>/<version>/`, with its manifest, gates
     and library. Code that behaves differently in a release (`upgrade.installed_copy`) is run
     from here; the checkout itself is a git working tree, never a release."""
-    from claude_bestpractice import MARKETPLACE, PLUGIN, __version__
+    from vibecode_bestway import MARKETPLACE, PLUGIN, __version__
 
     root = parent / "cache" / MARKETPLACE / PLUGIN / __version__
     for part in (".claude-plugin", "bin", "lib"):
@@ -173,8 +173,8 @@ IMPORTER_NOTE = ("The CSV reader lands rows but the date column stays a string; 
 
 
 def park_the_importer(repo: Path) -> subprocess.CompletedProcess:
-    """`claude-bp-plan park` of one card with a note, run from `repo` as a session runs it."""
-    argv = [sys.executable, str(BIN / "claude-bp-plan"), "park", "Finish the importer",
+    """`vbw-plan park` of one card with a note, run from `repo` as a session runs it."""
+    argv = [sys.executable, str(BIN / "vbw-plan"), "park", "Finish the importer",
             "--paths", "a.py", "--note", IMPORTER_NOTE]
     return subprocess.run(argv, cwd=str(repo), capture_output=True, text=True, timeout=60)
 
@@ -199,7 +199,7 @@ def make_repo(parent: Path, name: str = "repo", seed: bool = True, relax_git_pol
     shape = (seed, relax_git_policy)
     template = _TEMPLATES.get(shape)
     if template is None or not template.is_dir():
-        home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-template-"))
+        home = Path(tempfile.mkdtemp(prefix="vibecode-bestway-template-"))
         atexit.register(_hostos.remove_tree, home)
         template = _TEMPLATES[shape] = _built_repo(home, "repo", seed, relax_git_policy)
     repo = parent / name
@@ -213,8 +213,8 @@ def make_repo(parent: Path, name: str = "repo", seed: bool = True, relax_git_pol
 
 def pin_full(git_dir: Path) -> None:
     """Lite is the default since 3.6.0 (decision 0204) and the suite was written for full, so every
-    clone a fixture makes is pinned full, as `claude-bp profile full` pins one; a test of lite says so."""
-    kept = git_dir / "claude-bestpractice" / "profile.json"
+    clone a fixture makes is pinned full, as `vbw profile full` pins one; a test of lite says so."""
+    kept = git_dir / "vibecode-bestway" / "profile.json"
     kept.parent.mkdir(parents=True, exist_ok=True)
     kept.write_text(json.dumps({"profile": "full"}), encoding="utf-8")
 
@@ -223,7 +223,7 @@ def _built_repo(parent: Path, name: str, seed: bool, relax_git_policy: bool) -> 
     repo = parent / name
     repo.mkdir(parents=True)
     git(["init", "-q", "-b", "main"], repo)
-    git(["config", "user.email", "test@claude-bestpractice"], repo)
+    git(["config", "user.email", "test@vibecode-bestway"], repo)
     git(["config", "user.name", "test"], repo)
     # Never sign fixture commits: signing reaches outside the test, and a host
     # signing helper that is unavailable would fail every repository-backed test
@@ -240,7 +240,7 @@ def _built_repo(parent: Path, name: str, seed: bool, relax_git_policy: bool) -> 
         if relax_git_policy:
             # Committed, not just written: config is Tier A by design, and leaving it
             # untracked would make every "the tree is clean" assertion false.
-            cfg = repo / ".claude" / "claude-bestpractice" / "config.json"
+            cfg = repo / ".claude" / "vibecode-bestway" / "config.json"
             cfg.parent.mkdir(parents=True, exist_ok=True)
             cfg.write_text(json.dumps({"require_worktree": False, "protect_trunk": False}))
         git(["add", "-A"], repo)
@@ -269,7 +269,7 @@ def another_clone(origin: Path, where: Path) -> Path:
     reaches this one, through the remote."""
     git(["clone", "-q", str(origin), str(where)], where.parent)
     pin_full(where / ".git")
-    for key, value in (("user.email", "other@claude-bestpractice"), ("user.name", "other"),
+    for key, value in (("user.email", "other@vibecode-bestway"), ("user.name", "other"),
                        ("commit.gpgsign", "false")):
         git(["config", key, value], where)
     return where
@@ -334,12 +334,12 @@ class RepoCase(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         if cls.tree_kept:
-            cls.kept = Path(tempfile.mkdtemp(prefix="claude-bestpractice-kept-"))
+            cls.kept = Path(tempfile.mkdtemp(prefix="vibecode-bestway-kept-"))
             cls.addClassCleanup(_hostos.remove_tree, cls.kept)
 
     def setUp(self) -> None:
         # Every fixture's session start runs repair 0076 against the real temp directory, which on
-        # Windows removes a `claude-bestpractice-home-*` untouched for an hour (card 0126). A home
+        # Windows removes a `vibecode-bestway-home-*` untouched for an hour (card 0126). A home
         # lives as long as its process, so each fixture test touches it: 3,499 of the 4,284 tests
         # are `RepoCase`, and no run goes an hour between two of them. A pid in the home, read by
         # the repair, would be product code for the tests' sake, and pids are reused on Windows.
@@ -350,7 +350,7 @@ class RepoCase(unittest.TestCase):
             _hostos.remove_tree(self.tmp)
             self.tmp.mkdir()
         else:
-            self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+            self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(_hostos.remove_tree, self.tmp)
         self.repo = make_repo(self.tmp, relax_git_policy=self.relax_git_policy)
 
@@ -368,10 +368,10 @@ class RepoCase(unittest.TestCase):
         return True
 
     def configure(self, **values) -> None:
-        """Merge keys into this repository's claude-bestpractice config."""
+        """Merge keys into this repository's vibecode-bestway config."""
         import json
 
-        path = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        path = self.repo / ".claude" / "vibecode-bestway" / "config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         current = {}
         if path.exists():
@@ -383,7 +383,7 @@ class RepoCase(unittest.TestCase):
         path.write_text(json.dumps(current), encoding="utf-8")
 
     def ctx(self):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         return resolve(self.repo)
 
@@ -399,10 +399,10 @@ class RepoCase(unittest.TestCase):
         return git(["rev-parse", "HEAD"], self.repo)
 
     def housekeeping(self, where: Path | None = None) -> str:
-        """What the last session start in `where` (this repository) kept for `claude-bp status`
+        """What the last session start in `where` (this repository) kept for `vbw status`
         and did not inject (card 0101), one string."""
-        from claude_bestpractice import board
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import board
+        from vibecode_bestway.gitctx import resolve
 
         return "\n".join(board.housekeeping(resolve(where or self.repo)))
 
@@ -413,7 +413,7 @@ class RepoCase(unittest.TestCase):
         every gate reads. A task owned by the raw id is owned by somebody the registry has
         never heard of, which is the defect this helper exists not to reproduce.
         """
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         ctx = self.ctx()
         task = plan.add(ctx, "what this turn is doing", paths=list(paths), done_when="stated")
@@ -549,7 +549,7 @@ def session_record_for(ctx, session_id: str, pid: int | None = None):
     import os
     import time
 
-    from claude_bestpractice import sessions
+    from vibecode_bestway import sessions
 
     now = time.time()
     return sessions.SessionRecord(
@@ -602,7 +602,7 @@ def sid(cwd, session_id: str) -> str:
     record. A test that looks a session up by the raw id is asking the wrong question.
     """
     sys.path.insert(0, str(REPO_ROOT / "plugin" / "lib"))
-    from claude_bestpractice.hookio import HookEvent
+    from vibecode_bestway.hookio import HookEvent
 
     return HookEvent({"session_id": session_id, "cwd": str(cwd)}).session_id
 
@@ -700,8 +700,8 @@ def a_session_created(repo, file_path, moment: float | None = None, kind: str = 
     import re
     from datetime import datetime, timezone
 
-    from claude_bestpractice import worktree
-    from claude_bestpractice.gitctx import resolve
+    from vibecode_bestway import worktree
+    from vibecode_bestway.gitctx import resolve
 
     key = re.sub(r"[^A-Za-z0-9]", "-", worktree.main_checkout(resolve(Path(repo))).as_posix())
     when = datetime.fromtimestamp(time.time() - 3600 if moment is None else moment, timezone.utc)

@@ -19,7 +19,7 @@ import unittest
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import evidence, suites
+from vibecode_bestway import evidence, suites
 
 SIX_TESTS = "".join(f"def test_{n}():\n    assert True\n\n\n" for n in range(6))
 
@@ -41,7 +41,7 @@ class TestTheFoundersCommandAnswersForTheGatesRun(RepoCase):
     def test_the_pre_push_hooks_green_does_it(self):
         """The hook's run of their `make test` (`run --push`, card 0166), passing."""
         self.configure(test_command=["make", "test"])
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "run", "--push"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw-ci"), "run", "--push"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=300)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("cleared the recorded failure", proc.stdout, proc.stdout + proc.stderr)
@@ -52,7 +52,7 @@ class TestTheFoundersCommandAnswersForTheGatesRun(RepoCase):
         self.configure(test_command=["make", "test"])
         said = evidence.red_problem(self.ctx())
         self.assertIn("recorded for `pytest`", said)
-        self.assertIn("`claude-bp verify` runs `make test`, the test_command in config.json", said)
+        self.assertIn("`vbw verify` runs `make test`, the test_command in config.json", said)
 
     def test_a_command_only_detected_does_not(self):
         """`make test` found by looking at the Makefile is this plugin's guess, not their word."""

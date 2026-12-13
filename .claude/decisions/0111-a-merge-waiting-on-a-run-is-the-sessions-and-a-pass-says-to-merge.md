@@ -1,6 +1,6 @@
 ---
 title: A merge waiting only on a run is the session's, and the passing run says to merge
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/evidence.py, plugin/bin/evidence-gate
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/evidence.py, plugin/bin/evidence-gate
 date: 2026-11-21
 ---
 

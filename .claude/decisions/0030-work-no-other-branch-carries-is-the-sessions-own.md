@@ -1,6 +1,6 @@
 ---
 title: A session's work is what no remote branch but its own already carries
-paths: plugin/lib/claude_bestpractice/gitctx.py
+paths: plugin/lib/vibecode_bestway/gitctx.py
 date: 2026-10-08
 ---
 

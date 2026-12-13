@@ -18,7 +18,7 @@ from pathlib import Path
 from helpers import BIN
 from test_codex_gates_answer_as_codex_reads import AWS_KEY, FIXTURES, TOKEN, CodexCase, codex_refusal
 
-from claude_bestpractice import pwsh
+from vibecode_bestway import pwsh
 
 
 class PowerShellCase(CodexCase):

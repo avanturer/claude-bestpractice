@@ -156,7 +156,7 @@ def judge(root: Path, calls_file: Path) -> dict[str, str]:
     """What the gates of the tree at `root` refuse among the calls in `calls_file`: call id to
     the detector that would refuse it. Run in a process of its own per tree."""
     sys.path.insert(0, str(root / "plugin" / "lib"))
-    from claude_bestpractice import redact  # noqa: PLC0415 - the tree's own copy, by design
+    from vibecode_bestway import redact  # noqa: PLC0415 - the tree's own copy, by design
 
     loader = importlib.machinery.SourceFileLoader("pre_tool", str(root / "plugin" / "bin" / "pre-tool"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -217,15 +217,15 @@ def _tier_b(here: Path) -> Path:
     for parent in (here, *here.parents):
         dot_git = parent / ".git"
         if dot_git.is_dir():
-            return dot_git / "claude-bestpractice"
+            return dot_git / "vibecode-bestway"
         if dot_git.is_file():
             try:
                 own = Path(dot_git.read_text(encoding="utf-8").split(":", 1)[1].strip())
                 common = (own / "commondir").read_text(encoding="utf-8").strip()
-                return (own / common).resolve() / "claude-bestpractice"
+                return (own / common).resolve() / "vibecode-bestway"
             except (OSError, IndexError):
                 break
-    return Path("/nonexistent/claude-bestpractice")
+    return Path("/nonexistent/vibecode-bestway")
 
 
 def tree_of(ref: str, into: Path) -> Path | None:
@@ -332,7 +332,7 @@ def _available_kb() -> int:
 
 def shown(call: dict, why: str) -> str:
     sys.path.insert(0, str(ROOT / "plugin" / "lib"))
-    from claude_bestpractice import redact  # noqa: PLC0415
+    from vibecode_bestway import redact  # noqa: PLC0415
 
     where = f" (in {call['cwd']})" if call["cwd"] else ""
     return f"  {call['id']}  {why}{where}\n      {redact.scrub(' '.join(call['text'].split()))[:220]}"

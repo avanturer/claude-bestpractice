@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from helpers import RepoCase, session_record_for
 
-from claude_bestpractice import sessions, store
-from claude_bestpractice.gitctx import changed_files
+from vibecode_bestway import sessions, store
+from vibecode_bestway.gitctx import changed_files
 
 
 class TestABaselineIsRetakenOnceAsASnapshot(RepoCase):

@@ -1,6 +1,6 @@
 ---
 title: A gate never refuses the act that resolves it
-paths: plugin/bin/pre-tool, plugin/bin/claude-bp
+paths: plugin/bin/pre-tool, plugin/bin/vbw
 date: 2026-09-21
 ---
 

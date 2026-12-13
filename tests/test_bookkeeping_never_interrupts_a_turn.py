@@ -26,7 +26,7 @@ import time
 
 from helpers import RepoCase, add_origin, git, sid
 
-from claude_bestpractice import inbox, migrate, plan
+from vibecode_bestway import inbox, migrate, plan
 
 from test_gates import GateCase
 
@@ -45,10 +45,10 @@ NAMED_BY_THE_WAITING_CARD = ("src/dovodchik/agent/cards.py", "src/dovodchik/agen
 NAMED_BY_NO_CARD = "scenarios/crowd_coverage.json"
 
 # The previous version's line, as it sits in an inbox not yet drained.
-AN_OLD_LINE = ('claude-bestpractice: card 0023 "Intake" now names what this session wrote and no '
+AN_OLD_LINE = ('vibecode-bestway: card 0023 "Intake" now names what this session wrote and no '
                'card of its own did: src/dovodchik/agent/cards.py.')
 # A line from the same sender the upgrade leaves queued: `_closed_the_tree`'s, which the model needs.
-A_TREE_REMOVED = ("claude-bestpractice removed the worktree /home/u/dovodchik/.claude/worktrees/s2 "
+A_TREE_REMOVED = ("vibecode-bestway removed the worktree /home/u/dovodchik/.claude/worktrees/s2 "
                   "and its branch feat/32-cards: the work is in the trunk, the board is clear and "
                   "git reported nothing left in the tree. The shell is now in a directory that no "
                   "longer exists — `cd /home/u/dovodchik`.")
@@ -195,9 +195,9 @@ class TestALineTheOldVersionQueued(RepoCase):
     def test_it_is_not_delivered_after_the_upgrade(self):
         """Criterion 3: the upgrade's repair drops it, and keeps every other queued note."""
         ctx = self.ctx()
-        inbox.post(ctx, "s1-tree", AN_OLD_LINE, sender="claude-bestpractice")
+        inbox.post(ctx, "s1-tree", AN_OLD_LINE, sender="vibecode-bestway")
         inbox.post(ctx, "s1-tree", "the suite is RED on src/dovodchik/web/app.py", sender="s2-tree")
-        inbox.post(ctx, "s1-tree", A_TREE_REMOVED, sender="claude-bestpractice")
+        inbox.post(ctx, "s1-tree", A_TREE_REMOVED, sender="vibecode-bestway")
 
         migrate.repair(ctx)
 

@@ -1,6 +1,6 @@
 ---
 title: A pull request is owed for what only the branch carries
-paths: plugin/lib/claude_bestpractice/delivery.py, plugin/lib/claude_bestpractice/pullrequest.py
+paths: plugin/lib/vibecode_bestway/delivery.py, plugin/lib/vibecode_bestway/pullrequest.py
 date: 2026-10-16
 ---
 

@@ -21,7 +21,7 @@ from pathlib import Path
 # First: it puts the plugin's library on the path, as `helpers` does.
 from test_the_replay_runs_once_per_gate_sources import ROOT, SOURCES, _git, clone_with_gates
 
-from claude_bestpractice.hostos import remove_tree
+from vibecode_bestway.hostos import remove_tree
 
 
 def _git_out(repo: Path, *args: str) -> str:

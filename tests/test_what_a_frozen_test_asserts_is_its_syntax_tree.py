@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import unittest
 
-from claude_bestpractice import freeze
+from vibecode_bestway import freeze
 
 BASE = ("import os\n"
         "from app.core import new, old\n"

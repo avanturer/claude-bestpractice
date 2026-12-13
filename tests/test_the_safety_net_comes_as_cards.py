@@ -16,8 +16,8 @@ import sys
 
 from helpers import BIN, REPO_ROOT, RepoCase
 
-from claude_bestpractice import plan, safetynet, store
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import plan, safetynet, store
+from vibecode_bestway.gitctx import resolve
 
 DAY = 86_400.0
 T0 = 1_800_000_000.0
@@ -178,7 +178,7 @@ class TestTheSessionStartSaysItOnce(SafetyNetCase):
         env = {name: value for name, value in os.environ.items() if name != safetynet.OFF_ENV}
         self.run_hook("session-start", {"session_id": session_id, "hook_event_name": "SessionStart"},
                       env=env)
-        # Kept for `claude-bp status`, never injected (card 0101).
+        # Kept for `vbw status`, never injected (card 0101).
         return self.housekeeping()
 
     def test_the_start_that_files_them_names_them_and_the_next_is_silent(self):
@@ -191,7 +191,7 @@ class TestTheSessionStartSaysItOnce(SafetyNetCase):
     def test_the_command_lists_each_piece(self):
         self.write("pyproject.toml", FASTAPI)
         self.write("Makefile", CI_WITH_GITLEAKS)
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "safetynet"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "safetynet"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=60)
         self.assertEqual(0, proc.returncode, proc.stderr)
         for piece in safetynet.PIECES:

@@ -1,6 +1,6 @@
 ---
 title: Cross-session state lives in the git common dir
-paths: plugin/lib/claude_bestpractice/store.py
+paths: plugin/lib/vibecode_bestway/store.py
 date: 2026-07-25
 ---
 

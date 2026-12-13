@@ -1,6 +1,6 @@
 ---
 title: Explore runs on Sonnet, each role compacts at its own ceiling, and the implementer runs its own suites
-paths: plugin/hooks/bestpractice.ts,plugin/agents,plugin/bin/subagent-brief,plugin/skills/founder-defaults/SKILL.md
+paths: plugin/hooks/vibecode-bestway.ts,plugin/agents,plugin/bin/subagent-brief,plugin/skills/founder-defaults/SKILL.md
 date: 2026-12-01
 ---
 

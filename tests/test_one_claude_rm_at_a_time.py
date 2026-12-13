@@ -1,7 +1,7 @@
 """Card 0217, fix round (review of 2.31.0): at most one `claude rm` on the machine at a time.
 
 Each start's run was one `claude rm` after another, but two repositories' starts, or a start's run and
-`claude-bp sweep`, ran theirs side by side: each is a CLI start of about 150 MB. A lock beside the
+`vbw sweep`, ran theirs side by side: each is a CLI start of about 150 MB. A lock beside the
 machine's heavy-run lock now takes them one at a time; a run that cannot have it in time leaves the
 sessions to the next start, their cooldown unspent.
 
@@ -19,8 +19,8 @@ from unittest import mock
 from helpers import make_repo, stub_program
 from test_finished_background_sessions_leave_the_list import JobsCase
 
-from claude_bestpractice import background, store
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import background, store
+from vibecode_bestway.gitctx import resolve
 
 # `rm <id>` writes "<id> <began> <ended>" to times.log after a pause of PAUSE seconds.
 STUB = r'''#!/bin/sh
@@ -104,5 +104,5 @@ class TestOneClaudeRmAtATime(RmCase):
         self.assertIn("removed the background session swep0001", background.sweep_lines(self.ctx())[0])
 
     def test_the_lock_is_the_machines_not_the_repositorys(self):
-        self.assertEqual(Path(os.environ["XDG_CACHE_HOME"]) / "claude-bestpractice" / background.RM_LOCK,
+        self.assertEqual(Path(os.environ["XDG_CACHE_HOME"]) / "vibecode-bestway" / background.RM_LOCK,
                          background._rm_lock())

@@ -1,4 +1,4 @@
-"""Card 0193: `claude-bp sweep` names every branch it deletes, and a tree a chat only visited
+"""Card 0193: `vbw sweep` names every branch it deletes, and a tree a chat only visited
 is not held by that visit.
 
 fuddy, 2.30.1, 05.12.2026. #515: the sweep removed one tree and, with it, the local branch
@@ -18,7 +18,7 @@ import test_a_landed_agents_tree_is_swept as landed
 from helpers import BIN, gate_module, git
 from test_closing_the_work import TreeCase
 
-from claude_bestpractice import plan, sessions, worktree
+from vibecode_bestway import plan, sessions, worktree
 
 
 class SweepCase(TreeCase):
@@ -30,7 +30,7 @@ class SweepCase(TreeCase):
         return tree
 
     def cli(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "sweep", *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "sweep", *args],
                               cwd=self.repo, capture_output=True, text=True, timeout=300)
 
     def sha(self, branch: str) -> str:
@@ -139,4 +139,4 @@ class TestATreeAChatOnlyVisited(SweepCase):
 class TestTheRefusedRemovalNamesTheSalvage(SweepCase):
     def test_the_refusal_over_unique_ignored_files_offers_the_salvage(self):
         said = gate_module("pre-tool")._lost_with_it(self.repo / "t", ["data/"])
-        self.assertIn("claude-bp sweep --salvage <dir>", said)
+        self.assertIn("vbw sweep --salvage <dir>", said)

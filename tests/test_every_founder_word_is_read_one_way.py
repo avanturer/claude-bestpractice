@@ -21,7 +21,7 @@ from pathlib import Path
 
 from helpers import REPO_ROOT, a_transcript, queued, stamped, turn
 
-from claude_bestpractice import config, founder, hostos
+from vibecode_bestway import config, founder, hostos
 
 
 def _python_sources() -> list[Path]:
@@ -92,7 +92,7 @@ class TestAWordBesideAToolsResult(unittest.TestCase):
 
 
 class TestNoCommandReadsTheTranscript(unittest.TestCase):
-    """The recurrence guard for a command that read the founder's word itself. `claude-bp freeze
+    """The recurrence guard for a command that read the founder's word itself. `vbw freeze
     --lift` (gone since decision 0165) found the chat's transcript by `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_SESSION_ID`, both
     the session's to set, so a transcript the session wrote recorded `+merge` and `+release` as
     the founder's (decision 0155, 0010). A transcript path comes from one place: the hook event the

@@ -1,7 +1,7 @@
 """Card 0067, parts A and B: a Stop over a dirty tree runs the card's tests, and records nothing.
 
 The whole suite is run where its answer is used: the Stop over a clean tree, the pre-push hook and
-`claude-bp verify`. While the tree carries uncommitted work the Stop gate runs the card's tests
+`vbw verify`. While the tree carries uncommitted work the Stop gate runs the card's tests
 instead: the acceptance tests frozen for any card in this tree (`freeze.applying`) and the test
 files changed since the session's baseline that are still on disk, less what the gate's own run
 leaves out (`witness.left_out`). `evidence.the_cards_tests` names them, [] where the whole suite
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import config, evidence, freeze, plan, suites
+from vibecode_bestway import config, evidence, freeze, plan, suites
 
 # The card's tests: one sleeps as long as the environment says, so the founder can write while
 # it runs.
@@ -245,7 +245,7 @@ class TestWhichTestsADirtyStopRuns(RepoCase):
         named, verdict, cleared = evidence.verify_now(self.ctx())
         self.assertIsNotNone(verdict, named)
         self.assertTrue(verdict.ok, verdict.reason)
-        self.assertIn("5 test(s)", verdict.reason, "claude-bp verify ran less than the suite")
+        self.assertIn("5 test(s)", verdict.reason, "vbw verify ran less than the suite")
         self.assertTrue(cleared, verdict.reason)
 
     def test_a_clean_tree_owes_the_whole_suite_and_its_pass_is_green(self):

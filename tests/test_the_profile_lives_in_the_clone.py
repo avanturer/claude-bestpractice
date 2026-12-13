@@ -1,4 +1,4 @@
-"""Card 0220: one profile a clone, `lite` or `full`, switched both ways by `claude-bp profile`.
+"""Card 0220: one profile a clone, `lite` or `full`, switched both ways by `vbw profile`.
 
 The founder, 06.12.2026: «нужно так же сделать смену прафиле максимально ааптвино что бы нчиего не
 ломалось их легко можно было переключать и все как надо работало»; «в fuddy мы буквально оставляем
@@ -19,17 +19,17 @@ import sys
 
 from helpers import BIN, RepoCase, git, sid
 
-from claude_bestpractice import config, migrate, plan, pullrequest, store
+from vibecode_bestway import config, migrate, plan, pullrequest, store
 
 PROFILE = "profile.json"
-CONFIG = ".claude/claude-bestpractice/config.json"
+CONFIG = ".claude/vibecode-bestway/config.json"
 
 
 class ProfileCase(RepoCase):
 
     def bp(self, *args: str, cwd=None, session: str = "", claude_code: bool = False
            ) -> subprocess.CompletedProcess:
-        """`claude-bp` as a terminal runs it: no Claude Code above it, unless `claude_code`, which
+        """`vbw` as a terminal runs it: no Claude Code above it, unless `claude_code`, which
         puts CLAUDECODE on its environment as Claude Code and an IDE's own terminal do."""
         env = {key: value for key, value in os.environ.items()
                if key not in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID")}
@@ -37,7 +37,7 @@ class ProfileCase(RepoCase):
             env["CLAUDECODE"] = "1"
         if session:
             env["CLAUDE_CODE_SESSION_ID"] = session
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), *args], cwd=str(cwd or self.repo),
+        return subprocess.run([sys.executable, str(BIN / "vbw"), *args], cwd=str(cwd or self.repo),
                               capture_output=True, text=True, timeout=120, env=env)
 
     def switch(self, name: str, **how) -> subprocess.CompletedProcess:
@@ -46,7 +46,7 @@ class ProfileCase(RepoCase):
         return proc
 
     def shown(self, cwd=None) -> str:
-        """The first line `claude-bp profile` prints, with no profile named."""
+        """The first line `vbw profile` prints, with no profile named."""
         proc = self.bp("profile", cwd=cwd)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         return (proc.stdout.splitlines() or [""])[0].strip()
@@ -65,7 +65,7 @@ class ProfileCase(RepoCase):
         by its hash: what a switch must leave as it found it."""
         ctx = self.ctx()
         found = {}
-        for root in (store.tier_b(ctx), self.repo / ".claude" / "claude-bestpractice"):
+        for root in (store.tier_b(ctx), self.repo / ".claude" / "vibecode-bestway"):
             if not root.is_dir():
                 continue
             for path in sorted(root.rglob("*")):
@@ -94,7 +94,7 @@ class TestATerminalSwitchesTheClone(ProfileCase):
         self.assertEqual({"profile": "full"}, json.loads(self.kept().read_text(encoding="utf-8")))
 
     def test_no_file_or_one_it_cannot_read_is_lite_and_only_a_pin_is_full(self):
-        """Card 0266: lite is the default; the fixture's pin is what `claude-bp profile full` writes."""
+        """Card 0266: lite is the default; the fixture's pin is what `vbw profile full` writes."""
         self.assertEqual("profile: full", self.shown())
         self.kept().unlink()
         self.assertEqual("profile: lite", self.shown())

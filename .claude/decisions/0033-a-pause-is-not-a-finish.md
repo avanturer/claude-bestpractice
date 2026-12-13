@@ -1,6 +1,6 @@
 ---
 title: A pause is not a finish
-paths: plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/plan.py, plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/bin/evidence-gate, plugin/lib/vibecode_bestway/plan.py, plugin/lib/vibecode_bestway/migrate.py
 date: 2026-10-09
 ---
 

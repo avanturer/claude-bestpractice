@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from test_codex_gates_answer_as_codex_reads import TOKEN, CodexCase
 
-from claude_bestpractice import patch
+from vibecode_bestway import patch
 
-GUARDED = ".claude/claude-bestpractice/config.json"
+GUARDED = ".claude/vibecode-bestway/config.json"
 
 
 def writes(text: str) -> list[tuple[str, dict]]:

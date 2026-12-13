@@ -22,7 +22,7 @@ whole file is refused, every gate gone. Top level `description`, `hooks`; a grou
 Every command ends `--host=codex`. It is the only signal a gate has of whom it answers; hookio
 reads and strips it (card 0272). hooks.json never carries it, so no flag is Claude Code.
 
-The commands keep the plugin-hook form, which `claude-bp doctor --host=codex` runs from the checkout
+The commands keep the plugin-hook form, which `vbw doctor --host=codex` runs from the checkout
 and the installer reads the gate name from. POSIX: `"${CLAUDE_PLUGIN_ROOT}/bin/<gate>" --host=codex`, run by `$SHELL -lc`; quoted for an
 install path with a space, as in hooks.json. Windows: `commandWindows`
 `& "${CLAUDE_PLUGIN_ROOT}/bin/<gate>.cmd" --host=codex`, run by `powershell -NoProfile -Command`.

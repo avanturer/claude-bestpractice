@@ -1,6 +1,6 @@
 ---
 title: A pause keeps the agents it stops, and its card says which to resume
-paths: plugin/bin/evidence-gate, plugin/bin/pr-opened, plugin/lib/claude_bestpractice/subagents.py, plugin/lib/claude_bestpractice/plan.py
+paths: plugin/bin/evidence-gate, plugin/bin/pr-opened, plugin/lib/vibecode_bestway/subagents.py, plugin/lib/vibecode_bestway/plan.py
 date: 2026-11-07
 ---
 

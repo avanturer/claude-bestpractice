@@ -18,7 +18,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import rulescope
+from vibecode_bestway import rulescope
 
 DESIGN = """---
 paths:
@@ -173,7 +173,7 @@ class TestCheckingALayer(ScopeCase):
                       moves.scope_changed)
 
     def test_a_revision_that_names_nothing_is_an_error_not_a_pass(self) -> None:
-        cli = [sys.executable, str(BIN / "claude-bp"), "rules", "--since", "mian"]
+        cli = [sys.executable, str(BIN / "vbw"), "rules", "--since", "mian"]
         proc = subprocess.run(cli, cwd=self.repo, capture_output=True, text=True, env=self.env())
         self.assertEqual(2, proc.returncode, proc.stdout)
         self.assertIn("names no commit", proc.stderr)
@@ -184,7 +184,7 @@ class TestCheckingALayer(ScopeCase):
         self.commit("import")
         _total, files = rulescope.cost(self.ctx())
         self.assertTrue(any(name.endswith("shared.md") for name, _size in files), files)
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "rules"], cwd=self.repo,
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "rules"], cwd=self.repo,
                               capture_output=True, text=True, env=self.env())
         self.assertNotIn("Traceback", proc.stderr)
 
@@ -227,7 +227,7 @@ class TestCheckingALayer(ScopeCase):
         base = git(["rev-parse", "HEAD"], self.repo)
         self.write(".claude/rules/everywhere.md", "# Everywhere\n")
         self.commit("drop")
-        cli = [sys.executable, str(BIN / "claude-bp"), "rules", "--since", base]
+        cli = [sys.executable, str(BIN / "vbw"), "rules", "--since", base]
         refused = subprocess.run(cli, cwd=self.repo, capture_output=True, text=True, env=self.env())
         self.assertEqual(1, refused.returncode, refused.stdout)
         self.assertIn("Always say what you did.", refused.stdout)
@@ -271,13 +271,13 @@ class TestCheckingALayer(ScopeCase):
 
     def test_one_service_connected_twice_is_named(self) -> None:
         cache = self.tmp / "plugins"
-        copy = cache / "cache" / "market" / "bestpractice" / "2.22.1"
+        copy = cache / "cache" / "market" / "vibecode-bestway" / "2.22.1"
         copy.mkdir(parents=True)
         (copy / ".mcp.json").write_text(json.dumps({"mcpServers": {
             "parallel": {"type": "http", "url": "https://search.parallel.ai/mcp"},
             "exa": {"type": "http", "url": "https://mcp.exa.ai/mcp"}}}))
         self.write(".claude/settings.json", json.dumps(
-            {"enabledPlugins": {"bestpractice@market": True}}))
+            {"enabledPlugins": {"vibecode-bestway@market": True}}))
         self.write(".mcp.json", json.dumps({"mcpServers": {
             "exa": {"type": "http", "url": "https://mcp.exa.ai/mcp"}}}))
         (self.home / ".claude.json").write_text(json.dumps({"mcpServers": {
@@ -287,9 +287,9 @@ class TestCheckingALayer(ScopeCase):
             # The same URL twice is one connection: Claude Code merges them.
             self.assertEqual(1, len(said), said)
             self.assertIn("parallel.ai is connected 2 times", said[0])
-            self.assertIn("`plugin:bestpractice:parallel` (plugin)", said[0])
+            self.assertIn("`plugin:vibecode-bestway:parallel` (plugin)", said[0])
             (self.home / "settings.json").write_text(json.dumps(
-                {"deniedMcpServers": [{"serverName": "plugin:bestpractice:parallel"}]}))
+                {"deniedMcpServers": [{"serverName": "plugin:vibecode-bestway:parallel"}]}))
             self.assertEqual([], rulescope.duplicate_servers(self.ctx()))
 
     def test_tokens_are_counted_from_bytes(self) -> None:

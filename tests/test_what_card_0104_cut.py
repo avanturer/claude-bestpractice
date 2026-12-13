@@ -15,7 +15,7 @@ import unittest
 
 from helpers import RepoCase
 
-from claude_bestpractice import attempts, board, delivery, evidence, mergecheck, migrate, store
+from vibecode_bestway import attempts, board, delivery, evidence, mergecheck, migrate, store
 
 from test_a_merge_lists_only_what_decides_it import MergeCase
 
@@ -23,7 +23,7 @@ REPAIR = "0072-take-out-what-card-0104-cut"
 
 
 class TestAPullRequestAsksWhatItsMergeAsks(MergeCase):
-    """`claude-bp-ship --pr` opens only where `delivery.ready` says nothing."""
+    """`vbw-ship --pr` opens only where `delivery.ready` says nothing."""
 
     def ready(self) -> list[str]:
         return delivery.ready(self.ctx(), "main")
@@ -90,7 +90,7 @@ class TestTheRepairClearsWhatTheCutLeft(RepoCase):
         self.assertFalse(store.tier_b(ctx, "decision-inbox.jsonl").exists())
         ids = [row.get("id") for row in store.read_jsonl(store.tier_b(ctx, board.OPEN_ITEMS_FILE))]
         self.assertEqual(["review-s1-1"], ids)
-        config = json.loads((self.repo / ".claude" / "claude-bestpractice" / "config.json")
+        config = json.loads((self.repo / ".claude" / "vibecode-bestway" / "config.json")
                             .read_text(encoding="utf-8"))
         self.assertEqual(["junit.xml"], config["artifact_globs"], "the founder's file is not rewritten")
         self.assertEqual(["make", "test"], config["test_command"])

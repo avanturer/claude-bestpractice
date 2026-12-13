@@ -26,13 +26,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
-from claude_bestpractice import hostos  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, attempts, board, config, discipline, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, safetynet, sessions, subagents, suites, witness, worktree  # noqa: E402
-from claude_bestpractice.gitctx import authored_floor, brought_in, changed_files  # noqa: E402
+from vibecode_bestway import __version__, attempts, board, config, discipline, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, safetynet, sessions, subagents, suites, witness, worktree  # noqa: E402
+from vibecode_bestway.gitctx import authored_floor, brought_in, changed_files  # noqa: E402
 
 BLOCK_COUNTER = "_consecutive_blocks"
 
@@ -223,7 +223,7 @@ def _closed_the_tree(ctx, rec: sessions.SessionRecord, cfg, shell: str) -> tuple
     held = stood == tree or tree in stood.parents
     carried = f" With it: {'; '.join(also)}." if also else ""
     said = (
-        f"claude-bestpractice removed the worktree {path} and its branch {branch}: the work "
+        f"vibecode-bestway removed the worktree {path} and its branch {branch}: the work "
         f"is in the trunk, the board is clear and git reported nothing left in the tree."
         f"{carried} "
         + (worktree.way_out_of(where) if held else
@@ -233,7 +233,7 @@ def _closed_the_tree(ctx, rec: sessions.SessionRecord, cfg, shell: str) -> tuple
     # the one place it matters — a shell standing in a directory that is gone otherwise
     # spends a call finding out the hard way.
     with contextlib.suppress(Exception):
-        inbox.post(ctx, rec.session_id, said, sender="claude-bestpractice")
+        inbox.post(ctx, rec.session_id, said, sender="vibecode-bestway")
     return said, held
 
 
@@ -310,7 +310,7 @@ def _nothing_written_down(ctx, rec: sessions.SessionRecord) -> bool:
     An unreadable ledger answers "something was written". A gate that invents an
     interruption out of its own failure to read is worse than one that misses a note.
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     try:
         if any(a.session_id == rec.session_id for a in attempts.load_all(ctx)):
@@ -329,26 +329,26 @@ def _notes_demand(ctx, rec: sessions.SessionRecord, changed: list) -> str:
     """The ask itself, naming the command that writes each field in THIS session's state.
 
     Commands that exist, and only those: the version of this demand that lived in the
-    compaction hook spent the session's single interruption on `claude-bp-attempt record`
+    compaction hook spent the session's single interruption on `vbw-attempt record`
     (the verb is `add`) and on `claim` to write a body it cannot write. Two fields now, each
     with a command the session can run.
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     mine = plan.held_by(ctx, rec.session_id)
     if mine:
-        learned = (f'claude-bp-plan update {mine[0].id} --note "<what this window learned '
+        learned = (f'vbw-plan update {mine[0].id} --note "<what this window learned '
                    'that the code does not say>"\n              (REPLACES the card body, '
                    'so keep what is still true)')
     else:
-        learned = ('claude-bp-plan park "<what is left to do>" --paths '
+        learned = ('vbw-plan park "<what is left to do>" --paths '
                    f'{",".join(changed[:3])} --note "<what is known and where it stands>"')
     return (
-        "claude-bestpractice: this turn is verified and may end. Before it does — and "
+        "vibecode-bestway: this turn is verified and may end. Before it does — and "
         "before a compaction, after which you will be nearly new — put on disk what is "
         "only in this conversation. Asked once per session, and not again.\n"
         f"  LEARNED   — {learned}\n"
-        '  RULED OUT — claude-bp-attempt add "<approach>" --why "<why it failed>" '
+        '  RULED OUT — vbw-attempt add "<approach>" --why "<why it failed>" '
         f"--paths {' '.join(changed[:3])}\n"
         "              (an approach abandoned and not written down is one the next "
         "window tries again)\n"
@@ -388,8 +388,8 @@ def _work_the_siblings_cannot_see(ctx) -> bool:
     clone's trunk lacks are asked of `pullrequest.landed` too: a squash or a GitHub merge leaves
     the local `main` behind while the remote holds the work.
     """
-    from claude_bestpractice import delivery
-    from claude_bestpractice.gitctx import trunk
+    from vibecode_bestway import delivery
+    from vibecode_bestway.gitctx import trunk
 
     base = trunk(ctx).name
     if not base:
@@ -418,7 +418,7 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
     the trunk holds is no work of this branch (#106). Replaces refusals that were always
     answered by doing exactly this (decision 0144).
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     held = plan.held_by(ctx, rec.session_id)
     mine = held + plan.closed_by(ctx, rec.session_id) + plan.paused_by(ctx, rec.session_id)
@@ -444,7 +444,7 @@ def _put_on_the_board(ctx, rec: sessions.SessionRecord, changed: list[str], paus
             return ""
     plan.amend(ctx, card.id, paths=list(dict.fromkeys([*card.paths, *loose])))
     shown = ", ".join(loose[:SHOWN]) + (f" (+{len(loose) - SHOWN} more)" if len(loose) > SHOWN else "")
-    return (f"claude-bestpractice: card {card.id} \"{plan.shorten(card.title, 80)}\" now names what this session "
+    return (f"vibecode-bestway: card {card.id} \"{plan.shorten(card.title, 80)}\" now names what this session "
             f"wrote and no card of its own did: {shown}.")
 
 
@@ -453,7 +453,7 @@ def _written_here(ctx, rec: sessions.SessionRecord, changed: list[str]) -> list[
     the branch that carried it: on no card of this session's (card 0133), and no unfinished work
     of its either (card 0134). The unfinished-work check once read `changed` whole and refused
     six turns over a hook in a test file another card's planner wrote and a merge brought."""
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     brought = brought_in(ctx, rec.baseline_commit, {card.branch for card in plan.load_all(ctx)})
     return [rel for rel in changed if rel not in brought]
@@ -462,9 +462,9 @@ def _written_here(ctx, rec: sessions.SessionRecord, changed: list[str]) -> list[
 def _a_card_taken(ctx, rec: sessions.SessionRecord, opener: str):
     """The card a founder's message opened for this session before 2.29.0, or one filed from
     their last message, held by it now. None where neither can be."""
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
-    from claude_bestpractice.statements import opens_a_card
+    from vibecode_bestway.statements import opens_a_card
 
     card = plan.opened_for(ctx, opener)
     if card is None:
@@ -486,7 +486,7 @@ def _the_changes(ctx, rec: sessions.SessionRecord, cfg) -> tuple[list, list]:
     gate's own bookkeeping, the test artifact it demands, or what a run leaves behind."""
     exempt = (
         list(cfg.exempt_paths)
-        + [".claude/claude-bestpractice/", ".claude/"]
+        + [".claude/vibecode-bestway/", ".claude/"]
         + list(evidence.RUN_BYPRODUCTS)
     )
     # Artifact globs are matched AS GLOBS: truncated to a prefix, `reports/**/*.xml` hid a whole
@@ -515,7 +515,7 @@ def _ends_on_a_pause(ctx, rec: sessions.SessionRecord, changed: list, transcript
     diff written after the pause. "The last turn" is this transcript's last settle
     (`subagents.settled_at`), not a `claude -p` child's on the shared record.
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     if plan.held_by(ctx, rec.session_id):
         return None
@@ -587,7 +587,7 @@ def _spares_the_finish(ctx, event, rec, card, blocked: int) -> bool:
     a row, so it is never the first answer to a red suite; and then for good, until the card moves
     again. The Stop that took it reset the count, and every later turn was refused twice more.
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     taken = f"{card.id}@{plan.moved_at(card):.0f}"
     if rec.tool_signatures.get(PAUSE_TAKEN) == taken:
@@ -610,7 +610,7 @@ def _why_the_pause_did_not_end_it(card) -> str:
         f"The pause of {card.id} did not end this turn: its blocker is not the founder's words, and "
         f"a blocker of the session's own is taken after {PAUSE_AFTER_REFUSALS} refusals in a row. "
         "Where the founder asked to stop, say so in their words, as they wrote them:\n"
-        f"  claude-bp-plan pause {card.id} --blocker \"<the founder's words>\"\n\n"
+        f"  vbw-plan pause {card.id} --blocker \"<the founder's words>\"\n\n"
     )
 
 
@@ -623,7 +623,7 @@ def _keep_the_pauses_agents(ctx, event, rec, card, chat: str) -> None:
     `SendMessage` resume. Only a pause set down since that turn ended (`subagents.settled_at` of
     this transcript, never a `claude -p` child's).
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     since = subagents.settled_at(ctx, rec.session_id, event.transcript_path) or rec.started_at
     if plan.moved_at(card) < int(since):
@@ -646,7 +646,7 @@ def _agents_run_on(card, still: list) -> str:
         for task in still[:5])
     more = f" and {len(still) - 5} more" if len(still) > 5 else ""
     return (
-        f"claude-bestpractice: {card.id} is paused, and {len(still)} agent(s) of this session still "
+        f"vibecode-bestway: {card.id} is paused, and {len(still)} agent(s) of this session still "
         f"work: {named}{more}. Each goes on spending tokens while the work waits, and its report "
         "wakes this session to carry on. `TaskStop` with an agent's id stops it, and this gate then "
         "writes it on the card; `SendMessage` to that id, once the card is claimed again, resumes the "
@@ -672,7 +672,7 @@ def _how_to_stop_here(ctx, rec: sessions.SessionRecord) -> str:
     refusal only a finish owes; "" where the session holds no card to pause. The session in
     #264 was refused twice over the suite it had been told to leave red before it found it.
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     held = plan.held_by(ctx, rec.session_id)
     if not held:
@@ -681,7 +681,7 @@ def _how_to_stop_here(ctx, rec: sessions.SessionRecord) -> str:
         "If the founder asked to stop before this is finished, pause the card with their words "
         "as the blocker. A pause claims nothing is done, so nothing is run for it until the "
         "card is claimed and finished again:\n"
-        f"  claude-bp-plan pause {held[0].id} --blocker \"<the founder's words>\"\n\n"
+        f"  vbw-plan pause {held[0].id} --blocker \"<the founder's words>\"\n\n"
     )
 
 
@@ -697,7 +697,7 @@ def _weigh_the_suite(ctx, spent_before: float, ran) -> None:
                                     witness.declares_parallel(ctx.worktree_root))
         if filed:
             sys.stderr.write(
-                f"claude-bestpractice: the suite took {spent_after - spent_before:.0f} "
+                f"vibecode-bestway: the suite took {spent_after - spent_before:.0f} "
                 f"CPU-seconds; card {filed} is on the board to make it cheaper.\n")
 
 
@@ -774,7 +774,7 @@ def switched_off(stop: Stop) -> None:
     # has stood the plugin down gets nothing written on their behalf either.
     standing_down, why = config.enforcing(ctx)
     if not standing_down:
-        sys.stderr.write(f"claude-bestpractice: standing down — {why}.\n")
+        sys.stderr.write(f"vibecode-bestway: standing down — {why}.\n")
         hookio.emit_silent()
 
 
@@ -854,7 +854,7 @@ def the_ceiling_in_the_loop(stop: Stop) -> None:
         _let_go(ctx, rec, str(rec.tool_signatures.get(BLOCK_SEEN) or ""),
                 str(rec.tool_signatures.get(BLOCK_SAID) or ""))
         _bump_blocks(ctx, rec, 0, transcript_path=event.transcript_path)
-        sys.stderr.write("claude-bestpractice: finishing UNVERIFIED — continuation ceiling reached.\n")
+        sys.stderr.write("vibecode-bestway: finishing UNVERIFIED — continuation ceiling reached.\n")
         _allow(ctx, rec, cfg, opener, shell, transcript_path=event.transcript_path)
 
 
@@ -984,7 +984,7 @@ def unanswered_questions(stop: Stop) -> None:
             f"{len(asked)} question(s) from another session are unanswered. "
             f"{sessions.called(ctx, str(first.get('from') or '')) or 'a sibling'} asks: "
             f"{first.get('text')}\n"
-            f"  Answer it: claude-bp answer {str(first.get('key') or '')[:12]} \"<your answer>\"\n"
+            f"  Answer it: vbw answer {str(first.get('key') or '')[:12]} \"<your answer>\"\n"
             "  They are blocked on the reply, and a session that never answers is one "
             "the others learn to work around."
         )
@@ -995,7 +995,7 @@ def the_cards(stop: Stop) -> None:
     at_work, everything, written = stop.at_work, stop.everything, stop.written
     paused, unspared, opener = stop.paused, stop.unspared, stop.opener
     if cfg.require_task:
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         # One fact decides both halves: while work is invisible to siblings it belongs on a card;
         # once nothing is over the base branch or uncommitted, it has landed and its card is owed a
@@ -1008,7 +1008,7 @@ def the_cards(stop: Stop) -> None:
             # manual fast-forward, direct push): the condition above IS the delivery, so the session's
             # changed files are what the base now carries. Not a card the chat still works under in
             # another tree or pull request.
-            from claude_bestpractice.gitctx import trunk
+            from vibecode_bestway.gitctx import trunk
 
             plan.settle_delivered(
                 ctx, rec.session_id, everything, "the base branch",
@@ -1106,7 +1106,7 @@ def _the_verdict(stop: Stop):
     deadline = time.time() + witness.timeout_for()
     # The card's tests in place of the whole suite (decision 0159): over uncommitted work, where
     # the gate drives pytest itself and nothing bends every test. The whole suite runs where its
-    # answer is used — the Stop over a clean tree, a hand-off, the push, `claude-bp verify` — and
+    # answer is used — the Stop over a clean tree, a hand-off, the push, `vbw verify` — and
     # where another runner, or the project's own command, answers for the suite.
     only: list[str] = []
     clean = bool(evidence.tree_hash(ctx))
@@ -1128,9 +1128,9 @@ def _the_verdict(stop: Stop):
         # blocks without touching the counter, wedging every Stop on one bad config value.
         verdict = evidence.Verdict(
             False,
-            f"claude-bestpractice could not verify this turn: {type(exc).__name__}: {exc}\n"
+            f"vibecode-bestway could not verify this turn: {type(exc).__name__}: {exc}\n"
             "This is a fault in the gate or its configuration, not in your work. "
-            "Check .claude/claude-bestpractice/config.json.",
+            "Check .claude/vibecode-bestway/config.json.",
         )
     return verdict
 
@@ -1152,7 +1152,7 @@ def stopped_for_the_founder(stop: Stop) -> None:
             evidence.record_cut_short(ctx, list(cfg.test_command or ()))
         if not problems:
             sys.stderr.write(
-                "claude-bestpractice: the founder wrote while the suite ran, so it was stopped "
+                "vibecode-bestway: the founder wrote while the suite ran, so it was stopped "
                 "and the turn ends for their message. Nothing was verified: the suite runs at "
                 "the next finish, and a merge waits for it to pass.\n")
             _allow(ctx, rec, cfg, opener, shell, transcript_path=event.transcript_path)
@@ -1168,24 +1168,24 @@ def nothing_in_the_way(stop: Stop) -> None:
     _a_merge_waiting_on_the_run(stop)
     if paused is not None:
         sys.stderr.write(
-            f"claude-bestpractice: paused, not finished — {paused.id} waits on: "
+            f"vibecode-bestway: paused, not finished — {paused.id} waits on: "
             f"{paused.blocker}. Nothing was run: a pause claims nothing is done.\n")
     elif at_work:
         sys.stderr.write(
-            f"claude-bestpractice: waiting, not finished — {len(at_work)} agent(s) still at "
+            f"vibecode-bestway: waiting, not finished — {len(at_work)} agent(s) still at "
             f"work ({'; '.join(at_work[:3])}). Nothing was run: the finish after their "
             "reports is judged.\n")
     elif let_go:
         sys.stderr.write(
-            "claude-bestpractice: finishing UNVERIFIED — nothing in this tree has changed "
+            "vibecode-bestway: finishing UNVERIFIED — nothing in this tree has changed "
             "since it was let go, so nothing was run again.\n")
     elif unverified_reason:
         _let_go(ctx, rec, seen, said)
-        sys.stderr.write(f"claude-bestpractice: finishing UNVERIFIED — {unverified_reason}\n")
+        sys.stderr.write(f"vibecode-bestway: finishing UNVERIFIED — {unverified_reason}\n")
     else:
         if narrowed:
             sys.stderr.write(
-                f"claude-bestpractice: ran the card's tests ({verdict.ran.executed} test(s)); "
+                f"vibecode-bestway: ran the card's tests ({verdict.ran.executed} test(s)); "
                 "the whole suite runs at the Stop after a commit, and at push.\n")
         # Last, and only where the work stands up. A turn being refused has something
         # more urgent to say, and one finishing UNVERIFIED proved nothing — asking either of
@@ -1224,10 +1224,10 @@ def the_ceiling_or_a_repeat(stop: Stop) -> None:
         _let_go(ctx, rec, seen, said)
         _bump_blocks(ctx, rec, 0, transcript_path=event.transcript_path)
         sys.stderr.write(
-            "claude-bestpractice: finishing UNVERIFIED — the same refusal over a tree "
+            "vibecode-bestway: finishing UNVERIFIED — the same refusal over a tree "
             "nothing has changed since; asking again cannot answer it differently.\n"
             if repeated else
-            "claude-bestpractice: finishing UNVERIFIED after "
+            "vibecode-bestway: finishing UNVERIFIED after "
             f"{blocked} blocked attempts.\n"
         )
         hookio.emit_silent(board_line)
@@ -1239,7 +1239,7 @@ def refuse_the_finish(stop: Stop) -> None:
     _bump_blocks(ctx, rec, blocked + 1, reason=reason, tree=stop.tree,
                  seen=stop.seen, said=stop.said)
     hookio.block(
-        f"claude-bestpractice [{blocked + 1}/{evidence.MAX_CONSECUTIVE_BLOCKS}] — not done yet.\n\n"
+        f"vibecode-bestway [{blocked + 1}/{evidence.MAX_CONSECUTIVE_BLOCKS}] — not done yet.\n\n"
         f"{reason}\n\n"
         + (_how_to_stop_here(ctx, rec) if owed_by_a_finish else "")
         + (_why_the_pause_did_not_end_it(unspared) if unspared is not None and owed_by_a_finish

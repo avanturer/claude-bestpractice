@@ -49,7 +49,7 @@ UNMEASURED_SHARD_KB = 256 * 1024
 # shared with other sessions, emulators and builds; the rest stays theirs.
 MEMORY_SHARE = 0.6
 # A shard count set by hand, for a run that `-j` cannot reach (pytest's `-n auto`, a make target).
-JOBS_ENV = "CLAUDE_BP_TEST_JOBS"
+JOBS_ENV = "VBW_TEST_JOBS"
 
 
 def shard_env() -> dict:
@@ -63,10 +63,10 @@ def shard_env() -> dict:
     # -t tests` does, so every shard failed to import `helpers` before this line existed.
     #
     # `plugin/lib` for the same reason, one layer along: `helpers` is what puts it on
-    # `sys.path`, so a module importing `claude_bestpractice` at import time worked only
+    # `sys.path`, so a module importing `vibecode_bestway` at import time worked only
     # while some EARLIER module in the same process had already imported `helpers`. The
     # serial run always has one; a shard that opens with `test_gitpolicy` does not, and
-    # died on `ModuleNotFoundError: claude_bestpractice`. So the fast runner was red
+    # died on `ModuleNotFoundError: vibecode_bestway`. So the fast runner was red
     # whatever the code did, which is why nobody used it and every decision waited on the
     # six-minute serial run.
     env["PYTHONPATH"] = os.pathsep.join(
@@ -220,8 +220,8 @@ def machine_load(loadavg: Path = Path("/proc/loadavg")) -> float:
 
 
 def requested_jobs(flag: int | None) -> int | None:
-    """`-j`, else CLAUDE_BP_TEST_JOBS: a count asked for by hand wins over what the machine
-    suggests. Named as a suite switch (`CLAUDE_BP_`), which tests/helpers.py's sandbox keeps."""
+    """`-j`, else VBW_TEST_JOBS: a count asked for by hand wins over what the machine
+    suggests. Named as a suite switch (`VBW_`), which tests/helpers.py's sandbox keeps."""
     if flag:
         return flag
     try:
@@ -401,7 +401,7 @@ def choose_jobs(requested: int | None, record: dict) -> tuple[int, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-j", type=int, default=None,
-                        help="shards to run at once (default: CLAUDE_BP_TEST_JOBS, else one per usable CPU "
+                        help="shards to run at once (default: VBW_TEST_JOBS, else one per usable CPU "
                              "the load leaves free, fewer if memory would not hold them)")
     parser.add_argument("--part", default=None,
                         help="run only part i of N (i/N), split by test count so every "
@@ -423,7 +423,7 @@ def main() -> int:
     record = read_times(path)
     jobs, why = choose_jobs(args.j, record)
     buckets = shards(weigh(counts, record["classes"]), jobs)
-    with tempfile.TemporaryDirectory(prefix="claude-bestpractice-shards-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="vibecode-bestway-shards-") as scratch:
         running = [start(bucket, Path(scratch), i) for i, bucket in enumerate(buckets)]
         failed = [failure(bucket, proc.wait(), log)
                   for bucket, (proc, log) in zip(buckets, running) if proc.wait() != 0]

@@ -20,9 +20,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 import helpers  # noqa: E402,F401  (puts the plugin's library on the path)
 import refusals  # noqa: E402
 
-from claude_bestpractice import hostos  # noqa: E402
+from vibecode_bestway import hostos  # noqa: E402
 
-DENIED = "Permission denied for Bash: PreToolUse:Bash hook error: claude-bestpractice: "
+DENIED = "Permission denied for Bash: PreToolUse:Bash hook error: vibecode-bestway: "
 
 
 def call(ident: str, command: str) -> dict:
@@ -67,7 +67,7 @@ class TestTheTable(Transcripts):
             call("d", "cd /repo && ls"), refused("d", "this would leave the shell in `/repo`, the "),
             founder("why was that refused?"),
             {"type": "user", "uuid": "s1", "message": {"content":
-                "Stop hook feedback:\nclaude-bestpractice: this turn is ending on a red suite"}},
+                "Stop hook feedback:\nvibecode-bestway: this turn is ending on a red suite"}},
         ])
 
     def test_a_rule_is_its_first_words_with_what_varies_taken_out(self):
@@ -125,11 +125,11 @@ class TestOnlyTheRefusalItselfCounts(Transcripts):
             # message from another session, or a tool result do not.
             {"type": "user", "uuid": "s2", "origin": {"kind": "task-notification"}, "message": {
                 "content": "<task-notification>\n<summary>Stop hook feedback</summary>\n"
-                           "</task-notification>\nclaude-bestpractice: pull request is open and waiting"}},
+                           "</task-notification>\nvibecode-bestway: pull request is open and waiting"}},
             {"type": "user", "uuid": "s3", "message": {"content":
-                "This session is being continued. Stop hook feedback: claude-bestpractice: pull request is open"}},
+                "This session is being continued. Stop hook feedback: vibecode-bestway: pull request is open"}},
             {"type": "user", "uuid": "s4", "message": {"content": [{"type": "text", "text":
-                "Stop hook feedback:\nclaude-bestpractice: pull request is open and waiting"}]}},
+                "Stop hook feedback:\nvibecode-bestway: pull request is open and waiting"}]}},
         ])
 
     def test_each_refusal_inside_a_script_counts_and_is_compared_with_the_scripts_next_call(self):

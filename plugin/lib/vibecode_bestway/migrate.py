@@ -1,0 +1,2887 @@
+"""What an upgrade owes a repository that already has state in it.
+
+Old state must keep loading: an absent field reads as a default, at the readers.
+Broken state is repaired here, not stepped around (truncated files, records from a buggy
+writer, task files missing frontmatter survive upgrades otherwise).
+A workaround the plugin caused is taken over once the plugin grows the feature: a
+hand-written TODO file is a second task system once the ledger can park tasks.
+
+Every step is idempotent and recorded, so a second run does nothing and a step added later
+runs once on an old install. Repairs run themselves. Adoption does not: it rewrites the
+founder's files, so it is detected, surfaced, and applied by one command.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import errno
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path, PurePosixPath
+
+from . import hostos, store
+from .gitctx import GitContext, quiet_env
+
+# Tier B, not Tier A, and decision 0001 is why: this is bookkeeping about what has been
+# done to THIS clone, not a fact about the repository worth committing. Written to the
+# working tree it dirtied `git status` on every session start — which an existing test
+# caught, because a previous version of this plugin did exactly that with the stage marker.
+#
+# Per-clone means a fresh clone runs the repairs again, and that is correct rather than
+# wasteful: every repair checks before it writes, so on already-repaired state they are
+# no-ops, and a clone that genuinely needs them gets them.
+LEDGER = "migrations.json"
+
+# `TODO-<something>.md` is a task somebody parked by hand. A bare `TODO.md` is usually a
+# curated document a project maintains on purpose, and adopting one would be taking over
+# something that was never a workaround. The hyphen is the whole distinction, and it is
+# the difference between helping and helping yourself to someone's documentation.
+#
+# The pattern used to accept an underscore as well, against the sentence above, and
+# `third_party/libfoo/TODO_LIST.md` — somebody else's list — was rewritten to a pointer.
+#
+# In capitals, as a session writes it. Read in any case, `docs/todo-app-architecture.md` and
+# `examples/todo-list.md` were parked tasks: the first session start in a repository that had
+# never run this plugin rewrote both to pointers.
+_PARKED_BY_HAND = re.compile(r"(?:^|/)TODO-[\w.-]+\.md$")
+
+# Where the whole of an adopted note is kept when git never held it, under Tier A in the tree
+# the note stood in.
+ADOPTED = "adopted"
+
+# The sentence left where an adopted file stood. Adoption has to recognise its own work:
+# without this, a second run adopts the pointer, files a task whose body is the pointer
+# text, and leaves a fresh pointer to adopt on the third — one task per invocation,
+# forever. Found by running it twice.
+POINTER = "Moved into the work ledger as task"
+
+# Directories nobody parks a task in, and which are expensive to walk.
+_SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".claude"}
+
+
+def _done(ctx: GitContext) -> dict:
+    record = store.read_json(store.tier_b(ctx, LEDGER), default={})
+    return record if isinstance(record, dict) else {}
+
+
+def _mark(ctx: GitContext, step: str, revision: int, detail: str) -> None:
+    """Record a repair as done. A ledger that cannot be written leaves it to run again.
+
+    Every step is idempotent, so the cost of an unrecorded one is a re-run that finds
+    nothing to do. The cost of raising here was every repair after the first, on every
+    session start for as long as the ledger stayed unwritable — and, before `repair` took
+    its lock, the session start itself: this sat outside the guard around each step.
+    """
+    record = _done(ctx)
+    record[step] = {
+        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "revision": revision,
+        "detail": detail,
+    }
+    try:
+        store.write_json(store.tier_b(ctx, LEDGER), record)
+    except OSError:
+        return
+
+
+def _ran_at(ctx: GitContext, step: str) -> int:
+    """Which revision of this repair the clone has had, or -1 for none at all.
+
+    A record written before repairs carried revisions reads as 0, so every repair at
+    revision 1 or above runs again on it. That is the point rather than a side effect:
+    such a clone was last reconciled by code that has since changed. A revision that is
+    not a number reads the same way — it raised, before any step was guarded, and a
+    session start with it in the ledger produced no board at all.
+    """
+    entry = _done(ctx).get(step)
+    if entry is None:
+        return -1
+    try:
+        return int(entry.get("revision") or 0) if isinstance(entry, dict) else 0
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+class Unfinished(Exception):
+    """A repair that could not do all of its work, and must not be recorded as done.
+
+    Raised by a step whose git call was refused: `repair` marks every step that returns,
+    so a step that swallowed the refusal was recorded as done and never ran again. Its
+    message is what did get done, reported the way a finished step's detail is.
+    """
+
+
+def pending(ctx: GitContext) -> list[str]:
+    return [name for name, (revision, _) in _REPAIRS.items() if _ran_at(ctx, name) < revision]
+
+
+# Held around a whole run, beside the ledger it guards. Sessions start together — restarting
+# them after an upgrade is exactly that — and each ran every pending repair at once: in five
+# trials out of five, four simultaneous starts filed one scratch TODO as two to four cards.
+REPAIR_LOCK = "migrations.lock"
+_LOCK_TIMEOUT = store.LOCK_ACQUIRE_TIMEOUT
+
+
+def repair(ctx: GitContext) -> list[str]:
+    """Reconcile this repository with what the installed version now knows. Returns what
+    actually changed.
+
+    Keyed by REVISION, not name: a repair that improves must re-run where the old one ran, and
+    the founder upgrades several versions at a time. Bump the revision beside a repair whenever
+    what it does changes; steps are idempotent, so a re-run with nothing to fix writes nothing.
+    Never raises: a half-run upgrade is worse than the defect it came to fix.
+    One run per clone at a time, the ledger re-read inside the lock. A session that cannot get
+    the lock in time starts without the repairs and leaves them to the holder.
+    """
+    if not pending(ctx) and _ran_at(ctx, SETTLED) >= _SETTLED_REVISION:
+        return []
+    try:
+        with store.file_lock(store.tier_b(ctx, REPAIR_LOCK), timeout=_LOCK_TIMEOUT):
+            return _repair_pending(ctx)
+    except (store.LockTimeout, OSError):
+        return []
+
+
+# The release of the oldest repair kept that touches Tier B alone: 0048, v2.15.0. A repair
+# lives 30 days from its release, and then one that touches Tier B alone goes, with its tests
+# (decision 0168). A clone whose last repair ran before this date missed some of those, and its
+# Tier B is reset in their place. Moved forward whenever such a repair goes.
+RESET_BEFORE = "2026-11-12"
+# What those deleted repairs fixed in Tier B: crashes of things that are not gates (0009), the
+# compaction demand's marker (0016), the shared token and the dead runs' tokens (0028, 0042), the
+# greens stamped over a changed tracked file (0029, 0043). What an interrupted reindex set aside
+# (0018) is put back, not taken: it can be the only copy of `verbatim/` and `inbox/`.
+_FIXED_BY_GONE_REPAIRS = ("defects.jsonl", "compaction-notes-demanded.json", "verifying.nonce",
+                          "verifying", "green")
+
+
+def _reset_what_the_gone_repairs_left(ctx: GitContext) -> str:
+    """What the deleted repairs fixed, dropped in a clone that never ran them (decision 0168).
+
+    Only that: everything else in Tier B is a session's or the founder's word (a declined push
+    gate, an unspent `+merge`, a merge's accepted patch) and stays. The pull-request log, the
+    open items and the inboxes those repairs also tidied are kept: a wrong number is learned
+    again and an item expires, while the same file holds records nothing rebuilds. A ledger
+    with no run on record is a clone that never ran an older version.
+    """
+    ran = [str(entry.get("at") or "") for entry in _done(ctx).values() if isinstance(entry, dict)]
+    root = store.tier_b(ctx)
+    if not ran or max(ran) >= RESET_BEFORE or not hostos.is_dir(root):
+        return ""
+    back = store.restore_carried(ctx)
+    gone = [root / name for name in _FIXED_BY_GONE_REPAIRS if hostos.exists(root / name)]
+    for entry in gone:
+        if hostos.is_dir(entry):
+            hostos.remove_tree(entry)
+        else:
+            hostos.unlink(entry)
+    return (f"reset Tier B, last repaired before {RESET_BEFORE}: {len(gone)} record(s) the "
+            "deleted repairs would have fixed dropped"
+            + (f"; {', '.join(sorted(set(back)))} an interrupted reindex set aside put back" if back else ""))
+
+
+def _repair_pending(ctx: GitContext) -> list[str]:
+    """Every repair this clone has not had at its current revision. Callers hold the lock.
+
+    None while git cannot list the clone's trees: many repairs walk every tree, some through
+    readers that then fall back to the trees known without git, and one that saw only those
+    was recorded done for good (decision 0105). They wait for the next start.
+    """
+    from . import gitpolicy
+    from .gitctx import GitError
+
+    try:
+        gitpolicy.working_trees(ctx)
+    except GitError:
+        return []
+    reset = _reset_what_the_gone_repairs_left(ctx)
+    changed: list[str] = [reset] if reset else []
+    changed += [] if _ran_at(ctx, SETTLED) >= _SETTLED_REVISION else _settle_or_wait(ctx)
+    for name, (revision, step) in _REPAIRS.items():
+        if _ran_at(ctx, name) >= revision:
+            continue
+        try:
+            detail = step(ctx)
+        except Unfinished as partly:
+            changed.extend([f"{name}: {partly}"] if str(partly) else [])
+            continue
+        except Exception:  # noqa: BLE001 - a failed repair must not brick a session
+            continue
+        _mark(ctx, name, revision, detail)
+        if detail:
+            changed.append(f"{name}: {detail}")
+    return changed
+
+
+# What `setup` reconciles, recorded in the ledger under this key: a session start runs it once on a
+# clone that has not had it, since setup fires only on `--init` (decision 0168). It is the end
+# state of the retired repairs 0005, 0013, 0014, 0015, 0017, 0019, 0020, 0021, 0022, 0023 and 0037.
+SETTLED = "setup-settled"
+_SETTLED_REVISION = 1
+
+
+def settle(ctx: GitContext) -> list[str]:
+    """`setup`'s reconciliation, under the repair lock. What changed; nothing while another
+    run holds the lock."""
+    try:
+        with store.file_lock(store.tier_b(ctx, REPAIR_LOCK), timeout=_LOCK_TIMEOUT):
+            return _settle_or_wait(ctx)
+    except (store.LockTimeout, OSError):
+        return []
+
+
+# How many runs a failing `_settle` gets before it is recorded done with its error.
+_SETTLE_TRIES = 3
+
+
+def _settle_or_wait(ctx: GitContext) -> list[str]:
+    """`_settle`, or what its failure was. Trees git cannot list yet wait for the next run, since
+    a step that saw only this tree would be recorded done for all; any other error is filed as a defect and counted in the ledger, and the
+    third is recorded done with it rather than tried on every start for good."""
+    from .gitctx import GitError
+
+    try:
+        return _settle(ctx)
+    except GitError:
+        return []
+    except Exception as exc:  # noqa: BLE001 - a failed reconciliation must not brick a session or setup
+        return _a_failed_settle(ctx, exc)
+
+
+def _a_failed_settle(ctx: GitContext, exc: Exception) -> list[str]:
+    """File the error as a defect, count it under `SETTLED` in the ledger, and say so."""
+    from . import defects
+
+    if defects.mode(ctx) != defects.OFF:
+        defects.record(ctx, "settle", exc)
+    entry = _done(ctx).get(SETTLED)
+    tries = entry.get("failures") if isinstance(entry, dict) else 0
+    tries = (tries if isinstance(tries, int) else 0) + 1
+    error = f"{type(exc).__name__}: {exc}"[:200]
+    record = {**_done(ctx), SETTLED: {
+        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "failures": tries, "detail": error,
+        "revision": _SETTLED_REVISION if tries >= _SETTLE_TRIES else 0}}
+    with contextlib.suppress(OSError):
+        store.write_json(store.tier_b(ctx, LEDGER), record)
+    again = "not tried again" if tries >= _SETTLE_TRIES else "tried again at the next start"
+    return [f"{SETTLED}: failed ({error}), filed as a defect; {again}"]
+
+
+def _settle(ctx: GitContext) -> list[str]:
+    """Bring a clone to the shape the current code writes, whatever version it last ran, and
+    record it done unless git refused this tree's index. Callers hold the lock. Raises
+    `GitError` while git cannot list the trees, which leaves it for the next run.
+
+    The founder's files first (a config an old version set aside, an empty quarantine block),
+    then the push gate, then trees (records of those removed by hand, ours beside the
+    repository moved under `.claude/worktrees/`), then the ledger (moves git saw as deletions
+    restaged, stale copies brought to the board's state, the cards out of this tree's index).
+    """
+    from . import config, conflicts, founder, plan, worktree
+
+    # The log the founder's words are read back against, begun at the first start (#251): a
+    # word said before the first gate reads it would be lost otherwise. Was repair 0037.
+    founder.begin(ctx)
+    trees = _trees_of(ctx)
+    said = _said(sum(1 for tree in trees if _put_back(tree / store.TIER_A_DIRNAME / config.CONFIG_NAME)),
+                 "config.json set aside by an earlier version put back")
+    said += _said(len(conflicts.drop_empty_quarantine(ctx)), "empty quarantine block(s) dropped")
+    said += _settle_the_push_gate(ctx, trees)
+    stays: list[str] = []
+    said += _said(len(worktree.finish_removals(ctx, notes=stays)),
+                  "item(s) left by a worktree removed by hand cleaned up" + _first_three(stays))
+    said += _said(_bring_our_trees_home(ctx), "worktree(s) moved under .claude/worktrees/")
+    said += _said(_restage_ledger_moves(ctx), "ledger move(s) git had as bare deletions staged")
+    said += _said(plan.reconcile_copies(ctx), "stale ledger copy(ies) brought to the state the board shows")
+    worktree.hide(ctx)
+    untracked = untrack_ledger(ctx, ctx.worktree_root)
+    said += [f"{SETTLED}: {_untracked_note(untracked)}"] if untracked > 0 else []
+    if untracked >= 0:
+        # An index git would not write (`index.lock` held) leaves the ledger in it: not done.
+        _mark(ctx, SETTLED, _SETTLED_REVISION, "; ".join(said))
+    return said
+
+
+def _said(count: int, text: str) -> list[str]:
+    return [f"{SETTLED}: {count} {text}"] if count else []
+
+
+def _first_three(notes: list[str]) -> str:
+    """The first three notes and how many more: a clone with 45 gone trees, each a database no
+    `psql` here could drop, made one start line of 10,000 characters."""
+    more = f" (+{len(notes) - 3} more)" if len(notes) > 3 else ""
+    return "".join(f"; {note}" for note in notes[:3]) + more
+
+
+def _settle_the_push_gate(ctx: GitContext, trees: list[Path]) -> list[str]:
+    """Our pre-push hook out of a hooks directory every repository reads (the founder's put
+    back, no opt-out recorded: nobody declined the gate), no copy of it chained as the
+    founder's, none under a directory literally named `~` that git never runs."""
+    from . import ci
+
+    said = []
+    if ci.shared_hooks(ctx) and ci.installed(ctx):
+        said = _said(1, f"pre-push hook of this plugin taken out of {ci.hooks_dir(ctx)}, which every repository reads")
+        ci.take_out(ctx)
+    chained = ci.hooks_dir(ctx) / ci.DISPLACED_NAME
+    if ci.our_hook(chained):
+        chained.unlink()
+        said += _said(1, f"copy of this plugin's own pre-push hook chained as {chained.name} removed")
+    raw = _git_out(ctx.worktree_root, ["config", "--get", "core.hooksPath"]).strip()
+    if raw.startswith("~"):
+        said += _said(sum(1 for tree in trees if _drop_stray_hook(tree, tree / raw / ci.HOOK_NAME)),
+                      f"pre-push hook(s) written into a directory named {raw} removed")
+    return said
+
+
+def _put_back(current: Path) -> bool:
+    """A config an old version moved aside as `.broken` (a byte-order mark was enough), put
+    back where nothing has taken its place: a config written since is the founder's newer word."""
+    aside = current.with_suffix(".json.broken")
+    if not hostos.is_file(aside) or hostos.exists(current):
+        return False
+    hostos.replace(aside, current)
+    return True
+
+
+def _bring_our_trees_home(ctx: GitContext) -> int:
+    """Trees this plugin made outside `.claude/worktrees/`, where entering one asks every time,
+    moved there with their branch and work. Only ours, and not the one this run stands in:
+    `bring_home` leaves one a live chat or a process works in, and the gate moves the founder's
+    when a session enters it."""
+    from . import worktree
+
+    home = worktree.home_of(ctx)
+    here = hostos.resolve(ctx.worktree_root)
+    moved = 0
+    for record in sorted(store.tier_b(ctx, "worktrees").glob("*.json")):
+        body = store.read_json(record, default={}) or {}
+        tree = Path(str(body.get("path") or ""))
+        # Never the tree this run stands in: under setup no live session record guards it.
+        if (body.get("provisioned_by_plugin") and body.get("path") and hostos.is_dir(tree)
+                and hostos.resolve(tree) != here and home not in hostos.resolve(tree).parents):
+            moved += worktree.bring_home(ctx, tree, "")[0] is not None
+    return moved
+
+
+def _restage_ledger_moves(ctx: GitContext) -> int:
+    """Renames versions before 1.61.1 made on disk only, which git reads as bare deletions (#208),
+    staged as deletions. Matched by file name; a deletion whose card is nowhere on the board may
+    be meant, and stays. Only from the main checkout: a worktree must not write its index (#254).
+    """
+    from . import plan, worktree
+
+    root = worktree.main_checkout(ctx)
+    if hostos.resolve(root) != hostos.resolve(ctx.worktree_root):
+        return 0
+    base = root.joinpath(store.TIER_A_DIRNAME, plan.PLAN_DIR)
+    on_the_board = {path.name: path for state in plan.STATES for path in sorted((base / state).glob("*.md"))}
+    return sum(1 for gone in plan.stranded_deletions(root, base)
+               if on_the_board.get(gone.name) not in (None, gone)
+               and plan.follow_in_git(gone, on_the_board[gone.name]))
+
+
+def repaired_line(changed: list[str]) -> str:
+    """What the upgrade actually changed in this repository, said once.
+
+    Empty on every session that found nothing to fix, which is all of them after the
+    first — a repair that writes to the founder's tree and says nothing is indistinguishable
+    from a session that decided to edit their files on a whim.
+    """
+    if not changed:
+        return ""
+    shown = "; ".join(changed[:3])
+    more = f" (+{len(changed) - 3} more)" if len(changed) > 3 else ""
+    return f"\nupgrade repaired this repository: {shown}{more}"
+
+
+def keep_the_ledger_out(ctx: GitContext) -> str:
+    """What `settle` does to the ledger, asked again on EVERY session start, of the session's own tree.
+
+    `settle` runs once per clone, in the trees that exist that day, and records itself
+    done. A tree added later from a trunk that still tracked the cards had them in its index
+    again, and so did one that checked out or pulled a branch carrying them, and the tree's
+    next commit kept them in git (#219). Taken out here, the deletion goes with that commit
+    instead. One `ls-files` when there is nothing to take out, which is every start after
+    the first.
+    """
+    return _untracked_note(max(0, untrack_ledger(ctx, ctx.worktree_root)))
+
+
+def _clear_blockers_off_cards_not_paused(ctx: GitContext) -> str:
+    """Cards carrying the blocker of a pause they have since left.
+
+    Until 2.15.0 every move kept a card's blocker, so one paused and then claimed carried it
+    into `doing` and on into `done`, and `show` said WAITING ON over work in flight and over
+    work finished (#307). Only a paused card waits on anything; each copy elsewhere loses the
+    line, its time and everything else kept.
+    """
+    from . import plan
+
+    cleared = plan.clear_blockers_off_pause(ctx)
+    return f"{cleared} card(s) no longer paused had the blocker of their pause taken off" \
+        if cleared else ""
+
+
+def _hand_a_resumed_chat_the_records_it_wrote(ctx: GitContext) -> str:
+    """Records of a resumed chat that still name its CLI from before the resume.
+
+    Until this version the chat's own calls in a tree it went back into wrote that CLI's record
+    as the old CLI's, and the record stood live, another process of the chat, for as long as the
+    old CLI ran: the tree, the merge in it and the card were refused to the chat (#312). The fix
+    stamps the chat's CLI from here on, and only onto a record of its past; one written since
+    the resume reads as the present, so these are stamped once, here
+    (`sessions.taken_back_from_the_past`).
+    """
+    from . import sessions
+
+    moved = sessions.taken_back_from_the_past(ctx)
+    return (f"{moved} record(s) of a resumed chat named its CLI from before the resume; they "
+            "name the one it runs in now") if moved else ""
+
+
+def _refresh_what_pull_requests_are_blocked_by(ctx: GitContext) -> str:
+    """Open pull requests the founder's status line calls blocked by what an older gate listed.
+
+    The list is written once, at the hand-off, and until 2.15.0 nothing wrote it again: one
+    handed off with a file outside it, or a run the founder's message stopped, read as blocked
+    to its merge, and still does once this version merges it (#309). Judged again in each tree
+    whose branch has one, where the merge would be judged; a branch no tree has stays as it is.
+    Every tree git lists, or none and the repair left for the next start where it cannot.
+    """
+    from . import gitpolicy, pullrequest
+    from .gitctx import resolve
+
+    refreshed = 0
+    for root in gitpolicy.working_trees(ctx):
+        try:
+            tree = resolve(root)
+        except Exception:  # noqa: BLE001 - a tree that cannot be read keeps what it had
+            continue
+        refreshed += pullrequest.refresh_blockers(tree, tree.branch)
+    return f"{refreshed} open pull request(s) judged again for what blocks them" \
+        if refreshed else ""
+
+
+def _mark_pull_requests_closed_by_a_branch_gone(ctx: GitContext) -> str:
+    """Closed records whose only reason was a branch gone from this clone, marked as such (#325).
+
+    Until this version a deleted local branch closed the pull request on record for it, though
+    GitHub had it open under the name the branch was pushed as, and the founder's `+merge` could
+    never name it again. Marked `GONE`, the record stays off the board and its number is one a
+    word names once it is put to them.
+    """
+    from . import pullrequest
+
+    marked = pullrequest.closed_as_gone(ctx)
+    return f"{marked} pull request(s) closed only by a branch gone from this clone, " \
+        "named by the founder's word again" if marked else ""
+
+
+def _reopen_pull_requests_github_has_open(ctx: GitContext) -> str:
+    """Card 0124: records kept as merged whose number GitHub lists as open, open again under the
+    head GitHub has them on; the branch one was filed under by mistake gets back its own record.
+
+    #477, opened as `(cd <tree> && gh pr create --head fix/founder-defaults-delegation …)`, was
+    filed under the branch the session stood on and settled as merged there by the trunk, and
+    the founder's `+merge` never named it. One `gh pr list`; left to the next start while there is
+    no record to ask about, or no `gh` to ask, so it is never marked done without asking.
+    """
+    from . import pullrequest
+
+    reopened = pullrequest.reopen_what_github_has_open(ctx)
+    if reopened is None:
+        raise Unfinished("")
+    return f"{reopened} pull request(s) recorded as merged that GitHub has open, open again " \
+        "under the branch GitHub has them on" if reopened else ""
+
+
+def _keep_the_heads_of_merged_pull_requests(ctx: GitContext) -> str:
+    """Card 0199 (#522): each merged record settled before 2.30.2 kept heads gets the one GitHub
+    merged, and each merged pull request with no record left here (aged out) leaves its head, so
+    a branch inside one is not named as abandoned. One `gh pr list`; left to the next start while
+    GitHub cannot be asked, so it is never marked done without asking.
+    """
+    from . import pullrequest
+
+    filled = pullrequest.fill_merged_heads(ctx)
+    if filled is None:
+        raise Unfinished("")
+    return f"{filled} merged pull request(s) given the head GitHub merged" if filled else ""
+
+
+def untrack_ledger(ctx: GitContext, tree: Path) -> int:
+    """Take whatever of the ledger ONE tree's index still holds out of it. How many files,
+    or -1 when git refused that tree's index, so the repair can say it is not finished."""
+    listed = _git_out(tree, ["ls-files", "-z", "--", _LEDGER_PATH])
+    names = [name for name in listed.split("\0") if name.strip()]
+    if not names:
+        return 0
+    from . import worktree
+
+    # The rule first, so the cards go from tracked to hidden and never show as untracked.
+    worktree.hide(ctx)
+    # `-z` on the READ, never on the removal: `git rm` accepts it only with
+    # `--pathspec-from-file`, so passing it there failed the whole call and the repair
+    # reported nothing while nothing had happened. Found by running it, not by reading.
+    done = subprocess.run(
+        ["git", "rm", "--cached", "--quiet", "--", *names],
+        cwd=str(tree), capture_output=True,
+        encoding="utf-8", errors="surrogateescape", timeout=120,
+    )
+    return len(names) if done.returncode == 0 else -1
+
+
+def _untracked_note(untracked: int) -> str:
+    if not untracked:
+        return ""
+    return (f"{untracked} ledger file(s) taken out of git's index and left on disk; "
+            "commit the staged deletion when you next commit")
+
+
+def _carry_attempts_out_of_trees(ctx: GitContext) -> str:
+    """Attempts filed in worktrees where git ignores them, moved to the main checkout.
+
+    Each was a file its tree's removal deletes without a word, and one the main checkout's
+    list never showed. New ones are written to the main checkout (`attempts.attempts_dir`);
+    these are the ones already there, in every tree of the clone. One git tracks is
+    somebody's commit and stays, and so does one in a tree where the folder is not ignored:
+    git refuses to remove that tree over it.
+    """
+    from . import attempts, gitpolicy, worktree
+
+    main = hostos.resolve(worktree.main_checkout(ctx))
+    home = main / store.TIER_A_DIRNAME / attempts.ATTEMPTS_DIR
+    moved = 0
+    for tree in gitpolicy.working_trees(ctx):
+        if tree != main and attempts.ignored_in(tree):
+            moved += _carry_attempts_of(tree, home)
+    return f"{moved} attempt(s) moved out of worktrees that ignore them" if moved else ""
+
+
+def _carry_attempts_of(tree: Path, home: Path) -> int:
+    """Move one tree's ignored attempts to `home`, under the tree's name where `home` has
+    another file of that name. How many moved. One the tree's index holds stays: its commit
+    put it there, ignore rule or not, and moved it read as ` D` and kept the tree (card 0175)."""
+    from . import attempts
+
+    tracked = set(_attempts_listed(tree))
+    moved = 0
+    for path in sorted((tree / store.TIER_A_DIRNAME / attempts.ATTEMPTS_DIR).glob("*.md")):
+        if f"{_ATTEMPTS}/{path.name}" in tracked:
+            continue
+        target = home / path.name
+        if hostos.exists(target):
+            target = home / f"{path.stem}-{tree.name}.md"
+        try:
+            store.ensure_dir(home)
+            hostos.replace(path, target)
+        except OSError:
+            continue
+        moved += 1
+    return moved
+
+
+_ATTEMPTS = f"{store.TIER_A_DIRNAME}/attempts"
+
+
+def _attempts_listed(tree: Path, *flags: str) -> list[str]:
+    """The attempts this tree's index holds, as `git ls-files` names them from its root;
+    `--deleted` for those missing from the tree. Raises `Unfinished` when git cannot say."""
+    try:
+        listed = subprocess.run(
+            ["git", "ls-files", "-z", *flags, "--", _ATTEMPTS], cwd=str(tree), capture_output=True,
+            timeout=60, env=quiet_env())
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Unfinished("") from exc
+    if listed.returncode != 0:
+        raise Unfinished("")
+    names = listed.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    return [name for name in names if name.endswith(".md") and "/" not in name[len(_ATTEMPTS) + 1:]]
+
+
+def _put_back_attempts_0046_took(ctx: GitContext) -> str:
+    """Committed attempts revision 1 of repair 0046 moved out of linked trees, put back (card 0175).
+
+    It moved every attempt of a tree whose rules ignore the folder, tracked ones too: each read
+    as ` D` in `git status` and kept its tree from the sweep (twenty trees on a founder's clone).
+    Restored from the tree's index, which is the founder's commit put back, not rewritten. A
+    deletion the tree staged is a choice and stays. The copy 0046 left in the main checkout, by
+    the file's name or under the tree's, goes where it is untracked there and byte-identical to
+    the restored file; one that differs is a later edit and stays.
+    """
+    from . import attempts, worktree
+
+    main = hostos.resolve(worktree.main_checkout(ctx))
+    home = main / _ATTEMPTS
+    kept_by_main = set(_attempts_listed(main))
+    back = dropped = 0
+    for tree in _trees_of(ctx):
+        if tree == main or not attempts.ignored_in(tree):
+            continue
+        gone = _attempts_listed(tree, "--deleted")
+        if not gone:
+            continue
+        restored = subprocess.run(["git", "checkout", "--", *gone], cwd=str(tree),
+                                  capture_output=True, timeout=60, env=quiet_env())
+        if restored.returncode != 0:
+            raise Unfinished(f"{back} attempt(s) put back; git refused in {tree}" if back else "")
+        back += len(gone)
+        for name in gone:
+            dropped += _drop_the_copy_0046_left(tree, tree / name, home, kept_by_main)
+    said = [f"{back} committed attempt(s) repair 0046 had moved out put back in their worktrees"] \
+        if back else []
+    if dropped:
+        said.append(f"{dropped} identical copy(ies) it left in the main checkout dropped")
+    return "; ".join(said)
+
+
+def _drop_the_copy_0046_left(tree: Path, restored: Path, home: Path, kept_by_main: set) -> int:
+    """Remove the main checkout's untracked copy of `restored` where its bytes are the same."""
+    try:
+        wanted = restored.read_bytes()
+    except OSError:
+        return 0
+    for copy in (home / restored.name, home / f"{restored.stem}-{tree.name}.md"):
+        if f"{_ATTEMPTS}/{copy.name}" in kept_by_main or not hostos.exists(copy):
+            continue
+        try:
+            if copy.read_bytes() == wanted:
+                hostos.unlink(copy)
+                return 1
+        except OSError:
+            continue
+    return 0
+
+
+_LEDGER_PATH = ".claude/vibecode-bestway/plan"
+
+
+def _carry_cards_only_a_tree_holds(ctx: GitContext) -> str:
+    """Cards only a linked tree holds, carried to the main checkout (decision 0106).
+
+    Each went with its tree: the ledger folder is ignored, and an ignored file of this plugin's
+    never keeps a tree. Retired repair 0012 carried them from one tree per clone. Every tree now; a card
+    whose number a different card holds in the main checkout stays, and keeps its tree.
+    """
+    from . import plan, worktree
+
+    main = worktree.main_checkout(ctx)
+    moved, left = 0, 0
+    for tree in _trees_of(ctx):
+        if tree != main:
+            carried, kept = plan.carry_home(ctx, tree)
+            moved, left = moved + carried, left + len(kept)
+    said = [f"{moved} card(s) only a linked tree held, moved to the main checkout"] if moved else []
+    if left:
+        said.append(f"{left} left in their trees: a different card holds the number")
+    return "; ".join(said)
+
+
+def _trees_of(ctx: GitContext) -> list[Path]:
+    """Every working tree of this clone on disk. Raises `GitError` when git cannot list them:
+    this tree alone, which it answered with, recorded a repair of every tree done after one
+    (decision 0105). `_repair_pending` leaves a repair that raised for the next start."""
+    from . import gitpolicy
+
+    return [t for t in gitpolicy.working_trees(ctx) if hostos.is_dir(t)] or [ctx.worktree_root]
+
+
+def _git_out(tree: Path, args: list[str]) -> str:
+    """One read-only git call in one tree. Empty on any failure, which repairs treat as none."""
+    try:
+        done = subprocess.run(
+            ["git", *args], cwd=str(tree), capture_output=True,
+            encoding="utf-8", errors="surrogateescape", timeout=60,
+        )
+    except OSError:
+        return ""
+    return done.stdout if done.returncode == 0 else ""
+
+
+def drop_untracked(tree: Path, paths: list[Path]) -> int:
+    """Remove from `tree` each of `paths` git does not track there, files and folders, and what
+    git does not track under a folder of them (`git clean -f -d -x`). How many entries went.
+
+    The one way a repair deletes in a working tree. A tracked file is the founder's commit:
+    deleted, it sits in every tree as ` D` that no card claims, and the Stop gate refuses the
+    turn (repair 0073). Nothing goes when git cannot say what it tracks."""
+    try:
+        done = subprocess.run(["git", "--literal-pathspecs", "clean", "-f", "-d", "-x", "--",
+                               *(str(path) for path in paths)],
+                              cwd=str(tree), capture_output=True, encoding="utf-8",
+                              errors="surrogateescape", timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return len(done.stdout.splitlines()) if done.returncode == 0 else 0
+
+
+# What `vbw carry` takes out of the main checkout (card 0155, decision 0181). Nothing a
+# session commits there reaches `origin` (the trunk is not vouched, its push is refused), and a
+# copy left there refuses the checkout's fast-forward once the trunk holds the same path, even
+# an identical one. That is why a record has to MOVE into a worktree, staged, to reach a commit.
+# `config.json` is never moved: one that differs from its commit only in retired keys (what the
+# gone repairs 0004 and 0006 left) is put back; any other difference is the founder's word.
+CARRY_LOCK = "carry.lock"
+_CARRY_KINDS = {"attempts": "dead end(s)", "options": "options comparison(s)",
+                ADOPTED: "adopted note(s)"}
+CARRY_COMMAND = "vbw carry"
+
+
+class Carried:
+    """What one carry did, and what it would only name."""
+
+    def __init__(self) -> None:
+        self.moved: dict[str, list[str]] = {kind: [] for kind in _CARRY_KINDS}
+        self.renamed: list[tuple[str, str]] = []
+        self.held: list[str] = []
+        self.ignored_joined = 0
+        self.ignored_file = ""
+        self.ignored_put_back = False
+        self.dropping: list[str] = []
+        self.staged_edit: list[str] = []
+        self.differing: list[str] = []
+        self.unmoved: list[str] = []
+        self.overruled: list[str] = []
+        self.ignored_taken = 0
+        self.left: list[str] = []
+        self.config = ""
+        self.unstaged: list[str] = []
+        self.unreadable: list[str] = []
+
+
+def _an_ignore_record(entry: str, base: str) -> bool:
+    """Whether one `git status --porcelain` entry is the main checkout's leave-alone file or an
+    aside of it: untracked; ` M`, tracked once a carry's commit reached the trunk and then edited
+    by a `--ignore` there; or `M `/`MM`, that edit staged, which a carry names."""
+    rel = f"{base}/{IGNORED}"
+    return (entry == f"?? {rel}" or entry.startswith(f"?? {rel}.carry-")
+            or (entry[3:] == rel and "M" in entry[:2]))
+
+
+def _main_records(main: Path) -> tuple[list[str], bool]:
+    """The records of this plugin's that the main checkout holds and git neither tracks nor
+    ignores there, as paths from its root, and whether its `config.json` differs from the index.
+    One `git status`: a session start asks it."""
+    from . import config
+
+    base = store.TIER_A_DIRNAME
+    # The leave-alone file and an aside a broken carry left beside it, one record; not the
+    # `.broken` copy retired repair 0002 set aside, which no carry takes.
+    asked = [f"{base}/{kind}" for kind in _CARRY_KINDS] + [
+        f"{base}/{IGNORED}", f"{base}/{IGNORED}.carry-*", f"{base}/{config.CONFIG_NAME}"]
+    out = _git_out(main, ["-c", "core.quotepath=off", "status", "--porcelain", "-z",
+                          "--untracked-files=all", "--", *asked])
+    untracked, config_changed = [], False
+    for entry in out.split("\0"):
+        if _an_ignore_record(entry, base):
+            untracked.append(f"{base}/{IGNORED}")
+        elif entry.startswith("?? "):
+            untracked.append(entry[3:])
+        elif len(entry) > 3 and entry[3:] == f"{base}/{config.CONFIG_NAME}" and entry[1] == "M":
+            config_changed = True
+    return sorted(set(untracked)), config_changed
+
+
+def _tree_ignores(tree: Path, paths: list[str]) -> set[str]:
+    """Which of `paths` this tree's own rules keep out of git: moved there, `git add` refuses
+    them and the tree's removal deletes them."""
+    if not paths:
+        return set()
+    from .gitctx import _run
+
+    ignored = set(_run(["-c", "core.quotepath=off", "check-ignore", "--", *paths], tree,
+                       check=False).splitlines())
+    return {path for path in paths if path in ignored}
+
+
+def _config_put_back(main: Path) -> tuple[bytes | None, bytes | None]:
+    """(the main checkout's `config.json` bytes as judged, its committed bytes) where the two
+    differ only in `config.RETIRED_KEYS`; (judged, None) where they differ otherwise."""
+    from . import config
+
+    rel = f"{store.TIER_A_DIRNAME}/{config.CONFIG_NAME}"
+    try:
+        now = (main / rel).read_bytes()
+    except OSError:
+        return None, None
+    committed = _git_bytes(main, ["show", f"HEAD:{rel}"])
+    if committed is None or committed == now:
+        return None, None
+
+    def without_retired(raw: bytes) -> dict | None:
+        try:
+            parsed = json.loads(raw.decode("utf-8-sig"))
+        except ValueError:
+            return None
+        if not isinstance(parsed, dict):
+            return None
+        return {key: value for key, value in parsed.items() if key not in config.RETIRED_KEYS}
+
+    ours, theirs = without_retired(now), without_retired(committed)
+    if ours is None or ours != theirs:
+        return now, None
+    return now, committed
+
+
+def _free_name(tree: Path, rel: str, main_name: str) -> str:
+    """The first of `<stem>-<main>`, `<stem>-<main>-2`, … beside `rel` that this tree neither
+    holds on disk nor tracks: no file of the tree is ever overwritten."""
+    path = PurePosixPath(rel)
+    tracked = set(_git_out(tree, ["ls-files", "-z", "--", str(path.parent)]).split("\0"))
+    count = 1
+    while True:
+        tail = f"-{main_name}" if count == 1 else f"-{main_name}-{count}"
+        candidate = str(path.with_name(f"{path.stem}{tail}{path.suffix}"))
+        if candidate not in tracked and not hostos.exists(tree / candidate):
+            return candidate
+        count += 1
+
+
+def _move(source: Path, target: Path) -> str:
+    """Move one file onto a name nothing holds, in one rename: no partial copy to leave in the tree
+    (`shutil.move` copied where the rename failed, and on Windows a record held open stayed while
+    its copy landed, review of card 0163). "" where it moved, else why it did not."""
+    try:
+        store.ensure_dir(target.parent)
+        if hostos.exists(target):
+            return "this tree took the name meanwhile"
+        hostos.replace(source, target)
+    except OSError as refused:
+        if refused.errno == errno.EXDEV:
+            return _move_across(source, target)
+        return refused.strerror or type(refused).__name__
+    return ""
+
+
+def _move_across(source: Path, target: Path) -> str:
+    """`_move` where the tree sits on another filesystem (WSL's /mnt/c and ~, a tmpfs), which one
+    rename cannot cross: copied to a temporary name beside `target`, synced, renamed onto it, and
+    only then the source removed. A failure at any step leaves the source and nothing in the tree:
+    no partial copy under the real name, and no source lost. "" where it moved, else why not."""
+    import tempfile
+
+    temp = None
+    try:
+        data = source.read_bytes()
+        handle, name = tempfile.mkstemp(prefix=f".{target.name}.", dir=str(target.parent))
+        temp = Path(name)
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(temp, source.stat().st_mode & 0o777)
+        if hostos.exists(target):
+            return "this tree took the name meanwhile"
+        hostos.replace(temp, target)
+        temp = target  # removed again below where the source cannot go
+        hostos.unlink(source)
+        temp = None
+    except OSError as refused:
+        return refused.strerror or type(refused).__name__
+    finally:
+        if temp is not None:
+            hostos.unlink(temp)
+    return ""
+
+
+def _decisions_in(path: Path) -> dict | None:
+    """A leave-alone file as it parses, or None where it is not a JSON object: `read_json`'s
+    default would read a trailing comma as no decisions, and the file would be deleted."""
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _decisions_of(raw: bytes | None) -> dict:
+    """The decisions committed bytes of a leave-alone file hold, by `_key`; {} where they do not
+    read or there are none."""
+    parsed = None
+    if raw is not None:
+        with contextlib.suppress(ValueError):
+            parsed = json.loads(raw.decode("utf-8-sig"))
+    if not isinstance(parsed, dict):
+        return {}
+    return {_key(key): value for key, value in parsed.items() if isinstance(key, str)}
+
+
+def _committed_decisions(tree: Path) -> tuple[bytes | None, dict]:
+    """A checkout's `adoption-ignored.json` as its HEAD has it, None where no commit has it, and
+    the decisions those bytes hold."""
+    committed = _git_bytes(tree, ["show", f"HEAD:{store.TIER_A_DIRNAME}/{IGNORED}"])
+    return committed, _decisions_of(committed)
+
+
+_NONE = object()
+
+
+def _branched_with(tree: Path, main: Path) -> dict:
+    """The decisions this tree's branch shares with the main checkout's HEAD: those of their merge
+    base, or of the tree's HEAD where git names none. What the tree holds otherwise, it changed."""
+    head = _git_out(main, ["rev-parse", "HEAD"]).strip()
+    base = _git_out(tree, ["merge-base", "HEAD", head]).strip() if head else ""
+    return _decisions_of(_git_bytes(tree, ["show", f"{base or 'HEAD'}:{store.TIER_A_DIRNAME}/{IGNORED}"]))
+
+
+class _Sides:
+    """What one carry of the leave-alone decisions weighs: this tree's own file (`own`, by
+    spelling), what its branch shares with the main checkout (`tree_base`), what the main
+    checkout's HEAD has (`base`), and whether a commit there has the file at all (`tracked`)."""
+
+    def __init__(self, own: dict, tree: Path, main: Path) -> None:
+        self.own = own
+        self.tree_base = _branched_with(tree, main)
+        self.committed, self.base = _committed_decisions(main)
+        self.tracked = self.committed is not None
+
+    def held(self, key: str) -> object:
+        """What this tree's own file holds under `key`, in any spelling; `_NONE` where nothing."""
+        return next((value for raw, value in self.own.items()
+                     if isinstance(raw, str) and _key(raw) == key), _NONE)
+
+    def spelling(self, key: str) -> str:
+        """The spelling this tree's own file has for `key`, or `key` where it has none."""
+        return next((raw for raw in self.own if isinstance(raw, str) and _key(raw) == key), key)
+
+    def differing(self, path: Path) -> list[str]:
+        """The decisions of the file at `path` that `weigh` finds this tree changed too."""
+        record = _decisions_in(path) or {}
+        return sorted(_key(raw) for raw, value in record.items()
+                      if isinstance(raw, str) and self.weigh(_key(raw), value) == "differs")
+
+    def weigh(self, key: str, value: object) -> str:
+        """The main checkout's entry against this tree's: "join" it; "held" (the main checkout's
+        commit has it as it stands, the tree holds it already, or, the file being untracked
+        there, the tree's entry wins); or "differs", a tracked file's change the tree changed
+        too. Whether the tree changed it is judged against what its branch shares with the main
+        checkout, not that checkout's commit: a tree branched before the trunk moved still holds
+        what it branched with, and its own commit is no change of the main checkout's (review of
+        card 0163)."""
+        held = self.held(key)
+        if not self.tracked:
+            return "join" if held is _NONE else "held"
+        if value == self.base.get(key, _NONE) or held == value:
+            return "held"
+        return "join" if held == self.tree_base.get(key, _NONE) else "differs"
+
+
+def _against_its_commit(main: Path, sides: _Sides) -> str:
+    """For a main checkout's file a commit has: "staged" where its index differs from that
+    commit, "none" where the file holds the commit's bytes (or does not read as bytes), else ""."""
+    if not sides.tracked:
+        return ""
+    rel = f"{store.TIER_A_DIRNAME}/{IGNORED}"
+    if _git_bytes(main, ["show", f":{rel}"]) != sides.committed:
+        return "staged"
+    try:
+        return "none" if (main / rel).read_bytes() == sides.committed else ""
+    except OSError:
+        return "none"
+
+
+def _main_decisions(main: Path, sides: _Sides) -> str:
+    """What becomes of the main checkout's own `adoption-ignored.json`: "take" it; leave it as
+    "none" (not there, or as its commit has it); or leave it and name it: "staged" (an edit staged
+    there, the founder's index, which a put-back to the commit would not clear), "unreadable",
+    "drops" (it lacks a decision its commit has: put back, that removal by the founder's hand would
+    be undone), or "differs" (it changed a decision this tree changed too: put back, the main
+    checkout's would be lost)."""
+    path = main / store.TIER_A_DIRNAME / IGNORED
+    if not hostos.exists(path):
+        return "none"
+    against = _against_its_commit(main, sides)
+    if against:
+        return against
+    record = _decisions_in(path)
+    if record is None:
+        return "unreadable"
+    keys = {_key(key): value for key, value in record.items() if isinstance(key, str)}
+    if set(sides.base) - set(keys):
+        return "drops"
+    if any(sides.weigh(key, value) == "differs" for key, value in keys.items()):
+        return "differs"
+    return "take"
+
+
+def _ignore_decisions_carriable(main: Path, tree: Path) -> bool:
+    """Whether a carry would take anything of the main checkout's leave-alone decisions: its own
+    file is one to take, or some aside there reads and holds no change this tree changed too (one
+    that does, carry keeps and only names: the start would name the command at every start for
+    good), and this tree's own file, where it has one, reads too."""
+    folder, own = main / store.TIER_A_DIRNAME, tree / store.TIER_A_DIRNAME / IGNORED
+    record = _decisions_in(own) if hostos.exists(own) else {}
+    if record is None:
+        return False
+    sides = _Sides(record, tree, main)
+    if _main_decisions(main, sides) == "take":
+        return True
+    return any(_decisions_in(path) is not None and not sides.differing(path)
+               for path in folder.glob(f"{IGNORED}.carry-*") if hostos.exists(path))
+
+
+def _aside(folder: Path) -> None:
+    """The main checkout's `adoption-ignored.json` renamed, in one rename, to a fresh
+    `.carry-<uuid>` beside it: no name a pid repeats, and no window between two calls in which a
+    `--ignore` landing could be lost (review of card 0163)."""
+    import uuid
+
+    with contextlib.suppress(OSError):  # gone already: another carry took it, or none was there
+        hostos.replace(folder / IGNORED, folder / f"{IGNORED}.carry-{uuid.uuid4().hex}")
+
+
+def _put_back_decisions(folder: Path, committed: bytes) -> bool:
+    """The committed bytes written where the main checkout's file was, created only where nothing
+    holds that name: a `--ignore` that landed meanwhile is set aside too, and taken with the rest."""
+    for _attempt in range(5):
+        try:
+            handle = os.open(folder / IGNORED,
+                             os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
+        except OSError as refused:
+            if not hostos.exists_error(refused):
+                return False
+            _aside(folder)
+            continue
+        with os.fdopen(handle, "wb") as out:
+            out.write(committed)
+        return True
+    return False
+
+
+def _set_aside_ignore_decisions(main: Path, take: bool, committed: bytes | None
+                                ) -> tuple[list[Path], bool]:
+    """Every aside of the main checkout's leave-alone decisions: its own file, where `take`,
+    renamed to a name of its own beside it, and those a broken carry left. A `--ignore` landing
+    meanwhile writes a fresh file the next carry takes, and no entry is lost. A file a commit has is
+    put back to those bytes; whether it was, second."""
+    folder = main / store.TIER_A_DIRNAME
+    put_back = False
+    if take:
+        _aside(folder)
+        if committed is not None:
+            put_back = _put_back_decisions(folder, committed)
+    return sorted(folder.glob(f"{IGNORED}.carry-*")), put_back
+
+
+def _joined(sides: _Sides, records: list[tuple[Path, dict]], done: Carried) -> list[Path]:
+    """`sides.own` with each entry of `records` `weigh` joins, under the spelling `own` has;
+    an untracked file's value the tree's won over is named. The asides holding a change the tree
+    changed too: kept, and named."""
+    kept = []
+    for path, record in records:
+        for key, value in ((_key(raw), value) for raw, value in record.items() if isinstance(raw, str)):
+            verdict = sides.weigh(key, value)
+            held = sides.held(key)
+            if verdict == "join":
+                sides.own[sides.spelling(key)] = value
+                done.ignored_joined += 1
+            elif verdict == "differs":
+                kept.append(path)
+            elif not sides.tracked and held != value:
+                done.overruled.append(f"{key} (the main checkout's: {json.dumps(value, sort_keys=True)})")
+    return kept
+
+
+def _read_asides(main: Path, asides: list[Path], done: Carried) -> list[tuple[Path, dict]]:
+    """Each aside that reads, with its decisions; one that does not is left under its name and
+    named: put back under the file's own name, a `--ignore` would read it as none and write over
+    it."""
+    read = []
+    for path in asides:
+        record = _decisions_in(path)
+        if record is None:
+            done.unreadable.append(path.relative_to(main).as_posix())
+        else:
+            read.append((path, record))
+    return read
+
+
+def _carry_ignore_decisions(main: Path, tree: Path, done: Carried) -> str:
+    """The main checkout's leave-alone decisions no commit there has, joined into this tree's own
+    file; a file a commit has is put back to it. The path to stage, or "" when nothing was joined."""
+    rel = f"{store.TIER_A_DIRNAME}/{IGNORED}"
+    own = _decisions_in(tree / rel) if hostos.exists(tree / rel) else {}
+    if own is None:
+        done.unreadable.append(rel)
+        return ""
+    sides = _Sides(own, tree, main)
+    state = _main_decisions(main, sides)
+    named = {"unreadable": done.unreadable, "drops": done.dropping, "staged": done.staged_edit,
+             "differs": done.differing}.get(state)
+    if named is not None:
+        named.append(rel if state != "differs" else f"{rel} ({', '.join(sides.differing(main / rel))})")
+    asides, done.ignored_put_back = _set_aside_ignore_decisions(main, state == "take", sides.committed)
+    read = _read_asides(main, asides, done)
+    before = done.ignored_joined
+    kept = _joined(sides, read, done)
+    done.differing += [f"{path.relative_to(main).as_posix()} ({', '.join(sides.differing(path))})"
+                       for path in dict.fromkeys(kept)]
+    if done.ignored_joined > before:
+        store.write_json(tree / rel, sides.own, mode=0o644)
+        done.ignored_file = rel
+    for path, _record in read:
+        if path not in kept:
+            hostos.unlink(path)
+            done.ignored_taken += 1
+    return done.ignored_file
+
+
+def _carry_record(main: Path, tree: Path, rel: str, done: Carried) -> str:
+    """One record from the main checkout into the same path of this tree, or beside a different
+    file of that name; removed only, where the tree holds it byte for byte. The path to stage."""
+    kind = PurePosixPath(rel).parts[2] if len(PurePosixPath(rel).parts) > 3 else ""
+    if kind not in _CARRY_KINDS:
+        return ""
+    source, target = main / rel, tree / rel
+    if hostos.exists(target):
+        try:
+            same = source.read_bytes() == target.read_bytes()
+        except OSError:
+            return ""
+        if same:
+            hostos.unlink(source)
+            done.held.append(rel)
+            return ""
+        target = tree / _free_name(tree, rel, main.name)
+    why = _move(source, target)
+    if why:
+        done.unmoved.append(f"{rel} ({why})")
+        return ""
+    moved = target.relative_to(tree).as_posix()
+    if moved != rel:
+        done.renamed.append((rel, moved))
+    done.moved[kind].append(moved)
+    return moved
+
+
+def carry(ctx: GitContext) -> Carried:
+    """Move the records the main checkout holds and no commit has into this worktree, staged.
+
+    Raises `ValueError` in the main checkout itself, where nothing committed reaches `origin`,
+    and `store.LockTimeout` while another session carries. Callers print, never trace."""
+    from . import worktree
+
+    main = hostos.resolve(worktree.main_checkout(ctx))
+    tree = hostos.resolve(ctx.worktree_root)
+    if not ctx.is_worktree or main == tree:
+        raise ValueError("the main checkout")
+    done = Carried()
+    with store.file_lock(store.tier_b(ctx, CARRY_LOCK)):
+        records, config_changed = _main_records(main)
+        skipped = _tree_ignores(tree, records)
+        done.left = sorted(skipped)
+        staged = [(_carry_ignore_decisions(main, tree, done) if PurePosixPath(rel).name == IGNORED
+                   else _carry_record(main, tree, rel, done))
+                  for rel in records if rel not in skipped]
+        staged = [rel for rel in staged if rel]
+        if staged and subprocess.run(["git", "add", "--", *staged], cwd=str(tree),
+                                     capture_output=True, timeout=120).returncode != 0:
+            done.unstaged = staged
+        if config_changed:
+            done.config = _put_back_config(main, *_config_put_back(main))
+    return done
+
+
+def _put_back_config(main: Path, judged: bytes | None, committed: bytes | None) -> str:
+    """"put back" or "founder's", or "" when it matches its commit after all, as `_config_put_back`
+    judged it. Read again right before it is written, and written only over the bytes judged, so a
+    `vbw set` landing meanwhile stays."""
+    from . import config
+
+    if judged is None:
+        return ""
+    if committed is None:
+        return "founder's"
+    path = main / store.TIER_A_DIRNAME / config.CONFIG_NAME
+    try:
+        if path.read_bytes() != judged:
+            return "founder's"
+        store.atomic_write(path, committed, mode=path.stat().st_mode & 0o777)
+    except OSError:
+        return "founder's"
+    return "put back"
+
+
+def _carried_lines(done: Carried) -> list[str]:
+    """What the carry moved, per kind, and where it put a record under a new name."""
+    lines = [f"moved {len(paths)} {_CARRY_KINDS[kind]} into this worktree, staged"
+             for kind, paths in done.moved.items() if paths]
+    lines += [f"  {old} is another record under a name this tree holds: carried as {new}"
+              for old, new in done.renamed]
+    main_copy = "put back to its commit" if done.ignored_put_back else "removed"
+    if done.ignored_file:
+        lines.append(f"joined {done.ignored_joined} leave-alone decision(s) into this tree's "
+                     f"{IGNORED}, staged; the main checkout's copy {main_copy}")
+    elif done.ignored_put_back:
+        lines.append(f"{IGNORED} in the main checkout put back to its commit: this tree or that "
+                     "commit already holds every decision it added")
+    elif done.ignored_taken:
+        lines.append(f"{IGNORED}: this tree already holds every decision the main checkout's "
+                     "copy had; the main checkout's copy removed")
+    if done.overruled:
+        lines.append(f"  this tree's own {IGNORED} entry kept over the main checkout's for: "
+                     + "; ".join(done.overruled))
+    if done.held:
+        lines.append(f"{len(done.held)} record(s) this tree already holds byte for byte: removed "
+                     "from the main checkout")
+    return lines
+
+
+def _differing_lines(done: Carried) -> list[str]:
+    """What the carry left because the tree changed the same decision: the main checkout's file,
+    put back by `git checkout --` once settled; an aside, which git does not track and so refuses
+    that, deleted by hand."""
+    asides = [entry for entry in done.differing if ".carry-" in entry.split(" (")[0]]
+    files = [entry for entry in done.differing if entry not in asides]
+    said = "left as it is, decision(s) it changed differ from this tree's own changes to them"
+    lines = []
+    if files:
+        lines.append(f"{said}: {', '.join(files)}; settle each in this tree's copy, then "
+                     "`git checkout -- <path>` in the main checkout")
+    if asides:
+        lines.append(f"{said}: {', '.join(asides)}; settle each in this tree's copy, then delete "
+                     "that aside file by hand")
+    return lines
+
+
+def _left_lines(done: Carried) -> list[str]:
+    """What the carry left, and why."""
+    from . import config
+
+    lines = []
+    if done.left:
+        lines.append("left in the main checkout, this tree's own rules keep them out of git: "
+                     + ", ".join(PurePosixPath(p).name for p in done.left))
+    if done.unreadable:
+        lines.append(f"left as it is, it does not read as a JSON object: {', '.join(done.unreadable)}; "
+                     "fix it by hand, then run `vbw carry` again")
+    if done.dropping:
+        lines.append(f"left as it is, it lacks leave-alone decision(s) its commit has: "
+                     f"{', '.join(done.dropping)}; a removal reaches a commit only from a worktree: "
+                     "make the removal, and its additions too, in this tree's copy, then "
+                     "`git checkout -- <path>` in the main checkout")
+    lines += _differing_lines(done)
+    if done.staged_edit:
+        lines.append(f"left as it is, an edit of it is staged in the main checkout: "
+                     f"{', '.join(done.staged_edit)}; nothing committed there reaches a pull request: "
+                     "`git restore --staged <path>` there, then run `vbw carry` again")
+    if done.unmoved:
+        lines.append("left in the main checkout, moving it into this tree failed: "
+                     f"{', '.join(done.unmoved)}; close what holds it and run `vbw carry` "
+                     "again, or move it by hand")
+    if done.unstaged:
+        lines.append("moved but not staged, `git add` refused: " + ", ".join(done.unstaged))
+    if done.config == "put back":
+        lines.append(f"{config.CONFIG_NAME} in the main checkout put back to its commit: it "
+                     "differed only in keys of features since cut")
+    elif done.config:
+        lines.append(f"{config.CONFIG_NAME} in the main checkout differs from its commit in the "
+                     "founder's own switches: left as it is, not staged")
+    return lines
+
+
+def carry_report(done: Carried) -> list[str]:
+    """What `vbw carry` says it did, per kind, and what it left and why."""
+    lines = _carried_lines(done) + _left_lines(done)
+    if not lines:
+        return ["nothing to carry: the main checkout holds no record of this plugin's that no "
+                "commit has"]
+    moved = any(done.moved.values()) or done.ignored_file
+    return lines + (["commit them in your next pull request"] if moved else [])
+
+
+def carry_line(ctx: GitContext) -> str:
+    """One line at the start of a session in a linked worktree while the main checkout holds
+    anything `vbw carry` would move or put back; said at every such start, since they
+    stay until carried. "" once nothing is left, or only what it would name and leave."""
+    if not ctx.is_worktree:
+        return ""
+    from . import worktree
+
+    main = hostos.resolve(worktree.main_checkout(ctx))
+    tree = hostos.resolve(ctx.worktree_root)
+    if main == tree:
+        return ""
+    records, config_changed = _main_records(main)
+    skipped = _tree_ignores(tree, records)
+    movable = [rel for rel in records if rel not in skipped and (
+        PurePosixPath(rel).name != IGNORED or _ignore_decisions_carriable(main, tree))]
+    if not movable and not (config_changed and _config_put_back(main)[1] is not None):
+        return ""
+    return ("\nThe main checkout holds records of this plugin's no commit has, which refuse its "
+            f"fast-forward: in your own worktree run `{CARRY_COMMAND}`, then commit them in your "
+            "next pull request.")
+
+
+def _drop_the_green_record_from_before_1_5(ctx: GitContext) -> str:
+    """`last-green.json`, the green record before 1.5, untracked in any tree: no writer is
+    left, so it sat in `git status` for good. Not carried: a green record is evidence of one
+    clone, not history. A committed one is the founder's and stays (`drop_untracked`)."""
+    from . import evidence
+
+    dropped = 0
+    for tree in _trees_of(ctx):
+        path = tree / store.TIER_A_DIRNAME / evidence.GREEN_FILE
+        if hostos.exists(path):
+            dropped += drop_untracked(tree, [path])
+    return f"{dropped} green record(s) from before 1.5 no commit held, dropped" if dropped else ""
+
+
+# What the Stop gate's line said before 0167 moved it to its own `systemMessage`.
+_SAID_WHAT_A_CARD_NAMES = "now names what this session wrote"
+
+
+def _a_queued_card_line(note: object) -> bool:
+    """The Stop gate's old line naming the card that holds a session's files, not yet delivered."""
+    return (isinstance(note, dict) and note.get("delivered_at") is None
+            and _SAID_WHAT_A_CARD_NAMES in str(note.get("text") or ""))
+
+
+def _drop_queued_card_lines(box: Path) -> int:
+    """Drop the old line from one inbox box; how many went. A box with none of it, or one that
+    does not parse, is not rewritten."""
+    found = store.read_json(box, default=None)
+    if not isinstance(found, list) or not any(_a_queued_card_line(note) for note in found):
+        return 0
+    with store.guarded_json(box, default=[]) as held:
+        notes = held[0] if isinstance(held[0], list) else []
+        held[0] = [note for note in notes if not _a_queued_card_line(note)]
+    return len(notes) - len(held[0])
+
+
+def _drop_the_queued_lines_of_what_a_card_names(ctx: GitContext) -> str:
+    """The Stop gate's line naming the card that now holds what a session wrote, queued in the
+    session's own inbox and not yet delivered: each arrived as another session's message and cost
+    a turn (card 0167, #494). Now the founder's, where the turn ends. Every other note stays."""
+    from . import inbox
+
+    try:
+        boxes = sorted(store.tier_b(ctx, inbox.DIRNAME).glob("*.json"))
+    except OSError:
+        return ""
+    dropped = 0
+    for box in boxes:
+        with contextlib.suppress(Exception):
+            dropped += _drop_queued_card_lines(box)
+    return f"{dropped} queued line(s) naming the card that holds a session's files dropped" \
+        if dropped else ""
+
+
+def _drop_stray_hook(tree: Path, hook: Path) -> bool:
+    """Delete one hook of ours and the directories it alone kept, up to the tree. True when done."""
+    from . import ci
+
+    try:
+        if ci.MARKER not in hook.read_text(encoding="utf-8", errors="replace"):
+            return False
+        hook.unlink()
+    except OSError:
+        return False
+    for directory in (hook.parent, *hook.parent.parents):
+        if directory == tree or not directory.is_relative_to(tree):
+            break
+        try:
+            directory.rmdir()
+        except OSError:
+            break
+    return True
+
+
+def _forget_a_red_suite_of_lost_connections(ctx: GitContext) -> str:
+    """A red record of the gate's own pytest whose every broken test lost a connection to a server
+    it uses, or had it refused.
+
+    Before 2.10 such runs were filed red (#289), and only a pass on that same database could
+    clear them. Read off the reports kept under `test-reports/<suite>/gate-run/`, first and second
+    run alike; only where every broken test broke that way. Missing or other reports: the record
+    stays. Revision 2 also counts a FAILURE that lost its connection in the test body (#339, #355).
+    """
+    from . import evidence
+
+    entry = evidence.red(ctx)
+    if not entry or [str(part) for part in entry.get("command") or []] != ["pytest"]:
+        return ""
+    if not _every_break_a_lost_connection(_kept_reports(ctx, str(entry.get("path") or ""))):
+        return ""
+    if not drop_untracked(ctx.worktree_root, [store.tier_a(ctx, evidence.RED_SUITE_FILE)]):
+        return ""
+    suite = f" in {entry['path']}" if entry.get("path") else ""
+    return (f"dropped the red-suite record of the gate's pytest{suite}: every test that broke "
+            "had lost its connection to a server, so the run never reached the code")
+
+
+def _kept_reports(ctx: GitContext, suite: str) -> list:
+    """The reports the gate kept of its last run of the suite at `suite` that broke, each as
+    `evidence.parse_artifact` reads it: None for one it cannot."""
+    from . import evidence, witness
+
+    where = [part for part in Path(suite).parts if part not in ("", ".")]
+    kept = store.tier_a(ctx, evidence.REPORTS_DIR, *where, witness.KEPT_DIR)
+    return [evidence.parse_artifact(path) for path in sorted(kept.glob("*.xml"))]
+
+
+def _every_break_a_lost_connection(reports: list) -> bool:
+    """Do these reports, every one readable, hold a test that broke, and did each test that broke
+    break on a lost or refused connection, at setup or in its body?"""
+    if not reports or None in reports:
+        return False
+    return (all(report.failed == report.disconnected for report in reports)
+            and any(report.failed for report in reports))
+
+
+def _scrub_what_a_failing_suite_printed(ctx: GitContext) -> str:
+    """Credentials a failing suite printed, already written where the gate records failures.
+
+    Until 1.69.0 the end of a failing run's output went unscrubbed into the red-suite record and
+    the open item — a DSN carrying a production password among them, in files under `.claude/`
+    that are untracked and not ignored. The gate scrubs before it writes now; this scrubs what it
+    wrote before, and changes nothing else in those files. The unverified finish's attempt and
+    marker it scrubbed too are deleted whole since card 0104 (`_take_out_what_card_0104_cut`).
+    """
+    from . import board
+
+    fixed = _scrub_red_record(ctx) + _scrub_field(store.tier_b(ctx, board.OPEN_ITEMS_FILE), "text")
+    return f"scrubbed what a failing suite had printed out of {fixed} record file(s)" if fixed else ""
+
+
+def _scrub_red_record(ctx: GitContext) -> int:
+    from . import evidence, redact
+
+    path = store.tier_a(ctx, evidence.RED_SUITE_FILE)
+    entry = store.read_json(path, default=None)
+    tail = entry.get("tail") if isinstance(entry, dict) else None
+    if not isinstance(tail, str) or redact.scrub(tail) == tail:
+        return 0
+    store.write_json(path, {**entry, "tail": redact.scrub(tail)}, mode=0o644)
+    return 1
+
+
+def _scrub_field(path: Path, field: str) -> int:
+    from . import redact
+
+    rows = store.read_jsonl(path)
+    clean = [{**row, field: redact.scrub(row[field])}
+             if isinstance(row, dict) and isinstance(row.get(field), str) else row
+             for row in rows]
+    if clean == rows:
+        return 0
+    store.rewrite_jsonl(path, clean)
+    return 1
+
+
+def _scrub_what_was_captured_with_a_secret_in_it(ctx: GitContext) -> str:
+    """Signals and checkpoints written before the redaction knew every shape of a secret.
+
+    Both are text this plugin captured and scrubbed on its way to disk, and the scrub let
+    through a private key's body and END line, a URL password with no user in front of it,
+    and a credential an HTTP header carries by name. A batch of ingested signals kept a
+    production Redis password and an API key that way, in files that sit untracked in the
+    tree. Nothing but that captured text is in either kind of file, so the same pass is run
+    over them again; one that is already clean is left as it was.
+    """
+    from . import redact
+
+    rewritten = 0
+    for tree in _trees_of(ctx):
+        for folder in (tree / ".claude" / "signals", tree / store.TIER_A_DIRNAME / "checkpoints"):
+            for path in sorted(folder.glob("*.md")) if hostos.is_dir(folder) else []:
+                # A link is not a file this plugin wrote, whatever it is named.
+                if hostos.is_symlink(path):
+                    continue
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    continue
+                cleaned = redact.scrub(text)
+                if cleaned != text:
+                    store.atomic_write(path, cleaned, mode=0o644)
+                    rewritten += 1
+    return (f"took a credential the old redaction missed out of {rewritten} signal or "
+            "checkpoint file(s)") if rewritten else ""
+
+
+def _scrub_the_founders_kept_words(ctx: GitContext) -> str:
+    """The founder's messages kept for 14 days (decision 0119), scrubbed at capture by the rules
+    of their day, which knew ten formats of a key. Scrubbed again by today's, the formats
+    vendored from gitleaks (decision 0142); a clean record is left as it was."""
+    from . import verbatim
+
+    folder = store.tier_b(ctx, verbatim.DIRNAME)
+    fixed = sum(_scrub_field(path, "text") for path in sorted(folder.glob("*.jsonl"))) \
+        if hostos.is_dir(folder) else 0
+    return f"scrubbed again the founder's kept words of {fixed} chat(s)" if fixed else ""
+
+
+def _unpin_the_status_line(_ctx: GitContext) -> str:
+    """The status line of ours an earlier version wrote as the path into its version directory.
+
+    Nothing rewrote it when an update came, and once the CLI's cleanup deleted that directory the
+    status line showed nothing (issue #492). Rewritten in `~/.claude/settings.json` to the
+    command `limits.command` writes, which runs the newest copy at each call; the founder's own
+    status line is never touched. Like 0031 it belongs to no repository, so whichever clone
+    starts first after the upgrade repairs it.
+    """
+    from . import limits
+
+    unpinned = limits.unpin()
+    return f"the status line now runs whichever version is installed: {unpinned}" if unpinned else ""
+
+
+def _git_bytes(tree: Path, args: list[str]) -> bytes | None:
+    """One read-only git call whose output is kept byte for byte. None on any failure."""
+    try:
+        done = subprocess.run(["git", *args], cwd=str(tree), capture_output=True, timeout=60)
+    except OSError:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def _close_hand_offs_a_settled_pull_request_left(ctx: GitContext) -> str:
+    """"PULL REQUEST open on X" items on the board for a branch with no open pull request.
+
+    The Stop gate files one at the hand-off, and nothing closed it once the pull request merged:
+    the board said "ready to merge" about pull requests merged minutes before, for the fourteen
+    days an item is kept. Now settling one closes it; this closes the ones already there.
+    """
+    from . import pullrequest
+
+    closed = pullrequest.close_settled_hand_offs(ctx)
+    if not closed:
+        return ""
+    return f"{closed} \"PULL REQUEST open\" item(s) named a pull request already settled; closed"
+
+
+def _forget_switches_a_second_reader_recorded(ctx: GitContext) -> str:
+    """Gate switches asked for before a switch was read the way a grant is (card 0038).
+
+    The reader they were recorded by kept a question, a negation, a fenced block, a paste, a
+    quoted line and prose: «стоит ли нам ставить `enabled off`? я думаю не надо» recorded
+    `enabled off`, and `vbw set enabled off` then wrote it on the founder's word. Which
+    of those left standing were said cannot be told now, so every unspent switch goes; the
+    grants beside them (`approve:*`) were read by the founder's reader all along and stay.
+    """
+    from . import config
+
+    dropped: list[str] = []
+    with store.guarded_json(store.tier_b(ctx, config.SWITCH_REQUESTS), default={}) as box:
+        record = box[0] if isinstance(box[0], dict) else {}
+        dropped = sorted(key for key in record if config._a_switch(key))
+        for key in dropped:
+            record.pop(key)
+        box[0] = record
+    if not dropped:
+        return ""
+    return (f"forgot {len(dropped)} gate switch(es) a looser reader recorded, unspent: "
+            f"{', '.join(dropped)}; the founder says one again to throw it")
+
+
+def _only_runtime_left(dot_git: Path) -> bool:
+    """Is what is left in `dot_git` nothing but an `info/exclude` of Claude Code's runtime
+    patterns, which it wrote only because it found the `.git`?"""
+    info, exclude = dot_git / "info", dot_git / "info" / "exclude"
+    if {p.name for p in dot_git.iterdir()} - {"info"}:
+        return False
+    if hostos.exists(info) and {p.name for p in info.iterdir()} - {"exclude"}:
+        return False
+    lines = exclude.read_text(encoding="utf-8", errors="replace").splitlines() \
+        if hostos.exists(exclude) else []
+    return all(_RUNTIME_EXCLUDE.match(line.strip()) for line in lines)
+
+
+# What Claude Code writes into a `.git/info/exclude` it finds, and nothing else: its runtime
+# files, under a comment naming it.
+_RUNTIME_EXCLUDE = re.compile(r"^(?:#.*|\*\*/\.claude/\S*|\.claude/\S*)?$")
+
+
+def _drop_our_state_from_a_git_dir_that_is_no_repository(ctx: GitContext) -> str:
+    """This plugin's state in a `.git` above this clone that git does not read, taken away.
+
+    Before #187 was fixed the common dir was worked out from the wrong directory, and state was
+    written into `<home>/.git/vibecode-bestway`, making a `.git` where there had been none.
+    From then on every folder under that home read as being in a repository: the gates placed a
+    call from there in the folder itself and judged nothing, and Claude Code took the home for a
+    repository and wrote its own `info/exclude` into it. Ours is removed; the `.git` with it
+    only where what is left is that file, holding nothing but Claude Code's runtime patterns.
+    """
+    from .hookio import is_a_git_dir
+
+    said = []
+    for above in hostos.resolve(ctx.worktree_root).parents:
+        dot_git = above / ".git"
+        ours = dot_git / store.TIER_B_DIRNAME
+        if not hostos.is_dir(dot_git) or is_a_git_dir(dot_git) or not hostos.is_dir(ours):
+            continue
+        hostos.remove_tree(ours)
+        if _only_runtime_left(dot_git):
+            (dot_git / "info" / "exclude").unlink(missing_ok=True)
+            for empty in (dot_git / "info", dot_git):
+                if hostos.exists(empty):
+                    empty.rmdir()
+            said.append(f"{dot_git}, which git does not read as a repository, removed")
+        else:
+            said.append(f"this plugin's state taken out of {dot_git}, which git does not read "
+                        "as a repository; the rest of it is not ours and was left")
+    return "; ".join(said)
+
+
+# What `redact.strip_control` dropped from a cp1251 reading of Cyrillic: the second byte of
+# a capital Р (D0 A0, read as a no-break space) and of a capital Э (D0 AD, a soft hyphen).
+_LOST_AFTER_D0 = {"Р": 0xA0, "Э": 0xAD}
+_CONSONANTS = set("бвгджзйклмнпрстфхцчшщ")
+_ESCAPED = range(0xDC80, 0xDD00)
+
+
+def _second_byte_lost_after_d0(raw: bytes, at: int) -> int:
+    """The byte `strip_control` took from the D0 at `at`: Э before a small consonant, as in
+    «Это», «Эх», «Экран»; Р everywhere else, as in «Релиз», «РФ», «ПРИВЕТ»."""
+    following = raw[at + 1:at + 3].decode("utf-8", "replace")[:1]
+    return _LOST_AFTER_D0["Э" if following in _CONSONANTS else "Р"]
+
+
+def _with_lost_second_bytes(raw: bytes) -> tuple[bytes, int]:
+    """`raw` with each D0 that `strip_control` left alone given its second byte back, and how
+    many were guessed. A D0 at the very end is a cut, and the cut is left for the decoder."""
+    mended = bytearray()
+    guessed = 0
+    for at, byte in enumerate(raw):
+        mended.append(byte)
+        if byte == 0xD0 and at + 1 < len(raw) and not 0x80 <= raw[at + 1] <= 0xBF:
+            mended.append(_second_byte_lost_after_d0(raw, at))
+            guessed += 1
+    return bytes(mended), guessed
+
+
+def _decodes_nearly_whole(read: str, unproven: int) -> bool:
+    """At least one character decoded, and at most one in five of them unproven: a byte left
+    as it was, a second byte guessed, a cut dropped. Counting the last two is what keeps a
+    right «Deploy to РФ» as written: its Р took a guessed byte and its Ф was dropped as a cut,
+    and with neither counted it read as one decoded character and nothing kept."""
+    kept = sum(1 for ch in read if ord(ch) in _ESCAPED) + unproven
+    decoded = sum(1 for ch in read if ord(ch) > 0x7F and ord(ch) not in _ESCAPED)
+    return bool(decoded) and kept * 4 <= decoded
+
+
+def _unescaped(read: str, page: str) -> str:
+    """Each byte UTF-8 did not take, as the character `page` reads it."""
+    return "".join(bytes([ord(ch) - 0xDC00]).decode(page) if ord(ch) in _ESCAPED else ch
+                   for ch in read)
+
+
+def _read_back_as_utf8(text: str, page: str) -> str:
+    """`text` as it was before a reader decoded its UTF-8 bytes with `page`, or `text` itself where
+    it is no such reading.
+
+    Run by run, never whole: the plugin's own `…` (`sessions.TRUNCATED`, cp1251 0x85) sits beside
+    it, and `strip_control` dropped half of some cp1251 letters. A byte no UTF-8 takes stays as
+    it was; a D0 that lost its second byte gets one back. Real Russian is told from a reading by
+    count: taken only where at most one byte in five stays as it was. Text cut inside a
+    character loses that half, before `sessions.TRUNCATED` where the plugin added it.
+    """
+    import codecs
+
+    from .sessions import TRUNCATED
+
+    if text.isascii():
+        return text
+    head, marker = (text[:-len(TRUNCATED)], TRUNCATED) if text.endswith(TRUNCATED) else (text, "")
+    try:
+        raw = head.encode(page)
+    except UnicodeError:
+        return text
+    guessed = 0
+    if page.replace("-", "").lower() in ("cp1251", "windows1251"):
+        raw, guessed = _with_lost_second_bytes(raw)
+    decoder = codecs.getincrementaldecoder("utf-8")("surrogateescape")
+    read = decoder.decode(raw, final=False)
+    cut = len(decoder.getstate()[0])
+    if not _decodes_nearly_whole(read, guessed + cut):
+        return text
+    return _unescaped(read, page) + marker
+
+
+def _ansi_code_page() -> str:
+    """The code page an older version's streams spoke, which is the locale's own.
+
+    Not `locale.getpreferredencoding`: in UTF-8 mode (`PYTHONUTF8=1`, and the default from
+    Python 3.15, which the `.cmd` shims' `py -3` picks once installed) it answers utf-8 on
+    any machine, and the repair would mark itself done having read nothing.
+    """
+    import locale
+
+    getencoding = getattr(locale, "getencoding", None)  # 3.11+
+    kernel = hostos.kernel32() if hostos.windows() else None
+    if kernel is None:
+        return getencoding() if getencoding else locale.getpreferredencoding(False)
+    return f"cp{kernel.GetACP()}"
+
+
+def _mend_words_read_in_the_locales_code_page(ctx: GitContext) -> str:
+    """The founder's words an older version read through the locale's code page, put back.
+
+    Until the package spoke UTF-8 on its own streams (`_speak_utf8`), every hook decoded what
+    Claude Code sent it with the locale's code page where that was not UTF-8. On a Russian
+    Windows «продолжи всё» was kept as «РїСЂРѕРґРѕР»Р¶Рё РІСЃС‘»: in each session's task statement,
+    and in the title of each card a message opened. Text that encodes back into that code page
+    and then decodes as UTF-8 is such a reading; Russian written right does neither, since its
+    cp1251 bytes are no UTF-8. A title cut inside a character loses that half.
+    """
+    import codecs
+
+    from . import plan, sessions
+
+    page = _ansi_code_page()
+    try:
+        if codecs.lookup(page).name == "utf-8":
+            return ""
+    except LookupError:
+        return ""
+    statements = 0
+    for rec in sessions.load_all(ctx):
+        fixed = _read_back_as_utf8(rec.task_statement, page)
+        if fixed != rec.task_statement:
+            sessions.amend(ctx, rec.session_id, task_statement=fixed)
+            statements += 1
+    titles = 0
+    for task in plan.load_all(ctx):
+        fixed = _read_back_as_utf8(task.title, page)
+        if fixed != task.title and plan.amend(ctx, task.id, title=fixed)[0] is not None:
+            titles += 1
+    if not statements and not titles:
+        return ""
+    return (f"{statements} task statement(s) and {titles} card title(s) read in the {page} code "
+            "page put back as the founder wrote them")
+
+
+def _keep_what_running_chats_were_told(ctx: GitContext) -> str:
+    """The founder's words of each chat that was running when they began to be kept.
+
+    Its agents would be told nothing of the ask until the founder spoke again; the session
+    record's task statement is what of it there is (decision 0119).
+    """
+    from . import verbatim
+
+    started = verbatim.keep_what_a_running_chat_was_told(ctx)
+    return f"kept the task statement of {started} running chat(s) as its words" if started else ""
+def _stamp_the_diff_each_merge_word_named(ctx: GitContext) -> str:
+    """Each open pull request a `+merge` named before the word kept its diff, given the diff it
+    had at the commit the word named (decision 0120): without it a code change pushed after the
+    word would merge on it, as every merge did before. Revision 2 stamps again the ids read with
+    three lines of context, which a clean rebase beside a hunk changed."""
+    from . import pullrequest
+
+    stamped = pullrequest.stamp_the_accepted_diffs(ctx)
+    return f"{stamped} pull request(s) given the diff the founder's word was said about" \
+        if stamped else ""
+
+
+# The switches of refusals decision 0144 deleted, and the state they kept: the drift the Stop gate
+# had given up on, by session.
+_SETTLED_DRIFT = "settled-drift.json"
+# The review findings the founder ruled false, read only by a merge that no longer lists them.
+_DISMISSED = "review-dismissed.json"
+
+
+def _clear_what_the_stop_refusals_left(ctx: GitContext) -> str:
+    """The Stop gate's dependency, drift and no-card refusals are gone, and a merge lists no
+    review finding (decision 0144).
+
+    Their switches in the founder's `config.json` would be named "unknown key" at every session
+    start, and a word of theirs recorded for one would wait for a `set` that no longer accepts
+    it; both go, every other key kept as they wrote it. The drift the gate had let go of (Tier B)
+    and the findings ruled false (`vbw dismiss`, Tier A) have no reader.
+    """
+    from . import config
+
+    done = []
+    for key in sorted(config.RETIRED_KEYS):
+        if config.asked_for(ctx, key) is not None:
+            config.clear_switch(ctx, key)
+            done.append(f"forgot the word for {key}")
+    drift = store.tier_b(ctx, _SETTLED_DRIFT)
+    if hostos.is_file(drift):
+        drift.unlink()
+        done.append(f"removed {drift.name}")
+    if drop_untracked(ctx.worktree_root, [store.tier_a(ctx, _DISMISSED)]):
+        done.append(f"removed {_DISMISSED}")
+    return "; ".join(done)
+
+
+# What decision 0143 cut left behind: the files only the stage probe, the skill check, the fuse and
+# the auto-mode notice read, the config keys only the stage and the clean re-run read, the ratchet's
+# markers and the cards the skill check filed. Nothing reads any of them now.
+_CUT_TIER_B = ("stage-signals.json", "skill-findings.json", "skill-notices.json", "fuse.json",
+               "auto-mode-denials.json")
+_CUT_STAGE_DIR = "stage"
+_CUT_CARDS_FROM = "skillcheck"
+
+
+def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
+    """The state of the stage, the skill check, the fuse and the auto-mode notice, taken out.
+
+    Tier B by name; the stage markers git does not track from every tree (`drop_untracked`); the
+    skill check's unclaimed cards to `withdrawn/`. Its two config keys are `config.RETIRED_KEYS`.
+    """
+    from . import plan
+
+    files = [path for path in (store.tier_b(ctx, name) for name in _CUT_TIER_B) if hostos.is_file(path)]
+    for path in files:
+        path.unlink()
+    markers = sum(drop_untracked(root, [root / store.TIER_A_DIRNAME / _CUT_STAGE_DIR])
+                  for root in _trees_of(ctx))
+    taken = plan.withdraw_filed(ctx, _CUT_CARDS_FROM, lambda _card: True)
+    said = [f"{len(files)} file(s) of features cut by decision 0143 removed" if files else "",
+            f"{markers} stage marker(s) removed" if markers else "",
+            f"{len(taken)} card(s) the skill check filed withdrawn" if taken else ""]
+    return "; ".join(part for part in said if part)
+
+
+def _let_go_of_the_cut_gates(ctx: GitContext) -> str:
+    """What the gates decision 0145 deleted left behind: each loop's record of the scoped rules it
+    had loaded (`rules-in-context/`), which nothing reads now. Their switches in `config.json`
+    are `config.RETIRED_KEYS`."""
+    said = []
+    loaded = store.tier_b(ctx, "rules-in-context")
+    if hostos.is_dir(loaded):
+        hostos.remove_tree(loaded)
+        said.append("dropped the record of which scoped rules each loop had loaded")
+    return "; ".join(said)
+
+
+def _take_harness_blocks_off_the_founders_words(ctx: GitContext) -> str:
+    """What older versions stored as the founder's words with a block of the harness's in it.
+
+    Unlisted blocks such as `<browser_instruction>` stayed in statements, card titles, kept words
+    and decision drafts (#441). Each now goes through `founder.strip_envelopes` with
+    `stored=True`, keeping the founder's own XML: a statement is rewritten to what is left; a
+    card a message opened is retitled, or withdrawn where nothing is left and nobody took it up
+    or wrote on it, else titled as the Stop gate titles one with no statement; a kept message
+    that was only the block goes. Idempotent.
+    """
+    from . import verbatim
+
+    said: list[str] = []
+    statements = _strip_statements(ctx)
+    if statements:
+        said.append(f"took the harness's blocks off {statements} task statement(s)")
+    withdrawn, retitled = _retitle_cards_a_block_titled(ctx)
+    if withdrawn or retitled:
+        said.append(f"withdrew {withdrawn} and retitled {retitled} card(s) a harness block "
+                    "had titled")
+    folder = store.tier_b(ctx, verbatim.DIRNAME)
+    kept = sum(_strip_kept_words(path) for path in sorted(folder.glob("*.jsonl"))) \
+        if hostos.is_dir(folder) else 0
+    if kept:
+        said.append(f"took the harness's blocks off the founder's kept words of {kept} chat(s)")
+    return "; ".join(said)
+
+
+def _strip_statements(ctx: GitContext) -> int:
+    """Each session's task statement through `founder.strip_envelopes`; how many changed."""
+    from . import founder, sessions
+
+    changed = 0
+    for record in sessions.load_all(ctx):
+        typed = founder.strip_envelopes(record.task_statement, stored=True)
+        if typed != record.task_statement.strip():
+            sessions.amend(ctx, record.session_id, task_statement=typed)
+            changed += 1
+    return changed
+
+
+def _retitle_cards_a_block_titled(ctx: GitContext) -> tuple[int, int]:
+    """(withdrawn, retitled) of the cards a founder's message opened with a harness block in
+    the title. Only those: a title a session wrote, `<config> parser` say, is its own."""
+    from . import founder, plan
+
+    def nothing_left(card) -> bool:
+        return not founder.strip_envelopes(card.title, stored=True) and plan._untouched(card)
+
+    withdrawn = plan.withdraw_filed(ctx, plan.FROM_THE_FOUNDER, nothing_left)
+    retitled = 0
+    for card in plan.load_all(ctx):
+        typed = founder.strip_envelopes(card.title, stored=True).splitlines()
+        title = (typed[0] if typed else f"work on {card.branch or 'this branch'}")
+        if card.source == plan.FROM_THE_FOUNDER and title != card.title:
+            plan.amend(ctx, card.id, title=title)
+            retitled += 1
+    return len(withdrawn), retitled
+
+
+def _strip_kept_words(path: Path) -> int:
+    """One chat's kept words through `founder.strip_envelopes`, a message of nothing else
+    dropped. 1 where the record changed."""
+    from . import founder
+
+    rows = store.read_jsonl(path)
+    clean = []
+    for row in rows:
+        if isinstance(row, dict) and isinstance(row.get("text"), str):
+            typed = founder.strip_envelopes(row["text"], stored=True)
+            if not typed:
+                continue
+            row = {**row, "text": typed} if typed != row["text"].strip() else row
+        clean.append(row)
+    if clean == rows:
+        return 0
+    store.rewrite_jsonl(path, clean)
+    return 1
+
+
+def _take_out_what_card_0104_cut(ctx: GitContext) -> str:
+    """Card 0104: a Stop that proves nothing writes nothing, no report on the disk is read as a
+    run, and no decision is drafted from the founder's corrections. What each wrote goes: the
+    attempts the Stop gate filed for a finish it could not prove, where no commit holds them (a
+    committed one stays, and `attempts.load_all` no longer reads it); `unverified.jsonl` and the
+    board's `unverified-*` items, which no merge reads (decision 0144); the drafts' inbox.
+    `artifact_globs` is `config.RETIRED_KEYS`."""
+    attempts = _remove_unproven_attempts(ctx)
+    gone = _remove_tier_b(ctx, ("unverified.jsonl", "decision-inbox.jsonl", "decision-inbox.jsonl.lock"))
+    dropped = _drop_unproven_items(ctx)
+    said = [f"{attempts} uncommitted unproven-finish attempt(s) removed" if attempts else "",
+            f"removed {', '.join(gone)}" if gone else "",
+            f"{dropped} unverified board item(s) dropped" if dropped else ""]
+    return "; ".join(part for part in said if part)
+
+
+def _remove_unproven_attempts(ctx: GitContext) -> int:
+    """Delete, in every tree, the attempts the Stop gate filed for a finish it could not prove
+    that git does not track. A tracked one is the founder's committed history, never rewritten
+    here (#254)."""
+    from . import attempts, gitpolicy
+
+    folder = f"{store.TIER_A_DIRNAME}/{attempts.ATTEMPTS_DIR}/"
+    filed = [root / name for root in gitpolicy.working_trees(ctx)
+             for name in _git_out(root, ["ls-files", "-z", "--others", "--", folder]).split("\0")
+             if name.endswith(".md")]
+    filed = [path for path in filed if attempts.unproven(path)]
+    for path in filed:
+        path.unlink()
+    return len(filed)
+
+
+def _remove_tier_b(ctx: GitContext, names: tuple[str, ...]) -> list[str]:
+    """Delete these Tier B files where they are; the names of those that were."""
+    found = [path for path in (store.tier_b(ctx, name) for name in names) if hostos.is_file(path)]
+    for path in found:
+        path.unlink()
+    return [path.name for path in found]
+
+
+def _drop_unproven_items(ctx: GitContext) -> int:
+    """Rewrite the board's open items without the `unverified-*` ones; how many went."""
+    from . import board
+
+    items = store.tier_b(ctx, board.OPEN_ITEMS_FILE)
+    rows = store.read_jsonl(items)
+    kept = [row for row in rows
+            if not (isinstance(row, dict) and str(row.get("id") or "").startswith("unverified-"))]
+    if len(kept) != len(rows):
+        store.rewrite_jsonl(items, kept)
+    return len(rows) - len(kept)
+
+# What the commit review kept (card 0105, E2): its reports in each tree's Tier A, and the findings
+# it had raised already, in Tier B. Its findings on the board are closed: nothing refreshes them.
+_COMMIT_REVIEW_REPORTS = "reviews"
+_COMMIT_REVIEW_RAISED = "review-raised.json"
+
+
+def _let_go_of_the_commit_review(ctx: GitContext) -> str:
+    """Card 0105 (E2): `review-commit` is gone. Its reports git does not track (`drop_untracked`),
+    the findings it had raised, and its open items on the board go with it."""
+    removed = sum(1 for tree in _trees_of(ctx)
+                  if drop_untracked(tree, [tree / store.TIER_A_DIRNAME / _COMMIT_REVIEW_REPORTS]))
+    raised = store.tier_b(ctx, _COMMIT_REVIEW_RAISED)
+    if hostos.is_file(raised):
+        raised.unlink()
+    closed = _close_the_commit_reviews_findings(ctx)
+    said = [f"{removed} tree(s)' commit review reports" if removed else "",
+            f"{closed} commit review finding(s) on the board" if closed else ""]
+    return ("the commit review is gone: removed " + " and ".join(s for s in said if s)) if any(said) else ""
+
+
+def _close_the_commit_reviews_findings(ctx: GitContext) -> int:
+    """Close the commit review's findings on the board. How many."""
+    from . import board
+
+    closed = [str(item["id"]) for item in board.open_items(ctx, with_provenance=False, limit=None)
+              if str(item.get("id") or "").startswith("review-")
+              and "review finding" in str(item.get("text") or "")]
+    for item_id in closed:
+        board.close_open_item(ctx, item_id)
+    return len(closed)
+
+
+# What the map handed to each subagent's task kept (card 0105, D6), in Tier B.
+_TASK_MAP_CACHES = ("repomap-facts.json", "repomap-cache.json")
+
+
+def _let_go_of_the_task_map(ctx: GitContext) -> str:
+    """Card 0105 (D6): the map of a subagent's task is gone, and its caches with it, ~1 MB of
+    Tier B on this repository."""
+    gone = [name for name in _TASK_MAP_CACHES if hostos.is_file(store.tier_b(ctx, name))]
+    for name in gone:
+        store.tier_b(ctx, name).unlink()
+    return f"removed the task map's cache ({', '.join(gone)})" if gone else ""
+
+
+# --------------------------------------------------------------------------- card 0113
+# Up to 2.29.4 a doctor run on Windows left its `vbw-doctor-*` directory in %TEMP% (git's
+# read-only loose objects refused `shutil.rmtree`), and four of its checks started the `python3`
+# on PATH: the Python install manager's alias there, which installed a CPython into the fixture and
+# registered it in the founder's real HKCU and Start menu. The files went with the fixture, the
+# registrations stayed, and `py --version` failed on the newest one. Machine state, not Tier B:
+# found by name and age, so once one repository's upgrade has taken them the rest find nothing.
+
+# A directory younger than this may be a doctor running now; a Windows run took about 3 minutes.
+_DOCTOR_LEFT_AFTER = 3600
+# Card 0126: this repository's own test runs up to 2.29.4 left theirs there on Windows the same way
+# (`shutil.rmtree(..., ignore_errors=True)` in tests/), and the sandbox home `tests/helpers.py`
+# makes per process was never removed: 22,613 `-test-`, 182 `-home-` and 20 `-installer-` in
+# the founder's %TEMP% on 03.12. Each prefix a test gave `tempfile.mkdtemp` directly in the temp
+# directory at 2.29.4 (grep), with the eight characters mkdtemp adds. Not `founder-` nor
+# `one-classifier-`: names another program may use.
+_TEST_RUNS_PREFIXES = tuple(
+    [f"vibecode-bestway-{made}-" for made in (
+        "test", "home", "kept", "anywhere", "outcome", "cli", "installer", "hostos", "lock", "doctor-home",
+        "psql", "nopsql", "release", "spawns", "manifests", "origin", "gh")]
+    + [f"vbw-{made}-" for made in ("pyproject", "cli")])
+# Removing those folders runs inside session-start, which Claude Code kills at 30 s (hooks.json),
+# and on Windows each read-only file costs a refusal, a chmod and a retry: 22,815 folders of ~150k
+# files are many starts' work. Each start removes for this long, then leaves the step pending.
+_TEMP_DIRS_BUDGET = 8.0
+_clock = time.monotonic
+# A path the doctor's run made: one of its directories is `vbw-doctor-<random>`.
+_A_DOCTORS_PATH = re.compile(r"(?:^|[\\/])vbw-doctor-[^\\/]+", re.IGNORECASE)
+_PEP514 = r"Software\Python"
+_UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+
+
+def _take_out_what_the_doctor_left(_ctx: GitContext) -> str:
+    """Card 0113: what doctor runs up to 2.29.4 left on this machine, whichever repository's
+    upgrade runs it. Every `vbw-doctor-*` directory directly in the temp directory untouched
+    for an hour; on Windows, in HKCU only, each Python whose PEP 514 `InstallPath` and each
+    Installed-apps entry whose `InstallLocation` or `DisplayIcon` names such a directory, and
+    the Start-menu shortcuts into one. Nothing else: every other Python, app and shortcut stays.
+    Card 0126: on Windows, the directories this repository's test runs left there too. The
+    registry and the Start menu first, as they are cheap; the folders until `_TEMP_DIRS_BUDGET` is
+    spent, and then `Unfinished`, so the next session start goes on with them."""
+    windows = hostos.windows()
+    said = _the_doctors_registrations() if windows else []
+    deadline = _clock() + _TEMP_DIRS_BUDGET
+    patterns = {"doctor": ("vbw-doctor-*",)}
+    if windows:
+        patterns["test"] = tuple(f"{prefix}{'?' * 8}" for prefix in _TEST_RUNS_PREFIXES)
+    for who, names in patterns.items():
+        left, finished = _aged_temp_dirs(names, deadline)
+        if left:
+            said.append(f"removed {left} temp director{'y' if left == 1 else 'ies'} earlier {who} runs left")
+        if not finished:
+            raise Unfinished("; ".join([*said, "the rest of the temp directory waits for the next start"]))
+    return "; ".join(said)
+
+
+def _take_out_the_sessions_rule_probes_left(_ctx: GitContext) -> str:
+    """Card 0180: every session an earlier `vbw rules --probe` left in `<config>/projects/*/`,
+    whichever repository's upgrade runs it: each stayed in the VS Code extension's Sessions list as
+    the founder's own. Only what `rulescope.probe_sessions_left` names, with its folder; nothing else."""
+    from . import rulescope
+
+    left = rulescope.probe_sessions_left()
+    for transcript in left:
+        rulescope.remove_transcript(transcript)
+    return (f"removed {len(left)} session(s) earlier `vbw rules --probe` runs left in Claude "
+            "Code's session list") if left else ""
+
+
+def _take_out_the_sessions_the_checkups_left(_ctx: GitContext) -> str:
+    """Card 0218: every session this repository's own live checks (`make checkup`,
+    `tools/capture_payloads.py`) left in `<config>/projects/*/` before they removed their own: 112 of
+    the 114 headless chats in the founder's Sessions list in 30 days. Only what
+    `rulescope.checkup_sessions_left` names, with its folder; nothing else."""
+    from . import rulescope
+
+    left = rulescope.checkup_sessions_left()
+    for transcript in left:
+        rulescope.remove_transcript(transcript)
+    return (f"removed {len(left)} session(s) earlier live checks of this plugin left in Claude "
+            "Code's session list") if left else ""
+
+
+def _keep_each_word_by_its_chat(ctx: GitContext) -> str:
+    """Card 0241, decision 0201: a `+merge`, `+release` or `+migration` an older version kept for
+    the clone (`config.ANY_CHAT`) is taken out, since no chat may spend it now, and the pool of
+    pull requests the founder's words named lets go of those recorded merged. Tier B only."""
+    from . import config, pullrequest
+
+    words = [key for key in config.CHATS_WORDS
+             if config.drop_tokens(ctx, key, {config.ANY_CHAT})]
+    merged = pullrequest.take_merged_off_the_pool(ctx)
+    said = ([f"forgot the clone-wide {', '.join(words)} no chat held"] if words else []) \
+        + ([f"took {merged} merged pull request(s) off the founder's word"] if merged else [])
+    return "; ".join(said)
+
+
+# Where the retired output digest kept the whole of each output it cut.
+_KEPT_OUTPUTS = "out"
+
+
+def _drop_the_kept_outputs(ctx: GitContext) -> str:
+    """The whole outputs the retired digest kept under Tier A `out/`, in every tree of the clone,
+    removed: nothing reads them now. Git-hidden and plugin-written; what git tracks there stays."""
+    gone = sum(1 for root in _trees_of(ctx)
+               if drop_untracked(root, [root / store.TIER_A_DIRNAME / _KEPT_OUTPUTS]))
+    return f"removed the outputs the retired digest kept, in {gone} tree(s)" if gone else ""
+
+
+# Where the retired risky-path line kept, one file per tree, that the tree was told it.
+_RISKY_PATH_NOTES = "risky-writes"
+
+
+def _drop_the_risky_path_notes(ctx: GitContext) -> str:
+    """Tier B `risky-writes/`, which kept that a tree was told the planner goes first on a risky path,
+    removed: the line is gone and nothing reads it. Tier B only."""
+    notes = store.tier_b(ctx, _RISKY_PATH_NOTES)
+    if not hostos.is_dir(notes):
+        return ""
+    hostos.remove_tree(notes)
+    return "removed what the retired risky-path line kept"
+
+
+def _hide_the_checkpoints(ctx: GitContext) -> str:
+    """Card 0131: the rule that keeps the compaction checkpoints out of `git status`, written into
+    this clone's `.git/info/exclude` as `worktree.hide` writes it for a new clone. A git-dir
+    file of this clone's, never a committed one; nothing else in it changes."""
+    from . import worktree
+
+    exclude = ctx.common_dir / "info" / "exclude"
+    rule = worktree.CHECKPOINTS_EXCLUDE
+
+    def held() -> bool:
+        try:
+            body = exclude.read_text(encoding="utf-8") if hostos.exists(exclude) else ""
+        except (OSError, UnicodeDecodeError):
+            return False
+        return rule in {line.strip() for line in body.splitlines()}
+
+    if held() or not worktree.hide(ctx) or not held():
+        return ""
+    return f"the compaction checkpoints are kept out of git status ({rule} in .git/info/exclude)"
+
+
+def _the_doctors_registrations() -> list[str]:
+    """Card 0113, on Windows: the Python, Installed-apps entries and Start-menu shortcuts a doctor
+    run's Python install left in HKCU and the Start menu, taken out, said."""
+    said = []
+    try:
+        import winreg
+    except ImportError:
+        winreg = None
+    pythons = _unregister(winreg, _pep514_tags, ("", "ExecutablePath", "WindowedExecutablePath"))
+    if pythons:
+        said.append(f"unregistered Python {', '.join(pythons)} a doctor run installed (py --list)")
+    apps = _unregister(winreg, _uninstall_entries, ("InstallLocation", "DisplayIcon"))
+    if apps:
+        said.append(f"took {', '.join(apps)} out of Installed apps")
+    shortcuts = _the_doctors_shortcuts()
+    if shortcuts:
+        said.append(f"removed {shortcuts} Start-menu shortcut(s) into a doctor's directory")
+    return said
+
+
+def _aged_temp_dirs(patterns: tuple[str, ...], deadline: float) -> tuple[int, bool]:
+    """How many directories directly in the temp directory named by one of `patterns`, untouched
+    for `_DOCTOR_LEFT_AFTER`, were removed, and whether all were looked at before `deadline`
+    (`_clock`). The directory is listed once: 22,000 entries on the founder's Windows."""
+    import fnmatch
+    import os
+    import tempfile
+
+    temp = Path(tempfile.gettempdir())
+    try:
+        names = os.listdir(temp)
+    except OSError:
+        return 0, True
+    gone = 0
+    for name in sorted({name for pattern in patterns for name in fnmatch.filter(names, pattern)}):
+        if _clock() >= deadline:
+            return gone, False
+        entry = temp / name
+        if not _left_an_hour_ago(entry):
+            continue
+        hostos.remove_tree(entry)
+        gone += 0 if os.path.lexists(entry) else 1
+    return gone, True
+
+
+def _left_an_hour_ago(entry: Path) -> bool:
+    """A real directory (not a link to one) whose own and whose entries' last change is older
+    than `_DOCTOR_LEFT_AFTER`: a run that may still be going is younger."""
+    import os
+
+    if hostos.is_symlink(entry) or not hostos.is_dir(entry):
+        return False
+    try:
+        touched = max([entry.stat().st_mtime, *(os.lstat(child).st_mtime for child in os.scandir(entry))])
+    except OSError:
+        return False
+    return time.time() - touched >= _DOCTOR_LEFT_AFTER
+
+
+def _pep514_tags(winreg) -> list[tuple[str, str, str]]:
+    """Each Python registered under HKCU (PEP 514): its key, where its paths are read, its tag."""
+    found = []
+    for company in _subkeys(winreg, _PEP514):
+        for tag in _subkeys(winreg, rf"{_PEP514}\{company}"):
+            key = rf"{_PEP514}\{company}\{tag}"
+            found.append((key, rf"{key}\InstallPath", tag))
+    return found
+
+
+def _uninstall_entries(winreg) -> list[tuple[str, str, str]]:
+    """Each Installed-apps entry under HKCU: its key, which holds its paths too, and its name."""
+    return [(rf"{_UNINSTALL}\{app}", rf"{_UNINSTALL}\{app}", app) for app in _subkeys(winreg, _UNINSTALL)]
+
+
+def _unregister(winreg, entries, names: tuple[str, ...]) -> list[str]:
+    """Each HKCU key `entries` lists whose values `names` name a doctor's directory, deleted
+    with its subkeys: the name of each that went. `winreg` is imported by the caller at the
+    call, never at module level: a test stands its own in, and nothing reads the registry off
+    Windows."""
+    if winreg is None:
+        return []
+    gone = []
+    for key, holder, name in entries(winreg):
+        named = _values(winreg, holder, names)
+        if any(_A_DOCTORS_PATH.search(value) for value in named) and _delete_tree(winreg, key):
+            gone.append(name)
+    return gone
+
+
+def _subkeys(winreg, path: str) -> list[str]:
+    """The names of the subkeys of HKCU's `path`; none where it cannot be read."""
+    names: list[str] = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            while True:
+                try:
+                    names.append(winreg.EnumKey(key, len(names)))
+                except OSError:
+                    return names
+    except OSError:
+        return names
+
+
+def _values(winreg, path: str, names: tuple[str, ...]) -> list[str]:
+    """The string values `names` of HKCU's `path` that are there ("" is the default value)."""
+    found = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            for name in names:
+                try:
+                    value = winreg.QueryValueEx(key, name)[0]
+                except OSError:
+                    continue
+                found += [value] if isinstance(value, str) else []
+    except OSError:
+        return found
+    return found
+
+
+def _delete_tree(winreg, path: str) -> bool:
+    """HKCU's `path` and every key under it, children first: `DeleteKey` refuses a key that
+    has subkeys. Whether it is gone. Walked, not recursed: each key is listed after its parent."""
+    keys, waiting = [], [path]
+    while waiting:
+        key = waiting.pop()
+        keys.append(key)
+        waiting.extend(rf"{key}\{child}" for child in _subkeys(winreg, key))
+    for key in reversed(keys):
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return False
+    return True
+
+
+def _the_doctors_shortcuts() -> int:
+    """The shortcuts under the Start menu's `Python` folder into a doctor's directory, removed,
+    and `Python` itself when that emptied it."""
+    import os
+
+    appdata = os.environ.get("APPDATA", "")
+    python = Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Python"
+    if not appdata or not hostos.is_dir(python):
+        return 0
+    gone = _shortcuts_out_of(python, whole=False)
+    for folder in sorted(p for p in python.iterdir() if hostos.is_dir(p)):
+        gone += _shortcuts_out_of(folder, whole=True)
+    if gone and not any(python.iterdir()):
+        python.rmdir()
+    return gone
+
+
+def _shortcuts_out_of(folder: Path, whole: bool) -> int:
+    """The `.lnk` files in `folder` into a doctor's directory, removed: a `.lnk` holds its target
+    in ANSI and again in UTF-16-LE, so both are searched. `whole`: a folder that lost one and
+    holds no shortcut to a program after it (only a documentation link and the install
+    manager's `pymanager.ini`) goes whole."""
+    taken = 0
+    for shortcut in sorted(folder.glob("*.lnk")):
+        if _A_DOCTORS_PATH.search(_shortcut_text(shortcut)):
+            hostos.unlink(shortcut)
+            taken += 1
+    if taken and whole and not any(".exe" in _shortcut_text(left).lower() for left in folder.glob("*.lnk")):
+        hostos.remove_tree(folder)
+    return taken
+
+
+def _shortcut_text(path: Path) -> str:
+    """What a `.lnk` says, its ANSI and its UTF-16-LE strings both, as one text to search. A
+    UTF-16 string may start at an odd offset, so it is decoded from both."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return ""
+    return "\n".join((raw.decode("latin-1"), raw.decode("utf-16-le", errors="replace"),
+                      raw[1:].decode("utf-16-le", errors="replace")))
+
+
+# name -> (revision, step). Raise the revision when the step's behaviour changes; every
+# clone that ran an older revision reconciles again on its next session start.
+_REPAIRS = {
+    # Revision 3 of 0027 and 0030, 2 of 0062: run again with the known formats vendored from
+    # gitleaks (decision 0142), which take keys the old list of ten formats let through:
+    # `glpat-`, `npm_`, `hf_`, `dop_v1_`, `SG.`, `xoxe-`, a webhook URL and the rest.
+    "0027-scrub-what-a-failing-suite-printed": (3, _scrub_what_a_failing_suite_printed),
+    "0030-scrub-captured-secrets": (3, _scrub_what_was_captured_with_a_secret_in_it),
+    "0044-forget-a-red-suite-of-lost-connections": (2, _forget_a_red_suite_of_lost_connections),
+    "0046-carry-attempts-out-of-trees": (1, _carry_attempts_out_of_trees),
+    "0047-clear-blockers-off-cards-not-paused": (1, _clear_blockers_off_cards_not_paused),
+    "0048-judge-open-pull-requests-again": (1, _refresh_what_pull_requests_are_blocked_by),
+    "0049-a-branch-gone-closes-no-pull-request": (1, _mark_pull_requests_closed_by_a_branch_gone),
+    "0050-hand-a-resumed-chat-the-records-it-wrote":
+        (1, _hand_a_resumed_chat_the_records_it_wrote),
+    "0051-carry-cards-only-a-tree-holds": (1, _carry_cards_only_a_tree_holds),
+    "0052-drop-our-state-from-a-git-dir-that-is-no-repository":
+        (1, _drop_our_state_from_a_git_dir_that_is_no_repository),
+    "0054-mend-words-read-in-the-wrong-code-page": (1, _mend_words_read_in_the_locales_code_page),
+    # 0054 read a statement whole and missed what the plugin stored beside the reading; it
+    # marked itself done there all the same, so the run-by-run reading needs its own key.
+    "0055-mend-the-words-0054-left-wrong": (1, _mend_words_read_in_the_locales_code_page),
+    "0056-keep-what-running-chats-were-told": (1, _keep_what_running_chats_were_told),
+    "0057-stamp-the-diff-each-merge-word-named": (2, _stamp_the_diff_each_merge_word_named),
+    "0058-close-settled-hand-offs": (1, _close_hand_offs_a_settled_pull_request_left),
+    "0059-forget-switches-a-second-reader-recorded": (1, _forget_switches_a_second_reader_recorded),
+    "0062-scrub-the-founders-kept-words-again": (2, _scrub_the_founders_kept_words),
+    "0064-take-out-what-the-cut-features-left": (1, _take_out_what_the_cut_features_left),
+    "0065-clear-what-the-stop-refusals-left": (1, _clear_what_the_stop_refusals_left),
+    "0066-let-go-of-the-cut-gates": (1, _let_go_of_the_cut_gates),
+    "0068-take-harness-blocks-off-the-founders-words":
+        (1, _take_harness_blocks_off_the_founders_words),
+    "0072-take-out-what-card-0104-cut": (1, _take_out_what_card_0104_cut),
+    "0073-let-go-of-the-commit-review": (1, _let_go_of_the_commit_review),
+    "0074-let-go-of-the-task-map": (1, _let_go_of_the_task_map),
+    "0075-open-again-what-github-has-open": (1, _reopen_pull_requests_github_has_open),
+    "0076-take-out-what-the-doctor-left": (2, _take_out_what_the_doctor_left),
+    "0077-hide-the-checkpoints": (1, _hide_the_checkpoints),
+    "0078-unpin-the-status-line": (1, _unpin_the_status_line),
+    "0079-drop-the-green-record-from-before-1-5": (1, _drop_the_green_record_from_before_1_5),
+    "0080-drop-the-queued-lines-of-what-a-card-names":
+        (1, _drop_the_queued_lines_of_what_a_card_names),
+    "0081-put-back-attempts-0046-took": (1, _put_back_attempts_0046_took),
+    "0082-take-out-the-sessions-rule-probes-left": (1, _take_out_the_sessions_rule_probes_left),
+    "0083-keep-the-heads-of-merged-pull-requests": (1, _keep_the_heads_of_merged_pull_requests),
+    "0084-take-out-the-sessions-the-checkups-left": (1, _take_out_the_sessions_the_checkups_left),
+    "0085-keep-each-word-by-its-chat": (1, _keep_each_word_by_its_chat),
+    "0086-drop-the-kept-outputs": (1, _drop_the_kept_outputs),
+    "0087-drop-the-risky-path-notes": (1, _drop_the_risky_path_notes),
+}
+
+
+# Checkbox items, in every shape markdown writes them: `-`, `*`, `+`, or `1.` before the
+# box. Filename patterns were the first version of this and they missed an entire real
+# setup — `docs/TODO.md`, `docs/pre-release-todo.md`, `.claude/commands/todo.md` — because
+# nobody agreed to the naming convention the plugin was quietly expecting. What a
+# registry looks like INSIDE is not a convention; it is markdown.
+_OPEN_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+(?P<text>\S.*?)\s*$", re.M)
+_DONE_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]\s", re.M)
+
+# A template's checkboxes are a FORM, ticked in the pull request body on GitHub and never
+# in the file. So it can never leave the list: `.github/pull_request_template.md` sat at
+# "3 open item(s)" permanently and surfaced on every run, with no migration able to change
+# the count. Reported as issue #63.
+#
+# Unlike the two conventions this feature invented and had to retract, these paths are
+# GitHub's own and documented — every location it will read a template from, in the
+# spellings it accepts. Not a guess about how somebody might name a file.
+_TEMPLATE = re.compile(
+    r"(?:^|/)(?:\.github/)?(?:"
+    r"pull_request_template\.md|issue_template\.md|"
+    r"PULL_REQUEST_TEMPLATE(?:/.+\.md|\.md)|ISSUE_TEMPLATE(?:/.+\.md|\.md)"
+    r")$",
+    re.I,
+)
+
+IGNORED = "adoption-ignored.json"
+
+# Below this a document is prose that happens to contain a checkbox, not a registry.
+MIN_ITEMS = 2
+
+
+def open_items(text: str) -> list[str]:
+    """The unfinished items a document is tracking."""
+    return [m.group("text")[:plan_title_limit()] for m in _OPEN_ITEM.finditer(text)]
+
+
+def _key(relative: str) -> str:
+    """One spelling of a path, so `--ignore ./docs/x.md` and `--check docs/x.md` agree."""
+    return PurePosixPath(relative.strip()).as_posix()
+
+
+def _ignored(ctx: GitContext) -> dict:
+    """Every document declared curated, from every checkout of this clone.
+
+    Tier A lives inside the working tree, so this decision was per-worktree in a product
+    whose premise is three to eight of them at once: `--ignore` in one tree, and every
+    sibling went on counting the same document as untracked work forever (#98). It is the
+    same fact and the same fix as `plan.load_all` — "this registry is ours" is true of the
+    repository, so any checkout carrying the decision carries it for all of them.
+    """
+    merged: dict = {}
+    for _path, record in _ignore_files(ctx):
+        merged.update({_key(k): v for k, v in record.items() if isinstance(k, str)})
+    return merged
+
+
+def _ignore_files(ctx: GitContext) -> list[tuple[Path, dict]]:
+    """Every checkout's ignore record, in the order a merge would apply them."""
+    from .plan import sibling_worktrees
+
+    out: list[tuple[Path, dict]] = []
+    for root in sibling_worktrees(ctx) or [ctx.worktree_root]:
+        path = root / store.TIER_A_DIRNAME / IGNORED
+        record = store.read_json(path, default={})
+        if isinstance(record, dict) and record:
+            out.append((path, record))
+    return out
+
+
+def ignored_by(ctx: GitContext, relative: str) -> Path | None:
+    """The file holding this decision, which is not always one this checkout has.
+
+    "Delete that entry" is not an instruction a founder standing in a worktree can follow
+    when the entry is in a sibling's copy and their own tree has no such file at all.
+    """
+    wanted = _key(relative)
+    found = None
+    for path, record in _ignore_files(ctx):
+        if any(_key(k) == wanted for k in record if isinstance(k, str)):
+            found = path
+    return found
+
+
+def is_ignored(ctx: GitContext, relative: str) -> bool:
+    """Has the founder already said this document is theirs to keep?
+
+    Read by every surface that would otherwise report it, because a decision one command
+    honours and another contradicts is worse than no decision: `--ignore` said it would
+    not be raised again and `--check` raised it in the next breath, with a non-zero exit
+    a script could act on (#98).
+    """
+    return _key(relative) in _ignored(ctx)
+
+
+def ignore(ctx: GitContext, relative: str, why: str = "curated by hand") -> None:
+    """Declare a document none of the plugin's business, permanently.
+
+    Without this the board nags about the same file every session forever, and a warning
+    nothing can clear is one the founder learns to scroll past — which costs the warnings
+    that matter. Tier A, because "this registry is ours, leave it alone" is a fact about
+    the repository and should travel with it rather than be re-decided per clone.
+    """
+    record = store.read_json(store.tier_a(ctx, IGNORED), default={})
+    if not isinstance(record, dict):
+        record = {}
+    # This checkout's own file, not the merged view: writing the union back would copy a
+    # sibling's decisions onto this branch and commit them as if they had been made here.
+    record[_key(relative)] = {
+        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "why": why
+    }
+    store.write_json(store.tier_a(ctx, IGNORED), record, mode=0o644)
+
+
+def registries(ctx: GitContext) -> list[Path]:
+    """Documents that are tracking work, found by what is in them.
+
+    Everything the founder has not already said to leave alone, and not the ledger's own
+    files. `.claude/` is skipped because a slash-command that happens to describe a TODO
+    workflow is not a backlog.
+    """
+    root = ctx.worktree_root
+    skip = _ignored(ctx)
+    found: list[Path] = []
+    for path in sorted(p for p in store.files_under(root, _SKIP) if p.name.endswith(".md")):
+        relative = path.relative_to(root).as_posix()
+        if _key(relative) in skip:
+            continue
+        if _TEMPLATE.search(relative):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if POINTER in text or len(open_items(text)) < MIN_ITEMS:
+            continue
+        found.append(path)
+    return found
+
+
+def _not_ours_to_judge(ctx: GitContext, relative: str) -> bool:
+    """The ledger's own documents, a form rather than a backlog, and anything curated."""
+    return (
+        relative.startswith(store.TIER_A_DIRNAME)
+        or bool(_TEMPLATE.search(relative))
+        or any(part in _SKIP for part in Path(relative).parts)
+        or is_ignored(ctx, relative)
+    )
+
+
+def second_ledger(ctx: GitContext, target: Path, text: str) -> str:
+    """Is this write standing a task registry up beside the ledger? The refusal, or "".
+
+    At write time, since SessionStart can only report registries that already exist (#103).
+    Narrow, because a false refusal costs the founder a document they meant: only when the
+    ledger already holds tasks; only when the file does not exist yet (editing or migrating one
+    is never refused); never the ledger's own files; never a document declared curated.
+    """
+    from . import plan
+
+    if hostos.exists(target) or not any(plan.summary(ctx).values()):
+        return ""
+    try:
+        relative = hostos.resolve(target).relative_to(hostos.resolve(ctx.worktree_root)).as_posix()
+    except (OSError, ValueError):
+        return ""
+    if _not_ours_to_judge(ctx, relative):
+        return ""
+    items = open_items(text)
+    if POINTER in text or len(items) < MIN_ITEMS:
+        return ""
+
+    counts = plan.summary(ctx)
+    held = sum(counts.values())
+    return (
+        f"vibecode-bestway: {relative} is a second place to track work — it holds "
+        f"{len(items)} open item(s), and the ledger already holds {held}.\n"
+        "  Two registries in one repository is the state this plugin exists to prevent: "
+        "the sessions that read one never see the other, and it surfaces as a merge "
+        "conflict rather than as a question.\n"
+        f"  Put them in the ledger:  vbw-plan add \"<title>\"  (or `park` when "
+        "another session will pick it up).\n"
+        f"  Or, if this document is yours to curate by hand and the ledger is not the "
+        f"place for it:  vbw-plan adopt --ignore {relative}"
+    )
+
+
+def coverage(ctx: GitContext, path: Path) -> tuple[int, int]:
+    """(items in the document, items already in the ledger from it).
+
+    This is the whole reason migration can be delegated to the agent rather than asked
+    of it. The plugin does not have to read the prose or judge the result — it counts
+    what the document is tracking and counts what the ledger holds from that document,
+    and the gap is a number. An agent that says it migrated a registry and left twenty
+    items behind is contradicted by arithmetic, not by opinion.
+    """
+    from . import plan
+
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0, 0
+    relative = path.relative_to(ctx.worktree_root).as_posix()
+    migrated = sum(1 for task in plan.load_all(ctx) if task.source == relative)
+    return len(open_items(text)), migrated
+
+
+# What this can and cannot see, stated once so every surface can say the same thing.
+#
+# Twice now a shape was invented and quietly expected of the founder: first the filename
+# `TODO-<name>.md`, then a checkbox list. Both were wrong in the same way — a convention
+# nobody agreed to, presented as detection. A registry keyed by id and status is exactly
+# what this feature is for, and it matches neither.
+#
+# So detection is best-effort and SAYS SO. The failure that matters is not missing a
+# document; it is announcing that nothing was missed.
+RECOGNISED = "checkbox lists (`- [ ] …`)"
+
+# Said wherever a list of findings is shown, and NOT only where the list is empty — which
+# is where v1.3.1 said it, and is the path that matters least. A repository with no
+# checkbox document at all is one where nobody is mid-task; the mixed repository is where
+# the message is believed, because a one-item list reads as a result rather than as an
+# absence. That reading is what produced the field report this feature had to correct.
+INCOMPLETE = (
+    f"Only {RECOGNISED} are recognised; a registry in any other form is invisible here — "
+    "point at one with `vbw-plan adopt --brief <file>`."
+)
+
+
+def unenumerable(text: str) -> bool:
+    """True when a document tracks something this cannot count."""
+    return not open_items(text) and not _DONE_ITEM.search(text)
+
+
+def brief(ctx: GitContext, path: Path) -> str:
+    """The instruction handed to the session, and the check that closes it.
+
+    Filename patterns cannot tell a curated registry from a session's scratch note, and
+    prose cannot be parsed into a handoff by regular expressions — but a model reading the
+    document can do both, and the arithmetic above says whether it did. So this is not the
+    plugin asking nicely; it is the plugin delegating a mechanical job it cannot do and
+    keeping the verification for itself.
+    """
+    relative = path.relative_to(ctx.worktree_root).as_posix()
+    total, migrated = coverage(ctx, path)
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if unenumerable(text):
+        # Handing over a document with an empty item list and the words "for each item"
+        # is instructions for nothing. Say what is actually true instead.
+        return "\n".join([
+            f"{relative} is not in a shape this can enumerate — it recognises only "
+            f"{RECOGNISED}, and this is not one.",
+            f"{migrated} task(s) in the ledger name it as their source.",
+            "",
+            "Read it yourself. For anything it tracks that is not already in the ledger:",
+            "",
+            '  vbw-plan park "<title>" --paths <files> --note "<what is known, what',
+            f'    was ruled out, where it stands>" --source {relative}',
+            "",
+            "`--check` can tell you how many tasks came from here, but NOT how many are",
+            "left, because it cannot read this format. Do not take a count from it.",
+            "",
+            f"If it is curated and should stay the source of truth: "
+            f"vbw-plan adopt --ignore {relative}",
+        ])
+    items = open_items(text)
+    listed = "\n".join(f"  - {item}" for item in items[:12])
+    more = f"\n  … and {len(items) - 12} more" if len(items) > 12 else ""
+    return "\n".join([
+        f"{relative} tracks {total} open item(s); {migrated} of them are in the ledger.",
+        "",
+        listed + more,
+        "",
+        "For each item NOT yet in the ledger, read enough of the repository to fill in a",
+        "real handoff, then run:",
+        "",
+        '  vbw-plan park "<title>" --paths <files> --note "<what is known, what was',
+        f'    ruled out, where it stands>" --source {relative}',
+        "",
+        "`park` refuses a title with no files and no substance, so a thin one will not land.",
+        f"Run `vbw-plan adopt --check {relative}` when you are done: it counts what is",
+        "left rather than taking your word for it.",
+        "",
+        "If this document is curated by hand and should stay the source of truth, say so",
+        f"once and it stops being raised: vbw-plan adopt --ignore {relative}",
+    ])
+
+
+def parked_by_hand(ctx: GitContext) -> list[Path]:
+    """TODO files a session wrote because the ledger could not park a task yet.
+
+    Only this repository's own files, as `git ls-files` lists them: it stops at submodules and
+    nested repositories, which decision 0005 puts out of reach. A session's by record, never by
+    name: a transcript holds the Write that created it (`made_by_a_session`) and no commit had
+    it before. The name only narrows the search. A file no session made stays, and
+    `registries` reports it if it tracks work.
+    """
+    root = ctx.worktree_root
+    listed = _git_out(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                             "--", ":(glob)**/TODO-*.md"])
+    named = [relative for relative in sorted(set(listed.split("\0")))
+             if _PARKED_BY_HAND.search(relative)
+             and not any(part in _SKIP for part in PurePosixPath(relative).parts)
+             and not is_ignored(ctx, relative) and not _a_pointer(root / relative)]
+    made = made_by_a_session(ctx, set(named)) if named else {}
+    return [root / relative for relative in named
+            if relative in made and not _committed_before(root, relative, made[relative])]
+
+
+def _a_pointer(path: Path) -> bool:
+    """Whether this file is one `adopt` already left, or cannot be read at all."""
+    try:
+        return POINTER in path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+
+
+# A Write that made a new file, as the harness files its result: `toolUseResult` of type
+# `create` with the absolute `filePath` (Claude Code 2.1.3xx). An update is `update`, so a file
+# that was there before the session wrote to it never reads as the session's.
+_CREATED = b'"type":"create"'
+
+
+def made_by_a_session(ctx: GitContext, wanted: set[str]) -> dict[str, float]:
+    """Of `wanted`, paths relative to a tree, those a Write of a session of this repository
+    created, in any of its trees, each with the earliest moment one did."""
+    from . import spend
+
+    names = {PurePosixPath(relative).name.encode() for relative in wanted}
+    made: dict[str, float] = {}
+    for transcript in spend.transcripts(ctx):
+        try:
+            with open(transcript, "rb") as handle:
+                found = [_created(raw) for raw in handle
+                         if _CREATED in raw and any(name in raw for name in names)]
+        except OSError:
+            continue
+        for file_path, when in filter(None, found):
+            relative = _in_a_tree(ctx, file_path)
+            if relative in wanted:
+                made[relative] = min(when, made.get(relative, when))
+    return made
+
+
+def _created(raw: bytes) -> tuple[str, float] | None:
+    """(the file a Write created, when) where this transcript line records one."""
+    from . import founder
+
+    try:
+        entry = json.loads(raw)
+    except ValueError:
+        return None
+    result = entry.get("toolUseResult") if isinstance(entry, dict) else None
+    if not isinstance(result, dict) or result.get("type") != "create" \
+            or not isinstance(result.get("filePath"), str):
+        return None
+    return result["filePath"], founder.moment(entry.get("timestamp"))
+
+
+def _in_a_tree(ctx: GitContext, file_path: str) -> str:
+    """`file_path` relative to the working tree of this repository it lies in, or "": a tree
+    under the plugin's home first, then any tree git lists, then the main checkout."""
+    from . import gitpolicy, worktree
+    from .gitctx import GitError
+
+    try:
+        path = hostos.resolve(Path(file_path))
+        home, main = hostos.resolve(worktree.home_of(ctx)), worktree.main_checkout(ctx)
+        trees = gitpolicy.working_trees(ctx)
+    except (OSError, GitError):
+        return ""
+    if path.is_relative_to(home) and len(path.relative_to(home).parts) > 1:
+        return PurePosixPath(*path.relative_to(home).parts[1:]).as_posix()
+    for tree in sorted(trees, key=lambda tree: -len(tree.parts)) + [main]:
+        if path.is_relative_to(tree):
+            return path.relative_to(tree).as_posix()
+    return ""
+
+
+def _committed_before(tree: Path, relative: str, moment: float) -> bool:
+    """Whether a commit already held this path before `moment`: then it was somebody's file
+    before the session created one of that name, and that one is not the session's to adopt."""
+    added = _git_out(tree, ["log", "--all", "--diff-filter=A", "--format=%ct", "--", relative])
+    return any(int(stamp) < moment for stamp in added.split() if stamp.isdigit())
+
+
+def adopt(ctx: GitContext, path: Path) -> str:
+    """Move one hand-written TODO into the ledger, leaving a pointer where it stood.
+
+    Rewritten rather than deleted, so links still resolve and the task lives in one place. The
+    whole text survives: a card's body is cut at `plan.MAX_BODY_CHARS`, so a note HEAD holds as
+    it stands is left to git, and any other is kept whole under `ADOPTED`, the pointer saying where.
+    """
+    from . import plan
+
+    text = path.read_text(encoding="utf-8")
+    relative = path.relative_to(ctx.worktree_root).as_posix()
+    held = _held_by_git(ctx.worktree_root, relative)
+    title = _title_of(text) or path.stem.replace("-", " ").replace("_", " ")
+    task = plan.park(
+        ctx,
+        title=title,
+        body=f"Adopted from `{relative}`.\n\n{text.strip()}",
+        branch=ctx.branch,
+        paths=_paths_in(text, ctx.worktree_root) or [relative],
+    )
+    where = "the text is in the task and in git history"
+    if not held:
+        kept = store.tier_a(ctx, ADOPTED, f"{task.id}-{path.name}")
+        store.ensure_dir(kept.parent)
+        store.atomic_write(kept, text, mode=0o644)
+        where = ("git never held this text, so the whole of it is kept in "
+                 f"`{kept.relative_to(ctx.worktree_root).as_posix()}`")
+    store.atomic_write(
+        path,
+        f"# {title}\n\n{POINTER} {task.id}.\n\n"
+        f"    vbw-plan show {task.id}\n\n"
+        f"Kept as a pointer so links to this path still resolve; {where}.\n",
+        mode=0o644,
+    )
+    return task.id
+
+
+def _held_by_git(tree: Path, relative: str) -> bool:
+    """Whether HEAD holds this file with exactly the text on disk: tracked, and nothing about
+    it staged, modified or untracked."""
+    if not _git_out(tree, ["ls-files", "--cached", "--", relative]).strip():
+        return False
+    try:
+        status = subprocess.run(
+            ["git", "status", "--porcelain", "--", relative], cwd=str(tree),
+            capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=60,
+            env=quiet_env(),
+        )
+    except OSError:
+        return False
+    return status.returncode == 0 and not status.stdout.strip()
+
+
+def _title_of(text: str) -> str:
+    for line in text.splitlines():
+        stripped = line.strip().lstrip("#").strip()
+        if stripped:
+            return stripped[:plan_title_limit()]
+    return ""
+
+
+def plan_title_limit() -> int:
+    from . import plan
+
+    return plan.MAX_TITLE_CHARS
+
+
+def _paths_in(text: str, root: Path) -> list[str]:
+    """Repository files the note mentions — the ones the next session has to open.
+
+    Only tokens that exist. A hand-written TODO is prose, and prose is full of things that
+    look like filenames; keeping the ones that resolve is what makes the difference
+    between a file list and a guess.
+    """
+    found: list[str] = []
+    for token in re.findall(r"[\w./-]+\.[A-Za-z0-9]{1,6}", text):
+        candidate = token.strip(".,;:()[]`'\"")
+        if candidate and hostos.exists(root / candidate) and candidate not in found:
+            found.append(candidate)
+    return found[:12]
+
+
+def line(ctx: GitContext) -> str:
+    """One line when a session parked work in a scratch TODO file instead of the ledger.
+
+    Not the checkbox documents `vbw-plan adopt` lists: counted at every start, they were
+    a pack's reference checklists and the founder's curated lists, and nobody acted on the
+    count (decision 0143). A scratch file is a session's stand-in for a card, and only that.
+    """
+    scratch = parked_by_hand(ctx)
+    if not scratch:
+        return ""
+    # Named with the call that absorbs it, the way the worktree refusal names the destination
+    # instead of describing the genre of thing to do (#27, restated as #65).
+    biggest = scratch[0].relative_to(ctx.worktree_root).as_posix()
+    return (f"{len(scratch)} scratch TODO file(s) tracked outside the work ledger — "
+            f"`vbw-plan adopt --brief {biggest}` to migrate")

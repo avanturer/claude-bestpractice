@@ -13,7 +13,7 @@ and exit codes read the same.
 
 What a fork cannot give is a new interpreter's start: `-X` flags, `PYTHON*` and locale
 variables read before any code runs. A call whose environment changes one of those is spawned, as
-is every call where there is no fork (Windows) and every call under `CLAUDE_BP_TEST_SPAWN_HOOKS=1`,
+is every call where there is no fork (Windows) and every call under `VBW_TEST_SPAWN_HOOKS=1`,
 which runs the whole suite the old way to compare. A test about the process itself spawns by
 asking for it (`spawn=True`, `RepoCase.hooks_spawned`).
 """
@@ -36,11 +36,11 @@ import types
 import warnings
 from pathlib import Path
 
-SPAWN_ENV = "CLAUDE_BP_TEST_SPAWN_HOOKS"
+SPAWN_ENV = "VBW_TEST_SPAWN_HOOKS"
 # Read by an interpreter as it starts, before any code of the gate runs: a fork inherits the
 # parent's reading of them, so a call that changes one is spawned.
 _STARTUP_PREFIXES = ("PYTHON", "LC_", "LANG")
-_LIBRARY = "claude_bestpractice"
+_LIBRARY = "vibecode_bestway"
 # A fresh interpreter's warning filters (no -W, no PYTHONWARNINGS): the test runner's own, which
 # unittest sets to "default", would print to the gate's stderr what a spawned gate never prints.
 _FRESH_FILTERS = (

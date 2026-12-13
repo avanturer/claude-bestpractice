@@ -12,7 +12,7 @@ from unittest import mock
 
 from helpers import RepoCase, sid
 
-from claude_bestpractice import inbox, store
+from vibecode_bestway import inbox, store
 
 from test_a_chats_own_agents_are_not_news import AChatWithAgents
 

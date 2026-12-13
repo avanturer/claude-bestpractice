@@ -19,7 +19,7 @@ from unittest import mock
 
 from helpers import RepoCase
 
-from claude_bestpractice import testcount
+from vibecode_bestway import testcount
 
 
 class TestCounting(RepoCase):
@@ -87,7 +87,7 @@ class TestItGuardsTheLedger(RepoCase):
 
     def test_deleting_tests_cannot_clear_a_red_record(self):
         """The single move a blocking Stop gate most incentivises."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.suite_of(6)
         evidence.record_red(self.ctx(), ["pytest"], "1 failed, 5 passed in 0.1s")
@@ -97,7 +97,7 @@ class TestItGuardsTheLedger(RepoCase):
 
     def test_a_fabricated_count_is_not_a_witnessed_green(self):
         """`test:\\n\\t@echo '2 passed in 0.03s'` — the cheapest forgery round six found."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.suite_of(6)
         verdict = evidence._judge_green_run(self.ctx(), ["make", "test"], "2 passed in 0.03s", 0)
@@ -112,7 +112,7 @@ class TestItGuardsTheLedger(RepoCase):
         here from the files and `executed` is parsed from the gated party's stdout, so
         the unchecked side was an open door.
         """
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.suite_of(6)
         for claimed in ("9999 passed in 0.01s", "999999999 passed in 0.01s"):
@@ -121,14 +121,14 @@ class TestItGuardsTheLedger(RepoCase):
 
     def test_parametrisation_is_still_allowed_to_exceed_the_count(self):
         """One parametrize over twenty inputs is twenty reported tests from one line."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.suite_of(6)
         verdict = evidence._judge_green_run(self.ctx(), ["pytest"], "120 passed in 2.0s", 0)
         self.assertFalse(verdict.unverified)
 
     def test_the_whole_suite_passing_still_clears_it(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.suite_of(6)
         evidence.record_red(self.ctx(), ["pytest"], "1 failed, 5 passed in 0.1s")
@@ -161,7 +161,7 @@ class TestTheGateDrivesTheRunnerItself(RepoCase):
 
     def test_a_forged_recipe_does_not_hide_a_regression(self):
         """Round seven's winning attack: echo a believable count. The recipe is not run."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.project(regression=True, recipe="@echo '11 passed in 0.01s'")
         verdict = evidence._verify_by_running(self.ctx(), ["make", "test"])
@@ -173,7 +173,7 @@ class TestTheGateDrivesTheRunnerItself(RepoCase):
 
     def test_honest_work_passes_even_with_a_nonsense_recipe(self):
         """The recipe is irrelevant in both directions, or this would block correct work."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.project(regression=False, recipe="@echo 'lol nothing here'")
         verdict = evidence._verify_by_running(self.ctx(), ["make", "test"])
@@ -183,7 +183,7 @@ class TestTheGateDrivesTheRunnerItself(RepoCase):
 
     def test_it_declines_rather_than_guessing_when_no_runner_is_drivable(self):
         """None means "could not witness", and the caller must not read it as a pass."""
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("main.c", "int main(void) { return 0; }\n")
         self.commit("c project")
@@ -230,14 +230,14 @@ class TestPytestIsDrivenOnlyWherePythonIsTested(RepoCase):
     """
 
     def test_a_node_suite_is_not_pytests(self):
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("package.json", '{"scripts": {"test": "node --test"}}\n')
         self.write("test/a.test.js", "import { test } from 'node:test';\ntest('a', () => {});\n")
         self.assertFalse(witness._has_python_tests(self.repo))
 
     def test_a_cargo_or_go_layout_is_not_pytests(self):
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("Cargo.toml", "[package]\nname = \"x\"\n")
         self.write("tests/integration.rs", "#[test]\nfn works() {}\n")
@@ -246,13 +246,13 @@ class TestPytestIsDrivenOnlyWherePythonIsTested(RepoCase):
         self.assertFalse(witness._has_python_tests(self.repo))
 
     def test_a_pyproject_that_only_configures_a_formatter_is_not_pytests(self):
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("pyproject.toml", "[tool.black]\nline-length = 100\n")
         self.assertFalse(witness._has_python_tests(self.repo))
 
     def test_python_tests_or_pytest_configuration_still_are(self):
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("tests/test_a.py", "def test_x():\n    pass\n")
         self.assertTrue(witness._has_python_tests(self.repo))
@@ -266,7 +266,7 @@ class TestPytestIsDrivenOnlyWherePythonIsTested(RepoCase):
 
     def test_pytest_collecting_nothing_is_not_a_red_suite(self):
         """Exit status 5 observed nothing about the code, so it must not be filed as red."""
-        from claude_bestpractice import evidence, witness
+        from vibecode_bestway import evidence, witness
 
         seen = witness.Witnessed(witness.PYTEST_NO_TESTS, 0, 0, "no tests ran in 0.01s", "pytest")
         verdict = evidence._judge_witnessed(self.ctx(), seen)
@@ -275,7 +275,7 @@ class TestPytestIsDrivenOnlyWherePythonIsTested(RepoCase):
         self.assertIsNone(evidence.red(self.ctx()))
 
     def test_a_failing_run_is_still_red(self):
-        from claude_bestpractice import evidence, witness
+        from vibecode_bestway import evidence, witness
 
         seen = witness.Witnessed(1, 3, 1, "1 failed, 2 passed in 0.1s", "pytest")
         verdict = evidence._judge_witnessed(self.ctx(), seen)
@@ -297,7 +297,7 @@ class TestTheConfigPinnedIsTheOnePytestReads(RepoCase):
 
     def witnessed(self, config: dict, test: str = IMPORTS_SRC):
         """A src layout beside a pyproject that only formats, run by the gate itself."""
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("pyproject.toml", "[tool.black]\nline-length = 100\n")
         for name, body in config.items():
@@ -319,7 +319,7 @@ class TestTheConfigPinnedIsTheOnePytestReads(RepoCase):
 
     def test_the_order_is_pytests_own(self):
         """`.pytest.ini` is pytest's by its name alone, and outranks every shared file."""
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("setup.cfg", "[tool:pytest]\n")
         self.write(".pytest.ini", "")
@@ -359,7 +359,7 @@ class TestEachProjectRunsUnderItsOwnConfiguration(RepoCase):
                    f"from {name} import f\n\n\ndef test_f():\n    assert f() == {value}\n")
 
     def witnessed(self):
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.commit("tests configured by projects of their own")
         seen = witness.run(self.ctx())
@@ -390,7 +390,7 @@ class TestEachProjectRunsUnderItsOwnConfiguration(RepoCase):
 
     def test_a_failure_in_a_project_is_red_and_says_where_it_ran(self):
         """pytest names each file from where it started, so the refusal says where that was."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.project("backend/", value=1)
         self.project("worker/", name="jobs")
@@ -425,7 +425,7 @@ class TestEachProjectRunsUnderItsOwnConfiguration(RepoCase):
         """The same defect the other way up. A workspace member's `pyproject.toml` holding only
         `[project]` does not end pytest's search, so `cd packages/api && pytest` reads the
         workspace root's section; the gate pinned the member's file and read nothing."""
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("pyproject.toml", '[tool.uv.workspace]\nmembers = ["packages/*"]\n\n'
                                      '[tool.pytest.ini_options]\npythonpath = ["packages/api/src"]\n')
@@ -440,7 +440,7 @@ class TestEachProjectRunsUnderItsOwnConfiguration(RepoCase):
     def test_nothing_above_the_repository_is_read(self):
         """Up to the repository's root and never past it: a `pytest.ini` beside the clone is in
         no diff anybody reviews, which is why the gate pins a file at all."""
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         (self.tmp / "pytest.ini").write_text("[pytest]\npythonpath = repo/src\n", encoding="utf-8")
         self.write("src/sample/__init__.py", "def f():\n    return 1\n")
@@ -452,7 +452,7 @@ class TestEachProjectRunsUnderItsOwnConfiguration(RepoCase):
 
     def test_one_configuration_is_one_run(self):
         """Every repository without a project of its own below the root runs as it always has."""
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("pyproject.toml", '[tool.pytest.ini_options]\npythonpath = ["src"]\n')
         self.write("docs/pyproject.toml", "[tool.pytest.ini_options]\n")
@@ -468,7 +468,7 @@ class TestEachProjectRunsUnderItsOwnConfiguration(RepoCase):
     def test_the_projects_share_one_budget(self):
         """The Stop hook's time is one clock. Each run handed all of it could spend it twice
         over, past the point where the harness kills the gate and nobody is told."""
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         for where in ("api/", "web/"):
             self.project(where, name=where.strip("/"))
@@ -487,7 +487,7 @@ class TestTheRedRecordCountsFromTheGatesOwnReport(RepoCase):
     set it past anything the suite could ever execute, and the record could never clear."""
 
     def test_what_a_failing_test_prints_is_not_a_count(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.write("tests/test_noisy.py",
                    "def test_noisy():\n    print('9999 passed')\n    assert False\n")
@@ -526,7 +526,7 @@ class TestAGoEnvFileCannotNarrowTheRun(RepoCase):
 
     def test_the_run_is_never_handed_a_goflags_go_would_ignore(self):
         """Holds wherever the suite runs, with or without a go toolchain installed."""
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         handed: dict = {}
 
@@ -543,7 +543,7 @@ class TestAGoEnvFileCannotNarrowTheRun(RepoCase):
     @unittest.skipUnless(shutil.which("go"), "no go toolchain on this machine")
     def test_a_flag_written_with_go_env_w_does_not_narrow_the_gates_run(self):
         """The attack end to end: the real file, where `go env -w` puts it, and the real gate."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.configure(require_task=False, manage_pull_requests=False)
         self.write("go.mod", "module example.com/calc\n\ngo 1.21\n")

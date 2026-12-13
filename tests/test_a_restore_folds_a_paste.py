@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from test_a_restore_is_of_the_chat_as_it_is_now import LATER, RestoreCase, said
 
-from claude_bestpractice import verbatim
+from vibecode_bestway import verbatim
 
 LOG_LINE = "Traceback (most recent call last): File app.py line 12 in main"
 TYPED = "почини это падение и проверь на стейдже"

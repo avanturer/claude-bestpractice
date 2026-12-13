@@ -20,9 +20,9 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, git, stub_program
 
-from claude_bestpractice import hostos
+from vibecode_bestway import hostos
 
-CLI = BIN / "claude-bp-ci"
+CLI = BIN / "vbw-ci"
 
 
 class CICase(RepoCase):
@@ -33,7 +33,7 @@ class CICase(RepoCase):
         )
 
     def ctx(self):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         return resolve(self.repo)
 
@@ -123,7 +123,7 @@ class TestTheHookStopsAPush(CICase):
         """Lite runs no check before a push (decision 0204), and a clone that ran full keeps the
         hook setup wrote then: the 10 clones that turned lite at 3.6.0 ran their suite on every
         push until the hook's own calls into this plugin read the profile."""
-        from claude_bestpractice import config, store
+        from vibecode_bestway import config, store
 
         self.with_remote()
         self.make_check(exit_code=1)
@@ -142,7 +142,7 @@ class TestTheHookStopsAPush(CICase):
     def test_a_hook_it_displaced_still_reads_what_git_hands_over(self):
         """The refs are read once and handed on: a hook that refuses a push to main by them
         must still see them."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.with_remote()
         self.make_check(exit_code=0)
@@ -175,7 +175,7 @@ class TestTheHookStopsAPush(CICase):
 
 class TestInstallIsSafe(CICase):
     def test_it_is_idempotent(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         first, _ = ci.install(self.ctx())
         second, note = ci.install(self.ctx())
@@ -184,7 +184,7 @@ class TestInstallIsSafe(CICase):
         self.assertIn("already", note)
 
     def test_it_never_silently_destroys_another_tool_s_hook(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         path = ci.hook_path(self.ctx())
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -205,7 +205,7 @@ class TestInstallIsSafe(CICase):
         That is the exact failure this project exists to prevent, committed by the thing
         that prevents it — and it would have shipped as "backed up", which sounds safe.
         """
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         path = ci.hook_path(self.ctx())
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -219,7 +219,7 @@ class TestInstallIsSafe(CICase):
         self.assertIn("THEIR-CHECK-RAN", proc.stdout)
 
     def test_a_refusal_from_the_displaced_hook_is_still_a_refusal(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         path = ci.hook_path(self.ctx())
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -240,7 +240,7 @@ class TestInstallIsSafe(CICase):
         showed their script modified, and the undo could not put it back because it
         restored a hook, not the file.
         """
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         target = self.repo / "scripts" / "prepush.sh"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -262,7 +262,7 @@ class TestInstallIsSafe(CICase):
         self.assertEqual(path.resolve(), target.resolve())
 
     def test_removal_reports_that_nothing_checks_pushes(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.install(self.ctx())
         changed, note = ci.remove(self.ctx())
@@ -272,7 +272,7 @@ class TestInstallIsSafe(CICase):
 
     def test_it_honours_core_hookspath(self):
         """A repo that configured its own hooks directory gets the hook there, or nowhere."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         (self.repo / "githooks").mkdir()
         git(["config", "core.hooksPath", "githooks"], self.repo)
@@ -282,7 +282,7 @@ class TestInstallIsSafe(CICase):
 
     def test_the_hook_is_executable(self):
         """git silently ignores a hook without the bit, which looks exactly like passing."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.install(self.ctx())
         self.assertTrue(ci.hook_path(self.ctx()).stat().st_mode & 0o111)
@@ -292,23 +292,23 @@ class TestLocalIsTheDefault(CICase):
     """An opt-in check nobody opted into is the same as no check."""
 
     def test_setup_installs_it(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.run_hook("setup", {"session_id": "s1", "hook_event_name": "Setup"})
         self.assertTrue(ci.installed(self.ctx()), "setup left pushes unchecked")
 
     def test_init_installs_it(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), "init"],
+            [sys.executable, str(BIN / "vbw"), "init"],
             capture_output=True, text=True, cwd=str(self.repo), timeout=180,
         )
         self.assertTrue(ci.installed(self.ctx()))
 
     def test_status_says_what_runs_where(self):
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), "status"],
+            [sys.executable, str(BIN / "vbw"), "status"],
             capture_output=True, text=True, cwd=str(self.repo), timeout=180,
         )
         self.assertIn("CHECKS", proc.stdout)
@@ -316,19 +316,19 @@ class TestLocalIsTheDefault(CICase):
 
 
 class TestOffSticksThroughInitAndSetup(CICase):
-    """The README says the removal sticks. `claude-bp init` and the Setup hook both called
+    """The README says the removal sticks. `vbw init` and the Setup hook both called
     `install`, which clears the opt-out because asking for the hook by name is consent —
-    so `claude-bp-ci off` followed by `init --force` printed "checks now run before every
+    so `vbw-ci off` followed by `init --force` printed "checks now run before every
     push" and the gate the founder had switched off was back.
     """
 
     def test_init_leaves_a_switched_off_gate_off(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.remove(self.ctx())
         for args in (["init"], ["init", "--force"]):
             with self.subTest(args=args):
-                said = subprocess.run([sys.executable, str(BIN / "claude-bp"), *args],
+                said = subprocess.run([sys.executable, str(BIN / "vbw"), *args],
                                       capture_output=True, text=True, cwd=str(self.repo),
                                       timeout=180).stdout
                 self.assertFalse(ci.installed(self.ctx()), "init re-armed a gate switched off")
@@ -336,7 +336,7 @@ class TestOffSticksThroughInitAndSetup(CICase):
         self.assertTrue(ci.declined(self.ctx()))
 
     def test_setup_leaves_it_off_too(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.remove(self.ctx())
         self.run_hook("setup", {"session_id": "s1", "hook_event_name": "Setup"})
@@ -347,32 +347,32 @@ class TestHostedCICostsNothingUntilAskedFor(CICase):
     def workflow(self, gated: bool) -> None:
         path = self.repo / ".github" / "workflows" / "check.yml"
         path.parent.mkdir(parents=True, exist_ok=True)
-        guard = "    if: vars.CLAUDE_BESTPRACTICE_CI == 'on'\n" if gated else ""
+        guard = "    if: vars.VIBECODE_BESTWAY_CI == 'on'\n" if gated else ""
         path.write_text(f"name: check\non:\n  push:\njobs:\n  check:\n{guard}    runs-on: ubuntu-latest\n")
 
     def test_a_gated_workflow_is_reported_as_opt_in(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.workflow(gated=True)
         self.assertEqual(ci.workflow_state(self.ctx()), "gated")
         self.assertTrue(any("gated" in line for line in ci.status_lines(self.ctx())))
 
     def test_off_anywhere_but_github_is_refused_rather_than_ignored(self):
-        """`claude-bp-ci local --off` installed the hook: the flag belongs to `github`, and
+        """`vbw-ci local --off` installed the hook: the flag belongs to `github`, and
         with any other command it was dropped without a word."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         proc = self.cli("local", "--off")
         self.assertNotEqual(0, proc.returncode)
         self.assertFalse(ci.installed(self.ctx()), "asked with --off, it installed the hook")
-        self.assertIn("claude-bp-ci off", proc.stderr)
+        self.assertIn("vbw-ci off", proc.stderr)
 
     @unittest.skipIf(os.name == "nt", "a hung stub is no test there: the timeout kills cmd.exe, "
                      "and run() then waits on the pipes its sh still holds")
     def test_a_gh_that_never_answers_is_unknown_and_not_a_traceback(self):
-        """`claude-bp status` waited a minute on a hung `gh`, then printed a TimeoutExpired
+        """`vbw status` waited a minute on a hung `gh`, then printed a TimeoutExpired
         traceback and nothing else. What it cannot find out, it says it cannot."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.workflow(gated=True)
         stub = self.repo.parent / "hung-gh"
@@ -389,14 +389,14 @@ class TestHostedCICostsNothingUntilAskedFor(CICase):
         self.assertIn(f"gh variable set {ci.CI_VARIABLE} --body on", note)
 
     def test_an_ungated_workflow_is_called_out_as_spending_minutes(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.workflow(gated=False)
         self.assertEqual(ci.workflow_state(self.ctx()), "always")
         self.assertTrue(any("UNGATED" in line for line in ci.status_lines(self.ctx())))
 
     def test_enabling_without_gh_explains_the_manual_route(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.workflow(gated=True)
         ok, note = ci.set_hosted(self.ctx(), on=True)
@@ -408,7 +408,7 @@ class TestHostedCICostsNothingUntilAskedFor(CICase):
             self.assertTrue("gh variable set" in note or "gh refused" in note, note)
 
     def test_it_refuses_when_there_is_no_workflow(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ok, note = ci.set_hosted(self.ctx(), on=True)
         self.assertFalse(ok)
@@ -419,7 +419,7 @@ class TestTheShippedWorkflowIsOptIn(unittest.TestCase):
     """This repository's own CI must not spend minutes on every push either."""
 
     def test_the_check_job_is_gated(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         text = (REPO_ROOT / ci.WORKFLOW).read_text(encoding="utf-8")
         self.assertIn(f"vars.{ci.CI_VARIABLE} == 'on'", text)
@@ -474,7 +474,7 @@ class TestTheShippedWorkflowIsOptIn(unittest.TestCase):
 
         offenders = [
             path.name
-            for path in (REPO_ROOT / "plugin" / "lib" / "claude_bestpractice").glob("*.py")
+            for path in (REPO_ROOT / "plugin" / "lib" / "vibecode_bestway").glob("*.py")
             if re.search(r"^\s*(import|from)\s+(pytest|xdist)\b", path.read_text(encoding="utf-8"), re.M)
         ]
         self.assertEqual(offenders, [], "the plugin imports what CI installs")
@@ -490,7 +490,7 @@ class TestTheHookRunsTheProjectsOwnSuite(CICase):
     """
 
     def test_a_node_project_gets_npm_test(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.write("package.json", '{"name":"x","scripts":{"test":"vitest run"}}')
         ci.install(self.ctx())
@@ -502,15 +502,15 @@ class TestTheHookRunsTheProjectsOwnSuite(CICase):
         """The one fail-open path left in the ladder, and the worst one.
 
         A runner detected at install time and missing at push time used to fall past
-        this tier, past `claude-bp-ci` (not on a marketplace user's shell PATH), past
-        `claude-bp-doctor` (same), and out through `exit 0` — so a project that HAS a
+        this tier, past `vbw-ci` (not on a marketplace user's shell PATH), past
+        `vbw-doctor` (same), and out through `exit 0` — so a project that HAS a
         suite pushed with nothing run, reported as checked. Refuse instead: a gate that
         cannot verify must not pretend it did.
         """
         import os
         import shutil
 
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.write("package.json", '{"name":"x","scripts":{"test":"vitest run"}}')
         ci.install(self.ctx())
@@ -538,7 +538,7 @@ class TestTheHookRunsTheProjectsOwnSuite(CICase):
         Refusing every push in a repository that has no suite yet would get the hook
         deleted within a day, and rightly — there is no check being skipped.
         """
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.install(self.ctx())
         body = ci.hook_path(self.ctx()).read_text()
@@ -547,14 +547,14 @@ class TestTheHookRunsTheProjectsOwnSuite(CICase):
 
     def test_the_doctor_is_still_the_last_resort(self):
         """A repository with no runner at all still gets its gates proven."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.install(self.ctx())
         body = ci.hook_path(self.ctx()).read_text()
-        self.assertIn("claude-bp-doctor", body)
+        self.assertIn("vbw-doctor", body)
 
     def test_an_undetectable_runner_leaves_a_valid_script(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.install(self.ctx())
         body = ci.hook_path(self.ctx()).read_text()
@@ -565,7 +565,7 @@ class TestTheHookRunsTheProjectsOwnSuite(CICase):
 
     def test_the_command_is_quoted(self):
         """A path with a space in it must not split into two arguments."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.assertNotIn("__TEST_COMMAND__", ci.hook_body(self.ctx()))
 
@@ -579,7 +579,7 @@ class TestTheStatusLineIsTrue(CICase):
     """
 
     def test_a_repository_with_its_own_workflows_is_not_told_it_has_none(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.write(".github/workflows/deploy.yml", "on: push\njobs: {}\n")
         self.write(".github/workflows/lint.yaml", "on: push\njobs: {}\n")
@@ -588,12 +588,12 @@ class TestTheStatusLineIsTrue(CICase):
         self.assertIn("2 workflow(s) of your own", lines)
 
     def test_a_repository_with_none_is_still_told_so(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.assertIn("no workflow in this repository", "\n".join(ci.status_lines(self.ctx())))
 
     def test_our_own_workflow_is_not_counted_as_a_foreign_one(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.write(ci.WORKFLOW, f"on: push\n# {ci.CI_VARIABLE}\n")
         lines = "\n".join(ci.status_lines(self.ctx()))
@@ -601,22 +601,22 @@ class TestTheStatusLineIsTrue(CICase):
         self.assertNotIn("of your own", lines)
 
     def test_no_line_offers_a_workflow_nothing_writes(self):
-        """`claude-bp-ci github` switches a gated workflow on and writes none. Status and
+        """`vbw-ci github` switches a gated workflow on and writes none. Status and
         setup both said it "adds one", and it refused with "no .github/workflows/check.yml"."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.write(".github/workflows/deploy.yml", "on: push\njobs: {}\n")
-        self.assertNotIn("claude-bp-ci github", "\n".join(ci.status_lines(self.ctx())))
+        self.assertNotIn("vbw-ci github", "\n".join(ci.status_lines(self.ctx())))
         said = self.run_hook("setup", {"session_id": "s1", "hook_event_name": "Setup"}).stdout
         self.assertIn("before every push", said)
-        self.assertNotIn("claude-bp-ci github", said)
+        self.assertNotIn("vbw-ci github", said)
 
     def test_setup_names_it_where_there_is_a_gated_run_to_switch(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.write(ci.WORKFLOW, f"on: push\n# {ci.CI_VARIABLE}\n")
         said = self.run_hook("setup", {"session_id": "s1", "hook_event_name": "Setup"}).stdout
-        self.assertIn("`claude-bp-ci github` switches the hosted run on", said)
+        self.assertIn("`vbw-ci github` switches the hosted run on", said)
 
 
 class TestLookingDoesNotWrite(CICase):
@@ -629,7 +629,7 @@ class TestLookingDoesNotWrite(CICase):
         from helpers import BIN
 
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), "status"],
+            [sys.executable, str(BIN / "vbw"), "status"],
             capture_output=True, text=True, cwd=str(self.repo), timeout=180,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -642,7 +642,7 @@ class TestLookingDoesNotWrite(CICase):
         """`status` was fixed and the gates were not, so the file came back anyway.
 
         Reported from a real install: `git status` in a repository that had done nothing
-        but start a session came back with `?? .claude/claude-bestpractice/stage/`. The
+        but start a session came back with `?? .claude/vibecode-bestway/stage/`. The
         floor marker records a stage nothing can regress below, so it was pure residue.
         """
         self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
@@ -662,7 +662,7 @@ class TestTheGateArmsItself(CICase):
     """
 
     def test_a_session_start_arms_an_unguarded_repository(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.assertFalse(ci.installed(self.ctx()))
         armed, _ = ci.ensure(self.ctx())
@@ -671,7 +671,7 @@ class TestTheGateArmsItself(CICase):
 
     def test_arming_twice_changes_nothing(self):
         """Eight sessions start at once; seven of them must be no-ops."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.ensure(self.ctx())
         before = ci.hook_path(self.ctx()).read_text()
@@ -681,7 +681,7 @@ class TestTheGateArmsItself(CICase):
 
     def test_off_stays_off(self):
         """A tool that re-arms what its owner just switched off is arguing with them."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.ensure(self.ctx())
         ci.remove(self.ctx())
@@ -693,7 +693,7 @@ class TestTheGateArmsItself(CICase):
 
     def test_asking_for_it_back_works(self):
         """Otherwise `ci on` appears to work and the next session start undoes it."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.remove(self.ctx())
         ci.install(self.ctx())
@@ -711,7 +711,7 @@ class TestTheGateArmsItself(CICase):
         Verified against the shipped plugin before this existed: install into an
         existing repository, start a session, and `.git/hooks/pre-push` was still absent.
         """
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.write("tests/test_x.py", "def test_x():\n    assert True\n")
         proc = self.run_hook(
@@ -742,7 +742,7 @@ class TestTheGateArmsItself(CICase):
         """The board said "checks now run before every push" in every repository.
 
         Including one with no `make check` target and no detectable runner, where the
-        hook reaches `claude-bp-ci` by name, does not find it on a marketplace user's
+        hook reaches `vbw-ci` by name, does not find it on a marketplace user's
         PATH, and exits 0. A promise larger than the fact is the exact failure this
         project is written against, and it was this project making it.
         """
@@ -753,7 +753,7 @@ class TestTheGateArmsItself(CICase):
         self.assertIn("refuse nothing", self.housekeeping())
 
     def test_the_session_start_gate_honours_the_optout(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.remove(self.ctx())
         self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
@@ -769,7 +769,7 @@ class TestTheGateArmsItself(CICase):
 
     def age_the_hook(self) -> None:
         """Restamp the installed hook as if an older plugin had written it."""
-        from claude_bestpractice import __version__, ci
+        from vibecode_bestway import __version__, ci
 
         path = ci.hook_path(self.ctx())
         path.write_text(
@@ -785,7 +785,7 @@ class TestTheGateArmsItself(CICase):
         buggy hook forever, with no way to know. Updating the plugin has to update what
         the plugin installed.
         """
-        from claude_bestpractice import __version__, ci
+        from vibecode_bestway import __version__, ci
 
         ci.ensure(self.ctx())
         self.age_the_hook()
@@ -798,7 +798,7 @@ class TestTheGateArmsItself(CICase):
 
     def test_a_current_hook_is_left_alone(self):
         """Rewriting it every session start would churn a file the founder may have read."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.ensure(self.ctx())
         before = ci.hook_path(self.ctx()).read_text(encoding="utf-8")
@@ -809,7 +809,7 @@ class TestTheGateArmsItself(CICase):
         """`install()` moves whatever is at this path aside and chains it. Reusing that
         path on a refresh would move OUR hook onto the founder's husky script — the one
         thing this module has always refused to do."""
-        from claude_bestpractice import __version__, ci
+        from vibecode_bestway import __version__, ci
 
         theirs = ci.hooks_dir(self.ctx())
         theirs.mkdir(parents=True, exist_ok=True)
@@ -824,7 +824,7 @@ class TestTheGateArmsItself(CICase):
         self.assertIn("echo theirs", displaced.read_text(encoding="utf-8"))
 
     def test_an_optout_still_beats_a_refresh(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.ensure(self.ctx())
         ci.remove(self.ctx())
@@ -833,7 +833,7 @@ class TestTheGateArmsItself(CICase):
 
     def test_the_optout_is_not_committed(self):
         """One machine's opt-out must not travel to every checkout of the branch."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.remove(self.ctx())
         self.assertEqual("", git(["status", "--porcelain"], self.repo).strip())
@@ -855,7 +855,7 @@ class TestALanguageIsNotADirectoryName(CICase):
     """
 
     def test_a_ruby_layout_is_not_read_as_python(self):
-        from claude_bestpractice.config import detect_test_command
+        from vibecode_bestway.config import detect_test_command
 
         self.write("Gemfile", "source 'https://rubygems.org'\n")
         self.write("Rakefile", "task :test\n")
@@ -864,20 +864,20 @@ class TestALanguageIsNotADirectoryName(CICase):
         self.assertEqual([], detect_test_command(self.repo))
 
     def test_a_java_layout_is_not_read_as_python(self):
-        from claude_bestpractice.config import detect_test_command
+        from vibecode_bestway.config import detect_test_command
 
         self.write("src/test/java/AppTest.java", "class AppTest {}\n")
         self.assertEqual([], detect_test_command(self.repo))
 
     def test_python_tests_are_still_found_where_they_live(self):
         """The fallback must keep working for the projects it was written for."""
-        from claude_bestpractice.config import detect_test_command
+        from vibecode_bestway.config import detect_test_command
 
         self.write("tests/test_thing.py", "def test_x():\n    assert True\n")
         self.assertEqual(["python3", "-m", "pytest", "-q"], detect_test_command(self.repo))
 
     def test_a_nested_python_layout_is_found_too(self):
-        from claude_bestpractice.config import detect_test_command
+        from vibecode_bestway.config import detect_test_command
 
         self.write("tests/unit/test_deep.py", "def test_x():\n    assert True\n")
         self.assertEqual(["python3", "-m", "pytest", "-q"], detect_test_command(self.repo))
@@ -886,7 +886,7 @@ class TestALanguageIsNotADirectoryName(CICase):
         """The consequence, end to end: the hook must not refuse what it cannot check."""
         import subprocess
 
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.write("Gemfile", "source 'https://rubygems.org'\n")
         self.write("test/helper.rb", "require 'minitest'\n")
@@ -895,7 +895,7 @@ class TestALanguageIsNotADirectoryName(CICase):
 
         # WITH the plugin on PATH, which is where a marketplace install puts it. This
         # assertion used to hold only for someone who does not use this plugin: the hook
-        # fell through to a `claude-bp-doctor` tier that resolved whenever `bin/` was on
+        # fell through to a `vbw-doctor` tier that resolved whenever `bin/` was on
         # PATH, so "nothing to run" was never reached and CI was green for the same
         # reason the founder's machine was red. Reported as issue #30.
         import os
@@ -913,10 +913,10 @@ class TestALanguageIsNotADirectoryName(CICase):
 
         A doctor failure caused by the environment rejected a push of healthy code, ~40s
         of self-test ran in place of the repository's own checks, and in this repository
-        it closed a loop: claude-bestpractice refused to let claude-bestpractice be pushed
+        it closed a loop: vibecode-bestway refused to let vibecode-bestway be pushed
         from a session.
         """
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         # Executable lines only. The comment explaining the removal names the command, and
         # a test that cannot tell a comment from a call would forbid saying why.
@@ -924,7 +924,7 @@ class TestALanguageIsNotADirectoryName(CICase):
             line for line in ci.hook_body(self.ctx()).splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         ]
-        self.assertNotIn("claude-bp-doctor", "\n".join(runnable))
+        self.assertNotIn("vbw-doctor", "\n".join(runnable))
 
 
 class TestAPrePushRunIsEvidence(RepoCase):
@@ -940,7 +940,7 @@ class TestAPrePushRunIsEvidence(RepoCase):
 
     def fires(self, makefile: str) -> tuple:
         """Install the hook against a given Makefile and run it as git would."""
-        from claude_bestpractice import ci, evidence
+        from vibecode_bestway import ci, evidence
 
         ctx = self.ctx()
         self.write("Makefile", makefile)
@@ -973,13 +973,13 @@ class TestAPrePushRunIsEvidence(RepoCase):
                 self.assertIsNotNone(observed, f"{tier}: the suite ran and nothing was recorded")
                 self.assertEqual(self.ctx().branch, observed.get("branch"))
                 (self.repo / "Makefile").unlink()
-                from claude_bestpractice import ci, store
+                from vibecode_bestway import ci, store
 
                 hostos.remove_tree(store.tier_b(self.ctx(), "green"), ignore_errors=False)
                 ci.hook_path(self.ctx()).unlink(missing_ok=True)
 
     def test_the_hook_records_the_run_it_just_watched_pass(self):
-        from claude_bestpractice import ci, evidence
+        from vibecode_bestway import ci, evidence
 
         ctx = self.ctx()
         self.write("Makefile", "check:\n\t@true\n")
@@ -1002,7 +1002,7 @@ class TestAPrePushRunIsEvidence(RepoCase):
         The run itself IS recorded since #198 — see `TestAFailingPrePushRunIsStillARun`.
         What must never appear is a green.
         """
-        from claude_bestpractice import ci, evidence
+        from vibecode_bestway import ci, evidence
 
         ctx = self.ctx()
         self.write("Makefile", "check:\n\t@exit 1\n")
@@ -1037,7 +1037,7 @@ class TestAFailingPrePushRunIsStillARun(RepoCase):
         moment an assertion fails, and the next case then exercised the previous case's
         hook — which is how this fixture first reported a bug the code did not have.
         """
-        from claude_bestpractice import ci, evidence, store
+        from vibecode_bestway import ci, evidence, store
 
         self.reset_hook()
         ctx = self.ctx()
@@ -1051,7 +1051,7 @@ class TestAFailingPrePushRunIsStillARun(RepoCase):
         return proc, evidence.last_run(self.ctx())
 
     def reset_hook(self) -> None:
-        from claude_bestpractice import ci, evidence, store
+        from vibecode_bestway import ci, evidence, store
 
         (self.repo / "Makefile").unlink(missing_ok=True)
         for folder in ("green", evidence.RUN_FILE):
@@ -1090,14 +1090,14 @@ class TestAFailingPrePushRunIsStillARun(RepoCase):
     def test_it_creates_no_blocker_the_gate_cannot_clear(self):
         """The wedge this design exists to avoid: a red ledger entry under the hook's
         command, which neither the gate's own run nor a `--no-verify` push can clear."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.ran("test:\n\t@exit 1\n")
         self.assertIsNone(evidence.red(self.ctx()),
                           "the hook banked a merge blocker keyed to its own command")
 
     def test_the_surfaces_say_what_was_seen_instead_of_that_nothing_was(self):
-        from claude_bestpractice import delivery, evidence
+        from vibecode_bestway import delivery, evidence
 
         self.ran("test:\n\t@exit 1\n")
         ctx = self.ctx()
@@ -1112,7 +1112,7 @@ class TestAFailingPrePushRunIsStillARun(RepoCase):
     def test_a_branch_where_nothing_ran_still_says_so(self):
         """The other direction. Softening this into "the last run failed" everywhere would
         report a run that never happened, which is the defect pointing the other way."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.assertIn("has ever been observed", evidence.unproven(self.ctx()))
 
@@ -1120,7 +1120,7 @@ class TestAFailingPrePushRunIsStillARun(RepoCase):
         """The repair, and why this change needs no step in `migrate._REPAIRS`: a branch
         carrying only the older green record must not read as "never observed" the moment
         this ships."""
-        from claude_bestpractice import evidence, store
+        from vibecode_bestway import evidence, store
 
         evidence.record_green(self.ctx(), ["make", "test"])
         hostos.remove_tree(store.tier_b(self.ctx(), evidence.RUN_FILE))
@@ -1152,7 +1152,7 @@ class TestTheChecksDieWithTheHook(RepoCase):
         import signal
         import time
 
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         marker = self.tmp / "suite.pid"
         self.write("Makefile", f"test:\n\t@sh -c 'echo $$$$ > {marker}; sleep 60'\n")
@@ -1191,7 +1191,7 @@ class TestTheChecksDieWithTheHook(RepoCase):
         """The fallback, and the reason it exists: a hook that refuses to run the checks
         because a convenience is missing is a far worse failure than the one this
         prevents."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         body = ci.hook_body()
         self.assertIn("if command -v setsid", body)
@@ -1201,7 +1201,7 @@ class TestTheChecksDieWithTheHook(RepoCase):
 
 class TestAStaleHookIsBroughtUpToDate(RepoCase):
     """Issue #85. `ensure()` has upgraded stale hooks since #33; `install()` predates that
-    and short-circuited on existence — so `claude-bp-ci local`, the command whose whole
+    and short-circuited on existence — so `vbw-ci local`, the command whose whole
     purpose is running the checks locally, was the one that declined to update them.
 
     It matters because of what a stale hook silently does: across 1.0.x the body changed
@@ -1210,7 +1210,7 @@ class TestAStaleHookIsBroughtUpToDate(RepoCase):
     """
 
     def stale(self) -> None:
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ctx = self.ctx()
         ci.install(ctx)
@@ -1222,7 +1222,7 @@ class TestAStaleHookIsBroughtUpToDate(RepoCase):
         )
 
     def test_it_rewrites_a_hook_an_older_plugin_wrote(self):
-        from claude_bestpractice import __version__, ci
+        from vibecode_bestway import __version__, ci
 
         self.stale()
         changed, note = ci.install(self.ctx())
@@ -1232,7 +1232,7 @@ class TestAStaleHookIsBroughtUpToDate(RepoCase):
 
     def test_it_says_which_versions_rather_than_only_that_a_hook_exists(self):
         """"already installed" tells the founder nothing they can act on."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.install(self.ctx())
         changed, note = ci.install(self.ctx())
@@ -1241,7 +1241,7 @@ class TestAStaleHookIsBroughtUpToDate(RepoCase):
 
     def test_it_still_refuses_to_touch_a_hook_that_is_not_ours(self):
         """The one thing this module has always refused to do."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ctx = self.ctx()
         path = ci.hook_path(ctx)
@@ -1279,7 +1279,7 @@ class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
                               capture_output=True, text=True, timeout=180, env=self.env)
 
     def test_it_is_refused_as_a_runner_that_is_missing(self):
-        from claude_bestpractice import ci, evidence
+        from vibecode_bestway import ci, evidence
 
         ci.install(self.ctx())
         pushed = self.push()
@@ -1300,14 +1300,14 @@ class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
 
 
 class TestTheRemedyTheHookNamesDoesSomething(CICase):
-    """A hook whose baked runner is gone refuses the push and says "run 'claude-bp-ci local'
+    """A hook whose baked runner is gone refuses the push and says "run 'vbw-ci local'
     if the runner changed". That command compared versions only, so over a hook of this
     version still baking `go`, in a project that had moved to `make test`, it said "already
     current" — and every push stayed refused.
     """
 
     def moved_from_go_to_make(self) -> None:
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.write("go.mod", "module example.com/x\n")
         ci.install(self.ctx())
@@ -1317,7 +1317,7 @@ class TestTheRemedyTheHookNamesDoesSomething(CICase):
         self.commit("the project runs make test now")
 
     def test_local_rebakes_the_runner(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.moved_from_go_to_make()
         said = self.cli("local").stdout
@@ -1352,7 +1352,7 @@ class TestAHookFromBeforeTheRenameIsOurs(CICase):
     )
 
     def founder_os_hook(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         path = ci.hook_path(self.ctx())
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1361,13 +1361,13 @@ class TestAHookFromBeforeTheRenameIsOurs(CICase):
         return path
 
     def test_it_is_recognised_as_ours(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.founder_os_hook()
         self.assertTrue(ci.installed(self.ctx()))
 
     def test_an_upgrade_rewrites_it_in_place(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         path = self.founder_os_hook()
         self.assertTrue(ci.ensure(self.ctx())[0])
@@ -1378,7 +1378,7 @@ class TestAHookFromBeforeTheRenameIsOurs(CICase):
     def test_the_rewritten_hook_carries_what_the_old_one_lacked(self):
         """The whole point: the short circuit and the recorder it never had, which is the
         plugin's own run of the check since card 0166."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         path = self.founder_os_hook()
         ci.ensure(self.ctx())
@@ -1390,7 +1390,7 @@ class TestAHookFromBeforeTheRenameIsOurs(CICase):
         """The old body chained `pre-push.founder-os-original`, the new one chains a
         different filename. Rewriting without moving the file leaves a husky hook on disk,
         unreferenced and silently not running — through the repair meant to prevent it."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.founder_os_hook()
         theirs = ci.hooks_dir(self.ctx()) / ci.FOUNDER_OS_DISPLACED_NAME
@@ -1409,7 +1409,7 @@ class TestAHookFromBeforeTheRenameIsOurs(CICase):
 
     def test_a_strangers_hook_is_still_displaced_and_never_rewritten(self):
         """Recognising one more marker must not turn into recognising everything."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         path = ci.hook_path(self.ctx())
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1424,7 +1424,7 @@ class TestAHookFromBeforeTheRenameIsOurs(CICase):
     def test_carrying_never_overwrites_the_arrangement_already_there(self):
         """A file already under the new name IS the current chain. Moving the old one on
         top of it would replace a hook that runs with one that was superseded."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.founder_os_hook()
         (ci.hooks_dir(self.ctx()) / ci.FOUNDER_OS_DISPLACED_NAME).write_text("#!/bin/sh\nexit 0\n")
@@ -1467,7 +1467,7 @@ class TestTheHookDoesNotAimTheChecksAtThisRepository(CICase):
         return other / ".git"
 
     def test_the_checks_see_the_repository_they_are_pushing(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         witness = self.check_that_records_its_repository()
         ci.install(self.ctx())
@@ -1486,7 +1486,7 @@ class TestTheHookDoesNotAimTheChecksAtThisRepository(CICase):
     def test_an_injected_index_and_work_tree_are_dropped_too(self):
         """GIT_DIR is the loudest, not the only one: a stray GIT_INDEX_FILE makes every
         `git add` in the checks write somebody else's index."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         witness = self.check_that_records_its_repository()
         ci.install(self.ctx())
@@ -1516,14 +1516,14 @@ class TestTheEvidenceCommandsSayWhatTheyDid(CICase):
 
     def ci(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-ci"), *args],
+            [sys.executable, str(BIN / "vbw-ci"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=120,
         )
 
     def test_record_green_says_what_it_recorded_and_where(self):
         """Said by the hook's run, which records what it watched (card 0166): `record-green`
         records nothing now."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.make_check(0)
         proc = self.ci("run", "--push")
@@ -1535,7 +1535,7 @@ class TestTheEvidenceCommandsSayWhatTheyDid(CICase):
     def test_it_says_when_a_failure_it_could_not_clear_remains(self):
         """The state the founder was in, and could not see: green recorded, red standing,
         no output either way."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.make_check(0)
         evidence.record_red(self.ctx(), ["make", "test"], "1 failed")
@@ -1558,10 +1558,10 @@ class TestASessionCannotSpeakForThePushGate(CICase):
     `record-green` and `record-run` are what the pre-push hook calls once it has watched
     the checks run, and `git push` is what starts the hook: no tool call of a session's
     ever does. Called by a session after a red Stop, `record-green '<the red command>'`
-    was approved, cleared the failure, and `claude-bp-ship` said "Tests: green (observed
+    was approved, cleared the failure, and `vbw-ship` said "Tests: green (observed
     by the gate)" — and the hook, which skips a tree already on record as green, let
     `git push` through a red `make check`. A pass remembered without being observed
-    (decision 0013). And `claude-bp-ci off` was approved in the same breath as
+    (decision 0013). And `vbw-ci off` was approved in the same breath as
     `rm .git/hooks/pre-push` was refused: the gated session switching its own gate off
     (decision 0006).
     """
@@ -1581,7 +1581,7 @@ class TestASessionCannotSpeakForThePushGate(CICase):
         """Every spelling that names the program: on PATH, behind a `cd`, and the
         interpreter-and-path form the hook itself uses — the first thing a session reading
         the hook would copy."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.make_check(exit_code=1)
         evidence.record_red(self.ctx(), ["make", "check"], "1 failed")
@@ -1611,7 +1611,7 @@ class TestASessionCannotSpeakForThePushGate(CICase):
     def test_the_founders_word_opens_that_door_once(self):
         """The mechanism every other switch uses: their line, captured by the hook that reads
         their messages, then the session carries it out — and the word is spent on use."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.founder_says("pre_push off")
         self.assertNotEqual("deny", self.hook_decision(self.bash(f"{CLI} off")))
@@ -1636,7 +1636,7 @@ class TestASessionCannotSpeakForThePushGate(CICase):
 
     def test_the_word_is_a_switch_and_not_a_task(self):
         """A message that is only the founder's word on a gate is not a statement of work."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.assertEqual({"pre_push": "off"}, config.switches_in("pre_push off"))
         self.assertTrue(config.is_only_a_switch("pre_push off"))

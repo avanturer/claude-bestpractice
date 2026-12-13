@@ -1,6 +1,6 @@
-# claude-bestpractice installer for native Windows. One command, no configuration, no click:
+# vibecode-bestway installer for native Windows. One command, no configuration, no click:
 #
-#   irm https://raw.githubusercontent.com/avanturer/claude-bestpractice/HEAD/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/avanturer/vibecode-bestway/HEAD/install.ps1 | iex
 #
 # or, from a clone:   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 #
@@ -10,11 +10,11 @@
 # approval settings in place (card 0285). Idempotent: a second run changes nothing.
 
 $ErrorActionPreference = 'Continue'
-$RepoUrl = if ($env:CLAUDE_BESTPRACTICE_REPO) { $env:CLAUDE_BESTPRACTICE_REPO } else { 'https://github.com/avanturer/claude-bestpractice.git' }
-$InstallDir = if ($env:CLAUDE_BESTPRACTICE_DIR) { $env:CLAUDE_BESTPRACTICE_DIR } else { Join-Path $HOME '.claude-bestpractice' }
-$Marketplace = 'claude-bestpractice'
-$Plugin = 'bestpractice'
-# MIN_PYTHON in plugin/lib/claude_bestpractice/__init__.py, written out because this runs before the clone.
+$RepoUrl = if ($env:VIBECODE_BESTWAY_REPO) { $env:VIBECODE_BESTWAY_REPO } else { 'https://github.com/avanturer/vibecode-bestway.git' }
+$InstallDir = if ($env:VIBECODE_BESTWAY_DIR) { $env:VIBECODE_BESTWAY_DIR } else { Join-Path $HOME '.vibecode-bestway' }
+$Marketplace = 'vibecode-bestway'
+$Plugin = 'vibecode-bestway'
+# MIN_PYTHON in plugin/lib/vibecode_bestway/__init__.py, written out because this runs before the clone.
 $Floor = '3.10'
 
 function Say([string]$Text) { Write-Host $Text }
@@ -37,7 +37,7 @@ elseif (Works @('python')) { $Py = @('python') }
 else { Die "python $Floor or newer is required (py -3 or python on PATH; no other dependency is)" }
 function Python { $rest = @($Py | Select-Object -Skip 1) + $args; & $Py[0] @rest }
 
-Say 'claude-bestpractice'
+Say 'vibecode-bestway'
 
 # ---------------------------------------------------------------- fetch or update
 $Here = if ($PSScriptRoot) { $PSScriptRoot } else { '' }
@@ -60,7 +60,7 @@ $Bin = Join-Path $InstallDir 'plugin\bin'
 
 # ------------------------------------------------------------------ prove it works
 Say 'verifying'
-$Doctor = Python (Join-Path $Bin 'claude-bp-doctor') 2>&1
+$Doctor = Python (Join-Path $Bin 'vbw-doctor') 2>&1
 if ($LASTEXITCODE -ne 0) { $Doctor | ForEach-Object { Say "$_" }; Die 'the doctor failed: refusing to install gates that do not fire' }
 Say "$($Doctor | Select-Object -Last 1)"
 
@@ -74,10 +74,10 @@ if (Found 'claude') {
 }
 
 # ------------------------------------------------------------------------ Codex
-# claude-bp finds codex itself: on PATH, else the desktop app's CODEX_CLI_PATH in its config.toml.
+# vbw finds codex itself: on PATH, else the desktop app's CODEX_CLI_PATH in its config.toml.
 Say 'codex'
-Python (Join-Path $Bin 'claude-bp') codex install --source $InstallDir
-if ($LASTEXITCODE -ne 0) { Say 'codex: not every step went through; `claude-bp codex status` says what is there' }
+Python (Join-Path $Bin 'vbw') codex install --source $InstallDir
+if ($LASTEXITCODE -ne 0) { Say 'codex: not every step went through; `vbw codex status` says what is there' }
 
 Say ''
 Say 'installed'

@@ -11,7 +11,7 @@ from __future__ import annotations
 from helpers import git
 from test_pullrequest import PRCase
 
-from claude_bestpractice import evidence, mergecheck, pullrequest
+from vibecode_bestway import evidence, mergecheck, pullrequest
 
 
 class WaitingCase(PRCase):
@@ -43,7 +43,7 @@ class TestNoRunSeenIsTheSessionsToClear(WaitingCase):
 
     def test_it_names_what_makes_the_run(self):
         self.refused_for_want_of_a_run()
-        self.assertIn("claude-bp-ci local", self.refusal)
+        self.assertIn("vbw-ci local", self.refusal)
         self.assertIn("next finish", self.refusal)
 
     def test_the_hand_off_says_so_too(self):

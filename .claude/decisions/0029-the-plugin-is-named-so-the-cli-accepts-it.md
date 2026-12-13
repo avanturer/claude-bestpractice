@@ -1,6 +1,6 @@
 ---
 title: The plugin is named so the CLI accepts it, and the old id moves by the marketplace's map
-paths: plugin/lib/claude_bestpractice/__init__.py, plugin/lib/claude_bestpractice/config.py, .claude-plugin/marketplace.json, install.sh, tools/check_manifests.py
+paths: plugin/lib/vibecode_bestway/__init__.py, plugin/lib/vibecode_bestway/config.py, .claude-plugin/marketplace.json, install.sh, tools/check_manifests.py
 date: 2026-10-04
 ---
 

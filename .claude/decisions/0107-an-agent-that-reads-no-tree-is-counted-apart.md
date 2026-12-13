@@ -1,6 +1,6 @@
 ---
 title: An agent that reads no tree is counted apart from the fan-out ceiling
-paths: plugin/lib/claude_bestpractice/subagents.py, plugin/lib/claude_bestpractice/sessions.py, plugin/bin/pre-tool, plugin/bin/prompt-capture, plugin/agents/web-researcher.md, plugin/lib/claude_bestpractice/config.py
+paths: plugin/lib/vibecode_bestway/subagents.py, plugin/lib/vibecode_bestway/sessions.py, plugin/bin/pre-tool, plugin/bin/prompt-capture, plugin/agents/web-researcher.md, plugin/lib/vibecode_bestway/config.py
 date: 2026-11-21
 ---
 

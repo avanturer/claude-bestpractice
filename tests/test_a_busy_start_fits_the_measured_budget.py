@@ -18,7 +18,7 @@ import unittest
 
 from helpers import RepoCase, session_record_for, sid
 
-from claude_bestpractice import attempts, board, plan, sessions, verbatim
+from vibecode_bestway import attempts, board, plan, sessions, verbatim
 
 # The rate the 11.12 measurement counted by, and the ceiling it set.
 CHARS_PER_TOKEN = 3.55
@@ -36,7 +36,7 @@ class TestABusyStartFitsItsBudget(RepoCase):
         plan.claim(ctx, held.id, me, ctx.branch)
         for n in range(4):
             tree = self.add_worktree(f"peer{n}")
-            from claude_bestpractice.gitctx import resolve
+            from vibecode_bestway.gitctx import resolve
 
             theirs = resolve(tree)
             rec = session_record_for(theirs, f"peer-{n}")

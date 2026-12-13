@@ -1,6 +1,6 @@
 ---
 title: A run is held to the tests its runner runs, and a red record to its own branch
-paths: plugin/lib/claude_bestpractice/evidence.py, plugin/lib/claude_bestpractice/testcount.py, plugin/lib/claude_bestpractice/delivery.py
+paths: plugin/lib/vibecode_bestway/evidence.py, plugin/lib/vibecode_bestway/testcount.py, plugin/lib/vibecode_bestway/delivery.py
 date: 2026-11-01
 ---
 

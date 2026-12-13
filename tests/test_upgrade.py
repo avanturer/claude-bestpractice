@@ -19,7 +19,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, sid
 
-from claude_bestpractice import PLUGIN, hostos, upgrade
+from vibecode_bestway import PLUGIN, hostos, upgrade
 
 TOOL = REPO_ROOT / "tools" / "check_shipped.py"
 
@@ -42,7 +42,7 @@ class TestTheVersionIsTheUpdateKey(unittest.TestCase):
 
     def test_the_gate_refuses_a_shipped_change_with_no_bump(self):
         with _clone() as repo:
-            (repo / "plugin" / "lib" / "claude_bestpractice" / "probe.py").write_text(
+            (repo / "plugin" / "lib" / "vibecode_bestway" / "probe.py").write_text(
                 "X = 1\n", encoding="utf-8")
             proc = _run(repo)
             self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
@@ -50,7 +50,7 @@ class TestTheVersionIsTheUpdateKey(unittest.TestCase):
 
     def test_a_bump_satisfies_it(self):
         with _clone() as repo:
-            (repo / "plugin" / "lib" / "claude_bestpractice" / "probe.py").write_text(
+            (repo / "plugin" / "lib" / "vibecode_bestway" / "probe.py").write_text(
                 "X = 1\n", encoding="utf-8")
             _bump(repo, "9.9.9")
             proc = _run(repo)
@@ -75,7 +75,7 @@ class TestTheVersionIsTheUpdateKey(unittest.TestCase):
         `plugin/`, and it was the one shape the first version of this could not see.
         """
         with _clone() as repo:
-            new = repo / "plugin" / "lib" / "claude_bestpractice" / "brand_new.py"
+            new = repo / "plugin" / "lib" / "vibecode_bestway" / "brand_new.py"
             new.write_text("X = 1\n", encoding="utf-8")
             self.assertIn("brand_new.py", git(["status", "--porcelain"], repo))
             proc = _run(repo)
@@ -86,7 +86,7 @@ class TestTheVersionIsTheUpdateKey(unittest.TestCase):
         """The CLI reads plugin.json. A bump only in the package is not a bump."""
         with _clone() as repo:
             manifest = repo / "plugin" / ".claude-plugin" / "plugin.json"
-            init = repo / "plugin" / "lib" / "claude_bestpractice" / "__init__.py"
+            init = repo / "plugin" / "lib" / "vibecode_bestway" / "__init__.py"
             init.write_text(
                 init.read_text(encoding="utf-8").replace('__version__ = "', '__version__ = "9', 1),
                 encoding="utf-8",
@@ -109,7 +109,7 @@ class TestTheVersionIsTheUpdateKey(unittest.TestCase):
             git(["update-ref", "refs/remotes/origin/team/release", "HEAD"], repo)
             git(["symbolic-ref", "refs/remotes/origin/HEAD",
                  "refs/remotes/origin/team/release"], repo)
-            (repo / "plugin" / "lib" / "claude_bestpractice" / "probe.py").write_text(
+            (repo / "plugin" / "lib" / "vibecode_bestway" / "probe.py").write_text(
                 "X = 1\n", encoding="utf-8")
             proc = _run(repo)
             self.assertNotIn("NOT verified", proc.stdout)
@@ -153,7 +153,7 @@ class TestRunningIsNotInstalled(unittest.TestCase):
     def test_a_newer_sibling_means_this_session_is_stale(self):
         import tempfile
 
-        from claude_bestpractice import upgrade
+        from vibecode_bestway import upgrade
 
         with tempfile.TemporaryDirectory() as tmp:
             root = self._cache(tmp, "1.0.1", "1.0.2")
@@ -163,7 +163,7 @@ class TestRunningIsNotInstalled(unittest.TestCase):
     def test_an_older_sibling_is_not_a_reason_to_say_anything(self):
         import tempfile
 
-        from claude_bestpractice import upgrade
+        from vibecode_bestway import upgrade
 
         with tempfile.TemporaryDirectory() as tmp:
             root = self._cache(tmp, "1.0.1", "1.0.0")
@@ -175,7 +175,7 @@ class TestRunningIsNotInstalled(unittest.TestCase):
         the founder most needs to hear that they are running old code."""
         import tempfile
 
-        from claude_bestpractice import upgrade
+        from vibecode_bestway import upgrade
 
         with tempfile.TemporaryDirectory() as tmp:
             root = self._cache(tmp, "1.0.9", "1.0.10")
@@ -184,7 +184,7 @@ class TestRunningIsNotInstalled(unittest.TestCase):
     def test_an_orphan_marker_is_believed(self):
         import tempfile
 
-        from claude_bestpractice import upgrade
+        from vibecode_bestway import upgrade
 
         with tempfile.TemporaryDirectory() as tmp:
             root = self._cache(tmp, "1.0.1")
@@ -197,28 +197,28 @@ class TestRunningIsNotInstalled(unittest.TestCase):
         the directory is found by looking for the manifest the CLI unpacks beside it."""
         import tempfile
 
-        from claude_bestpractice import upgrade
+        from vibecode_bestway import upgrade
 
         with tempfile.TemporaryDirectory() as tmp:
             root = self._cache(tmp, "1.0.1")
             (root / ".claude-plugin").mkdir()
             (root / ".claude-plugin" / "plugin.json").write_text("{}", encoding="utf-8")
-            deep = root / "lib" / "claude_bestpractice" / "upgrade.py"
+            deep = root / "lib" / "vibecode_bestway" / "upgrade.py"
             deep.parent.mkdir(parents=True)
             deep.write_text("", encoding="utf-8")
             self.assertEqual(upgrade.install_root(deep), root)
 
     def test_a_development_checkout_says_nothing(self):
         """`make check` runs from a clone, where there is no version directory at all."""
-        from claude_bestpractice import upgrade
+        from vibecode_bestway import upgrade
 
         self.assertEqual(upgrade.stale_line(), "")
 
     def test_the_update_command_is_the_qualified_one(self):
         """The short form fails with `Plugin not found` while the plugin is installed."""
-        from claude_bestpractice import upgrade
+        from vibecode_bestway import upgrade
 
-        self.assertEqual("claude plugin update bestpractice@claude-bestpractice",
+        self.assertEqual("claude plugin update vibecode-bestway@vibecode-bestway",
                          upgrade.update_command())
 
 
@@ -253,7 +253,7 @@ class _clone:
 
 
 def _bump(repo: Path, version: str) -> None:
-    init = repo / "plugin" / "lib" / "claude_bestpractice" / "__init__.py"
+    init = repo / "plugin" / "lib" / "vibecode_bestway" / "__init__.py"
     manifest = repo / "plugin" / ".claude-plugin" / "plugin.json"
     import re
 
@@ -285,7 +285,7 @@ class TestACopyOutsideTheCacheIsStillTold(unittest.TestCase):
     """
 
     def cache(self, *versions: str) -> Path:
-        home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-home-"))
+        home = Path(tempfile.mkdtemp(prefix="vibecode-bestway-home-"))
         self.addCleanup(hostos.remove_tree, home)
         for version in versions:
             (home / upgrade.CACHE / "someone" / PLUGIN / version).mkdir(
@@ -303,16 +303,16 @@ class TestACopyOutsideTheCacheIsStillTold(unittest.TestCase):
         self.assertEqual("99.1.0", upgrade.newer_in_the_cache(self.cache("99.0.0", "99.1.0")))
 
     def test_the_name_from_before_the_rename_is_not_ours_any_more(self):
-        """The CLI unpacks nothing past 1.73.0 under `claude-bestpractice/`. A version found
+        """The CLI unpacks nothing past 1.73.0 under `vibecode-bestway/`. A version found
         there belongs to some other install, not to a newer copy of this plugin."""
-        home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-home-"))
+        home = Path(tempfile.mkdtemp(prefix="vibecode-bestway-home-"))
         self.addCleanup(hostos.remove_tree, home)
-        (home / upgrade.CACHE / "claude-bestpractice" / "claude-bestpractice" / "99.0.0").mkdir(
+        (home / upgrade.CACHE / "vibecode-bestway" / "vibecode-bestway" / "99.0.0").mkdir(
             parents=True)
         self.assertIsNone(upgrade.newer_in_the_cache(home))
 
     def test_another_plugin_is_not_ours(self):
-        home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-home-"))
+        home = Path(tempfile.mkdtemp(prefix="vibecode-bestway-home-"))
         self.addCleanup(hostos.remove_tree, home)
         (home / upgrade.CACHE / "someone" / "other-plugin" / "99.0.0").mkdir(parents=True)
         self.assertIsNone(upgrade.newer_in_the_cache(home))
@@ -342,7 +342,7 @@ class TestAnUpdateMidSessionReachesTheSession(RepoCase):
         super().setUp()
         # A HOME per test: the sandbox one is shared for the whole process, so a version
         # unpacked by one test would still be there for the test asserting silence.
-        self.home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-home-"))
+        self.home = Path(tempfile.mkdtemp(prefix="vibecode-bestway-home-"))
         self.addCleanup(hostos.remove_tree, self.home)
 
     def prompt(self, text: str = "почини экспорт CSV, он падает на пустом наборе", **env: str):
@@ -359,7 +359,7 @@ class TestAnUpdateMidSessionReachesTheSession(RepoCase):
          / version).mkdir(parents=True, exist_ok=True)
 
     def notes(self) -> list[str]:
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         return [n.get("text", "") for n in inbox.pending(self.ctx(), sid(self.repo, "s1"))]
 
@@ -385,9 +385,9 @@ class TestAnUpdateMidSessionReachesTheSession(RepoCase):
     def test_a_notice_still_waiting_when_the_plugin_was_reloaded_is_not_delivered(self):
         """Queued at 10:03:58, the founder typed `/reload-plugins` at 10:05:02, and at 10:05:39
         it asked them for it. The hooks of a reloaded chat no longer run from the old copy."""
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
-        old = {upgrade.LOADED_FROM: "/c/market/bestpractice/1.0.0"}
+        old = {upgrade.LOADED_FROM: "/c/market/vibecode-bestway/1.0.0"}
         me = sid(self.repo, "s1")
         for after, sent in (({upgrade.LOADED_FROM: ""}, 0), (old, 1)):
             with self.subTest(sent=sent):

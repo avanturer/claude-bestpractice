@@ -2,8 +2,8 @@
 вообще в lite?». Fuddy runs full, and full stays as it is: «в fuddy мы буквально оставляем все что есть
 сейчас».
 
-Under lite `claude-bp-plan add` makes no card and says the task goes in the agent's brief;
-`claude-bp freeze <card> …` freezes nothing and says why (the merge gate that reads a freeze is off under
+Under lite `vbw-plan add` makes no card and says the task goes in the agent's brief;
+`vbw freeze <card> …` freezes nothing and says why (the merge gate that reads a freeze is off under
 lite). The other
 plan commands still work on cards that exist, since a switch back to full keeps them (decision 0197).
 Under full every output is as it was.
@@ -18,7 +18,7 @@ import sys
 from helpers import BIN
 from test_lite_keeps_the_pipeline_and_drops_the_time_costs import LiteCase
 
-from claude_bestpractice import freeze, plan
+from vibecode_bestway import freeze, plan
 
 SESSION = "S"
 
@@ -47,14 +47,14 @@ class TestPlanAdd(LiteKeepsNoCards):
 
     def test_under_lite_it_makes_no_card_and_says_the_task_goes_in_the_brief(self):
         self.lite()
-        said = self.one_line(self.cli("claude-bp-plan", "add", "Login screen", "--paths", "app/core.py",
+        said = self.one_line(self.cli("vbw-plan", "add", "Login screen", "--paths", "app/core.py",
                                       "--done-when", "it logs in"))
         self.assertEqual([], plan.load_all(self.ctx()))
         self.assertIn("lite", said)
         self.assertIn("brief", said)
 
     def test_under_full_it_makes_the_card_as_before(self):
-        added = self.cli("claude-bp-plan", "add", "Login screen", "--paths", "app/core.py",
+        added = self.cli("vbw-plan", "add", "Login screen", "--paths", "app/core.py",
                          "--done-when", "it logs in")
         self.assertEqual(0, added.returncode, added.stderr)
         cards = plan.load_all(self.ctx())
@@ -66,7 +66,7 @@ class TestPlanAdd(LiteKeepsNoCards):
         self.lite()
         for args in (("show", card.id), ("claim", card.id), ("list",),
                      ("update", card.id, "--done-when", "NEW-MARK"), ("done", card.id)):
-            proc = self.cli("claude-bp-plan", *args)
+            proc = self.cli("vbw-plan", *args)
             self.assertEqual(0, proc.returncode, f"{args}: {proc.stdout}{proc.stderr}")
         kept = plan.find(self.ctx(), card.id)
         self.assertEqual("NEW-MARK", kept.done_when)
@@ -79,17 +79,17 @@ class TestFreeze(LiteKeepsNoCards):
         card = plan.add(self.ctx(), "Made under full")
         self.lite()
         self.write("tests/test_new.py", "def test_new():\n    assert False\n")
-        said = self.one_line(self.cli("claude-bp", "freeze", card.id, "tests/test_new.py"))
+        said = self.one_line(self.cli("vbw", "freeze", card.id, "tests/test_new.py"))
         self.assertIn("lite", said)
         self.assertIn("merge gate", said)
         self.assertEqual([], list(freeze.kept_files(self.ctx())))
 
     def test_under_lite_a_card_that_does_not_exist_is_no_refusal(self):
         self.lite()
-        self.one_line(self.cli("claude-bp", "freeze", "0099", "tests/test_new.py"))
+        self.one_line(self.cli("vbw", "freeze", "0099", "tests/test_new.py"))
 
     def test_under_full_a_freeze_of_no_open_card_is_refused_as_before(self):
-        proc = self.cli("claude-bp", "freeze", "0099", "tests/test_new.py")
+        proc = self.cli("vbw", "freeze", "0099", "tests/test_new.py")
         self.assertEqual(1, proc.returncode, proc.stdout)
         self.assertEqual("no open card 0099 is on the board. A freeze belongs to the card whose "
-                         "tests it holds: `claude-bp-plan list` names them.\n", proc.stderr)
+                         "tests it holds: `vbw-plan list` names them.\n", proc.stderr)

@@ -18,7 +18,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from claude_bestpractice import MIN_PYTHON
+from vibecode_bestway import MIN_PYTHON
 
 REPO = Path(__file__).resolve().parent.parent
 DECISIONS = REPO / ".claude" / "decisions"

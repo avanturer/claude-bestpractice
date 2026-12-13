@@ -1,6 +1,6 @@
 ---
 title: An agent's brief carries no project rules and no git -C advice, and under lite the built-in Explore and Plan are not given the founder's words
-paths: plugin/bin/subagent-brief,plugin/lib/claude_bestpractice/subagents.py
+paths: plugin/bin/subagent-brief,plugin/lib/vibecode_bestway/subagents.py
 date: 2026-12-06
 ---
 

@@ -12,7 +12,7 @@ import sys
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import board, migrate, plan, sessions
+from vibecode_bestway import board, migrate, plan, sessions
 
 TITLE = ("Card text truncated mid-word where implementers found the DONE WHEN cut off through the "
          "same driver path worktree and still running there while the design chat repeated it at "
@@ -32,7 +32,7 @@ class WholeTextCase(RepoCase):
                 self.assertTrue(text[n - 1] != " " and text[n] != " ", (n, text[:n]))
 
     def run_cli(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw-plan"), *args],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=120)
 
     def assertShownAtAWord(self, view: str, whole: str):

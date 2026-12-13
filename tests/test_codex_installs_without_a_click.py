@@ -20,7 +20,7 @@ from unittest import mock
 from helpers import FAKE_CODEX_CONFIG, REPO_ROOT
 from test_codex_gates_answer_as_codex_reads import CodexCase
 
-from claude_bestpractice import codexinstall, codextrust, hostos, selfupdate
+from vibecode_bestway import codexinstall, codextrust, hostos, selfupdate
 
 FAKE_CODEX = r'''#!{python}
 import json, sys
@@ -44,21 +44,21 @@ elif args[:2] == ["plugin", "remove"]:
     (here / "installed.json").write_text("[]", encoding="utf-8")
     print(json.dumps({"pluginId": args[2]}))
 elif args[:3] == ["plugin", "marketplace", "add"] and (here / "added-elsewhere").exists():
-    sys.stderr.write("Error: marketplace 'claude-bestpractice' is already added from a different source; "
+    sys.stderr.write("Error: marketplace 'vibecode-bestway' is already added from a different source; "
                      "remove it before adding this source\n")
     sys.exit(1)
 elif args[:2] == ["plugin", "marketplace"]:
-    print(json.dumps({"marketplaceName": "claude-bestpractice", "alreadyAdded": False}))
+    print(json.dumps({"marketplaceName": "vibecode-bestway", "alreadyAdded": False}))
 elif args[:1] == ["app-server"]:
     serve(lambda method, params: {"data": [{"cwd": c, "hooks": [
-        {"key": "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0",
+        {"key": "vibecode-bestway@vibecode-bestway:hooks/codex.json:stop:0:0",
          "currentHash": "sha256:bbb", "trustStatus": "untrusted"}]} for c in params["cwds"]]}
           if method == "hooks/list" else None, here / "config.toml")
 else:
     sys.exit(2)
 '''
 
-HOOK_KEY = "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0"
+HOOK_KEY = "vibecode-bestway@vibecode-bestway:hooks/codex.json:stop:0:0"
 FOUNDERS = {"model": "gpt-6.3-astra", "model_reasoning_effort": "high", "approval_policy": "never",
             "features": {"code_mode": True}, "windows": {"sandbox": "elevated"}, "notify": ["app"]}
 
@@ -96,7 +96,7 @@ class CodexInstallCase(unittest.TestCase):
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
     def sync(self, **kw) -> dict:
-        return codexinstall.sync([self.repo], origin="avanturer/claude-bestpractice", home=self.home,
+        return codexinstall.sync([self.repo], origin="avanturer/vibecode-bestway", home=self.home,
                                  timeout=30, **kw)
 
 
@@ -106,14 +106,14 @@ class TestInstallPutsThePluginIntoCodex(CodexInstallCase):
 
         self.assertTrue(done["ok"], done["said"])
         cli = [call for call in self.calls() if call[0] == "plugin"]
-        self.assertEqual([["plugin", "marketplace", "add", "avanturer/claude-bestpractice", "--json"],
-                          ["plugin", "add", "bestpractice@claude-bestpractice", "--json"]], cli)
+        self.assertEqual([["plugin", "marketplace", "add", "avanturer/vibecode-bestway", "--json"],
+                          ["plugin", "add", "vibecode-bestway@vibecode-bestway", "--json"]], cli)
         held = self.config()
         self.assertEqual({"trusted_hash": "sha256:bbb"}, held["hooks"]["state"][HOOK_KEY])
         self.assertEqual("trusted", held["projects"][codextrust.project_key(self.repo)]["trust_level"])
 
     def test_an_install_whose_marketplace_add_fails_does_not_report_ok(self):
-        """Card 0294, live on Windows: `claude-bp codex install --source <clone>` over a marketplace
+        """Card 0294, live on Windows: `vbw codex install --source <clone>` over a marketplace
         Codex holds from another source printed Codex's refusal and reported ok."""
         (self.bin / "added-elsewhere").write_text("")
 
@@ -192,8 +192,8 @@ class TestTheOwnedKeysAreHeld(CodexInstallCase):
         self.assertNotIn("sandbox_mode", after)
         self.assertEqual({}, after.get("hooks", {}).get("state", {}))
         self.assertEqual({codextrust.project_key(trusted_before): {"trust_level": "trusted"}}, after["projects"])
-        self.assertIn(["plugin", "remove", "bestpractice@claude-bestpractice", "--json"], self.calls())
-        self.assertIn(["plugin", "marketplace", "remove", "claude-bestpractice", "--json"], self.calls())
+        self.assertIn(["plugin", "remove", "vibecode-bestway@vibecode-bestway", "--json"], self.calls())
+        self.assertIn(["plugin", "marketplace", "remove", "vibecode-bestway", "--json"], self.calls())
 
     def test_after_remove_only_an_explicit_install_applies_them_again(self):
         self.sync()
@@ -259,7 +259,7 @@ class TestASessionStartRunsItDetachedOncePerVersion(CodexInstallCase):
 
 class TestAKeyPutBackIsSaidAtTheNextStart(CodexCase):
     """Card 0312, live 13.12: a hand edit of approval_policy was written back and the line saying so
-    was kept as housekeeping for `claude-bp status`, so neither the founder nor the model saw it."""
+    was kept as housekeeping for `vbw status`, so neither the founder nor the model saw it."""
 
     def test_the_put_back_line_reaches_the_next_session_once_and_the_rest_stays_housekeeping(self):
         codex_home = self.tmp / "codex home"
@@ -268,7 +268,7 @@ class TestAKeyPutBackIsSaidAtTheNextStart(CodexCase):
                                            [("approval_policy", "never")], codex_home.parent)[-1]
         (codex_home / codexinstall.STATE).write_text(json.dumps({
             "version": "3.8.4", "ok": True, "finished_at": 1.0, "told": False,
-            "said": ["codex: plugin add bestpractice@claude-bestpractice -> ok", put_back]}), encoding="utf-8")
+            "said": ["codex: plugin add vibecode-bestway@vibecode-bestway -> ok", put_back]}), encoding="utf-8")
         env = mock.patch.dict(os.environ, {"CODEX_HOME": str(codex_home), codexinstall.NO_CODEX_INSTALL: "1"})
         env.start()
         self.addCleanup(env.stop)
@@ -282,26 +282,26 @@ class TestAKeyPutBackIsSaidAtTheNextStart(CodexCase):
 
 
 class TestStatusSaysWhatIsInstalled(CodexInstallCase):
-    def claude_bp(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(REPO_ROOT / "plugin" / "bin" / "claude-bp"), *args],
+    def vbw(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(REPO_ROOT / "plugin" / "bin" / "vbw"), *args],
                               capture_output=True, text=True, timeout=120, cwd=self.root,
                               env={**os.environ, "HOME": str(self.home)})
 
     def test_status_names_the_plugin_the_agents_and_the_held_keys(self):
         codexinstall.run([self.repo], home=self.home, origin="x")
 
-        proc = self.claude_bp("codex", "status")
+        proc = self.vbw("codex", "status")
 
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
-        self.assertIn("bestpractice@claude-bestpractice 3.7.0 installed, enabled", proc.stdout)
+        self.assertIn("vibecode-bestway@vibecode-bestway 3.7.0 installed, enabled", proc.stdout)
         self.assertIn("implementer", proc.stdout)
         self.assertIn('approvals_reviewer="auto_review"', proc.stdout)
 
     def test_status_before_any_install_says_nothing_is_there(self):
-        proc = self.claude_bp("codex", "status")
+        proc = self.vbw("codex", "status")
 
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
-        self.assertIn("bestpractice@claude-bestpractice not installed", proc.stdout)
+        self.assertIn("vibecode-bestway@vibecode-bestway not installed", proc.stdout)
         self.assertIn("none of ours", proc.stdout)
 
 
@@ -322,7 +322,7 @@ def status():
     held = config().get("hooks", {}).get("state", {}).get(HOOK, {})
     return "trusted" if held.get("trusted_hash") == current() else "modified"
 
-HOOK = "bestpractice@claude-bestpractice:hooks/codex.json:stop:0:0"
+HOOK = "vibecode-bestway@vibecode-bestway:hooks/codex.json:stop:0:0"
 if args[:3] == ["plugin", "marketplace", "upgrade"] and (here / "upgrade-fails").exists():
     sys.stderr.write((here / "upgrade-fails").read_text())
     sys.exit(1)
@@ -353,7 +353,7 @@ sandbox_mode = "workspace-write"
 source_type = "local"
 source = '\\?\C:\Users\hedge\.codex\.tmp\bundled-marketplaces\openai-bundled'
 
-[marketplaces.claude-bestpractice]
+[marketplaces.vibecode-bestway]
 source_type = "local"
 source = '\\?\C:\Users\hedge\AppData\Local\Temp\bp-e2e\plugin-src'
 '''
@@ -382,7 +382,7 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
             selfupdate.NO_SELF_UPDATE: "", codexinstall.NO_CODEX_INSTALL: ""})
         env.start()
         self.addCleanup(env.stop)
-        codexinstall.run([self.repo], home=self.home, origin="avanturer/claude-bestpractice")
+        codexinstall.run([self.repo], home=self.home, origin="avanturer/vibecode-bestway")
         self.assertEqual({"trusted_hash": "sha256:3.7.0"}, self.trusted())
         (self.bin / "market.txt").write_text("3.8.0")
 
@@ -394,7 +394,7 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
 
         cli = [call[:3] for call in self.calls() if call[0] == "plugin"]
         upgraded = cli.index(["plugin", "marketplace", "upgrade"])
-        self.assertIn(["plugin", "add", "bestpractice@claude-bestpractice"], cli[upgraded:])
+        self.assertIn(["plugin", "add", "vibecode-bestway@vibecode-bestway"], cli[upgraded:])
         self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
         self.assertTrue((self.root / "claude-calls").exists(), "Claude Code's half ran in the same run")
         self.assertIn("codex: ok", selfupdate.summary(self.home))
@@ -410,19 +410,19 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
 
         cli = [call[:3] for call in self.calls()[before:] if call[0] == "plugin"]
         self.assertNotIn(["plugin", "marketplace", "add"], cli)
-        self.assertIn(["plugin", "add", "bestpractice@claude-bestpractice"], cli)
+        self.assertIn(["plugin", "add", "vibecode-bestway@vibecode-bestway"], cli)
         self.assertEqual({"trusted_hash": "sha256:3.8.0"}, self.trusted())
 
     def test_a_marketplace_whose_fetch_failed_is_not_ok(self):
         """Card 0303: only a marketplace Codex says is not a Git one may fail its upgrade and the
         run still read as ok; a Git marketplace whose fetch failed left the old version."""
         (self.bin / "upgrade-fails").write_text(
-            "Failed to upgrade marketplace `claude-bestpractice`: failed to fetch: network down\n"
+            "Failed to upgrade marketplace `vibecode-bestway`: failed to fetch: network down\n"
             "Error: 1 upgrade failure(s) occurred.\n")
         self.assertFalse(self.sync(upgrade=True)["ok"])
         # Codex 0.177.4 for a marketplace added from a local path (core-plugins manager.rs).
         (self.bin / "upgrade-fails").write_text(
-            "Error: marketplace `claude-bestpractice` is not configured as a Git marketplace\n")
+            "Error: marketplace `vibecode-bestway` is not configured as a Git marketplace\n")
         self.assertTrue(self.sync(upgrade=True)["ok"])
 
     def test_a_failed_add_still_leaves_what_is_installed_trusted(self):

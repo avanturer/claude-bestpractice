@@ -15,7 +15,7 @@ from pathlib import Path
 
 import helpers  # noqa: F401  (puts the plugin's library on the path)
 
-from claude_bestpractice import hostos
+from vibecode_bestway import hostos
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -31,7 +31,7 @@ class TestReplayIfGates(unittest.TestCase):
         self.repo = Path(tempfile.mkdtemp())
         self.addCleanup(hostos.remove_tree, self.repo)
         shutil.copy(ROOT / "Makefile", self.repo / "Makefile")
-        for rel in ("plugin/bin/pre-tool", "plugin/lib/claude_bestpractice/hostos.py",
+        for rel in ("plugin/bin/pre-tool", "plugin/lib/vibecode_bestway/hostos.py",
                     "tests/test_x.py", "README.md"):
             (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / rel).write_text("x\n")
@@ -55,7 +55,7 @@ class TestReplayIfGates(unittest.TestCase):
 
     def test_any_library_module_replays(self) -> None:
         # hostos is no parser, yet guarded_state_named resolves every path through it.
-        (self.repo / "plugin/lib/claude_bestpractice/hostos.py").write_text("y\n")
+        (self.repo / "plugin/lib/vibecode_bestway/hostos.py").write_text("y\n")
         self.assertIn("tools/replay.py", self._target())
 
     def test_pre_tool_replays(self) -> None:

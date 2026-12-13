@@ -5,8 +5,8 @@ The version string is not a label on this project, it is the update key, and tha
 found by executing the CLI rather than by reading it. `claude plugin update` compares the
 installed version against the marketplace's and stops there:
 
-    $ claude plugin update claude-bestpractice@claude-bestpractice
-    claude-bestpractice is already at the latest version (1.0.0).
+    $ claude plugin update vibecode-bestway@vibecode-bestway
+    vibecode-bestway is already at the latest version (1.0.0).
 
 Twenty-one commits of fixes sat behind that line. The code was never fetched, the
 founder's install was frozen at whatever `1.0.0` meant on the day they installed it, and
@@ -35,8 +35,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "plugin" / "lib"))
+from vibecode_bestway import formerly  # noqa: E402
+
 SHIPPED = "plugin/"
-VERSION_FILE = "plugin/lib/claude_bestpractice/__init__.py"
+VERSION_FILE = "plugin/lib/vibecode_bestway/__init__.py"
+# Where a base made before the rename keeps it.
+_VERSION_FILE_BEFORE = f"plugin/lib/{formerly.PACKAGE}/__init__.py"
 VERSION_RE = re.compile(r'__version__\s*=\s*"([^"]+)"')
 
 
@@ -68,6 +73,8 @@ def _default_branch() -> str | None:
 
 def _version_at(ref: str) -> str | None:
     code, out = _git("show", f"{ref}:{VERSION_FILE}")
+    if code != 0:
+        code, out = _git("show", f"{ref}:{_VERSION_FILE_BEFORE}")
     if code != 0:
         return None
     match = VERSION_RE.search(out)

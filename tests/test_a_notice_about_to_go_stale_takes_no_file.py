@@ -12,7 +12,7 @@ from unittest import mock
 
 from helpers import RepoCase
 
-from claude_bestpractice import inbox
+from vibecode_bestway import inbox
 
 
 class TestANoticeAboutToGoStaleTakesNoFile(RepoCase):

@@ -12,7 +12,7 @@ from __future__ import annotations
 from helpers import RepoCase
 import test_an_exclude_rule_is_fixed_where_the_plugin_says as frozen
 
-from claude_bestpractice import ci, sessions, store
+from vibecode_bestway import ci, sessions, store
 
 
 class TestTheGitDirectoryKeepsItsGuards(RepoCase):

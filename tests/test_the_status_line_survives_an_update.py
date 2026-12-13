@@ -1,7 +1,7 @@
 """Card 0154, issue #492: the status line the plugin installs survives a plugin update.
 
-`claude-bp statusline --install` wrote the path of the copy it ran from, and the CLI unpacks each
-version into its own directory, `~/.claude/plugins/cache/<marketplace>/bestpractice/<version>/`.
+`vbw statusline --install` wrote the path of the copy it ran from, and the CLI unpacks each
+version into its own directory, `~/.claude/plugins/cache/<marketplace>/vibecode-bestway/<version>/`.
 Nothing rewrote the command when a newer version came, and once the CLI's cleanup deleted the old
 directory the status line showed nothing, silently, and with it went the only route by which a
 session learns what the account has left. So the command names the plugin's directory and runs
@@ -24,14 +24,14 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import hostos, limits
+from vibecode_bestway import hostos, limits
 
 PAYLOAD = json.dumps({"model": {"display_name": "Opus"}})
 
 
 def clean_env(home: Path) -> dict:
     env = {key: value for key, value in os.environ.items()
-           if key not in ("CLAUDE_BESTPRACTICE_LOADED_FROM", "CLAUDE_PLUGIN_ROOT")}
+           if key not in ("VIBECODE_BESTWAY_LOADED_FROM", "CLAUDE_PLUGIN_ROOT")}
     return {**env, "HOME": str(home)}
 
 
@@ -43,7 +43,7 @@ def show(command: str, home: Path, cwd: Path) -> subprocess.CompletedProcess:
 
 def fake_copy(plugin_dir: Path, version: str, orphaned: bool = False) -> Path:
     """A version directory whose status line says which version it is."""
-    script = plugin_dir / version / "bin" / "claude-bp-statusline"
+    script = plugin_dir / version / "bin" / "vbw-statusline"
     script.parent.mkdir(parents=True)
     script.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
     script.chmod(0o755)
@@ -58,11 +58,11 @@ class TheInstalledCommandNamesNoVersion(unittest.TestCase):
     def test_an_update_and_the_old_copys_cleanup_leave_it_showing(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp) / "Jane Doe"
-            plugin_dir = home / ".claude" / "plugins" / "cache" / "claude-bestpractice" / "bestpractice"
+            plugin_dir = home / ".claude" / "plugins" / "cache" / "vibecode-bestway" / "vibecode-bestway"
             old = plugin_dir / "2.29.9"
             shutil.copytree(BIN.parent, old, ignore=shutil.ignore_patterns("__pycache__"))
             installed = subprocess.run(
-                [sys.executable, str(old / "bin" / "claude-bp"), "statusline", "--install"],
+                [sys.executable, str(old / "bin" / "vbw"), "statusline", "--install"],
                 capture_output=True, text=True, cwd=tmp, env=clean_env(home), timeout=120)
             self.assertEqual(0, installed.returncode, installed.stdout + installed.stderr)
             command = json.loads((home / ".claude" / "settings.json").read_text(
@@ -82,7 +82,7 @@ class TheInstalledCommandNamesNoVersion(unittest.TestCase):
     def test_a_copy_the_cli_left_behind_is_not_the_one_run(self):
         """A downgrade marks the newer copy orphaned: running it would undo the founder's choice."""
         with tempfile.TemporaryDirectory() as tmp:
-            plugin_dir = Path(tmp) / "bestpractice"
+            plugin_dir = Path(tmp) / "vibecode-bestway"
             current = fake_copy(plugin_dir, "2.29.8")
             fake_copy(plugin_dir, "2.29.9", orphaned=True)
             command = limits.command(current)
@@ -92,7 +92,7 @@ class TheInstalledCommandNamesNoVersion(unittest.TestCase):
     def test_a_checkout_is_named_as_it_is(self):
         """`install.sh` runs from a git checkout, which no update deletes; this one is cloned
         into a directory named as the plugin, so only its `plugin/` tells it from a version."""
-        script = Path("/home/Jane Doe/src/bestpractice/plugin/bin/claude-bp-statusline")
+        script = Path("/home/Jane Doe/src/vibecode-bestway/plugin/bin/vbw-statusline")
         self.assertEqual(shlex.quote(str(script)), limits.command(script))
 
 
@@ -103,8 +103,8 @@ class AStatusLinePinnedToAVersionIsUnpinned(RepoCase):
         super().setUp()
         self.home = self.tmp / "Jane Doe"
         (self.home / ".claude").mkdir(parents=True)
-        self.plugin_dir = (self.home / ".claude" / "plugins" / "cache" / "claude-bestpractice"
-                           / "bestpractice")
+        self.plugin_dir = (self.home / ".claude" / "plugins" / "cache" / "vibecode-bestway"
+                           / "vibecode-bestway")
         fake_copy(self.plugin_dir, "2.29.10")
         self.settings = self.home / ".claude" / "settings.json"
 
@@ -125,7 +125,7 @@ class AStatusLinePinnedToAVersionIsUnpinned(RepoCase):
 
     def gone(self) -> str:
         """The path 2.29.9 wrote, its directory already deleted by the CLI's cleanup."""
-        return str(self.plugin_dir / "2.29.9" / "bin" / "claude-bp-statusline")
+        return str(self.plugin_dir / "2.29.9" / "bin" / "vbw-statusline")
 
     def test_the_next_session_start_unpins_it_after_its_copy_is_gone(self):
         command = self.start_with(shlex.quote(self.gone()))
@@ -143,7 +143,7 @@ class AStatusLinePinnedToAVersionIsUnpinned(RepoCase):
         self.assertEqual(theirs, self.start_with(theirs))
 
     def test_one_from_a_checkout_is_left_alone(self):
-        checkout = shlex.quote(str(self.tmp / "src" / "plugin" / "bin" / "claude-bp-statusline"))
+        checkout = shlex.quote(str(self.tmp / "src" / "plugin" / "bin" / "vbw-statusline"))
         self.assertEqual(checkout, self.start_with(checkout))
 
 

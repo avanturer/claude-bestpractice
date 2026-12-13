@@ -1,6 +1,6 @@
 ---
 title: A session that removes the tree it stands in is told the way out
-paths: plugin/bin/pre-tool, plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/worktree.py
+paths: plugin/bin/pre-tool, plugin/bin/evidence-gate, plugin/lib/vibecode_bestway/worktree.py
 date: 2026-10-16
 ---
 

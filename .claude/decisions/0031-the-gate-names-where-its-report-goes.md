@@ -1,6 +1,6 @@
 ---
 title: The gate names where the report it reads is written, and git never sees it
-paths: plugin/lib/claude_bestpractice/evidence.py, plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/delivery.py
+paths: plugin/lib/vibecode_bestway/evidence.py, plugin/lib/vibecode_bestway/worktree.py, plugin/lib/vibecode_bestway/delivery.py
 date: 2026-10-08
 ---
 

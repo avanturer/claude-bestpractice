@@ -1,6 +1,6 @@
 ---
 title: The Stop gate and the merge refuse only what was right when measured, and keep the board without a refusal
-paths: plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/mergecheck.py, plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/delivery.py, plugin/lib/claude_bestpractice/options.py
+paths: plugin/bin/evidence-gate, plugin/lib/vibecode_bestway/mergecheck.py, plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/delivery.py, plugin/lib/vibecode_bestway/options.py
 date: 2026-11-30
 supersedes: 0036, 0055
 ---

@@ -54,7 +54,7 @@ def lines_claude_code_refuses(tree: str, main: str) -> tuple[str, ...]:
         "make ci-secrets; echo rc=$?; git log --oneline -2; git status --short",
         # $(...): 13 and 20; the git common dir is reached through one.
         f"cd '{tree}' && test -f \"$(git rev-parse --git-path MERGE_HEAD)\" && echo merging",
-        "ls $(git rev-parse --git-common-dir)/claude-bestpractice/ | head -50",
+        "ls $(git rev-parse --git-common-dir)/vibecode-bestway/ | head -50",
         f"cd '{tree}' && for b in $(git branch -a --format='%(refname:short)' | grep -v worktree); "
         "do git grep -l \"D4\" $b -- docs/plan.md 2>/dev/null; done | head",
         # A loop over literal words: 16.
@@ -101,7 +101,7 @@ class AnIsolatedAgentCase(RepoCase):
         """What the plugin's gate said to the agent's Bash call, and its reason, the call as
         Claude Code makes it for an agent isolated in `self.tree`."""
         proc = self.run_hook("pre-tool", {
-            "session_id": "s1", "agent_id": AGENT, "agent_type": "bestpractice:implementer",
+            "session_id": "s1", "agent_id": AGENT, "agent_type": "vibecode-bestway:implementer",
             "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
         }, cwd=self.tree)
         self.assertEqual(0, proc.returncode, proc.stderr)

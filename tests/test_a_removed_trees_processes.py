@@ -15,7 +15,7 @@ from unittest import mock
 
 from helpers import RepoCase
 
-from claude_bestpractice import worktree
+from vibecode_bestway import worktree
 
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(300)"]
 DEAF = [sys.executable, "-c",

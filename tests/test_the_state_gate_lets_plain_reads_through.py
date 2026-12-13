@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from helpers import RepoCase, gate_module
 
-STATE = ".git/claude-bestpractice"
-CONFIG = ".claude/claude-bestpractice/config.json"
+STATE = ".git/vibecode-bestway"
+CONFIG = ".claude/vibecode-bestway/config.json"
 
 
 class StateGateCase(RepoCase):

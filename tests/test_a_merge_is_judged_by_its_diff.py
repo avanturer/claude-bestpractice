@@ -28,10 +28,10 @@ from unittest import mock
 from helpers import BIN, add_origin, another_clone, git, queued, stub_program
 from test_a_merge_takes_the_pushed_commit import MERGE, MergeCase
 
-from claude_bestpractice import ci, config, evidence, mergecheck, pullrequest, sqlscan, store
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import ci, config, evidence, mergecheck, pullrequest, sqlscan, store
+from vibecode_bestway.gitctx import resolve
 
-REVIEWER = "bestpractice:independent-reviewer"
+REVIEWER = "vibecode-bestway:independent-reviewer"
 
 
 def verdict_in(text: str) -> int | None:
@@ -105,10 +105,10 @@ class DiffCase(MergeCase):
 
     def delta_files(self, brief: str) -> set[str]:
         """The files the command a delta brief hands its reviewer shows a change in, run as the
-        reviewer runs it: in this tree, `claude-bp` being the plugin's own (card 0209)."""
-        found = re.search(r"`claude-bp (diff-since [^`]*)`", brief)
+        reviewer runs it: in this tree, `vbw` being the plugin's own (card 0209)."""
+        found = re.search(r"`vbw (diff-since [^`]*)`", brief)
         self.assertIsNotNone(found, brief)
-        shown = subprocess.run([sys.executable, str(BIN / "claude-bp"), *found.group(1).split()],
+        shown = subprocess.run([sys.executable, str(BIN / "vbw"), *found.group(1).split()],
                                cwd=self.repo, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, shown.returncode, shown.stderr)
         return set(re.findall(r"(?m)^diff --git a/(\S+) b/", shown.stdout))
@@ -266,7 +266,7 @@ class TestHeavyRunsAreOnePerMachine(DiffCase):
     def run_one(self, *command: str) -> subprocess.Popen:
         env = {**os.environ, "XDG_CACHE_HOME": str(self.tmp / "cache")}
         return subprocess.Popen(
-            [sys.executable, str(BIN / "claude-bp-ci"), ci.ONE_AT_A_TIME, "--", *command],
+            [sys.executable, str(BIN / "vbw-ci"), ci.ONE_AT_A_TIME, "--", *command],
             cwd=str(self.repo), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True)
 
@@ -415,7 +415,7 @@ class TestTheRouteIsReadOffTheDiff(DiffCase):
 
 
 class TestTheReviewersVerdictHoldsTheMerge(DiffCase):
-    """Issue #426. `claude-bp status` said "ready to merge" while the `independent-reviewer` had
+    """Issue #426. `vbw status` said "ready to merge" while the `independent-reviewer` had
     come back blocking four times on the same branch (5, 3, 2, 1 blocking): only its start was
     recorded, and its `VERDICT:` line was read nowhere."""
 
@@ -736,7 +736,7 @@ class TestAReReviewReadsOnlyWhatChanged(DiffCase):
         """The review section goes first and the fence cuts last: a section of ~3k pushed out
         the founder's newest message and the card. Its room is added to the brief's, and
         the whole stays within what Claude Code keeps of a hook's context."""
-        from claude_bestpractice import hookio
+        from vibecode_bestway import hookio
 
         docs = {f"docs/page_{n:03d}.md": f"page {n}\n" for n in range(300)}
         self.ready({"src/big.py": self.BIG, **docs})
@@ -753,7 +753,7 @@ class TestAReReviewReadsOnlyWhatChanged(DiffCase):
         self.write(".claude/rules/product.md", "# Product\n\n## Non-goals\n" + "".join(
             f"- **Not thing {n}.** A sentence that says why this is not done here.\n"
             for n in range(40)))
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.assertGreater(len(knowledge.subagent_brief(self.ctx(), 1_700)), 1_500,
                            "the fixture proves nothing")
@@ -790,7 +790,7 @@ class TestOnlyTheMergeGateTellsASessionHowToReview(unittest.TestCase):
             self.assertIn(f'"{line}"', text)
 
     ASKING = re.compile(
-        r"(?i)spawn\W+(?:the\W+|an\W+|a\W+)?\W*`?(?:bestpractice:)?independent-reviewer")
+        r"(?i)spawn\W+(?:the\W+|an\W+|a\W+)?\W*`?(?:vibecode-bestway:)?independent-reviewer")
 
     def asking_in(self, path) -> list[str]:
         """Where `path` holds a string that asks for a reviewer, outside `_how_to_review`."""

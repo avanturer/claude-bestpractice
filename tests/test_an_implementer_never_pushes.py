@@ -15,7 +15,7 @@ import json
 
 from helpers import RepoCase, add_origin, git
 
-REFUSAL = "claude-bestpractice: an implementer does not push."
+REFUSAL = "vibecode-bestway: an implementer does not push."
 BRANCH = "feat/login-by-code"
 
 
@@ -56,7 +56,7 @@ class PushCase(RepoCase):
 
 class TestAnImplementersPushIsRefused(PushCase):
     def test_a_push_of_its_branch_is_refused_with_the_way_on(self):
-        proc = self.pre_tool(f"git push -u origin {BRANCH}", "bestpractice:implementer")
+        proc = self.pre_tool(f"git push -u origin {BRANCH}", "vibecode-bestway:implementer")
         self.assertEqual("deny", self.decision(proc), proc.stdout)
         reason = self.hook_reason(proc)
         self.assertIn(REFUSAL, reason)
@@ -68,7 +68,7 @@ class TestAnImplementersPushIsRefused(PushCase):
                         f"git -C {self.repo} push --force-with-lease origin {BRANCH}",
                         "git add -A && git commit -qm wip && git push"):
             with self.subTest(command=command):
-                self.assertIn(REFUSAL, self.hook_reason(self.pre_tool(command, "bestpractice:implementer")))
+                self.assertIn(REFUSAL, self.hook_reason(self.pre_tool(command, "vibecode-bestway:implementer")))
 
     def test_the_role_is_read_after_its_plugin(self):
         self.assertIn(REFUSAL, self.hook_reason(self.pre_tool("git push", "implementer")))
@@ -81,8 +81,8 @@ class TestOthersPushAsBefore(PushCase):
         self.assertNotEqual("deny", self.decision(proc), proc.stdout)
 
     def test_another_agent_is_not_refused_by_this_rule(self):
-        for kind in ("bestpractice:planner", "bestpractice:independent-reviewer", "general-purpose",
-                     "Explore", "bestpractice:implementer-helper", "my-implementer"):
+        for kind in ("vibecode-bestway:planner", "vibecode-bestway:independent-reviewer", "general-purpose",
+                     "Explore", "vibecode-bestway:implementer-helper", "my-implementer"):
             with self.subTest(kind=kind):
                 proc = self.pre_tool(f"git push -u origin {BRANCH}", kind)
                 self.assertNotIn(REFUSAL, self.hook_reason(proc))
@@ -94,5 +94,5 @@ class TestAnImplementersOtherGitIsNotRefused(PushCase):
                         "git log --oneline --grep push", "echo push",
                         "git rev-parse HEAD && git branch --show-current"):
             with self.subTest(command=command):
-                proc = self.pre_tool(command, "bestpractice:implementer")
+                proc = self.pre_tool(command, "vibecode-bestway:implementer")
                 self.assertNotIn(REFUSAL, self.hook_reason(proc))

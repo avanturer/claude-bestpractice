@@ -1,6 +1,6 @@
 ---
 title: A server's tool that writes files is judged as the write it is
-paths: plugin/lib/claude_bestpractice/servers.py, plugin/bin/pre-tool, plugin/hooks/hooks.json
+paths: plugin/lib/vibecode_bestway/servers.py, plugin/bin/pre-tool, plugin/hooks/hooks.json
 date: 2026-10-30
 ---
 

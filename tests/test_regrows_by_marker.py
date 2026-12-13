@@ -23,7 +23,7 @@ import unittest
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import worktree
+from vibecode_bestway import worktree
 
 # What Cargo, pytest, ruff and mypy write, byte for byte up to the comment.
 TAG = ("Signature: 8a477f597d28d172789f06886806bc55\n"

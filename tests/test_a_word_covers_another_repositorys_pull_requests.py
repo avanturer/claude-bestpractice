@@ -11,7 +11,7 @@ from __future__ import annotations
 from helpers import git
 from test_the_word_picked_in_a_dialog import DialogCase, question
 
-from claude_bestpractice import pullrequest
+from vibecode_bestway import pullrequest
 
 LINK = "https://github.com/other/x/pull/{}"
 

@@ -1,6 +1,6 @@
 ---
 title: A fork runs on its session's model, so its spawn is not asked for a tier
-paths: plugin/lib/claude_bestpractice/subagents.py, plugin/bin/pre-tool
+paths: plugin/lib/vibecode_bestway/subagents.py, plugin/bin/pre-tool
 date: 2026-11-06
 ---
 

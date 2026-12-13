@@ -18,7 +18,7 @@ import uuid
 from helpers import sid
 from test_a_chat_is_live_in_the_repository_of_its_project import MERGED, ProjectCase
 
-from claude_bestpractice import claude_process, inbox, sessions
+from vibecode_bestway import claude_process, inbox, sessions
 
 
 class TestAChatOfThisRepositoryIsLiveHere(ProjectCase):
@@ -37,7 +37,7 @@ class TestAChatOfThisRepositoryIsLiveHere(ProjectCase):
         self.assertIn(rec.session_id, self.live())
 
     def test_its_project_is_a_worktree_of_this_clone_outside_it(self):
-        """EnterWorktree, or a sibling tree such as claude-bestpractice-wt-*: one git common dir."""
+        """EnterWorktree, or a sibling tree such as vibecode-bestway-wt-*: one git common dir."""
         tree = self.outside_the_clone("wt-1")
         self.lists(tree)
         in_main = self.registered_in(self.repo)

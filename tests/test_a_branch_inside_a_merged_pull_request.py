@@ -18,7 +18,7 @@ import test_closing_the_work as closing
 from helpers import git
 from test_closing_the_work import TreeCase
 
-from claude_bestpractice import pullrequest, store
+from vibecode_bestway import pullrequest, store
 
 
 class TestABranchInsideAMergedPullRequest(TreeCase):
@@ -103,7 +103,7 @@ class TestABranchInsideAMergedPullRequest(TreeCase):
         self.assertEqual(["chore/never-sent"], self.named())
 
     def test_the_start_names_what_is_outside_it_and_not_what_is_inside(self):
-        """What the founder reads: the line `claude-bp status` keeps from the start (card 0101)."""
+        """What the founder reads: the line `vbw status` keeps from the start (card 0101)."""
         self.agents_merged_into("speed-0185", ["worktree-agent-a1"])
         self.a_branch_with_commits("chore/never-sent", "src/orphan.py")
         self.squash_merged("speed-0185", 512)

@@ -1,6 +1,6 @@
 """A path that is only a `cp` or `tar` source is a read of the plugin state (card 0186, #510).
 
-`cp -a .claude/claude-bestpractice/. <outside>` was refused as "a command that is not a plain read":
+`cp -a .claude/vibecode-bestway/. <outside>` was refused as "a command that is not a plain read":
 the state was the copy's source, and only the destination is written. `tar -c` of it reads it the
 same way. A copy, move or archive that writes INTO the state, a move that takes it away, a copy that
 links to it (`-l`, `-s`) and a `tar` that deletes what it archives are refused as before.
@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from helpers import RepoCase, gate_module
 
-STATE = ".claude/claude-bestpractice"
+STATE = ".claude/vibecode-bestway"
 CONFIG = f"{STATE}/config.json"
-TIER_B = ".git/claude-bestpractice"
+TIER_B = ".git/vibecode-bestway"
 
 
 class CopyCase(RepoCase):
@@ -36,7 +36,7 @@ class TestASourceIsRead(CopyCase):
                         f"cp -at {out} {STATE}", f"cp -S .bak -a {STATE}/. {out}",
                         f"cp -- {CONFIG} {out}", f"cd {STATE} && cp -a . {out}",
                         f"tar -cf {out}/s.tar {STATE}", f"tar czf {out}/s.tgz {STATE}",
-                        f"tar -czf {out}/s.tgz -C .claude claude-bestpractice",
+                        f"tar -czf {out}/s.tgz -C .claude vibecode-bestway",
                         f"tar --create --file={out}/s.tar {STATE}",
                         f"tar --create --file {out}/s.tar {STATE} {TIER_B}",
                         f"tar -c {STATE} | gzip > {out}/s.tgz", f"tar -cf - {STATE} | wc -c",

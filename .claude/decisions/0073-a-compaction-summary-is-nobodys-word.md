@@ -1,6 +1,6 @@
 ---
 title: The summary a compaction leaves is nobody's word
-paths: plugin/lib/claude_bestpractice/founder.py, plugin/bin/checkpoint
+paths: plugin/lib/vibecode_bestway/founder.py, plugin/bin/checkpoint
 date: 2026-11-06
 ---
 

@@ -14,7 +14,7 @@ import time
 
 from helpers import sid
 
-from claude_bestpractice import config, evidence, plan
+from vibecode_bestway import config, evidence, plan
 
 from test_bookkeeping_never_interrupts_a_turn import BookkeepingCase
 from test_gates import JUNIT_PASS, GateCase
@@ -78,7 +78,7 @@ class TestTheUpgradeClearsWhatTheyLeft(StopCase):
     def test_their_switches_and_their_state_go(self):
         import json
 
-        from claude_bestpractice import migrate, store
+        from vibecode_bestway import migrate, store
 
         self.configure(scope_drift_block=False, compare_dependencies=True, leases_enabled=False)
         config.record_switches(self.ctx(), {"scope_drift_block": "off"})

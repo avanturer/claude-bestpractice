@@ -33,7 +33,7 @@ PLUGIN = ROOT / "plugin"
 
 sys.path.insert(0, str(PLUGIN / "lib"))
 
-from claude_bestpractice.knowledge import path_scoped  # noqa: E402
+from vibecode_bestway.knowledge import path_scoped  # noqa: E402
 
 TOKENS_PER_WORD = 3.06
 TOKENS_PER_COMPONENT = 15

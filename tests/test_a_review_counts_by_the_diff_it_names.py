@@ -15,7 +15,7 @@ import time
 from helpers import REPO_ROOT, git
 from test_a_merge_is_judged_by_its_diff import REVIEWER, DiffCase, TestTheRouteIsReadOffTheDiff
 
-from claude_bestpractice import mergecheck, pullrequest, store, subagents
+from vibecode_bestway import mergecheck, pullrequest, store, subagents
 
 BIG = TestTheRouteIsReadOffTheDiff.BIG
 BLOCKING = "1. src/big.py:3 divides by zero on an empty cart.\nVERDICT: 2 blocking, 0 worth fixing"

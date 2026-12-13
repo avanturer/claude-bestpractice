@@ -29,7 +29,7 @@ from unittest import mock
 
 from helpers import RepoCase, session_record_for, sid
 
-from claude_bestpractice import board, claude_process, hostos, sessions
+from vibecode_bestway import board, claude_process, hostos, sessions
 
 HOST = "AVANTURER-PC"
 DOMAIN = "win32:avanturer-pc"

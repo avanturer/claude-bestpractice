@@ -54,7 +54,7 @@ measurement drove it. `Args:` / `Returns:` / `:param:` are banned; the types say
   breaks on a rename is a maintenance cost with no coverage.
 - **Every bug gets a failing test first.** **[advisory]** It is the only way to know the fix
   works and the only way it stays fixed. Nothing refuses a source write with no test yet; what
-  holds a test once written is `claude-bp freeze` and the merge's review of any change to it.
+  holds a test once written is `vbw freeze` and the merge's review of any change to it.
 - **No test asserting a mock was called.** That asserts the code you just wrote calls the
   code you just wrote.
 - **Skipped tests are not passing tests.** **[enforced]** A suite that executes nothing
@@ -132,30 +132,30 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
 - **The roles pin their model and effort; call them with neither** **[advisory]**. The planner and
   the implementer run in a worktree of their own by their definition; never pass them `cwd`, which
   conflicts with it:
-    - `bestpractice:planner` (Opus, xhigh) **[advisory]** runs first on a card that is a bug
+    - `vibecode-bestway:planner` (Opus, xhigh) **[advisory]** runs first on a card that is a bug
       whose cause the card does not name, or that touches a path the merge gate counts as risky
       (auth, routes, migrations, payments, SQL, env; auth, routes and payments by any word of the
       path, such as `session`, `url`, `billing`): the spec from the founder's words, the
       criteria, the failing acceptance tests; for a bug with no known cause, the cause and the
       test that reproduces it. It commits its tests on its branch: merge that branch into your tree
       as soon as it reports, before the implementer, whose tree is cut from yours.
-    - `bestpractice:independent-reviewer` (Opus, high) — after the merge, one background round on
+    - `vibecode-bestway:independent-reviewer` (Opus, high) — after the merge, one background round on
       the merged diff once a change alters behaviour, against the spec, never shown the
       implementer's report; on a risky path that same round reads with the security and data lens.
       Again only after a blocking finding; the first clean verdict ends it. Two rounds at most; the
       planner's tests or a plan only when the founder asks. Merge the implementer's branch into your
       tree before sending one: it reviews that tree's diff. Its verdict names the diff id, never a
-      commit sha: `claude-bp diff-id` prints it.
-    - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for, checked by
+      commit sha: `vbw diff-id` prints it.
+    - `vibecode-bestway:implementer` (Opus, high) — the code those frozen tests ask for, checked by
       the suites its files reach; the full check is yours, once, when you integrate: merge its
-      branch into the branch your tree has checked out, `claude-bp-ci run` there, and push that.
+      branch into the branch your tree has checked out, `vbw-ci run` there, and push that.
       Its pass is on record, so the push runs the check no more; a run by hand (`make ci`, `make
       check` in the shell) is not on record, and the push runs it again. On a card with no
       planner, the implementer writes the failing test first where the project has a test runner,
       then the code. Split by module so
       none passes about 250k of context; backend and mobile are two implementers and an
       integration card with its own e2e test.
-    - `bestpractice:web-researcher` (Sonnet, high) — anything only the web answers: a question,
+    - `vibecode-bestway:web-researcher` (Sonnet, high) — anything only the web answers: a question,
       a fact-check of many claims, products compared by their pages. Never `general-purpose` for
       that: it starts at about four times the context, every tool loaded. It has no shell: other
       repositories' code is read by a `general-purpose` agent with `gh`.
@@ -201,12 +201,12 @@ A refusal from this plugin is yours to resolve, and the founder is not the next 
 3. **If it is wrong, file it and carry on**, the words on stdin where the shell expands nothing:
 
    ```bash
-   claude-bp-report defect <<'EOF'
+   vbw-report defect <<'EOF'
    <what it refused or did, and why that is wrong>
    EOF
    ```
 
-   It costs the turn nothing and sends nothing without `claude-bp-report send`. Then take the
+   It costs the turn nothing and sends nothing without `vbw-report send`. Then take the
    shortest correct route to the same work.
 
 Reporting a gate to the founder is not a finish. The exceptions are the refusals that genuinely

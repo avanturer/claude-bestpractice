@@ -1,4 +1,4 @@
-"""Under lite an agent's tree carries the session's uncommitted work, and `claude-bp take` brings
+"""Under lite an agent's tree carries the session's uncommitted work, and `vbw take` brings
 back only the agent's own.
 
 The ror2_mods chat ran lite on Windows, 06-08.12.2026, and never committed: lite sessions do not.
@@ -7,7 +7,7 @@ them diffed the main checkout against their tree and copied ~418 files by hand, 
 hand-merged their branches back in ~700 shell calls, `git merge` refusing over its own uncommitted
 files. The tree now starts at one commit of the session's working tree as it is on disk (tracked
 changes staged or not, untracked files the ignore rules let through), and the agent commits on it;
-`claude-bp take <branch>` merges the agent's commits over the session's files as they are now, from
+`vbw take <branch>` merges the agent's commits over the session's files as they are now, from
 that commit, so the carried files never conflict with themselves. Full is unchanged.
 """
 
@@ -22,7 +22,7 @@ from pathlib import Path
 from helpers import BIN, git
 from test_gates import GateCase
 
-from claude_bestpractice import store
+from vibecode_bestway import store
 
 PROFILE = "profile.json"
 
@@ -63,7 +63,7 @@ class CarryCase(GateCase):
         return tree
 
     def take(self, branch: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "take", branch],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "take", branch],
                               cwd=str(self.repo), capture_output=True, text=True, timeout=120)
 
     def read(self, where: Path, relpath: str) -> str:
@@ -151,7 +151,7 @@ class TestTheAgentIsToldHowItComesBack(CarryCase):
     def brief(self, tree: Path) -> str:
         proc = self.gate("subagent-brief", {"cwd": str(tree), "session_id": "s1",
                                             "hook_event_name": "SubagentStart", "agent_id": "a1",
-                                            "agent_type": "bestpractice:implementer"})
+                                            "agent_type": "vibecode-bestway:implementer"})
         self.assertEqual(0, proc.returncode, proc.stderr)
         return json.loads(proc.stdout or "{}").get("hookSpecificOutput", {}).get("additionalContext", "")
 
@@ -160,12 +160,12 @@ class TestTheAgentIsToldHowItComesBack(CarryCase):
         tree = self.an_agents_tree()
         branch = git(["branch", "--show-current"], tree)
 
-        self.assertIn(f"claude-bp take {branch}", self.brief(tree))
+        self.assertIn(f"vbw take {branch}", self.brief(tree))
 
     def test_a_tree_that_carries_nothing_says_nothing_of_it(self):
         tree = self.an_agents_tree()
 
-        self.assertNotIn("claude-bp take", self.brief(tree))
+        self.assertNotIn("vbw take", self.brief(tree))
 
 
 class TestTakeBringsOnlyTheAgentsOwn(CarryCase):

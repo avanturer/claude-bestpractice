@@ -1,4 +1,4 @@
-"""Card 0165: `claude-bp rules --probe` reads a `Read` deny rule as Claude Code does, in every shape.
+"""Card 0165: `vbw rules --probe` reads a `Read` deny rule as Claude Code does, in every shape.
 
 code.claude.com/docs/en/permissions.md, "Where a pattern anchors" and "Special characters and `!`
 negation": a single leading slash anchors at the settings file's source, so `Read(/secrets/**)` in
@@ -23,8 +23,8 @@ from unittest import mock
 from helpers import git
 from test_a_probe_reads_what_it_may_and_at_once import ProbeCase
 
-from claude_bestpractice import rulescope
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import rulescope
+from vibecode_bestway.gitctx import resolve
 
 ENV, MAIN = "infra/.env.example", "infra/main.tf"
 

@@ -1,6 +1,6 @@
 """The state gate reads `python3 -m json.tool` as json.tool's own grammar (card 0140).
 
-`python3 -m json.tool .git/claude-bestpractice/reviews/<branch>.json` only reads: json.tool
+`python3 -m json.tool .git/vibecode-bestway/reviews/<branch>.json` only reads: json.tool
 writes only to a second operand. The gate took every interpreter for a writer of each word it
 named and refused it (04.12, one call lost). With an output file it is still refused, and a module
 the gate does not know is refused as before.
@@ -10,15 +10,15 @@ from __future__ import annotations
 
 from helpers import RepoCase, gate_module
 
-REVIEW = ".git/claude-bestpractice/reviews/release-v2.29.5.json"
-CONFIG = ".claude/claude-bestpractice/config.json"
+REVIEW = ".git/vibecode-bestway/reviews/release-v2.29.5.json"
+CONFIG = ".claude/vibecode-bestway/config.json"
 
 
 class ModuleRunCase(RepoCase):
     def setUp(self) -> None:
         super().setUp()
         self.gate = gate_module("pre-tool")
-        self.tier_b = self.repo / ".git/claude-bestpractice"
+        self.tier_b = self.repo / ".git/vibecode-bestway"
 
     def named(self, command: str) -> str:
         return self.gate.guarded_state_named(command, self.repo, self.tier_b, [self.repo])

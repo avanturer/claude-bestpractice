@@ -13,7 +13,7 @@ import json
 from helpers import sid
 from test_a_bare_merge_is_spent_only_by_its_chat import ChatsCase
 
-from claude_bestpractice import config
+from vibecode_bestway import config
 
 
 def _reason(proc) -> str:
@@ -120,7 +120,7 @@ class TestTheListAndTheGateAskTheSameChat(ReleaseCase):
     def test_another_chats_migration_word_leaves_the_drop_on_this_chats_list(self):
         from test_pullrequest import drop_a_table
 
-        from claude_bestpractice import mergecheck, pullrequest
+        from vibecode_bestway import mergecheck, pullrequest
 
         self.start("chatA")
         self.start("chatB")

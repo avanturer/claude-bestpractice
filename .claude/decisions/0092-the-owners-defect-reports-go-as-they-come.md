@@ -1,6 +1,6 @@
 ---
 title: The owner's defect reports are filed as they come, and only what this version was seen to do
-paths: plugin/lib/claude_bestpractice/defects.py, plugin/bin/claude-bp-report, plugin/bin/session-start
+paths: plugin/lib/vibecode_bestway/defects.py, plugin/bin/vbw-report, plugin/bin/session-start
 date: 2026-11-12
 ---
 

@@ -34,7 +34,7 @@ class EveryRoleNamesItsModel(unittest.TestCase):
               "independent-reviewer.md": "opus", "web-researcher.md": "sonnet"}
 
     def test_every_role_names_a_tier_claude_code_takes(self):
-        from claude_bestpractice import spend
+        from vibecode_bestway import spend
 
         tiers = {tier for tier, _ in spend.MODEL_TIERS}
         self.assertTrue(AGENTS, "no definitions found: the glob is broken")

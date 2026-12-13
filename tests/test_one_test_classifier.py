@@ -25,7 +25,7 @@ from pathlib import Path
 
 from helpers import RepoCase  # noqa: F401  (puts the plugin's library on the path)
 
-from claude_bestpractice import evidence, freeze, hostos, onboard, safetynet, testcount
+from vibecode_bestway import evidence, freeze, hostos, onboard, safetynet, testcount
 
 TEST_BODY = "def test_a():\n    pass\n"
 CASE_BODY = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n"

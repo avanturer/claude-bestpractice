@@ -18,8 +18,8 @@ import unittest
 
 from helpers import BIN, REPO_ROOT, RepoCase, add_origin, another_clone, git, push_from, sid
 
-from claude_bestpractice import knowledge, migrate, plan, safetynet, store
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import knowledge, migrate, plan, safetynet, store
+from vibecode_bestway.gitctx import resolve
 
 
 class TestTheBoardSaysNoneOfIt(RepoCase):
@@ -105,7 +105,7 @@ class TestTheSafetyNetReadsWhatIsThere(RepoCase):
 
 class TestTwoTreesNumberApart(RepoCase):
     def decide(self, tree, title: str) -> subprocess.Popen:
-        return subprocess.Popen([sys.executable, str(BIN / "claude-bp-knowledge"), "decision", title],
+        return subprocess.Popen([sys.executable, str(BIN / "vbw-knowledge"), "decision", title],
                                 cwd=str(tree), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True)
 

@@ -1,6 +1,6 @@
 ---
 title: The state gate guards the files that grant or disable, by their path, against an honest mistake
-paths: plugin/bin/pre-tool, plugin/lib/claude_bestpractice/shellcmd.py
+paths: plugin/bin/pre-tool, plugin/lib/vibecode_bestway/shellcmd.py
 date: 2026-11-30
 ---
 

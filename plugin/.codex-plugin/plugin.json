@@ -1,6 +1,6 @@
 {
-  "name": "bestpractice",
-  "version": "3.8.5",
+  "name": "vibecode-bestway",
+  "version": "4.0.0",
   "description": "Enforcement, memory and parallel-session coordination for solo founders running several Claude Code and Codex sessions on one repository.",
   "keywords": [
     "hooks",
@@ -13,7 +13,7 @@
   "mcpServers": "./.mcp.json",
   "hooks": {},
   "interface": {
-    "displayName": "bestpractice",
+    "displayName": "vibecode-bestway",
     "shortDescription": "Gates, a shared board and evidence before done, for several sessions on one repository.",
     "developerName": "avanturer"
   }

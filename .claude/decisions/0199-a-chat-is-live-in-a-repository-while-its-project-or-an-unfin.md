@@ -1,6 +1,6 @@
 ---
 title: A chat is live in a repository while its project or an unfinished agent's tree is there
-paths: plugin/lib/claude_bestpractice/sessions.py,plugin/lib/claude_bestpractice/hookio.py
+paths: plugin/lib/vibecode_bestway/sessions.py,plugin/lib/vibecode_bestway/hookio.py
 date: 2026-12-07
 ---
 

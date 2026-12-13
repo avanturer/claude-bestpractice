@@ -18,8 +18,8 @@ import json
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import migrate, store
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import migrate, store
+from vibecode_bestway.gitctx import resolve
 
 A = store.TIER_A_DIRNAME
 # What earlier versions wrote into a tree, by the repair that takes it away.

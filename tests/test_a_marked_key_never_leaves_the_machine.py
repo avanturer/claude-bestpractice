@@ -14,13 +14,13 @@ import unittest
 
 from helpers import RepoCase
 
-from claude_bestpractice import redact, search
+from vibecode_bestway import redact, search
 
 AT = "@"
 KEY = "ghp" + "_" + "Zr8Kq2Wm5Np7Tx3Lv9BcXa4Yd6Fh1Jk0Qs5U"
 MARK = "gitleaks" + ":allow"
-PARALLEL = "mcp__plugin_bestpractice_parallel__web_search"
-FETCH = "mcp__plugin_bestpractice_exa__web_fetch_exa"
+PARALLEL = "mcp__plugin_vibecode-bestway_parallel__web_search"
+FETCH = "mcp__plugin_vibecode-bestway_exa__web_fetch_exa"
 
 
 class TestAMarkedKeyIsRefusedBySearch(unittest.TestCase):

@@ -20,8 +20,8 @@ import sys
 
 from helpers import BIN, RepoCase, git, session_record_for, sid
 
-from claude_bestpractice import plan, sessions
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import plan, sessions
+from vibecode_bestway.gitctx import resolve
 
 ANOTHER_PROCESS = 1
 
@@ -46,7 +46,7 @@ class HandTreeCase(RepoCase):
 
     def cli(self, cwd, *args: str):
         env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "S"}
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw-plan"), *args],
                               capture_output=True, text=True, cwd=str(cwd), env=env, timeout=120)
 
     def write_in(self, tree, relpath: str = "src/app.py"):
@@ -195,7 +195,7 @@ class TestWhatKeepsATreeWhereItIs(HandTreeCase):
 
 class TestTheTreeOfItsCard(HandTreeCase):
     def test_a_card_on_the_trees_branch_leads_there_with_no_record_of_the_chat_in_it(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         ctx = resolve(self.repo)
         me = sid(self.repo, "S")

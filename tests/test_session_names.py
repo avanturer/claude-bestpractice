@@ -20,8 +20,8 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, session_record_for, sid
 
-from claude_bestpractice import board, gitpolicy, inbox, plan, pullrequest, sessions
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import board, gitpolicy, inbox, plan, pullrequest, sessions
+from vibecode_bestway.gitctx import resolve
 
 from test_gates import JUNIT_PASS, GateCase
 from test_one_session_two_trees import DSN, MovedSession
@@ -172,7 +172,7 @@ class TestASessionStartAsksOnce(ClaudeCodeSays, GateCase):
                         done_when="stated")
         plan.claim(self.ctx(), card.id, sibling.session_id, "main")
 
-        status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+        status = subprocess.run([sys.executable, str(BIN / "vbw"), "status"],
                                 capture_output=True, text=True, cwd=str(self.repo), timeout=120)
         self.assertEqual(0, status.returncode, status.stderr)
         self.assertIn(f"fuddy-8b ({sibling.session_id[:8]})", status.stdout)

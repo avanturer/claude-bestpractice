@@ -1,4 +1,4 @@
-"""Card 0162: `claude-bp-ci run` leaves no check running when a signal lands as it starts.
+"""Card 0162: `vbw-ci run` leaves no check running when a signal lands as it starts.
 
 `ci._in_its_own_group` installs its SIGTERM/SIGINT/SIGHUP handlers before `subprocess.Popen` returns
 and before it holds the child. A signal in that window raised SystemExit with no child to stop,
@@ -17,7 +17,7 @@ from unittest import mock
 
 from helpers import RepoCase, process_gone
 
-from claude_bestpractice import ci
+from vibecode_bestway import ci
 
 
 @unittest.skipIf(os.name == "nt", "no process groups or SIGHUP there")

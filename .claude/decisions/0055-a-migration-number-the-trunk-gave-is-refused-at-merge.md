@@ -1,6 +1,6 @@
 ---
 title: A migration number the trunk already gave is refused at merge
-paths: plugin/lib/claude_bestpractice/pullrequest.py
+paths: plugin/lib/vibecode_bestway/pullrequest.py
 date: 2026-10-30
 ---
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 from test_gates import GateCase
 from test_pullrequest import PRCase
 
-from claude_bestpractice import board, evidence, pullrequest
+from vibecode_bestway import board, evidence, pullrequest
 
 LLM = ("class LLM:\n    def __init__(self, access_token, out_of_tokens):\n"
        "        self._access_token = access_token\n"

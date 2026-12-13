@@ -1,6 +1,6 @@
 ---
 title: The Stop asks GitHub by number about one pull request the trunk left open, and a head is read in any shell shape
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/shellcmd.py, plugin/lib/claude_bestpractice/migrate.py, plugin/bin/evidence-gate
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/shellcmd.py, plugin/lib/vibecode_bestway/migrate.py, plugin/bin/evidence-gate
 date: 2026-12-02
 ---
 

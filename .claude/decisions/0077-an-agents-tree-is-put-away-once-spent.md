@@ -1,6 +1,6 @@
 ---
 title: The tree a chat's agent ran in is put away once it is spent
-paths: plugin/lib/claude_bestpractice/worktree.py, plugin/bin/evidence-gate
+paths: plugin/lib/vibecode_bestway/worktree.py, plugin/bin/evidence-gate
 date: 2026-11-06
 ---
 

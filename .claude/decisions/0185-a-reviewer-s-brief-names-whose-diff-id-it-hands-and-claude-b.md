@@ -1,6 +1,6 @@
 ---
 title: A reviewer's brief names whose diff id it hands, and claude-bp diff-id makes the id it prints count
-paths: plugin/lib/claude_bestpractice/mergecheck.py,plugin/bin/claude-bp,plugin/agents/independent-reviewer.md,plugin/bin/subagent-brief
+paths: plugin/lib/vibecode_bestway/mergecheck.py,plugin/bin/vbw,plugin/agents/independent-reviewer.md,plugin/bin/subagent-brief
 date: 2026-12-05
 ---
 

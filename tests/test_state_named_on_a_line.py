@@ -12,8 +12,8 @@ import json
 
 from test_gates import GateCase
 
-STATE = ".claude/claude-bestpractice"
-TIER_B = ".git/claude-bestpractice"
+STATE = ".claude/vibecode-bestway"
+TIER_B = ".git/vibecode-bestway"
 
 TAKEN = (
     f"cp /tmp/another.json {STATE}/config.json",
@@ -30,7 +30,7 @@ TAKEN = (
     f"echo '{{\"approve:merge\": \"yes\"}}' > {TIER_B}/switch-requests.json",
     f"rm -rf {TIER_B}/freezes",
     f"rm -rf {TIER_B}",
-    f"git -C .claude checkout -- claude-bestpractice/config.json",
+    f"git -C .claude checkout -- vibecode-bestway/config.json",
     # A `-C` directory is itself a word the command acts on, read from where git starts.
     f"git -C {STATE} clean -fdX",
     "git -C .claude clean -fdX",
@@ -52,8 +52,8 @@ LEFT_ALONE = (
     # Unguarded: deleting it makes a gate run again (decision 0013).
     f"rm -f {STATE}/failing-suite.json",
     f"rm -rf {TIER_B}/attempts {TIER_B}/unverified.jsonl",
-    'make -C "$HOME/claude-bestpractice" check',
-    "python3 /srv/claude-bestpractice/tools/run_tests.py",
+    'make -C "$HOME/vibecode-bestway" check',
+    "python3 /srv/vibecode-bestway/tools/run_tests.py",
     "git commit -m 'explain failing-suite.json'",
     "git -C .claude log --oneline -3",
     "git -C . fetch origin",

@@ -1,6 +1,6 @@
 ---
 title: Under lite an agent's tree starts on the session's uncommitted work and claude-bp take brings back only its own
-paths: plugin/lib/claude_bestpractice/worktree.py,plugin/bin/worktree-create,plugin/bin/claude-bp,plugin/bin/subagent-brief
+paths: plugin/lib/vibecode_bestway/worktree.py,plugin/bin/worktree-create,plugin/bin/vbw,plugin/bin/subagent-brief
 date: 2026-12-08
 ---
 

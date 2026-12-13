@@ -1,6 +1,6 @@
 ---
 title: Writer roles are isolated by their definition; the session integrates before the next role
-paths: plugin/agents/implementer.md, plugin/agents/planner.md, plugin/agents/independent-reviewer.md, plugin/skills/founder-defaults/SKILL.md, plugin/lib/claude_bestpractice/freeze.py, plugin/lib/claude_bestpractice/evidence.py, plugin/bin/evidence-gate, plugin/bin/claude-bp
+paths: plugin/agents/implementer.md, plugin/agents/planner.md, plugin/agents/independent-reviewer.md, plugin/skills/founder-defaults/SKILL.md, plugin/lib/vibecode_bestway/freeze.py, plugin/lib/vibecode_bestway/evidence.py, plugin/bin/evidence-gate, plugin/bin/vbw
 date: 2026-12-04
 ---
 

@@ -5,7 +5,7 @@ paths: plugin/hooks/hooks.json
 # What `plugin/hooks/hooks.json` cannot say itself
 
 JSON has no comments, and Claude Code 2.1.329 names every key it does not read at each
-session start (`bestpractice: hooks.json: unknown keys "$comment" … ignored`). The notes
+session start (`vibecode-bestway: hooks.json: unknown keys "$comment" … ignored`). The notes
 that were `$comment` keys there are here, word for word, loaded when a session works on that
 file. Add none back: `tests/test_the_hooks_file_holds_only_what_claude_code_reads.py` refuses
 them.
@@ -24,7 +24,7 @@ PROTOCOL, because these are the cheap ways to ship a gate that enforces nothing:
   - Quote ${CLAUDE_PLUGIN_ROOT}. The command goes to sh, and an install path holding a space
     split it in two: every gate exited 127, which blocks nothing and says nothing.
 
-Verify with `plugin/bin/claude-bp-doctor`, which proves each gate by attempting a
+Verify with `plugin/bin/vbw-doctor`, which proves each gate by attempting a
 known-bad action rather than reading this file back.
 
 `modules` is the hooks module, which runs inside Claude Code and is no hook entry: it

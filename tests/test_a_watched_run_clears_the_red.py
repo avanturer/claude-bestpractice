@@ -23,7 +23,7 @@ import time
 
 from helpers import BIN, RepoCase, git, process_gone
 
-from claude_bestpractice import evidence, store, suites, vouch, witness
+from vibecode_bestway import evidence, store, suites, vouch, witness
 
 SIX = "".join(f"def test_{n}():\n    assert True\n\n\n" for n in range(6))
 # What the project's own command gives the suite and a bare `pytest` does not: here a variable,
@@ -65,7 +65,7 @@ class BackendCase(RepoCase):
         git(["checkout", "-q", "main"], self.repo)
 
     def verify(self) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "verify"],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "verify"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=300)
 
 
@@ -76,12 +76,12 @@ class TestTheRefusalNamesTheRunThatClearsIt(BackendCase):
         self.assertNotIn("that same command passing clears it", said)
         self.assertIn("recorded for `pytest`, the Stop gate's own run", said)
         self.assertIn("a run in a session's own shell does not clear it", said)
-        self.assertIn("`claude-bp verify` runs the gate's own `pytest` in backend/ again", said)
+        self.assertIn("`vbw verify` runs the gate's own `pytest` in backend/ again", said)
 
     def test_their_command_is_named_where_it_answers_for_the_record(self):
         self.configure(test_command=["make", "test"])
         self.gate_went_red(self.a_backend())
-        self.assertIn("`claude-bp verify` runs `make test`, the test_command in config.json",
+        self.assertIn("`vbw verify` runs `make test`, the test_command in config.json",
                       evidence.red_problem(self.ctx()))
 
     def test_a_record_of_a_command_is_that_commands_to_clear(self):
@@ -89,26 +89,26 @@ class TestTheRefusalNamesTheRunThatClearsIt(BackendCase):
         evidence.record_red(self.ctx(), ["make", "check"], "1 failed")
         said = evidence.red_problem(self.ctx())
         self.assertNotIn("the Stop gate's own run", said)
-        self.assertIn("`claude-bp verify` runs `make check` again", said)
+        self.assertIn("`vbw verify` runs `make check` again", said)
 
     def test_the_board_names_the_gates_run_and_its_suite(self):
         self.gate_went_red(self.a_backend())
         said = evidence.red_line(self.ctx())
         self.assertIn("`pytest` in backend/ (the Stop gate's own run) does not pass", said)
-        self.assertIn("claude-bp verify", said)
+        self.assertIn("vbw verify", said)
 
     def test_a_red_finish_says_its_own_run_is_not_watched(self):
         seen = witness.Witnessed(1, 6, 6, "6 errors in 0.1s", "pytest", errors=6)
         said = evidence._judge_witnessed(self.ctx(), seen, None, "").reason
         self.assertIn("A run in your own shell is not watched", said)
-        self.assertIn("`claude-bp verify`", said)
+        self.assertIn("`vbw verify`", said)
 
     def test_a_remembered_failure_names_the_run_for_a_cause_outside_the_tree(self):
         backend = self.a_backend()
         self.gate_went_red(backend)
         said = evidence._standing_failure(self.ctx(), backend, evidence.tree_hash(self.ctx())).reason
         self.assertNotIn("the answer cannot differ", said)
-        self.assertIn("`claude-bp verify`", said)
+        self.assertIn("`vbw verify`", said)
 
     def test_a_record_nothing_can_clear_says_so_and_names_no_run(self):
         """Six declared when it went red and one now: no pass clears that (decision 0013's
@@ -119,15 +119,15 @@ class TestTheRefusalNamesTheRunThatClearsIt(BackendCase):
         self.assertIn("no run clears it while backend/ declares 1 test(s) in .py files where it "
                       "declared 6", said)
         self.assertIn("the founder's to decide", said)
-        self.assertNotIn("claude-bp verify", said)
-        self.assertNotIn("claude-bp verify", evidence.red_line(self.ctx()))
+        self.assertNotIn("vbw verify", said)
+        self.assertNotIn("vbw verify", evidence.red_line(self.ctx()))
 
     def test_a_record_about_another_branch_names_where_it_is_cleared(self):
         self.on_another_branch()
         self.assertIn("with `feat/x` checked out in this tree", evidence.red_problem(self.ctx()))
         self.assertEqual("", evidence.red_problem(self.ctx(), self.ctx().branch),
                          "another branch's record is not this branch's to answer")
-        self.assertNotIn("claude-bp verify", evidence.red_line(self.ctx()))
+        self.assertNotIn("vbw verify", evidence.red_line(self.ctx()))
 
     def test_a_record_that_names_no_branch_is_this_branchs(self):
         """A record written before records named their branch, or by a hand, is read as the
@@ -140,25 +140,25 @@ class TestTheRefusalNamesTheRunThatClearsIt(BackendCase):
         self.assertIn("the test suite is red", evidence.red_problem(self.ctx(), self.ctx().branch))
 
     def test_a_branch_with_no_green_is_not_sent_to_a_run_that_clears_nothing(self):
-        """With nothing on record `claude-bp verify` runs nothing, so a merge waiting on a green
+        """With nothing on record `vbw verify` runs nothing, so a merge waiting on a green
         is told only of the runs that give one."""
-        self.assertNotIn("claude-bp verify", evidence.unproven(self.ctx()))
+        self.assertNotIn("vbw verify", evidence.unproven(self.ctx()))
 
     def test_the_pre_push_hooks_report_names_it_too(self):
         """The hook's run (`run --push`, card 0166) passes its `make check`, which clears no
         record of the gate's `pytest`, and says what does."""
         self.gate_went_red(self.a_backend(makefile=MAKE_TEST + "check:\n\t@echo checked\n"))
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "run", "--push"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw-ci"), "run", "--push"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=120)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertEqual(["make", "check"], (evidence.last_green(self.ctx()) or {}).get("command"))
         self.assertIn("REMAINS", proc.stdout, proc.stdout + proc.stderr)
-        self.assertIn("claude-bp verify", proc.stdout)
+        self.assertIn("vbw verify", proc.stdout)
         self.assertNotIn("only that same command passing", proc.stdout)
 
     def test_verify_needs_nobodys_permission(self):
         """A refusal names it, and a refusal naming a prompt is the interruption (#116)."""
-        self.assertTrue(vouch.own_command(f"{BIN / 'claude-bp'} verify"))
+        self.assertTrue(vouch.own_command(f"{BIN / 'vbw'} verify"))
 
 
 class TestTheirCommandAnswersForASuiteTheGateGuessed(BackendCase):
@@ -315,7 +315,7 @@ class TestVerifyMakesTheRunThatClearsIt(BackendCase):
         pidfile = self.tmp / "suite.pid"
         self.configure(test_command=["sh", "-c", f"echo $$ > {pidfile}; exec sleep 120"])
         self.gate_went_red(self.a_backend())
-        cli = subprocess.Popen([sys.executable, str(BIN / "claude-bp"), "verify"],
+        cli = subprocess.Popen([sys.executable, str(BIN / "vbw"), "verify"],
                                cwd=str(self.repo), stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
         until = time.time() + 60

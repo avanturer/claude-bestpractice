@@ -1,6 +1,6 @@
 ---
 title: A later review round is a new reviewer; the same one only answers about its verdict
-paths: plugin/lib/claude_bestpractice/mergecheck.py,plugin/lib/claude_bestpractice/subagents.py,plugin/agents/independent-reviewer.md,plugin/skills/founder-defaults/SKILL.md
+paths: plugin/lib/vibecode_bestway/mergecheck.py,plugin/lib/vibecode_bestway/subagents.py,plugin/agents/independent-reviewer.md,plugin/skills/founder-defaults/SKILL.md
 date: 2026-12-02
 ---
 

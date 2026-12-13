@@ -13,12 +13,12 @@ from helpers import BIN, RepoCase, git, sid
 class OptionCase(RepoCase):
     def cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-options"), *args],
+            [sys.executable, str(BIN / "vbw-options"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=180,
         )
 
     def comparison(self, **overrides):
-        from claude_bestpractice import options
+        from vibecode_bestway import options
 
         base = dict(
             id="", problem="cache layer", metrics=["latency", "ops"],
@@ -34,7 +34,7 @@ class OptionCase(RepoCase):
 
 class TestWhatCountsAsAComparison(OptionCase):
     def test_one_option_is_not_a_comparison(self):
-        from claude_bestpractice import options
+        from vibecode_bestway import options
 
         one = self.comparison(options=[options.Option("redis", {"latency": 9, "ops": 3})], chosen="redis")
         recorded, complaint = options.record(self.ctx(), one)
@@ -42,14 +42,14 @@ class TestWhatCountsAsAComparison(OptionCase):
         self.assertIn("at least", complaint)
 
     def test_better_with_no_axis_is_a_preference(self):
-        from claude_bestpractice import options
+        from vibecode_bestway import options
 
         recorded, complaint = options.record(self.ctx(), self.comparison(metrics=[]))
         self.assertIsNone(recorded)
         self.assertIn("no metrics", complaint)
 
     def test_every_option_must_be_scored_on_every_metric(self):
-        from claude_bestpractice import options
+        from vibecode_bestway import options
 
         half = self.comparison(
             options=[
@@ -63,14 +63,14 @@ class TestWhatCountsAsAComparison(OptionCase):
 
     def test_choosing_the_loser_silently_is_refused(self):
         """Overriding the numbers is allowed. Doing it without saying why is not."""
-        from claude_bestpractice import options
+        from vibecode_bestway import options
 
         recorded, complaint = options.record(self.ctx(), self.comparison(chosen="redis", why=""))
         self.assertIsNone(recorded)
         self.assertIn("scores highest", complaint)
 
     def test_choosing_the_loser_with_a_reason_is_accepted(self):
-        from claude_bestpractice import options
+        from vibecode_bestway import options
 
         recorded, _ = options.record(
             self.ctx(), self.comparison(chosen="redis", why="we already run redis for sessions")
@@ -78,7 +78,7 @@ class TestWhatCountsAsAComparison(OptionCase):
         self.assertIsNotNone(recorded)
 
     def test_a_real_comparison_is_recorded(self):
-        from claude_bestpractice import options
+        from vibecode_bestway import options
 
         recorded, complaint = options.record(self.ctx(), self.comparison())
         self.assertIsNotNone(recorded, complaint)
@@ -102,7 +102,7 @@ class StopCase(RepoCase):
         self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
 
     def said(self) -> list[str]:
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         return [str(note.get("text")) for note in inbox.pending(self.ctx(), sid(self.repo, "s1"))]
 
@@ -120,7 +120,7 @@ class TestANewDependencyIsOneLineOnce(StopCase):
         self.assertNotIn("no comparison on record", proc.stderr)
         lines = [line for line in self.said() if "redis" in line]
         self.assertEqual(1, len(lines), self.said())
-        self.assertIn("claude-bp-options add", lines[0])
+        self.assertIn("vbw-options add", lines[0])
 
     def test_it_is_said_once(self):
         self.start_with_manifest({"express": "^4.18"})
@@ -136,7 +136,7 @@ class TestANewDependencyIsOneLineOnce(StopCase):
         self.assertEqual([], [line for line in self.said() if "dependenc" in line])
 
     def test_the_switch_and_the_demand_are_gone(self):
-        from claude_bestpractice import config, options
+        from vibecode_bestway import config, options
 
         self.assertFalse(hasattr(options, "demand"))
         self.assertNotIn("compare_dependencies", config.Config().to_dict())
@@ -159,7 +159,7 @@ class TestOnlyWhatTheBranchAdded(RepoCase):
                 "babel-preset-expo": "11.0.0"}}))
 
     def added(self, *changed: str) -> list[str]:
-        from claude_bestpractice import options
+        from vibecode_bestway import options
 
         return options.added(self.ctx(), list(changed or ["mobile/package.json"]))
 

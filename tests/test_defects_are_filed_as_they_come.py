@@ -22,7 +22,7 @@ from unittest import mock
 from helpers import an_installed_copy, stub_program
 from test_defects_seen_on_this_version import SeenOnVersionsCase
 
-from claude_bestpractice import defects, hostos
+from vibecode_bestway import defects, hostos
 
 OWNER = defects.REPORT_REPO.split("/", 1)[0]
 
@@ -43,7 +43,7 @@ class FiledAsTheyComeCase(SeenOnVersionsCase):
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
-        where = Path(tempfile.mkdtemp(prefix="claude-bestpractice-release-"))
+        where = Path(tempfile.mkdtemp(prefix="vibecode-bestway-release-"))
         cls.addClassCleanup(hostos.remove_tree, where)
         root = an_installed_copy(where)
         cls.plugin_bin, cls.plugin_lib = root / "bin", root / "lib"
@@ -127,7 +127,7 @@ class TestAReportIsFiledWhenItIsCaptured(FiledAsTheyComeCase):
             f"import sys, os; sys.path.insert(0, {str(self.plugin_lib)!r})\n"
             f"sys.argv[0] = {str(self.plugin_bin / 'evidence-gate')!r}\n"
             f"os.chdir({str(self.repo)!r})\n"
-            "from claude_bestpractice import hookio\n"
+            "from vibecode_bestway import hookio\n"
             "def boom(): raise KeyError('artifact_globs')\n"
             "hookio.guard(boom, fail_closed=False)\n"
         )
@@ -144,7 +144,7 @@ class TestAReportIsFiledWhenItIsCaptured(FiledAsTheyComeCase):
                                               "pre-tool")
         self.assertTrue(recorded)
         sender.assert_not_called()
-        self.assertIn("`claude-bp-report` shows what would be sent", said)
+        self.assertIn("`vbw-report` shows what would be sent", said)
 
     def test_what_a_capture_could_not_file_goes_at_the_next_session_start(self):
         self.captured("the evidence gate refused a turn whose suite had passed")
@@ -159,7 +159,7 @@ class TestAReportIsFiledWhenItIsCaptured(FiledAsTheyComeCase):
         slow = (self.stubs / "gh").read_text(encoding="utf-8")
         stub_program(self.stubs, "gh", slow.replace(
             '"issue create") echo', '"issue create") sleep 0.3; echo'))
-        senders = [subprocess.Popen([sys.executable, str(self.plugin_bin / "claude-bp-report"), "send"],
+        senders = [subprocess.Popen([sys.executable, str(self.plugin_bin / "vbw-report"), "send"],
                                     cwd=str(self.repo), stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL) for _ in range(2)]
         for sender in senders:

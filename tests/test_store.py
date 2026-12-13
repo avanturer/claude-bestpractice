@@ -14,7 +14,7 @@ from pathlib import Path
 
 from helpers import RepoCase
 
-from claude_bestpractice import hostos, store
+from vibecode_bestway import hostos, store
 
 
 def _contend(args) -> int:
@@ -35,7 +35,7 @@ class TestTiers(RepoCase):
         main_ctx = self.ctx()
         wt = self.add_worktree("feature")
 
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         wt_ctx = resolve(wt)
 
@@ -82,7 +82,7 @@ class TestTheRepositoryResolvesTheSameFromAnySubdirectory(RepoCase):
         return target
 
     def resolved(self, where: Path):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         return resolve(where)
 
@@ -153,7 +153,7 @@ class TestTheRepositoryResolvesTheSameFromAnySubdirectory(RepoCase):
         session registry somewhere no sibling looks. That is the invariant, so that is
         what is asserted, and it fails wherever the join is wrong.
         """
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
         from helpers import sid
 
         deep = self.deep_dir(self.repo)
@@ -259,7 +259,7 @@ class TestAShortWriteIsNeverTakenForAWholeOne(RepoCase):
             "import json, resource, sys\n"
             f"sys.path.insert(0, {str(LIB)!r})\n"
             "from pathlib import Path\n"
-            "from claude_bestpractice import store\n"
+            "from vibecode_bestway import store\n"
             "resource.setrlimit(resource.RLIMIT_FSIZE, (1000, resource.RLIM_INFINITY))\n"
             "try:\n"
             f"    store.write_json(Path({str(path)!r}), list(range(400)))\n"
@@ -311,7 +311,7 @@ class TestJsonl(RepoCase):
 
 
 class TestAReindexKeepsWhatItSaysItKeeps(RepoCase):
-    """`claude-bp-reindex` read the carried logs, deleted Tier B, and wrote them back through
+    """`vbw-reindex` read the carried logs, deleted Tier B, and wrote them back through
     a decode and an encode. One log torn inside a multibyte character raised at the encode —
     after the delete — so that log was lost, and the inbox waiting in the carry directory
     beside the root was never put back, and was the first thing the next reindex deleted.
@@ -320,7 +320,7 @@ class TestAReindexKeepsWhatItSaysItKeeps(RepoCase):
     def reindex(self):
         from helpers import BIN
 
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-reindex")],
+        return subprocess.run([sys.executable, str(BIN / "vbw-reindex")],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=120)
 
     def test_a_torn_log_comes_back_byte_for_byte_with_the_inbox(self):
@@ -344,7 +344,7 @@ class TestAReindexKeepsWhatItSaysItKeeps(RepoCase):
     def test_the_repairs_had_and_the_attempt_stamps_are_not_rebuilt_but_kept(self):
         """Neither can be derived again. An emptied repair ledger re-armed every one-shot
         repair, and a lost stamp is a dead end about rewritten code shown as current."""
-        from claude_bestpractice import attempts, migrate
+        from vibecode_bestway import attempts, migrate
 
         ctx = self.ctx()
         self.write("billing.py", "rates = {}\n")
@@ -364,7 +364,7 @@ class TestAReindexKeepsWhatItSaysItKeeps(RepoCase):
     def test_a_clone_pinned_full_still_reads_full_after_it(self):
         """The pin is the founder's word, not derived state: purged, a clone pinned full read lite
         (decision 0204), and its Stop and merge gates went off with no `profile` line said."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         ctx = self.ctx()
         store.write_json(store.tier_b(ctx, config.PROFILE_FILE), {"profile": "full"})
@@ -561,7 +561,7 @@ class TestGuardedJson(RepoCase):
 
         A finish that could not be proved, a decision drafted and not yet accepted: no
         amount of rescanning the repository brings an event back. `rmtree` took them, and
-        `claude-bp reindex` printed "Nothing durable was lost" over the top of it.
+        `vbw reindex` printed "Nothing durable was lost" over the top of it.
         """
         ctx = self.ctx()
         store.write_json(store.tier_b(ctx, "derived.json"), {"cache": True})
@@ -661,7 +661,7 @@ class TestAWriteDoesNotEatTheFoundersSymlink(unittest.TestCase):
 class TestAClonedRepositoryCannotRedirectAWrite(RepoCase):
     """Tier A lives INSIDE the repository, and a repository arrives by `git clone`.
 
-    So it can ship `.claude/claude-bestpractice/failing-suite.json` as a symlink pointing
+    So it can ship `.claude/vibecode-bestway/failing-suite.json` as a symlink pointing
     anywhere, and every write this plugin makes happens in a HOOK, where no permission
     check stands. v1.55.0 taught `atomic_write` to follow a link — right for the founder's
     own `~/.claude/settings.json`, wrong for everything that came out of a clone.

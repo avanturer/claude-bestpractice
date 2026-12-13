@@ -29,7 +29,7 @@ from helpers import git, sid
 from test_closing_the_work import TreeCase
 from test_gates import GateCase
 
-from claude_bestpractice import store, worktree
+from vibecode_bestway import store, worktree
 
 # The main checkout's .env as dovodchik's had it: a database the plugin renames per tree, and keys.
 MAIN_ENV = ("DATABASE_URL=postgresql://dev:dev@127.0.0.1:1/dovodchik\n"
@@ -155,7 +155,7 @@ class TestAMergedAgentsTreeGoes(SeededEnvCase):
         self.assertTrue(older.is_dir())
 
     def test_the_sweep_removes_it(self):
-        """`claude-bp sweep`, the way a merged tree goes on Windows, where nothing goes on its own."""
+        """`vbw sweep`, the way a merged tree goes on Windows, where nothing goes on its own."""
         tree = self.an_agents_tree("agent-af8b4393")
         self.landed(tree, tree.name)
         self.the_main_env_is_edited()

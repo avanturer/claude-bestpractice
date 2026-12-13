@@ -14,7 +14,7 @@ from unittest import mock
 
 from helpers import RepoCase, add_origin, git
 
-from claude_bestpractice import pullrequest
+from vibecode_bestway import pullrequest
 
 
 class FoldCase(RepoCase):

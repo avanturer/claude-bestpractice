@@ -1,6 +1,6 @@
 ---
 title: A script's calls meet every hook a direct call meets, and nothing here is built for scripts
-paths: plugin/hooks/hooks.json, plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/hooks/bestpractice.ts, tools/capture_payloads.py
+paths: plugin/hooks/hooks.json, plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/hooks/vibecode-bestway.ts, tools/capture_payloads.py
 date: 2026-11-28
 ---
 

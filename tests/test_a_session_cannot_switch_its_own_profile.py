@@ -2,9 +2,9 @@
 
 The profile decides which gates run (decision 0197), so it is the founder's to switch. Two ways round
 that were open: Tier B `profile.json` written directly (a Write, an `echo >`, a `tee`), and
-`claude-bp profile lite` run with `CLAUDECODE` stripped (`env -u CLAUDECODE …`), where the command
+`vbw profile lite` run with `CLAUDECODE` stripped (`env -u CLAUDECODE …`), where the command
 itself can no longer tell it runs under Claude Code. pre-tool refuses both: the file is guarded Tier B
-state, and a shell line that runs `claude-bp profile <name>`, in any shape the shell reader knows, is
+state, and a shell line that runs `vbw profile <name>`, in any shape the shell reader knows, is
 let through only on the founder's own line `profile <name>`. The founder's terminal never passes
 through pre-tool, so it needs nothing.
 """
@@ -15,20 +15,20 @@ import json
 
 from test_gates import GateCase
 
-from claude_bestpractice import store
+from vibecode_bestway import store
 
-TIER_B = ".git/claude-bestpractice"
+TIER_B = ".git/vibecode-bestway"
 
 SWITCHES = (
-    "claude-bp profile lite",
-    "env -u CLAUDECODE claude-bp profile lite",
-    "CLAUDECODE= claude-bp profile lite",
-    "bash -c 'env -u CLAUDECODE claude-bp profile lite'",
-    "sh -c \"cd /tmp && claude-bp profile lite\"",
-    "(env -u CLAUDECODE claude-bp profile lite)",
-    "if true; then claude-bp profile lite; fi",
-    "python3 /home/x/.claude/plugins/cache/claude-bestpractice/bestpractice/2.32.0/bin/claude-bp profile lite",
-    "git status && env -i PATH=$PATH claude-bp profile lite",
+    "vbw profile lite",
+    "env -u CLAUDECODE vbw profile lite",
+    "CLAUDECODE= vbw profile lite",
+    "bash -c 'env -u CLAUDECODE vbw profile lite'",
+    "sh -c \"cd /tmp && vbw profile lite\"",
+    "(env -u CLAUDECODE vbw profile lite)",
+    "if true; then vbw profile lite; fi",
+    "python3 /home/x/.claude/plugins/cache/vibecode-bestway/vibecode-bestway/2.32.0/bin/vbw profile lite",
+    "git status && env -i PATH=$PATH vbw profile lite",
 )
 
 WRITES = (
@@ -38,12 +38,12 @@ WRITES = (
 )
 
 LEFT_ALONE = (
-    "claude-bp profile",
-    "env -u CLAUDECODE claude-bp profile",
-    "claude-bp status",
+    "vbw profile",
+    "env -u CLAUDECODE vbw profile",
+    "vbw status",
     f"cat {TIER_B}/profile.json",
-    "echo 'run claude-bp profile lite from a terminal'",
-    "grep -rn 'claude-bp profile lite' README.md",
+    "echo 'run vbw profile lite from a terminal'",
+    "grep -rn 'vbw profile lite' README.md",
     "git status",
 )
 
@@ -109,16 +109,16 @@ class TestOnlyTheFoundersLineSwitches(ProfileGateCase):
     def test_the_line_for_one_profile_does_not_switch_to_the_other(self):
         self.start()
         self.say("profile full")
-        decision, reason = self.shell("env -u CLAUDECODE claude-bp profile lite")
+        decision, reason = self.shell("env -u CLAUDECODE vbw profile lite")
         self.assertEqual("deny", decision, reason)
         self.assertIn("profile lite", reason)
-        decision, reason = self.shell("env -u CLAUDECODE claude-bp profile full")
+        decision, reason = self.shell("env -u CLAUDECODE vbw profile full")
         self.assertNotEqual("deny", decision, reason)
 
     def test_under_lite_the_way_back_needs_the_line_too(self):
         self.start()
         store.write_json(store.tier_b(self.ctx(), "profile.json"), {"profile": "lite"})
-        decision, reason = self.shell("env -u CLAUDECODE claude-bp profile full")
+        decision, reason = self.shell("env -u CLAUDECODE vbw profile full")
         self.assertEqual("deny", decision, reason)
         self.assertIn("profile full", reason)
 

@@ -1,0 +1,758 @@
+"""The plugin goes into Codex, and stays there, with no click.
+
+`sync` does, in this order, what the founder would by hand:
+
+  codex plugin marketplace add <the source this copy came from>   (none named and Codex holds it: kept)
+  codex plugin marketplace upgrade vibecode-bestway --json      (the self-update's run only)
+  codex plugin add vibecode-bestway@vibecode-bestway --json
+  the owned config keys (`OWNED`) through the app-server's `config/batchWrite`;
+  every handler of `plugin/hooks/codex.json` into `<CODEX_HOME>/hooks.json`, its command calling
+    the launcher `codex-gate` in the plugin's data directory; the founder's entries stay put;
+  `codextrust.trust`: those hooks at their current hash, and each repository as a project;
+  the agent TOMLs of `plugin/codex/agents` into `<CODEX_HOME>/agents`, a file there replaced
+    or removed only when its first line is our managed marker: a role of the founder's own is his.
+
+The gates are user hooks, and the manifest registers none: Codex trusts a plugin's hooks by the
+hash of the whole plugin directory, so an update left every open chat refusing every call; a user
+hook is trusted by its declaration, which an update never changes, and the launcher runs the
+gate of whichever version Codex loads.
+
+The owned keys are the plugin's: the first apply keeps what was there for `remove`; a value set by
+hand since is written back at every sync, each put-back said in one line. After `remove` nothing is
+applied until an explicit `install`. Every other key of `config.toml` is never written.
+
+Triggers: `install.sh` / `install.ps1` run `vbw codex install`; a session start of either
+host calls `start`, which runs `sync` in a process nobody waits on, at most once per plugin version
+(a failed run again at the next start, one still running or killed after `RETRY`), only from a copy
+a CLI installed, never after `remove`. The self-update calls `update`, which fetches the marketplace
+again before `plugin add`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import MARKETPLACE, PLUGIN, __version__, codextrust, formerly, globalsettings, hostos, manifests, store, upgrade
+from .defects import REPORT_REPO
+
+CALL_TIMEOUT = codextrust.CALL_TIMEOUT
+PLUGIN_ID = f"{PLUGIN}@{MARKETPLACE}"
+# The keys this plugin holds in Codex's config.toml (D4): the OS sandbox stays on, an escalation
+# goes to Codex's own reviewer and to the PermissionRequest hook, never to the founder; the main
+# session compacts where Claude Code's does.
+OWNED: dict[str, object] = {
+    "approval_policy": "on-request",
+    "approvals_reviewer": "auto_review",
+    "sandbox_mode": "workspace-write",
+    "model_auto_compact_token_limit": globalsettings.OWNED["autoCompactWindow"],
+}
+MARKER = f"# managed by {PLUGIN} "
+HELD = "vibecode-bestway-held.json"
+STATE = "vibecode-bestway-install.json"
+# How a key written back over a hand edit is said, which the next session start repeats.
+PUT_BACK = "codex settings: put "
+NO_CODEX_INSTALL = "VIBECODE_BESTWAY_NO_CODEX_INSTALL"
+RETRY = 6 * 3600
+AGENTS = Path(__file__).resolve().parents[2] / "codex" / "agents"
+TEMPLATE = Path(__file__).resolve().parents[2] / "hooks" / "codex.json"
+LAUNCHERS = tuple(Path(__file__).resolve().parents[2] / "codex" / name
+                  for name in (codextrust.LAUNCHER, f"{codextrust.LAUNCHER}.cmd"))
+_TEMPLATE_GATE = re.compile(r'^"\$\{CLAUDE_PLUGIN_ROOT\}/bin/(?P<gate>[a-z][a-z-]*)" --host=codex$')
+
+
+def codex_home(home: Path | None = None) -> Path:
+    """`CODEX_HOME` where set, else `~/.codex` (C:\\Users\\<name>\\.codex on Windows)."""
+    named = os.environ.get("CODEX_HOME")
+    return Path(named) if named else (home or Path.home()) / ".codex"
+
+
+def source(home: Path | None = None) -> str:
+    """The marketplace source this copy came from: the checkout it runs from, else what Claude
+    Code added it from, else the plugin's repository on GitHub."""
+    root = Path(__file__).resolve().parents[3]
+    if hostos.is_file(root / ".agents" / "plugins" / "marketplace.json"):
+        return str(root)
+    known = store.read_json((home or Path.home()) / ".claude" / "plugins" / "known_marketplaces.json",
+                            default={})
+    entry = known.get(MARKETPLACE) if isinstance(known, dict) else None
+    named = entry.get("source") if isinstance(entry, dict) else None
+    if isinstance(named, dict):
+        for key in ("repo", "path", "url"):
+            if isinstance(named.get(key), str) and named[key]:
+                return named[key]
+    return REPORT_REPO
+
+
+def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
+         home: Path | None = None, timeout: float = CALL_TIMEOUT, explicit: bool = False,
+         upgrade: bool = False) -> dict:
+    """Install, update and trust the plugin in Codex. `explicit`: the founder asked, so a past
+    `remove` no longer stops the owned keys. `upgrade`: the self-update's run, which fetches the
+    marketplace again first (a marketplace added from a local path answers that it is not a Git one,
+    and is read where it lies). The trust runs whatever a step before it answered, so no run leaves
+    an installed version untrusted. With no `origin` named, a marketplace Codex already holds keeps
+    its source: the copy that runs may be Codex's cache, which knows no source, and naming it broke the install. Returns
+    {"codex", "ok", "steps", "hooks": keys trusted now, "said"}."""
+    codex = codex or codextrust.find(home)
+    if not codex:
+        return {"codex": None, "ok": False, "steps": [], "hooks": [],
+                "said": ["codex: no codex on PATH (nor the app's CODEX_CLI_PATH); nothing installed"]}
+    # Read before `plugin add`: the copy this runs from may be Codex's cache, which it replaces.
+    shipped = _shipped()
+    steps = _added(codex, origin, home, timeout, upgrade)
+    said = [f"codex: {step['call']} -> {'ok' if step['exit'] == 0 else step['said'] or step['exit']}"
+            for step in steps]
+    held = hold(repos, codex, home, timeout, explicit)
+    said += held["said"]
+    wired_ok, wired_said = write_user_hooks(home, shipped)
+    said.append(wired_said)
+    trusted = codextrust.trust(repos, codex, timeout, home)
+    said += _trust_said(trusted)
+    agents_ok, agents_said = _agents(home)
+    said.append(agents_said)
+    ok = _steps_ok(steps) and held["ok"] and wired_ok and trusted["ok"] and agents_ok
+    return {"codex": codex, "ok": ok, "steps": steps, "hooks": trusted["hooks"], "put_back": held["put_back"],
+            "said": said}
+
+
+def _trust_said(trusted: dict) -> list[str]:
+    """The trust's line, and where it failed what that leaves: Codex skipping every hook of ours."""
+    return [trusted["said"]] + ([] if trusted["ok"] else [
+        "codex: the plugin's hooks are not trusted, so Codex skips them; the next session start "
+        "tries again (`vbw codex install` does it now)"])
+
+
+# ------------------------------------------------------------------------------- user hooks
+
+def data_dir(home: Path | None = None) -> Path:
+    """The plugin's data directory in Codex, which Codex's uninstall of the plugin leaves."""
+    return codex_home(home) / codextrust.LAUNCHER_DIR
+
+
+def launcher(home: Path | None = None) -> Path:
+    return data_dir(home) / codextrust.LAUNCHER
+
+
+def _shipped() -> tuple[dict, dict[str, bytes]] | str:
+    """The hooks template and the launcher files of this copy, or why they could not be read."""
+    try:
+        template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
+        return template, {path.name: path.read_bytes() for path in LAUNCHERS}
+    except (OSError, ValueError) as exc:
+        return f"{type(exc).__name__}: {exc}"
+
+
+def user_hooks(template: dict, path: Path) -> dict[str, list[dict]]:
+    """Each group of the template, by event, every handler's commands calling the launcher at `path`."""
+    out: dict[str, list[dict]] = {}
+    for event, groups in template["hooks"].items():
+        for group in groups:
+            handlers = []
+            for handler in group["hooks"]:
+                gate = _TEMPLATE_GATE.match(handler["command"])["gate"]
+                handlers.append({**handler, "command": f'"{path}" {gate} --host=codex',
+                                 "commandWindows": f'& "{path}.cmd" {gate} --host=codex'})
+            out.setdefault(event, []).append({**group, "hooks": handlers})
+    return out
+
+
+def _ours_group(group: object) -> bool:
+    """A group whose every handler runs a gate through our launcher."""
+    handlers = group.get("hooks") if isinstance(group, dict) else None
+    return isinstance(handlers, list) and bool(handlers) and all(
+        isinstance(handler, dict) and codextrust.launched(handler.get("command")) for handler in handlers)
+
+
+def _placed(data: dict, want: dict[str, list[dict]]) -> bool:
+    """`data`'s hooks with our groups replaced, in their places, by `want`'s: one left over
+    dropped, one more added after the founder's; an event only ours had and no longer has goes.
+    Whether anything changed."""
+    hooks = data.setdefault("hooks", {})
+    changed = False
+    for event in [*want, *(name for name in list(hooks) if name not in want)]:
+        groups = hooks.get(event, [])
+        if not isinstance(groups, list):
+            continue
+        left, placed = list(want.get(event, [])), []
+        for group in groups:
+            if not _ours_group(group):
+                placed.append(group)
+            elif left:
+                placed.append(left.pop(0))
+        placed += left
+        if placed == groups:
+            continue
+        changed = True
+        if placed:
+            hooks[event] = placed
+        else:
+            del hooks[event]
+    return changed
+
+
+def read_hooks_file(home: Path | None = None) -> tuple[Path, dict | None, str]:
+    """hooks.json, what it holds (empty where missing), and why it cannot be written to (None)."""
+    path = codex_home(home) / "hooks.json"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return path, {}, ""
+    except (OSError, UnicodeDecodeError) as exc:
+        return path, None, f"unreadable ({exc})"
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        return path, None, f"not JSON ({exc})"
+    if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+        return path, None, "not a hooks file (no `hooks` object)"
+    return path, data, ""
+
+
+def write_user_hooks(home: Path | None, shipped: tuple[dict, dict[str, bytes]] | str) -> tuple[bool, str]:
+    """The launcher copied and every gate of the template in hooks.json, the founder's entries left
+    as they are; a hooks.json that does not parse is left byte for byte, and said."""
+    if isinstance(shipped, str):
+        return False, f"codex hooks.json: this copy's template or launcher unreadable ({shipped}); not written"
+    template, launchers = shipped
+    path, data, why = read_hooks_file(home)
+    if data is None:
+        return False, f"codex hooks.json: {path} {why}; left as it is, so no gate runs in Codex until it parses"
+    try:
+        for name, content in launchers.items():
+            there = data_dir(home) / name
+            with contextlib.suppress(OSError):
+                if there.read_bytes() == content:
+                    continue
+            store.atomic_write(there, content, mode=0o755)
+        if not _placed(data, user_hooks(template, launcher(home))):
+            return True, "codex hooks.json: the gates are there, up to date"
+        _write_hooks(path, data)
+    except OSError as exc:
+        return False, f"codex hooks.json: not written ({exc}); the next run tries again"
+    return True, f"codex hooks.json: the gates written as user hooks in {path}"
+
+
+def _write_hooks(path: Path, data: dict) -> None:
+    """hooks.json written as the founder's own file: through a dotfile manager's link, which a
+    replace would break, and its words as he wrote them, not as \\uXXXX."""
+    store.atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", mode=0o644,
+                       follow_symlink=True)
+
+
+def _our_places(data: dict) -> set[tuple[str, int, int]]:
+    """(event label, group, handler) of each handler of ours, as Codex's hook keys end."""
+    places = set()
+    for event, groups in (data.get("hooks") or {}).items():
+        label = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
+        for group_index, group in enumerate(groups if isinstance(groups, list) else []):
+            handlers = group.get("hooks") if isinstance(group, dict) else None
+            for index, handler in enumerate(handlers if isinstance(handlers, list) else []):
+                if isinstance(handler, dict) and codextrust.launched(handler.get("command")):
+                    places.add((label, group_index, index))
+    return places
+
+
+def _user_keys(path: Path, data: dict, state: dict) -> list[str]:
+    """The trust entries of `state` that name a handler of ours in hooks.json at `path`:
+    `<path>:<event label>:<group>:<handler>`, the path as Codex printed it, long form or not."""
+    places, keys = _our_places(data), []
+    for key in state:
+        parts = key.rsplit(":", 3)
+        if len(parts) == 4 and parts[2].isdigit() and parts[3].isdigit() \
+                and (parts[1], int(parts[2]), int(parts[3])) in places \
+                and _plain(parts[0]) == _plain(str(path)):
+            keys.append(key)
+    return keys
+
+
+def _plain(path: str) -> str:
+    """A path as Codex may print it on Windows, `\\\\?\\C:\\...` or `\\\\?\\UNC\\server\\...`, in the form
+    the path it is compared with takes."""
+    if path.startswith("\\\\?\\UNC\\"):
+        path = "\\\\" + path[8:]
+    elif path.startswith("\\\\?\\"):
+        path = path[4:]
+    return os.path.normcase(os.path.abspath(path))
+
+
+# What Codex answers an upgrade of a marketplace added from a local path (core-plugins manager.rs).
+NOT_GIT = "is not configured as a Git marketplace"
+
+
+def _steps_ok(steps: list[dict]) -> bool:
+    """Every CLI call went through, but an upgrade Codex answered is of a marketplace that is not a
+    Git one: a Git marketplace whose fetch failed is a failure."""
+    return all(step["exit"] == 0 or (step["call"] == "plugin marketplace upgrade" and NOT_GIT in step["out"])
+               for step in steps)
+
+
+def _marketplace_held(home: Path | None) -> bool:
+    """Whether Codex's config.toml holds this marketplace (`[marketplaces.vibecode-bestway]`)."""
+    try:
+        text = (codex_home(home) / "config.toml").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    held = manifests.toml(text).get("marketplaces")
+    return isinstance(held, dict) and MARKETPLACE in held
+
+
+def _added(codex: str, origin: str | None, home: Path | None, timeout: float, upgrade: bool) -> list[dict]:
+    """The CLI calls that put the plugin into Codex: the marketplace added from `origin`, else from
+    `source` unless Codex holds it already, fetched again first on `upgrade`, and the plugin added."""
+    if origin is None and not _marketplace_held(home):
+        origin = source(home)
+    calls = [*([["plugin", "marketplace", "add", origin, "--json"]] if origin else []),
+             *([["plugin", "marketplace", "upgrade", MARKETPLACE, "--json"]] if upgrade else []),
+             ["plugin", "add", PLUGIN_ID, "--json"]]
+    return [_cli(codex, argv, timeout) for argv in calls]
+
+
+def _agents(home: Path | None) -> tuple[bool, str]:
+    """The roles copied, and the line that says so; a failed copy said, for the next run to redo."""
+    try:
+        return True, _agents_line(copy_agents(home))
+    except OSError as exc:
+        return False, f"codex agents: not copied ({exc}); the next run tries again"
+
+
+def _cli(codex: str, argv: list[str], timeout: float) -> dict:
+    """One codex CLI call made, and what it answered."""
+    try:
+        proc = subprocess.run([codex, *argv], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout, check=False,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        said, code = (proc.stdout + proc.stderr).strip(), proc.returncode
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        said, code = str(exc), -1
+    return {"call": " ".join(argv[:3]), "exit": code, "said": said[-400:], "out": said}
+
+
+# ------------------------------------------------------------------------------------ agents
+
+def _ours(path: Path) -> bool:
+    """Whether the file's first line is this plugin's managed marker."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.readline().startswith(MARKER)
+    except OSError:
+        return False
+
+
+def copy_agents(home: Path | None = None) -> dict[str, list[str]]:
+    """Each shipped role into `<CODEX_HOME>/agents`: written where the file is missing or ours,
+    kept where it is somebody else's; a role of ours no longer shipped goes, unless this copy ships none."""
+    target = codex_home(home) / "agents"
+    shipped = {path.name: path for path in sorted(AGENTS.glob("*.toml"))}
+    done: dict[str, list[str]] = {"written": [], "kept": [], "removed": []}
+    for name, path in shipped.items():
+        there = target / name
+        if hostos.exists(there) and not _ours(there):
+            done["kept"].append(name)
+            continue
+        text = path.read_text(encoding="utf-8")
+        with contextlib.suppress(OSError):
+            if there.read_text(encoding="utf-8") == text:
+                continue
+        store.atomic_write(there, text, mode=0o644)
+        done["written"].append(name)
+    # A copy that holds no roles (the self-update runs from a cache copy `plugin add` has just
+    # replaced) cannot tell a retired role from a current one: it removes nothing.
+    done["removed"] = remove_agents(home, keep=frozenset(shipped)) if shipped else []
+    return done
+
+
+def remove_agents(home: Path | None = None, keep: frozenset[str] = frozenset()) -> list[str]:
+    """Every role file of ours but those named in `keep`; somebody else's stays."""
+    target = codex_home(home) / "agents"
+    found = sorted(target.glob("*.toml")) if hostos.is_dir(target) else []
+    gone = [there for there in found if there.name not in keep and _ours(there)]
+    for there in gone:
+        there.unlink()
+    return [there.name for there in gone]
+
+
+def _agents_line(done: dict[str, list[str]]) -> str:
+    parts = [f"{what} {', '.join(names)}" for what, names in done.items() if names]
+    kept = " (kept: not ours, no managed marker)" if done.get("kept") else ""
+    return f"codex agents: {'; '.join(parts) or 'up to date'}{kept}"
+
+
+# ------------------------------------------------------------------------------- config keys
+
+def _quoted(segment: str) -> str:
+    """One keyPath segment as the app-server parses it: quoted, `\\` and `"` escaped."""
+    return '"' + segment.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _user_layer(answer: object) -> dict:
+    """The user layer's own config (`<CODEX_HOME>/config.toml`) from a config/read answer."""
+    layers = answer.get("layers") if isinstance(answer, dict) else None
+    for layer in layers if isinstance(layers, list) else []:
+        name = layer.get("name") if isinstance(layer, dict) else None
+        if isinstance(name, dict) and name.get("type") == "user" and not name.get("profile"):
+            config = layer.get("config")
+            return config if isinstance(config, dict) else {}
+    return {}
+
+
+def _held_path(home: Path | None) -> Path:
+    return codex_home(home) / HELD
+
+
+def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float = CALL_TIMEOUT,
+         explicit: bool = False) -> dict:
+    """Write the owned keys where they are due, and note each project not yet trusted, which
+    `remove` takes back. Returns {"ok", "written", "put_back", "said"}."""
+    path = _held_path(home)
+    done: dict = {"ok": False, "written": [], "put_back": [], "said": []}
+    try:
+        with store.file_lock(path.with_suffix(".lock")):
+            record = store.read_json(path, default={}) or {}
+            if record.get("rolled_back"):
+                if not explicit:
+                    return {**done, "ok": True, "said": ["codex settings: removed by `vbw codex "
+                                                         "remove`; not applied again"]}
+                record = {}
+            with _opened(codex, timeout) as server:
+                user = _user_layer(server.call("config/read", {"includeLayers": True}))
+                due = _due(user, record, done)
+                _note_projects(user, repos, record)
+                record.setdefault("created", _absent_tables(user))
+                record["pending"] = record.get("pending", True)
+                store.write_json(path, record)
+                if due:
+                    server.call("config/batchWrite", {"edits": [
+                        {"keyPath": key, "value": value, "mergeStrategy": "replace"}
+                        for key, value in due.items()]})
+            record["pending"], record["written"] = False, dict(OWNED)
+            record.pop("said", None)
+            store.write_json(path, record)
+    except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
+        return {**done, "said": [f"codex settings: not applied ({exc}); the next run tries again"]}
+    return {**done, "ok": True, "written": list(due), "said": _held_said(due, done["put_back"], home)}
+
+
+def _held_said(due: dict[str, object], put_back: list[tuple[str, object]], home: Path | None) -> list[str]:
+    """One line for the keys set, and one for each key written back over a hand edit."""
+    back = {key for key, _value in put_back}
+    set_now = {key: value for key, value in due.items() if key not in back}
+    said = [f"codex settings: set {', '.join(f'{k}={json.dumps(v)}' for k, v in set_now.items())} in "
+            f"{codex_home(home) / 'config.toml'}; `vbw codex remove` restores what was there"] \
+        if set_now else []
+    return said + [f"{PUT_BACK}{key}={json.dumps(OWNED[key])} back over {json.dumps(value)}, set by "
+                   f"hand; the plugin holds it (`vbw codex remove` lets go)" for key, value in put_back]
+
+
+def put_back_in(text: str) -> str:
+    """The lines of `text` (what `line` gave) that say a key was written back over a hand edit,
+    each on a line of its own: the session start says them, and the rest is housekeeping."""
+    return "".join(f"\n{said}" for said in text.splitlines() if said.startswith(PUT_BACK))
+
+
+def _due(user: dict, record: dict, done: dict) -> dict[str, object]:
+    """The owned keys to write now, what each held before the first write kept in
+    `record["before"]`; a value set by hand since the plugin wrote it goes on `done["put_back"]`."""
+    first = record.get("pending", True)
+    before = record.setdefault("before", {})
+    written = record.get("written") or {}
+    # A key the plugin took over is in `before` too, which a sync of a copy that knows fewer keys
+    # keeps while it rewrites `written` with only those: a put-back of the others went unsaid.
+    held = set(written) | set(before)
+    due = {}
+    for key, want in OWNED.items():
+        found, value = key in user, user.get(key)
+        if found and value == want:
+            continue
+        before.setdefault(key, {"value": value} if found else {})
+        due[key] = want
+        if not first and found and key in held and value != written.get(key, want):
+            done["put_back"].append((key, value))
+    return due
+
+
+def _note_projects(user: dict, repos: list[Path], record: dict) -> None:
+    """Each repository Codex did not trust before this plugin did, for `remove` to take back."""
+    projects = user.get("projects") if isinstance(user.get("projects"), dict) else {}
+    noted = record.setdefault("projects", [])
+    for key in (codextrust.project_key(repo) for repo in repos):
+        entry = projects.get(key)
+        trusted = isinstance(entry, dict) and entry.get("trust_level") == "trusted"
+        if not trusted and key not in noted:
+            noted.append(key)
+
+
+# The tables a sync may add to config.toml, the outer before the inner.
+TABLES = ("projects", "hooks", "hooks.state")
+
+
+def _table(user: dict, name: str) -> dict | None:
+    node: object = user
+    for part in name.split("."):
+        node = node.get(part) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else None
+
+
+def _absent_tables(user: dict) -> list[str]:
+    """The tables config.toml does not hold before the plugin first writes to it: the ones
+    `remove` may drop once they are left empty. A record from before this was kept names none,
+    since its tables are there by now: the founder's are never dropped."""
+    return [name for name in TABLES if _table(user, name) is None]
+
+
+def _emptied_tables(user: dict, record: dict, keys: set[str]) -> dict[str, None]:
+    """Each table the plugin created (`record["created"]`) that is empty once `keys` (of hooks.state)
+    and the projects it trusted are taken out, each with the null that drops it, the inner before
+    the outer, as those writes must go."""
+    created = record.get("created") or []
+    left = {"projects": set(_table(user, "projects") or {}) - set(record.get("projects") or []),
+            "hooks.state": set(_table(user, "hooks.state") or {}) - keys}
+    gone = "hooks.state" in created and not left["hooks.state"]
+    left["hooks"] = set(_table(user, "hooks") or {}) - ({"state"} if gone else set())
+    return {name: None for name in reversed(TABLES) if name in created and not left[name]}
+
+
+@contextlib.contextmanager
+def _opened(codex: str, timeout: float):
+    """An app-server, initialized, closed after use."""
+    try:
+        server = codextrust._Server(codex, timeout)  # noqa: SLF001 - the one client of codex app-server
+    except OSError as exc:
+        raise codextrust.NoAnswer(f"could not start {codex} app-server ({exc})") from exc
+    try:
+        server.call("initialize", {"clientInfo": {"name": PLUGIN, "title": PLUGIN, "version": __version__},
+                                   "capabilities": {"experimentalApi": True}})
+        server.notify("initialized")
+        yield server
+    finally:
+        server.end()
+
+
+def _release(codex: str, home: Path | None, timeout: float) -> tuple[bool, list[str]]:
+    """The owned keys back to what the first apply found, our hooks' trust and the projects this
+    plugin trusted taken out, then our entries out of hooks.json; after it nothing is applied
+    until an explicit install. Whether it all went, and what it did."""
+    path = _held_path(home)
+    hooks_path, data, why = read_hooks_file(home)
+    try:
+        with store.file_lock(path.with_suffix(".lock")):
+            record = store.read_json(path, default={}) or {}
+            with _opened(codex, timeout) as server:
+                user = _user_layer(server.call("config/read", {"includeLayers": True}))
+                edits = _release_edits(record, user, hooks_path, data or {})
+                if edits:
+                    server.call("config/batchWrite", {"edits": edits})
+            store.write_json(path, {"rolled_back": True})
+    except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
+        return False, [f"codex settings: not restored ({exc}); what was held is kept for the next remove"]
+    said = f"codex settings: restored {', '.join(record.get('before') or {}) or 'nothing held'}; " \
+           f"{len(record.get('projects') or [])} project trust(s) and our hooks' trust taken out"
+    taken, line = _take_out_user_hooks(hooks_path, data, why)
+    return taken, [said, line]
+
+
+def _take_out_user_hooks(path: Path, data: dict | None, why: str) -> tuple[bool, str]:
+    """Every entry of ours out of hooks.json, every other one left where it is."""
+    if data is None:
+        return False, f"codex hooks.json: {path} {why}; left as it is, our gates still in it"
+    try:
+        if _placed(data, {}):
+            _write_hooks(path, data)
+    except OSError as exc:
+        return False, f"codex hooks.json: our gates not taken out ({exc})"
+    return True, "codex hooks.json: our gates taken out, every other entry kept"
+
+
+def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> list[dict]:
+    """The writes that undo what `record` holds: each owned key back to what was there (null
+    removes it), each trust of our hooks (read off hooks.json before our entries leave it, as
+    the keys are positional) and each project this plugin trusted taken out, and then each table
+    the plugin created that this leaves empty."""
+    hooks = user.get("hooks") if isinstance(user.get("hooks"), dict) else {}
+    state = hooks.get("state") if isinstance(hooks.get("state"), dict) else {}
+    ours = {key for key in state if key.startswith(codextrust.OURS)} | set(_user_keys(hooks_path, data, state))
+    back = {key: was.get("value") for key, was in (record.get("before") or {}).items()}
+    back.update({f"hooks.state.{_quoted(key)}": None for key in sorted(ours)})
+    back.update({f"projects.{_quoted(key)}": None for key in record.get("projects") or []})
+    back.update(_emptied_tables(user, record, ours))
+    return [{"keyPath": key, "value": value, "mergeStrategy": "replace"} for key, value in back.items()]
+
+
+def remove(codex: str | None = None, home: Path | None = None, timeout: float = CALL_TIMEOUT) -> dict:
+    """Undo `sync`: settings, trust, the plugin, the marketplace, our agent roles; and keep a
+    session start from installing it again."""
+    _record(home, removed=True)
+    gone = remove_agents(home)
+    said = [f"codex agents: removed {', '.join(gone) or 'none of ours'}"]
+    codex = codex or codextrust.find(home)
+    if not codex:
+        return {"codex": None, "ok": False, "said": [*said, "codex: no codex found; settings, trust "
+                                                           "and the plugin left as they are"]}
+    released, lines = _release(codex, home, timeout)
+    said += lines
+    for argv in (["plugin", "remove", PLUGIN_ID, "--json"],
+                 ["plugin", "marketplace", "remove", MARKETPLACE, "--json"]):
+        step = _cli(codex, argv, timeout)
+        said.append(f"codex: {step['call']} -> {'ok' if step['exit'] == 0 else step['said'] or step['exit']}")
+    return {"codex": codex, "ok": released, "said": said}
+
+
+# --------------------------------------------------------------------------- runs and state
+
+def _state_path(home: Path | None) -> Path:
+    return codex_home(home) / STATE
+
+
+def _record(home: Path | None, **fields: object) -> dict:
+    path = _state_path(home)
+    with store.file_lock(path.with_suffix(".lock")):
+        state = store.read_json(path, default={})
+        state = {**(state if isinstance(state, dict) else {}), **fields}
+        store.write_json(path, state)
+    return state
+
+
+def due(home: Path | None = None, now: float | None = None, version: str = __version__) -> bool:
+    """Whether a run may start now, claimed under the lock when it may: once per version, one that
+    ended failed again at once (hooks left untrusted are skipped by Codex until a run trusts them),
+    one claimed and not ended after `RETRY`, none after `remove`."""
+    path = _state_path(home)
+    store.ensure_dir(path.parent)
+    with store.file_lock(path.with_suffix(".lock")):
+        state = store.read_json(path, default={})
+        state = state if isinstance(state, dict) else {}
+        moment = time.time() if now is None else now
+        if state.get("removed") or _settled(state, moment, version):
+            return False
+        store.write_json(path, {**state, "version": version, "started_at": moment, "ok": False})
+    return True
+
+
+def _settled(state: dict, moment: float, version: str) -> bool:
+    """Whether the run for `version` went through, or is under way: claimed within `RETRY` and not
+    ended failed."""
+    if state.get("version") != version:
+        return False
+    if state.get("ok"):
+        return True
+    started = float(state.get("started_at") or 0)
+    return moment - started < RETRY and not float(state.get("finished_at") or 0) >= started > 0
+
+
+def start(repos: list[Path], home: Path | None = None) -> None:
+    """At a session start: set off `run` in a process nobody waits on, where codex is on this
+    machine and a run is due. Only from a copy a CLI installed: from a checkout it would install
+    the founder's work in progress."""
+    if not upgrade.installed_copy() or formerly.getenv(NO_CODEX_INSTALL) == "1" \
+            or not codextrust.find(home) or not due(home):
+        return
+    library = Path(__file__).resolve().parent.parent
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; "
+            "from vibecode_bestway import codexinstall; "
+            "codexinstall.run([Path(p) for p in sys.argv[2:]])")
+    flags = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+             | getattr(subprocess, "CREATE_NO_WINDOW", 0)) if hostos.windows() else 0
+    with contextlib.suppress(OSError, ValueError):
+        subprocess.Popen([sys.executable, "-c", code, str(library), *map(str, repos)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, creationflags=flags)
+
+
+def run(repos: list[Path], home: Path | None = None, origin: str | None = None,
+        explicit: bool = False, upgrade: bool = False) -> dict:
+    """`sync`, and its outcome kept for `status` and told once at a later start. A self-update
+    (`upgrade`) that went through, found every hook already trusted and put no key back brought
+    nothing: kept, not told."""
+    done = sync(repos, origin=origin, home=home, explicit=explicit, upgrade=upgrade)
+    quiet = upgrade and done["ok"] and not done["hooks"] and not done.get("put_back")
+    fields: dict = {"version": __version__, "ok": done["ok"], "finished_at": time.time(),
+                    "said": done["said"], "told": quiet}
+    if explicit:
+        fields["removed"] = False
+    with contextlib.suppress(OSError, store.LockTimeout):
+        _record(home, **fields)
+    return done
+
+
+def update(repos: list[Path], home: Path | None = None) -> dict | None:
+    """The self-update's step for Codex: where a run put the plugin into Codex and no
+    `remove` took it out, claim a run as `due` does and make it with `upgrade`: the marketplace
+    fetched again, the version it now holds added, its hooks trusted. None where nothing ran."""
+    if formerly.getenv(NO_CODEX_INSTALL) == "1" or not codextrust.find(home):
+        return None
+    path = _state_path(home)
+    if not hostos.is_file(path):
+        return None
+    with store.file_lock(path.with_suffix(".lock")):
+        state = store.read_json(path, default={})
+        if not isinstance(state, dict) or not state.get("version") or state.get("removed"):
+            return None
+        store.write_json(path, {**state, "version": __version__, "started_at": time.time(), "ok": False})
+    return run(repos, home, upgrade=True)
+
+
+def line(home: Path | None = None) -> str:
+    """What the last run did, once, for the session start's housekeeping; empty when told."""
+    path = _state_path(home)
+    if not hostos.is_file(path):
+        return ""
+    with store.file_lock(path.with_suffix(".lock")):
+        state = store.read_json(path, default={})
+        if not isinstance(state, dict) or state.get("told", True):
+            return ""
+        store.write_json(path, {**state, "told": True})
+    return "".join(f"\n{text}" for text in state.get("said") or [] if isinstance(text, str))
+
+
+def status(codex: str | None = None, home: Path | None = None, timeout: float = CALL_TIMEOUT) -> list[str]:
+    """What is installed in Codex: the CLI, the plugin, our agent roles, the held keys, the last run."""
+    codex = codex or codextrust.find(home)
+    lines = [f"codex: {codex or 'not found (no codex on PATH, nor the app CODEX_CLI_PATH)'}"]
+    if codex:
+        lines.append(_plugin_line(_cli(codex, ["plugin", "list", "--json"], timeout)))
+    target = codex_home(home) / "agents"
+    ours = [path.stem for path in sorted(target.glob("*.toml")) if _ours(path)] if hostos.is_dir(target) else []
+    lines.append(f"agents in {target}: {', '.join(ours) or 'none of ours'}")
+    hooks_path, data, why = read_hooks_file(home)
+    lines.append(f"gates in {hooks_path}: {why}" if data is None
+                 else f"gates in {hooks_path}: {len(_our_places(data))} user hook(s) of ours")
+    lines.append(_settings_line(store.read_json(_held_path(home), default={}) or {}))
+    return lines + _last_run(store.read_json(_state_path(home), default={}) or {})
+
+
+def _settings_line(record: dict) -> str:
+    if record.get("rolled_back"):
+        return "settings: removed; not applied until `vbw codex install`"
+    if not record.get("written"):
+        return "settings: none applied yet"
+    held = ", ".join(f"{k}={json.dumps(v)}" for k, v in record["written"].items())
+    return f"settings held: {held}"
+
+
+def _last_run(state: dict) -> list[str]:
+    if state.get("removed"):
+        return ["last: removed; a session start installs nothing until `vbw codex install`"]
+    if not state.get("finished_at"):
+        return ["last run: none yet"]
+    return [f"last run: version {state.get('version')}, {'ok' if state.get('ok') else 'not ok'}",
+            *(f"  {text}" for text in state.get("said") or [])]
+
+
+def _plugin_line(listed: dict) -> str:
+    if listed["exit"] != 0:
+        return f"plugin: codex plugin list failed ({listed['said'] or listed['exit']})"
+    try:
+        entries = json.loads(listed["out"]).get("installed") or []
+    except (ValueError, AttributeError):
+        entries = []
+    hit = next((e for e in entries if isinstance(e, dict) and e.get("pluginId") == PLUGIN_ID), None)
+    if hit is None:
+        return f"plugin: {PLUGIN_ID} not installed"
+    return f"plugin: {PLUGIN_ID} {hit.get('version') or '?'} installed, " \
+           f"{'enabled' if hit.get('enabled') else 'disabled'}"

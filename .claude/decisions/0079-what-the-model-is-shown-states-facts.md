@@ -1,6 +1,6 @@
 ---
 title: What the plugin puts in front of the model states facts, never orders
-paths: plugin/lib/claude_bestpractice/board.py
+paths: plugin/lib/vibecode_bestway/board.py
 date: 2026-11-06
 ---
 

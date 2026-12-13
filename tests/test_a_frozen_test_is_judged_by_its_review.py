@@ -16,7 +16,7 @@ import unittest
 from helpers import git
 from test_a_merge_is_judged_by_its_diff import DiffCase
 
-from claude_bestpractice import freeze, mergecheck, plan, pullrequest, store
+from vibecode_bestway import freeze, mergecheck, plan, pullrequest, store
 
 OLD_TEST = "def test_old():\n    assert 1 + 1 == 2\n"
 NEW = "def test_new():\n    assert 2 == 2\n"
@@ -36,7 +36,7 @@ class TestsCase(DiffCase):
         git(["checkout", "-q", "-B", "feat/x", "main"], self.repo)
 
     def frozen(self, rel: str = "tests/test_new.py") -> None:
-        """`rel`, committed, frozen for a card on `feat/x` as `claude-bp freeze` records it."""
+        """`rel`, committed, frozen for a card on `feat/x` as `vbw freeze` records it."""
         card = plan.add(self.ctx(), "the new test", done_when="it passes").id
         blob = git(["hash-object", rel], self.repo)
         store.write_json(freeze.record_path(self.ctx(), card), {

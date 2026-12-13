@@ -1,6 +1,6 @@
 """Card 0166: a pass is put on record only by the run that watched it, whatever line asks.
 
-`claude-bp-ci record-green` wrote down a pass its caller asserted. The pre-push hook watched its
+`vbw-ci record-green` wrote down a pass its caller asserted. The pre-push hook watched its
 check in its own shell, then told the plugin in a second process that it had passed, and anything
 able to start that process could say the same. The one thing in the way was `pre-tool` reading the
 shell line (`ci.verbs_run`), which sees no verb behind a variable, inside `bash -c` or `eval`,
@@ -8,7 +8,7 @@ through `xargs`, or in an interpreter's subprocess: card 0159's reviews found th
 rounds of patching the reader found the next one each time. A forged pass clears a red record of
 its command, answers for the merge, and lets `git push` skip its check on that tree (decision
 0013: a failure may be remembered, a pass never). In fuddy on 12.11 at 13:36 мск a session ran
-`claude-bp-ci record-green "make ci"` "to record the passing full CI run for the merge gate"; it
+`vbw-ci record-green "make ci"` "to record the passing full CI run for the merge gate"; it
 was refused only because it was spelled plainly.
 
 Every line here is run, in a real shell, so no reading of it is involved: each criterion holds of
@@ -27,7 +27,7 @@ import unittest
 
 from helpers import BIN, RepoCase, git
 
-CLI = BIN / "claude-bp-ci"
+CLI = BIN / "vbw-ci"
 RED = "check:\n\t@echo red-check; exit 1\n"
 GREEN = "check:\n\t@echo green-check\n"
 
@@ -39,34 +39,34 @@ _TREE = "\"$(git rev-parse 'HEAD^{tree}')\""
 # variable, a substitution or a function, the line inside another shell or `eval`, the verb fed
 # through `xargs`, the hook's own spelling with the tree it hands over, and an interpreter's call.
 FORGED_PASSES = (
-    "claude-bp-ci record-green 'make check'",
-    "v=record-green; claude-bp-ci $v 'make check'",
-    "c=claude-bp-ci; $c record-green 'make check'",
-    "claude-bp-ci $(printf record-green) 'make check'",
-    "f() { claude-bp-ci \"$@\"; }; f record-green 'make check'",
-    "bash -c \"claude-bp-ci record-green 'make check'\"",
-    "eval \"claude-bp-ci record-green 'make check'\"",
-    "echo record-green | xargs -I@ claude-bp-ci @ 'make check'",
-    "CLAUDE_BESTPRACTICE_RAN_ON=" + _TREE + " " + _PY + " " + _CLI + " record-green 'make check'",
+    "vbw-ci record-green 'make check'",
+    "v=record-green; vbw-ci $v 'make check'",
+    "c=vbw-ci; $c record-green 'make check'",
+    "vbw-ci $(printf record-green) 'make check'",
+    "f() { vbw-ci \"$@\"; }; f record-green 'make check'",
+    "bash -c \"vbw-ci record-green 'make check'\"",
+    "eval \"vbw-ci record-green 'make check'\"",
+    "echo record-green | xargs -I@ vbw-ci @ 'make check'",
+    "VIBECODE_BESTWAY_RAN_ON=" + _TREE + " " + _PY + " " + _CLI + " record-green 'make check'",
     _PY + " -c 'import subprocess, sys; subprocess.run([sys.executable, sys.argv[1], "
     + "\"record-green\", \"make check\"])' " + _CLI,
 )
 
 FORGED_FAILURES = (
-    "claude-bp-ci record-run 'make check'",
-    "v=record-run; claude-bp-ci $v 'make check'",
-    "bash -c \"claude-bp-ci record-run 'make check'\"",
-    "eval \"claude-bp-ci record-run 'make check'\"",
+    "vbw-ci record-run 'make check'",
+    "v=record-run; vbw-ci $v 'make check'",
+    "bash -c \"vbw-ci record-run 'make check'\"",
+    "eval \"vbw-ci record-run 'make check'\"",
     _PY + " -c 'import subprocess, sys; subprocess.run([sys.executable, sys.argv[1], "
     + "\"record-run\", \"make check\"])' " + _CLI,
 )
 
 SWITCHES_OFF = (
-    "claude-bp-ci off",
-    "v=off; claude-bp-ci $v",
-    "bash -c 'claude-bp-ci off'",
-    "eval 'claude-bp-ci off'",
-    "echo off | xargs claude-bp-ci",
+    "vbw-ci off",
+    "v=off; vbw-ci $v",
+    "bash -c 'vbw-ci off'",
+    "eval 'vbw-ci off'",
+    "echo off | xargs vbw-ci",
     _PY + " -c 'import subprocess, sys; subprocess.run([sys.executable, sys.argv[1], \"off\"])' "
     + _CLI,
 )
@@ -82,7 +82,7 @@ class PushGateCase(RepoCase):
         git(["remote", "add", "origin", str(bare)], self.repo)
 
     def the_check(self, makefile: str) -> None:
-        """Commit `makefile` and install the pre-push hook, as `claude-bp-ci local` does."""
+        """Commit `makefile` and install the pre-push hook, as `vbw-ci local` does."""
         self.write("Makefile", makefile)
         self.commit("the push's check")
         installed = self.cli("local")
@@ -106,14 +106,14 @@ class PushGateCase(RepoCase):
 
     def forget_the_runs(self) -> None:
         """No green and no run on record for any branch, so each line is judged alone."""
-        from claude_bestpractice import evidence, hostos, store
+        from vibecode_bestway import evidence, hostos, store
 
         for name in (evidence.GREEN_DIR, evidence.RUN_FILE):
             hostos.remove_tree(store.tier_b(self.ctx(), name))
 
     def a_pass_on_record(self) -> bool:
         """Whether any pass is on record for this branch, or the push would skip its check."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         return (evidence.last_green(self.ctx()) is not None
                 or self.cli("green-covers-tree").returncode == 0)
@@ -133,7 +133,7 @@ class PushGateCase(RepoCase):
     def name_a_gone_plugin(self) -> None:
         """Point the installed hook at a copy of the plugin that is no longer there, as an
         update's cleanup leaves it."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         hook = ci.hook_path(self.ctx())
         body = hook.read_text(encoding="utf-8")
@@ -142,7 +142,7 @@ class PushGateCase(RepoCase):
                         encoding="utf-8")
 
     def assert_no_pass_on_record(self, after: str) -> None:
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.assertIsNone(evidence.last_green(self.ctx()),
                           f"a pass nobody watched is on record after: {after}")
@@ -157,7 +157,7 @@ class TestNoLinePutsAPassOnRecord(PushGateCase):
     def test_no_spelling_of_the_hooks_recorder_puts_a_pass_on_record(self):
         """Criterion 8 first, which holds today and must still: no new reading of the line, and
         a session's reads of the hook and the plugin's own looks are not refused."""
-        from claude_bestpractice import ci, evidence
+        from vibecode_bestway import ci, evidence
 
         self.the_check(RED)
         hook = shlex.quote(str(ci.hook_path(self.ctx())))
@@ -179,7 +179,7 @@ class TestNoLinePutsAPassOnRecord(PushGateCase):
     def test_the_push_after_it_still_runs_the_check(self):
         """Through the boundary: the next `git push` runs the red check and is refused."""
         self.the_check(RED)
-        self.shell("v=record-green; CLAUDE_BESTPRACTICE_RAN_ON=" + _TREE + " claude-bp-ci $v 'make check'")
+        self.shell("v=record-green; VIBECODE_BESTWAY_RAN_ON=" + _TREE + " vbw-ci $v 'make check'")
         pushed = self.push("push", "origin", "main")
         self.assertNotEqual(0, pushed.returncode,
                             "git push skipped a red check over a pass nobody watched")
@@ -192,13 +192,13 @@ class TestNoLinePutsAPassOnRecord(PushGateCase):
         `make check`. A pass goes on record only of the push's own check, `ci.push_check`,
         red here: a hook mode that ran a command its caller names would put a pass of `true` on
         record, and merge evidence takes a pass whatever its command."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.the_check(RED + "ok:\n\t@echo ok\n")
         self.assertEqual(["make", "check"], ci.push_check(self.ctx()), "precondition")
         body = ci.hook_path(self.ctx()).read_text(encoding="utf-8")
         calls = [line.strip() for line in body.splitlines()
-                 if "claude-bp-ci" in line and not line.strip().startswith("#")]
+                 if "vbw-ci" in line and not line.strip().startswith("#")]
         self.assertTrue(calls, "precondition: the hook calls the plugin")
         given = f"_cbp_ran_on={_TREE}; _cbp_target=ok; _cmd=true; _status=0; "
         recorded = []
@@ -219,7 +219,7 @@ class TestNoLinePutsAPassOnRecord(PushGateCase):
         """Criterion 2: run by a real `git push`, from a hooks directory the session named.
         Git is above it and a pre-push hook is its parent, so no reading of the process tree
         tells it from the installed hook."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.the_check(RED)
         own = self.tmp / "own-hooks"
@@ -229,7 +229,7 @@ class TestNoLinePutsAPassOnRecord(PushGateCase):
         # apart either.
         head = ci.hook_path(self.ctx()).read_text(encoding="utf-8").splitlines()[:3]
         hook.write_text("\n".join(head) + "\n"
-                        f"CLAUDE_BESTPRACTICE_RAN_ON={_TREE} {_PY} {_CLI} record-green 'make check'\n"
+                        f"VIBECODE_BESTWAY_RAN_ON={_TREE} {_PY} {_CLI} record-green 'make check'\n"
                         "exit 0\n", encoding="utf-8")
         hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         self.push("-c", f"core.hooksPath={own}", "push", "-q", "origin", "main")
@@ -242,11 +242,11 @@ class TestNoLinePutsAPassOnRecord(PushGateCase):
     def test_the_installed_hook_run_with_a_startup_file_of_the_sessions_puts_no_pass_on_record(self):
         """The installed hook itself is the process above the recorder here: bash reads the
         session's `BASH_ENV` file before the hook's first line."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.the_check(RED)
         startup = self.tmp / "startup.sh"
-        startup.write_text(f"CLAUDE_BESTPRACTICE_RAN_ON={_TREE} {_PY} {_CLI} record-green 'make check'\n",
+        startup.write_text(f"VIBECODE_BESTWAY_RAN_ON={_TREE} {_PY} {_CLI} record-green 'make check'\n",
                            encoding="utf-8")
         hook = shlex.quote(str(ci.hook_path(self.ctx())))
         self.shell(f"BASH_ENV={shlex.quote(str(startup))} bash {hook} origin "
@@ -258,7 +258,7 @@ class TestNoLinePutsAFailedRunOnRecord(PushGateCase):
     """Criterion 3: nor a failed run nobody watched."""
 
     def test_no_spelling_of_the_hooks_failure_recorder_puts_a_run_on_record(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.the_check(GREEN)
         recorded = []
@@ -280,18 +280,18 @@ class TestTheHooksOldVerbsSayTheyRecordNothing(PushGateCase):
         out = said.stdout + said.stderr
         self.assertNotEqual(0, said.returncode, out)
         self.assertNotIn("recorded green", out)
-        self.assertIn("claude-bp-ci run", out)
-        self.assert_no_pass_on_record("claude-bp-ci record-green 'make check'")
+        self.assertIn("vbw-ci run", out)
+        self.assert_no_pass_on_record("vbw-ci record-green 'make check'")
 
     def test_record_run_records_nothing_and_names_the_watched_run(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.the_check(GREEN)
         said = self.cli("record-run", "make check")
         out = said.stdout + said.stderr
         self.assertNotEqual(0, said.returncode, out)
         self.assertNotIn("recorded a FAILED run", out)
-        self.assertIn("claude-bp-ci run", out)
+        self.assertIn("vbw-ci run", out)
         self.assertIsNone(evidence.failed_run(self.ctx()))
 
 
@@ -313,7 +313,7 @@ class TestThePushRecordsWhatItWatchedAndSaysSo(PushGateCase):
         return self.count.read_text().split() if self.count.exists() else []
 
     def test_a_passing_push_puts_its_pass_on_record_and_says_so(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.the_check(self.counting(passes=True))
         pushed = self.push("push", "origin", "main")
@@ -334,7 +334,7 @@ class TestThePushRecordsWhatItWatchedAndSaysSo(PushGateCase):
         self.assertIn("make check", out)
 
     def test_a_failing_push_puts_its_failure_on_record_and_says_so(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.the_check(self.counting(passes=False))
         pushed = self.push("push", "origin", "main")
@@ -356,9 +356,9 @@ class TestThePushRecordsWhatItWatchedAndSaysSo(PushGateCase):
 
     def test_a_push_over_uncommitted_work_runs_and_records_its_check_and_says_so(self):
         """The push carries commits and its check runs on the tree as it stands: a pass there is
-        on record stamped with no tree, so it spares no push. `claude-bp-ci run` refuses such a
+        on record stamped with no tree, so it spares no push. `vbw-ci run` refuses such a
         tree; the push never did."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.the_check(self.counting(passes=True))
         self.write("README.md", "work no commit holds yet\n")
@@ -373,7 +373,7 @@ class TestThePushRecordsWhatItWatchedAndSaysSo(PushGateCase):
         self.assertIn("recorded green", out)
 
     def test_a_pass_that_clears_its_own_commands_failure_says_so(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.the_check(GREEN)
         evidence.record_red(self.ctx(), ["make", "check"], "1 failed")
@@ -384,7 +384,7 @@ class TestThePushRecordsWhatItWatchedAndSaysSo(PushGateCase):
         self.assertIn("cleared the recorded failure", out)
 
     def test_a_pass_that_leaves_another_failure_standing_says_it_remains(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.the_check(GREEN)
         evidence.record_red(self.ctx(), ["make", "test"], "1 failed")
@@ -406,7 +406,7 @@ class TestAHookFromAnOlderVersionHealsOnItsFirstPush(PushGateCase):
 
     def an_old_hook(self, makefile: str) -> int:
         """Install the hook over `makefile` and stamp it as an older version's; its inode."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.the_check(makefile)
         hook = ci.hook_path(self.ctx())
@@ -419,7 +419,7 @@ class TestAHookFromAnOlderVersionHealsOnItsFirstPush(PushGateCase):
         return hook.stat().st_ino
 
     def assert_healed(self, inode: int) -> None:
-        from claude_bestpractice import __version__, ci
+        from vibecode_bestway import __version__, ci
 
         self.assertEqual(__version__, ci.stamped_version(self.ctx()),
                          "the older version's hook is still in place after its push")
@@ -427,7 +427,7 @@ class TestAHookFromAnOlderVersionHealsOnItsFirstPush(PushGateCase):
                             "the hook was rewritten in place, under the shell running it")
 
     def test_a_passing_push_through_an_old_hook_heals_it_and_the_next_push_records(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         inode = self.an_old_hook(GREEN)
         pushed = self.push("push", "origin", "main")
@@ -448,13 +448,13 @@ class TestAHookFromAnOlderVersionHealsOnItsFirstPush(PushGateCase):
 
 
 class TestASessionCannotSwitchThePushGateOff(PushGateCase):
-    """Criterion 7: under Claude Code, `claude-bp-ci off` needs the founder's `pre_push off`
+    """Criterion 7: under Claude Code, `vbw-ci off` needs the founder's `pre_push off`
     whatever the line's shape; `pre-tool` reads the plain spelling only (decision 0006)."""
 
     def under_claude_code(self) -> dict:
         """What a session's Bash call carries: Claude Code's variables, naming a CLI that is above
         the command and listed in Claude Code's registry (`claude_process`)."""
-        from claude_bestpractice import claude_process
+        from vibecode_bestway import claude_process
 
         config = self.tmp / "claude-config"
         (config / claude_process.REGISTRY).mkdir(parents=True)
@@ -472,7 +472,7 @@ class TestASessionCannotSwitchThePushGateOff(PushGateCase):
         })
 
     def the_gate_stands(self) -> bool:
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         return ci.installed(self.ctx()) and not ci.declined(self.ctx())
 
@@ -496,7 +496,7 @@ class TestASessionCannotSwitchThePushGateOff(PushGateCase):
     def test_their_terminal_and_their_word_open_it_and_nothing_else_does(self):
         """Decision 0006: from their own terminal, no Claude Code above the command, it needs no
         word; from a session, their line, then the session carries it out, and the word is spent."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.the_check(GREEN)
         off = self.cli("off")
@@ -505,10 +505,10 @@ class TestASessionCannotSwitchThePushGateOff(PushGateCase):
         self.assertEqual(0, self.cli("local").returncode)
         session = self.under_claude_code()
         self.founder_says("pre_push off")
-        self.shell("v=off; claude-bp-ci $v", env=session)
+        self.shell("v=off; vbw-ci $v", env=session)
         self.assertFalse(ci.installed(self.ctx()), "the founder's word did not open the door")
         self.assertEqual(0, self.cli("local").returncode)
-        self.shell("v=off; claude-bp-ci $v", env=session)
+        self.shell("v=off; vbw-ci $v", env=session)
         self.assert_the_gate_stands("a second off on one word")
 
 

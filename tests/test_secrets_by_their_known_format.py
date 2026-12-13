@@ -16,7 +16,7 @@ import unittest
 
 from helpers import REPO_ROOT, RepoCase
 
-from claude_bestpractice import config, redact, secretformats, vouch
+from vibecode_bestway import config, redact, secretformats, vouch
 
 try:  # Python 3.11 and later
     from re import _constants as sre_constants

@@ -12,7 +12,7 @@ import time
 
 from helpers import gate_module, sid
 
-from claude_bestpractice import plan, sessions
+from vibecode_bestway import plan, sessions
 
 from test_a_pause_keeps_its_agents import AGENT, PauseCase
 

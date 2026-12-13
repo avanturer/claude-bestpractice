@@ -1,7 +1,7 @@
 """Card 0180: a rule probe leaves no session behind.
 
 Live 05.12: the founder's VS Code "Claude Code: Sessions" list filled with sessions named "Чтение
-backend/run.py", "Файл mobile/.gitignore"..., one per `claude-bp rules --probe` run of a rule, that
+backend/run.py", "Файл mobile/.gitignore"..., one per `vbw rules --probe` run of a rule, that
 never went away: 31 on the machine, about 800 KB each. `rulescope._probe_one` starts `claude -p` per
 rule and reads the session's transcript, so the session cannot go unpersisted; it is removed once
 read, whatever the verdict. The same transcript stood under two project folders (the tree and the
@@ -21,7 +21,7 @@ from unittest import mock
 
 from test_a_scoped_rule_is_in_the_conversation import ScopeCase
 
-from claude_bestpractice import migrate, rulescope
+from vibecode_bestway import migrate, rulescope
 
 REPAIR = "0082-take-out-the-sessions-rule-probes-left"
 PROBED = "a1b2c3d4-0000-4000-8000-000000000001"

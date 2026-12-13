@@ -9,7 +9,7 @@ from unittest import mock
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import hookio
+from vibecode_bestway import hookio
 
 
 class TestEventParsing(unittest.TestCase):
@@ -71,7 +71,7 @@ class TestACodexEventIsReadAsClaudeCodeSendsIt(unittest.TestCase):
 
     def test_a_role_is_named_without_its_plugin(self):
         self.assertEqual("independent-reviewer",
-                         self.read({"agent_type": "bestpractice:independent-reviewer"}, hookio.CLAUDE).agent_type)
+                         self.read({"agent_type": "vibecode-bestway:independent-reviewer"}, hookio.CLAUDE).agent_type)
 
     def test_the_host_flag_is_taken_out_before_a_gate_reads_its_own(self):
         argv = ["evidence-gate", "--host=codex", "--after-the-turn"]

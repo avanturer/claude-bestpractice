@@ -46,7 +46,7 @@ def read(rel: str) -> str:
 
 class TestVersionAgreement(unittest.TestCase):
     def declared(self) -> str:
-        source = read("plugin/lib/claude_bestpractice/__init__.py")
+        source = read("plugin/lib/vibecode_bestway/__init__.py")
         match = re.search(r'__version__\s*=\s*"([^"]+)"', source)
         self.assertIsNotNone(match, "__init__.py has no __version__")
         return match.group(1)
@@ -80,7 +80,7 @@ class TestTheReleaseCutsItself(unittest.TestCase):
     """
 
     def declared(self) -> str:
-        source = read("plugin/lib/claude_bestpractice/__init__.py")
+        source = read("plugin/lib/vibecode_bestway/__init__.py")
         return re.search(r'__version__\s*=\s*"([^"]+)"', source).group(1)
 
     def test_the_current_version_has_notes_to_release(self):
@@ -155,12 +155,12 @@ class TestTheReleaseCutsItself(unittest.TestCase):
         """`check.yml` is gated on a variable so it costs nothing until switched on.
         The same gate on a release means the release silently never happens."""
         workflow = read(".github/workflows/release.yml")
-        self.assertNotIn("vars.CLAUDE_BESTPRACTICE_CI", workflow)
+        self.assertNotIn("vars.VIBECODE_BESTWAY_CI", workflow)
         self.assertIn("contents: write", workflow, "it cannot create a tag without this")
 
 
 def dispatcher_verbs(dispatcher: Path) -> set:
-    """What `claude-bp` accepts, read off the dispatcher rather than kept beside it.
+    """What `vbw` accepts, read off the dispatcher rather than kept beside it.
 
     A hand-kept copy is the very defect the test below exists to catch, one level up: it
     went stale the first time a verb was added, and then failed on correct documentation.
@@ -192,11 +192,11 @@ class TestInstallPath(unittest.TestCase):
     def test_every_command_named_anywhere_exists(self) -> None:
         """Six bugs in one shape: prose naming a binary that is not there.
 
-        The installer linked `claude-bestpractice` (dangling) and not `claude-bp` (the
+        The installer linked `vibecode-bestway` (dangling) and not `vbw` (the
         dispatcher), so every command in the README was `command not found` after a clean
         install — including the ones the installer's own closing message printed. `status`
-        advised `claude-bestpractice adopt`; `adopt` advised `claude-bestpractice adopt
-        --restore`; the README documented `claude-bp ci off` against a dispatcher that
+        advised `vibecode-bestway adopt`; `adopt` advised `vibecode-bestway adopt
+        --restore`; the README documented `vbw ci off` against a dispatcher that
         accepts four verbs and not that one.
 
         Every one is a name written by hand and never checked against `plugin/bin/`. So
@@ -206,11 +206,11 @@ class TestInstallPath(unittest.TestCase):
 
         bin_dir = REPO_ROOT / "plugin" / "bin"
         real = {p.name for p in bin_dir.iterdir() if p.is_file()}
-        verbs = dispatcher_verbs(bin_dir / "claude-bp")
+        verbs = dispatcher_verbs(bin_dir / "vbw")
 
         # Prose and printed output only. `install.sh` refers to these paths as shell
         # globs and in comments about this very bug, and has its own structural test.
-        sources = [*bin_dir.glob("claude-bp*"), REPO_ROOT / "README.md"]
+        sources = [*bin_dir.glob("vbw*"), REPO_ROOT / "README.md"]
         named = re.compile(r"`(claude-b[\w-]*)((?: [a-z-]+)?)")
 
         problems = []
@@ -220,15 +220,15 @@ class TestInstallPath(unittest.TestCase):
             for binary, verb in named.findall(path.read_text(encoding="utf-8")):
                 if binary not in real:
                     problems.append(f"{path.name}: `{binary}` is not in plugin/bin/")
-                elif binary == "claude-bp" and verb.strip() and verb.strip() not in verbs:
-                    problems.append(f"{path.name}: `claude-bp {verb.strip()}` is not a verb")
+                elif binary == "vbw" and verb.strip() and verb.strip() not in verbs:
+                    problems.append(f"{path.name}: `vbw {verb.strip()}` is not a verb")
         self.assertEqual([], problems, "\n".join(problems))
 
     def test_the_installer_links_every_command_and_no_gate(self) -> None:
         """Derived from bin/, never a hand-kept list — the list is what drifted."""
         installer = read("install.sh")
-        self.assertIn('"$INSTALL_DIR"/plugin/bin/claude-bp ', installer)
-        self.assertIn('"$INSTALL_DIR"/plugin/bin/claude-bp-*', installer)
+        self.assertIn('"$INSTALL_DIR"/plugin/bin/vbw ', installer)
+        self.assertIn('"$INSTALL_DIR"/plugin/bin/vbw-*', installer)
         for gate in ("pre-tool", "session-start", "evidence-gate"):
             self.assertNotIn(
                 f"/plugin/bin/{gate}", installer, f"{gate} is a hook handler, not a command"
@@ -276,7 +276,7 @@ class TestTheGatesRunFromAnyInstallPath(unittest.TestCase):
     --strict` refuses the manifest for the same reason.
     """
 
-    ROOT = "/Users/Jane Doe/.claude/plugins/cache/claude-bestpractice"
+    ROOT = "/Users/Jane Doe/.claude/plugins/cache/vibecode-bestway"
 
     def commands(self) -> list[tuple[str, str]]:
         hooks = json.loads((BIN.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))
@@ -416,7 +416,7 @@ class TestItInstallsTheShortestWay(unittest.TestCase):
         self.assertIn(f'MARKETPLACE="{market["name"]}"', installer)
 
     def test_the_installer_installs_that_plugin(self):
-        from claude_bestpractice import PLUGIN
+        from vibecode_bestway import PLUGIN
 
         self.assertIn(f'PLUGIN="{PLUGIN}"', read("install.sh"))
 
@@ -436,14 +436,14 @@ class TestThePluginHasANameTheCliAccepts(unittest.TestCase):
 
     RESERVED_PREFIXES = ("claude-", "anthropic-", "anthropics-", "cc-plugin-")
     RESERVED_NAMES = {"claude", "anthropic", "anthropics", "claude-code", "claude-mods"}
-    FORMER = "claude-bestpractice"
+    FORMER = "vibecode-bestway"
 
     def manifests(self) -> tuple[dict, dict]:
         return (json.loads(read("plugin/.claude-plugin/plugin.json")),
                 json.loads(read(".claude-plugin/marketplace.json")))
 
     def test_the_package_names_the_plugin_the_manifests_name(self):
-        from claude_bestpractice import MARKETPLACE, PLUGIN
+        from vibecode_bestway import MARKETPLACE, PLUGIN
 
         plugin, market = self.manifests()
         self.assertEqual(PLUGIN, plugin["name"])
@@ -468,10 +468,10 @@ class TestThePluginHasANameTheCliAccepts(unittest.TestCase):
         self.assertEqual({self.FORMER: plugin["name"]}, market.get("renames"))
 
     def test_the_former_key_still_switches_the_plugin_off(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
-        self.assertEqual(f"{plugin_name()}@claude-bestpractice", config.PLUGIN_KEY)
-        self.assertIn(f"{self.FORMER}@claude-bestpractice", config.PLUGIN_KEYS)
+        self.assertEqual(f"{plugin_name()}@vibecode-bestway", config.PLUGIN_KEY)
+        self.assertIn(f"{self.FORMER}@vibecode-bestway", config.PLUGIN_KEYS)
 
 
 def plugin_name() -> str:
@@ -488,7 +488,7 @@ class TestTheCliIsAskedAboutTheManifests(unittest.TestCase):
     TOOL = REPO_ROOT / "tools" / "check_manifests.py"
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-manifests-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-manifests-"))
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)], check=False))
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
@@ -532,7 +532,7 @@ class TestTheCliIsAskedAboutTheManifests(unittest.TestCase):
                          {line.rsplit(" ", 1)[-1] for line in asked})
 
     def test_it_fails_and_says_what_the_cli_said(self):
-        reserved = 'Plugin name "claude-bestpractice" is reserved'
+        reserved = 'Plugin name "vibecode-bestway" is reserved'
         self.cli(json.dumps({"success": False, "manifest": {
             "errors": [{"path": "name", "message": reserved}], "warnings": []}}), 1)
         proc = self.check()
@@ -566,8 +566,8 @@ class TestTheCliIsAskedAboutTheManifests(unittest.TestCase):
 class TestEveryCommandMayRunWhatItRuns(unittest.TestCase):
     """A command's `!` line runs before the model sees anything, under its `allowed-tools`.
 
-    `/status` ran `claude-bp status` under `Bash(claude-bestpractice:*)`, a prefix no command
-    of this plugin has had since the commands were renamed `claude-bp`, so the one line the
+    `/status` ran `vbw status` under `Bash(vibecode-bestway:*)`, a prefix no command
+    of this plugin has had since the commands were renamed `vbw`, so the one line the
     command exists to show needed a permission it never asked for.
     """
 
@@ -606,7 +606,7 @@ class TestReindexKeepsWhatItCannotRebuild(RepoCase):
     """
 
     def seed(self) -> None:
-        from claude_bestpractice import board, store
+        from vibecode_bestway import board, store
 
         ctx = self.ctx()
         board.add_open_item(
@@ -615,7 +615,7 @@ class TestReindexKeepsWhatItCannotRebuild(RepoCase):
         store.write_json(store.tier_b(ctx, "migrations.json"), {"0001-a-repair": 1})
 
     def test_the_records_survive(self):
-        from claude_bestpractice import board, store
+        from vibecode_bestway import board, store
 
         self.seed()
         store.purge_tier_b(self.ctx())
@@ -626,7 +626,7 @@ class TestReindexKeepsWhatItCannotRebuild(RepoCase):
 
     def test_the_genuinely_derived_state_is_still_dropped(self):
         """Otherwise this is not a rebuild, it is a no-op with extra steps."""
-        from claude_bestpractice import sessions, store
+        from vibecode_bestway import sessions, store
 
         ctx = self.ctx()
         sessions.register(ctx, session_record_for(ctx, "s1"))
@@ -639,7 +639,7 @@ class TestReindexKeepsWhatItCannotRebuild(RepoCase):
         claim that specific is the kind a founder stops checking."""
         self.seed()
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-reindex")],
+            [sys.executable, str(BIN / "vbw-reindex")],
             cwd=str(self.repo), capture_output=True, text=True, timeout=120,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -652,7 +652,7 @@ class TestTheFastRunnerIsUsable(unittest.TestCase):
 
     `tools/run_tests.py` is not the gate, so nothing ran it and nothing asserted anything
     about it — and it spent releases failing on every shard that opened with a module
-    importing `claude_bestpractice` at import time, since `helpers` is what puts the
+    importing `vibecode_bestway` at import time, since `helpers` is what puts the
     library on `sys.path` and a shard need not contain it first. The suite stayed green,
     the fast loop was dead, and every decision waited on the serial run instead: 350s a
     time, three times in one change, measured in the session that wrote this.
@@ -663,7 +663,7 @@ class TestTheFastRunnerIsUsable(unittest.TestCase):
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
-            "claude_bp_run_tests", REPO_ROOT / "tools" / "run_tests.py")
+            "vbw_run_tests", REPO_ROOT / "tools" / "run_tests.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -676,7 +676,7 @@ class TestTheFastRunnerIsUsable(unittest.TestCase):
         self.assertIn(str(REPO_ROOT / "plugin" / "lib"), paths)
 
     def test_a_module_importing_the_library_first_still_runs(self):
-        """The failure as it happened: `test_gitpolicy` imports `claude_bestpractice` at
+        """The failure as it happened: `test_gitpolicy` imports `vibecode_bestway` at
         module scope, and alone in a shard it died on `ModuleNotFoundError`."""
         import subprocess as sp
         import sys as _sys
@@ -795,7 +795,7 @@ class TestThisRepositoryRunsUnderItsOwnPlugin(unittest.TestCase):
     """
 
     SETTINGS = REPO_ROOT / ".claude" / "settings.json"
-    PLUGIN = "bestpractice@claude-bestpractice"
+    PLUGIN = "vibecode-bestway@vibecode-bestway"
 
     def settings(self) -> dict:
         return json.loads(self.SETTINGS.read_text(encoding="utf-8"))
@@ -808,9 +808,9 @@ class TestThisRepositoryRunsUnderItsOwnPlugin(unittest.TestCase):
         correct on the machine that ran it and wrong in the repository. Declared against
         the GitHub repo instead, which is the same string everywhere."""
         source = self.settings().get("extraKnownMarketplaces", {}).get(
-            "claude-bestpractice", {}).get("source", {})
+            "vibecode-bestway", {}).get("source", {})
         self.assertEqual("github", source.get("source"))
-        self.assertEqual("avanturer/claude-bestpractice", source.get("repo"))
+        self.assertEqual("avanturer/vibecode-bestway", source.get("repo"))
 
     def test_the_release_checklist_says_when_to_refresh_it(self):
         """A snapshot pinned to the default branch goes stale at the next release, and
@@ -834,7 +834,7 @@ class TestThisRepositoryRunsUnderItsOwnPlugin(unittest.TestCase):
         is project-scoped: without the flag it fails with "not installed at scope user".
         The step shipped without it and did not work the first time it was run."""
         body = (REPO_ROOT / "RELEASING.md").read_text(encoding="utf-8")
-        self.assertIn("claude plugin update bestpractice@claude-bestpractice --scope project", body)
+        self.assertIn("claude plugin update vibecode-bestway@vibecode-bestway --scope project", body)
 
 
 class TestEveryCommandTheGatesNameCanBeRun(unittest.TestCase):
@@ -842,8 +842,8 @@ class TestEveryCommandTheGatesNameCanBeRun(unittest.TestCase):
     tone.
 
     Three of them shipped at once: `pre-tool` refused `config.json` and sent the session to
-    `claude-bp ci`, `claude-bp set` refused `test_command` and said the same, and the
-    compaction demand named `claude-bp-attempt record`. None of the three is a command. The
+    `vbw ci`, `vbw set` refused `test_command` and said the same, and the
+    compaction demand named `vbw-attempt record`. None of the three is a command. The
     tests that covered those messages asserted their text, which is how the wrong spelling
     stayed in place — so this asserts by INVOKING.
 
@@ -864,7 +864,7 @@ class TestEveryCommandTheGatesNameCanBeRun(unittest.TestCase):
         "would", "should", "may", "must", "did", "do", "has", "have", "had", "from",
     }
 
-    NAMED = re.compile(r"claude-bp(?:-[a-z]+)?(?:[ \t]+[a-z][a-z-]*)?")
+    NAMED = re.compile(r"vbw(?:-[a-z]+)?(?:[ \t]+[a-z][a-z-]*)?")
 
     def assert_each_one_runs(self, seen: dict, verb: str) -> None:
         """Invoke every command that was found, and say where it was found when it fails."""
@@ -906,7 +906,7 @@ class TestEveryCommandTheGatesNameCanBeRun(unittest.TestCase):
     def test_no_emitted_string_names_a_command_that_errors(self):
         sources = sorted(
             [p for p in BIN.iterdir() if p.is_file() and not p.suffix]
-            + list((BIN.parent / "lib" / "claude_bestpractice").glob("*.py"))
+            + list((BIN.parent / "lib" / "vibecode_bestway").glob("*.py"))
         )
         self.assertGreater(len(sources), 20, "the source sweep found almost nothing")
 

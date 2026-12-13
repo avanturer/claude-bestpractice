@@ -27,7 +27,7 @@ class TestAStuckValueNamingTheStateIsRefused(StuckCase):
                         f"cp -lt{STATE} /tmp/x", f"cp -st{self.repo}/{STATE} /tmp/x",
                         f"install -t{STATE} /tmp/x", f"ln -st{STATE} /tmp/x",
                         f"bsdtar -cHf{TIER_B}/sessions /tmp/x",
-                        f"cd .claude && cp -st./claude-bestpractice /tmp/x"):
+                        f"cd .claude && cp -st./vibecode-bestway /tmp/x"):
             with self.subTest(command=command):
                 self.assertNotEqual("", self.named(command))
 
@@ -47,6 +47,6 @@ class TestAStuckValueNamingNoStateGoes(StuckCase):
                         "python3 -m pytest -x -n4 tests", f"make -C {out} -j4 test",
                         f"make -C{out} test", "xargs -n5 echo", f"tar -cf{out}/s.tar {STATE}",
                         f"cp -st{out} /tmp/x",
-                        f"tar -czf {out}/s.tgz -C.claude claude-bestpractice"):
+                        f"tar -czf {out}/s.tgz -C.claude vibecode-bestway"):
             with self.subTest(command=command):
                 self.assertEqual("", self.named(command))

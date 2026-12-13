@@ -11,7 +11,7 @@ import unittest
 
 from helpers import RepoCase
 
-from claude_bestpractice import mergecheck
+from vibecode_bestway import mergecheck
 
 
 class TestAMergeWithNoSuiteWaitsForNoRun(RepoCase):

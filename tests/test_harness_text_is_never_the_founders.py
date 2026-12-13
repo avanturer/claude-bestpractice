@@ -18,7 +18,7 @@ from pathlib import Path
 
 from helpers import BIN, sid
 
-from claude_bestpractice import founder, plan, sessions, verbatim
+from vibecode_bestway import founder, plan, sessions, verbatim
 
 from test_gates import GateCase
 
@@ -77,7 +77,7 @@ class TestTheBlockIsTakenOffWhateverItsName(GateCase):
         said = f'<cross-session-message from="fuddy-8b">done</cross-session-message from="fuddy-8b"> {INSTRUCTION}'
         self.assertEqual(INSTRUCTION, founder.strip_envelopes(said))
         # The paste's closing tag carries its opener's id, and a `+merge` inside it is quoted.
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.assertEqual({}, config.approvals_in('<pasted_content id="2">\n+merge\n</pasted_content id="2">'))
 
@@ -165,7 +165,7 @@ class TestTheFoundersOwnXmlIsTheirs(GateCase):
                         opened_by="gone")
         verbatim.keep(ctx, "chat", pasted, at=time.time())
         verbatim.keep(ctx, "chat", BROWSER[:120] + verbatim.CUT, at=time.time())
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         migrate._REPAIRS["0068-take-harness-blocks-off-the-founders-words"][1](ctx)
         self.assertEqual(template, sessions.get(ctx, sid(self.repo, "s1")).task_statement)
@@ -176,7 +176,7 @@ class TestTheFoundersOwnXmlIsTheirs(GateCase):
     def test_every_repair_reads_what_it_strips_as_stored(self):
         """A repair reads only stored records, cut at 600 or 1,000 characters: a call there
         without `stored=True` keeps the opening of a block nothing closes as the founder's."""
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         tree = ast.parse(Path(migrate.__file__).read_text(encoding="utf-8"))
         calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
@@ -192,7 +192,7 @@ class TestRepairTakesTheBlocksOffWhatWasStored(GateCase):
     REPAIR = "0068-take-harness-blocks-off-the-founders-words"
 
     def run_repair(self) -> str:
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         return migrate._REPAIRS[self.REPAIR][1](self.ctx())
 
@@ -238,7 +238,7 @@ class TestRepairTakesTheBlocksOffWhatWasStored(GateCase):
         self.assertEqual(board, sorted((card.id, card.state, card.title) for card in plan.load_all(ctx)))
 
     def test_the_upgrade_runs_it(self):
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         self.assertIn(self.REPAIR, migrate._REPAIRS)
 

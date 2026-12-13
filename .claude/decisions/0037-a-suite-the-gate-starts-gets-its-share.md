@@ -1,6 +1,6 @@
 ---
 title: A suite the gate starts gets its share of the machine, not the machine
-paths: plugin/lib/claude_bestpractice/witness.py, plugin/lib/claude_bestpractice/config.py
+paths: plugin/lib/vibecode_bestway/witness.py, plugin/lib/vibecode_bestway/config.py
 date: 2026-10-15
 ---
 

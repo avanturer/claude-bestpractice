@@ -1,7 +1,7 @@
 """A long defect report is matched against its refusals in well under a second (card 0178).
 
 `defects._paths` read a report with one pattern that backtracked from every start of a long run
-holding no `.` and no `/`: a 20 kB word took 1.7 s, 40 kB 7.0 s, and `claude-bp-report defect`
+holding no `.` and no `/`: a 20 kB word took 1.7 s, 40 kB 7.0 s, and `vbw-report defect`
 read stdin whole, so a pasted log could hold the reporter for minutes. The run is now read in one
 pass, only the words the report keeps are matched, and stdin is read to a bound.
 """
@@ -16,9 +16,9 @@ import time
 
 from helpers import BIN, LIB, RepoCase
 
-from claude_bestpractice import defects, hookio, sessions
+from vibecode_bestway import defects, hookio, sessions
 
-REFUSAL = "claude-bestpractice: nothing on the board covers src/app.py"
+REFUSAL = "vibecode-bestway: nothing on the board covers src/app.py"
 # 200 kB each, in the shapes the old pattern backtracked on: a word, a word ending in a dot, a
 # run of dashes, a quoted word.
 LONG = {
@@ -30,7 +30,7 @@ LONG = {
 # Matched in a child, so a regression fails on a deadline instead of holding the run for minutes.
 TIMED = """
 import json, sys, time
-from claude_bestpractice import defects
+from vibecode_bestway import defects
 shapes, said = json.loads(sys.stdin.read())
 spent = {}
 for name, text in shapes.items():
@@ -74,7 +74,7 @@ class TestALongReportIsMatchedInTime(RepoCase):
         sessions.touch(self.ctx(), hookio.compose_session_id("s1", str(self.repo)),
                        refusal={"at": time.time(), "calls": 0, "said": REFUSAL}, refusals=[REFUSAL])
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-report"), "defect"],
+            [sys.executable, str(BIN / "vbw-report"), "defect"],
             input="it refused src/app.py wrongly " + LONG["word"], cwd=str(self.repo),
             capture_output=True, text=True, timeout=20,
             env={**os.environ, "CLAUDE_CODE_SESSION_ID": "s1"})
@@ -86,7 +86,7 @@ class TestALongReportIsMatchedInTime(RepoCase):
     def test_stdin_is_read_to_a_bound_and_not_to_its_end(self):
         self.configure(report_defects="local")
         proc = subprocess.Popen(
-            [sys.executable, str(BIN / "claude-bp-report"), "defect"], stdin=subprocess.PIPE,
+            [sys.executable, str(BIN / "vbw-report"), "defect"], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=str(self.repo),
             env={**os.environ, "CLAUDE_CODE_SESSION_ID": "s1"})
         try:

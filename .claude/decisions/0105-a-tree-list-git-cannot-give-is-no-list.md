@@ -1,6 +1,6 @@
 ---
 title: A tree list git cannot give is no list, and each reader says what not knowing means
-paths: plugin/lib/claude_bestpractice/gitctx.py, plugin/lib/claude_bestpractice/gitpolicy.py, plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/plan.py, plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/lib/vibecode_bestway/gitctx.py, plugin/lib/vibecode_bestway/gitpolicy.py, plugin/lib/vibecode_bestway/worktree.py, plugin/lib/vibecode_bestway/plan.py, plugin/lib/vibecode_bestway/migrate.py
 date: 2026-11-20
 ---
 

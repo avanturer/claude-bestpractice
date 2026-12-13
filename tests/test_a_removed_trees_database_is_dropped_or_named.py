@@ -15,7 +15,7 @@ from unittest import mock
 from helpers import git
 from test_closing_the_cleanup import CleanupCase
 
-from claude_bestpractice import worktree
+from vibecode_bestway import worktree
 
 SHARED = "postgresql://localhost:5432/app_dev"
 

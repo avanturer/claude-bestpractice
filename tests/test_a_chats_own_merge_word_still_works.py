@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from test_a_bare_merge_is_spent_only_by_its_chat import ASKED_FOR, ChatsCase
 
-from claude_bestpractice import config
+from vibecode_bestway import config
 
 
 class TestTheChatsOwnWordStillMerges(ChatsCase):

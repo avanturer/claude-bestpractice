@@ -63,7 +63,7 @@ class TestTheGateThatRefusesFailsClosedInTheHarness(unittest.TestCase):
                 env={key: value for key, value in os.environ.items() if key != "PYTHONPATH"},
             )
         self.assertNotIn(proc.returncode, (0, 2), proc.stdout + proc.stderr)
-        self.assertIn("claude_bestpractice", proc.stderr)
+        self.assertIn("vibecode_bestway", proc.stderr)
 
 
 if __name__ == "__main__":

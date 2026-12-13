@@ -1,6 +1,6 @@
 ---
 title: An edit is linted when its batch has resolved, never per call
-paths: plugin/lib/claude_bestpractice/editcheck.py,plugin/bin/pr-opened,plugin/hooks/hooks.json
+paths: plugin/lib/vibecode_bestway/editcheck.py,plugin/bin/pr-opened,plugin/hooks/hooks.json
 date: 2026-11-30
 ---
 

@@ -11,7 +11,7 @@ import unittest
 
 from helpers import BIN, RepoCase, git, park_the_importer, sid
 
-from claude_bestpractice import plan, sessions, store
+from vibecode_bestway import plan, sessions, store
 
 
 class PlanCase(RepoCase):
@@ -125,7 +125,7 @@ class TestClaiming(PlanCase):
         for attempt in range(6):
             task = plan.add(ctx, f"contested {attempt}", done_when="stated", paths=["src/app.py"])
             racing = [subprocess.Popen(
-                [sys.executable, str(BIN / "claude-bp-plan"), "claim", task.id, "--session", who],
+                [sys.executable, str(BIN / "vbw-plan"), "claim", task.id, "--session", who],
                 cwd=str(self.repo), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             ) for who in contenders]
             said = [(proc.communicate(timeout=120), proc.returncode) for proc in racing]
@@ -179,7 +179,7 @@ class TestOnlyItsHolderHandsACardBack(PlanCase):
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
         if session:
             env["CLAUDE_CODE_SESSION_ID"] = session
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw-plan"), *args],
                               capture_output=True, text=True, cwd=str(self.repo), env=env,
                               timeout=120)
 
@@ -235,7 +235,7 @@ class TestOnlyItsHolderHandsACardBack(PlanCase):
 class TestParallelWorktrees(PlanCase):
     def test_ids_do_not_collide_across_worktrees(self):
         """The allocator must see sibling worktrees before their files are committed."""
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         main_ctx = self.ctx()
         plan.add(main_ctx, "on main", done_when="stated", paths=["src/app.py"])
@@ -340,7 +340,7 @@ class TestTheBoardIsNotSpentOnWhatWaits(PlanCase):
 class TestCli(PlanCase):
     def run_cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), *args],
+            [sys.executable, str(BIN / "vbw-plan"), *args],
             capture_output=True,
             text=True,
             cwd=str(self.repo),
@@ -357,7 +357,7 @@ class TestCli(PlanCase):
         """#447: the spec is the card's body, written on stdin and read back by `show`."""
         self.assertGreater(len(self.SPEC), 12_000)
         task = plan.add(self.ctx(), "Write the exporter")
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "update", task.id,
+        proc = subprocess.run([sys.executable, str(BIN / "vbw-plan"), "update", task.id,
                                "--note", "-"], input=self.SPEC, capture_output=True, text=True,
                               cwd=str(self.repo), timeout=120)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
@@ -368,7 +368,7 @@ class TestCli(PlanCase):
 
     def test_a_dash_with_nothing_on_stdin_changes_nothing_and_says_so(self):
         task = plan.add(self.ctx(), "Write the exporter", body="what was known")
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "update", task.id,
+        proc = subprocess.run([sys.executable, str(BIN / "vbw-plan"), "update", task.id,
                                "--note", "-"], input="", capture_output=True, text=True,
                               cwd=str(self.repo), timeout=120)
         self.assertNotEqual(0, proc.returncode)
@@ -376,7 +376,7 @@ class TestCli(PlanCase):
         self.assertEqual("what was known", plan.find(self.ctx(), task.id).body.strip())
 
     def test_a_parked_handoff_is_read_from_stdin_too(self):
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "park", "Exporter",
+        proc = subprocess.run([sys.executable, str(BIN / "vbw-plan"), "park", "Exporter",
                                "--paths", "src/app.py", "--note", "-"], input=self.SPEC,
                               capture_output=True, text=True, cwd=str(self.repo), timeout=120)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
@@ -491,7 +491,7 @@ class TestClosingATaskSticksAcrossWorktrees(RepoCase):
     and the board stopped being readable (#123)."""
 
     def two_trees(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         task = plan.add(self.ctx(), "починить импортер", paths=["src/app.py"], done_when="stated")
         self.commit("file the task")
@@ -499,8 +499,8 @@ class TestClosingATaskSticksAcrossWorktrees(RepoCase):
         return task, other
 
     def test_done_in_one_tree_is_done_everywhere(self):
-        from claude_bestpractice import plan
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import plan
+        from vibecode_bestway.gitctx import resolve
 
         task, other = self.two_trees()
         plan.complete(resolve(other), task.id)
@@ -510,8 +510,8 @@ class TestClosingATaskSticksAcrossWorktrees(RepoCase):
     def test_a_claim_still_outranks_a_stale_queued_copy(self):
         """The reason the ranking existed: what is in flight is what a session must not
         collide with."""
-        from claude_bestpractice import plan
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import plan
+        from vibecode_bestway.gitctx import resolve
 
         task, other = self.two_trees()
         plan.claim(resolve(other), task.id, "someone", "feat/x")
@@ -520,8 +520,8 @@ class TestClosingATaskSticksAcrossWorktrees(RepoCase):
     def test_what_another_tree_closed_is_not_offered_as_ready_to_start(self):
         """`startable` asked only for `next`, so the dedup never ran and it counted a task
         this clone had already finished."""
-        from claude_bestpractice import plan
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import plan
+        from vibecode_bestway.gitctx import resolve
 
         task, other = self.two_trees()
         self.assertEqual(1, len(plan.startable(self.ctx())), "the fixture proves nothing")
@@ -541,13 +541,13 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
 
     Fourteen real tasks were nearly lost that way and were kept only by `git add -f` by
     hand. Committing does not save them in the repository that reported this either: a
-    global ignore rule covers `.claude/claude-bestpractice/`, which the plugin's own
+    global ignore rule covers `.claude/vibecode-bestway/`, which the plugin's own
     health line already reports, so git never held a copy.
     """
 
     def a_task_added_from_a_worktree(self):
-        from claude_bestpractice import plan
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import plan
+        from vibecode_bestway.gitctx import resolve
 
         tree = self.add_worktree("science-first")
         task = plan.add(resolve(tree), "science first pass",
@@ -555,7 +555,7 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
         return task, tree
 
     def test_the_file_lands_in_the_main_checkout(self):
-        from claude_bestpractice import plan, store
+        from vibecode_bestway import plan, store
 
         task, tree = self.a_task_added_from_a_worktree()
         self.assertTrue(
@@ -571,7 +571,7 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
     def test_it_survives_the_worktree_being_removed(self):
         """The whole of the report: the board is one board per project, and it was one
         board per worktree."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
         from helpers import git
 
         task, tree = self.a_task_added_from_a_worktree()
@@ -585,21 +585,21 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
         )
 
     def test_a_role_in_a_linked_tree_reads_and_writes_the_cards_spec(self):
-        """The roles are told `claude-bp-plan show <card>` and `update <card> --note -`, not a
+        """The roles are told `vbw-plan show <card>` and `update <card> --note -`, not a
         ledger folder: from a linked tree the folder is not there (#447)."""
         import subprocess
         import sys
 
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
         from helpers import BIN
 
         task = plan.add(self.ctx(), "science first pass", done_when="stated")
         tree = self.add_worktree("science-first")
-        wrote = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "update", task.id,
+        wrote = subprocess.run([sys.executable, str(BIN / "vbw-plan"), "update", task.id,
                                 "--note", "-"], input="1. the spec, written from the tree",
                                capture_output=True, text=True, cwd=str(tree), timeout=180)
         self.assertEqual(0, wrote.returncode, wrote.stdout + wrote.stderr)
-        shown = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "show", task.id],
+        shown = subprocess.run([sys.executable, str(BIN / "vbw-plan"), "show", task.id],
                                capture_output=True, text=True, cwd=str(tree), timeout=180)
         self.assertEqual(0, shown.returncode, shown.stdout + shown.stderr)
         self.assertIn("1. the spec, written from the tree", shown.stdout)
@@ -623,7 +623,7 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
 
         tree = self.add_worktree("science-first")
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), "add", "science first pass",
+            [sys.executable, str(BIN / "vbw-plan"), "add", "science first pass",
              "--paths", "src/app.py", "--done-when", "stated"],
             capture_output=True, text=True, cwd=str(tree), timeout=180,
         )
@@ -639,7 +639,7 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
     def test_a_ledger_file_in_this_tree_is_still_named_the_short_way(self):
         """Which is every repository with no worktrees, and so nearly every line this
         prints. Absolute everywhere would be a regression in the common case."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         ctx = self.ctx()
         task = plan.add(ctx, "in the main checkout", done_when="stated")
@@ -651,8 +651,8 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
     def test_the_whole_lifecycle_still_runs_from_the_worktree(self):
         """The file is no longer where the session stands, and `_move` follows the FILE —
         so claiming and closing from a worktree has to keep working."""
-        from claude_bestpractice import plan
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import plan
+        from vibecode_bestway.gitctx import resolve
 
         task, tree = self.a_task_added_from_a_worktree()
         elsewhere = resolve(tree)
@@ -665,7 +665,7 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
     def test_an_add_is_never_refused_when_the_trees_cannot_be_listed(self):
         """`main_checkout` shells out to git with a timeout, so it can raise. A task
         written somewhere awkward is recoverable; a task refused is not."""
-        from claude_bestpractice import plan, worktree
+        from vibecode_bestway import plan, worktree
 
         def explode(_ctx):
             raise subprocess.TimeoutExpired("git worktree list", 30)
@@ -680,8 +680,8 @@ class TestTheBoardOutlivesTheWorktreeThatWroteIt(RepoCase):
     def test_the_repair_never_clobbers_a_more_advanced_copy(self):
         """The reader ranks copies by how far the lifecycle carried them, so overwriting a
         `done/` copy with a stale `next/` one is the reversal #123 fixed, re-entered."""
-        from claude_bestpractice import migrate, plan, store
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import migrate, plan, store
+        from vibecode_bestway.gitctx import resolve
 
         task = plan.add(self.ctx(), "already closed", done_when="stated", paths=["src/app.py"])
         plan.claim(self.ctx(), task.id, "s1", "main")
@@ -926,10 +926,10 @@ class TestTasksThatAreNotIndependent(PlanCase):
         self.assertEqual({"lands first", "independent"}, startable)
 
     def test_the_waiter_is_told_whichever_way_the_id_was_typed(self):
-        """`claude-bp-plan done 7` is how the id is typed and `0007` is how `after` files it.
+        """`vbw-plan done 7` is how the id is typed and `0007` is how `after` files it.
         The unpadded one was compared as typed, so the session waiting on the card was told
         nothing, while `done 0007` told it at once."""
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         ctx = self.ctx()
         first = plan.add(ctx, "lands first", done_when="stated", paths=["src/app.py"])
@@ -939,7 +939,7 @@ class TestTasksThatAreNotIndependent(PlanCase):
         plan.claim(ctx, second.id, "waiter", "main")
 
         done = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), "done", first.id.lstrip("0")],
+            [sys.executable, str(BIN / "vbw-plan"), "done", first.id.lstrip("0")],
             capture_output=True, text=True, cwd=str(self.repo), timeout=120,
         )
 
@@ -955,7 +955,7 @@ class TestAValueStaysOnItsOwnLine(PlanCase):
     unplanned. A newline inside a value ended it the same way."""
 
     def cli(self, *args: str) -> subprocess.CompletedProcess:
-        command = [sys.executable, str(BIN / "claude-bp-plan"), *args]
+        command = [sys.executable, str(BIN / "vbw-plan"), *args]
         return subprocess.run(command, capture_output=True, text=True, cwd=str(self.repo),
                               timeout=120)
 
@@ -1001,7 +1001,7 @@ class TestAValueStaysOnItsOwnLine(PlanCase):
 class TestTheOrderIsVisibleWithoutOpeningTheTask(PlanCase):
     def plan_cli(self, *args) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), *args],
+            [sys.executable, str(BIN / "vbw-plan"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=60,
         )
 
@@ -1090,7 +1090,7 @@ class TestWorkThatStoppedMoving(PlanCase):
     def test_a_session_working_on_it_from_its_own_tree_keeps_it(self):
         """Claimed in the main checkout, worked on from the tree it was sent to: every
         touch lands on the tree's id, and the id the card names never moves again."""
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         from helpers import session_record_for
 
@@ -1121,7 +1121,7 @@ class TestTheCardAppearsAtTheFirstWrite(RepoCase):
             "tool_input": {"file_path": str(self.repo / name), "content": "x = 1\n"}})
 
     def board(self, state):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         return plan.load_all(self.ctx(), state)
 
@@ -1148,7 +1148,7 @@ class TestTheCardAppearsAtTheFirstWrite(RepoCase):
         self.assertEqual(1, len(self.board("doing")))
 
     def test_a_session_already_working_gets_no_second_card(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         task = plan.add(self.ctx(), "what this session is already doing",
                         paths=["a.py"], done_when="stated")
@@ -1195,7 +1195,7 @@ class TestDeliveryClosesTheCard(PlanCase):
         """What gets written when the work is a subsystem rather than a file."""
         task = self.in_flight("s1", "plugin/lib")
         closed = plan.settle_delivered(
-            self.ctx(), "s1", ["plugin/lib/claude_bestpractice/plan.py"], "the merge")
+            self.ctx(), "s1", ["plugin/lib/vibecode_bestway/plan.py"], "the merge")
         self.assertEqual([task.id], [t.id for t in closed])
 
     def test_a_card_the_chat_still_works_under_stays_open_and_says_what_it_waits_on(self):
@@ -1256,8 +1256,8 @@ class TestDeliveryClosesTheCard(PlanCase):
         demand = plan.closure_demand(plan.held_by(self.ctx(), "s1"))
         self.assertIn(task.id, demand)
         self.assertIn("the thing that shipped", demand)
-        self.assertIn("claude-bp-plan done", demand)
-        self.assertIn("claude-bp-plan pause", demand)
+        self.assertIn("vbw-plan done", demand)
+        self.assertIn("vbw-plan pause", demand)
         self.assertIn("Do not ask the founder", demand)
 
     def test_held_by_answers_for_one_session_only(self):
@@ -1273,7 +1273,7 @@ class TrackedLedgerCase(PlanCase):
         """The founder's rule, in the one place a fixture may write it."""
         exclude = self.repo / ".git" / "info" / "exclude"
         exclude.parent.mkdir(parents=True, exist_ok=True)
-        exclude.write_text(".claude/claude-bestpractice/\n", encoding="utf-8")
+        exclude.write_text(".claude/vibecode-bestway/\n", encoding="utf-8")
 
     def committed_task(self):
         task = plan.add(self.ctx(), "Do a thing", done_when="stated", paths=["src/app.py"])
@@ -1286,7 +1286,7 @@ class TestATransitionIsARenameInGitToo(TrackedLedgerCase):
     """A tracked task file that moves must not leave git guessing (#208), and must not be
     carried back into it (decision 0018).
 
-    The founder's global ignore covers `.claude/claude-bestpractice/`, so a state the
+    The founder's global ignore covers `.claude/vibecode-bestway/`, so a state the
     repository never committed — `paused` — is invisible to git. Moving a committed task
     into it deleted a tracked file and created a hidden one: fifty unstaged `D` rows in a
     working checkout, each one indistinguishable from lost work. The answer was to stage a
@@ -1310,19 +1310,19 @@ class TestATransitionIsARenameInGitToo(TrackedLedgerCase):
 
         staged = git(["diff", "--cached", "--name-status"], self.repo).splitlines()
         self.assertEqual([f"D\t{task.path.relative_to(self.repo).as_posix()}"], staged)
-        self.assertEqual("", git(["ls-files", ".claude/claude-bestpractice/plan"], self.repo))
+        self.assertEqual("", git(["ls-files", ".claude/vibecode-bestway/plan"], self.repo))
 
     def test_a_tree_whose_trunk_still_tracks_the_cards_commits_no_card(self):
         """The shape reported: a tree cut after the upgrade from a trunk that still tracked
         its cards, one `done` there, and the tree's next commit carrying the card back."""
         task = self.committed_task()
         tree = self.add_worktree("feat-x")
-        done = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "done", task.id],
+        done = subprocess.run([sys.executable, str(BIN / "vbw-plan"), "done", task.id],
                               capture_output=True, text=True, cwd=str(tree), timeout=120)
         self.assertEqual(0, done.returncode, done.stderr)
 
         git(["commit", "-qm", "the work in that tree"], tree)
-        self.assertEqual("", git(["ls-files", ".claude/claude-bestpractice/plan"], tree),
+        self.assertEqual("", git(["ls-files", ".claude/vibecode-bestway/plan"], tree),
                          "the card went back into git with the tree's commit")
 
     def test_an_untracked_ledger_is_not_quietly_added_to_git(self):
@@ -1379,7 +1379,7 @@ class TestATransitionWritesOnlyItsOwnIndex(TrackedLedgerCase):
 
     def test_a_transition_from_the_neighbour_leaves_the_main_checkout_alone(self):
         task, tree = self.a_neighbour()
-        done = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "done", task.id],
+        done = subprocess.run([sys.executable, str(BIN / "vbw-plan"), "done", task.id],
                               capture_output=True, text=True, cwd=str(tree), timeout=120)
         self.assertEqual(0, done.returncode, done.stderr)
 
@@ -1399,7 +1399,7 @@ class TestATransitionReachesEveryCopy(RepoCase):
     """
 
     def a_task_copied_into_a_sibling(self, state: str, title: str = ""):
-        from claude_bestpractice import plan, store
+        from vibecode_bestway import plan, store
 
         task = plan.add(self.ctx(), "починить импортер", paths=["src/app.py"], done_when="stated")
         tree = self.add_worktree("sibling")
@@ -1414,7 +1414,7 @@ class TestATransitionReachesEveryCopy(RepoCase):
         return task, tree
 
     def test_done_closes_the_copy_in_every_tree(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         task, tree = self.a_task_copied_into_a_sibling(plan.PAUSED)
         plan.complete(self.ctx(), task.id)
@@ -1426,7 +1426,7 @@ class TestATransitionReachesEveryCopy(RepoCase):
     def test_a_closed_task_stops_being_listed_as_waiting(self):
         """The report verbatim: `done` printed success and `list` showed the task still
         paused, because the stale copy carried a different slug and survived the dedup."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         task, tree = self.a_task_copied_into_a_sibling(plan.PAUSED, title="importer, renamed")
         plan.complete(self.ctx(), task.id)
@@ -1434,8 +1434,8 @@ class TestATransitionReachesEveryCopy(RepoCase):
         self.assertEqual(0, plan.summary(self.ctx())[plan.PAUSED])
 
     def test_the_closure_outlives_the_tree_it_was_made_from(self):
-        from claude_bestpractice import plan
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import plan
+        from vibecode_bestway.gitctx import resolve
         from helpers import git
 
         task, tree = self.a_task_copied_into_a_sibling(plan.NEXT)
@@ -1447,7 +1447,7 @@ class TestATransitionReachesEveryCopy(RepoCase):
         )
 
     def test_a_note_reaches_every_copy(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         task, tree = self.a_task_copied_into_a_sibling(plan.NEXT)
         plan.amend(self.ctx(), task.id, note="the importer needs the new schema first")
@@ -1455,7 +1455,7 @@ class TestATransitionReachesEveryCopy(RepoCase):
             self.assertIn("new schema", copy.body, f"{copy.path} never heard the note")
 
     def test_a_note_keeps_the_order_the_task_was_written_in(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         first = plan.add(self.ctx(), "schema", paths=["src/app.py"], done_when="stated")
         second = plan.add(self.ctx(), "importer", paths=["src/app.py"], done_when="stated",
@@ -1465,7 +1465,7 @@ class TestATransitionReachesEveryCopy(RepoCase):
 
     def test_reconcile_brings_an_older_ledger_up_to_the_board(self):
         """The repair for ledgers the old transitions scattered."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         task, tree = self.a_task_copied_into_a_sibling(plan.NEXT)
         plan.reconcile_copies(self.ctx())
@@ -1574,12 +1574,12 @@ class TestACardASiblingMovedSinceItWasRead(PlanCase):
             landed, error = plan.complete(self.ctx(), task.id)
 
         self.assertIsNone(landed)
-        self.assertIn(f"claude-bp-plan done {task.id}", error)
+        self.assertIn(f"vbw-plan done {task.id}", error)
 
 
 class TestOneCardInAnotherEncodingStopsNothing(PlanCase):
     """A card saved in cp1251 raised UnicodeDecodeError out of every reader of the ledger:
-    `claude-bp-plan list` died on a traceback, and every Write in every session was refused
+    `vbw-plan list` died on a traceback, and every Write in every session was refused
     with "gate failed (UnicodeDecodeError…)", naming neither the file nor a way out."""
 
     def setUp(self) -> None:
@@ -1590,7 +1590,7 @@ class TestOneCardInAnotherEncodingStopsNothing(PlanCase):
             .encode("cp1251"))
 
     def test_the_ledger_still_reads_and_says_which_card(self):
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "list"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw-plan"), "list"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=120)
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertIn("0002", proc.stdout)
@@ -1615,7 +1615,7 @@ class TestARussianTitleNamesItsFile(unittest.TestCase):
     writes Russian. Transliterated, as branch names already were."""
 
     def test_every_name_this_plugin_writes_transliterates_the_same_way(self):
-        from claude_bestpractice import attempts, options, worktree
+        from vibecode_bestway import attempts, options, worktree
 
         title = "Почини вход через Яндекс ID"
         self.assertEqual("pochini-vkhod-cherez-yandeks-id", plan.slug(title))

@@ -9,7 +9,7 @@ import unittest
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import attempts
+from vibecode_bestway import attempts
 
 
 def _decision(proc) -> str:
@@ -22,29 +22,29 @@ def _decision(proc) -> str:
 
 class AttemptCase(RepoCase):
     def ctx(self):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         return resolve(self.repo)
 
     def cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-attempt"), *args],
+            [sys.executable, str(BIN / "vbw-attempt"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=180,
         )
 
 
 class TestRecording(AttemptCase):
     def test_an_attempt_survives_as_committed_state(self):
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         attempts.record(self.ctx(), "websockets", "reconnect storms", ["src/ws.ts"])
-        files = list((self.repo / ".claude" / "claude-bestpractice" / "attempts").glob("*.md"))
+        files = list((self.repo / ".claude" / "vibecode-bestway" / "attempts").glob("*.md"))
         self.assertEqual(len(files), 1)
         self.assertIn("reconnect storms", files[0].read_text())
 
     def test_the_same_dead_end_is_not_filed_twice(self):
         """A ledger that accumulates near-duplicates is one nobody reads."""
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         ctx = self.ctx()
         self.assertIsNotNone(attempts.record(ctx, "websockets", "reconnect storms", ["src/ws.ts"]))
@@ -52,7 +52,7 @@ class TestRecording(AttemptCase):
         self.assertEqual(len(attempts.load_all(ctx)), 1)
 
     def test_the_same_title_on_different_files_is_a_different_attempt(self):
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         ctx = self.ctx()
         attempts.record(ctx, "polling", "too slow", ["src/a.ts"])
@@ -62,7 +62,7 @@ class TestRecording(AttemptCase):
     def test_ids_do_not_collide_under_parallel_writes(self):
         workers = [
             subprocess.Popen(
-                [sys.executable, str(BIN / "claude-bp-attempt"), "add", f"approach {i}",
+                [sys.executable, str(BIN / "vbw-attempt"), "add", f"approach {i}",
                  "--why", "did not work", "--paths", f"src/{i}.ts"],
                 cwd=str(self.repo), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
@@ -70,7 +70,7 @@ class TestRecording(AttemptCase):
         ]
         for worker in workers:
             worker.wait(timeout=180)
-        files = list((self.repo / ".claude" / "claude-bestpractice" / "attempts").glob("*.md"))
+        files = list((self.repo / ".claude" / "vibecode-bestway" / "attempts").glob("*.md"))
         ids = [f.name.split("-", 1)[0] for f in files]
         self.assertEqual(len(ids), 8)
         self.assertEqual(len(set(ids)), 8, f"duplicate ids: {sorted(ids)}")
@@ -80,7 +80,7 @@ class TestSurfacing(AttemptCase):
     """By subject, not by recency — otherwise it is archaeology in every turn."""
 
     def test_it_warns_only_on_the_files_being_touched(self):
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         ctx = self.ctx()
         attempts.record(ctx, "websockets", "reconnect storms", ["src/ws.ts"])
@@ -107,7 +107,7 @@ class TestSurfacing(AttemptCase):
         recency would be actively wrong. An ABSENT subject is different — there is nothing
         to be irrelevant to yet, and the alternative is saying nothing at all.
         """
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         ctx = self.ctx()
         attempts.record(ctx, "websockets", "reconnect storms", ["src/ws.ts"])
@@ -117,7 +117,7 @@ class TestSurfacing(AttemptCase):
         """The same thing again, through the gate the founder actually runs."""
         import json
 
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         attempts.record(
             self.ctx(), "in-house stripe proration", "disagreed with stripe by cents", ["billing.py"]
@@ -130,7 +130,7 @@ class TestSurfacing(AttemptCase):
         self.assertIn("stripe proration", body)
 
     def test_the_board_carries_the_warning_into_the_next_session(self):
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         attempts.record(self.ctx(), "websockets", "reconnect storms", ["src/ws.ts"])
         self.write("src/ws.ts", "// editing this again\n")
@@ -152,7 +152,7 @@ class TestAutomaticCapture(AttemptCase):
 
     def test_an_unverified_finish_files_no_attempt(self):
         """A finish let go UNVERIFIED wrote a failed attempt nobody chose to record (card 0104)."""
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         self.write("app.py", "x = 1\n")
         self.commit()
@@ -210,7 +210,7 @@ class TestADeadEndAboutRewrittenCodeIsMarked(RepoCase):
     """
 
     def test_a_rewritten_subject_is_marked_and_kept(self):
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         self.write("svc/fees.py", "def rate(c):\n    return c * 0.02\n")
         self.commit()
@@ -228,7 +228,7 @@ class TestADeadEndAboutRewrittenCodeIsMarked(RepoCase):
 
     def test_an_untouched_subject_is_not_marked(self):
         """A false mark is as bad as a missing one: it teaches the reader to ignore both."""
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         self.write("svc/other.py", "X = 1\n")
         self.write("svc/fees.py", "Y = 1\n")
@@ -240,7 +240,7 @@ class TestADeadEndAboutRewrittenCodeIsMarked(RepoCase):
         self.assertNotIn("may no longer apply", attempts.render_for_board(self.ctx(), []))
 
     def test_a_deleted_subject_says_so(self):
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         self.write("svc/gone.py", "X = 1\n")
         self.commit()
@@ -268,13 +268,13 @@ class TestTwoWorktreesFileTwoDeadEnds(RepoCase):
 
     def file(self, tree, title: str, path: str):
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-attempt"), "add", title,
+            [sys.executable, str(BIN / "vbw-attempt"), "add", title,
              "--why", "did not work", "--paths", path],
             capture_output=True, text=True, cwd=str(tree), timeout=180,
         )
 
     def test_each_gets_its_own_id_and_its_own_stamp(self):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         self.file(self.a, "cache fee rates in a module dict", "billing.py")
         self.file(self.b, "hero video autoplay", "landing.html")
@@ -314,15 +314,15 @@ class TestTwoWorktreesFileTwoDeadEnds(RepoCase):
         git(["worktree", "remove", "--force", str(self.a)], self.repo)
 
         self.file(self.b, "hero video autoplay", "landing.html")
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         self.assertEqual(["0002"], [a.id for a in attempts.load_all(resolve(self.b))])
 
     def test_a_stamp_an_older_version_keyed_by_id_is_read_only_for_its_own_files(self):
         """Stamps already on disk keep working — unless a sibling's overwrote them, and
         then they say nothing rather than something about somebody else's file."""
-        from claude_bestpractice import store
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import store
+        from vibecode_bestway.gitctx import resolve
 
         ctx = resolve(self.a)
         attempt = attempts.record(ctx, "cache fee rates in a module dict", "leaks",
@@ -424,16 +424,16 @@ class TestAnAttemptOutlivesTheTreeThatFoundIt(RepoCase):
     it (recorded on a founder's clone, twice)."""
 
     def a_tree(self, ignoring: bool):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         if ignoring:
             exclude = self.repo / ".git" / "info" / "exclude"
-            exclude.write_text(exclude.read_text() + "\n.claude/claude-bestpractice/attempts/\n")
+            exclude.write_text(exclude.read_text() + "\n.claude/vibecode-bestway/attempts/\n")
         tree = self.add_worktree("topic")
         return tree, resolve(tree)
 
     def kept_in(self, root) -> list:
-        return sorted((root / ".claude" / "claude-bestpractice" / "attempts").glob("*.md"))
+        return sorted((root / ".claude" / "vibecode-bestway" / "attempts").glob("*.md"))
 
     def test_where_the_tree_ignores_them_it_is_kept_in_the_main_checkout(self):
         tree, there = self.a_tree(ignoring=True)
@@ -449,10 +449,10 @@ class TestAnAttemptOutlivesTheTreeThatFoundIt(RepoCase):
         self.assertEqual(1, len(self.kept_in(tree)))
 
     def test_the_ones_already_in_such_trees_are_carried_out(self):
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         tree, _there = self.a_tree(ignoring=True)
-        left = tree / ".claude" / "claude-bestpractice" / "attempts"
+        left = tree / ".claude" / "vibecode-bestway" / "attempts"
         left.mkdir(parents=True, exist_ok=True)
         (left / "0007-an-older-dead-end.md").write_text("---\ntitle: an older dead end\n---\n")
         self.assertIn("1 attempt(s) moved", migrate._carry_attempts_out_of_trees(self.ctx()))

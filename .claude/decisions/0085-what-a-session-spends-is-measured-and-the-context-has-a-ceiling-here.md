@@ -1,6 +1,6 @@
 ---
 title: What sessions spend is measured from their transcripts, and this repository's context has a ceiling
-paths: plugin/lib/claude_bestpractice/spend.py
+paths: plugin/lib/vibecode_bestway/spend.py
 date: 2026-11-11
 ---
 

@@ -1,4 +1,4 @@
-"""`claude-bp spend`: what sessions spent, read off transcripts whose answer is known.
+"""`vbw spend`: what sessions spent, read off transcripts whose answer is known.
 
 Every transcript here is written by hand, so each number the report gives can be worked out
 on paper: a request's context is what it read, wrote and sent fresh, and its spend is those
@@ -19,7 +19,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, sid
 
-from claude_bestpractice import spend, store
+from vibecode_bestway import spend, store
 
 
 def line(ident: str, read: int = 0, written: int = 0, out: int = 0, fresh: int = 0,
@@ -323,7 +323,7 @@ class TestWhereItLooks(RepoCase):
     def test_a_session_that_worked_here_is_counted_where_it_was_started(self):
         """#433: with no card held, a session started a folder above the repository read as none
         of its own, and the start's skill listing came from no transcript. A record here names it."""
-        from claude_bestpractice import sessions as records
+        from vibecode_bestway import sessions as records
 
         from helpers import session_record_for
 
@@ -383,7 +383,7 @@ class TestWhereItLooks(RepoCase):
         self.project(home, self.repo)
         env = {**os.environ, "HOME": str(home), "CLAUDE_CONFIG_DIR": "",
                "CLAUDE_CODE_AUTO_COMPACT_WINDOW": ""}
-        out = subprocess.run([sys.executable, str(BIN / "claude-bp"), "spend", "--days", "0"],
+        out = subprocess.run([sys.executable, str(BIN / "vbw"), "spend", "--days", "0"],
                              cwd=self.repo, env=env, capture_output=True, text=True, timeout=120)
         self.assertEqual(0, out.returncode, out.stderr)
         self.assertIn("1 conversation(s), a subagent's among them, 1 requests", out.stdout)

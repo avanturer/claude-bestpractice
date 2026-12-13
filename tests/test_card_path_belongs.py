@@ -17,7 +17,7 @@ from pathlib import Path
 
 from helpers import RepoCase
 
-from claude_bestpractice import evidence, plan, sessions
+from vibecode_bestway import evidence, plan, sessions
 
 
 def card(*paths: str) -> plan.Task:

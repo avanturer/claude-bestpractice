@@ -3,7 +3,7 @@
 Two reports, one shape. A founder asked for the plugin to be switched off for a project;
 the switch went into `.claude/settings.json`, the harness had already loaded the hooks, and
 the worktree gate went on refusing writes and provisioning trees for the rest of the
-session — while `claude-bp set require_worktree off` refused them from inside the session
+session — while `vbw set require_worktree off` refused them from inside the session
 that was being blocked (#215). And the database-isolation gate refused the very write its
 own message prescribes, so the state it put a tree in could be entered and never left
 (#216).
@@ -21,8 +21,8 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import config, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import config, worktree
+from vibecode_bestway.gitctx import resolve
 
 PLUGIN = config.PLUGIN_KEY
 
@@ -82,7 +82,7 @@ class TestOffMeansOffOnThisCall(OffCase):
         self.assertEqual("deny", self.hook_decision(self.a_write_in_the_main_checkout()))
 
     def test_the_config_key_stands_it_down_as_well(self):
-        """The founder's other door, and the one `claude-bp set enabled off` writes."""
+        """The founder's other door, and the one `vbw set enabled off` writes."""
         self.configure(enabled=False)
         self.assertNotEqual("deny", self.hook_decision(self.a_write_in_the_main_checkout()))
 
@@ -104,11 +104,11 @@ class TestOffReachesEveryTree(OffCase):
     The founder edits the main checkout: `config.json` there, uncommitted, and the
     gitignored `settings.local.json`, which no worktree has at all. Both stood the plugin
     down in the main checkout and nowhere a session was working — the Stop gate went on
-    refusing a finish, and `claude-bp set enabled off` run from one worktree switched off
+    refusing a finish, and `vbw set enabled off` run from one worktree switched off
     that tree alone. Decision 0016 promises off on the next tool call.
     """
 
-    CONFIG = ".claude/claude-bestpractice/config.json"
+    CONFIG = ".claude/vibecode-bestway/config.json"
 
     def setUp(self) -> None:
         super().setUp()
@@ -147,7 +147,7 @@ class TestOffReachesEveryTree(OffCase):
         self.assertIn("standing down", proc.stderr)
 
     def test_the_founders_test_command_is_the_one_every_tree_runs(self):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         self.configure(test_command=["make", "check"])
         self.assertEqual(["make", "check"], config.load(resolve(self.tree)).test_command)
@@ -156,14 +156,14 @@ class TestOffReachesEveryTree(OffCase):
         import subprocess
         import sys
 
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         other = self.add_worktree("other")
         self.addCleanup(lambda: git(["worktree", "remove", "--force", str(other)], self.repo))
         self.run_hook("prompt-capture", {
             "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "enabled off",
         }, cwd=self.tree)
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "set", "enabled", "off"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "set", "enabled", "off"],
                               cwd=str(self.tree), capture_output=True, text=True, timeout=120)
         self.assertEqual(0, proc.returncode, proc.stderr)
         for where in (self.repo, self.tree, other):
@@ -235,7 +235,7 @@ class TestOnlyTheFounderThrowsIt(OffCase):
 
 
 class TestTheKeyFromBeforeTheRenameIsStillTheSwitch(OffCase):
-    """Until 2.0.0 this plugin was enabled as `claude-bestpractice@claude-bestpractice`.
+    """Until 2.0.0 this plugin was enabled as `vibecode-bestway@vibecode-bestway`.
 
     Claude Code 2.1.289 reserves plugin names that start `claude-`, so the plugin was renamed,
     and the marketplace's `renames` map has Claude Code rewrite the old key in the user,
@@ -244,7 +244,7 @@ class TestTheKeyFromBeforeTheRenameIsStillTheSwitch(OffCase):
     switch, and still not a session's to throw (decision 0029).
     """
 
-    FORMER = "claude-bestpractice@claude-bestpractice"
+    FORMER = "vibecode-bestway@vibecode-bestway"
 
     def setUp(self) -> None:
         super().setUp()
@@ -286,11 +286,11 @@ class TestNothingInTheConfigCanTakeTheSwitchAway(OffCase):
     """`config.load` raised on values a hand edit or a stray tool produces, and every gate
     calls it first. `{"subagent_fanout": "inf"}` refused every tool call in the repository
     with "gate failed (OverflowError…)", and the two commands that could have helped —
-    `claude-bp status` and `claude-bp set enabled off` — died on the same traceback. The
+    `vbw status` and `vbw set enabled off` — died on the same traceback. The
     off switch was behind the thing it had to switch off.
     """
 
-    CONFIG = ".claude/claude-bestpractice/config.json"
+    CONFIG = ".claude/vibecode-bestway/config.json"
 
     # Each of these raised out of the reader. None is a directory where a file belongs.
     SHAPES = (
@@ -322,7 +322,7 @@ class TestNothingInTheConfigCanTakeTheSwitchAway(OffCase):
 
     def test_no_shape_makes_the_reader_raise(self):
         """The cause, asked of the reader itself, and of the switch built on it."""
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         for index, (label, rel, content) in enumerate(self.SHAPES):
             with self.subTest(label):
@@ -356,7 +356,7 @@ class TestNothingInTheConfigCanTakeTheSwitchAway(OffCase):
         self.configure(witness_cpus="inf")
 
         def cli(*args):
-            return subprocess.run([sys.executable, str(BIN / "claude-bp"), *args],
+            return subprocess.run([sys.executable, str(BIN / "vbw"), *args],
                                   cwd=str(self.repo), capture_output=True, text=True, timeout=120)
 
         status = cli("status")
@@ -376,7 +376,7 @@ class TestAConfigTheGatesCannotReadIsSaidAloud(OffCase):
     enough — and then the next session start moved the founder's committed file aside.
     """
 
-    CONFIG = ".claude/claude-bestpractice/config.json"
+    CONFIG = ".claude/vibecode-bestway/config.json"
 
     def founders(self, raw: bytes) -> Path:
         path = self.repo / self.CONFIG
@@ -411,7 +411,7 @@ class TestAConfigTheGatesCannotReadIsSaidAloud(OffCase):
         context = json.loads(board.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("config.json does not parse", context)
 
-        status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+        status = subprocess.run([sys.executable, str(BIN / "vbw"), "status"],
                                 cwd=str(self.repo), capture_output=True, text=True, timeout=120)
         self.assertIn("config.json does not parse", status.stdout)
 
@@ -421,7 +421,7 @@ class TestAConfigTheGatesCannotReadIsSaidAloud(OffCase):
             "session_id": "s1", "hook_event_name": "SessionStart", "source": "startup",
         })
         self.assertTrue((self.repo / self.CONFIG).is_file())
-        self.assertEqual("", git(["status", "--porcelain", "--", ".claude/claude-bestpractice"],
+        self.assertEqual("", git(["status", "--porcelain", "--", ".claude/vibecode-bestway"],
                                  self.repo))
 
     def test_a_note_to_themselves_is_not_a_complaint(self):
@@ -435,7 +435,7 @@ class TestAConfigTheGatesCannotReadIsSaidAloud(OffCase):
 class TestASharedDatabaseRefusesNothing(OffCase):
     """A tree on the database a live sibling's tree names is let write (decision 0145): the
     refusal fired eight times in a month and was right none of them. Its way out, `.env` and
-    `claude-bp database`, stays the founder's to take (#216)."""
+    `vbw database`, stays the founder's to take (#216)."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -456,7 +456,7 @@ class TestASharedDatabaseRefusesNothing(OffCase):
 
     def a_sibling_on_the_same_database(self) -> None:
         """Another live session, in another tree, naming this tree's database."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         other = self.repo.parent / "repo-sibling"
         git(["worktree", "add", "-q", "-b", "fix/sibling", str(other)], self.repo)
@@ -464,7 +464,7 @@ class TestASharedDatabaseRefusesNothing(OffCase):
         (other / worktree.ENV_FILE).write_text(
             "DATABASE_URL=postgresql://u:p@localhost:5432/shared\n", encoding="utf-8"
         )
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         sessions.adopt(resolve(other), "sibling")
 
@@ -507,7 +507,7 @@ class TestASharedDatabaseRefusesNothing(OffCase):
 
 
 class TestTheDatabaseCommandUsesTheProjectsOwnWay(RepoCase):
-    """`claude-bp database` is the second half of that refusal, and it answered "there is
+    """`vbw database` is the second half of that refusal, and it answered "there is
     no psql on this machine" on a repository whose backend talks to Postgres through its
     own driver. The refusal itself already said where to look — "let the project do it,
     which is what worktree_setup is for" — and then did not run the line the founder had
@@ -536,7 +536,7 @@ class TestTheDatabaseCommandUsesTheProjectsOwnWay(RepoCase):
             if found and not (lean / tool).exists():
                 (lean / tool).symlink_to(found)
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), "database"],
+            [sys.executable, str(BIN / "vbw"), "database"],
             cwd=str(self.repo), capture_output=True, text=True, timeout=120,
             env={**os.environ, "PATH": str(lean)},
         )
@@ -629,7 +629,7 @@ class TestTheTrunksOwnContentIsNotDrift(RepoCase):
     """
 
     def test_content_taken_from_the_trunk_is_forgiven(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.write("shared.py", "x = 1\n")
         self.commit("the trunk's content")
@@ -643,7 +643,7 @@ class TestTheTrunksOwnContentIsNotDrift(RepoCase):
         self.assertEqual(["shared.py"], evidence.landed(self.ctx(), ["shared.py"]))
 
     def test_the_sessions_own_new_content_is_still_drift(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.write("shared.py", "x = 1\n")
         self.commit("the trunk's content")

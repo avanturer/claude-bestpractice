@@ -1,6 +1,6 @@
 ---
 title: The founder's test command answers for the gate's own run of the suite
-paths: plugin/lib/claude_bestpractice/evidence.py, plugin/lib/claude_bestpractice/config.py
+paths: plugin/lib/vibecode_bestway/evidence.py, plugin/lib/vibecode_bestway/config.py
 date: 2026-10-15
 ---
 

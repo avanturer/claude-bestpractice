@@ -19,7 +19,7 @@ from unittest import mock
 
 from helpers import RepoCase
 
-from claude_bestpractice import config, evidence, store, suites, witness
+from vibecode_bestway import config, evidence, store, suites, witness
 
 # A fixture that cannot connect the first time it is asked, the way a database under load
 # does, and can every time after. The flag is the load; the first run spends it.

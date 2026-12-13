@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 AGENTS = ROOT / "plugin" / "agents"
 OUT = ROOT / "plugin" / "codex" / "agents"
-VERSION_FILE = ROOT / "plugin" / "lib" / "claude_bestpractice" / "__init__.py"
+VERSION_FILE = ROOT / "plugin" / "lib" / "vibecode_bestway" / "__init__.py"
 
 # The founder's models, role by role: Astra for the main session's peers, Sol for the roles that
 # only read. Never a gpt-5.6 model: OpenAI retires them on 2026-12-23.
@@ -58,7 +58,7 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
 def version() -> str:
-    """The plugin version, as `claude_bestpractice.__version__` states it."""
+    """The plugin version, as `vibecode_bestway.__version__` states it."""
     found = re.search(r'__version__\s*=\s*"([^"]+)"', VERSION_FILE.read_text(encoding="utf-8"))
     if not found:
         raise SystemExit(f"no __version__ in {VERSION_FILE}")
@@ -108,7 +108,7 @@ def render(name: str, description: str, instructions: str, source: str, ro: bool
     if name not in MODELS:
         raise SystemExit(f"no Codex model for the role {name!r}: add it to MODELS in {__file__}")
     model, effort = MODELS[name]
-    lines = [f"# managed by bestpractice {version()}; {source}",
+    lines = [f"# managed by vibecode-bestway {version()}; {source}",
              f"name = {basic(name)}",
              f"description = {basic(description)}",
              f"model = {basic(model)}",

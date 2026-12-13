@@ -23,13 +23,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
-from claude_bestpractice import hostos  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
-from claude_bestpractice.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
+from vibecode_bestway import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
+from vibecode_bestway.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
 def send_captured_defects(ctx) -> None:
@@ -39,7 +39,7 @@ def send_captured_defects(ctx) -> None:
     must not fail because one did — the whole point of capture living on disk is that the
     report survives whether or not this succeeds.
     """
-    from claude_bestpractice import defects
+    from vibecode_bestway import defects
 
     if defects.mode(ctx) == defects.AUTO:
         defects.send_soon(ctx)
@@ -125,7 +125,7 @@ def _config_line(ctx: GitContext, complaints: list) -> str:
     """
     if not complaints:
         return ""
-    more = f" (+{len(complaints) - 1} more in `claude-bp status`)" if len(complaints) > 1 else ""
+    more = f" (+{len(complaints) - 1} more in `vbw status`)" if len(complaints) > 1 else ""
     return (f"\nconfig: {complaints[0]}{more}. {config.config_path(ctx)} is the founder's to "
             "fix — tell them; no session may edit it.")
 
@@ -149,13 +149,13 @@ def _armed_line(ctx: GitContext) -> str:
         # copy, which matters because one of those had an `exit 0` in it.
         return (
             "\nthe pre-push hook was updated to this version of the plugin "
-            "(`claude-bp-ci status` to see what it runs)"
+            "(`vbw-ci status` to see what it runs)"
         )
 
     # Name what will actually run, or say that nothing will. The line used to read "checks
     # now run before every push" in every repository — including one with no `make check`
-    # target and no detectable runner, where the hook reaches `claude-bp-ci` and
-    # `claude-bp-doctor` by name, finds neither on a marketplace user's PATH, and exits 0.
+    # target and no detectable runner, where the hook reaches `vbw-ci` and
+    # `vbw-doctor` by name, finds neither on a marketplace user's PATH, and exits 0.
     # A promise larger than the fact is the exact failure this project is written against,
     # and it was this project making it. Reported from a real install.
     makefile = ctx.worktree_root / "Makefile"
@@ -173,9 +173,9 @@ def _armed_line(ctx: GitContext) -> str:
         return (
             "\na pre-push hook is installed, but this repository has no `make check` target "
             "and no detectable test runner, so it will refuse nothing until it does. "
-            "`claude-bp-ci status` to see."
+            "`vbw-ci status` to see."
         )
-    line = f"\n{what} now runs before every push (`claude-bp-ci off` if you do not want it)"
+    line = f"\n{what} now runs before every push (`vbw-ci off` if you do not want it)"
     if "moved to" in note:
         # A file of theirs moved. Chaining it correctly is not a licence to do it silently.
         line += "\n" + note.split("\n", 1)[-1].strip()
@@ -327,7 +327,7 @@ def _unfinished_line(ctx: GitContext, cfg) -> str:
         f"\nNOBODY IS COMING BACK TO THESE: {'; '.join(items)}"
         + (f" (+{over} more)" if over > 0 else "")
         + ". A branch nothing points at is work that never arrives. Check with "
-        "`gh pr list --head <branch>`, open one with `claude-bp-ship --pr`, or delete the "
+        "`gh pr list --head <branch>`, open one with `vbw-ship --pr`, or delete the "
         "branch — and tell the founder before deleting anything that was not merged."
     )
 
@@ -336,26 +336,26 @@ def _knowledge_line(ctx: GitContext) -> str:
     """Where a new rule belongs, in a repository whose instruction layer is the founder's own.
 
     A repository with NO layer is the founder's to settle, and `board.founders_todo_line` says
-    so once (#427). This line is kept for `claude-bp status` with the rest of the start's
+    so once (#427). This line is kept for `vbw status` with the rest of the start's
     housekeeping (card 0101).
     """
     if onboard.shape(ctx) != onboard.ANOTHER:
         return ""
     # There IS a layer; it is in a different shape, in the same folder. Saying it is absent
     # told a founder to start what they had finished months ago (#112). Counted as
-    # `claude-bp rules` and `status` count it, the founder's `~/.claude` files and MEMORY.md as
+    # `vbw rules` and `status` count it, the founder's `~/.claude` files and MEMORY.md as
     # loaded included, in tokens from bytes: the board said 71,332 bytes where `rules` said
     # 46,800 tokens, of two different sets of files (#395).
     total, files = rulescope.cost(ctx)
     spent = rulescope.tokens(total)
-    over = (f" Past {rulescope.SCOPE_RULES_AT:,}: `claude-bp rules` names the largest "
-            "sections, and `/bestpractice:scope-rules` is how the founder has them moved "
+    over = (f" Past {rulescope.SCOPE_RULES_AT:,}: `vbw rules` names the largest "
+            "sections, and `/vibecode-bestway:scope-rules` is how the founder has them moved "
             "beside their files." if spent > rulescope.SCOPE_RULES_AT else "")
     return (
         f"\nknowledge layer: {len(files)} instruction file(s) here, ~{spent:,} tokens in "
         "every turn, in the founder's own shape; a new rule belongs beside them, with "
         "`paths:` naming the files it is about unless every session needs it, and "
-        f"`claude-bp init` would add a second layer, which is the founder's call.{over}"
+        f"`vbw init` would add a second layer, which is the founder's call.{over}"
     )
 
 
@@ -432,7 +432,7 @@ STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator
 CODEX_ADDENDUM = (
     "On Codex: an agent is `spawn_agent` with agent_type `planner`, `implementer`, "
     "`independent-reviewer`, `web-researcher` or `explorer` (the names above without "
-    "`bestpractice:`); SendMessage is `send_input` or `send_message`, and `wait_agent` takes "
+    "`vibecode-bestway:`); SendMessage is `send_input` or `send_message`, and `wait_agent` takes "
     "an agent's reply. A tree is entered with `cd`, or as a shell "
     "call's workdir. Reply to "
     "the founder in the language he writes in."
@@ -489,7 +489,7 @@ def main() -> None:
         hookio.emit_silent()
     ctx = hookio.repo(event.cwd or os.getcwd())
     # Lite sets up less and says less (decision 0197): no pre-push hook, no safety-net cards, no
-    # auto-mode facts, no `claude-bp init` request, nothing of held files or of what was tried.
+    # auto-mode facts, no `vbw init` request, nothing of held files or of what was tried.
     lite = config.profile(ctx) == config.LITE
 
     store.ensure_dir(store.tier_b(ctx))
@@ -556,7 +556,7 @@ def main() -> None:
         plan.sweep_idle(ctx, cfg.task_idle_hours)
     # The other half. `sweep_idle` returns stalled work TO the queue and nothing has ever
     # taken anything out of it, so `next` only ever grew. Set aside, not deleted: one
-    # `claude-bp-plan resume` brings it straight back.
+    # `vbw-plan resume` brings it straight back.
     if not lite:
         plan.sweep_queue(ctx, cfg.task_queue_stale_days)
     # Finished background sessions of this repository, out of `claude agents` and the Sessions
@@ -603,10 +603,10 @@ def main() -> None:
     body += upgrade.python_line()
 
     # The repository's housekeeping: what this start did and what holds until somebody acts on
-    # it. Kept for `claude-bp status` and never injected: none of it changes this session's work,
+    # it. Kept for `vbw status` and never injected: none of it changes this session's work,
     # and at 2-2.5k tokens a start it pulled the model toward tidying (card 0101).
     # The trees nobody is in and a session's scratch TODO file are worked out where they are read,
-    # by `claude-bp status` (`board.housekeeping`, decision 0182): here they read every transcript
+    # by `vbw status` (`board.housekeeping`, decision 0182): here they read every transcript
     # and ran about twelve git commands per tree at every start, for lines no session is shown.
     housekeeping = ["" if lite else _armed_line(ctx), _swept_line(swept, went_with), f"\n{leveled}" if leveled else "", changed,
                     migrate.repaired_line(repaired)]

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import editcheck
+from vibecode_bestway import editcheck
 
 
 class TestTheLinesAreTheDiffs(RepoCase):

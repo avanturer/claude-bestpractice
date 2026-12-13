@@ -1,6 +1,6 @@
 ---
 title: The card a session holds for this tree takes what it writes, and the founder is told at the turn's end
-paths: plugin/bin/evidence-gate,plugin/lib/claude_bestpractice/plan.py,plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/bin/evidence-gate,plugin/lib/vibecode_bestway/plan.py,plugin/lib/vibecode_bestway/migrate.py
 date: 2026-12-05
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: The founder asks, and their instruction layer is scoped line for line
-paths: plugin/skills/scope-rules/SKILL.md, plugin/bin/claude-bp, plugin/lib/claude_bestpractice/rulescope.py, plugin/bin/session-start
+paths: plugin/skills/scope-rules/SKILL.md, plugin/bin/vbw, plugin/lib/vibecode_bestway/rulescope.py, plugin/bin/session-start
 date: 2026-11-23
 ---
 

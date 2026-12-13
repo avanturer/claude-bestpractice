@@ -3,7 +3,7 @@
 The founder's clone (fuddy, 51 linked trees), 05.12: SessionStart 18.5 s on the first start after
 an update and 7.7-8.4 s after it; 4-5 s in November. Measured on a copy of that clone and on its
 transcripts (3.82 GB in 607 files), both costs are work a start does for lines it keeps for
-`claude-bp status` and never injects (decision 0160):
+`vbw status` and never injects (decision 0160):
 
 - `migrate.line` -> `parked_by_hand` -> `made_by_a_session` opens every transcript of the
   repository at every start once the clone holds a `TODO-*.md` that is no adopt pointer. fuddy
@@ -12,7 +12,7 @@ transcripts (3.82 GB in 607 files), both costs are work a start does for lines i
 - `_removable_line` -> `worktree.needs_a_decision` runs git commands in every linked tree
   (`_delivered`, `_status_of`, `lost_with`): 640 git commands, 75% of a start on the copy.
 
-And what those lines say stays true where they are read: `claude-bp status` names a tree merged
+And what those lines say stays true where they are read: `vbw status` names a tree merged
 since, and stops naming one that took new work or a session, after starts that did none of it.
 
 Observed, never mocked: the gate runs as the harness runs it, its event on stdin, under an audit
@@ -33,7 +33,7 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, git, session_record_for
 
-from claude_bestpractice import sessions, spend, worktree
+from vibecode_bestway import sessions, spend, worktree
 
 # One JSON line per file the gate opens and per process it starts, from every module it imports:
 # a command nobody waits on, a shell, `env git` and `os.system` are each heard as what they run.
@@ -132,13 +132,13 @@ class StartCase(RepoCase):
         return sum(1 for kind, what in self.an_ordinary_start() if kind == "run" and is_git(what))
 
     def trees_line(self) -> str:
-        """The line of `claude-bp status` that names trees nobody is in, or "": a tree's name is
+        """The line of `vbw status` that names trees nobody is in, or "": a tree's name is
         also said elsewhere there (a session in it, a repair that moved it)."""
         return next((line for line in self.status().splitlines() if "TREES NOBODY IS IN" in line), "")
 
     def status(self) -> str:
         """What the founder reads."""
-        ran = subprocess.run([sys.executable, str(self.gates / "claude-bp"), "status"],
+        ran = subprocess.run([sys.executable, str(self.gates / "vbw"), "status"],
                              cwd=str(self.repo), capture_output=True, text=True, timeout=180)
         self.assertEqual(0, ran.returncode, ran.stderr)
         return ran.stdout
@@ -227,7 +227,7 @@ class TestAStartDoesNotGrowWithTheTrees(StartCase):
 
 
 class TestStatusStaysTrueAfterCheapStarts(StartCase):
-    """Criteria 4-6: what `claude-bp status` says about the trees and the scratch TODO files is
+    """Criteria 4-6: what `vbw status` says about the trees and the scratch TODO files is
     true when it is read, after starts that no longer work it out. A verdict kept from an earlier
     start and never worked out again fails here."""
 
@@ -280,7 +280,7 @@ class TestStatusStaysTrueAfterCheapStarts(StartCase):
         self.assert_opens_none(self.an_ordinary_start(), planted)
         said = self.status()
         self.assertIn("scratch TODO file(s)", said)
-        self.assertIn("claude-bp-plan adopt --brief docs/TODO-later.md", said)
+        self.assertIn("vbw-plan adopt --brief docs/TODO-later.md", said)
         self.assertTrue(todo.is_file())
 
 

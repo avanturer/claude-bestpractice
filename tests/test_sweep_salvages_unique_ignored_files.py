@@ -1,4 +1,4 @@
-"""Card 0187 (#511): `claude-bp sweep --salvage <dir>` moves a merged tree's unique ignored files
+"""Card 0187 (#511): `vbw sweep --salvage <dir>` moves a merged tree's unique ignored files
 out to `<dir>/<tree>/` and removes the tree, in one step the founder confirms by running it.
 
 dovodchik, 05.12.2026: 25 merged, clean agent trees, each kept by the sweep at every run for a
@@ -15,7 +15,7 @@ import sys
 from helpers import BIN, git
 from test_closing_the_work import TreeCase
 
-from claude_bestpractice import worktree
+from vibecode_bestway import worktree
 
 BOARD = b'{"cards": [1, 2, 3]}'
 
@@ -43,7 +43,7 @@ class SalvageCase(TreeCase):
         return tree
 
     def cli(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "sweep", *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "sweep", *args],
                               cwd=self.repo, capture_output=True, text=True, timeout=300)
 
 
@@ -71,7 +71,7 @@ class TestTheSalvageMovesAndRemoves(SalvageCase):
         self.assertEqual(0, out.returncode, out.stderr)
         self.assertTrue((tree / "data" / "board.json").is_file())
         self.assertIn(f"kept {tree}: holds ignored files", out.stdout)
-        self.assertIn("claude-bp sweep --salvage <dir>", out.stdout)
+        self.assertIn("vbw sweep --salvage <dir>", out.stdout)
         self.assertFalse(self.backup.exists())
 
     def test_the_command_says_what_it_moved_and_removed(self):
@@ -158,7 +158,7 @@ class TestTheGateLetsItRun(SalvageCase):
 
         proc = self.run_hook("pre-tool", {
             "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-            "tool_input": {"command": f"claude-bp sweep --salvage {self.backup}"},
+            "tool_input": {"command": f"vbw sweep --salvage {self.backup}"},
         })
 
         self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))

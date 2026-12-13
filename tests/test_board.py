@@ -7,7 +7,7 @@ import unittest
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import board, store
+from vibecode_bestway import board, store
 
 
 class TestAnItemSeenTwiceIsOneItem(RepoCase):

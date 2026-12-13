@@ -18,7 +18,7 @@ import time
 
 from helpers import BIN, sid, turn
 
-from claude_bestpractice import plan, sessions, store, subagents
+from vibecode_bestway import plan, sessions, store, subagents
 
 from test_gates import GateCase
 
@@ -49,10 +49,10 @@ class PauseCase(GateCase):
         return super().stop(session_id, **{"transcript_path": str(self.transcript), **extra})
 
     def plan_cli(self, *args: str) -> subprocess.CompletedProcess:
-        """`claude-bp-plan`, run by this session the way its shell runs it."""
+        """`vbw-plan`, run by this session the way its shell runs it."""
         env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "s1",
                "PATH": f"{BIN}{os.pathsep}{os.environ.get('PATH', '')}"}
-        return subprocess.run(["claude-bp-plan", *args], capture_output=True, text=True,
+        return subprocess.run(["vbw-plan", *args], capture_output=True, text=True,
                               cwd=str(self.repo), env=env, timeout=60)
 
     def pause(self) -> None:

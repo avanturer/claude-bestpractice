@@ -15,8 +15,8 @@ import sys
 
 from helpers import BIN, RepoCase, session_record_for, sid
 
-from claude_bestpractice import plan, sessions
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import plan, sessions
+from vibecode_bestway.gitctx import resolve
 
 THIS_PROCESS = os.getpid()
 
@@ -41,7 +41,7 @@ class CoverCase(RepoCase):
 
     def cli(self, *args, session="S"):
         env = {**os.environ, "CLAUDE_CODE_SESSION_ID": session}
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw-plan"), *args],
                               capture_output=True, text=True, cwd=str(self.repo), env=env,
                               timeout=120)
 

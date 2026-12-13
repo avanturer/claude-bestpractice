@@ -1,6 +1,6 @@
 """Every file a card is given on its command line is on the card.
 
-An end-to-end checkup's session wrote `claude-bp-plan update 0001 --paths .env.example
+An end-to-end checkup's session wrote `vbw-plan update 0001 --paths .env.example
 app/settings.py tests/test_settings.py …` and was refused "unrecognized arguments"; another gave
 `--paths` twice and the card kept only the last value, without a word. The card's files are what
 the drift gate measures and what a sibling reads to decide what is safe to touch, so a file
@@ -14,12 +14,12 @@ import sys
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import plan
+from vibecode_bestway import plan
 
 
 class TestEveryPathGivenIsKept(RepoCase):
     def cli(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw-plan"), *args],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=120)
 
     def paths_of(self, task_id: str) -> list[str]:

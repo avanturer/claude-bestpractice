@@ -1,6 +1,6 @@
 ---
 title: The founder sees the board beside the chat, and the model is never sent it
-paths: plugin/hooks/bestpractice.ts, plugin/lib/claude_bestpractice/board.py, plugin/bin/claude-bp-mod
+paths: plugin/hooks/vibecode-bestway.ts, plugin/lib/vibecode_bestway/board.py, plugin/bin/vbw-mod
 date: 2026-11-06
 ---
 

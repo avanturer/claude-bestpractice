@@ -29,7 +29,7 @@ from unittest import mock
 
 from helpers import REPO_ROOT
 
-from claude_bestpractice import hostos
+from vibecode_bestway import hostos
 
 
 def _tool(name: str):
@@ -52,7 +52,7 @@ class ConfigCase(unittest.TestCase):
     """A config dir of its own, with a neighbour's chat in it, as a probe's sessions would land."""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bp-0218-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vbw-0218-"))
         self.addCleanup(hostos.remove_tree, self.tmp)
         self.config = self.tmp / "config"
         patched = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.config)})
@@ -221,7 +221,7 @@ class TestThePayloadCaptureLeavesNoChat(ConfigCase):
 # What a `claude` call that starts no session begins with: a subcommand or a flag that answers and exits.
 NO_SESSION = {"--version", "agents", "plugin", "rm", "update", "mcp", "doctor"}
 # A call whose subcommand is not written where it is made: why it starts no session, held by a test below.
-NOT_WRITTEN_THERE = {("plugin/lib/claude_bestpractice/selfupdate.py", "_call"):
+NOT_WRITTEN_THERE = {("plugin/lib/vibecode_bestway/selfupdate.py", "_call"):
                      "selfupdate.plan hands it `plugin ...` calls only"}
 KEPT_FROM = ("--no-session-persistence", "--session-id")
 
@@ -275,11 +275,11 @@ class TestEverySpawnSiteKeepsNoChat(unittest.TestCase):
         # The inventory reads what it should: the four sites that start one are among those seen.
         for site in (("tools/checkup.py", "command"), ("tools/capture_payloads.py", "_session"),
                      ("tools/capture_payloads.py", "code_mode_command"),
-                     ("plugin/lib/claude_bestpractice/rulescope.py", "_probe_one")):
+                     ("plugin/lib/vibecode_bestway/rulescope.py", "_probe_one")):
             self.assertIn(site, seen)
 
     def test_the_self_update_runs_plugin_calls_only(self):
-        from claude_bestpractice import selfupdate
+        from vibecode_bestway import selfupdate
 
         with mock.patch.object(selfupdate, "installed", return_value={
                 "a": [{"scope": "user"}], selfupdate.CURATED: [{"scope": "user"}]}):

@@ -22,8 +22,8 @@ from pathlib import Path
 
 from helpers import RepoCase, git, session_record_for, sid
 
-from claude_bestpractice import sessions, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import sessions, worktree
+from vibecode_bestway.gitctx import resolve
 
 
 @unittest.skipUnless(Path("/proc").is_dir(), "processes are read through /proc")

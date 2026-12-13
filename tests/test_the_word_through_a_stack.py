@@ -19,7 +19,7 @@ import unittest
 from helpers import git
 from test_pullrequest import PRCase
 
-from claude_bestpractice import evidence, pullrequest
+from vibecode_bestway import evidence, pullrequest
 
 
 class WordCase(PRCase):

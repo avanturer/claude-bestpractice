@@ -16,7 +16,7 @@ import os
 from helpers import git, session_record_for, sid
 from test_pullrequest import PRCase
 
-from claude_bestpractice import config, founder, hookio, migrate, pullrequest, store
+from vibecode_bestway import config, founder, hookio, migrate, pullrequest, store
 
 # The founder's first message in the incident's chat: it asks to be asked for the word, and is
 # read as the word (decision 0047, unchanged by this card).
@@ -69,8 +69,8 @@ class ChatsCase(PRCase):
 
     def runs_as(self, tree, pid: int, chat: str) -> None:
         """Which process `chat` runs as in `tree`, as SessionStart would stamp it."""
-        from claude_bestpractice import sessions
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import sessions
+        from vibecode_bestway.gitctx import resolve
 
         ctx = resolve(tree)
         identity = sid(tree, chat)

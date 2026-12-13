@@ -1,6 +1,6 @@
 ---
 title: What a gate reads is read in one pass under one budget
-paths: plugin/lib/claude_bestpractice/shellcmd.py,plugin/lib/claude_bestpractice/vouch.py,plugin/lib/claude_bestpractice/sqlscan.py,plugin/lib/claude_bestpractice/search.py,plugin/lib/claude_bestpractice/hookio.py,plugin/bin/pre-tool,plugin/lib/claude_bestpractice/rulescope.py
+paths: plugin/lib/vibecode_bestway/shellcmd.py,plugin/lib/vibecode_bestway/vouch.py,plugin/lib/vibecode_bestway/sqlscan.py,plugin/lib/vibecode_bestway/search.py,plugin/lib/vibecode_bestway/hookio.py,plugin/bin/pre-tool,plugin/lib/vibecode_bestway/rulescope.py
 date: 2026-11-30
 ---
 

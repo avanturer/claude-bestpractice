@@ -11,7 +11,7 @@ import unittest
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import board, provenance
+from vibecode_bestway import board, provenance
 
 
 class TestStamping(RepoCase):
@@ -84,7 +84,7 @@ class TestDriftDetection(RepoCase):
         self.commit()
         stamps = provenance.stamp(self.ctx(), ["a.py"])
 
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         wt_ctx = resolve(self.add_worktree("feature"))
         status, _ = provenance.check(wt_ctx, stamps)

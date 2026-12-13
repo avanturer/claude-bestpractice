@@ -22,7 +22,7 @@ from pathlib import Path
 
 from helpers import RepoCase
 
-from claude_bestpractice import witness
+from vibecode_bestway import witness
 
 STANDIN_PLUGIN = '''import json
 

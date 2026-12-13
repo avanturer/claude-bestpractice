@@ -1,6 +1,6 @@
 ---
 title: A draft named by number in the message a `+merge` answers is named by that word
-paths: plugin/lib/claude_bestpractice/pullrequest.py
+paths: plugin/lib/vibecode_bestway/pullrequest.py
 date: 2026-11-11
 ---
 

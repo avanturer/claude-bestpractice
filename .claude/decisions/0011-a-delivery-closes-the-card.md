@@ -1,6 +1,6 @@
 ---
 title: A delivery closes the card it delivered
-paths: plugin/lib/claude_bestpractice/plan.py, plugin/bin/pre-tool, plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/gitpolicy.py
+paths: plugin/lib/vibecode_bestway/plan.py, plugin/bin/pre-tool, plugin/bin/evidence-gate, plugin/lib/vibecode_bestway/gitpolicy.py
 date: 2026-08-27
 supersedes: 
 ---

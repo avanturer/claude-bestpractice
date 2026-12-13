@@ -2,7 +2,7 @@
 
 Each machine keeps its own store of reports, so one crash seen on three machines, or on one after a
 reinstall, was filed three times. The issue body carries the crash's signature
-(`defects.signature`), and `claude-bp-report send` looks for an open issue with it before filing.
+(`defects.signature`), and `vbw-report send` looks for an open issue with it before filing.
 A refusal a session reported is filed as before: two sessions' words are two reports.
 """
 
@@ -15,7 +15,7 @@ from unittest import mock
 from helpers import stub_program
 from test_defects_seen_on_this_version import SeenOnVersionsCase
 
-from claude_bestpractice import __version__, defects
+from vibecode_bestway import __version__, defects
 
 FOUND = "https://github.invalid/issues/7"
 

@@ -9,7 +9,7 @@ Starforge end-to-end check (13.12.2026). The founder wrote:
    same on origin/main. The refusal said "the trunk is red here too. Report that rather than
    chasing it". On origin/main that test passes: the break was the session's own change.
 2. The session paused card 0006 with the founder's words as the blocker. The pause succeeded, and
-   the gate refused [2/4], [3/4] and [4/4] over the same suite. `claude-bp-plan` is not on the PATH of
+   the gate refused [2/4], [3/4] and [4/4] over the same suite. `vbw-plan` is not on the PATH of
    Codex's shell, so the session ran the shim by its full path behind a `$env:Path=` assignment, a
    line pre-tool does not take for the plugin's own: the CLI ran knowing no session and wrote no
    pauser, and the gate finds a session's pause by its pauser. The blocker had also lost the quote
@@ -30,7 +30,7 @@ import unittest
 from helpers import BIN, RepoCase, git, sid
 from test_codex_gates_answer_as_codex_reads import CodexCase
 
-from claude_bestpractice import evidence, plan
+from vibecode_bestway import evidence, plan
 
 THREAD = "01a2704c-04c0-7e12-811b-25f7e3b9fdcb"
 
@@ -231,14 +231,14 @@ class TestACodexTurnEndsOnItsPause(CodexCase):
         return said.get("decision") == "block"
 
     def pause(self, blocker: str, told_its_session: bool) -> None:
-        """`claude-bp-plan pause`, run as Codex's shell ran it: knowing no session, or told it the way
+        """`vbw-plan pause`, run as Codex's shell ran it: knowing no session, or told it the way
         pre-tool tells a line it recognises."""
         env = {key: value for key, value in os.environ.items()
-               if key not in ("CLAUDE_BP_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
+               if key not in ("VBW_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
         if told_its_session:
-            env["CLAUDE_BP_SESSION_ID"] = THREAD
+            env["VBW_SESSION_ID"] = THREAD
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), "pause", self.card.id,
+            [sys.executable, str(BIN / "vbw-plan"), "pause", self.card.id,
              "--blocker", blocker],
             cwd=str(self.repo), env=env, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)

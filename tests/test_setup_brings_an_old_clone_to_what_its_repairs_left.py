@@ -17,7 +17,7 @@ import os
 
 from helpers import REPO_ROOT, RepoCase, git
 
-from claude_bestpractice import ci, conflicts, config, founder, hostos, migrate, plan, store, worktree
+from vibecode_bestway import ci, conflicts, config, founder, hostos, migrate, plan, store, worktree
 
 # The repairs this card retires: past their 30 days, and reproduced by `setup`.
 RETIRED = (

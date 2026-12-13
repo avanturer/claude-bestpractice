@@ -20,7 +20,7 @@ sys.path.insert(0, str(helpers.REPO_ROOT / "tools"))
 
 import reading  # noqa: E402
 
-from claude_bestpractice import hostos  # noqa: E402
+from vibecode_bestway import hostos  # noqa: E402
 
 SINCE, UNTIL = "2026-12-10T00:00:00.000Z", "2026-12-20T00:00:00.000Z"
 AFTER, BEFORE = "2026-12-11T00:00:00.000Z", "2026-12-09T00:00:00.000Z"

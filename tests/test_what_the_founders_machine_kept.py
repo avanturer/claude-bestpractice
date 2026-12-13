@@ -13,7 +13,7 @@ import time
 
 from helpers import RepoCase
 
-from claude_bestpractice import evidence, plan, store
+from vibecode_bestway import evidence, plan, store
 
 
 class TestARedRecordNobodyConfirmed(RepoCase):
@@ -77,7 +77,7 @@ class TestTheCheckpointKeepsWhatTheFounderSaid(RepoCase):
     def test_only_a_persons_messages_are_read_and_only_from_the_end(self):
         from helpers import queued, turn
 
-        from claude_bestpractice import founder
+        from vibecode_bestway import founder
 
         transcript = self.tmp / "t.jsonl"
         tool_result = {"type": "user", "isSidechain": False, "timestamp": "2026-10-30T10:00:00Z",

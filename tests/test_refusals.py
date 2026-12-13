@@ -13,7 +13,7 @@ import unittest
 
 from helpers import BIN, RepoCase, sid
 
-from claude_bestpractice import defects, sessions
+from vibecode_bestway import defects, sessions
 
 
 class RefusalCase(RepoCase):
@@ -42,7 +42,7 @@ class RefusalCase(RepoCase):
             "hook_event_name": "PreToolUse",
             "tool_name": "Write",
             "tool_input": {
-                "file_path": str(self.repo / ".claude" / "claude-bestpractice" / "config.json"),
+                "file_path": str(self.repo / ".claude" / "vibecode-bestway" / "config.json"),
                 "content": "{}",
             },
         })
@@ -78,13 +78,13 @@ class TheRefusalSaysWhoseItIs(RefusalCase):
         why = self.reason(self.refused_write())
 
         self.assertIn("A GATE refused this, not the founder", why)
-        self.assertIn("claude-bp-report defect", why)
+        self.assertIn("vbw-report defect", why)
 
     def test_the_way_out_it_names_is_a_command_that_runs(self):
         """Card 0067: three refusals sent the session to a command that does not exist.
         A named escape that errors is worse than none, so the escape is executed here."""
         proc = self.run_cli(
-            "claude-bp-report", "defect",
+            "vbw-report", "defect",
             "the path gate read an SQL operator as a redirect and refused a psql call",
             "--gate", "pre-tool",
         )
@@ -93,7 +93,7 @@ class TheRefusalSaysWhoseItIs(RefusalCase):
 
     def test_a_report_that_says_nothing_is_not_recorded(self):
         """And the exit code says so. It was 0, which a session reads as "filed"."""
-        proc = self.run_cli("claude-bp-report", "defect", "broken")
+        proc = self.run_cli("vbw-report", "defect", "broken")
         self.assertEqual(1, proc.returncode)
         self.assertIn("say what was refused", proc.stdout)
         self.assertEqual([], defects.unsent(self.ctx()))

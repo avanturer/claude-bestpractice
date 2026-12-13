@@ -13,7 +13,7 @@ import unittest
 
 from helpers import RepoCase
 
-from claude_bestpractice import knowledge
+from vibecode_bestway import knowledge
 
 from test_a_start_says_how_to_move_the_records import RECORD, RecordsUnderTheRules
 

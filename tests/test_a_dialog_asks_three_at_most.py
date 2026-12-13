@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from helpers import RepoCase
 
-from claude_bestpractice import founder
+from vibecode_bestway import founder
 
 
 def question(i: int) -> dict:

@@ -1,6 +1,6 @@
 """A chat is live in a repository while its project is there or an agent of it runs there (card 0231).
 
-What happened: a chat of claude-bestpractice ran commands with its shell in fuddy on 06.12; its hooks
+What happened: a chat of vibecode-bestway ran commands with its shell in fuddy on 06.12; its hooks
 registered it in fuddy's Tier B, and its live CLI kept that record live there: on 07.12 at 04:36 мск
 fuddy's merge of #1364 told the chat its baseline was behind. The founder: «это баг такого не должно
 быть таам свой репозиторий же и вообще что за привязка зачем она».
@@ -26,8 +26,8 @@ from unittest import mock
 
 from helpers import RepoCase, git, make_repo, session_record_for, sid
 
-from claude_bestpractice import board, claude_process, inbox, plan, sessions
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import board, claude_process, inbox, plan, sessions
+from vibecode_bestway.gitctx import resolve
 
 # What fuddy's merge of #1364 sent the chat (`pullrequest.complete`).
 MERGED = ("feat/photo-fallback was merged. Your baseline is behind — take the base branch in "
@@ -37,7 +37,7 @@ MERGED = ("feat/photo-fallback was merged. Your baseline is behind — take the 
 @unittest.skipUnless(Path("/proc/self/stat").is_file(), "a CLI's start is read through /proc")
 class ProjectCase(RepoCase):
     """Two repositories on one machine: `self.repo` (fuddy), where the chat ran commands, and
-    `self.own` (claude-bestpractice), its own. Claude Code's registry and agent metas are written
+    `self.own` (vibecode-bestway), its own. Claude Code's registry and agent metas are written
     as it writes them, under a config dir of the test's."""
 
     def setUp(self) -> None:
@@ -66,7 +66,7 @@ class ProjectCase(RepoCase):
         """An agent of the chat, its meta as Claude Code writes it: `worktreePath` when isolated."""
         folder = self.config / "projects" / "-some-project" / self.chat / "subagents"
         folder.mkdir(parents=True, exist_ok=True)
-        meta: dict = {"agentType": "bestpractice:implementer", "isBuiltIn": False,
+        meta: dict = {"agentType": "vibecode-bestway:implementer", "isBuiltIn": False,
                       "spawnDepth": 1, "requestShape": "background"}
         if tree is not None:
             meta.update(worktreePath=str(tree), spawnedWithWorktree=True)
@@ -92,7 +92,7 @@ class ProjectCase(RepoCase):
                 sessions.reap(self.ctx(), exclude=sid(self.repo, "a-sibling-starting"))]
 
     def outside_the_clone(self, name: str) -> Path:
-        """A worktree of `self.repo` beside the clone, as claude-bestpractice-wt-* are."""
+        """A worktree of `self.repo` beside the clone, as vibecode-bestway-wt-* are."""
         target = self.tmp / "elsewhere" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         git(["worktree", "add", "-q", "-b", name, str(target)], self.repo)

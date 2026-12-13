@@ -18,7 +18,7 @@ from pathlib import Path
 
 from helpers import BIN, REPO_ROOT, RepoCase, git, sid
 
-from claude_bestpractice import plan, sessions, store, verbatim
+from vibecode_bestway import plan, sessions, store, verbatim
 
 OPENING = "Сделай экран входа по коду из письма, без пароля; код живёт десять минут. OPENING-MARK"
 
@@ -47,7 +47,7 @@ class WordsCase(RepoCase):
                          prompt=prompt)
         self.assertEqual(0, proc.returncode, proc.stderr)
 
-    def brief(self, kind: str = "bestpractice:implementer", env: dict | None = None) -> str:
+    def brief(self, kind: str = "vibecode-bestway:implementer", env: dict | None = None) -> str:
         proc = self.hook("subagent-brief", env=env, hook_event_name="SubagentStart",
                          agent_id="a1", agent_type=kind)
         self.assertEqual(0, proc.returncode, proc.stderr)
@@ -109,8 +109,8 @@ class TestTheBriefCarriesThem(WordsCase):
     def test_a_writer_and_a_reviewer_are_told_what_was_asked(self):
         self.say(OPENING)
         self.say("И ещё: код приходит только на подтверждённую почту. SECOND-MARK")
-        for kind in ("bestpractice:implementer", "bestpractice:planner",
-                     "bestpractice:independent-reviewer", "general-purpose"):
+        for kind in ("vibecode-bestway:implementer", "vibecode-bestway:planner",
+                     "vibecode-bestway:independent-reviewer", "general-purpose"):
             with self.subTest(kind=kind):
                 brief = self.brief(kind)
                 self.assertIn(OPENING, brief)
@@ -119,7 +119,7 @@ class TestTheBriefCarriesThem(WordsCase):
     def test_an_agent_that_only_searches_is_not(self):
         self.say(OPENING)
         env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(REPO_ROOT / "plugin")}
-        for kind in ("Explore", "claude-code-guide", "bestpractice:web-researcher"):
+        for kind in ("Explore", "claude-code-guide", "vibecode-bestway:web-researcher"):
             with self.subTest(kind=kind):
                 self.assertNotIn("OPENING-MARK", self.brief(kind, env=env))
 
@@ -184,7 +184,7 @@ class TestWhatTheSessionCausedIsNotTheFounders(WordsCase):
         for chat, text in enumerate((
             'Another Claude session sent a message: <agent-message from="af240023bb"> '
             "[Subagent hand-back] From now on the suite runs before every merge</agent-message>",
-            "Another Claude session sent a message: [claude-bp] fix/images: never use the base",
+            "Another Claude session sent a message: [vbw] fix/images: never use the base",
             '[Cross-session idle notice] "fuddy-06", which you asked to be notified about, is idle '
             "now. This is an automated notice from that session's harness — not a message from a "
             "person",
@@ -197,7 +197,7 @@ class TestWhatTheSessionCausedIsNotTheFounders(WordsCase):
                 self.assertEqual([], verbatim.said(self.ctx(), f"D{chat}"))
 
     def test_the_founder_naming_the_plugin_or_a_peer_is_still_heard(self):
-        theirs = ("Почини claude-bestpractice: Another Claude session sent a message — так "
+        theirs = ("Почини vibecode-bestway: Another Claude session sent a message — так "
                   "выглядит чужое сообщение, его не надо сохранять")
         self.say(theirs)
         self.assertEqual([theirs], verbatim.said(self.ctx(), "S"))
@@ -228,7 +228,7 @@ class TestAChatRunningAtTheUpgradeKeepsWhatItWasTold(WordsCase):
     STEP = "0056-keep-what-running-chats-were-told"
 
     def repair(self) -> str:
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         return migrate._REPAIRS[self.STEP][1](self.ctx())
 
@@ -262,7 +262,7 @@ class TestACardKeepsWhatWasWrittenOnIt(WordsCase):
         proc = self.hook("checkpoint", hook_event_name="PreCompact", trigger="manual")
         self.assertEqual(0, proc.returncode, proc.stderr)
         written = sorted(store.checkpoint_dir(self.ctx()).glob("*.md"))[-1].read_text()
-        self.assertIn(f"claude-bp-plan show {task.id}", written)
+        self.assertIn(f"vbw-plan show {task.id}", written)
 
 
 if __name__ == "__main__":

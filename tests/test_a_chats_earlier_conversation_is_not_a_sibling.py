@@ -19,8 +19,8 @@ import subprocess
 
 from helpers import RepoCase, session_record_for, sid
 
-from claude_bestpractice import board, hookio, sessions
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import board, hookio, sessions
+from vibecode_bestway.gitctx import resolve
 
 
 class TheChatsEarlierConversation(RepoCase):

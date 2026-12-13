@@ -1,6 +1,6 @@
 """Card 0126: the repository's own test runs left their temp directories on Windows.
 
-Found 03.12 on the founder's Windows machine (a read-only look): 22,613 `claude-bestpractice-test-*`,
+Found 03.12 on the founder's Windows machine (a read-only look): 22,613 `vibecode-bestway-test-*`,
 182 `-home-*` and 20 `-installer-*` directories in %TEMP%, made 28.11 21:00 to 29.11 03:59 MSK.
 The cause card 0113 found in the doctor: `shutil.rmtree(tmp, ignore_errors=True)` swallows
 Windows' refusal to delete git's read-only loose objects. Measured on Linux at 2.29.4 with the
@@ -28,7 +28,7 @@ from helpers import REPO_ROOT, RepoCase
 from test_the_doctor_leaves_windows_as_it_was import (AS_ROOT, ROOT_REMOVES_ANYTHING, TempDirCase,
                                                       force_remove, protect)
 
-from claude_bestpractice import hostos, migrate
+from vibecode_bestway import hostos, migrate
 
 TESTS = REPO_ROOT / "tests"
 # Card 0113's own test, which removes a tree with `shutil.rmtree` on purpose: the stand-in for the
@@ -52,7 +52,7 @@ class TestEveryTreeATestMadeIsRemovedThroughHostos(unittest.TestCase):
                 if isinstance(node, ast.ImportFrom) and node.module == "shutil" and any(
                         alias.name == "rmtree" for alias in node.names):
                     found.append(f"tests/{path.name}:{node.lineno}")
-        self.assertEqual([], found, "remove a tree with claude_bestpractice.hostos.remove_tree")
+        self.assertEqual([], found, "remove a tree with vibecode_bestway.hostos.remove_tree")
 
 
 @unittest.skipIf(AS_ROOT, ROOT_REMOVES_ANYTHING)
@@ -94,11 +94,11 @@ class TestTheSuitesHomeGoesWithIt(unittest.TestCase):
     """`helpers` makes the sandbox home every test process runs in: one per process, never removed."""
 
     def setUp(self) -> None:
-        self.temp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.temp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(hostos.remove_tree, self.temp)
 
     def run_helpers(self, **env: str) -> subprocess.CompletedProcess:
-        base = {k: v for k, v in os.environ.items() if k != "CLAUDE_BP_TEST_HOME"}
+        base = {k: v for k, v in os.environ.items() if k != "VBW_TEST_HOME"}
         temp = {"TMPDIR": str(self.temp), "TEMP": str(self.temp), "TMP": str(self.temp)}
         return subprocess.run([sys.executable, "-c", "import helpers, os; print(os.environ['HOME'])"],
                               cwd=str(TESTS), capture_output=True, text=True, timeout=120,
@@ -107,7 +107,7 @@ class TestTheSuitesHomeGoesWithIt(unittest.TestCase):
     def test_the_home_a_process_made_goes_when_it_ends(self):
         proc = self.run_helpers()
         self.assertEqual(0, proc.returncode, proc.stderr)
-        self.assertTrue(Path(proc.stdout.strip()).name.startswith("claude-bestpractice-home-"))
+        self.assertTrue(Path(proc.stdout.strip()).name.startswith("vibecode-bestway-home-"))
         self.assertEqual([], sorted(p.name for p in self.temp.iterdir()))
 
     def test_a_running_suites_home_stays_fresh(self):
@@ -134,7 +134,7 @@ class TestTheSuitesHomeGoesWithIt(unittest.TestCase):
     def test_a_home_it_was_handed_stays(self):
         handed = self.temp / "handed"
         handed.mkdir()
-        proc = self.run_helpers(CLAUDE_BP_TEST_HOME=str(handed))
+        proc = self.run_helpers(VBW_TEST_HOME=str(handed))
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertTrue(handed.is_dir(), "a process removed the home its parent runs in")
 
@@ -146,7 +146,7 @@ class TestTheCliStandInGoesWithIt(unittest.TestCase):
     def test_a_call_leaves_nothing(self):
         from test_a_hand_off_is_not_a_hook_error import under_a_cli
 
-        temp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        temp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(hostos.remove_tree, temp)
         with mock.patch.object(tempfile, "tempdir", str(temp)):
             proc = under_a_cli(["--flag"], ["true"])
@@ -156,12 +156,12 @@ class TestTheCliStandInGoesWithIt(unittest.TestCase):
 
 # Every prefix a test gave `tempfile.mkdtemp` in the temp directory itself at 2.29.4, measured with
 # grep, but the two too generic to be ours alone.
-TEST_PREFIXES = ("claude-bestpractice-test-", "claude-bestpractice-home-", "claude-bestpractice-kept-", "claude-bestpractice-anywhere-",
-                 "claude-bestpractice-outcome-", "claude-bestpractice-cli-", "claude-bestpractice-installer-",
-                 "claude-bestpractice-hostos-", "claude-bestpractice-lock-", "claude-bestpractice-doctor-home-",
-                 "claude-bestpractice-psql-", "claude-bestpractice-nopsql-", "claude-bestpractice-release-",
-                 "claude-bestpractice-spawns-", "claude-bestpractice-manifests-", "claude-bestpractice-origin-",
-                 "claude-bestpractice-gh-", "claude-bp-pyproject-", "claude-bp-cli-")
+TEST_PREFIXES = ("vibecode-bestway-test-", "vibecode-bestway-home-", "vibecode-bestway-kept-", "vibecode-bestway-anywhere-",
+                 "vibecode-bestway-outcome-", "vibecode-bestway-cli-", "vibecode-bestway-installer-",
+                 "vibecode-bestway-hostos-", "vibecode-bestway-lock-", "vibecode-bestway-doctor-home-",
+                 "vibecode-bestway-psql-", "vibecode-bestway-nopsql-", "vibecode-bestway-release-",
+                 "vibecode-bestway-spawns-", "vibecode-bestway-manifests-", "vibecode-bestway-origin-",
+                 "vibecode-bestway-gh-", "vbw-pyproject-", "vbw-cli-")
 
 
 @unittest.skipIf(AS_ROOT, ROOT_REMOVES_ANYTHING)
@@ -176,11 +176,11 @@ class TestTheRepairTakesOutWhatTestRunsLeft(TempDirCase):
 
     def test_the_upgrade_takes_them_out_and_nothing_else(self):
         left = [self.leftover(f"{prefix}{n:08d}", 2 * DAY) for n, prefix in enumerate(TEST_PREFIXES)]
-        running = self.leftover("claude-bestpractice-home-runs0now", 0)
+        running = self.leftover("vibecode-bestway-home-runs0now", 0)
         theirs = [self.leftover(name, 2 * DAY) for name in
-                  ("founder-a1b2c3d4", "tmpa1b2c3d4", "claude-bestpractice-home-", "my-claude-bp-cli-a1b2c3d4",
-                   "claude-bestpractice-home-a1b2c3d4-mine")]
-        nested = self.leftover("other", 2 * DAY) / "claude-bestpractice-home-a1b2c3d4"
+                  ("founder-a1b2c3d4", "tmpa1b2c3d4", "vibecode-bestway-home-", "my-vbw-cli-a1b2c3d4",
+                   "vibecode-bestway-home-a1b2c3d4-mine")]
+        nested = self.leftover("other", 2 * DAY) / "vibecode-bestway-home-a1b2c3d4"
         nested.mkdir()
 
         said = migrate._REPAIRS[REPAIR][1](self.ctx())
@@ -193,7 +193,7 @@ class TestTheRepairTakesOutWhatTestRunsLeft(TempDirCase):
 
     def test_off_windows_it_leaves_them(self):
         """On Linux and macOS `rmtree` removes read-only files, and the temp directory is cleared at boot."""
-        left = self.leftover("claude-bestpractice-home-a1b2c3d4", 2 * DAY)
+        left = self.leftover("vibecode-bestway-home-a1b2c3d4", 2 * DAY)
         with mock.patch.object(hostos, "windows", return_value=False):
             migrate._REPAIRS[REPAIR][1](self.ctx())
         self.assertTrue(left.is_dir())
@@ -201,7 +201,7 @@ class TestTheRepairTakesOutWhatTestRunsLeft(TempDirCase):
     def test_the_registry_is_put_right_before_any_folder_goes(self):
         """The start hook has 30 s, and 22,815 folders of ~150k read-only files take longer: the
         cheap registry and Start-menu part, card 0113's `py --version` fix, comes first."""
-        self.leftover("claude-bestpractice-test-a1b2c3d4", 2 * DAY)
+        self.leftover("vibecode-bestway-test-a1b2c3d4", 2 * DAY)
         order = []
         remove = hostos.remove_tree
 
@@ -218,7 +218,7 @@ class TestTheRepairTakesOutWhatTestRunsLeft(TempDirCase):
     def test_a_start_out_of_time_leaves_the_rest_to_the_next(self):
         """Removal stops at its deadline, well inside the hook's timeout, and the step stays
         pending: the next start goes on where this one stopped. The clock ticks once a read."""
-        left = [self.leftover(f"claude-bestpractice-test-{n:08d}", 2 * DAY) for n in range(6)]
+        left = [self.leftover(f"vibecode-bestway-test-{n:08d}", 2 * DAY) for n in range(6)]
         ticks = itertools.count()
         with mock.patch.object(migrate, "_clock", side_effect=lambda: float(next(ticks)), create=True), \
                 mock.patch.object(migrate, "_TEMP_DIRS_BUDGET", 3.5, create=True):
@@ -233,7 +233,7 @@ class TestTheRepairTakesOutWhatTestRunsLeft(TempDirCase):
         self.assertNotIn(REPAIR, migrate.pending(self.ctx()))
 
     def test_run_again_it_finds_nothing(self):
-        self.leftover("claude-bestpractice-installer-a1b2c3d4", 2 * DAY)
+        self.leftover("vibecode-bestway-installer-a1b2c3d4", 2 * DAY)
         step = migrate._REPAIRS[REPAIR][1]
         self.assertIn("earlier test runs left", step(self.ctx()))
         self.assertNotIn("test runs", step(self.ctx()))

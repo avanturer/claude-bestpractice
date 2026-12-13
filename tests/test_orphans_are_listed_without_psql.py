@@ -1,4 +1,4 @@
-"""Card 0198, #521: `claude-bp database --orphans` lists where there is no `psql`.
+"""Card 0198, #521: `vbw database --orphans` lists where there is no `psql`.
 
 On the machine #513 came from there is no `psql`: the project makes each tree's database through
 `psycopg` from its own virtualenv (`worktree_setup`). There `--orphans` exited 1 with a query to
@@ -25,7 +25,7 @@ from unittest import mock
 from helpers import gate_module
 from test_a_removed_trees_database_is_dropped_or_named import TreeWithItsOwnDatabase
 
-from claude_bestpractice import worktree
+from vibecode_bestway import worktree
 
 HEAD = "repo"
 AN_AGENTS = f"{HEAD}_agent_a0123456789abcdef"
@@ -75,16 +75,16 @@ class TestWithNoPsql(TreeWithItsOwnDatabase):
             "#!/bin/sh\n"
             f"[ {exits} = 0 ] || {{ echo \"ModuleNotFoundError: No module named 'psycopg'\" >&2;"
             f" exit {exits}; }}\n"
-            'case "$CLAUDE_BP_DSN" in */postgres) ;; *) echo "wrong dsn: $CLAUDE_BP_DSN" >&2; '
+            'case "$VBW_DSN" in */postgres) ;; *) echo "wrong dsn: $VBW_DSN" >&2; '
             "exit 3;; esac\n"
-            'case "$CLAUDE_BP_SQL" in *pg_database*) ;; *) exit 4;; esac\n'
+            'case "$VBW_SQL" in *pg_database*) ;; *) exit 4;; esac\n'
             f"printf '%s\\n' '{names}'\n", encoding="utf-8")
         python.chmod(python.stat().st_mode | stat.S_IXUSR)
         self.python = str(python)
         return self.python
 
     def run_it(self, python: str = ""):
-        cli = gate_module("claude-bp")
+        cli = gate_module("vbw")
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(worktree, "has_client", return_value=False), \
                 mock.patch.object(worktree, "_psql", side_effect=AssertionError("no psql here")), \
@@ -98,7 +98,7 @@ class TestWithNoPsql(TreeWithItsOwnDatabase):
         code, _out, said = self.run_it()
 
         self.assertEqual(1, code)
-        self.assertIn(f"claude-bp database --orphans --python {python}", said)
+        self.assertIn(f"vbw database --orphans --python {python}", said)
 
     def test_a_psycopg2_virtualenv_is_found_too(self):
         python = self.a_virtualenv_with("psycopg2")

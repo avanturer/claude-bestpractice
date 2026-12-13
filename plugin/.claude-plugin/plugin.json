@@ -1,11 +1,11 @@
 {
-  "name": "bestpractice",
-  "version": "3.8.5",
+  "name": "vibecode-bestway",
+  "version": "4.0.0",
   "description": "Enforcement, memory and parallel-session coordination for solo founders running several Claude Code sessions on one repository.",
   "author": {
     "name": "avanturer"
   },
-  "repository": "https://github.com/avanturer/claude-bestpractice",
+  "repository": "https://github.com/avanturer/vibecode-bestway",
   "license": "MIT",
   "keywords": [
     "hooks",

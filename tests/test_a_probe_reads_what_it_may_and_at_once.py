@@ -1,4 +1,4 @@
-"""Card 0153 (#491): `claude-bp rules --probe` tests a rule on a file it may read, and probes at once.
+"""Card 0153 (#491): `vbw rules --probe` tests a rule on a file it may read, and probes at once.
 
 A file the project's or the founder's `permissions.deny` keeps from `Read` is never the probe's
 file: a headless session refused the read, and a rule that loads was reported "not loaded"
@@ -18,7 +18,7 @@ from unittest import mock
 
 from test_a_scoped_rule_is_in_the_conversation import ScopeCase
 
-from claude_bestpractice import rulescope
+from vibecode_bestway import rulescope
 
 PROD = '---\npaths:\n  - "infra/**"\n---\n\n# Prod\n\nNever deploy on Friday.\n'
 

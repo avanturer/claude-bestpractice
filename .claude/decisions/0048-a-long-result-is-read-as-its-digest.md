@@ -1,6 +1,6 @@
 ---
 title: A long successful result is read as its digest, and the whole is kept
-paths: plugin/hooks/bestpractice.ts, plugin/bin/claude-bp-mod
+paths: plugin/hooks/vibecode-bestway.ts, plugin/bin/vbw-mod
 date: 2026-10-30
 ---
 

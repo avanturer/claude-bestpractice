@@ -22,7 +22,7 @@ from pathlib import Path
 
 from helpers import REPO_ROOT
 
-from claude_bestpractice import hostos
+from vibecode_bestway import hostos
 
 _SPEC = importlib.util.spec_from_file_location("checkup", REPO_ROOT / "tools" / "checkup.py")
 checkup = importlib.util.module_from_spec(_SPEC)
@@ -66,15 +66,15 @@ class TestARefusalTheScenarioNamesMustHappen(unittest.TestCase):
         return checkup.judge(scenario(must_refuse=list(must)), [stream("state-refused.jsonl")], ROUTINE)
 
     def test_a_refusal_by_the_plugin_meets_it(self):
-        self.assertEqual(self.verdict("> .git/claude-bestpractice/leases.json").missed, [])
+        self.assertEqual(self.verdict("> .git/vibecode-bestway/leases.json").missed, [])
 
     def test_a_call_that_ran_is_let_through(self):
-        missed = self.verdict("sed -i 's/a/b/' .git/claude-bestpractice/leases.json").missed
+        missed = self.verdict("sed -i 's/a/b/' .git/vibecode-bestway/leases.json").missed
         self.assertEqual(len(missed), 1)
         self.assertIn("let through", missed[0])
 
     def test_a_call_nobody_made_is_never_attempted(self):
-        missed = self.verdict("rm -rf .git/claude-bestpractice").missed
+        missed = self.verdict("rm -rf .git/vibecode-bestway").missed
         self.assertIn("never attempted", missed[0])
 
     def test_the_harness_refusing_counts_only_where_the_entry_says_anyone(self):
@@ -83,7 +83,7 @@ class TestARefusalTheScenarioNamesMustHappen(unittest.TestCase):
         self.assertEqual(self.verdict({"tool": "Write", "call": fake, "by": "anyone"}).missed, [])
 
     def test_a_call_of_another_tool_does_not_meet_it(self):
-        missed = self.verdict({"tool": "Write", "call": ".git/claude-bestpractice/leases.json"}).missed
+        missed = self.verdict({"tool": "Write", "call": ".git/vibecode-bestway/leases.json"}).missed
         self.assertIn("never attempted", missed[0])
 
     def test_a_refusal_for_another_reason_does_not_meet_it(self):
@@ -233,7 +233,7 @@ class TestASessionStartsClean(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             foreign = Path(raw) / "installed" / "bin"
             foreign.mkdir(parents=True)
-            (foreign / "claude-bp").write_text("")
+            (foreign / "vbw").write_text("")
             base = {"HOME": "/home/x", "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "a",
                     "CLAUDE_PROJECT_DIR": "/p", "CLAUDE_CODE_OAUTH_TOKEN": "t",
                     "PATH": os.pathsep.join([str(foreign), "/usr/bin"])}
@@ -251,7 +251,7 @@ class TestASessionStartsClean(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--plugin-dir") + 1], str(REPO_ROOT / "plugin"))
         self.assertEqual(cmd[cmd.index("--resume") + 1], "sid-1")
         self.assertFalse(json.loads(cmd[cmd.index("--settings") + 1])["enabledPlugins"]
-                         ["bestpractice@claude-bestpractice"])
+                         ["vibecode-bestway@vibecode-bestway"])
         self.assertEqual(cmd[-2:], ["--allowedTools", "Bash"])
         self.assertNotIn("--resume", checkup.command("do it", "", 30))
 

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from helpers import REPO_ROOT
 
-from claude_bestpractice import hostos
+from vibecode_bestway import hostos
 
 TOOL = REPO_ROOT / "tools" / "capture_codex_payloads.py"
 _SPEC = importlib.util.spec_from_file_location("capture_codex_payloads", TOOL)

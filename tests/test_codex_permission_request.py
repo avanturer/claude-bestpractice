@@ -17,7 +17,7 @@ import shlex
 import subprocess
 import sys
 
-from claude_bestpractice import hookio
+from vibecode_bestway import hookio
 from helpers import BIN, git
 from test_codex_gates_answer_as_codex_reads import FIXTURES, UNIVERSAL, CodexCase
 from test_codex_gates_answer_as_codex_reads import codex_refusal as exit_refusal
@@ -98,18 +98,18 @@ class TestAnEscalationTheGateVouchesForIsApproved(CodexCase):
         self.assert_approved("gh pr create --fill")
 
     def test_a_command_of_the_plugin_is_approved(self):
-        # By its path in this install: a `claude-bp-plan` on PATH may be another install's.
-        own = f"{shlex.quote(str(BIN / 'claude-bp-plan'))} list"
+        # By its path in this install: a `vbw-plan` on PATH may be another install's.
+        own = f"{shlex.quote(str(BIN / 'vbw-plan'))} list"
         self.assert_approved(own)
         # As Codex asks it: PreToolUse's `updatedInput` is applied first, so the line carries the
         # session the gate told it.
         self.assert_approved(hookio.told_its_session(own, SESSION))
 
     def test_a_session_set_otherwise_than_the_gate_tells_it_is_left_to_codex(self):
-        own = f"{shlex.quote(str(BIN / 'claude-bp-plan'))} list"
+        own = f"{shlex.quote(str(BIN / 'vbw-plan'))} list"
         self.assert_left_to_codex(hookio.told_its_session(own, "another-chat"))
         self.assert_left_to_codex(hookio.told_its_session(f"{own}; rm -rf src", SESSION))
-        self.assert_left_to_codex(f"export CLAUDE_BP_SESSION_ID={SESSION}; git push origin main")
+        self.assert_left_to_codex(f"export VBW_SESSION_ID={SESSION}; git push origin main")
 
     def test_a_push_to_the_trunk_is_left_to_codex(self):
         self.assert_left_to_codex("git push origin main")
@@ -131,7 +131,7 @@ class TestAnEscalationTheGateVouchesForIsApproved(CodexCase):
         self.assertIn("an implementer does not push", message)
 
     def test_under_lite_an_escalation_is_approved_as_under_full(self):
-        (self.ctx().common_dir / "claude-bestpractice" / "profile.json").unlink()
+        (self.ctx().common_dir / "vibecode-bestway" / "profile.json").unlink()
         self.assert_approved("git commit -m 'work'")
         self.assert_approved("git push -u origin feature")
         self.assert_left_to_codex("git push origin main")
@@ -185,14 +185,14 @@ class TestAPowerShellEscalationIsReadAsPowerShellReadsIt(CodexCase):
         return decided(proc)[0]
 
     def test_the_plugins_cli_behind_the_call_operator_is_approved(self):
-        plan, bp = (BIN / "claude-bp-plan.cmd").as_posix(), (BIN / "claude-bp.cmd").as_posix()
+        plan, bp = (BIN / "vbw-plan.cmd").as_posix(), (BIN / "vbw.cmd").as_posix()
         self.assertEqual("allow", self.decision(f'& "{plan}" show 0001\n& "{bp}" diff-id'))
         self.assertEqual("allow", self.decision(f"& '{plan}' done 0005; git status --short --branch"))
 
     def test_the_plugins_cli_as_the_plugin_tells_it_on_windows_is_approved_told_its_session(self):
         """Card 0295 tells the model `& "<PLUGIN_ROOT>\\bin\\<cli>.cmd" <args>`; PreToolUse may put the
         chat's session in front of it."""
-        own = f'& "{BIN / "claude-bp-plan.cmd"}" claim 0001'
+        own = f'& "{BIN / "vbw-plan.cmd"}" claim 0001'
         self.assertEqual("allow", self.decision(own))
         self.assertEqual("allow", self.decision(hookio.told_its_session(own, SESSION)))
         self.assertEqual("", self.decision(hookio.told_its_session(own, "another-chat")))
@@ -203,9 +203,9 @@ class TestAPowerShellEscalationIsReadAsPowerShellReadsIt(CodexCase):
             "python -m pytest -q"))
 
     def test_what_the_vouch_does_not_approve_stays_with_codex(self):
-        plan = (BIN / "claude-bp-plan.cmd").as_posix()
-        other = "C:/Users/hedge/.codex/plugins/cache/claude-bestpractice/bestpractice/3.8.1-test/bin"
-        self.assertEqual("", self.decision(f"& '{other}/claude-bp-plan.cmd' --help"))
+        plan = (BIN / "vbw-plan.cmd").as_posix()
+        other = "C:/Users/hedge/.codex/plugins/cache/vibecode-bestway/vibecode-bestway/3.8.1-test/bin"
+        self.assertEqual("", self.decision(f"& '{other}/vbw-plan.cmd' --help"))
         self.assertEqual("", self.decision(
             '$env:Path="C:\\Users\\hedge\\AppData\\Local\\Programs\\Python\\Python312;$env:Path"; '
             f"& '{plan}' pause 0006 --blocker 'Тесты сам не запускай.'"))

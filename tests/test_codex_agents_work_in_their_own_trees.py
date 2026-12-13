@@ -18,7 +18,7 @@ from pathlib import Path
 from helpers import BIN, add_origin, git
 from test_codex_gates_answer_as_codex_reads import FIXTURES, CodexCase, codex_refusal
 
-from claude_bestpractice import hookio, mergecheck, sessions, store
+from vibecode_bestway import hookio, mergecheck, sessions, store
 
 AGENT = "01a26fb1-9aa6-7751-8e83-5155afd07407"
 CHAT = "01a26fb1-7d5b-7713-b0d4-fe300ee974c4"
@@ -112,10 +112,10 @@ class TestAnImplementerWorksInATreeOfItsOwn(AgentCase):
         self.assert_refused(proc, "an implementer does not push")
 
     def test_a_cli_it_runs_is_told_the_agents_own_session(self):
-        """Its card and its claims are its own, in its own tree: `claude-bp-plan` there runs as
+        """Its card and its claims are its own, in its own tree: `vbw-plan` there runs as
         the agent, not as the chat that started it."""
         self.started("implementer")
-        proc = self.its_call("implementer", f"{BIN / 'claude-bp-plan'} list", cwd=str(self.trees()[0]))
+        proc = self.its_call("implementer", f"{BIN / 'vbw-plan'} list", cwd=str(self.trees()[0]))
         self.assertEqual("", codex_refusal("PreToolUse", proc), proc.stdout + proc.stderr)
         said = json.loads(proc.stdout)["hookSpecificOutput"]["updatedInput"]["command"]
         self.assertIn(AGENT, said)
@@ -209,7 +209,7 @@ class TestClaudeCodeIsUnchanged(AgentCase):
     def test_claude_codes_subagent_start_makes_no_tree(self):
         """Claude Code makes an isolated agent's tree itself, through WorktreeCreate."""
         self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
-                                     "agent_id": "a1", "agent_type": "bestpractice:implementer"})
+                                     "agent_id": "a1", "agent_type": "vibecode-bestway:implementer"})
         self.assertEqual([], self.trees())
 
     def test_an_identity_is_composed_from_the_chat_on_claude_code(self):

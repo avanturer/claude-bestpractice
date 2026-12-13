@@ -1,6 +1,6 @@
 ---
 title: A card only a linked tree holds is carried home before the tree goes
-paths: plugin/lib/claude_bestpractice/plan.py, plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/migrate.py, plugin/bin/pre-tool
+paths: plugin/lib/vibecode_bestway/plan.py, plugin/lib/vibecode_bestway/worktree.py, plugin/lib/vibecode_bestway/migrate.py, plugin/bin/pre-tool
 date: 2026-11-20
 ---
 

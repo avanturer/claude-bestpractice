@@ -1,6 +1,6 @@
 ---
 title: Per-task map, skill packs and commit review cut; edits linted from the batch alone
-paths: plugin/lib/claude_bestpractice/repomap.py,plugin/lib/claude_bestpractice/selfupdate.py,plugin/lib/claude_bestpractice/editcheck.py,plugin/lib/claude_bestpractice/inbox.py,plugin/bin/pr-opened,plugin/hooks/hooks.json,.claude-plugin/marketplace.json,extras/landing-not-slop
+paths: plugin/lib/vibecode_bestway/repomap.py,plugin/lib/vibecode_bestway/selfupdate.py,plugin/lib/vibecode_bestway/editcheck.py,plugin/lib/vibecode_bestway/inbox.py,plugin/bin/pr-opened,plugin/hooks/hooks.json,.claude-plugin/marketplace.json,extras/landing-not-slop
 date: 2026-12-01
 ---
 

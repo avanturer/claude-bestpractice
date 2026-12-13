@@ -1,6 +1,6 @@
 ---
 title: The suites the gates of one clone run take turns
-paths: plugin/lib/claude_bestpractice/witness.py, plugin/lib/claude_bestpractice/evidence.py
+paths: plugin/lib/vibecode_bestway/witness.py, plugin/lib/vibecode_bestway/evidence.py
 date: 2026-10-30
 ---
 

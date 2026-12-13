@@ -1,6 +1,6 @@
 ---
 title: One `+merge` accepts every pull request its chat has open
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/bin/prompt-capture, plugin/bin/pre-tool
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/bin/prompt-capture, plugin/bin/pre-tool
 date: 2026-09-25
 ---
 

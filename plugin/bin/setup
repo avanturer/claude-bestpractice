@@ -21,12 +21,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import ci, config, hookio, migrate, onboard, plan, policy, store  # noqa: E402
-from claude_bestpractice.gitctx import resolve  # noqa: E402
+from vibecode_bestway import ci, config, hookio, migrate, onboard, plan, policy, store  # noqa: E402
+from vibecode_bestway.gitctx import resolve  # noqa: E402
 
 
 def main() -> None:
@@ -59,15 +59,15 @@ def main() -> None:
     # untouched (#113).
     written_policy = policy.Delta() if lite else policy.apply(ctx, config.load(ctx).test_command)
 
-    lines = ["claude-bestpractice is set up."]
+    lines = ["vibecode-bestway is set up."]
     if hook_installed:
-        # `github` switches a workflow gated on CLAUDE_BESTPRACTICE_CI and writes none, so it
+        # `github` switches a workflow gated on VIBECODE_BESTWAY_CI and writes none, so it
         # is named only where there is one to switch — offered everywhere as the way "to add
         # hosted CI", it refused with "no .github/workflows/check.yml in this repository".
-        hosted = ("; `claude-bp-ci github` switches the hosted run on"
+        hosted = ("; `vbw-ci github` switches the hosted run on"
                   if ci.workflow_state(ctx) == "gated" else "")
         lines.append(
-            f"Checks now run locally before every push (`claude-bp-ci status` to see{hosted})."
+            f"Checks now run locally before every push (`vbw-ci status` to see{hosted})."
         )
         # `hook_note` was computed and thrown away, so displacing the founder's own
         # pre-push hook — husky's, lefthook's — happened without a word. It chains
@@ -83,7 +83,7 @@ def main() -> None:
     if written_policy.dead:
         lines.append(
             f"{len(written_policy.dead)} rule(s) in permissions.allow no longer do anything "
-            "here — `claude-bp policy` names them; deleting them is yours."
+            "here — `vbw policy` names them; deleting them is yours."
         )
     if settled:
         lines.append("Brought up to date: " + "; ".join(line.split(": ", 1)[-1] for line in settled))
@@ -97,7 +97,7 @@ def main() -> None:
             + "; ".join(gaps)
             + ". Ask the user for them when it is relevant, do not guess."
         )
-    lines.append("Run `claude-bp status` to see everything at once.")
+    lines.append("Run `vbw status` to see everything at once.")
 
     hookio.emit_context("Setup", "\n".join(lines), limit=1_500)
 

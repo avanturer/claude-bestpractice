@@ -1,6 +1,6 @@
 ---
 title: The founder's word is read where they write it, and not where it is withheld
-paths: plugin/lib/claude_bestpractice/config.py, plugin/lib/claude_bestpractice/founder.py
+paths: plugin/lib/vibecode_bestway/config.py, plugin/lib/vibecode_bestway/founder.py
 date: 2026-10-30
 ---
 

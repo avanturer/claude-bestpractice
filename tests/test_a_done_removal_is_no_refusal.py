@@ -3,7 +3,7 @@
 The gate removes a session's own tree from the main checkout and denies the call so it does
 not run twice. That denial is the only channel a PreToolUse hook has, and it went through the
 same `deny` every refusal goes through: the message said "done — the tree is removed" and then
-"A GATE refused this, not the founder … file it with claude-bp-report defect", and the session
+"A GATE refused this, not the founder … file it with vbw-report defect", and the session
 filed a defect about a success. The same message said "1 process(es) still running there:
 python3" with no pid, so nobody could tell what had been stopped.
 """
@@ -19,7 +19,7 @@ from pathlib import Path
 from helpers import sid
 from test_closing_the_cleanup import CleanupCase
 
-from claude_bestpractice import sessions, worktree
+from vibecode_bestway import sessions, worktree
 
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(300)"]
 
@@ -45,10 +45,10 @@ class TestARemovalThatWorkedIsNoRefusal(CleanupCase):
         self.assertFalse(tree.is_dir(), "precondition: the gate removed the tree")
         self.assertIn("done", said)
         self.assertNotIn("A GATE refused this", said)
-        self.assertNotIn("claude-bp-report defect", said)
+        self.assertNotIn("vbw-report defect", said)
 
     def test_done_is_not_kept_as_the_sessions_last_refusal(self):
-        """`claude-bp-report` quotes the refusals a record keeps: a success kept there is the
+        """`vbw-report` quotes the refusals a record keeps: a success kept there is the
         one a later defect report would carry as what the gate got wrong."""
         tree, _branch = self.a_tree()
         self.a_live_session(tree)

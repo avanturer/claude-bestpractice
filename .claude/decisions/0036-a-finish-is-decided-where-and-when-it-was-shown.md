@@ -1,6 +1,6 @@
 ---
 title: A finish is decided on the commit and in the chat it was shown in
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/bin/pre-tool
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/bin/pre-tool
 date: 2026-10-15
 ---
 

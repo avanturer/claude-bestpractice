@@ -1,6 +1,6 @@
 ---
 title: The empty-Poll guard waits while a script the session started this turn still runs
-paths: plugin/hooks/bestpractice.ts
+paths: plugin/hooks/vibecode-bestway.ts
 date: 2026-12-06
 ---
 

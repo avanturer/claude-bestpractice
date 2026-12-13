@@ -1,6 +1,6 @@
 ---
 title: A chat is one session wherever its own process acts
-paths: plugin/lib/claude_bestpractice/sessions.py, plugin/lib/claude_bestpractice/gitpolicy.py, plugin/lib/claude_bestpractice/plan.py, plugin/bin/pre-tool, plugin/bin/prompt-capture, plugin/bin/evidence-gate
+paths: plugin/lib/vibecode_bestway/sessions.py, plugin/lib/vibecode_bestway/gitpolicy.py, plugin/lib/vibecode_bestway/plan.py, plugin/bin/pre-tool, plugin/bin/prompt-capture, plugin/bin/evidence-gate
 date: 2026-11-12
 ---
 

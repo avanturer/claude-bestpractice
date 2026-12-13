@@ -32,8 +32,8 @@ from unittest import mock
 from helpers import BIN, RepoCase, git, sid
 from test_one_session_two_trees import UNRESOLVED, MovedSession
 
-from claude_bestpractice import plan, sessions
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import plan, sessions
+from vibecode_bestway.gitctx import resolve
 
 # What the stand-in CLI runs: each line it reads is a hook to run one shell down, in a directory,
 # with an event on its stdin; each line it writes is what that hook printed.
@@ -109,7 +109,7 @@ class ChatCase(RepoCase):
 
     def cli(self, cwd, *args: str):
         env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "S"}
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw-plan"), *args],
                               capture_output=True, text=True, cwd=str(cwd), env=env, timeout=120)
 
     def resumed(self, where=None) -> subprocess.Popen:
@@ -167,7 +167,7 @@ class TestNotBackInItsTreeYet(ChatCase):
         taken, why = plan.claim(ctx, "0001", sid(self.hand, "B"), "feat/dark")
         self.assertIsNotNone(taken, why)
         said = self.hook_reason(self.write_in(new, self.hand))
-        self.assertNotIn("claude-bp-plan claim 0001", said)
+        self.assertNotIn("vbw-plan claim 0001", said)
 
 
 class TestTheOldProcessWritingAgain(ChatCase):
@@ -285,7 +285,7 @@ class TestACardItsPastHolds(ChatCase):
     def test_the_finish_takes_that_card_back_rather_than_filing_another(self):
         """Since decision 0144 the finish puts the work on a card itself: the one `claim` would
         hand over, never a second card for the same work (#320)."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         (self.hand / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")
         self.through(self.new, "evidence-gate", self.hand, hook_event_name="Stop",
@@ -296,7 +296,7 @@ class TestACardItsPastHolds(ChatCase):
         """`claim` refuses it, and a refusal names only what runs (decision 0020)."""
         self.bash(self.old, self.made, "git status", agent_id="a1", agent_type="general-purpose")
         said = self.hook_reason(self.write_in(self.new, self.hand))
-        self.assertNotIn("claude-bp-plan claim 0001", said)
+        self.assertNotIn("vbw-plan claim 0001", said)
         self.assertEqual(1, self.cli(self.hand, "claim", "0001").returncode)
 
 
@@ -314,7 +314,7 @@ class TestTheUpgradeHandsTheChatTheRecordsItWrote(ChatCase):
         return new
 
     def repair(self) -> str:
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         return migrate._REPAIRS[self.STEP][1](self.ctx())
 

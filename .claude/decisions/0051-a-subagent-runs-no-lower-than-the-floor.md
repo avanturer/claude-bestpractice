@@ -1,6 +1,6 @@
 ---
 title: A subagent runs no lower than the founder's floor
-paths: plugin/hooks/bestpractice.ts, plugin/lib/claude_bestpractice/subagents.py, plugin/lib/claude_bestpractice/config.py
+paths: plugin/hooks/vibecode-bestway.ts, plugin/lib/vibecode_bestway/subagents.py, plugin/lib/vibecode_bestway/config.py
 date: 2026-10-30
 ---
 

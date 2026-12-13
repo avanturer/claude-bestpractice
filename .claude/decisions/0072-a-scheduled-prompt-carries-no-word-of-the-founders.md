@@ -1,6 +1,6 @@
 ---
 title: A prompt a session schedules, or a message it sends, carries no word of the founder's
-paths: plugin/lib/claude_bestpractice/founder.py, plugin/bin/pre-tool, plugin/hooks/hooks.json
+paths: plugin/lib/vibecode_bestway/founder.py, plugin/bin/pre-tool, plugin/hooks/hooks.json
 date: 2026-11-06
 ---
 

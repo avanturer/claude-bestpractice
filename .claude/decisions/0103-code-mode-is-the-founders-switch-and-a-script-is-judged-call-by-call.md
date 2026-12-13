@@ -1,6 +1,6 @@
 ---
 title: Code Mode is the founder's switch, and a script is judged call by call at PreToolUse
-paths: plugin/hooks/hooks.json, plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/hooks/bestpractice.ts, policy/managed-settings.example.json
+paths: plugin/hooks/hooks.json, plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/hooks/vibecode-bestway.ts, policy/managed-settings.example.json
 date: 2026-11-20
 ---
 

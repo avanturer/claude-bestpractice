@@ -29,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "plugin" / "lib"))
-from claude_bestpractice.rulescope import forget_session  # noqa: E402
+from vibecode_bestway.rulescope import forget_session  # noqa: E402
 FIXTURE = ROOT / "tests" / "fixtures" / "hook-payloads.json"
 CODE_MODE_FIXTURE = ROOT / "tests" / "fixtures" / "code-mode-payloads.json"
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolBatch",

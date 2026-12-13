@@ -3,7 +3,7 @@
 The planner and the implementer run in worktrees of their own (`isolation: worktree`), so the
 planner freezes the card's tests in its tree and the implementer works in another. A freeze is
 kept per tree and card (decision 0165), and was read only for the tree asking: in the
-implementer's tree `claude-bp freeze` said "nothing is frozen in this tree", and the Stop's card
+implementer's tree `vbw freeze` said "nothing is frozen in this tree", and the Stop's card
 tests (decision 0159) left the frozen ones out. Read by the cards the asking session holds, it is
 found wherever it was made. And the planner's branch never has a pull request of its own: the
 session merges it and pushes its own branch, so a freeze ended only by a merge of the branch it
@@ -20,8 +20,8 @@ import unittest
 from helpers import BIN, git, session_record_for, sid
 from test_the_tests_are_frozen_before_the_code import NEW_SYMBOL, FrozenCase
 
-from claude_bestpractice import evidence, freeze, plan, sessions, store, suites
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import evidence, freeze, plan, sessions, store, suites
+from vibecode_bestway.gitctx import resolve
 
 
 class AFreezeFollowsItsCard(FrozenCase):
@@ -47,7 +47,7 @@ class AFreezeFollowsItsCard(FrozenCase):
         env = {key: value for key, value in os.environ.items() if key != "CLAUDE_CODE_SESSION_ID"}
         if session:
             env["CLAUDE_CODE_SESSION_ID"] = session
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), *args], cwd=str(where),
+        return subprocess.run([sys.executable, str(BIN / "vbw"), *args], cwd=str(where),
                               capture_output=True, text=True, timeout=300, env=env)
 
     def shown(self, where=None, session: str = "s1") -> str:

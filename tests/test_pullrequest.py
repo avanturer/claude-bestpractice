@@ -15,8 +15,8 @@ from helpers import (BIN, RepoCase, a_gate_underway, add_origin, another_clone, 
                      git, harness_matches, queued, real_acceptance_grace, session_record_for,
                      sid, stub_program)
 
-from claude_bestpractice import board, config, delivery, evidence, mergecheck, pullrequest, store
-from claude_bestpractice import hostos
+from vibecode_bestway import board, config, delivery, evidence, mergecheck, pullrequest, store
+from vibecode_bestway import hostos
 
 # Code that genuinely trips `sql-interpolation`. Findings are re-asked of the file before
 # they are counted, so a fixture asserting on a clean file asserts on nothing.
@@ -316,7 +316,7 @@ class TestALineMergesOnePullRequest(PRCase):
     def armed(self, accepted: bool = True) -> None:
         import hashlib
 
-        config = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        config = self.repo / ".claude" / "vibecode-bestway" / "config.json"
         held = config.read_bytes() if config.is_file() else b""
         key = f"{'word' if accepted else 'no-word'}-{hashlib.sha1(held).hexdigest()[:12]}"
         if self.restored(key):
@@ -438,7 +438,7 @@ class TestALineMergesOnePullRequest(PRCase):
                 proc = self.bash(command)
                 self.assertEqual("deny", self.decision(proc), proc.stdout)
                 self.assertIn("straight to `main`", self.reason(proc))
-                self.assertIn("claude-bp-ship --pr", self.reason(proc))
+                self.assertIn("vbw-ship --pr", self.reason(proc))
 
     def test_a_push_of_the_sessions_own_branch_is_not(self):
         self.configure(protect_trunk=True)
@@ -541,7 +541,7 @@ class TestALineMergesOnePullRequest(PRCase):
         """Refused as merges while this release was written: a backtick escaped in double
         quotes, text after a substitution's end, and a document `cat` only prints."""
         self.armed(accepted=False)
-        for command in ('claude-bp-report defect "it refused \\`gh pr merge 5\\` in a comment"',
+        for command in ('vbw-report defect "it refused \\`gh pr merge 5\\` in a comment"',
                         'gh pr comment 5 --body "Will run \\`gh pr merge 5\\` after review"',
                         'gh pr comment 5 --body "Merged at $(date). Next: gh pr merge 6"',
                         'git commit -m "$(cat <<EOF\nnext: gh pr merge 5\nEOF\n)"',
@@ -1250,7 +1250,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
 
     def test_talking_about_a_merge_is_not_accepting_one(self):
         """The failure mode decision 0006 named: a gate switched by phrasing."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         for said in ("we should merge okay soon", "is the merge ok for you?",
                      "if +merge then we ship, but not yet", "мерджи",
@@ -1272,7 +1272,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
         It outranked the model's own evidence. The session read an empty `reviewDecision`,
         was told by this line that the word was already given, and merged anyway (#192).
         """
-        from claude_bestpractice import pullrequest
+        from vibecode_bestway import pullrequest
 
         # Nothing at all since decision 0144: told "a `+merge` on record covers it, merge it
         # now", sessions were pushed toward merges the founder had not named, 7 of 7 times.
@@ -1281,7 +1281,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
     def test_an_unaccepted_pull_request_is_still_left_to_the_founder(self):
         """Unchanged, and asserted because the fix must not blur the two branches: with
         nothing on record the gate asks rather than instructs (#140)."""
-        from claude_bestpractice import pullrequest
+        from vibecode_bestway import pullrequest
 
         said = pullrequest.stop_demand({"number": 48}, [], accepted=False)
         self.assertIn("waiting for the founder", said)
@@ -1299,7 +1299,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
         Read in a sentence since decision 0047, the token counts only in a clause that does
         not withhold it: a refusal, a condition or a later time keeps it from granting.
         """
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         for said in ("пока не вливай, я не говорил +merge",
                      "не мержи, я ещё не сказал +merge",
@@ -1310,7 +1310,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
     def test_the_founders_word_on_its_own_line_still_carries(self):
         """The other direction. A rule that also refused real consent would be the gate
         the founder switches off, which is how #147 started."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         for said in ("+merge", "  +merge  ", "выглядит хорошо\n+merge",
                      "looks good to me\n+merge\n"):
@@ -1330,9 +1330,9 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
         the task statement the Stop gate reads back, which was the founder's accepting
         message of an earlier turn.
         """
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
-        spoken = ("claude-bestpractice [1/4] — not done yet.\n\n"
+        spoken = ("vibecode-bestway [1/4] — not done yet.\n\n"
                   "Scope drift: src/billing.py were modified but the task did not mention them.\n"
                   "Task was: looks good, ship it\n+merge\n"
                   "Revert what is out of scope.\n\n"
@@ -1351,7 +1351,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
     def test_the_word_in_a_sentence_of_theirs_carries(self):
         """Decision 0047: the founder writes `+merge` where they write the rest, and both words
         of one message count. A line of its own cost them a newline they kept forgetting."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         merge, release = config.APPROVE_MERGE, config.APPROVE_RELEASE
         for said, granted in (("всё отлично, +merge", {merge}),
@@ -1363,7 +1363,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
             self.assertEqual(granted, set(config.approvals_in(said)), said)
 
     def test_a_question_a_condition_or_a_quotation_grants_nothing(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         for said in ("+merge? или ещё рано", "можно ли +merge", "я напишу +merge когда посмотрю",
                      "+merge после ревью", "don't +merge yet", "+merge once CI is green",
@@ -1375,7 +1375,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
         """`+` has to start the token. Without that, any word ending in the symbol plus
         the noun authorises — and the symbol was chosen precisely because it cannot turn
         up by accident."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         for said in ("a+merge", "cherry-pick+merge", "git diff HEAD~1+merge"):
             self.assertEqual({}, config.approvals_in(said), said)
@@ -1393,7 +1393,7 @@ class TestAMergeWaitsForTheFoundersWord(PRCase):
         merge was granting one (#192). The founder's own words still carry it; they just
         end before the token rather than running into it.
         """
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         for said in ("всё нравится\n+merge",
                      "посмотрел на превью, красиво.\n+release",
@@ -1456,7 +1456,7 @@ class TestTheFoundersWordIsWhatTheyTyped(PRCase):
     def test_the_founders_word_under_a_pasted_refusal_still_carries(self):
         """Dropping every message that opened in this plugin's voice dropped this one, and
         told the founder nothing."""
-        said = ("claude-bestpractice: this pull request has not been accepted by the founder "
+        said = ("vibecode-bestway: this pull request has not been accepted by the founder "
                 "yet.\n  Their word is read from their own message; nothing you write can "
                 "stand in for it.\nlooks fine to me\n+merge")
         self.assertEqual({"approve:merge:chats": "s1"}, self.says(said))
@@ -1466,11 +1466,11 @@ class TestTheFoundersWordIsWhatTheyTyped(PRCase):
         that is the literal alone. Its messages TELL the founder the word, inside a sentence.
         The doctor's strings are left out because they are the founder's side of a rehearsal,
         fed to the reader as their message."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
-        sources = sorted((BIN.parent / "lib" / "claude_bestpractice").glob("*.py"))
+        sources = sorted((BIN.parent / "lib" / "vibecode_bestway").glob("*.py"))
         sources += [path for path in sorted(BIN.iterdir())
-                    if path.is_file() and not path.suffix and path.name != "claude-bp-doctor"]
+                    if path.is_file() and not path.suffix and path.name != "vbw-doctor"]
         for path in sources:
             for lineno, text in _strings_in(path):
                 self.assertEqual({}, config.approvals_in(text), f"{path.name}:{lineno}")
@@ -1586,7 +1586,7 @@ class TestTheFoundersWordIsWaitedFor(PRCase):
     def test_with_no_word_the_merge_is_refused_once_the_wait_is_over(self):
         """And the refusal says what the gate knows: nothing is on record, which is not the
         same as the founder not having said it — so it is tried again before they are asked."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.start()
         began = time.monotonic()
@@ -1597,7 +1597,7 @@ class TestTheFoundersWordIsWaitedFor(PRCase):
 
     def test_the_wait_ends_well_inside_the_time_the_harness_gives_the_gate(self):
         """Past its timeout the harness gives up on `pre-tool` and the call is not judged."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         manifest = json.loads((BIN.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))
         budget = min(hook["timeout"] for entry in manifest["hooks"]["PreToolUse"]
@@ -1607,7 +1607,7 @@ class TestTheFoundersWordIsWaitedFor(PRCase):
     def test_the_word_is_recorded_before_anything_that_can_fail_first(self):
         """The session's record was looked up, and registered when missing, before the word
         was written down, and a failure there ended the hook silently with the word unsaid."""
-        from claude_bestpractice import config, sessions
+        from vibecode_bestway import config, sessions
 
         blocked = store.tier_b(self.ctx(), sessions.SESSIONS_DIR)
         blocked.parent.mkdir(parents=True, exist_ok=True)
@@ -1617,14 +1617,14 @@ class TestTheFoundersWordIsWaitedFor(PRCase):
 
 
 class TestTheWaitCanOnlyBeShortened(PRCase):
-    """`CLAUDE_BESTPRACTICE_ACCEPTANCE_GRACE` shortens the wait for the founder's word, which
+    """`VIBECODE_BESTWAY_ACCEPTANCE_GRACE` shortens the wait for the founder's word, which
     only ever refuses sooner. Longer would run `pre-tool` past the harness's timeout, where
     the call goes through unjudged — so longer is not accepted from anyone."""
 
     def grace_with(self, value: str | None) -> float:
         from unittest import mock
 
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         with mock.patch.dict(os.environ, {config.GRACE_ENV: value} if value is not None else {}):
             if value is None:
@@ -1636,7 +1636,7 @@ class TestTheWaitCanOnlyBeShortened(PRCase):
         self.assertEqual(2.5, self.grace_with("2.5"))
 
     def test_it_never_lengthens_and_never_goes_below_nothing(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         for value in ("60", "inf", "1e9"):
             with self.subTest(value=value):
@@ -1646,7 +1646,7 @@ class TestTheWaitCanOnlyBeShortened(PRCase):
                 self.assertEqual(0.0, self.grace_with(value))
 
     def test_what_it_cannot_read_is_the_real_wait(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         for value in (None, "", "five", "5s"):
             with self.subTest(value=value):
@@ -1963,7 +1963,7 @@ class TestAStaleLocalTrunkDoesNotWidenTheMerge(PRCase):
         self.assertEqual(["src/export.py"], pullrequest.delivered_paths(self.ctx(), "main"))
 
     def test_the_merge_closes_the_card_it_carried_and_not_the_releases(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.start()
         ctx = self.ctx()
@@ -2042,7 +2042,7 @@ class TestAGreenRunIsObservedAcrossTheClone(PRCase):
         # happened in, read from the tree the merge is decided in.
         git(["worktree", "add", "-q", "--force", str(sibling), "feat/x"], self.repo)
 
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         self.assertIsNotNone(evidence.last_green(resolve(sibling)))
 
@@ -2114,7 +2114,7 @@ class TestTheMergeClosesTheCardItDelivered(PRCase):
         )
 
     def test_the_card_over_what_merged_is_closed_by_the_merge(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.green()
         self.start()
@@ -2125,7 +2125,7 @@ class TestTheMergeClosesTheCardItDelivered(PRCase):
         self.assertEqual(plan.DONE, plan.find(self.ctx(), task.id).state)
 
     def test_a_card_over_something_the_merge_did_not_carry_is_left_alone(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.green()
         self.start()
@@ -2138,7 +2138,7 @@ class TestTheMergeClosesTheCardItDelivered(PRCase):
     def test_a_refused_merge_closes_nothing(self):
         """The closure follows the delivery, and a merge this gate refused is not one."""
         self.has_a_suite()
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.green()
         self.start()
@@ -2151,7 +2151,7 @@ class TestTheMergeClosesTheCardItDelivered(PRCase):
         self.assertEqual(plan.DOING, plan.find(self.ctx(), task.id).state)
 
     def test_the_ledger_switch_stands_it_down(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.configure(require_task=False)
         self.green()
@@ -2184,7 +2184,7 @@ class TestAMergeIsFinishedByItsResult(PRCase):
         return self.tool(name, tool_input or self.MERGE)
 
     def test_a_merge_that_failed_keeps_the_word_the_pull_request_and_the_card(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.start()
         task = self.claim_a_task("s1", "src/app.py")
@@ -2227,7 +2227,7 @@ class TestAMergeIsFinishedByItsResult(PRCase):
     def test_an_auto_merge_spends_the_word_and_leaves_the_pull_request_open(self):
         """`--auto` asks GitHub to merge later. It was recorded as merged, and the board lost a
         pull request that was still waiting on its checks."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.start()
         task = self.claim_a_task("s1", "src/app.py")
@@ -2244,7 +2244,7 @@ class TestAMergeIsFinishedByItsResult(PRCase):
     def test_the_cards_close_though_the_merge_took_its_branch_away(self):
         """`gh pr merge --delete-branch` switches the tree to its base and deletes the branch,
         so what the merge delivered is read before the call and not after it."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.start()
         task = self.claim_a_task("s1", "src/app.py")
@@ -2265,7 +2265,7 @@ class TestAMergeIsFinishedByItsResult(PRCase):
     def test_the_cards_closed_are_the_sending_sessions_wherever_the_result_arrives(self):
         """`cd <tree> && gh pr merge` leaves the shell in that tree, so the result arrives from
         there, under the identity this chat has in a tree it never started in (#248)."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.start()
         task = self.claim_a_task("s1", "src/app.py")
@@ -2294,7 +2294,7 @@ class TestAMergeIsFinishedByItsResult(PRCase):
         self.assertNotEqual("deny", self.decision(self.failed()), "the word was spent unused")
 
     def test_the_other_sessions_hear_of_a_merge_only_once_it_ran(self):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         self.start()
         self.start("s2")
@@ -2740,12 +2740,12 @@ class TestTheDemandToOpenOneLeavesTheMergeToTheFounder(PRCase):
         self.assertIn("if it was meant for this work, merge it once the checks pass", said)
 
     def test_it_names_a_way_to_open_one_that_runs_here(self):
-        """Decision 0020. `claude-bp-ship` is this plugin's own, so it runs wherever the gate
+        """Decision 0020. `vbw-ship` is this plugin's own, so it runs wherever the gate
         does, `gh` or no `gh`."""
         said = self.demand(accepted=False)
         self.assertIn("gh pr create --base main --fill", said)
-        self.assertIn("`claude-bp-ship --pr`", said)
-        self.assertTrue((BIN / "claude-bp-ship").exists())
+        self.assertIn("`vbw-ship --pr`", said)
+        self.assertTrue((BIN / "vbw-ship").exists())
 
     def test_it_says_how_to_open_paused_work(self):
         self.assertIn("add `--draft`: a draft is left alone", self.demand(accepted=False))
@@ -3036,8 +3036,8 @@ class TestTheWordReachesWhatTheChatOpenedBeforeARestart(PRCase):
 
     def runs_as(self, tree, pid: int, raw_id: str = "s1") -> None:
         """Which process this chat runs as in `tree`, as SessionStart would stamp it."""
-        from claude_bestpractice import sessions
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import sessions
+        from vibecode_bestway.gitctx import resolve
 
         ctx = resolve(tree)
         identity = sid(tree, raw_id)
@@ -3119,7 +3119,7 @@ class TestAPullRequestIsFiledOnTheBranchItIsFor(PRCase):
 
     def setUp(self) -> None:
         super().setUp()
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         trees = self.tmp / "trees"
         self.here = trees / "a"
@@ -3357,7 +3357,7 @@ class TestTheWordIsReadWhereTheHarnessWroteIt(TranscriptCase):
 
     def test_a_word_from_before_this_version_is_not_read_back(self):
         """Whatever the previous version heard is on record already, or spent long ago."""
-        from claude_bestpractice import founder
+        from vibecode_bestway import founder
 
         self.with_the_pool_open()
         store.append_jsonl(store.tier_b(self.ctx(), founder.WORDS), {"baseline": time.time()})
@@ -3433,7 +3433,7 @@ class TestTheWordNamesWhatTheChatShowed(PRCase):
                         session_id, **where)
 
     def record(self):
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         return sessions.get(self.ctx(), sid(self.repo, "s1"))
 
@@ -3672,7 +3672,7 @@ class HandOffCase(PRCase):
 
 class TestWhatTheHandOffCallsReadyIsWhatTheMergeLetsThrough(HandOffCase):
     """A YooKassa session's Stop said "PR #1 is open, passes every check, and is waiting for the
-    founder", and `claude-bp status` said ready to merge; the merge gate then found two blockers,
+    founder", and `vbw status` said ready to merge; the merge gate then found two blockers,
     no independent review of the diff and CI files changed. The founder's `+merge` after that
     hand-off was refused over the CI files, which it had never been shown, and a second `+merge`
     after the refusal was needed (audit items 5 and 6)."""
@@ -3695,19 +3695,19 @@ class TestWhatTheHandOffCallsReadyIsWhatTheMergeLetsThrough(HandOffCase):
         self.assertNotEqual("deny", self.decision(proc), self.reason(proc))
 
     def test_a_diff_that_needs_a_review_is_blocked_on_the_status(self):
-        from claude_bestpractice import mergecheck
+        from vibecode_bestway import mergecheck
 
         self.opened_on({"src/payments/desk.py": "charge = 1\n"})
         self.stop()
         self.assertTrue(self.listed() and self.listed()[0].startswith(mergecheck.UNREVIEWED),
                         self.listed())
-        status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+        status = subprocess.run([sys.executable, str(BIN / "vbw"), "status"],
                                 cwd=str(self.repo), capture_output=True, text=True, timeout=120)
         self.assertIn(f"BLOCKED — {mergecheck.UNREVIEWED}", status.stdout)
         self.assertNotIn("ready to merge", status.stdout)
 
     def test_the_audits_two_blockers_are_both_put_and_the_review_left_to_the_session(self):
-        from claude_bestpractice import mergecheck
+        from vibecode_bestway import mergecheck
 
         self.opened_on({"src/payments/desk.py": "charge = 1\n",
                         ".github/workflows/ci.yml": "on: push\n"})
@@ -3753,7 +3753,7 @@ class TestAMergedPullRequestLeavesTheBoard(HandOffCase):
         self.assertEqual([], self.hand_off_items())
 
     def test_the_repair_closes_what_a_settled_pull_request_left(self):
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         self.opened_on({"src/app.py": "x = 1\n"})
         self.stop()
@@ -3765,7 +3765,7 @@ class TestAMergedPullRequestLeavesTheBoard(HandOffCase):
         self.assertIn("0058-close-settled-hand-offs", migrate._REPAIRS)
 
     def test_an_open_pull_requests_hand_off_stays(self):
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         self.opened_on({"src/app.py": "x = 1\n"})
         self.stop()

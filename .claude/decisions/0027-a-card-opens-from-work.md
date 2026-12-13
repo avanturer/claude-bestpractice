@@ -1,6 +1,6 @@
 ---
 title: A card opens from work, and one no work followed is withdrawn
-paths: plugin/lib/claude_bestpractice/plan.py, plugin/lib/claude_bestpractice/statements.py, plugin/bin/prompt-capture, plugin/bin/evidence-gate
+paths: plugin/lib/vibecode_bestway/plan.py, plugin/lib/vibecode_bestway/statements.py, plugin/bin/prompt-capture, plugin/bin/evidence-gate
 date: 2026-10-01
 ---
 

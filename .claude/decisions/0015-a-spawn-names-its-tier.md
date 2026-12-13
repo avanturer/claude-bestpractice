@@ -1,6 +1,6 @@
 ---
 title: A spawn names the tier it runs as, and the count is the founder's number
-paths: plugin/lib/claude_bestpractice/subagents.py, plugin/bin/pre-tool, plugin/hooks/hooks.json
+paths: plugin/lib/vibecode_bestway/subagents.py, plugin/bin/pre-tool, plugin/hooks/hooks.json
 date: 2026-09-19
 ---
 

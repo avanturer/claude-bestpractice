@@ -1,6 +1,6 @@
 ---
 title: A record the main checkout holds and no commit has is moved into a worktree by claude-bp carry
-paths: plugin/bin/claude-bp,plugin/bin/session-start,plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/bin/vbw,plugin/bin/session-start,plugin/lib/vibecode_bestway/migrate.py
 date: 2026-12-05
 ---
 

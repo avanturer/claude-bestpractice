@@ -16,7 +16,7 @@ import json
 from helpers import a_transcript, sid
 from test_gates import GateCase
 
-from claude_bestpractice import config, evidence, suites, verbatim
+from vibecode_bestway import config, evidence, suites, verbatim
 
 FIRST = "смотри, нам глобально нужно понять, что мы в итоге хотим показывать"
 ASIDE = "elegram в РФ без VPN почти недоступен. НАМ ЭТО НЕ ВАЖНО"

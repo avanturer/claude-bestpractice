@@ -24,12 +24,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import hookio, mergecheck  # noqa: E402
-from claude_bestpractice.gitctx import resolve  # noqa: E402
+from vibecode_bestway import hookio, mergecheck  # noqa: E402
+from vibecode_bestway.gitctx import resolve  # noqa: E402
 
 # Deliberately small. This is re-paid on every spawn, and at several parallel sessions it is the
 # dominant recurring cost in the whole design. The room of the plugin's lines and the card; the
@@ -41,7 +41,7 @@ BRIEF_CHAR_BUDGET = 2_000
 # all agent spend and some wrote code past the roles, and several agents read the same files. It
 # takes its share of BRIEF_CHAR_BUDGET, so the brief grows by nothing.
 DELEGATION = ("Delegate only a question you cannot answer by reading: one agent per stream of work, "
-              "never several reading the same files; code is written by bestpractice:implementer, "
+              "never several reading the same files; code is written by vibecode-bestway:implementer, "
               "a search is Explore's.")
 
 # Said after it, to every agent too (card 0209): Claude Code refused 239 compound git lines of
@@ -71,7 +71,7 @@ def hears_the_founder(ctx, kind: str) -> bool:
     to, and it would pay for them on every search. One that reads no tree is sent to the web
     (decision 0107). Under lite the built-in Plan is not told them either (card 0223): lite is
     fast work through many small agents, and the words are the largest part of a brief."""
-    from claude_bestpractice import config, subagents
+    from vibecode_bestway import config, subagents
 
     if subagents.plans(kind) and config.profile(ctx) == config.LITE:
         return False
@@ -88,7 +88,7 @@ def the_card_it_works_under(ctx, session_id: str) -> str:
     are what the session's finish measures drift against, and an agent that cannot see them
     edits beside them. DeepSeek Harness gives a worker its ticket's scope for the same reason.
     """
-    from claude_bestpractice import plan, redact, sessions
+    from vibecode_bestway import plan, redact, sessions
 
     rec = sessions.get(ctx, session_id)
     held = plan.held_by(ctx, rec.session_id if rec else session_id)
@@ -109,7 +109,7 @@ def the_card_it_works_under(ctx, session_id: str) -> str:
         # After the cut, so a card of many files still says where its spec is: every role reads it
         # from this one place, and a definition that guessed one wrote docs/specs/*.md (#447).
         lines.append(plan.shorten(redact.scrub(redact.strip_control(said)), CARD_CHARS)
-                     + f". Its spec and handoff: claude-bp-plan show {card.id}")
+                     + f". Its spec and handoff: vbw-plan show {card.id}")
     return "\n".join(lines)
 
 
@@ -119,7 +119,7 @@ def its_tree(ctx, event: hookio.HookEvent) -> str:
     "" for any other agent and under Claude Code, whose WorktreeCreate made it already. Codex runs an
     agent's calls in the chat's directory: only a `workdir` and absolute paths put them in its tree,
     and `pre-tool` refuses its writes anywhere else."""
-    from claude_bestpractice import config, subagents, worktree
+    from vibecode_bestway import config, subagents, worktree
 
     if not (hookio.codex() and event.agent_id and subagents.works_in_a_tree(event.agent_type)):
         return ""
@@ -138,7 +138,7 @@ def at_its_end(event: hookio.HookEvent) -> None:
     brief named (Claude Code hears it in the spawn's result instead), the agent ended and its
     leases released (Codex sends no SessionEnd for an agent), and its tree put away when it left
     nothing in it. Silent: a block here would send the agent on."""
-    from claude_bestpractice import config, sessions, worktree
+    from vibecode_bestway import config, sessions, worktree
 
     try:
         ctx = hookio.repo(event.cwd or os.getcwd())
@@ -178,13 +178,13 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
         pass
     # Under lite a tree that starts on the session's uncommitted work says how its commits go back:
     # `git merge` refuses over those files, and the ror2_mods chat hand-merged them call by call.
-    from claude_bestpractice import config, worktree
+    from vibecode_bestway import config, worktree
 
     if config.profile(ctx) == config.LITE:
         parts.append(worktree.carried_line(ctx))
     # What was asked, last: its room is counted in the limit below, so the fence leaves it whole.
     if hears_the_founder(ctx, str(event.raw.get("agent_type") or "")):
-        from claude_bestpractice import verbatim
+        from vibecode_bestway import verbatim
 
         parts.append(verbatim.for_an_agent(ctx, str(event.raw.get("session_id") or ""),
                                            WORDS_CHARS))

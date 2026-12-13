@@ -1,6 +1,6 @@
 ---
 title: The trunk is the branch git names, asked in one place
-paths: plugin/lib/claude_bestpractice/gitctx.py, plugin/lib/claude_bestpractice/gitpolicy.py, plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/sessions.py
+paths: plugin/lib/vibecode_bestway/gitctx.py, plugin/lib/vibecode_bestway/gitpolicy.py, plugin/lib/vibecode_bestway/worktree.py, plugin/lib/vibecode_bestway/sessions.py
 date: 2026-11-30
 ---
 

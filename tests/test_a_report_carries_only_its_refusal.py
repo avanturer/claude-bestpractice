@@ -1,6 +1,6 @@
 """A defect report carries only the refusal it is about (card 0178, #503).
 
-#503 was filed for sweep keeping finished trees; `claude-bp-report defect` attached the session's
+#503 was filed for sweep keeping finished trees; `vbw-report defect` attached the session's
 refusal from thirteen minutes earlier, about `.claude/` in a command, because the two shared one
 word ("name"), and the issue was titled "gate refused wrongly". A refusal is carried when the
 report comes right after it, or when the report's words name it; otherwise the report stands alone.
@@ -15,13 +15,13 @@ import time
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import defects, hookio, sessions
+from vibecode_bestway import defects, hookio, sessions
 
-REFUSAL_505 = ("claude-bestpractice: this line names `.claude/`, which is this plugin's own "
+REFUSAL_505 = ("vibecode-bestway: this line names `.claude/`, which is this plugin's own "
                "enforcement state, in a command that is not a plain read. The session a gate judges")
 REPORT_503 = (
     "sweep keeps a finished worktree forever once the project's own CI has run in it (2.30.0). "
-    "Symptom: after merged work, `claude-bp sweep` prints \"kept ...: holds ignored files no other "
+    "Symptom: after merged work, `vbw sweep` prints \"kept ...: holds ignored files no other "
     "tree has\" naming only tool output such as mobile/.expo/, backend/logs/, a symlinked "
     "node_modules; 13 trees kept this way, 1 removed. Repro: Expo or pytest project, run the CI in a "
     "linked worktree, merge, run sweep. Expected: known tool caches are not counted as unique "
@@ -44,7 +44,7 @@ class TestAReportCarriesOnlyItsRefusal(RepoCase):
 
     def report(self, what: str) -> dict:
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-report"), "defect", what],
+            [sys.executable, str(BIN / "vbw-report"), "defect", what],
             cwd=str(self.repo), capture_output=True, text=True, timeout=60,
             env={**os.environ, "CLAUDE_CODE_SESSION_ID": "s1"},
         )
@@ -70,7 +70,7 @@ class TestAReportCarriesOnlyItsRefusal(RepoCase):
         self.assertEqual(REFUSAL_505, self.report(named).get("refused"))
 
     def test_an_older_refusal_is_carried_only_when_the_words_name_it(self):
-        older = "claude-bestpractice: nothing on the board covers src/app.py"
+        older = "vibecode-bestway: nothing on the board covers src/app.py"
         self.refused(20, older)
         self.assertNotIn("refused", self.report("the board view lists cards twice"))
         self.assertEqual(older, self.report("the gate refused src/app.py, which a card covers").get(
@@ -79,10 +79,10 @@ class TestAReportCarriesOnlyItsRefusal(RepoCase):
 
 class TestTheWordsNameARefusal(RepoCase):
     def test_one_shared_word_names_nothing_but_the_fresh_one(self):
-        said = ["claude-bestpractice: refused X", REFUSAL_505]
+        said = ["vibecode-bestway: refused X", REFUSAL_505]
         self.assertEqual("", defects.refusal_meant(REPORT_503, said))
         self.assertEqual(REFUSAL_505, defects.refusal_meant(REPORT_503, said, fresh=True))
 
     def test_a_shared_path_names_it(self):
-        said = ["claude-bestpractice: nothing on the board covers src/app.py", REFUSAL_505]
+        said = ["vibecode-bestway: nothing on the board covers src/app.py", REFUSAL_505]
         self.assertEqual(said[0], defects.refusal_meant("it was wrong about src/app.py", said))

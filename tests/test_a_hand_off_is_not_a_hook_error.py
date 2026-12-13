@@ -16,7 +16,7 @@ from pathlib import Path
 from helpers import BIN
 from test_pullrequest import PRCase
 
-from claude_bestpractice import evidence, hookio, hostos
+from vibecode_bestway import evidence, hookio, hostos
 
 LIB = BIN.parent / "lib"
 
@@ -24,7 +24,7 @@ LIB = BIN.parent / "lib"
 def under_a_cli(flags: list[str], program: list[str], stdin: str = "",
                 env: dict | None = None, cwd=None) -> subprocess.CompletedProcess:
     """`program` run by a stand-in for Claude Code started with `flags`, as it runs a hook."""
-    where = Path(tempfile.mkdtemp(prefix="claude-bestpractice-cli-"))
+    where = Path(tempfile.mkdtemp(prefix="vibecode-bestway-cli-"))
     cli = where / "2.1.332"
     # The flags first, as Claude Code's own argv has them, then what the stand-in runs; not the
     # last command of the script, so the shell stays its parent rather than exec-ing it. It names
@@ -41,7 +41,7 @@ def under_a_cli(flags: list[str], program: list[str], stdin: str = "",
 
 
 def told(flags: list[str], call: str) -> subprocess.CompletedProcess:
-    code = ("from claude_bestpractice import hookio\nhookio.after_the_turn()\n"
+    code = ("from vibecode_bestway import hookio\nhookio.after_the_turn()\n"
             f"hookio.{call}('pull request #1 is open, passes every check.')\n")
     return under_a_cli(flags, [sys.executable, "-c", code],
                        env={**os.environ, "PYTHONPATH": str(LIB)})

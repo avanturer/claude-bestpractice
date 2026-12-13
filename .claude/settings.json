@@ -6,13 +6,13 @@
     ]
   },
   "enabledPlugins": {
-    "bestpractice@claude-bestpractice": true
+    "vibecode-bestway@vibecode-bestway": true
   },
   "extraKnownMarketplaces": {
-    "claude-bestpractice": {
+    "vibecode-bestway": {
       "source": {
         "source": "github",
-        "repo": "avanturer/claude-bestpractice"
+        "repo": "avanturer/vibecode-bestway"
       }
     }
   }

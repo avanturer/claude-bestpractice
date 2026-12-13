@@ -1,6 +1,6 @@
 ---
 title: A command writes the index of the tree it runs in, and no other
-paths: plugin/lib/claude_bestpractice/plan.py, plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/lib/vibecode_bestway/plan.py, plugin/lib/vibecode_bestway/worktree.py, plugin/lib/vibecode_bestway/migrate.py
 date: 2026-10-01
 ---
 

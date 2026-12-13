@@ -1,5 +1,5 @@
-"""Card 0201 (#524): the sweep, `claude-bp status` and the sweep's footer offer
-`claude-bp sweep --salvage <dir>` only for a tree the salvage takes.
+"""Card 0201 (#524): the sweep, `vbw status` and the sweep's footer offer
+`vbw sweep --salvage <dir>` only for a tree the salvage takes.
 
 fuddy, 05.12.2026, 2.30.2: a linked tree on a DETACHED HEAD, left alone with ignored files no other
 tree has, was kept with "holds ignored files no other tree has", and the footer said --salvage
@@ -13,7 +13,7 @@ from __future__ import annotations
 from helpers import git
 from test_sweep_salvages_unique_ignored_files import BOARD, SalvageCase
 
-from claude_bestpractice import worktree
+from vibecode_bestway import worktree
 
 
 class DetachedCase(SalvageCase):
@@ -58,7 +58,7 @@ class TestTheSweepOffersNoSalvageItWouldNotDo(DetachedCase):
 
         self.assertIn(f"kept {merged}: holds ignored files", out.stdout)
         self.assertIn(f"kept {detached}: is on a detached HEAD", out.stdout)
-        self.assertIn("claude-bp sweep --salvage <dir>", out.stdout)
+        self.assertIn("vbw sweep --salvage <dir>", out.stdout)
 
 
 class TestTheStatusLineOffersNoSalvageItWouldNotDo(DetachedCase):
@@ -79,4 +79,4 @@ class TestTheStatusLineOffersNoSalvageItWouldNotDo(DetachedCase):
 
         self.assertIn(f"1 holding gitignored files no other tree has ({merged.name})", said)
         self.assertIn(f"1 on a DETACHED HEAD ({detached.name})", said)
-        self.assertIn("claude-bp sweep --salvage <dir>", said)
+        self.assertIn("vbw sweep --salvage <dir>", said)

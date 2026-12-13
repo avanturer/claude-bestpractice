@@ -19,7 +19,7 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import config, knowledge, policy
+from vibecode_bestway import config, knowledge, policy
 
 HAND_WRITTEN = {
     "permissions": {
@@ -89,13 +89,13 @@ class TestOneBlockPerRepository(PolicyCase):
     auto mode that sessions work under `<that tree>/.claude/worktrees/`; one clone had twelve."""
 
     def test_a_session_in_a_worktree_writes_the_repositorys_block(self):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         tree = self.add_worktree("feature-tree")
         policy.apply(resolve(tree), self.checks(), self.home)
         written = self.read()["autoMode"]["environment"]
         main = self.repo.resolve().as_posix()
-        self.assertTrue(written and all(e.startswith(f"[claude-bestpractice {main}]") for e in written))
+        self.assertTrue(written and all(e.startswith(f"[vibecode-bestway {main}]") for e in written))
         self.assertTrue(any(f"{main}/.claude/worktrees/" in e for e in written))
         self.assertFalse(any(tree.resolve().as_posix() in e for e in written))
 
@@ -105,12 +105,12 @@ class TestOneBlockPerRepository(PolicyCase):
         module.mkdir()
         (module / ".git").write_text("gitdir: ../.git/modules/vendor-lib\n", encoding="utf-8")
         self.settings.write_text(json.dumps({"autoMode": {"environment": [
-            f"[claude-bestpractice {tree.as_posix()}] a fact about a tree",
-            f"[claude-bestpractice {module.as_posix()}] a fact about a submodule",
+            f"[vibecode-bestway {tree.as_posix()}] a fact about a tree",
+            f"[vibecode-bestway {module.as_posix()}] a fact about a submodule",
         ]}}), encoding="utf-8")
         self.assertEqual([tree.as_posix()], policy.prune(self.home))
         kept = self.read()["autoMode"]["environment"]
-        self.assertEqual([f"[claude-bestpractice {module.as_posix()}] a fact about a submodule"], kept)
+        self.assertEqual([f"[vibecode-bestway {module.as_posix()}] a fact about a submodule"], kept)
 
 
 class TestNothingHandWrittenIsTouched(PolicyCase):
@@ -126,7 +126,7 @@ class TestNothingHandWrittenIsTouched(PolicyCase):
         """This file governs every repository on the machine while the plugin is installed
         per project, so refreshing one must never drop another's."""
         self.hand_written()
-        theirs = "[claude-bestpractice /somewhere/else] their repository is elsewhere"
+        theirs = "[vibecode-bestway /somewhere/else] their repository is elsewhere"
         current = self.read()
         current["autoMode"]["environment"].append(theirs)
         self.settings.write_text(json.dumps(current), encoding="utf-8")
@@ -208,10 +208,10 @@ class TestItConverges(PolicyCase):
             self.assertIn(key, written)
 
     def test_the_status_line_is_not_installed_over_a_broken_file(self):
-        from claude_bestpractice import limits
+        from vibecode_bestway import limits
 
         self.settings.write_text("{ not json", encoding="utf-8")
-        self.assertEqual((False, ""), limits.install("claude-bp-statusline", self.home))
+        self.assertEqual((False, ""), limits.install("vbw-statusline", self.home))
         self.assertEqual("{ not json", self.settings.read_text(encoding="utf-8"))
 
     def test_the_board_says_nothing_once_it_is_current(self):
@@ -221,7 +221,7 @@ class TestItConverges(PolicyCase):
     def test_what_it_changed_is_said_once_and_the_founders_dead_rules_never(self):
         """A session start never holds back the first line for room, because no later start
         has it to show (decision 0115). The founder's rules that do nothing are named by
-        `claude-bp policy` and at no start: nobody acted on them there (decision 0143)."""
+        `vbw policy` and at no start: nobody acted on them there (decision 0143)."""
         self.hand_written()
         changed, standing = policy.refresh(self.ctx(), self.checks(), self.home)
         self.assertIn("refreshed", changed)
@@ -246,7 +246,7 @@ class TestThroughTheCli(PolicyCase):
     def cli(self, *args: str) -> subprocess.CompletedProcess:
         env = {"HOME": str(self.home), "PATH": __import__("os").environ.get("PATH", "")}
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), "policy", *args],
+            [sys.executable, str(BIN / "vbw"), "policy", *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=300, env=env,
         )
 
@@ -318,7 +318,7 @@ class TestAStandingRuleWhoseSubjectIsGone(RepoCase):
         self.assertEqual([], knowledge.stale_rules(self.ctx()))
 
     def test_the_status_says_it_and_says_not_to_edit_the_file(self):
-        from claude_bestpractice import board
+        from vibecode_bestway import board
 
         self.rule("Always read the production key from ops/prod_key.pem before deploying.\n")
         self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
@@ -375,7 +375,7 @@ class TestABlockForARepositoryThatIsGone(PolicyCase):
     def written(self, *paths: str) -> None:
         self.settings.write_text(json.dumps({"autoMode": {"environment": [
             "a rule the founder wrote",
-            *[f"[claude-bestpractice {p}] a fact about it" for p in paths],
+            *[f"[vibecode-bestway {p}] a fact about it" for p in paths],
         ]}}), encoding="utf-8")
 
     def test_a_block_naming_a_path_that_is_gone_is_dropped(self):
@@ -436,7 +436,7 @@ class TestABlockForARepositoryThatIsGone(PolicyCase):
 
         settings = self.read()
         settings["autoMode"]["environment"].append(
-            "[claude-bestpractice /tmp/definitely-not-here-12345] a fact about it")
+            "[vibecode-bestway /tmp/definitely-not-here-12345] a fact about it")
         self.settings.write_text(json.dumps(settings), encoding="utf-8")
 
         self.assertIn("dropped 1 block(s)", policy.refresh(self.ctx(), self.checks(), self.home)[0])

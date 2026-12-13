@@ -1,6 +1,6 @@
 ---
 title: A draft is paused work, and a missing pull request is asked of GitHub before it is claimed
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/bin/evidence-gate, plugin/bin/claude-bp-ship
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/bin/evidence-gate, plugin/bin/vbw-ship
 date: 2026-09-26
 ---
 

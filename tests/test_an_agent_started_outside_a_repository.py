@@ -20,7 +20,7 @@ from pathlib import Path
 
 from helpers import BIN
 
-from claude_bestpractice import hostos
+from vibecode_bestway import hostos
 
 ONE_AGENT_PER_STREAM = "one agent per stream of work"
 
@@ -45,7 +45,7 @@ class TestAnAgentStartedOutsideEveryRepository(unittest.TestCase):
         return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
 
     def test_it_is_told_how_to_delegate(self):
-        for kind in ("general-purpose", "Explore", "bestpractice:implementer"):
+        for kind in ("general-purpose", "Explore", "vibecode-bestway:implementer"):
             self.assertIn(ONE_AGENT_PER_STREAM, self.told(self.started_in(self.nowhere, kind)), kind)
 
     def test_nothing_that_needs_a_repository_is_made_up(self):

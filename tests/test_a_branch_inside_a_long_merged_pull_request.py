@@ -23,7 +23,7 @@ from test_a_pull_request_is_recorded_as_github_has_it import (FAKE_GH, REFUSALS,
                                                                pull_request)
 from test_closing_the_work import TreeCase
 
-from claude_bestpractice import migrate, pullrequest, store
+from vibecode_bestway import migrate, pullrequest, store
 
 DAY = 24 * 3600
 REPAIR = "0083-keep-the-heads-of-merged-pull-requests"

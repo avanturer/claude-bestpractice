@@ -16,7 +16,7 @@ import unittest
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import board, evidence, mergecheck, pullrequest
+from vibecode_bestway import board, evidence, mergecheck, pullrequest
 
 
 class MergeCase(RepoCase):

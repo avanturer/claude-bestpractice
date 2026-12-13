@@ -1,6 +1,6 @@
 ---
 title: A chat is not told about its own agents, and its board names them as its own
-paths: plugin/lib/claude_bestpractice/sessions.py, plugin/lib/claude_bestpractice/board.py, plugin/bin/claude-bp
+paths: plugin/lib/vibecode_bestway/sessions.py, plugin/lib/vibecode_bestway/board.py, plugin/bin/vbw
 date: 2026-11-30
 ---
 

@@ -1,11 +1,11 @@
 {
   "name": "landing-not-slop",
   "version": "1.0.2",
-  "description": "A landing page or interface that does not read as machine-generated. Optional: install it where it is wanted, `/plugin install landing-not-slop@claude-bestpractice`.",
+  "description": "A landing page or interface that does not read as machine-generated. Optional: install it where it is wanted, `/plugin install landing-not-slop@vibecode-bestway`.",
   "author": {
     "name": "avanturer"
   },
-  "homepage": "https://github.com/avanturer/claude-bestpractice/tree/main/extras/landing-not-slop",
+  "homepage": "https://github.com/avanturer/vibecode-bestway/tree/main/extras/landing-not-slop",
   "license": "MIT",
   "keywords": [
     "design",
@@ -13,5 +13,5 @@
     "ui",
     "skills"
   ],
-  "repository": "https://github.com/avanturer/claude-bestpractice"
+  "repository": "https://github.com/avanturer/vibecode-bestway"
 }

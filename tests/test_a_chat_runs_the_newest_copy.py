@@ -23,7 +23,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT
 
-from claude_bestpractice import hostos, selfupdate, upgrade
+from vibecode_bestway import hostos, selfupdate, upgrade
 
 from test_gates import GateCase
 
@@ -31,7 +31,7 @@ PROBE = '''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
-from claude_bestpractice import upgrade as _upgrade
+from vibecode_bestway import upgrade as _upgrade
 _upgrade.handover(Path(__file__))
 print(json.dumps({"ran": Path(__file__).resolve().parent.parent.name, "stdin": sys.stdin.read(),
                   "argv": sys.argv[1:], "root": os.environ.get("CLAUDE_PLUGIN_ROOT", ""),
@@ -55,7 +55,7 @@ class TestAnOldCopyHandsOver(unittest.TestCase):
         hostos.remove_tree(cls.tmp)
 
     def setUp(self) -> None:
-        self.plugin = Path(tempfile.mkdtemp(dir=self.tmp)) / "market" / "bestpractice"
+        self.plugin = Path(tempfile.mkdtemp(dir=self.tmp)) / "market" / "vibecode-bestway"
 
     def copy(self, version: str, probe: bool = True) -> Path:
         root = self.plugin / version
@@ -154,9 +154,9 @@ class TestEveryCommandHandsOverFirst(unittest.TestCase):
 
 class TestTheChatIsToldWhatStillWaits(unittest.TestCase):
     def test_a_handed_over_process_names_the_version_the_chat_loaded(self):
-        with mock.patch.dict(os.environ, {upgrade.LOADED_FROM: "/c/market/bestpractice/2.18.0"}):
+        with mock.patch.dict(os.environ, {upgrade.LOADED_FROM: "/c/market/vibecode-bestway/2.18.0"}):
             said = upgrade.stale_line()
-        self.assertIn("started on claude-bestpractice 2.18.0", said)
+        self.assertIn("started on vibecode-bestway 2.18.0", said)
         self.assertIn("`/reload-plugins` typed by the founder", said)
 
 
@@ -177,7 +177,7 @@ class SelfUpdateCase(unittest.TestCase):
         path = self.home / selfupdate.INSTALLED
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"version": 2, "plugins": {
-            f"{name}@claude-bestpractice": entries for name, entries in plugins.items()}}))
+            f"{'vibecode-bestway' if name == 'ours' else name}@vibecode-bestway": entries for name, entries in plugins.items()}}))
 
     def calls(self, state: dict | None = None) -> list[tuple[str, Path | None]]:
         return [(" ".join(argv), cwd) for argv, cwd in selfupdate.plan([self.project], state or {}, self.home)]
@@ -186,25 +186,25 @@ class SelfUpdateCase(unittest.TestCase):
 class TestWhatAnUpdateRuns(SelfUpdateCase):
     def test_the_catalog_first_then_every_install_this_session_can_name(self):
         other = self.home / "elsewhere"
-        self.install(bestpractice=[{"scope": "user"}, {"scope": "project", "projectPath": str(self.project)},
+        self.install(ours=[{"scope": "user"}, {"scope": "project", "projectPath": str(self.project)},
                                    {"scope": "project", "projectPath": str(other)}],
                      design=[{"scope": "user"}])
         self.assertEqual([
-            ("plugin marketplace update claude-bestpractice", None),
-            ("plugin update bestpractice@claude-bestpractice --scope user", None),
-            ("plugin update bestpractice@claude-bestpractice --scope project", self.project),
-            ("plugin update design@claude-bestpractice --scope user", None),
+            ("plugin marketplace update vibecode-bestway", None),
+            ("plugin update vibecode-bestway@vibecode-bestway --scope user", None),
+            ("plugin update vibecode-bestway@vibecode-bestway --scope project", self.project),
+            ("plugin update design@vibecode-bestway --scope user", None),
         ], self.calls())
 
     def test_curated_is_uninstalled_where_a_run_installed_it_and_never_updated(self):
         """The packs left the marketplace with card 0105: what an earlier run installed goes."""
-        self.install(bestpractice=[{"scope": "user"}], curated=[{"scope": "user"}])
+        self.install(ours=[{"scope": "user"}], curated=[{"scope": "user"}])
         ran = [call for call, _ in self.calls({"curated_installed_at": 1.0})]
-        self.assertIn("plugin uninstall curated@claude-bestpractice --scope user", ran)
-        self.assertNotIn("plugin update curated@claude-bestpractice --scope user", ran)
+        self.assertIn("plugin uninstall curated@vibecode-bestway --scope user", ran)
+        self.assertNotIn("plugin update curated@vibecode-bestway --scope user", ran)
         self.assertNotIn("curated", " ".join(call for call, _ in self.calls()),
                          "one the founder installed is theirs to remove")
-        self.install(bestpractice=[{"scope": "user"}])
+        self.install(ours=[{"scope": "user"}])
         self.assertNotIn("curated", " ".join(call for call, _ in self.calls({"curated_installed_at": 1.0})))
 
 
@@ -222,7 +222,7 @@ class TestWhenNoUpdateRuns(SelfUpdateCase):
     def test_the_founder_turning_this_marketplaces_auto_update_off(self):
         (self.home / ".claude").mkdir()
         (self.home / ".claude" / "settings.json").write_text(json.dumps(
-            {"extraKnownMarketplaces": {"claude-bestpractice": {"autoUpdate": False}}}))
+            {"extraKnownMarketplaces": {"vibecode-bestway": {"autoUpdate": False}}}))
         self.assertIn("autoUpdate is false", selfupdate.off(self.home))
 
     def test_at_most_once_in_six_hours_on_the_machine(self):
@@ -249,25 +249,25 @@ class TestARunIsRecordedAndToldOnce(SelfUpdateCase):
         patched = mock.patch.dict(os.environ, {"PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}"})
         patched.start()
         self.addCleanup(patched.stop)
-        self.install(bestpractice=[{"scope": "user"}])
+        self.install(ours=[{"scope": "user"}])
 
     def test_each_call_and_its_answer_is_kept(self):
         ran = selfupdate.run([self.project], self.home)
         self.assertEqual([0, 0], [r["exit"] for r in ran])
-        self.assertIn("plugin update bestpractice@claude-bestpractice", selfupdate.summary(self.home))
+        self.assertIn("plugin update vibecode-bestway@vibecode-bestway", selfupdate.summary(self.home))
 
     def test_curated_once_uninstalled_is_no_longer_marked_installed(self):
         path = selfupdate.data_dir(self.home) / selfupdate.STATE
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"curated_installed_at": 1.0}))
-        self.install(bestpractice=[{"scope": "user"}], curated=[{"scope": "user"}])
+        self.install(ours=[{"scope": "user"}], curated=[{"scope": "user"}])
         selfupdate.run([self.project], self.home)
         self.assertNotIn("curated_installed_at", json.loads(path.read_text()))
 
     def test_the_board_says_what_it_brought_once(self):
         selfupdate.run([self.project], self.home)
         said = selfupdate.line(self.home)
-        self.assertIn("bestpractice@claude-bestpractice", said)
+        self.assertIn("vibecode-bestway@vibecode-bestway", said)
         self.assertEqual("", selfupdate.line(self.home))
 
 
@@ -276,16 +276,16 @@ class TestTheNextSessionStartSaysWhatItBrought(GateCase):
         data = self.tmp / "plugin-data"
         data.mkdir()
         (data / selfupdate.STATE).write_text(json.dumps({"finished_at": 1.0, "told": False, "ran": [
-            {"call": "plugin update bestpractice@claude-bestpractice --scope user", "exit": 0,
-             "said": 'Plugin "bestpractice" updated from 2.18.0 to 2.19.0 for scope user.'}]}))
-        from claude_bestpractice import board
+            {"call": "plugin update vibecode-bestway@vibecode-bestway --scope user", "exit": 0,
+             "said": 'Plugin "vibecode-bestway" updated from 2.18.0 to 2.19.0 for scope user.'}]}))
+        from vibecode_bestway import board
 
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(data)}):
             self.start()
             first = " ".join(board.housekeeping(self.ctx()))
             self.start()
             second = " ".join(board.housekeeping(self.ctx()))
-        self.assertIn("updated itself: bestpractice@claude-bestpractice", first)
+        self.assertIn("updated itself: vibecode-bestway@vibecode-bestway", first)
         self.assertNotIn("updated itself", second)
 
 

@@ -34,7 +34,7 @@ it a second time to get the compaction they asked for the first time.
 
 The demand lives in the Stop gate now (`evidence-gate`, `_ask_for_the_notes_once`), which
 is the one event whose refusal both reaches the model and gives it a turn to act. Nothing
-here may block again: `claude-bp-doctor` runs the compaction this file used to refuse and
+here may block again: `vbw-doctor` runs the compaction this file used to refuse and
 fails if it is refused.
 """
 
@@ -49,12 +49,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import config, founder, hookio, redact, sessions, store  # noqa: E402
-from claude_bestpractice.gitctx import changed_files, resolve  # noqa: E402
+from vibecode_bestway import config, founder, hookio, redact, sessions, store  # noqa: E402
+from vibecode_bestway.gitctx import changed_files, resolve  # noqa: E402
 
 MAX_TURN_CHARS = 300
 MAX_TURNS = 3
@@ -91,7 +91,7 @@ def founders_words(ctx, event) -> list[str]:
     (card 0145). The first message of a chat that entered the repository late is mended into the
     record from the transcript's head (card 0141).
     """
-    from claude_bestpractice import verbatim
+    from vibecode_bestway import verbatim
 
     try:
         kept = verbatim.said(ctx, str(event.raw.get("session_id") or ""))
@@ -156,7 +156,7 @@ def _cut(text: str, most: int, task_id: str, what: str) -> str:
     if not text[most].isspace():
         # At the last word that fits, never inside one (card 0206).
         head = head[:max(head.rfind(" "), head.rfind("\n"))] or head
-    return f"{head.rstrip()} […the whole {what}: `claude-bp-plan show {task_id}`]"
+    return f"{head.rstrip()} […the whole {what}: `vbw-plan show {task_id}`]"
 
 
 def _card_lines(task, above: list) -> list:
@@ -167,7 +167,7 @@ def _card_lines(task, above: list) -> list:
     restored as the card's detail, while the one line saying when the work is finished — the
     one the summary is told of (`_what_the_summary_keeps`) — was never carried (#424).
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     lines = [f"- CLAIMED BY THIS SESSION: {task.id} {plan.shorten(task.title, plan.MAX_TITLE_CHARS)}"]
     body = task.body.strip()
@@ -197,7 +197,7 @@ def _carried(ctx, rec) -> list:
     demand asks the session to write. Measured before this changed: past ~21 changed files
     the restore contained neither.
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     out = ["", "## The work this window was doing", ""]
     try:
@@ -244,7 +244,7 @@ AGENT_CHARS = 80
 def _agents(ctx, event):
     """(still at work, ended) of this chat's agents, each named by what it was sent to do; None
     where that cannot be computed. Never raises: a checkpoint that dies saves nothing."""
-    from claude_bestpractice import subagents
+    from vibecode_bestway import subagents
 
     try:
         return subagents.chat_agents(ctx, event.session_id, event.transcript_path)
@@ -254,7 +254,7 @@ def _agents(ctx, event):
 
 def _named(agents: list) -> str:
     """`agents` on one line, the first `AGENTS_NAMED` and a count for the rest, or "none"."""
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     shown = [plan.shorten(said, AGENT_CHARS) for said in agents[:AGENTS_NAMED]]
     left = len(agents) - len(shown)
@@ -278,7 +278,7 @@ def _what_the_summary_keeps(ctx, rec, lite: bool = False, agents=None) -> str:
     named is the one a session goes on to file a second time. Under lite, nothing of cards.
     `agents` is `_agents`: where it is None, the summary is asked to keep them itself.
     """
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     keep = KEEP if agents is None else KEEP.replace(AGENTS_ASKED, COMMANDS_ASKED)
     told = [keep] if agents is None else [keep, _agents_told(agents)]
@@ -301,7 +301,7 @@ def _shown(said: str) -> str:
     """One of the founder's messages as the restore shows it: each paste one marked line, then
     one line within `MAX_TURN_CHARS`. A head slice showed a paste's raw element and body, and
     none of the words typed after it (card 0211)."""
-    from claude_bestpractice import plan
+    from vibecode_bestway import plan
 
     return plan.shorten(redact.scrub(redact.strip_control(founder.pastes_folded(said))),
                         MAX_TURN_CHARS)

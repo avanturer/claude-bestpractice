@@ -17,7 +17,7 @@ from pathlib import Path
 from helpers import BIN, RepoCase
 from test_the_founder_speaks import a_session_over_a_slow_suite, appended
 
-from claude_bestpractice import evidence, founder, hostos
+from vibecode_bestway import evidence, founder, hostos
 
 LIB = BIN.parent / "lib"
 SAID = {"type": "assistant", "message": {"content": [{"type": "text", "text": "On it."}]}}
@@ -31,7 +31,7 @@ def stamped(entry: dict, at: float) -> str:
 
 def asked(*calls: str) -> subprocess.CompletedProcess:
     """A gate process that asks the session something, with `calls` made first."""
-    code = "from claude_bestpractice import hookio\n" + "".join(f"{call}\n" for call in calls) \
+    code = "from vibecode_bestway import hookio\n" + "".join(f"{call}\n" for call in calls) \
         + "hookio.ask('Write down what you learned.', note='asked for notes')\n"
     return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                           env={**os.environ, "PYTHONPATH": str(LIB)}, timeout=60)
@@ -61,7 +61,7 @@ class TestClaudeCodeRunsItAfterTheTurn(unittest.TestCase):
 
 class TestAfterTheTurnTheSessionCounts(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(hostos.remove_tree, self.tmp)
         self.transcript = self.tmp / "transcript.jsonl"
         self.transcript.write_text("", encoding="utf-8")

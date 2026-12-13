@@ -1,6 +1,6 @@
 ---
 title: A chat runs the newest installed copy's gates, and the plugin brings its own updates to disk
-paths: plugin/lib/claude_bestpractice/upgrade.py, plugin/lib/claude_bestpractice/selfupdate.py, plugin/bin
+paths: plugin/lib/vibecode_bestway/upgrade.py, plugin/lib/vibecode_bestway/selfupdate.py, plugin/bin
 date: 2026-11-14
 ---
 

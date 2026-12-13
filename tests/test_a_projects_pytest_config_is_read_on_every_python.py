@@ -16,7 +16,7 @@ from unittest import mock
 
 from helpers import RepoCase  # noqa: F401  (puts the plugin's library on the path)
 
-from claude_bestpractice import freeze, hostos, testcount, witness
+from vibecode_bestway import freeze, hostos, testcount, witness
 
 PYPROJECT = (
     '[project]\nname = "x"\nversion = "0.1.0"\n\n'
@@ -28,7 +28,7 @@ PYPROJECT = (
 
 class TestAPyprojectIsReadWithoutTomllib(unittest.TestCase):
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp(prefix="claude-bp-pyproject-"))
+        self.root = Path(tempfile.mkdtemp(prefix="vbw-pyproject-"))
         self.addCleanup(hostos.remove_tree, self.root)
         (self.root / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
         testcount._READ.clear()

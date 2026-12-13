@@ -19,7 +19,7 @@ try:
 except ModuleNotFoundError:  # Python 3.10: the plugin's own reader, held to tomllib elsewhere
     tomllib = None
 
-from claude_bestpractice import __version__, manifests
+from vibecode_bestway import __version__, manifests
 
 _SPEC = importlib.util.spec_from_file_location("codex_agents", REPO_ROOT / "tools" / "codex_agents.py")
 codex_agents = importlib.util.module_from_spec(_SPEC)
@@ -82,7 +82,7 @@ class TestEachRoleIsItsDefinitionOnTheFoundersModel(unittest.TestCase):
         for path in OUT.glob("*.toml"):
             with self.subTest(path.name):
                 first = path.read_text(encoding="utf-8").splitlines()[0]
-                self.assertTrue(first.startswith(f"# managed by bestpractice {__version__}; "), first)
+                self.assertTrue(first.startswith(f"# managed by vibecode-bestway {__version__}; "), first)
 
 
 class TestAnyDefinitionTextReadsBackAsItWasWritten(unittest.TestCase):

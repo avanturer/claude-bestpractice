@@ -1,6 +1,6 @@
 ---
 title: The word carries to a stack's pull request opened again, and a refusal says what it was used on
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/founder.py, plugin/bin/pre-tool, plugin/bin/pr-opened
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/founder.py, plugin/bin/pre-tool, plugin/bin/pr-opened
 date: 2026-11-01
 ---
 

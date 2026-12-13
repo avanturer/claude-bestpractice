@@ -16,14 +16,14 @@ from pathlib import Path
 
 from helpers import REPO_ROOT, git
 
-from claude_bestpractice import hostos
+from vibecode_bestway import hostos
 
 INSTALLER = REPO_ROOT / "install.sh"
 
 
 class InstallerCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-installer-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-installer-"))
         self.addCleanup(hostos.remove_tree, self.tmp)
         self.home = self.tmp / "home"
         self.home.mkdir()
@@ -48,7 +48,7 @@ class InstalledCase(InstallerCase):
     def setUp(self) -> None:
         super().setUp()
         work = self.tmp / "upstream-work"
-        doctor = work / "plugin" / "bin" / "claude-bp-doctor"
+        doctor = work / "plugin" / "bin" / "vbw-doctor"
         doctor.parent.mkdir(parents=True)
         doctor.write_text("#!/usr/bin/env python3\nprint('All 1 checks passed.')\n")
         (work / "NOTES").write_text("upstream\n")
@@ -58,7 +58,7 @@ class InstalledCase(InstallerCase):
         git(["commit", "-qm", "the plugin"], work)
         self.upstream = self.tmp / "upstream.git"
         git(["clone", "-q", "--bare", str(work), str(self.upstream)], self.tmp)
-        self.installed = self.home / ".claude-bestpractice"
+        self.installed = self.home / ".vibecode-bestway"
         git(["clone", "-q", str(self.upstream), str(self.installed)], self.tmp)
         self.identify(self.installed)
 
@@ -105,7 +105,7 @@ class TestARerunKeepsWorkOfYourOwn(InstalledCase):
 
 
 class TestTheIdFromBeforeTheRenameIsTakenOut(InstalledCase):
-    """2.0.0 renamed the plugin from `claude-bestpractice` to `bestpractice`: Claude Code
+    """2.0.0 renamed the plugin from `vibecode-bestway` to `vibecode-bestway`: Claude Code
     2.1.289 reserves plugin names that start `claude-` (decision 0029).
 
     Both ids load the same hooks. An upgrade that installed the new one beside the old would
@@ -131,28 +131,28 @@ class TestTheIdFromBeforeTheRenameIsTakenOut(InstalledCase):
         return self.calls.read_text(encoding="utf-8").splitlines()
 
     def test_the_former_id_is_uninstalled_before_the_new_one_goes_in(self):
-        self.listing("claude-bestpractice@claude-bestpractice")
+        self.listing("vibecode-bestway@vibecode-bestway")
         proc = self.install()
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         calls = self.calls_made()
-        removed = calls.index("plugin uninstall claude-bestpractice@claude-bestpractice")
-        added = calls.index("plugin install bestpractice@claude-bestpractice")
+        removed = calls.index("plugin uninstall vibecode-bestway@vibecode-bestway")
+        added = calls.index("plugin install vibecode-bestway@vibecode-bestway")
         self.assertLess(removed, added)
 
     def test_the_new_id_is_not_mistaken_for_the_former_one(self):
-        """`bestpractice@claude-bestpractice` is the tail of the former id, so a plain grep
+        """`vibecode-bestway@vibecode-bestway` is the tail of the former id, so a plain grep
         for it matches both."""
-        self.listing("claude-bestpractice@claude-bestpractice")
+        self.listing("vibecode-bestway@vibecode-bestway")
         self.install()
-        self.assertNotIn("plugin uninstall bestpractice@claude-bestpractice", self.calls_made())
+        self.assertNotIn("plugin uninstall vibecode-bestway@vibecode-bestway", self.calls_made())
 
     def test_an_install_under_the_new_id_is_refreshed_and_nothing_else_removed(self):
-        self.listing("bestpractice@claude-bestpractice")
+        self.listing("vibecode-bestway@vibecode-bestway")
         proc = self.install()
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         calls = self.calls_made()
-        self.assertIn("plugin uninstall bestpractice@claude-bestpractice", calls)
-        self.assertNotIn("plugin uninstall claude-bestpractice@claude-bestpractice", calls)
+        self.assertIn("plugin uninstall vibecode-bestway@vibecode-bestway", calls)
+        self.assertNotIn("plugin uninstall vibecode-bestway@vibecode-bestway", calls)
 
 
 class TestCodexGetsThePluginWhereItIsFound(InstalledCase):
@@ -161,8 +161,8 @@ class TestCodexGetsThePluginWhereItIsFound(InstalledCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.ran = self.tmp / "claude-bp-ran"
-        dispatcher = self.installed / "plugin" / "bin" / "claude-bp"
+        self.ran = self.tmp / "vbw-ran"
+        dispatcher = self.installed / "plugin" / "bin" / "vbw"
         dispatcher.write_text("import json, sys\n"
                               f"open({str(self.ran)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n")
 

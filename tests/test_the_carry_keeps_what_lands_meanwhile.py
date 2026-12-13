@@ -1,9 +1,9 @@
-"""What lands in the main checkout while `claude-bp carry` works is kept (cards 0155, 0163).
+"""What lands in the main checkout while `vbw carry` works is kept (cards 0155, 0163).
 
 The leave-alone decisions are renamed aside before they are read, so a `--ignore` landing
 meanwhile writes a fresh file; an aside a broken run left is taken by the next carry, and no rename
 lands on a name something holds. The config is read again right before it is put back, so a
-`claude-bp set` landing meanwhile stays. Once the trunk tracks the leave-alone file, an edit of it
+`vbw set` landing meanwhile stays. Once the trunk tracks the leave-alone file, an edit of it
 in the main checkout is carried and the file put back to its commit, or named and left.
 """
 
@@ -16,10 +16,10 @@ from unittest import mock
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import migrate
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import migrate
+from vibecode_bestway.gitctx import resolve
 
-TIER_A = ".claude/claude-bestpractice"
+TIER_A = ".claude/vibecode-bestway"
 IGNORED = f"{TIER_A}/{migrate.IGNORED}"
 CONFIG = f"{TIER_A}/config.json"
 
@@ -232,7 +232,7 @@ class TestAnEditInTheMainCheckout(TrackedOnTheTrunk):
 
 class TestAnAsideCarryWouldOnlyName(TrackedOnTheTrunk):
     """An aside kept because the clash showed only after it was set aside: the start named
-    `claude-bp carry` at every start, and carry could not move it."""
+    `vbw carry` at every start, and carry could not move it."""
 
     def test_the_start_stays_quiet_and_the_carry_names_it(self):
         ours = {"docs/a.md": {"at": "z", "why": "the tree's"}}

@@ -1,208 +1,22 @@
 #!/usr/bin/env python3
-"""Manage the DECIDED layer: scaffold it, validate it, keep its index honest.
+"""A 3.x name of a command: `claude-bp` is `vbw` and `claude-bp-<x>` is `vbw-<x>` since 4.0.0.
 
-`init` writes templates rather than asking questions. Roughly half of repositories
-that adopt decision records stop under five entries, and the ones that stop are the
-ones where writing a record started with a blank page. A template that is already
-mostly filled in, that an agent can complete from the conversation, is the only shape
-that survives contact with someone who is shipping.
+Runs its namesake, with its arguments, stdin and exit code, so a line a committed doc or a running
+3.x chat still types keeps working for as long as a repair lives. Every alias is this file.
 """
 
-from __future__ import annotations
-
-import argparse
-import re
+import runpy
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
-# An old copy's command runs the newest installed copy's instead, so a chat started
-# before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
-from claude_bestpractice import hostos  # noqa: E402
+# The newest installed copy's alias runs instead, as every command of the plugin does.
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import __version__, hookio, knowledge  # noqa: E402
-from claude_bestpractice.gitctx import GitError, resolve_for_cli  # noqa: E402
-
-PRODUCT_TEMPLATE = """# Product
-
-## What this is
-<one or two sentences. Not the tech stack — the thing a user gets.>
-
-## Who it is for
-<the specific person. "developers" is not an answer.>
-
-## Non-goals
-- <something plausible that this deliberately will not do>
-- <a second one>
-- <a third one>
-
-## Hard constraints
-- <legal, business or contractual limits that outrank any technical preference>
-
-## Current priority
-<exactly one. If there are two, one of them is not the priority.>
-"""
-
-GLOSSARY_TEMPLATE = """# Glossary
-
-One line per term: what it means, its canonical identifier, banned synonyms.
-Definitions only — a glossary that argues is a rule wearing a disguise.
-
-Example:
-Run — one execution of a pipeline. Code: `Run`. Not: job, task, execution.
-"""
-
-ENTITIES_TEMPLATE = """# The highest value-per-token file in this repository.
-# 3-12 entities. Five keys each. The `code` anchor is checked, so a rename that
-# breaks it fails validation instead of silently describing something gone.
-#
-# Example:
-# Run:
-#   what: one execution of a pipeline, from trigger to terminal state
-#   code: Run @ src/models/run.py
-#   invariants: exactly one terminal state; started_at <= finished_at
-#   depends_on: Pipeline, Trigger
-#   breaks_if_wrong: billing double-counts, and retries fan out unbounded
-"""
-
-DECISION_TEMPLATE = """---
-title: <short imperative title>
-paths: src/**
-date: <YYYY-MM-DD>
----
-
-## Decision
-<what was chosen, in one or two sentences>
-
-## Why
-<the constraint that forced it, not the benefits of the winner>
-
-## Rejected
-- <alternative>: <why it lost — the specific reason, not "worse">
-"""
-
-
-def cmd_init(ctx, force: bool) -> int:
-    root = ctx.worktree_root
-    targets = {
-        root / knowledge.RULES_DIR / knowledge.PRODUCT: PRODUCT_TEMPLATE,
-        root / knowledge.RULES_DIR / knowledge.GLOSSARY: GLOSSARY_TEMPLATE,
-        root / knowledge.DOMAIN_DIR / knowledge.ENTITIES: ENTITIES_TEMPLATE,
-    }
-    written = []
-    for path, template in targets.items():
-        if hostos.exists(path) and not force:
-            continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(template, encoding="utf-8")
-        written.append(path.relative_to(root).as_posix())
-
-    decisions = root / knowledge.DECISIONS_DIR
-    decisions.mkdir(parents=True, exist_ok=True)
-    example = decisions / "0001-example.md.template"
-    if not hostos.exists(example):
-        example.write_text(DECISION_TEMPLATE, encoding="utf-8")
-        written.append(example.relative_to(root).as_posix())
-
-    cmd_index(ctx)
-
-    if written:
-        print("wrote:")
-        for rel in written:
-            print(f"  {rel}")
-        print("\nFill these in from what you already know. They are loaded by the harness")
-        print("natively — this plugin validates them, it does not inject them again.")
-    else:
-        print("knowledge layer already present; pass --force to overwrite templates")
-    return 0
-
-
-def cmd_validate(ctx) -> int:
-    problems = knowledge.validate(ctx)
-    if not problems:
-        layer = knowledge.load(ctx)
-        print(
-            f"knowledge: valid — {len(layer.entities)} entities, "
-            f"{len(knowledge.decision_files(ctx))} decision(s), "
-            f"{layer.total_bytes}/{knowledge.LAYER_MAX_BYTES} bytes"
-        )
-        return 0
-    print(f"knowledge: {len(problems)} problem(s)")
-    for problem in problems:
-        print(f"  {problem}")
-    return 1
-
-
-def cmd_index(ctx) -> int:
-    path = ctx.worktree_root / knowledge.RULES_DIR / knowledge.INDEX
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(knowledge.build_index(ctx), encoding="utf-8")
-    print(f"index: {path.relative_to(ctx.worktree_root)}")
-    return 0
-
-
-def cmd_decision(ctx, title: str, paths: str) -> int:
-    """A new decision record under the next number the clone's counter gives (decision 0143), so
-    two trees writing one at once never take the same number, and the index with it. Prints its
-    path."""
-    try:
-        number = knowledge.next_number(ctx)
-    except GitError as unlisted:
-        print(f"not written: git could not list this clone's trees to number it ({unlisted}). "
-              "Run the same command again once `git worktree list` answers.", file=sys.stderr)
-        return 1
-    words = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60].rstrip("-") or "decision"
-    path = ctx.worktree_root / knowledge.DECISIONS_DIR / f"{number:04d}-{words}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(DECISION_TEMPLATE.replace("<short imperative title>", title.strip())
-                    .replace("src/**", paths.strip() or "src/**")
-                    .replace("<YYYY-MM-DD>", time.strftime("%Y-%m-%d")), encoding="utf-8")
-    index = ctx.worktree_root / knowledge.RULES_DIR / knowledge.INDEX
-    index.parent.mkdir(parents=True, exist_ok=True)
-    index.write_text(knowledge.build_index(ctx), encoding="utf-8")
-    print(path.relative_to(ctx.worktree_root).as_posix())
-    return 0
-
-
-def cmd_brief(ctx) -> int:
-    print(knowledge.subagent_brief(ctx) or "(knowledge layer empty)")
-    return 0
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Manage the knowledge layer.")
-    # The version the founder is actually running, from the one place that holds it.
-    # `claude-bp-plan --version` printed nothing and exited 2, so a bug report
-    # against this plugin could not state which version it was against (#210).
-    parser.add_argument("--version", action="version", version=__version__)
-    sub = parser.add_subparsers(dest="command", required=True)
-    init = sub.add_parser("init", help="scaffold the four always-on files")
-    init.add_argument("--force", action="store_true", help="overwrite existing templates")
-    sub.add_parser("validate", help="check caps, anchors and decision records")
-    sub.add_parser("index", help="regenerate the decision index")
-    sub.add_parser("brief", help="print what a subagent would receive")
-    decision = sub.add_parser("decision", help="write a new decision record under the next free number")
-    decision.add_argument("title", help="the decision in a few words")
-    decision.add_argument("--paths", default="", help="the files it governs, comma separated")
-
-    args = parser.parse_args()
-    ctx = resolve_for_cli()
-
-    if args.command == "init":
-        return cmd_init(ctx, args.force)
-    if args.command == "validate":
-        return cmd_validate(ctx)
-    if args.command == "index":
-        return cmd_index(ctx)
-    if args.command == "decision":
-        return cmd_decision(ctx, args.title, args.paths)
-    return cmd_brief(ctx)
-
-
-if __name__ == "__main__":
-    raise SystemExit(hookio.run_cli(main))
+here = Path(__file__).resolve()
+target = here.with_name("vbw" + here.name[len("claude-bp"):])
+sys.argv[0] = str(target)
+runpy.run_path(str(target), run_name="__main__")

@@ -4,7 +4,7 @@ An end-to-end checkup ran two sessions in two trees of one clone on the same fil
 had told each that "files they hold are refused to every other session", which is true only in
 one tree (a lease is keyed by its tree, `sessions.lease_key`, #163): the second wrote the file
 unrefused. Both pull requests were then shown as "ready to merge", and merging both conflicts.
-Nothing was wrong to allow; what was wrong was what the board, `claude-bp status` and the
+Nothing was wrong to allow; what was wrong was what the board, `vbw status` and the
 hand-off said.
 """
 
@@ -16,7 +16,7 @@ import time
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import board, evidence, pullrequest
+from vibecode_bestway import board, evidence, pullrequest
 
 LINES = "".join(f"line {n}\n" for n in range(1, 11))
 
@@ -76,7 +76,7 @@ class TestAnotherOpenPullRequestOnTheSameLinesIsNamed(TreesCase):
         self.assertEqual([], pullrequest.collisions(self.ctx(), "feat/c"))
 
     def test_status_says_it_beside_both_pull_requests(self):
-        status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+        status = subprocess.run([sys.executable, str(BIN / "vbw"), "status"],
                                 cwd=str(self.repo), capture_output=True, text=True, timeout=120)
         out = status.stdout
         self.assertIn("PULL REQUESTS", out, status.stderr)

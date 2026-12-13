@@ -1,6 +1,6 @@
 ---
 title: The output digest is gone: a long result reaches the model as Claude Code shows it
-paths: plugin/hooks/bestpractice.ts, plugin/bin/claude-bp-mod, plugin/lib/claude_bestpractice/config.py, plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/hooks/vibecode-bestway.ts, plugin/bin/vbw-mod, plugin/lib/vibecode_bestway/config.py, plugin/lib/vibecode_bestway/migrate.py
 date: 2026-12-12
 supersedes: 0048, 0196
 ---

@@ -78,8 +78,8 @@ docs:
 # anchor check is what makes a rename fail loudly instead of leaving the layer
 # describing a symbol that no longer exists.
 knowledge:
-	@$(PY) plugin/bin/claude-bp-knowledge index >/dev/null
-	@$(PY) plugin/bin/claude-bp-knowledge validate
+	@$(PY) plugin/bin/vbw-knowledge index >/dev/null
+	@$(PY) plugin/bin/vbw-knowledge validate
 
 # The suite across shards, one per CPU (tools/run_tests.py): about two minutes on 24 threads where
 # one process took twenty (card 0142). A failing shard prints its unittest log, which names the test
@@ -171,7 +171,7 @@ test-mod:
 # v2.29.1 merged with three of its checks red and cut no tag; v2.29.0, which carried the same change,
 # failed earlier at the Python 3.9 setup and never reached the doctor (card 0117). `manifests` (~5s) is
 # here because it is the only typecheck of the hooks module (`claude plugin validate --strict`) and no
-# CI job has `claude`: #476 passed check-fast with a TS2367 in plugin/hooks/bestpractice.ts (card
+# CI job has `claude`: #476 passed check-fast with a TS2367 in plugin/hooks/vibecode-bestway.ts (card
 # 0123). Without `claude` on PATH it says "not checked" and passes, as `test-mod` does.
 # Held one at a time with every other heavy target of this tree (card 0185): a second check-fast, or a
 # `make replay` beside it, waits, then its replay and suite skip what this one passed.
@@ -206,7 +206,7 @@ refusals:
 # (RELEASING.md) run it whatever changed; with no origin/main it runs too. Both remember a pass by
 # the content of these paths here and on origin/main, and here `--once` skips a set already passed:
 # in the v2.29.6 push this target alone ran about ten minutes (card 0138).
-REPLAY_WHEN := plugin/bin/pre-tool plugin/lib/claude_bestpractice tools/replay.py \
+REPLAY_WHEN := plugin/bin/pre-tool plugin/lib/vibecode_bestway tools/replay.py \
 	tools/replay-accepted.json
 replay-if-gates:
 	@if git diff --quiet origin/main -- $(REPLAY_WHEN) 2>/dev/null; then \
@@ -223,7 +223,7 @@ checkup:
 	@$(PY) tools/checkup.py $(ARGS)
 
 doctor:
-	@$(PY) plugin/bin/claude-bp-doctor
+	@$(PY) plugin/bin/vbw-doctor
 
 lint:
 	@$(PY) -m compileall -q plugin/lib plugin/bin tests tools

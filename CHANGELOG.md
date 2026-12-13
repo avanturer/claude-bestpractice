@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.0.0
+
+- **The plugin, its marketplace and its repository are `vibecode-bestway`** (card 0319, decision 0209, on the founder's word): id `vibecode-bestway@vibecode-bestway` from `avanturer/vibecode-bestway`; `landing-not-slop@vibecode-bestway`; package `plugin/lib/vibecode_bestway`; hooks module `plugin/hooks/vibecode-bestway.ts`; agents and commands `vibecode-bestway:*`; commands `vbw` and `vbw-<x>` (with `.cmd` twins); environment `VIBECODE_BESTWAY_<X>` and `VBW_<X>`; the voice "vibecode-bestway: " and the inbox marker `[vbw]`. The marketplace's `renames` maps `claude-bestpractice` and `bestpractice` to `vibecode-bestway`. Plugin MCP tools are `mcp__plugin_vibecode-bestway_<server>__<tool>`: Claude Code keeps a plugin name's hyphen in a tool name (its own `mcp__plugin_claude-science_*` rules, 2.1.346).
+- Every old name is still read where state or habit carries it, from one module, `formerly.py`: each `claude-bp*` command runs as an alias of its `vbw*` namesake (gates that judge a command, `profile`, the ledger's card verbs, `claude-bp-ci` verbs and vouching, know both); an old `CLAUDE_BESTPRACTICE_<X>` / `CLAUDE_BP_<X>` switch holds when the new one is unset; `enabledPlugins` `false` under any id the plugin has had switches it off; the plugin's 3.x words ("claude-bestpractice: ", `[claude-bp]`, `[claude-bestpractice]`) are still known as its own; 3.x's auto-mode policy entries, quarantined hooks and lite's carried commits are still found. `tools/refusals.py` and `tools/checkup.py` read both voices.
+- How to move a 3.x machine: README, "From 3.x to 4.0".
+
 ## v3.8.5
 
 - A Codex escalation no longer refuses what the founder's word allowed (card 0292): PermissionRequest re-ran every refusal rule after PreToolUse, and the promotion and migration rules, which spend `+release` / `+migration` as they let a call through, found the word already spent and denied the call. The request now skips those two rules; PreToolUse judged that very call.

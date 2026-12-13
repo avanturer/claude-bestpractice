@@ -1,6 +1,6 @@
 ---
 title: A merge is finished by its result, not by its request
-paths: plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/lib/claude_bestpractice/pullrequest.py, plugin/hooks/hooks.json
+paths: plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/lib/vibecode_bestway/pullrequest.py, plugin/hooks/hooks.json
 date: 2026-10-16
 ---
 

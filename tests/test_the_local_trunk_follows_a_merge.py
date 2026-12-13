@@ -15,8 +15,8 @@ from __future__ import annotations
 
 from helpers import RepoCase, add_origin, another_clone, git, push_from, session_record_for, sid
 
-from claude_bestpractice import pullrequest, sessions
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import pullrequest, sessions
+from vibecode_bestway.gitctx import resolve
 
 
 class AMergeOnGitHub(RepoCase):

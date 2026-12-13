@@ -1,6 +1,6 @@
 ---
 title: A pass is written only by the process that ran the check, and `claude-bp-ci off` asks for the word in any line shape
-paths: plugin/lib/claude_bestpractice/ci.py,plugin/bin/claude-bp-ci
+paths: plugin/lib/vibecode_bestway/ci.py,plugin/bin/vbw-ci
 date: 2026-12-05
 ---
 

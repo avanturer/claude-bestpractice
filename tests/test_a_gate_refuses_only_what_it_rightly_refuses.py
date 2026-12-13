@@ -12,8 +12,8 @@ import os
 
 from helpers import RepoCase, session_record_for
 
-from claude_bestpractice import claude_process, hostos, migrate, sessions, store
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import claude_process, hostos, migrate, sessions, store
+from vibecode_bestway.gitctx import resolve
 
 
 class IsolatedCase(RepoCase):
@@ -101,12 +101,12 @@ class TestWhatTheCutGatesLeft(RepoCase):
         self.assertEqual((False, 2), (kept["route_search"], kept["subagent_fanout"]))
         self.assertFalse(kept["lint_on_edit"])
         self.assertIn("scoped rules", said)
-        from claude_bestpractice import config
+        from vibecode_bestway import config
         self.assertEqual([], config.load_checked(self.ctx())[1])
         self.assertEqual("", migrate._let_go_of_the_cut_gates(self.ctx()), "it runs once")
 
 
 def config_text(ctx) -> str:
-    from claude_bestpractice import config
+    from vibecode_bestway import config
 
     return config.config_path(ctx).read_text(encoding="utf-8")

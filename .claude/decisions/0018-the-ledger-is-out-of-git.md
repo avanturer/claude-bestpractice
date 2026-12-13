@@ -1,6 +1,6 @@
 ---
 title: The ledger lives in the main checkout and out of git
-paths: plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/plan.py
+paths: plugin/lib/vibecode_bestway/worktree.py, plugin/lib/vibecode_bestway/plan.py
 date: 2026-09-21
 ---
 

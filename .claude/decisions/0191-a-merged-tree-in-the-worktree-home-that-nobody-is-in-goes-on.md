@@ -1,6 +1,6 @@
 ---
 title: A merged tree in the worktree home that nobody is in goes on its own, its own ignored files salvaged first
-paths: plugin/lib/claude_bestpractice/worktree.py,plugin/bin/session-start,plugin/lib/claude_bestpractice/board.py
+paths: plugin/lib/vibecode_bestway/worktree.py,plugin/bin/session-start,plugin/lib/vibecode_bestway/board.py
 date: 2026-12-06
 ---
 

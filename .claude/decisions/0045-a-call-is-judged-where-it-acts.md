@@ -1,6 +1,6 @@
 ---
 title: A call is judged by the repository it acts on, not only where the shell stands
-paths: plugin/lib/claude_bestpractice/hookio.py, plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/bin/prompt-capture
+paths: plugin/lib/vibecode_bestway/hookio.py, plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/bin/prompt-capture
 date: 2026-10-18
 ---
 

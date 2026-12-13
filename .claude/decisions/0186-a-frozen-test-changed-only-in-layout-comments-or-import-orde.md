@@ -1,6 +1,6 @@
 ---
 title: A frozen test changed only in layout, comments or import order is frozen again after the code
-paths: plugin/lib/claude_bestpractice/freeze.py,plugin/agents/planner.md
+paths: plugin/lib/vibecode_bestway/freeze.py,plugin/agents/planner.md
 date: 2026-12-05
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: A finished tree removes itself, and what the plugin may not remove it names
-paths: plugin/lib/claude_bestpractice/worktree.py, plugin/bin/evidence-gate, plugin/bin/session-start
+paths: plugin/lib/vibecode_bestway/worktree.py, plugin/bin/evidence-gate, plugin/bin/session-start
 date: 2026-09-21
 ---
 

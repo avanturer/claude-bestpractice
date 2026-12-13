@@ -1,6 +1,6 @@
 """A defect report is sent only when the version that runs now has been seen to have it.
 
-One `claude-bp-report send` filed fifty issues at once (#313–#362). They had been held unsent
+One `vbw-report send` filed fifty issues at once (#313–#362). They had been held unsent
 for a month, captured on 2.2.0 to 2.14.3, and most were about defects that issues filed by hand
 had already had fixed. A report says what one version did; what still holds is seen again, and
 a sighting stamps the version it was seen on.
@@ -17,7 +17,7 @@ from unittest import mock
 
 from helpers import RepoCase, gate_module, stub_program
 
-from claude_bestpractice import __version__, defects, hostos, store
+from vibecode_bestway import __version__, defects, hostos, store
 
 
 class SeenOnVersionsCase(RepoCase):
@@ -61,7 +61,7 @@ class SeenOnVersionsCase(RepoCase):
 
     def report(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(self.plugin_bin / "claude-bp-report"), *args],
+            [sys.executable, str(self.plugin_bin / "vbw-report"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=60,
         )
 
@@ -148,7 +148,7 @@ class TestWhatIsFiledArrivesWhole(SeenOnVersionsCase):
     def test_a_title_cmd_exe_would_act_on_is_written_inert(self):
         """Quoted whole, with no `"` to end the quoting early, no `%` to expand and no newline
         to end the command: the `&` stays text."""
-        report = gate_module("claude-bp-report")
+        report = gate_module("vbw-report")
         line = report.for_cmd(["C:\\stubs\\gh.cmd", "issue", 'a "b" & calc %PATH%\nnext', "ends\\"])
         self.assertEqual('"C:\\stubs\\gh.cmd" "issue" "a \'b\' & calc \uff05PATH\uff05 next" "ends\\\\"',
                          line)
@@ -193,7 +193,7 @@ class TestNothingIsSentFromAVersionAReleasePassed(SeenOnVersionsCase):
 
     def test_a_newer_version_installed_on_disk_holds_too(self):
         self.captured("the evidence gate refused a turn whose suite had passed")
-        cache = Path(os.environ["HOME"]) / ".claude" / "plugins" / "cache" / "m" / "bestpractice"
+        cache = Path(os.environ["HOME"]) / ".claude" / "plugins" / "cache" / "m" / "vibecode-bestway"
         (cache / "99.1.0").mkdir(parents=True)
         self.addCleanup(hostos.remove_tree, cache.parent, ignore_errors=False)
         proc = self.report("send")

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import ci, config, founder, migrate, plan, store, worktree
+from vibecode_bestway import ci, config, founder, migrate, plan, store, worktree
 
 ECUP_LEDGER = {name: {"at": "2026-08-13T15:56:36Z", "detail": "", "revision": 1}
                for name in ("0001-task-paths", "0002-quarantine-unreadable", "0003-absorb-scratch-todos")}

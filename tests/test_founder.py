@@ -10,7 +10,7 @@ from pathlib import Path
 
 from helpers import queued, stamped, turn
 
-from claude_bestpractice import config, founder, hostos
+from vibecode_bestway import config, founder, hostos
 
 
 class TranscriptCase(unittest.TestCase):

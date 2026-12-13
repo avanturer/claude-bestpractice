@@ -1,5 +1,5 @@
 {
-  "modules": ["./bestpractice.ts"],
+  "modules": ["./vibecode-bestway.ts"],
   "hooks": {
     "Setup": [
       {
@@ -9,7 +9,7 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/setup\"",
             "timeout": 120,
             "once": true,
-            "statusMessage": "claude-bestpractice: deriving project knowledge"
+            "statusMessage": "vibecode-bestway: deriving project knowledge"
           }
         ]
       }
@@ -21,7 +21,7 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/worktree-create\"",
             "timeout": 60,
-            "statusMessage": "claude-bestpractice: provisioning worktree"
+            "statusMessage": "vibecode-bestway: provisioning worktree"
           }
         ]
       }
@@ -34,7 +34,7 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/session-start\"",
             "timeout": 30,
-            "statusMessage": "claude-bestpractice: session board"
+            "statusMessage": "vibecode-bestway: session board"
           }
         ]
       }
@@ -115,7 +115,7 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/checkpoint\"",
             "timeout": 60,
-            "statusMessage": "claude-bestpractice: checkpoint"
+            "statusMessage": "vibecode-bestway: checkpoint"
           }
         ]
       }
@@ -128,8 +128,8 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/evidence-gate-after-the-turn\"",
             "timeout": 3600,
             "asyncRewake": true,
-            "rewakeMessage": "claude-bestpractice checked the finished turn.",
-            "statusMessage": "claude-bestpractice: verifying"
+            "rewakeMessage": "vibecode-bestway checked the finished turn.",
+            "statusMessage": "vibecode-bestway: verifying"
           }
         ]
       }

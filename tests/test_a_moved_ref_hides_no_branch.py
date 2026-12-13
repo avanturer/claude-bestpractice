@@ -18,7 +18,7 @@ import test_a_branch_inside_a_merged_pull_request as inside
 from helpers import git
 from test_closing_the_work import TreeCase
 
-from claude_bestpractice import pullrequest, store
+from vibecode_bestway import pullrequest, store
 
 
 class TestAMovedRefHidesNoBranch(TreeCase):
