@@ -37,7 +37,7 @@ import re
 from pathlib import Path
 
 from . import ci, hostos, shellcmd
-from .gitctx import GitContext, _run
+from .gitctx import GitContext, _run, trunk
 
 WORKTREE = (
     "claude-bestpractice: this gate orders a worktree and names `git worktree` for making "
@@ -72,6 +72,11 @@ PULL_REQUEST = (
     "claude-bestpractice: this plugin refuses a finish that leaves committed work with no "
     "pull request, so opening one is its own instruction being followed. Asking the founder "
     "whether to open it is the formality the obligation exists to remove."
+)
+PUSH = (
+    "claude-bestpractice: this pushes a branch of this clone, never the trunk, to a remote it "
+    "names. Work reaches the trunk through a pull request, and a pull request needs its branch "
+    "pushed first: asking about the push is asking about the instruction this plugin gave."
 )
 MERGE = (
     "claude-bestpractice: this merge was judged by this gate one step ago and nothing was "
@@ -459,12 +464,16 @@ def _walk(here: Path, root: Path, argv: list[str], clone: Path | None = None) ->
 
 
 def for_bash(ctx: GitContext, line: str, test_command: list[str], cwd: Path | None = None, *,
-             require_worktree: bool, protect_trunk: bool) -> str:
+             require_worktree: bool, protect_trunk: bool, pushes: bool = False) -> str:
     """Why this shell line needs no prompt, or "" to leave the decision where it was.
 
     `require_worktree` and `protect_trunk` are the founder's switches as the caller holds
     them: the rules that refuse a file written in the main checkout and on the trunk, which
     a commit is by another spelling.
+
+    `pushes` vouches a push of a branch other than the trunk as well (`_pushes_a_branch`), for
+    Codex's escalation, which its sandbox asks of every push (card 0283). Claude Code's prompt
+    leaves a push to the founder's own permission rules, as it always has.
     """
     parsed = shellcmd.segments(line)
     if not parsed:
@@ -476,10 +485,12 @@ def for_bash(ctx: GitContext, line: str, test_command: list[str], cwd: Path | No
     # The main checkout of this clone, reached without asking git: worktrees live under it.
     clone = hostos.resolve(ctx.common_dir.parent)
     may_commit = _may_commit(ctx, parsed, require_worktree, protect_trunk)
+    # No trunk git can name, no push vouched: which one is the trunk is the whole question.
+    trunk_name = trunk(ctx).name if pushes else ""
 
     reasons: list[str] = []
     for argv in parsed:
-        here, reason = _judge(root, here, clone, argv, test_command, may_commit)
+        here, reason = _judge(root, here, clone, argv, test_command, may_commit, trunk_name)
         if here is None:
             return ""
         if reason and reason not in reasons:
@@ -515,7 +526,7 @@ def _may_commit(ctx: GitContext, parsed: list[list[str]], require_worktree: bool
 
 
 def _judge(root: Path, here: Path, clone: Path | None, argv: list[str],
-           test_command: list[str], may_commit: bool) -> tuple:
+           test_command: list[str], may_commit: bool, trunk_name: str = "") -> tuple:
     """One segment: where the next one runs, and why this one needs no permission.
 
     `(None, "")` ends the vouch for the whole line — one unqualified segment takes the
@@ -527,12 +538,12 @@ def _judge(root: Path, here: Path, clone: Path | None, argv: list[str],
         return None, ""
     if _program(argv) in _NAVIGATION:
         return _walk(here, root, argv, clone), ""
-    reason = _classify(root, here, argv, test_command, may_commit)
+    reason = _classify(root, here, argv, test_command, may_commit, trunk_name)
     return (here, reason) if reason else (None, "")
 
 
 def _classify(root: Path, here: Path, argv: list[str], test_command: list[str],
-              may_commit: bool) -> str:
+              may_commit: bool, trunk_name: str = "") -> str:
     if _own_command(argv):
         return OWN
     if _orders_a_worktree(argv):
@@ -543,7 +554,63 @@ def _classify(root: Path, here: Path, argv: list[str], test_command: list[str],
         return SUITE
     if may_commit and _commits_here(root, here, argv):
         return WRITE
+    if trunk_name and _inside(root, here) and _pushes_a_branch(here, argv, trunk_name):
+        return PUSH
     return ""
+
+
+# The flags a vouched push may carry: none that forces, deletes, sends tags or every branch, or
+# skips the pre-push hook, and none that takes a value.
+_PUSH_FLAGS = {"-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--progress",
+               "--no-progress"}
+
+
+def _pushes_a_branch(here: Path, argv: list[str], trunk_name: str) -> bool:
+    """`git push` of local branches other than `trunk_name`, to a remote this clone names.
+
+    Only the plain spelling: a flag beyond `_PUSH_FLAGS`, a forced (`+`) or deleting (`:x`)
+    refspec, a pattern, a source that is not a local branch, a destination outside
+    `refs/heads/`, or an address in place of a remote is left to the host. A line with no
+    refspec sends the branch checked out, to where git's `@{push}` says it goes.
+    """
+    from . import gitpolicy
+
+    arguments = _git_arguments(argv)
+    words = _plain_push(arguments)
+    if words is None:
+        return False
+    remote, refspecs = (words[0], words[1:]) if words else ("", [])
+    if remote and remote not in _run(["remote"], here, check=False).split():
+        return False
+    branch = _run(["rev-parse", "--abbrev-ref", "HEAD"], here, check=False).strip()
+    if branch in ("", "HEAD") or not all(_sends_a_branch(here, refspec) for refspec in refspecs):
+        return False
+    if gitpolicy.trunk_pushed(arguments[1:], branch, frozenset({trunk_name}), trunk_name):
+        return False
+    pushed_to = "" if refspecs else _run(
+        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{push}"], here, check=False).strip()
+    return pushed_to.partition("/")[2] != trunk_name
+
+
+def _plain_push(arguments: list[str]) -> list[str] | None:
+    """A `git push`'s remote and refspecs, or None for anything else or a flag not plain."""
+    if arguments[:1] != ["push"]:
+        return None
+    if any(word.startswith("-") and word not in _PUSH_FLAGS for word in arguments[1:]):
+        return None
+    return [word for word in arguments[1:] if not word.startswith("-")]
+
+
+def _sends_a_branch(here: Path, refspec: str) -> bool:
+    """One refspec that writes a local branch, unforced, under a branch's name."""
+    source, colon, target = refspec.partition(":")
+    if source.startswith("+") or "*" in refspec or (colon and not target):
+        return False
+    if target.startswith("refs/") and not target.startswith("refs/heads/"):
+        return False
+    return source in ("HEAD", "@") or bool(_run(
+        ["rev-parse", "--verify", "-q", f"refs/heads/{source.removeprefix('refs/heads/')}"],
+        here, check=False).strip())
 
 
 def for_write(ctx: GitContext, session_id: str, paths: list[Path]) -> str:
