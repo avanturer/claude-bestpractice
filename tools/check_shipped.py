@@ -131,6 +131,7 @@ def refusal(files: list[str], base: str, version: str) -> str:
         "  code while reporting itself up to date. Bump the version in:\n"
         f"    {VERSION_FILE}\n"
         "    plugin/.claude-plugin/plugin.json\n"
+        "    plugin/.codex-plugin/plugin.json\n"
         "    .claude-plugin/marketplace.json\n"
         "    README.md  (version badge)"
     )

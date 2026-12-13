@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -40,6 +41,28 @@ class TestCheckFastRunsTheManifestsCheck(unittest.TestCase):
             env={**os.environ, "PATH": path}, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, out.returncode, out.stdout + out.stderr)
         self.assertIn("not checked", out.stdout)
+
+    def test_a_codex_manifest_left_at_the_old_version_is_refused_with_no_claude_asked(self) -> None:
+        """Codex caches an install by its manifest's version (card 0273): a release that bumps
+        Claude Code's manifest alone never reaches Codex, and CI has no `claude` to ask."""
+        path = os.pathsep.join(
+            d for d in os.environ.get("PATH", "").split(os.pathsep)
+            if d and not (Path(d) / "claude").exists())
+        for codex_version, refused in (("1.0.0", True), ("1.1.0", False)):
+            with self.subTest(codex=codex_version), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "tools").mkdir()
+                shutil.copy(ROOT / "tools" / "check_manifests.py", root / "tools")
+                for host, version in ((".claude-plugin", "1.1.0"), (".codex-plugin", codex_version)):
+                    (root / "plugin" / host).mkdir(parents=True)
+                    (root / "plugin" / host / "plugin.json").write_text(
+                        f'{{"name": "bestpractice", "version": "{version}"}}', encoding="utf-8")
+                out = subprocess.run(
+                    [sys.executable, str(root / "tools" / "check_manifests.py")], cwd=tmp,
+                    env={**os.environ, "PATH": path}, capture_output=True, text=True, timeout=60)
+                self.assertEqual(int(refused), out.returncode, out.stdout + out.stderr)
+                if refused:
+                    self.assertIn(".codex-plugin/plugin.json", out.stderr)
 
 
 if __name__ == "__main__":
