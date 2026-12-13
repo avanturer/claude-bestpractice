@@ -2137,6 +2137,20 @@ def _drop_the_kept_outputs(ctx: GitContext) -> str:
     return f"removed the outputs the retired digest kept, in {gone} tree(s)" if gone else ""
 
 
+# Where the retired risky-path line kept, one file per tree, that the tree was told it.
+_RISKY_PATH_NOTES = "risky-writes"
+
+
+def _drop_the_risky_path_notes(ctx: GitContext) -> str:
+    """Tier B `risky-writes/`, which kept that a tree was told the planner goes first on a risky path,
+    removed: the line is gone and nothing reads it. Tier B only."""
+    notes = store.tier_b(ctx, _RISKY_PATH_NOTES)
+    if not hostos.is_dir(notes):
+        return ""
+    hostos.remove_tree(notes)
+    return "removed what the retired risky-path line kept"
+
+
 def _hide_the_checkpoints(ctx: GitContext) -> str:
     """Card 0131: the rule that keeps the compaction checkpoints out of `git status`, written into
     this clone's `.git/info/exclude` as `worktree.hide` writes it for a new clone. A git-dir
@@ -2386,6 +2400,7 @@ _REPAIRS = {
     "0084-take-out-the-sessions-the-checkups-left": (1, _take_out_the_sessions_the_checkups_left),
     "0085-keep-each-word-by-its-chat": (1, _keep_each_word_by_its_chat),
     "0086-drop-the-kept-outputs": (1, _drop_the_kept_outputs),
+    "0087-drop-the-risky-path-notes": (1, _drop_the_risky_path_notes),
 }
 
 

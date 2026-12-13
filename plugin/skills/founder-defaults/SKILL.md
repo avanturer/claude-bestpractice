@@ -101,8 +101,7 @@ A push and `gh pr create` are awaited in the script that runs them **[advisory]*
 Enforced: at merge, a diff past ~100 lines of logic, on a risky path, or changing a test the
 trunk had, a frozen test or a runner's section needs an
 `independent-reviewer` started on it as it stands, and its blocking verdict holds the merge
-until a clean one, new code, or the founder's `+merge`. Advisory, and refused nowhere: the planner before code. A first write to a risky
-path in a tree with no tests frozen is told so once.
+until a clean one, new code, or the founder's `+merge`. Advisory, and refused nowhere: the planner before code.
 
 - **Who writes what** **[advisory]**: work on the same card goes on in the agent that did it,
   through `SendMessage`; a different card gets a new agent, however related. Review is the
@@ -143,8 +142,8 @@ path in a tree with no tests frozen is told so once.
     - `bestpractice:independent-reviewer` (Opus, high) — after the merge, one background round on
       the merged diff once a change alters behaviour, against the spec, never shown the
       implementer's report; on a risky path that same round reads with the security and data lens.
-      Again only after a blocking finding; the first clean verdict ends it. The planner's tests or a
-      plan only when the founder asks, two rounds at most. Merge the implementer's branch into your
+      Again only after a blocking finding; the first clean verdict ends it. Two rounds at most; the
+      planner's tests or a plan only when the founder asks. Merge the implementer's branch into your
       tree before sending one: it reviews that tree's diff. Its verdict names the diff id, never a
       commit sha: `claude-bp diff-id` prints it.
     - `bestpractice:implementer` (Opus, high) — the code those frozen tests ask for, checked by

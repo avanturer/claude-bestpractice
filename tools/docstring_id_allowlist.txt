@@ -18,7 +18,7 @@ plugin/bin/claude-bp-statusline 1
 plugin/bin/evidence-gate 71
 plugin/bin/evidence-gate-after-the-turn 3
 plugin/bin/pr-opened 17
-plugin/bin/pre-tool 131
+plugin/bin/pre-tool 129
 plugin/bin/prompt-capture 17
 plugin/bin/session-start 36
 plugin/bin/setup 3
@@ -38,7 +38,7 @@ plugin/lib/claude_bestpractice/discipline.py 4
 plugin/lib/claude_bestpractice/editcheck.py 2
 plugin/lib/claude_bestpractice/evidence.py 86
 plugin/lib/claude_bestpractice/founder.py 35
-plugin/lib/claude_bestpractice/freeze.py 12
+plugin/lib/claude_bestpractice/freeze.py 10
 plugin/lib/claude_bestpractice/gitctx.py 17
 plugin/lib/claude_bestpractice/gitpolicy.py 35
 plugin/lib/claude_bestpractice/globalsettings.py 1

@@ -2198,8 +2198,6 @@ class Call:
         self.pr_vouch = ""
         # The tree and record of a merge the merge gate let through, whose lane is taken last.
         self.merge_lane = None
-        # What a write to a risky path with nothing frozen is told, once the call goes (#428).
-        self.risk_noted = ""
         # What else the session is told once the call goes, one line each: the card claimed for it
         # (decision 0145) and the scoped rules a new file is governed by.
         self.noted: list[str] = []
@@ -2238,7 +2236,7 @@ def judge(heard: hookio.HookEvent, rules, said: "Call | None" = None) -> "Call":
     # What it keeps — the secret scan, the plugin's state, the cards — runs as under full.
     call = Call(event, ctx, cfg, config.profile(ctx) == config.LITE)
     if said is not None:
-        call.noted, call.risk_noted = list(said.noted), said.risk_noted
+        call.noted = list(said.noted)
     if event.event_name == PERMISSION_REQUEST:
         answer_the_escalation(call)
     # In order; the rule that decides ends the process, and the last one always decides.
@@ -3335,14 +3333,11 @@ def the_plugins_state_named(call: Call) -> None:
         )
 
 
-def risky_or_protected_paths(call: Call) -> None:
+def protected_paths(call: Call) -> None:
     ctx, rec, absolute, writing_now = call.ctx, call.rec, call.absolute, call.writing_now
     if not call.may_write:
         return
-    # A risky path written with nothing frozen: said once per tree, refused never (#428). A
-    # frozen test is not refused here: the merge asks a review of a change to it (decision 0165).
-    call.risk_noted = freeze.unplanned_risk(ctx, writing_now) or call.risk_noted
-
+    # A frozen test is not refused here: the merge asks a review of a change to it (decision 0165).
     protected = [rel for rel in writing_now if _protected_state(rel)]
     protected += _founders_state(ctx, absolute)
     if protected:
@@ -3542,7 +3537,7 @@ def claim_and_note(call: Call) -> None:
 
 def vouch_and_say(call: Call) -> None:
     ctx, event, ti, cfg, lite = call.ctx, call.event, call.ti, call.cfg, call.lite
-    session_cwd, absolute, risk_noted = call.session_cwd, call.absolute, call.risk_noted
+    session_cwd, absolute = call.session_cwd, call.absolute
     noted = call.noted
     # Last, and only here: `allow_tool` ends the permission pipeline, so an earlier vouch would
     # skip this gate's own refusals (credential scan, leases, protected state). Here all of them
@@ -3558,10 +3553,7 @@ def vouch_and_say(call: Call) -> None:
     # Second, never first: a pull request call that any gate above refused never reaches
     # this line, and one that reached it has been judged rather than merely tolerated.
     vouched = "" if lite else vouched or call.pr_vouch
-    # Said only here, once every gate has let the write through: one refused was told nothing.
-    if risk_noted:
-        freeze.advised(ctx)
-    context = "\n".join([risk_noted, *noted] if risk_noted else noted)
+    context = "\n".join(noted)
     told = _told_its_session(call)
     # Never in a server's place: its own tools keep the prompt the founder set for them.
     if vouched and not event.raw.get(servers.SERVED_BY):
@@ -3620,7 +3612,7 @@ RULES = (
     the_push_gates_verbs,
     the_plugins_state,
     the_plugins_state_named,
-    risky_or_protected_paths,
+    protected_paths,
     credentials,
     owed_a_card,
     a_second_ledger,
