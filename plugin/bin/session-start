@@ -423,7 +423,7 @@ def _worktree_line(ctx: GitContext, cfg, session_id: str = "", source: str = "")
     )
 
 
-# Codex has no output styles (card 0282): the Orchestrator's body leads a Codex main session's start.
+# Codex has no output styles: the Orchestrator's body leads a Codex main session's start.
 STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator.md"
 # What the style names that Codex spells otherwise: its agent roles, its agent tools, no LSP, no
 # EnterWorktree, no language setting. Constant: it is said outside the fence.
@@ -455,7 +455,7 @@ def _updates(ctx) -> list[str]:
     """What the last updates brought, each said once, and the next ones set off in processes nobody
     waits on. The plugin brings its own update to disk at most every six hours (decision 0102),
     from every place a plugin installed for this project may have been installed from; and goes
-    into Codex where codex is on this machine, trusted there, once per version (card 0285)."""
+    into Codex where codex is on this machine, trusted there, once per version."""
     lines = []
     with contextlib.suppress(Exception):
         lines.append(selfupdate.line())
@@ -465,6 +465,12 @@ def _updates(ctx) -> list[str]:
         lines.append(codexinstall.line())
         codexinstall.start([ctx.worktree_root, worktree.main_checkout(ctx)])
     return lines
+
+
+def _limits_line(ctx, event) -> str:
+    """The account's limits, a Codex rollout's kept first."""
+    limits.record_under_codex(ctx, event.transcript_path)
+    return limits.line(ctx)
 
 
 def main() -> None:
@@ -614,7 +620,7 @@ def main() -> None:
     with contextlib.suppress(Exception):
         worktree.put_away_soon(ctx)
     housekeeping += [_stranded_line(ctx), _unfinished_line(ctx, cfg),
-                     limits.line(ctx), _knowledge_line(ctx), _stale_rules_line(ctx),
+                     _limits_line(ctx, event), _knowledge_line(ctx), _stale_rules_line(ctx),
                      knowledge.rules_growth(ctx)]
     board.keep_for_status(ctx, housekeeping)
 

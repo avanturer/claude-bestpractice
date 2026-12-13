@@ -472,7 +472,7 @@ def for_bash(ctx: GitContext, line: str, test_command: list[str], cwd: Path | No
     a commit is by another spelling.
 
     `pushes` vouches a push of a branch other than the trunk as well (`_pushes_a_branch`), for
-    Codex's escalation, which its sandbox asks of every push (card 0283). Claude Code's prompt
+    Codex's escalation, which its sandbox asks of every push. Claude Code's prompt
     leaves a push to the founder's own permission rules, as it always has.
     """
     parsed = shellcmd.segments(line)

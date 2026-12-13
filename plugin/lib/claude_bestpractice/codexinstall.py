@@ -1,4 +1,4 @@
-"""The plugin goes into Codex, and stays there, with no click (card 0285, decision 0206 D3, D4).
+"""The plugin goes into Codex, and stays there, with no click.
 
 Codex installs a plugin from a marketplace and runs its hooks only once they are trusted; it reads
 agent roles only from `<CODEX_HOME>/agents/*.toml`, and its approval settings only from
@@ -23,11 +23,10 @@ Triggers: `install.sh` and `install.ps1` run `claude-bp codex install` where cod
 session start of either host calls `start`, which runs `sync` in a process nobody waits on, at
 most once per plugin version (a run that ended failed again at the next start, one still running or
 killed after `RETRY`), only from a copy a CLI installed, never after `remove`. The self-update
-(card 0279) calls `update`: where the plugin went into Codex, `codex plugin marketplace upgrade`
-fetches the marketplace again before `plugin add`, and the trust follows in the same run, since any
-byte changed in the plugin leaves every hook of it "modified" and skipped until trusted again. A
-running Codex thread keeps the version it loaded (no handover under Codex: it trusts by hash); the
-next one loads the new version, already trusted. `claude-bp codex install|remove|status`.
+calls `update`: where the plugin went into Codex, `codex plugin marketplace upgrade` fetches the
+marketplace again before `plugin add`, and the trust follows in the same run, since any byte changed
+leaves every hook "modified" and skipped until trusted again. A running Codex thread keeps the
+version it loaded (no handover: Codex trusts by hash); the next one loads the new one, trusted.
 """
 
 from __future__ import annotations
@@ -424,7 +423,7 @@ def run(repos: list[Path], home: Path | None = None, origin: str | None = None,
 
 
 def update(repos: list[Path], home: Path | None = None) -> dict | None:
-    """The self-update's step for Codex (card 0279): where a run put the plugin into Codex and no
+    """The self-update's step for Codex: where a run put the plugin into Codex and no
     `remove` took it out, claim a run as `due` does and make it with `upgrade`: the marketplace
     fetched again, the version it now holds added, its hooks trusted. None where nothing ran."""
     if os.environ.get(NO_CODEX_INSTALL) == "1" or not codextrust.find(home):

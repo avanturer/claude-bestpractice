@@ -8,7 +8,7 @@ No project rules (card 0223, decision 0194): every agent but the built-in Explor
 inherits them from Claude Code, and the session that starts an Explore or a Plan has them.
 Under the lite profile the built-in Explore and Plan are not given the founder's words either.
 
-Under Codex (card 0286) it is also where an agent's tree is made, Codex having no WorktreeCreate,
+Under Codex it is also where an agent's tree is made, Codex having no WorktreeCreate,
 and it answers SubagentStop: a reviewer's verdict recorded, the agent's spent tree put away.
 
 Fails open: a subagent starting without a brief is worse than one that never starts.

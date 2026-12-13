@@ -257,7 +257,7 @@ def _pid_proves_life(rec: SessionRecord) -> bool:
 
 def _codex_runs(rec: SessionRecord) -> bool:
     """Is this Codex chat running? No `SessionEnd` since its last hook, and its app still running
-    with its start time, or its rollout written within the dead ceiling (card 0281).
+    with its start time, or its rollout written within the dead ceiling.
 
     The app proves only that the app runs, so a `SessionEnd` outranks it, and a resume (any hook
     after it) outranks the `SessionEnd`. The last hook stands in for a rollout this machine

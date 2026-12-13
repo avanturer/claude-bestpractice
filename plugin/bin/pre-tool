@@ -2157,7 +2157,7 @@ def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
 
 def line_writes(event: hookio.HookEvent, cwd: Path) -> tuple[list[Path], str]:
     """`bash_writes` for the shell this line runs in: under Codex on Windows that is PowerShell
-    5.1 (card 0275), whose writes a POSIX reading does not see."""
+    5.1, whose writes a POSIX reading does not see."""
     command = str(event.tool_input.get("command", ""))
     if hookio.codex() and pwsh.speaks(event.cwd, event.transcript_path):
         return pwsh.writes(command, cwd, _resolve)
@@ -2204,6 +2204,11 @@ class Call:
         self.to_claim: list[str] | None = None
         # Why Codex's escalation of this call is approved (`answer_the_request`), "" to leave it.
         self.escalation = ""
+        # The shell line as the rules reading git's own arguments read it: POSIX words, which a
+        # PowerShell line under Codex on Windows is put into (`pwsh.as_posix`).
+        self.line = str(self.ti.get("command", ""))
+        if hookio.codex() and event.tool_name == "Bash" and pwsh.speaks(event.cwd, event.transcript_path):
+            self.line = pwsh.as_posix(self.line)
 
 
 def main() -> None:
@@ -2211,8 +2216,7 @@ def main() -> None:
     # A server's tool that writes files is judged as the write it is (decision 0060).
     heard = hookio.HookEvent(servers.as_a_write(heard.raw) or heard.raw)
     # Codex's `apply_patch` is one call writing every file of its patch: each is judged as Claude
-    # Code's write of it, the first refused refuses the call, and the last gives its one answer
-    # (card 0274).
+    # Code's write of it, the first refused refuses the call, and the last gives its one answer.
     *earlier, last = [hookio.HookEvent(raw) for raw in patch.as_writes(heard.raw) or [heard.raw]]
     said: Call | None = None
     for write in earlier:
@@ -2425,7 +2429,7 @@ def _git_writes_in(command: str, cwd: Path) -> list[Path]:
 
 
 def an_agents_writes(call: Call) -> None:
-    """Card 0286: Codex holds no agent to its TOML's `sandbox_mode` (measured) and makes no tree for
+    """Codex holds no agent to its TOML's `sandbox_mode` (measured) and makes no tree for
     one, so the plugin does. A read-only role (`subagents.writes_nothing`) is refused every write; an
     agent SubagentStart made a tree for is refused a write in any repository outside that tree.
     Writes as the rules below read them, and the trees a git line changes: `git commit` run in the
@@ -2788,12 +2792,12 @@ def _moved_home_first(call: Call, target: Path | None) -> None:
 
 
 def staging_others_work(call: Call) -> None:
-    ctx, event, ti, rec = call.ctx, call.event, call.ti, call.rec
+    ctx, event, rec = call.ctx, call.event, call.rec
     # A shared checkout turns `git add -A` into one session committing another's
     # half-finished work. Only ever raised over paths the coordination layer can NAME as
     # somebody else's, so the ordinary `git add -A` in a tree of one session's own — which
     # is what this plugin sends every session into — never meets it (#220).
-    if event.tool_name == "Bash" and gitpolicy.stages(str(ti.get("command", ""))):
+    if event.tool_name == "Bash" and gitpolicy.stages(call.line):
         # Asked of the tree the COMMAND will run in, the one this plugin sent the session into, not the
         # shared checkout it may work from. What the line stages is git's own answer
         # (`git add --dry-run`, card 0045); a path of somebody else's named word for word is the
@@ -2801,7 +2805,7 @@ def staging_others_work(call: Call) -> None:
         tree_ctx = worktree.working_context(ctx, event.session_id)
         foreign, mine = gitpolicy.whose_work_is_in_the_way(tree_ctx, rec.session_id)
         if foreign:
-            foreign = _named_or_left_unstaged(str(ti.get("command", "")), tree_ctx, foreign)
+            foreign = _named_or_left_unstaged(call.line, tree_ctx, foreign)
         if foreign:
             deny(ctx, rec, _staging_refusal(foreign, mine))
 
@@ -2938,7 +2942,7 @@ def writes_into_other_trees(call: Call) -> None:
 
 
 def removing_a_tree(call: Call) -> None:
-    ctx, event, ti, rec = call.ctx, call.event, call.ti, call.rec
+    ctx, event, rec = call.ctx, call.event, call.rec
     session_cwd = call.session_cwd
     # Removing the tree the session stands in strands its shell, and Claude Code then refuses
     # every git call, so the branch, database and merged siblings stay (#224). Not refused
@@ -2949,7 +2953,7 @@ def removing_a_tree(call: Call) -> None:
     # The tree this plugin made for the session, or the one it made by hand and stands in
     # alone: removed from inside, either strands it there (#271). Asked only of a tree
     # the line removes, because who stands where is a read of every session's record.
-    command_line = str(ti.get("command", ""))
+    command_line = call.line
     removals = worktree_removals(command_line, session_cwd)
     _kept_from_removal(call, removals)
     own = next((hostos.resolve(path) for path in removals
@@ -2958,7 +2962,7 @@ def removing_a_tree(call: Call) -> None:
     # turn: done here, the removal would go before the rest, and the rest would never run.
     # Refused only where a process still runs in the tree, which is this shell when it
     # stands there (decision 0145); 40 of 46 refusals of such lines stood nowhere near it.
-    if own is not None and not _removal_alone(str(ti.get("command", ""))):
+    if own is not None and not _removal_alone(command_line):
         if _within_dir(gitpolicy.final_directory(command_line, session_cwd) or session_cwd, own):
             deny(
                 ctx, rec,
@@ -3003,7 +3007,7 @@ def _kept_from_removal(call: Call, removals: list[Path]) -> None:
 
 
 def _removed_from_the_main_checkout(call: Call, own: Path) -> None:
-    ctx, ti, rec = call.ctx, call.ti, call.rec
+    ctx, rec = call.ctx, call.rec
     released = None
     # Before the removal, never after: when the session stands in the tree it is
     # removing, that tree IS `ctx`, and every git call takes it as a working
@@ -3017,7 +3021,7 @@ def _removed_from_the_main_checkout(call: Call, own: Path) -> None:
         # `--force` only where the session typed it: it is the session's own act
         # being carried out somewhere it survives, not a judgement this gate makes
         # about whose work may be discarded.
-        forced = _forced_removal(str(ti.get("command", "")))
+        forced = _forced_removal(call.line)
         released = worktree.release_now(ctx, own, force=forced, kept=kept)
     except Exception:  # noqa: BLE001 - a refusal is better than a crashing gate
         released = None
@@ -3057,7 +3061,7 @@ def _removed_from_the_main_checkout(call: Call, own: Path) -> None:
 
 
 def git_in_other_trees(call: Call) -> None:
-    ctx, event, ti, rec, cfg = call.ctx, call.event, call.ti, call.rec, call.cfg
+    ctx, event, rec, cfg = call.ctx, call.event, call.rec, call.cfg
     session_cwd = call.session_cwd
     # Kept out of `absolute` on purpose, so these never reach the worktree and trunk rules below:
     # `git switch -c` RESOLVES a trunk violation. Pointed at somebody else's tree is the only thing
@@ -3066,7 +3070,7 @@ def git_in_other_trees(call: Call) -> None:
     # inside it first is the only order that gives consistent advice (decision 0017).
     if cfg.require_worktree and event.tool_name == "Bash":
         main_checkout = hostos.resolve(ctx.common_dir.parent)
-        command = str(ti.get("command", ""))
+        command = call.line
         unforced = unforced_removals(command, session_cwd)
         for path, fast_forward in git_tree_targets(command, session_cwd):
             try:
@@ -3099,12 +3103,12 @@ def _anothers_to_keep(call: Call, path: Path, fast_forward: bool, owner, main_ch
 
 
 def stash_of_another_tree(call: Call) -> None:
-    ctx, event, ti, rec = call.ctx, call.event, call.ti, call.rec
+    ctx, event, rec = call.ctx, call.event, call.rec
     session_cwd = call.session_cwd
     # In the session's own tree too: the stash list is the clone's, and its top entry is
     # whichever tree stashed last.
     if event.tool_name == "Bash":
-        for tree, args in stash_takings(str(ti.get("command", "")), session_cwd):
+        for tree, args in stash_takings(call.line, session_cwd):
             taken = gitpolicy.foreign_stash(tree, args)
             if taken is not None:
                 deny(ctx, rec, gitpolicy.stash_refusal(args[0], *taken))
@@ -3558,7 +3562,7 @@ def _told_its_session(call: Call) -> dict | None:
     runs for (`hookio.told_its_session`); None for every other call, and under Claude Code.
 
     Codex puts no session on a shell call's environment, so a card `claude-bp-plan` filed there
-    was nobody's, and a claim stood for no session the board knows (card 0281).
+    was nobody's, and a claim stood for no session the board knows.
     """
     line = str(call.ti.get("command", ""))
     harness = call.event.harness_id
@@ -3614,8 +3618,8 @@ ONCE_A_CALL = (count_the_call, vouch_and_say)
 
 
 # Codex asks its PermissionRequest hooks before its reviewer whenever the sandbox holds a shell call
-# back, and a hook's allow approves the call outright (codex-rs/core/src/tools/approvals.rs; card
-# 0283, card 0270 D4). The call has been through PreToolUse already: what that counted, claimed and
+# back, and a hook's allow approves the call outright (codex-rs/core/src/tools/approvals.rs).
+# The call has been through PreToolUse already: what that counted, claimed and
 # said is not done twice, and the answer is the request's own.
 PERMISSION_REQUEST = "PermissionRequest"
 
@@ -3654,10 +3658,10 @@ def answer_the_escalation(call: Call) -> None:
             raise
         refusal = _refusal_in(said.getvalue())
         if refusal:
-            _decide("deny", refusal)
+            hookio.answer_the_permission_request("deny", refusal)
         raise SystemExit(0) from None
     if call.escalation:
-        _decide("allow")
+        hookio.answer_the_permission_request("allow")
     raise SystemExit(0)
 
 
@@ -3671,14 +3675,6 @@ def _refusal_in(stdout: str) -> str:
     if isinstance(specific, dict) and specific.get("permissionDecision") == "deny":
         return str(specific.get("permissionDecisionReason") or "").strip()
     return ""
-
-
-def _decide(behavior: str, message: str = "") -> None:
-    decision = {"behavior": behavior, **({"message": message} if message else {})}
-    sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": PERMISSION_REQUEST,
-                                                        "decision": decision}}))
-    sys.stdout.flush()
-    raise SystemExit(0)
 
 
 if __name__ == "__main__":

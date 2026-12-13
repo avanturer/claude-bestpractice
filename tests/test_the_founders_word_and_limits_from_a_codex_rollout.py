@@ -14,17 +14,21 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from datetime import datetime, timezone
 from unittest import mock
 
-from helpers import REPO_ROOT, RepoCase
+from helpers import BIN, REPO_ROOT, RepoCase
 
-from claude_bestpractice import config, founder, hookio, hostos, limits, verbatim
+from claude_bestpractice import config, founder, hookio, hostos, limits, store, verbatim
 
-ROLLOUT = REPO_ROOT / "tests" / "fixtures" / "codex" / "rollout.jsonl"
+FIXTURES = REPO_ROOT / "tests" / "fixtures" / "codex"
+ROLLOUT = FIXTURES / "rollout.jsonl"
 FOUNDERS = "Do these steps in order, briefly."
 
 
@@ -120,6 +124,34 @@ class TestTheFoundersWordInARollout(RolloutCase):
             moments = founder.interjected(self.write(rows))
         self.assertEqual([founder.moment(later["timestamp"])], moments)
 
+    def test_a_message_typed_while_the_stop_gate_holds_the_turn_is_heard(self):
+        path = self.write(self.entries)
+        with under_codex():
+            listening = founder.Listener(path)
+            self.assertFalse(listening.heard())
+            self.append(says(self.typed, "стоп, не то"))
+            self.assertTrue(listening.heard(), "the Stop gate went on past the founder's message")
+
+    def test_what_the_rollout_files_besides_a_typed_message_is_not_heard(self):
+        environment = next(e for e in self.entries if e["type"] == "response_item"
+                           and e["payload"].get("role") == "user")
+        agent = next(e for e in self.entries if e["type"] == "event_msg"
+                     and e["payload"].get("type") == "item_completed"
+                     and e["payload"]["item"]["type"] == "AgentMessage")
+        path = self.write(self.entries)
+        with under_codex():
+            listening = founder.Listener(path)
+            self.append(says(environment, "<environment_context>stop</environment_context>"),
+                        says(agent, "stop"))
+            self.assertFalse(listening.heard())
+
+    def append(self, *rows: dict) -> None:
+        """`rows` written at the rollout's end, stamped now, as Codex files what happens next."""
+        now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        with self.path.open("a", encoding="utf-8") as handle:
+            for row in rows:
+                handle.write(json.dumps({**row, "timestamp": now}, ensure_ascii=False) + "\n")
+
     def test_what_the_founder_typed_is_every_message_read_back(self):
         with under_codex():
             self.assertEqual([self.typed["payload"]["item"]["content"][0]["text"].rstrip("\r\n")],
@@ -171,6 +203,20 @@ class TestTheLimitsOfACodexRollout(RepoCase):
         with under_codex():
             limits.record_rollout(self.ctx(), str(ROLLOUT))
             self.assertIn("week 0%", limits.line(self.ctx()))
+
+    def test_a_codex_chats_start_and_message_keep_its_limits(self):
+        for gate, fixture in (("session-start", "SessionStart.json"),
+                              ("prompt-capture", "UserPromptSubmit.json")):
+            with self.subTest(gate=gate):
+                payload = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
+                payload.update(cwd=str(self.repo), transcript_path=self.rollout(*[(37.0, 64.0)] * 4))
+                proc = subprocess.run([sys.executable, str(BIN / gate), "--host=codex"],
+                                      input=json.dumps(payload), capture_output=True, text=True,
+                                      cwd=str(self.repo), timeout=180, check=False)
+                self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+                with under_codex():
+                    self.assertIn("5h 37%", limits.line(self.ctx()))
+                store.tier_b(self.ctx(), limits.CODEX_FILE).unlink()
 
     def test_codexs_account_is_not_shown_as_claude_codes(self):
         with under_codex():

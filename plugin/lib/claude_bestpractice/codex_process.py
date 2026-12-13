@@ -8,7 +8,7 @@ start time, so a pid handed to another process later is not taken for it.
 
 It proves the app runs, not the chat: one app-server serves many threads, and a thread closed
 in a running app leaves its owner standing. `sessions` reads it beside `SessionEnd` and the
-rollout's last write for that reason (card 0281).
+rollout's last write for that reason.
 """
 
 from __future__ import annotations

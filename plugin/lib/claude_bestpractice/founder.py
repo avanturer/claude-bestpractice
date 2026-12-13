@@ -955,6 +955,9 @@ class Listener:
     After the turn (`after_the_turn`) the session counts as well. There the founder's message
     reaches an idle session as a turn of its own rather than a queued one, and a session woken
     by anything else, a task's notification among them, is at work in the tree the run judges.
+
+    Under Codex the transcript is the thread's rollout, and a message the founder typed is a
+    `UserMessage` it files after the listener was made (`rollout.typed`).
     """
 
     def __init__(self, transcript_path: str, after_the_turn: bool = False) -> None:
@@ -991,6 +994,8 @@ class Listener:
         return self._heard
 
     def _spoken(self, line: bytes) -> bool:
+        if _codex():
+            return rollout.typed(line) is not None
         if _QUEUED_BY_SOMEONE in line:
             return _queued_by_the_founder(line)
         return self._after_the_turn and _the_session_went_on(line, self._since)

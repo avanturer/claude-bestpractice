@@ -19,6 +19,7 @@ something long instead of dying in the middle of it.
 
 from __future__ import annotations
 
+import contextlib
 import shlex
 import time
 from pathlib import Path
@@ -65,6 +66,16 @@ def record_rollout(ctx: GitContext, transcript_path: str) -> dict:
     from . import founder, rollout
 
     return record(ctx, rollout.rate_limits(founder.lines(transcript_path)), CODEX_FILE)
+
+
+def record_under_codex(ctx: GitContext, transcript_path: str) -> None:
+    """Under Codex, which hands no status line its rate limits, `record_rollout`; nothing under
+    Claude Code. Never raises: a hook goes on without the numbers."""
+    from . import hookio
+
+    if hookio.codex():
+        with contextlib.suppress(Exception):
+            record_rollout(ctx, transcript_path)
 
 
 def _file() -> str:

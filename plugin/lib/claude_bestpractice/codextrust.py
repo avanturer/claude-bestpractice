@@ -1,8 +1,8 @@
-"""Codex runs a plugin's hooks only once they are trusted, and the founder clicks nothing (card 0278).
+"""Codex runs a plugin's hooks only once they are trusted, and the founder clicks nothing.
 
 Codex 0.177 skips every plugin hook until its key is trusted at the hash of its current bytes,
 and every hook of a project it does not trust. Trust written by hand into `config.toml` does not
-take for plugin hooks (measured: the server also stores a `trusted_content_hash` only it
+take for plugin hooks (measured: the server also stores a trusted content hash only it
 computes), so this asks Codex itself, through `codex app-server --listen stdio://` and its
 JSON-RPC lines, as its own settings screen does:
 
@@ -17,7 +17,7 @@ Only keys that start `bestpractice@claude-bestpractice:` are touched: another pl
 the founder's own, are the founder's call. Writes come after every read, hooks before projects, so
 a codex that is missing, does not answer within `CALL_TIMEOUT`, or refuses a read leaves the
 config as it was; `said` tells what was done and what was not. Which repositories to trust and
-when to run is the installer's (card 0285) and the self-update's (card 0279).
+when to run is the installer's and the self-update's.
 """
 
 from __future__ import annotations

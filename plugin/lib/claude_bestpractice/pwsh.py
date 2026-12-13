@@ -1,4 +1,4 @@
-"""Where a PowerShell line writes, and the words it writes there (card 0275, decision 0206 D10).
+"""Where a PowerShell line writes, and the words it writes there.
 
 Codex on Windows runs every shell call in Windows PowerShell 5.1 (measured on Codex 0.177.4): the
 `command` of its `Bash` call is PowerShell, which `pre-tool`'s POSIX reading cannot see a write in.
@@ -7,11 +7,14 @@ removes, copies or moves onto, and the part of its text that lands in a file, fo
 
 Not a PowerShell interpreter. A path it cannot read (a variable, a subexpression, a provider such as
 `Env:`) is a write it does not claim, as `bash_writes` does with a `$VAR` the line did not set.
+The rules that read a command's own arguments (git's verbs, the trees it is pointed at, what it
+stages) read the line through `as_posix`, the same words put as a POSIX shell would hand them.
 """
 
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -126,6 +129,30 @@ def writes(command: str, cwd: Path | None,
                 start, end = pipeline[0].words[0].start, cmd.words[-1].end
                 written[start:end] = command[start:end]
     return out, "".join(written)
+
+
+def as_posix(command: str) -> str:
+    """The line's commands as a POSIX shell would hand them over: each word as PowerShell hands it,
+    quoted; a directory change as `cd`; statements joined by `;`, a pipeline's commands by `|`.
+    A command holding a word only PowerShell knows is left out, and every redirection: what this
+    cannot read it claims nothing of."""
+    statements: list[str] = []
+    for pipeline in _statements(command):
+        commands = [posix for posix in map(_as_posix_command, pipeline) if posix]
+        if commands:
+            statements.append(" | ".join(commands))
+    return "; ".join(statements)
+
+
+def _as_posix_command(cmd: _Command) -> str:
+    words = _redirections(_past_the_call(cmd.words))[0]
+    if not words or any(word.value is None for word in words):
+        return ""
+    name = _command_name(words)
+    argv = [name or str(words[0].value)] + [str(word.value) for word in words[1:]]
+    if name in _MOVES_HERE:
+        argv = ["cd"] + [str(word.value) for word in words[1:] if not _parameter(word)[0]]
+    return " ".join(shlex.quote(arg.replace("\\", "/")) for arg in argv)
 
 
 def _placed(here: Path | None, raw: str | None, resolve) -> Path | None:

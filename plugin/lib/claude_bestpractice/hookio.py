@@ -78,7 +78,7 @@ PROVENANCE = "[claude-bestpractice — automated, generated from repository stat
 BLOCK = 2
 OK = 0
 
-# The host, said by a flag and never guessed (decision 0206): every command of `hooks/codex.json`
+# The host, said by a flag and never guessed: every command of `hooks/codex.json`
 # ends with it and `hooks/hooks.json` never carries it, so a gate without it answers Claude Code
 # byte for byte as it always has. Read once, here, as this module loads, and taken out of `argv`
 # before a gate reads its own flags (`evidence-gate --after-the-turn`). `quick` and `upgrade` run
@@ -265,7 +265,7 @@ class HookEvent:
     @property
     def harness_id(self) -> str:
         """The id the harness gave the chat, before its tree qualifies it (`session_id`). Under
-        Codex an agent's own id (card 0286): its events carry the chat's `session_id`, and composed
+        Codex an agent's own id: its events carry the chat's `session_id`, and composed
         from that in the agent's tree it held the chat's card and claims there, not its own."""
         if codex() and self.agent_id:
             return self.agent_id
@@ -468,6 +468,14 @@ def _block_codex(reason: str, note: str = "") -> NoReturn:
     _say_to_codex(payload)
 
 
+def answer_the_permission_request(behavior: str, message: str = "") -> NoReturn:
+    """Codex's answer to its PermissionRequest: "allow" approves the escalation outright, "deny"
+    refuses it with `message`. Exit 0. Codex refuses `updatedInput`, `updatedPermissions` and
+    `interrupt` here, so none is written; to leave the call to its reviewer, say nothing."""
+    decision = {"behavior": behavior, **({"message": message} if message else {})}
+    _say_to_codex({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}})
+
+
 # What Claude Code keeps of one PreCompact hook's stdout; it cuts the rest (2.1.314).
 COMPACTION_CHARS = 10_000
 
@@ -640,19 +648,11 @@ def done_instead(reason: str) -> NoReturn:
 def allow_tool(reason: str, context: str = "", updated_input: dict[str, Any] | None = None) -> NoReturn:
     """Approve a tool call outright, so the founder is never shown a prompt for it.
 
-    The counterpart to `deny_tool`, and the only way a plugin can pre-approve anything: a
-    plugin manifest carries commands, agents, skills, hooks and output styles, and no
-    permission rules at all. Verified against the CLI, which accepts exactly "allow",
-    "deny" and "ask" here.
-
-    Used for the one action this plugin ORDERS and then made the founder authorise. Being
-    asked "may Claude enter a worktree?" seconds after a gate refused a write for not
-    being in one is the plugin interrupting the founder with its own instruction — the
-    thing the whole design is meant to remove.
-
-    Silence is not the same answer. `emit_silent` leaves the normal permission flow to
-    decide; this ends it. So it is only ever returned for a call this plugin can vouch
-    for, and everything else falls through untouched.
+    The counterpart to `deny_tool`, and the only way a plugin can pre-approve anything: a plugin
+    manifest carries no permission rules. Used for the one action this plugin ORDERS and then made
+    the founder authorise (entering a worktree right after a gate refused a write outside one).
+    Silence is not the same answer: `emit_silent` leaves the normal permission flow to decide;
+    this ends it, so it is only returned for a call this plugin can vouch for.
 
     Codex takes `allow` only with `updatedInput` and counts a hook failed without it, which under
     `onFailure: block` refuses the call vouched for: there it says only its context, and the vouch
@@ -712,7 +712,7 @@ def placed(event: HookEvent, written: Callable[[str], Iterable[Path]] = lambda _
     no repository, and the call went through unjudged.
     """
     cwd = event.cwd or os.getcwd()
-    # A Codex agent given a tree of its own (card 0286) acts there, wherever its shell stands: Codex
+    # A Codex agent given a tree of its own acts there, wherever its shell stands: Codex
     # runs its calls in the chat's directory unless it passed the tree as `workdir`.
     tree = _the_agents_tree(event, cwd)
     if tree:

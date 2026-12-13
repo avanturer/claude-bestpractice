@@ -39,10 +39,24 @@ is `apply_patch`, one event for every file it touches.
 Any byte changed here makes every plugin hook "modified" in Codex until re-trusted (cards 0278,
 0279): it ships with a version bump like any file under `plugin/`.
 
-## SessionStart: session-start, 30 s
+## SessionStart: session-start, 30 s, additionalContextLimit 5000
 
 No matcher: every source (startup, resume, clear, compact, fork) gets the board and the
-registration, for the reason hooks-json.md gives for `fork`.
+registration, for the reason hooks-json.md gives for `fork`. Codex has no output styles, so the
+Orchestrator's body leads the main session's start here at every source.
+
+`additionalContextLimit` is in tokens (Codex's default 2,500) and Codex counts four bytes a token;
+past it the text is replaced by a head, a tail and a file path the model may never open. 5,000 holds
+the most the start can say: the style's lead plus `hookio.MAX_ADDITIONAL_CONTEXT_CHARS` of board,
+Russian at two bytes a char. A longer style or a larger fence raises it, and
+`tests/test_the_main_session_runs_the_orchestrator_style.py` fails until it does.
+
+## SessionEnd: session-end, 3 s, no onFailure
+
+The chat closed, or sat idle 30 minutes; main thread only, `reason` "other". Codex clamps the
+timeout to 1-3 s and refuses `onFailure` here. The gate writes `ended_at` on the chat's record and
+nothing else, no git: one app serves many chats, so its process cannot say this one ended. A
+`resume` start stands the record up again.
 
 ## UserPromptSubmit: prompt-capture, 15 s
 
@@ -89,7 +103,13 @@ judges in the turn, `{"decision":"block","reason":…}` on exit 0 holds it, and 
 for the run. An hour, as on Claude Code. Not `evidence-gate-after-the-turn`, which exists to
 answer after the turn.
 
-## Later
+## PermissionRequest: pre-tool, 15 s, matcher `^Bash$`, no onFailure
 
-PermissionRequest (card 0283), SessionEnd (0281, Codex clamps it to 3 s, no `onFailure`) are
-added by their cards, each with its section here.
+Codex asks it when the sandbox holds a shell call back (a write to `.git`, the network, the home
+directory), before its `auto_review` reviewer, and an allow there approves the call outright. The
+call has been through PreToolUse already. pre-tool answers `{"decision": {"behavior": "allow"}}`
+for what `vouch.for_bash` vouches for on Claude Code, and a push of a non-trunk branch, once every
+refusal rule lets it through; `behavior: deny` with a refusal rule's reason; nothing otherwise, and
+the reviewer decides, never the founder. Codex refuses `updatedInput`, `updatedPermissions` and
+`interrupt` here (`hookio.answer_the_permission_request`). No `onFailure`: a hook that fails
+leaves the call to the reviewer, which is where it would go anyway.

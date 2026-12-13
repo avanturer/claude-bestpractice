@@ -539,7 +539,7 @@ def cmd_settings(action: str) -> int:
 
 
 def cmd_codex(action: str, origin: str) -> int:
-    """The plugin in Codex (card 0285): `install` adds and trusts it, its agent roles and its held
+    """The plugin in Codex: `install` adds and trusts it, its agent roles and its held
     settings, `remove` undoes all of it, `status` says what is there. Run from anywhere: run
     inside a repository, that repository is trusted as a Codex project too."""
     from claude_bestpractice import codexinstall, worktree

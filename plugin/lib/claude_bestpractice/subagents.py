@@ -167,7 +167,7 @@ def _agents_of(root: Path) -> list[Path]:
 
 
 # ---------------------------------------------------------------------------------------------
-# Codex's roles (card 0286). Codex names an agent by its role alone (`implementer`), defined by the
+# Codex's roles. Codex names an agent by its role alone (`implementer`), defined by the
 # TOMLs `tools/codex_agents.py` writes off this plugin's own definitions, plus the built-in explorer
 # it overrides read-only. Codex holds no agent to a TOML's `sandbox_mode` (measured, 0.177.4), so
 # `pre-tool` holds these roles to what their definitions say, read here.

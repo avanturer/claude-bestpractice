@@ -1,9 +1,9 @@
-"""Codex's `apply_patch` read as the writes it makes (card 0274).
+"""Codex's `apply_patch` read as the writes it makes.
 
 Codex sends ONE PreToolUse call per patch, the whole patch in `tool_input.command`: every file it
 adds, updates, deletes or moves is in it. Each is read here as the call Claude Code would have made
-for it, so every write rule judges it as it judges Claude Code's (decision 0060 did the same for an
-MCP server's file tools, `servers.as_a_write`):
+for it, so every write rule judges it as it judges Claude Code's, as `servers.as_a_write` does
+for an MCP server's file tools:
 
 - `*** Add File: p` is `Write {p, the added lines}`;
 - `*** Update File: p` is `Write {p, its "+" lines}`: only what reaches the file, never a "-" line,

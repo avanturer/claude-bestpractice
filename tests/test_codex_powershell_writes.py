@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 from helpers import BIN
-from test_codex_gates_answer_as_codex_reads import AWS_KEY, FIXTURES, TOKEN, CodexCase
+from test_codex_gates_answer_as_codex_reads import AWS_KEY, FIXTURES, TOKEN, CodexCase, codex_refusal
 
 from claude_bestpractice import pwsh
 
@@ -69,6 +69,45 @@ class TestWhatWritesNoFileGoesThrough(PowerShellCase):
 
     def test_a_credential_set_in_the_environment_writes_no_file(self):
         self.assert_let_through(self.pwsh(f'$env:GITHUB_TOKEN = "{TOKEN}"; git fetch origin'))
+
+
+class TestGitInAnotherTreeIsJudgedAsOnAPosixShell(PowerShellCase):
+    """The rules reading git's own arguments (another tree, a removal, what is staged) read a
+    PowerShell line in its own words: `Set-Location` moves the git after it, `&` calls it."""
+    relax_git_policy = False
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.mine = self.add_worktree("repo-mine")
+
+    def from_mine(self, command: str) -> subprocess.CompletedProcess:
+        payload = json.loads((FIXTURES / "PreToolUse.Bash.json").read_text(encoding="utf-8"))
+        payload.update(cwd=str(self.mine), tool_input={"command": command})
+        return subprocess.run([sys.executable, str(BIN / "pre-tool"), "--host=codex"],
+                              input=json.dumps(payload), capture_output=True, text=True,
+                              cwd=str(self.mine), timeout=180, check=False)
+
+    def test_a_reset_of_the_main_checkout_is_refused_however_powershell_says_it(self):
+        for command in (f"Set-Location '{self.repo}'; git reset --hard",
+                        f"& git -C '{self.repo}' reset --hard",
+                        f"Push-Location -Path {self.repo}; git.exe clean -fd"):
+            with self.subTest(command=command):
+                proc = self.from_mine(command)
+                self.assertEqual("", codex_refusal("PreToolUse", proc), proc.stdout + proc.stderr)
+                self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
+                self.assertIn("this git command operates on", self.hook_reason(proc))
+
+    def test_removing_the_main_checkouts_files_is_refused(self):
+        self.write("seed.py", "x = 0\n")
+        self.commit("seed a history")
+        proc = self.from_mine(f"Remove-Item -Recurse -Force '{self.repo / 'seed.py'}'")
+        self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
+
+    def test_git_in_its_own_tree_goes_through(self):
+        for command in (f"& git -C '{self.mine}' status --short", "git add -A; git status",
+                        f"Set-Location '{self.repo}'; git log --oneline -3"):
+            with self.subTest(command=command):
+                self.assert_let_through(self.from_mine(command))
 
 
 class TestWhereALineWrites(unittest.TestCase):

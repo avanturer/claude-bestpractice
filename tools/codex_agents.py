@@ -6,8 +6,8 @@ these there). Each one carries the definition's name, description and body as
 `developer_instructions`, the founder's model and reasoning effort for that role, and a first line
 naming the plugin version and its source, by which the installer knows a file it manages. One more,
 explorer.toml, replaces Codex's built-in explorer. A role whose definition gives it neither Write nor
-Edit gets `sandbox_mode = "read-only"`: Codex does not hold a subagent to it, so pre-tool reads it
-and refuses that role's writes.
+Edit gets `sandbox_mode = "read-only"`: Codex does not hold a subagent to it, so pre-tool refuses
+that role's writes, reading the same definition (`subagents.writes_nothing`), not the TOML.
 
 `make codex-agents` writes them; tests/test_codex_agents_are_written_from_the_definitions.py fails
 when a file differs from what this writes. Standard library only, TOML written by hand.

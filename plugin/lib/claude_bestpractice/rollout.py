@@ -66,6 +66,11 @@ def first(rollout_path: str) -> Iterator[Said]:
                 yield message
 
 
+def typed(raw: bytes) -> Said | None:
+    """The founder's message one rollout line files, or None for any other line."""
+    return _typed(_entry(raw)) if _USER_MESSAGE in raw else None
+
+
 def interjected(messages: list[Said]) -> list[float]:
     """When the founder wrote into a turn already running: every message of a turn but its first."""
     turns: set[str] = set()

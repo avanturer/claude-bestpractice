@@ -12,11 +12,9 @@ pre-tool filed, blocks nothing, and is silent — and files the record itself wh
 which is every pull request the structured tool opens: PreToolUse never sees that tool.
 `gh pr create` in a shell prints its URL, and the number is read off that (#241).
 
-It is also the only event that sees the structured tool close one. PreToolUse is matched on
-the built-in tools, so `update_pull_request` with `state: closed` reaches this hook and no
-other — and a pull request closed without merging used to stay OPEN on every board for
-thirty days. Here the close has already succeeded, so it is settled rather than guessed.
-The same call with `draft` marks one ready or pauses it again, and that is recorded here too.
+It is also the only event that sees the structured tool close one (`update_pull_request` with
+`state: closed`), after the close succeeded, so it is settled rather than guessed; the same call
+with `draft` marks one ready or pauses it again, and that is recorded here too.
 
 And it is the only event that says which agent a `TaskStop` stopped and what the agent was sent
 to do: kept for the card the session pauses, which the Stop gate writes them on (decision 0082).
@@ -32,16 +30,12 @@ background answers `async_launched` here, with no reply: the merge gate and the 
 its reply back from the transcript (`mergecheck.hear_the_reviews`).
 
 And, at `PostToolBatch`, the one that puts the lines a batch's `Edit`, `Write` and `MultiEdit`
-calls wrote to the project's own linter, once per file, on the file the whole batch wrote
-(decision 0112, #448). The edits reach no `PostToolUse` here: the batch's own calls say what
-they wrote, so one process per batch does what three per edit did (decision 0164). The edits
-have happened; this only says what the linter said.
+calls wrote to the project's own linter, once per file, one process per batch (decision 0164).
+The edits have happened; this only says what the linter said.
 
-Under Codex (card 0280), which has no PostToolBatch and no `if`, every shell line, patch and agent
-call reaches PostToolUse here. A patch is linted there, once, on the files it wrote; a shell line
-without `gh` leaves before the library loads; and a `wait_agent` that hands back a finished agent's
-reply has its reviewer's verdict heard as an `Agent` result's is. Where a wait carries no reply, the
-verdict is heard at SubagentStop.
+Under Codex (no PostToolBatch, no `if`) every shell line, patch and agent call reaches here: a patch
+is linted once on the files it wrote, a line without `gh` leaves before the library loads, and a
+`wait_agent` reply's reviewer verdict is heard as an `Agent` result's (else at SubagentStop).
 
 And the only one that sees a merge the gate let through has run, so it is where the clone's trunk
 follows it: one fetch, then a fast-forward of the local branch, and a line to the chat that merged

@@ -13,7 +13,9 @@ Codex gets its own manifest (`plugin/.codex-plugin/plugin.json`), hooks file, ag
 installer; Claude Code's files and behaviour do not change. Host-specific code stays in its own
 modules (owner process, settings, self-update halves); `hostos` stays the OS layer for both.
 Approvals under Codex: workspace-write sandbox, `on-request` with the `auto_review` reviewer, and a
-PermissionRequest hook that allows what `vouch` vouches for on Claude Code.
+PermissionRequest hook that allows what `vouch` vouches for on Claude Code. That vouch runs under lite
+too, only on Codex's escalations: lite drops the vouch on every call for its time (0197), and here it
+saves a reviewer call and its seconds on each commit and push instead. An accepted deviation from 0197.
 
 ## Why
 The founder runs both harnesses and asked for one plugin whose bugs are fixed once. Codex 0.177

@@ -15,7 +15,7 @@ running then gates on the new copy through `upgrade.handover`; what Claude Code 
 itself waits for a new chat.
 
 Where the plugin went into Codex (`codexinstall`), the same run updates it there too, in one step
-with the trust Codex needs before it runs a changed hook (`codexinstall.update`, card 0279); a run
+with the trust Codex needs before it runs a changed hook (`codexinstall.update`); a run
 starts where either CLI is found. A Codex thread keeps the version it loaded: Codex trusts a hook by
 the hash of the installed copy, so nothing hands over to the new one there.
 

@@ -2859,7 +2859,7 @@ def _agents_trees(ctx: GitContext, harness_id: str) -> list[Path]:
 
 
 # ---------------------------------------------------------------------------------------------
-# A Codex agent's tree (card 0286). Codex has no WorktreeCreate: SubagentStart makes the tree of a
+# A Codex agent's tree. Codex has no WorktreeCreate: SubagentStart makes the tree of a
 # role that works in one (`subagents.works_in_a_tree`), recorded as `worktree-create` records Claude
 # Code's, under the chat's harness id, so the chat's Stop puts it away once its branch is in the trunk
 # (`release_agents_trees`). It is kept here by the agent's id too, which every later event of that

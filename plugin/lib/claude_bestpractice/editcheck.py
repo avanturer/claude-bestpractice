@@ -1,26 +1,21 @@
 """What the project's own linter says about the lines the edits of a batch wrote (decision 0112).
 
-Under Codex, which has no PostToolBatch, the batch is one `apply_patch`: linted at its PostToolUse,
-each file it left written once (`patched`), from the "A/M <path>" lines Codex answered or, where it
-listed none, the patch itself (card 0280). A Code Mode script making several patches is linted after
-each, which is the degradation accepted for it.
+Under Codex (no PostToolBatch) a batch is one `apply_patch`, linted at its PostToolUse once on each
+file it wrote (`patched`); a Code Mode script of several patches is linted after each.
 
-The Stop gate runs the suite once a turn ends, after every edit of the turn, so a typo in
-the first one is found ten edits later, by the slowest check there is, and paid for as a
-turn the gate refuses. The linter the project already configured answers in a fraction of a
-second about one file. Asked once a batch of calls has resolved, its findings on the lines
-that batch's `Edit`, `Write` and `MultiEdit` calls wrote reach the session before its next
-request, and nothing else does.
+The Stop gate runs the suite once a turn ends, so a typo in the first edit is found ten edits later
+by the slowest check there is. The linter the project already configured answers in a fraction of a
+second about one file: asked once a batch of calls has resolved, its findings on the lines that
+batch's `Edit`, `Write` and `MultiEdit` calls wrote reach the session before its next request, and
+nothing else does.
 
-Linted at `PostToolBatch`, never at `PostToolUse` (#448). A Code Mode script's
-`edit(path, [[old, new], ...])` is one `Edit` call per pair, each written to disk before the
-next pair is applied. Linted per call, pair 1's import was F401 because pair 2 had not yet
-written its use. PostToolBatch fires once every call has resolved, when the file on disk is the
-one the batch wrote, and it alone runs: one hook process per batch, not three per edit (card
-0105, decision 0164). Its `tool_calls` carry each call's input, `old_string`/`new_string`
-included, and no patch (measured on 2.1.333), so the lines are read off `git diff -U0 HEAD` of
-each file the batch wrote (`written_in`, `lines_written`): what the branch changed in it and has
-not committed, this batch's lines and the earlier batches' since the last commit.
+Linted at `PostToolBatch`, never at `PostToolUse`: a Code Mode script's `edit(path, [[old, new]])`
+is one `Edit` call per pair, each written before the next, so linted per call pair 1's import was
+F401 before pair 2 wrote its use. PostToolBatch fires once every call has resolved, one hook process
+per batch. Its `tool_calls` carry each call's input and no patch (measured on 2.1.333), so the lines
+are read off `git diff -U0 HEAD` of each file the batch wrote (`written_in`, `lines_written`): what
+the branch changed in it and has not committed, this batch's lines and the earlier ones since the
+last commit.
 
 Only a linter the project configured AND installed is run, found where the project keeps it:
 ruff where a `ruff.toml`, `.ruff.toml` or a `[tool.ruff]` table governs the file, ESLint where

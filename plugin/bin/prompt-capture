@@ -32,7 +32,7 @@ from claude_bestpractice import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import config, founder, hookio, pullrequest, redact, sessions  # noqa: E402
+from claude_bestpractice import config, founder, hookio, limits, pullrequest, redact, sessions  # noqa: E402
 from claude_bestpractice.founder import strip_envelopes  # noqa: E402
 from claude_bestpractice.gitctx import resolve  # noqa: E402
 from claude_bestpractice.statements import (  # noqa: E402
@@ -208,7 +208,7 @@ def main() -> None:
         # it as the opening request (#424).
         _keep_the_words(ctx, event, redact.scrub(redact.strip_control(
             strip_envelopes(event.prompt or "").strip())))
-
+    limits.record_under_codex(ctx, event.transcript_path)
     hookio.emit_silent()
 
 
