@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass, replace
@@ -105,6 +106,35 @@ def codex() -> bool:
     return HOST == CODEX
 
 
+# The session of a CLI a Codex shell call runs. Codex puts no session on a shell call's environment,
+# so `pre-tool` sets this on a line that runs one of the plugin's own CLIs (`told_its_session`).
+SESSION_ENV = "CLAUDE_BP_SESSION_ID"
+
+
+def under_codex() -> bool:
+    """Whether Codex runs this process: a gate it started, or a CLI one of its shell calls did."""
+    return codex() or bool(os.environ.get(SESSION_ENV))
+
+
+def told_its_session(line: str, harness_id: str) -> str:
+    """`line`, run with `SESSION_ENV` set to `harness_id` in the shell Codex runs it in:
+    PowerShell on Windows, a POSIX shell elsewhere."""
+    if hostos.windows():
+        quoted = harness_id.replace("'", "''")
+        return f"$env:{SESSION_ENV}='{quoted}'; {line}"
+    return f"export {SESSION_ENV}={shlex.quote(harness_id)}; {line}"
+
+
+# The chat's rollout, as the last event read named it; "" for an agent's event, which names the
+# agent's own, and under Claude Code.
+_ROLLOUT = ""
+
+
+def rollout() -> str:
+    """The rollout of the Codex chat whose event this process answers ("" where there is none)."""
+    return _ROLLOUT
+
+
 # The event this process answers, as `read_event` read it: Codex takes a refusal of a Stop as JSON
 # on exit 0 and of a tool call as exit 2, and the decisions below write the one that event reads.
 _EVENT_NAME = ""
@@ -157,9 +187,13 @@ def compose_session_id(harness_id: str, cwd: str) -> str:
     could never be satisfied by the very command it names.
     """
     root = _worktree_of(cwd)
-    if not root:
-        return harness_id
-    tag = hashlib.sha1(root.encode("utf-8")).hexdigest()[:8]
+    return composed_in(harness_id, root) if root else harness_id
+
+
+def composed_in(harness_id: str, tree: str) -> str:
+    """`compose_session_id` for a known tree, asking git nothing: the hook Codex gives 3 seconds
+    (`session-end`) finds its tree off the `.git` it holds (`tree_of`)."""
+    tag = hashlib.sha1(hostos.realpath(tree).encode("utf-8")).hexdigest()[:8]
     return f"{harness_id}-{tag}" if harness_id else f"anon-{tag}"
 
 
@@ -192,8 +226,9 @@ def composed_from(session_id: str, harness_id: str) -> bool:
 
 
 def current_session_id(cwd: str) -> str:
-    """This process's session identity, for a CLI running inside a session. "" outside."""
-    harness = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    """This process's session identity, for a CLI running inside a session. "" outside. Codex's
+    (`SESSION_ENV`) first: Claude Code's id reaches a CLI only by inheritance there."""
+    harness = os.environ.get(SESSION_ENV, "") or os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     return compose_session_id(harness, cwd) if harness else ""
 
 
@@ -225,7 +260,12 @@ class HookEvent:
         shell's directory names none, and the session was the bare harness id there, which
         holds none of its records: not the founder's word, not its pull requests.
         """
-        return compose_session_id(str(self.raw.get("session_id") or ""), self.place or self.cwd)
+        return compose_session_id(self.harness_id, self.place or self.cwd)
+
+    @property
+    def harness_id(self) -> str:
+        """The id the harness gave the chat, before its tree qualifies it (`session_id`)."""
+        return str(self.raw.get("session_id") or "")
 
     @property
     def event_name(self) -> str:
@@ -325,9 +365,19 @@ def read_event(stream: Any = None) -> HookEvent:
         raise HookInputError("event payload nested past what can be read") from exc
     if not isinstance(raw, dict):
         raise HookInputError("event payload was not an object")
-    global _EVENT_NAME
+    return _heard(raw)
+
+
+def _heard(raw: dict[str, Any]) -> HookEvent:
+    """The event as the gates read it, noting the event this process answers and, under Codex,
+    the chat's rollout (an agent's event names the agent's own, and is passed over)."""
+    global _EVENT_NAME, _ROLLOUT
     _EVENT_NAME = str(raw.get("hook_event_name") or "")
-    return HookEvent(_as_claude_sends_it(raw) if codex() else raw)
+    if not codex():
+        return HookEvent(raw)
+    if not raw.get("agent_id"):
+        _ROLLOUT = str(raw.get("transcript_path") or "")
+    return HookEvent(_as_claude_sends_it(raw))
 
 
 def fence(body: str, limit: int = MAX_ADDITIONAL_CONTEXT_CHARS) -> str:
@@ -583,7 +633,7 @@ def done_instead(reason: str) -> NoReturn:
     deny_tool(reason)
 
 
-def allow_tool(reason: str, context: str = "") -> NoReturn:
+def allow_tool(reason: str, context: str = "", updated_input: dict[str, Any] | None = None) -> NoReturn:
     """Approve a tool call outright, so the founder is never shown a prompt for it.
 
     The counterpart to `deny_tool`, and the only way a plugin can pre-approve anything: a
@@ -602,8 +652,15 @@ def allow_tool(reason: str, context: str = "") -> NoReturn:
 
     Codex takes `allow` only with `updatedInput` and counts a hook failed without it, which under
     `onFailure: block` refuses the call vouched for: there it says only its context, and the vouch
-    is Codex's own approval to give.
+    is Codex's own approval to give. With `updated_input` it is Codex's `allow`, and the call runs
+    as rewritten (`told_its_session`); Claude Code is never handed one.
     """
+    if codex() and updated_input is not None:
+        rewritten: dict[str, Any] = {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                     "permissionDecisionReason": reason, "updatedInput": updated_input}
+        if context:
+            rewritten["additionalContext"] = fence(context)
+        _say_to_codex({"hookSpecificOutput": rewritten})
     if codex():
         _say_to_codex({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                               "additionalContext": fence(context)}} if context else {})
@@ -753,6 +810,12 @@ def _common_dir(root: Path) -> Path | None:
         return hostos.resolve(own / common)
     except (OSError, IndexError):
         return None
+
+
+def tree_of(place: str) -> str:
+    """The working tree `place` belongs to, read off the `.git` it holds and asking git nothing;
+    "" outside every repository."""
+    return _tree_holding(place)
 
 
 def common_dir_of(place: str) -> Path | None:

@@ -3433,13 +3433,31 @@ def vouch_and_say(call: Call) -> None:
     if risk_noted:
         freeze.advised(ctx)
     context = "\n".join([risk_noted, *noted] if risk_noted else noted)
+    told = _told_its_session(call)
     # Never in a server's place: its own tools keep the prompt the founder set for them.
     if vouched and not event.raw.get(servers.SERVED_BY):
-        hookio.allow_tool(vouched, context=context)
+        hookio.allow_tool(vouched, context=context, updated_input=told)
+    if told:
+        hookio.allow_tool("claude-bestpractice: the plugin's own command, told its session.",
+                          context=context, updated_input=told)
     if context:
         hookio.emit_context("PreToolUse", context)
 
     hookio.emit_silent()
+
+
+def _told_its_session(call: Call) -> dict | None:
+    """Under Codex, a line that runs only the plugin's own CLIs, rewritten to set the session it
+    runs for (`hookio.told_its_session`); None for every other call, and under Claude Code.
+
+    Codex puts no session on a shell call's environment, so a card `claude-bp-plan` filed there
+    was nobody's, and a claim stood for no session the board knows (card 0281).
+    """
+    line = str(call.ti.get("command", ""))
+    harness = call.event.harness_id
+    if not hookio.codex() or call.event.tool_name != "Bash" or not harness or not vouch.own_command(line):
+        return None
+    return {**call.ti, "command": hookio.told_its_session(line, harness)}
 
 
 RULES = (
