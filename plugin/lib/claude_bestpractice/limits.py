@@ -27,6 +27,9 @@ from . import store
 from .gitctx import GitContext
 
 FILE = "rate-limits.json"
+# Codex's account is not Claude Code's: its numbers, read off the rollout (`record_rollout`), are
+# kept apart, and a Codex session's board reads them.
+CODEX_FILE = "rate-limits.codex.json"
 
 # Older than this and the numbers are not worth printing: usage moves, and a stale
 # percentage is worse than none because it reads as current. Six hours also outlives the
@@ -34,8 +37,9 @@ FILE = "rate-limits.json"
 MAX_AGE_SECONDS = 6 * 3600
 
 
-def record(ctx: GitContext, payload: dict) -> dict:
-    """Keep what the status line was handed, if it was handed anything."""
+def record(ctx: GitContext, payload: dict, file: str = "") -> dict:
+    """Keep what the status line was handed, if it was handed anything, in `file`: the one this
+    host's board reads, unless named."""
     limits = (payload or {}).get("rate_limits")
     if not isinstance(limits, dict):
         return {}
@@ -51,12 +55,26 @@ def record(ctx: GitContext, payload: dict) -> dict:
         kept[window] = {"used_percentage": used, "resets_at": resets}
     if len(kept) == 1:
         return {}
-    store.write_json(store.tier_b(ctx, FILE), kept)
+    store.write_json(store.tier_b(ctx, file or _file()), kept)
     return kept
 
 
+def record_rollout(ctx: GitContext, transcript_path: str) -> dict:
+    """Keep the rate limits of the last `token_count` in a Codex rollout, the hook event's
+    `transcript_path`, as `record` keeps the status line's."""
+    from . import founder, rollout
+
+    return record(ctx, rollout.rate_limits(founder.lines(transcript_path)), CODEX_FILE)
+
+
+def _file() -> str:
+    from . import hookio
+
+    return CODEX_FILE if hookio.codex() else FILE
+
+
 def load(ctx: GitContext) -> dict:
-    found = store.read_json(store.tier_b(ctx, FILE), default={})
+    found = store.read_json(store.tier_b(ctx, _file()), default={})
     return found if isinstance(found, dict) else {}
 
 
@@ -105,7 +123,7 @@ def line(ctx: GitContext, now: float | None = None) -> str:
     # eleven-hour session is holding an eleven-hour-old percentage unless it goes and looks,
     # and the only thing that makes looking possible is knowing where.
     return ("\nlimits: " + " · ".join(parts)
-            + f" (as at session start; live: {store.tier_b(ctx, FILE)})")
+            + f" (as at session start; live: {store.tier_b(ctx, _file())})")
 
 
 # `~/.claude/settings.json`, the only place a status line can be configured.

@@ -28,7 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterator, TypeVar
 
-from . import config, hostos, inbox, redact, store
+from . import config, hostos, inbox, redact, rollout, store
 from .gitctx import GitContext
 
 _Found = TypeVar("_Found")
@@ -709,6 +709,13 @@ _READ: dict[tuple[str, int, int], tuple[list[Word], list[float]]] = {}
 def _read(transcript_path: str) -> tuple[list[Word], list[float]]:
     words: list[Word] = []
     moments: list[float] = []
+    if _codex():
+        typed = rollout.said(transcript_path, lines(transcript_path))
+        for message in typed:
+            approvals = config.approvals_in(founders_word(message.text))
+            if approvals:
+                words.append(Word(message.ident, message.at, approvals))
+        return words, rollout.interjected(typed)
     for raw in lines(transcript_path):
         literal = _A_LITERAL.search(raw) is not None
         if literal or _QUEUED in raw:
@@ -784,6 +791,10 @@ def first_message(transcript_path: str) -> tuple[str, float] | None:
     founder's words is kept by a repository's hooks, from the first message sent while the chat
     stood in it: a chat that began beside the repository and entered it later was heard there
     from a later aside on (card 0141)."""
+    return (_first_in_a_rollout if _codex() else _first_in_a_transcript)(transcript_path)
+
+
+def _first_in_a_transcript(transcript_path: str) -> tuple[str, float] | None:
     try:
         with open(transcript_path, "rb") as handle:
             read = 0
@@ -805,10 +816,21 @@ def first_message(transcript_path: str) -> tuple[str, float] | None:
     return None
 
 
+def _first_in_a_rollout(rollout_path: str) -> tuple[str, float] | None:
+    for message in rollout.first(rollout_path):
+        text = as_typed(message.text).strip()
+        if not _A_BARE_COMMAND.fullmatch(text):
+            return text, message.at
+    return None
+
+
 def messages(transcript_path: str, most_bytes: int = _MOST_BYTES) -> list[str]:
     """What a person typed into this chat, oldest first, from the last `most_bytes` of its
     transcript: turns they started and messages they sent while the session worked, and
     nothing else the harness files as a user entry (`_from_a_person`)."""
+    if _codex():
+        return [message.text for message in rollout.said(transcript_path,
+                                                          lines(transcript_path, most_bytes))]
     said: list[str] = []
     for raw in lines(transcript_path, most_bytes):
         try:
@@ -893,6 +915,13 @@ def _text_of(content: Any) -> str:
         return "\n".join(str(part.get("text") or "") for part in content
                          if isinstance(part, dict) and part.get("type") == "text")
     return ""
+
+
+def _codex() -> bool:
+    """Is this process a Codex gate? Then `transcript_path` names a rollout (`rollout`)."""
+    from . import hookio
+
+    return hookio.codex()
 
 
 def moment(stamp: Any) -> float:
