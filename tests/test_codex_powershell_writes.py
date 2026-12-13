@@ -67,6 +67,17 @@ class TestWhatWritesNoFileGoesThrough(PowerShellCase):
             with self.subTest(command=command):
                 self.assert_let_through(self.pwsh(command))
 
+    def test_a_read_of_the_plugins_state_goes_through(self):
+        """Card 0295, the lines of a live Codex session on Windows refused as "not a plain read":
+        PowerShell's own readers of `.claude`, alone and in a batch."""
+        self.write("README.md", "line one\n")
+        for command in ("Get-ChildItem -Force -Name .claude",
+                        "git ls-files; Get-ChildItem -Force -Name .claude; Get-ChildItem -Path "
+                        ".,..,../..,starforge,tests -Filter AGENTS.md -Force | Select-Object "
+                        "-ExpandProperty FullName; Get-Content -LiteralPath 'README.md'"):
+            with self.subTest(command=command):
+                self.assert_let_through(self.pwsh(command))
+
     def test_a_credential_set_in_the_environment_writes_no_file(self):
         self.assert_let_through(self.pwsh(f'$env:GITHUB_TOKEN = "{TOKEN}"; git fetch origin'))
 

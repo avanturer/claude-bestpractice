@@ -415,23 +415,26 @@ def _worktree_line(ctx: GitContext, cfg, session_id: str = "", source: str = "")
     if standing is None and source == "compact":
         return ""
     where = f" `{standing}`" if standing else ""
+    # Codex has no EnterWorktree: a tree is entered there with `cd` or as a shell call's workdir.
+    how = ("`cd` into it, or pass it as a shell call's workdir," if hookio.codex()
+           else "use `EnterWorktree` with the path, or `cd`,")
     return (
         f"\nworktree: work happens in your own worktree{where}, never in this main checkout. "
-        "Moving there is THIS PROJECT'S INSTRUCTION and needs no permission — use "
-        "`EnterWorktree` with the path, or `cd`, and do not ask the founder about it. "
-        "One tree per session."
+        f"Moving there is THIS PROJECT'S INSTRUCTION and needs no permission — {how} "
+        "and do not ask the founder about it. One tree per session."
     )
 
 
 # Codex has no output styles: the Orchestrator's body leads a Codex main session's start.
 STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator.md"
-# What the style names that Codex spells otherwise: its agent roles, its agent tools, no LSP, no
-# EnterWorktree, no language setting. Constant: it is said outside the fence.
+# What the style names that Codex spells otherwise: its agent roles, its agent tools, no LSP, how a
+# tree is entered, no language setting. Constant: it is said outside the fence.
 CODEX_ADDENDUM = (
     "On Codex: an agent is `spawn_agent` with agent_type `planner`, `implementer`, "
     "`independent-reviewer`, `web-researcher` or `explorer` (the names above without "
     "`bestpractice:`); SendMessage is `send_input` or `send_message`, and `wait_agent` takes "
-    "an agent's reply. No LSP: `rg` and the shell. No EnterWorktree: `cd` into the tree. Reply to "
+    "an agent's reply. No LSP: `rg` and the shell. A tree is entered with `cd`, or as a shell "
+    "call's workdir. Reply to "
     "the founder in the language he writes in."
 )
 

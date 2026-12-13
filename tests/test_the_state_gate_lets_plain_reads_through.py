@@ -39,6 +39,25 @@ class TestAPlainReadGoes(StateGateCase):
                 self.assertEqual("", self.named(command))
 
 
+class TestAPowerShellReadGoes(StateGateCase):
+    """Card 0295: under Codex on Windows the line is PowerShell, whose readers and their aliases
+    write nothing, in any case of their name."""
+
+    def test_its_readers_are_let_through(self):
+        for reader in ("Get-ChildItem -Force -Name", "gci", "ls", "dir", "Get-Content", "gc",
+                       "cat", "type", "Test-Path", "Select-String -Pattern x -Path", "Get-Item",
+                       "Resolve-Path", "get-content -Raw"):
+            with self.subTest(reader=reader):
+                self.assertEqual("", self.named(f"{reader} {CONFIG}"))
+                self.assertEqual("", self.named(f"{reader} .claude"))
+
+    def test_a_cmdlet_that_writes_is_still_refused(self):
+        for command in (f"Remove-Item -Recurse -Force {CONFIG}", f"Set-Content {CONFIG} x",
+                        "Remove-Item -Recurse .claude", f"Get-Content x > {CONFIG}"):
+            with self.subTest(command=command):
+                self.assertNotEqual("", self.named(command))
+
+
 class TestAReadThatActsIsStillRefused(StateGateCase):
     def test_a_find_that_deletes_runs_or_writes_is_refused(self):
         for action in ("-delete", "-exec rm {} ;", "-execdir rm {} +", "-ok rm {} ;",
