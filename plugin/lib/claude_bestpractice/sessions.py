@@ -257,13 +257,19 @@ def _pid_proves_life(rec: SessionRecord) -> bool:
 
 def _codex_runs(rec: SessionRecord) -> bool:
     """Is this Codex chat running? No `SessionEnd` since its last hook, and its app still running
-    with its start time, or its rollout written within the dead ceiling.
+    with its start time; where the app cannot be read here, its rollout written within the dead
+    ceiling.
 
     The app proves only that the app runs, so a `SessionEnd` outranks it, and a resume (any hook
-    after it) outranks the `SessionEnd`. The last hook stands in for a rollout this machine
-    cannot read: hooks fire as the chat works, so it is never later than the chat's last write.
+    after it) outranks the `SessionEnd`. Its death ends the chat, as a Claude CLI's ends its
+    session: `codex exec` exits without firing `SessionEnd`, and its record stood live on
+    the rollout alone, on later boards and holding leases. The last hook stands in for a rollout
+    this machine cannot read: hooks fire as the chat works, so it is never later than the chat's
+    last write.
     """
     if rec.ended_at and rec.ended_at >= rec.heartbeat_at:
+        return False
+    if _codex_app_gone(rec):
         return False
     if _codex_app_runs(rec):
         return True
@@ -276,11 +282,27 @@ def _codex_runs(rec: SessionRecord) -> bool:
 
 def _codex_app_runs(rec: SessionRecord) -> bool:
     """Is the Codex process this record names still the one it named, read where it was?"""
+    return _codex_app_readable(rec) and codex_process.runs(rec.pid, rec.pid_fingerprint)
+
+
+def _codex_app_gone(rec: SessionRecord) -> bool:
+    """Positive evidence that the Codex process this record names has exited: read where it was,
+    its pid dead or held by a process with another start time. A start time this machine cannot
+    read proves nothing, as under `_cli_says_dead`."""
+    if not (_codex_app_readable(rec) and rec.pid > 0 and rec.pid_fingerprint):
+        return False
+    if not pid_alive(rec.pid):
+        return True
+    current = pid_fingerprint(rec.pid)
+    return bool(current) and current != rec.pid_fingerprint
+
+
+def _codex_app_readable(rec: SessionRecord) -> bool:
+    """Was the record's pid a Codex process named on this boot of this machine?"""
     return (
         rec.pid_trust == PID_TRUST_CODEX
         and rec.boot_id == current_boot()
         and rec.pid_identity == store.lock_identity()
-        and codex_process.runs(rec.pid, rec.pid_fingerprint)
     )
 
 
