@@ -35,7 +35,7 @@ _upgrade.handover(Path(__file__))
 import json  # noqa: E402
 import re  # noqa: E402
 
-from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, vouch, worktree  # noqa: E402
+from claude_bestpractice import ci, config, defects, evidence, founder, freeze, gitpolicy, hookio, inbox, mergecheck, plan, projectfiles, pullrequest, pwsh, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, vouch, worktree  # noqa: E402
 from claude_bestpractice import gitctx  # noqa: E402
 from claude_bestpractice.gitctx import GitError  # noqa: E402
 
@@ -2150,8 +2150,17 @@ def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
         target = _resolve(Path(cwd), str(ti["file_path"]))
         return [target] if target else []
     if event.tool_name == "Bash":
-        return bash_writes(str(ti.get("command", "")), Path(cwd))[0]
+        return line_writes(event, Path(cwd))[0]
     return []
+
+
+def line_writes(event: hookio.HookEvent, cwd: Path) -> tuple[list[Path], str]:
+    """`bash_writes` for the shell this line runs in: under Codex on Windows that is PowerShell
+    5.1 (card 0275), whose writes a POSIX reading does not see."""
+    command = str(event.tool_input.get("command", ""))
+    if hookio.codex() and pwsh.speaks(event.cwd, event.transcript_path):
+        return pwsh.writes(command, cwd, _resolve)
+    return bash_writes(command, cwd)
 
 
 class Call:
@@ -2322,7 +2331,7 @@ def what_it_writes(call: Call) -> None:
     if event.tool_name in WRITE_TOOLS and ti.get("file_path"):
         absolute, target = _where_it_lands(ctx, session_cwd, str(ti["file_path"]))
     elif event.tool_name == "Bash":
-        absolute, shell_writes = bash_writes(str(ti.get("command", "")), session_cwd)
+        absolute, shell_writes = line_writes(event, session_cwd)
         # Repo-relative is what the leases, the board and the protected-state refusal all
         # speak, so the ones inside our tree are converted and the rest stay out of it.
         for path in absolute:
