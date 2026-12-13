@@ -2,8 +2,10 @@
 
 Codex names no process to its hooks and puts no session on their environment. Its owner is the
 first codex / codex.exe above the hook, which proves the app runs, not the chat: one app serves
-many threads. So a Codex record is live while no SessionEnd came since its last hook, and either
-that process still runs with its start time, or the rollout was written within the dead ceiling.
+many threads. So a Codex record is live while no SessionEnd came since its last hook and that
+process still runs with its start time; it is dead once that process is gone, as a Claude record
+is once its CLI is. Only where the owner cannot be read does the rollout, written within the dead
+ceiling, keep it.
 A CLI a Codex shell call starts learns its session from `CLAUDE_BP_SESSION_ID`, which pre-tool
 sets on a line that runs one of the plugin's own CLIs.
 """
@@ -73,8 +75,9 @@ class TestACodexChatOnTheBoard(CodexChat):
 
 
 class TestADeadCodexChatIsReaped(CodexChat):
-    def aged(self, *, codex_runs: bool, rollout_age: float) -> set[str]:
-        """The chat's record, its last hook past the dead ceiling, its owner running or gone, and
+    def aged(self, *, codex_runs: bool, rollout_age: float, hook_age: float = LONG_AGO,
+             trust: str = sessions.PID_TRUST_CODEX) -> set[str]:
+        """The chat's record, its last hook `hook_age` seconds ago, its owner running or gone, and
         its rollout last written `rollout_age` seconds ago; what a reap takes then."""
         self.started()
         if codex_runs:
@@ -85,8 +88,8 @@ class TestADeadCodexChatIsReaped(CodexChat):
             owner, started = gone.pid, "1"
         path = store.tier_b(self.ctx(), sessions.SESSIONS_DIR, f"{sessions.safe_id(self.me)}.json")
         raw = json.loads(path.read_text(encoding="utf-8"))
-        then = time.time() - LONG_AGO
-        raw.update(pid=owner, pid_fingerprint=started, pid_trust=sessions.PID_TRUST_CODEX,
+        then = time.time() - hook_age
+        raw.update(pid=owner, pid_fingerprint=started, pid_trust=trust,
                    started_at=then, heartbeat_at=then)
         path.write_text(json.dumps(raw), encoding="utf-8")
         written = time.time() - rollout_age
@@ -96,8 +99,14 @@ class TestADeadCodexChatIsReaped(CodexChat):
     def test_a_chat_whose_rollout_is_past_the_ceiling_and_whose_codex_is_gone_is_reaped(self):
         self.assertIn(self.me, self.aged(codex_runs=False, rollout_age=LONG_AGO))
 
-    def test_a_rollout_written_lately_keeps_it(self):
-        self.assertNotIn(self.me, self.aged(codex_runs=False, rollout_age=60))
+    def test_a_chat_whose_codex_exited_without_session_end_is_reaped_at_once(self):
+        # As seen live: `codex exec` ended normally, fired no SessionEnd, and its record stood
+        # on later boards and held leases 18 minutes on.
+        self.assertIn(self.me, self.aged(codex_runs=False, rollout_age=18 * 60, hook_age=18 * 60))
+
+    def test_a_rollout_written_lately_keeps_a_chat_whose_owner_cannot_be_read(self):
+        self.assertNotIn(self.me, self.aged(codex_runs=False, rollout_age=60,
+                                            trust=sessions.PID_TRUST_PARENT))
 
     def test_a_codex_still_running_keeps_it(self):
         self.assertNotIn(self.me, self.aged(codex_runs=True, rollout_age=LONG_AGO))
