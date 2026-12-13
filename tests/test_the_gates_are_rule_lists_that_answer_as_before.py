@@ -3,7 +3,7 @@ call as they did before.
 
 Two promises. The shape: each gate's main is a short loop over RULES, a tuple of named functions, none
 of them long. The answers: every call is answered by this tree's gate with the decision, the message
-and the exit code the gate of BEFORE gave it (3.2.0, the commit the card was specified on). Asked of
+and the exit code the gate of BEFORE gave it (the rename's commit; 3.2.0's before it). Asked of
 the calls built in below on every run, and with VBW_REPLAY_DAYS=14 also of every call the
 transcripts of those days hold, the ones tools/replay.py reads: each tool call pre-tool's matcher
 takes, and each turn a session ended, as a Stop.
@@ -42,8 +42,10 @@ from helpers import REPO_ROOT, gate_module, git, harness_matches, turn
 import forked_hook
 from vibecode_bestway.hostos import remove_tree
 
-# The commit card 0242 was specified on: 3.2.0, whose gates are what "before" means.
-BEFORE = "00c37c47d7cd61779cd9f63ae60f39445ece1268"
+# What "before" means: the gates as the rename to vibecode-bestway (card 0319) left them. Until then
+# it was 3.2.0, the commit card 0242 was specified on; the rename changed every answer's names and
+# nothing else, and a comparison across it would only have compared names.
+BEFORE = "c3d3dcb01382750b7f6701f0b795be78be59bc53"
 # Days of transcripts whose calls are replayed besides the built-in ones; unset, none are.
 DAYS = "VBW_REPLAY_DAYS"
 # Where those transcripts are: the projects folder of the home the suite was started from.
