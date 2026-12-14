@@ -430,7 +430,7 @@ STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator
 # What the style names that Codex spells otherwise: its agent roles, its agent tools, how a tree is
 # entered, no language setting. Constant: it is said outside the fence.
 CODEX_ADDENDUM = (
-    "On Codex: an agent is `spawn_agent` with agent_type `planner`, `implementer`, "
+    "On Codex: an agent is `spawn_agent` with fork_turns `none` and agent_type `planner`, `implementer`, "
     "`independent-reviewer`, `web-researcher` or `explorer` (the names above without "
     "`vibecode-bestway:`); SendMessage is `send_input` or `send_message`, and `wait_agent` takes "
     "an agent's reply. A tree is entered with `cd`, or as a shell "

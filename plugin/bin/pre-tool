@@ -2323,6 +2323,22 @@ def searches(call: Call) -> None:
         hookio.emit_silent()
 
 
+def a_role_spawned_with_the_chats_history(call: Call) -> None:
+    event = call.event
+    # Codex's `spawn_agent` copies the chat's whole history into the agent unless `fork_turns` is
+    # "none" (card 0320): 9 spawns of 9 in one chat left it out, two independent reviewers started at
+    # 101k and 178k tokens, and agents worked on the chat's tree paths. A role of the plugin's is
+    # briefed by `subagent-brief`. Refused, not rewritten: no real Codex has been seen to apply
+    # `updatedInput` to a spawn, whose message it sends encrypted.
+    if not (hookio.codex() and event.tool_name == "Agent"):
+        return
+    role = str(event.tool_input.get("subagent_type") or "")
+    if subagents.a_plugin_role(role) and str(event.tool_input.get("fork_turns") or "").strip() != "none":
+        hookio.deny_tool(f"vibecode-bestway: a `{role}` agent starts without this chat's history: "
+                         f"call `spawn_agent` again with fork_turns: \"none\" and the whole task in "
+                         f"its message." + REFUSAL_IS_YOURS)
+
+
 def text_for_a_turn(call: Call) -> None:
     event = call.event
     # A prompt this session schedules, or a message it sends another session, comes back as a
@@ -3592,6 +3608,7 @@ RULES = (
     switched_off,
     one_pull_request_read,
     searches,
+    a_role_spawned_with_the_chats_history,
     text_for_a_turn,
     questions_put_to_the_founder,
     claude_on_a_shell_line,

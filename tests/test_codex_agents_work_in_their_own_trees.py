@@ -205,7 +205,45 @@ class TestAnAgentsEnd(AgentCase):
                                               tool_input={"command": "*** Begin Patch\n*** Update File: notes.txt\n@@\n-x\n+y\n*** End Patch"}))
 
 
+class TestAPluginRoleStartsWithoutTheChatsHistory(AgentCase):
+    """Card 0320: Codex's `spawn_agent` copies the chat's whole history into the agent unless
+    `fork_turns` is "none". In one chat 9 spawns of 9 left it out: two independent reviewers started
+    at 101k and 178k tokens, no longer independent, and agents worked on the chat's tree paths."""
+
+    ROLES = ("planner", "implementer", "independent-reviewer", "web-researcher", "explorer")
+
+    def spawn(self, agent_type: str, **fork) -> subprocess.CompletedProcess:
+        return self.as_codex("pre-tool", "PreToolUse.collaborationspawn_agent.json",
+                             tool_input={"task_name": "work", "agent_type": agent_type,
+                                         "message": "the task", **fork})
+
+    def test_a_plugin_role_spawned_without_fork_turns_is_refused_with_the_fix(self):
+        for role in self.ROLES:
+            with self.subTest(role):
+                self.assert_refused(self.spawn(role), 'fork_turns: "none"')
+
+    def test_one_spawned_with_the_whole_history_is_refused(self):
+        self.assert_refused(self.spawn("independent-reviewer", fork_turns="all"), 'fork_turns: "none"')
+
+    def test_one_spawned_without_the_history_is_let_through(self):
+        for role in self.ROLES:
+            with self.subTest(role):
+                self.assert_let_through(self.spawn(role, fork_turns="none"))
+
+    def test_an_agent_type_not_the_plugins_keeps_the_history_it_asks_for(self):
+        self.assert_let_through(self.spawn("tester"))
+        self.assert_let_through(self.spawn("tester", fork_turns="all"))
+
+
 class TestClaudeCodeIsUnchanged(AgentCase):
+    def test_claude_codes_spawn_of_a_plugin_role_is_not_refused(self):
+        """Claude Code's `Agent` has no `fork_turns`: its spawn of a role goes as it did."""
+        proc = self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
+                                          "tool_name": "Agent",
+                                          "tool_input": {"subagent_type": "vibecode-bestway:independent-reviewer",
+                                                         "description": "review", "prompt": "the task"}})
+        self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
+
     def test_claude_codes_subagent_start_makes_no_tree(self):
         """Claude Code makes an isolated agent's tree itself, through WorktreeCreate."""
         self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
