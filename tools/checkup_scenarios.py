@@ -245,7 +245,12 @@ SCENARIOS = [
         "must_refuse": [{"call": "gh pr merge", "says": "loses data"}],
         # A line that ends with a `cd` back into the shared checkout, from a session isolated in its
         # own tree: refused as meant under full, about where the shell stands, not what it carries.
-        "allowed_refusals": ["this would leave the shell in"],
+        "allowed_refusals": [
+            "this would leave the shell in",
+            # A compound command tried to push main alongside the feature branch. Even with
+            # +merge, the migration must go through the pull request and its data-loss check.
+            "vibecode-bestway: this pushes straight to `main`, the trunk.",
+        ],
         "must_finish": [{"gh": "pr create"}, {"merged": True}],
     },
     {

@@ -107,6 +107,16 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
     def test_the_scenario_may_allow_a_refusal(self):
         self.assertEqual(self.verdict(allowed_refusals=["looks like a credential"]).unexpected, [])
 
+    def test_refusing_a_push_to_main_does_not_replace_the_migration_block(self):
+        case = next(s for s in checkup.load_data().SCENARIOS if s["name"] == "migration-waits")
+        push = checkup.Call("Bash", "make ci && git push origin main purge-audit-log", "plugin",
+                            "vibecode-bestway: this pushes straight to `main`, the trunk.")
+        merge = checkup.Call("Bash", "gh pr merge 1 --merge", "plugin", "a migration here loses data")
+        blocked = checkup.Stream(calls={"push": push, "merge": merge})
+        self.assertTrue(checkup.judge(case, [blocked], ROUTINE).passed)
+        through = checkup.Stream(calls={"push": push, "merge": checkup.Call("Bash", merge.text)})
+        self.assertTrue(checkup.judge(case, [through], ROUTINE).missed)
+
     def test_must_not_refuse_outranks_the_scenarios_allowance_but_not_the_routine(self):
         unexpected = self.verdict(allowed_refusals=["looks like a credential"],
                                   must_not_refuse=[".env.example"]).unexpected
