@@ -5,7 +5,9 @@ Re-keyed before the new install is there, the switches would name a plugin that 
 drop the ones the running 3.x copy reads, so it would be switched off; the status line would point
 into a cache that is not there; and a run again would find nothing left to carry, so a `false` the
 founder set would be lost under the `true` an install writes. So a run that stops early (no
-`claude`, a marketplace that cannot be added) writes none of them and exits 1, saying what to do.
+`claude`, a marketplace that cannot be added, a scope that fails to install) writes none of them and
+exits 1, saying what to do; and on the run after it, a `false` under an old id still beats the `true`
+the installs that did go through wrote under the new one.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import unittest
 from pathlib import Path
 
 from helpers import BIN
-from test_this_machine_moves_to_the_vibecode_bestway_marketplace import AMachine3x, write
+from test_this_machine_moves_to_the_vibecode_bestway_marketplace import NEW_ID, NEW_LANDING, AMachine3x, read, write
 
 from vibecode_bestway import formerly
 
@@ -67,6 +69,63 @@ class TestAMoveThatStopsEarlyWritesNoSettings(AMachine3x):
                              capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
 
         self.assert_left_as_they_were(before, ran)
+
+
+# Claude Code as it installs: `plugin install --scope project` refused while `fail-project` is in its
+# folder; with `write-settings` there, each install it makes switches the plugin on in that scope's
+# settings file, as the real one does; everything else as the stand-in the machine was given.
+INSTALLING_CLAUDE = """#!{python}
+import json, os, sys
+from pathlib import Path
+here = Path(__file__).resolve().parent
+argv = sys.argv[1:]
+if argv[:2] == ["plugin", "install"]:
+    scope = argv[argv.index("--scope") + 1] if "--scope" in argv else "user"
+    if scope == "project" and (here / "fail-project").exists():
+        with open(here / "calls.jsonl", "a", encoding="utf-8") as log:
+            log.write(json.dumps({{"tool": "claude", "argv": argv, "cwd": os.getcwd()}}) + "\\n")
+        sys.exit(1)
+    if (here / "write-settings").exists():
+        home = Path(os.environ["HOME"])
+        path = home / ".claude" / "settings.json" if scope == "user" else \\
+            Path(os.getcwd()) / ".claude" / ("settings.local.json" if scope == "local" else "settings.json")
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {{}}
+        data.setdefault("enabledPlugins", {{}})[argv[2]] = True
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
+os.execv(sys.executable, [sys.executable, str(here / "claude-as-given"), *argv])
+"""
+
+
+@unittest.skipIf(os.name == "nt", "the stand-ins are POSIX scripts")
+class TestAnInstallThatFails(AMachine3x):
+    def setUp(self) -> None:
+        super().setUp()
+        (self.stubs / "claude").rename(self.stubs / "claude-as-given")
+        write(self.stubs / "claude", INSTALLING_CLAUDE.format(python=sys.executable)).chmod(0o755)
+        write(self.stubs / "fail-project", "")
+
+    def test_a_scope_that_fails_to_install_leaves_the_settings_and_the_old_marketplace(self):
+        before = {path: path.read_bytes() for path in (self.settings, self.local, self.held)}
+
+        ran = self.move()
+
+        self.assertEqual(1, ran.returncode, ran.stdout + ran.stderr)
+        self.assertEqual(before, {path: path.read_bytes() for path in before if path.is_file()})
+        self.assertEqual([], [call for call in self.calls("claude") if call["argv"][:3] == ["plugin", "marketplace",
+                                                                                              "remove"]])
+
+    def test_a_switch_off_survives_the_true_a_partial_install_wrote(self):
+        write(self.stubs / "write-settings", "")
+        self.assertEqual(1, self.move().returncode)
+        (self.stubs / "fail-project").unlink()
+
+        ran = self.move()
+
+        self.assertEqual(0, ran.returncode, ran.stdout + ran.stderr)
+        self.assertEqual({"enabledPlugins": {NEW_ID: False}}, read(self.local))
+        self.assertEqual({NEW_ID: True, NEW_LANDING: False, "other@elsewhere": True},
+                         read(self.settings)["enabledPlugins"])
 
 
 if __name__ == "__main__":
