@@ -2641,7 +2641,7 @@ def _edit_words(argv: list[str]) -> tuple[int, str, str]:
     base, selector = "", ""
     words = iter(argv)
     for word in words:
-        given = _base_given(word, words)
+        given = _option_given(word, words, "--base", "-B")
         if given is not None:
             base = given
         elif word in _EDIT_VALUE_FLAGS:
@@ -2652,14 +2652,13 @@ def _edit_words(argv: list[str]) -> tuple[int, str, str]:
     return number, base, "" if number or not selector else selector
 
 
-def _base_given(word: str, words) -> str | None:
-    """The base a `gh pr edit` word gives, taking its value from `words` where it is the next
-    one; None for a word that gives none."""
-    if word in ("--base", "-B"):
+def _option_given(word: str, words, long: str, short: str) -> str | None:
+    """The value of a gh option, attached or in the next word. None for other options."""
+    if word in (long, short):
         return next(words, "") or ""
-    if word.startswith("--base="):
+    if word.startswith(f"{long}="):
         return word.split("=", 1)[1]
-    return word[2:] if word.startswith("-B") and len(word) > 2 else None
+    return word[len(short):].removeprefix("=") if word.startswith(short) else None
 
 
 def retarget(ctx: GitContext, number: int, base: str, branch: str = "") -> bool:
@@ -2806,11 +2805,11 @@ def _create_option(command: str, long: str, short: str) -> str:
     from . import shellcmd
 
     for argv in shellcmd.runs(command, "gh", "pr", "create", any_shape=True):
-        for index, token in enumerate(argv):
-            if token in (long, short) and index + 1 < len(argv):
-                return argv[index + 1]
-            if token.startswith(f"{long}="):
-                return token.split("=", 1)[1]
+        words = iter(argv[3:])
+        for word in words:
+            given = _option_given(word, words, long, short)
+            if given is not None:
+                return given
     return ""
 
 

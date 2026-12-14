@@ -268,7 +268,7 @@ class TestAnOpeningWithoutItsNumber(RecordsCase, DiffCase):
         self.commit("purge the audit log")
         self.green()
         git(["push", "-q", "-u", "origin", "feat/x"], self.repo)
-        self.ran("Bash", {"command": "gh pr create --fill --base release"})
+        self.ran("Bash", {"command": "gh pr create --fill -Brelease"})
         self.reviewed()
         merge = {"command": "gh pr merge 1 --merge"}
         self.github("fail")
@@ -307,6 +307,16 @@ class TestAnOpeningWithoutItsNumber(RecordsCase, DiffCase):
 class TestALineThatOpensOneElsewhereIsReadWhole(RecordsCase):
     """Criteria 1 and 2: where a line opens a pull request is read from the line, whatever shell
     shape holds it, and never guessed as the branch the session stands on."""
+
+    def test_attached_head_and_base_reach_both_halves_of_the_opening(self):
+        cases = [("fix/a", "-Hfix/a -Brelease"), ("fix/b", "-H=fix/b -B=release"),
+                 ("fix/c", "--head=fix/c --base=release")]
+        for number, (head, flags) in enumerate(cases, start=1):
+            with self.subTest(flags=flags):
+                self.opened_in_a_shell(f"gh pr create --fill {flags}", number)
+                record = pullrequest.named_by(self.ctx(), number)
+                self.assertIsNotNone(record)
+                self.assertEqual((head, "release"), (record["branch"], record["into"]))
 
     def test_a_head_named_inside_a_subshell_is_the_head(self):
         tree = self.a_tree_pushed("founder-defaults", DEFAULTS)
