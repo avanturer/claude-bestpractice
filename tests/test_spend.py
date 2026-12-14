@@ -503,7 +503,9 @@ class TestCodexSpend(RepoCase):
         with path.open("a", encoding="utf-8") as stream:
             row = {"timestamp": "2020-01-02T03:04:05Z", "type": "token_usage_record",
                    "payload": self.usage("mine", "deep")[1]}
-            stream.write(json.dumps(row)[:-1] + ', "extra": ' + "[" * 3000 + "]" * 3000 + "}\n")
+            # The C JSON decoder can read 3,000 levels on Python 3.13, past Python's frame limit.
+            depth = 100_000
+            stream.write(json.dumps(row)[:-1] + ', "extra": ' + "[" * depth + "]" * depth + "}\n")
         report = self.report("--days", "0")
         self.assertIn("15 tokens", report)
         self.assertIn("incomplete", report.lower())
