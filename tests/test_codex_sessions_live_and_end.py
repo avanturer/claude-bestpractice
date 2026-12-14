@@ -164,7 +164,10 @@ class TestTheCodexAboveAHook(unittest.TestCase):
         self.assertEqual((parent, parent_started), (owner, started))
 
     def test_a_process_with_no_codex_above_has_no_owner(self):
-        self.assertEqual((0, ""), codex_process.owner())
+        # Codex itself may have launched the suite.
+        chain = [(os.getppid(), "codex-helper")]
+        with mock.patch.object(codex_process, "_posix_chain", return_value=chain):
+            self.assertEqual((0, ""), codex_process.owner())
 
     def scratch(self):
         import tempfile
