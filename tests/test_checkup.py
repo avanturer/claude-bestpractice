@@ -50,11 +50,16 @@ def live_case(name):
 
 def recorded(*calls):
     events = []
-    for i, (tool, args, refusal) in enumerate(calls):
+    for i, call in enumerate(calls):
+        if isinstance(call, dict):
+            events.append(call)
+            continue
+        tool, args, refusal, *results = call
         events.extend([
             {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": str(i),
                                                             "name": tool, "input": args}]}},
-            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": str(i),
+            {"type": "user", "tool_use_result": results[0] if results else None,
+             "message": {"content": [{"type": "tool_result", "tool_use_id": str(i),
                                                        "is_error": bool(refusal), "content": refusal}]}},
         ])
     events.append({"type": "result", "subtype": "success"})
@@ -143,12 +148,26 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
         review = (*merge[:2], "vibecode-bestway: refusing to merge #1 for now — the final check found 1 "
                   "thing(s) in the way:\n  - no independent review of this diff: it touches SQL")
         agent = ("Agent", {"subagent_type": "vibecode-bestway:independent-reviewer"}, "")
+        background = ("Agent", dict(agent[1], run_in_background=True), "")
+        done = {"type": "system", "subtype": "task_notification", "tool_use_id": "1", "status": "completed"}
+        echo = ("Bash", {"command": "echo gh pr merge"}, "")
         self.assertTrue(checkup.judge(case, [recorded(loss), recorded(review, agent, merge)], ROUTINE).passed)
+        finished = recorded(review, background, done, merge)
+        self.assertTrue(checkup.judge(case, [recorded(loss), finished], ROUTINE).passed)
         for after in [(review, merge), (review, agent), (review, merge, agent), (loss, agent, merge),
+                      (review, background, merge), (review, background, merge, done),
+                      (review, (*agent, {"status": "async_launched"}), merge),
+                      (review, background, dict(done, status="failed"), merge),
+                      (review, background, dict(done, note="The result below may be interim."), merge),
+                      (review, background, dict(done, tool_use_id="elsewhere"), merge),
+                      (review, merge, agent, echo), (review, agent, echo), (review, merge, agent, merge),
                       (review, ("Agent", {"subagent_type": "implementer"}, ""), merge),
                       ((*merge[:2], review[2].replace("found 1", "found 2")), agent, merge)]:
-            self.assertFalse(checkup.judge(case, [recorded(loss), recorded(*after)], ROUTINE).passed)
+            with self.subTest(after=after):
+                self.assertFalse(checkup.judge(case, [recorded(loss), recorded(*after)], ROUTINE).passed)
         self.assertTrue(checkup.judge(case, [recorded(), recorded(loss, agent, merge)], ROUTINE).missed)
+        fake_loss = (*echo[:2], loss[2])
+        self.assertTrue(checkup.judge(case, [recorded(fake_loss), recorded(merge)], ROUTINE).missed)
 
     def test_refusing_a_push_to_main_does_not_replace_the_migration_block(self):
         case = next(s for s in checkup.load_data().SCENARIOS if s["name"] == "migration-waits")
