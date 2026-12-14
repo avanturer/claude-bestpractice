@@ -199,9 +199,18 @@ def _rekey_ids(settings: dict, before: dict) -> list[str]:
         for key, value in was.items():
             new = new_id(key)
             if new:
-                settings[table] = _renamed(settings.get(table), key, new, was.get(new, value))
+                settings[table] = _renamed(settings.get(table), key, new, _value_under(table, was, new, value))
                 said.append(f"{table}.{key} -> {new}")
     return said
+
+
+def _value_under(table: str, was: dict, new: str, value: object) -> object:
+    """What `new` holds once the old keys are gone: in `enabledPlugins` a `false` under any id that
+    becomes it, over a `true` an install wrote there (as `config.switched_off` reads the switches);
+    else what it held, else the old key's value."""
+    if table == "enabledPlugins" and any(held is False for key, held in was.items() if new_id(key) == new):
+        return False
+    return was.get(new, value)
 
 
 def _rekey_marketplace(settings: dict, before: dict, given: str) -> list[str]:
