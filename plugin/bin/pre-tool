@@ -3643,9 +3643,10 @@ PERMISSION_REQUEST = "PermissionRequest"
 
 def answer_the_request(call: Call) -> None:
     ctx, event, cfg = call.ctx, call.event, call.cfg
-    # The vouch `vouch_and_say` carries, and a push of a branch besides, which the sandbox holds
-    # back and Claude Code never asks about. Under lite as well: here the vouch spends no time on
-    # every call, it saves a reviewer's on an escalation. Never in a server's place.
+    # The vouch `vouch_and_say` carries, and a push of a branch, a fetch and a new branch besides
+    # (`vouch.for_bash`'s escalation), which the sandbox holds back and Claude Code never asks
+    # about. Under lite as well: here the vouch spends no time on every call, it saves a reviewer's
+    # on an escalation. Never in a server's place.
     if event.tool_name != "Bash" or event.raw.get(servers.SERVED_BY):
         return
     # Codex on Windows runs the PowerShell line it asks about: the vouch reads it word for word as
@@ -3654,7 +3655,7 @@ def answer_the_request(call: Call) -> None:
     line = read(_without_its_session(call, str(call.ti.get("command", "")), read))
     call.escalation = vouch.for_bash(
         ctx, line, cfg.test_command, call.session_cwd,
-        require_worktree=cfg.require_worktree, protect_trunk=cfg.protect_trunk, pushes=True,
+        require_worktree=cfg.require_worktree, protect_trunk=cfg.protect_trunk, escalation=True,
     ) or call.pr_vouch
 
 
