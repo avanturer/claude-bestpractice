@@ -304,6 +304,24 @@ class TestStatusSaysWhatIsInstalled(CodexInstallCase):
         self.assertIn("vibecode-bestway@vibecode-bestway not installed", proc.stdout)
         self.assertIn("none of ours", proc.stdout)
 
+    def test_a_warning_on_stderr_does_not_hide_an_installed_plugin(self):
+        plugin = {"pluginId": codexinstall.PLUGIN_ID, "version": "3.7.0", "enabled": True}
+        reply = subprocess.CompletedProcess([], 0, json.dumps({"installed": [plugin]}), "warning\n")
+        with mock.patch.object(subprocess, "run", return_value=reply):
+            status = codexinstall.status(codex="codex", home=self.home)
+        self.assertIn("3.7.0 installed, enabled", "\n".join(status))
+
+    def test_an_unreadable_list_is_distinct_from_an_empty_list(self):
+        def status(stdout: str) -> list[str]:
+            reply = subprocess.CompletedProcess([], 0, stdout, "")
+            with mock.patch.object(subprocess, "run", return_value=reply):
+                return codexinstall.status(codex="codex", home=self.home)
+
+        empty = status('{"installed":[]}')
+        for broken in ('{"installed":', '{}', '{"installed":1}', '{"installed":[{}]}'):
+            with self.subTest(broken=broken):
+                self.assertNotEqual(empty, status(broken))
+
 
 # The fake above, where the marketplace can hold a newer version than the one installed (`market.txt`):
 # `plugin marketplace upgrade` fetches it and reinstalls what it holds, as rust-v0.177.4 does

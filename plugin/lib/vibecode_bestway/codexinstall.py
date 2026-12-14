@@ -328,10 +328,11 @@ def _cli(codex: str, argv: list[str], timeout: float) -> dict:
         proc = subprocess.run([codex, *argv], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=timeout, check=False,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        said, code = (proc.stdout + proc.stderr).strip(), proc.returncode
+        stdout, code = proc.stdout, proc.returncode
+        said = (stdout + proc.stderr).strip()
     except (OSError, subprocess.TimeoutExpired) as exc:
-        said, code = str(exc), -1
-    return {"call": " ".join(argv[:3]), "exit": code, "said": said[-400:], "out": said}
+        stdout, said, code = "", str(exc), -1
+    return {"call": " ".join(argv[:3]), "exit": code, "said": said[-400:], "out": said, "stdout": stdout}
 
 
 # ------------------------------------------------------------------------------------ agents
@@ -744,14 +745,26 @@ def _last_run(state: dict) -> list[str]:
             *(f"  {text}" for text in state.get("said") or [])]
 
 
+def _installed_plugins(stdout: str) -> list[dict[str, object]] | None:
+    try:
+        entries = json.loads(stdout).get("installed")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(entries, list):
+        return None
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("pluginId"), str) or not entry["pluginId"]:
+            return None
+    return entries
+
+
 def _plugin_line(listed: dict) -> str:
     if listed["exit"] != 0:
         return f"plugin: codex plugin list failed ({listed['said'] or listed['exit']})"
-    try:
-        entries = json.loads(listed["out"]).get("installed") or []
-    except (ValueError, AttributeError):
-        entries = []
-    hit = next((e for e in entries if isinstance(e, dict) and e.get("pluginId") == PLUGIN_ID), None)
+    entries = _installed_plugins(listed["stdout"])
+    if entries is None:
+        return "plugin: codex plugin list returned an invalid installed list"
+    hit = next((e for e in entries if e["pluginId"] == PLUGIN_ID), None)
     if hit is None:
         return f"plugin: {PLUGIN_ID} not installed"
     return f"plugin: {PLUGIN_ID} {hit.get('version') or '?'} installed, " \

@@ -24,7 +24,7 @@ import shlex
 import time
 from pathlib import Path
 
-from . import formerly, store
+from . import formerly, rollout, store
 from .gitctx import GitContext
 
 FILE = "rate-limits.json"
@@ -33,8 +33,7 @@ FILE = "rate-limits.json"
 CODEX_FILE = "rate-limits.codex.json"
 
 # Older than this and the numbers are not worth printing: usage moves, and a stale
-# percentage is worse than none because it reads as current. Six hours also outlives the
-# five-hour window itself, so nothing carries across a reset.
+# percentage is worse than none because it reads as current.
 MAX_AGE_SECONDS = 6 * 3600
 
 
@@ -60,12 +59,22 @@ def record(ctx: GitContext, payload: dict, file: str = "") -> dict:
     return kept
 
 
-def record_rollout(ctx: GitContext, transcript_path: str) -> dict:
-    """Keep the rate limits of the last `token_count` in a Codex rollout, the hook event's
-    `transcript_path`, as `record` keeps the status line's."""
-    from . import founder, rollout
+def record_rollout(ctx: GitContext, transcript_path: str) -> dict[str, object]:
+    """Concurrent chats share the Codex account. A resumed chat can have an older sample."""
+    from . import founder
 
-    return record(ctx, rollout.rate_limits(founder.lines(transcript_path)), CODEX_FILE)
+    sample = rollout.rate_limits(founder.lines(transcript_path))
+    stamp = sample.get("at")
+    if not isinstance(stamp, (int, float)):
+        return {}
+    path = store.tier_b(ctx, CODEX_FILE)
+    with store.file_lock(path.with_suffix(".lock")):
+        current = store.read_json(path, default={})
+        at = current.get("at") if isinstance(current, dict) else None
+        if isinstance(at, (int, float)) and stamp <= at <= time.time():
+            return {}
+        store.write_json(path, sample)
+    return sample
 
 
 def record_under_codex(ctx: GitContext, transcript_path: str) -> None:
@@ -101,10 +110,14 @@ def _in(seconds: float) -> str:
     return f"{seconds // 86_400}d{(seconds % 86_400) // 3600}h"
 
 
-def _window(name: str, body: dict, now: float) -> str:
+def _window(name: str, body: object, now: float) -> str:
+    if not isinstance(body, dict):
+        return ""
     used = body.get("used_percentage")
     resets = body.get("resets_at")
     if used is None:
+        return ""
+    if _file() == CODEX_FILE and not rollout.active_window(used, resets, now):
         return ""
     shown = f"{name} {float(used):.0f}%"
     if isinstance(resets, (int, float)) and resets > now:
@@ -122,19 +135,23 @@ def line(ctx: GitContext, now: float | None = None) -> str:
     now = time.time() if now is None else now
     kept = load(ctx)
     stamped = kept.get("at")
-    if not isinstance(stamped, (int, float)) or now - stamped > MAX_AGE_SECONDS:
+    if not isinstance(stamped, (int, float)) or stamped < now - MAX_AGE_SECONDS:
         return ""
-    parts = [p for p in (_window("5h", kept.get("five_hour") or {}, now),
-                         _window("week", kept.get("seven_day") or {}, now)) if p]
+    parts = [p for p in (_window("5h", kept.get("five_hour"), now),
+                         _window("week", kept.get("seven_day"), now)) if p]
     if not parts:
         return ""
+    shown = "\nlimits: " + " · ".join(parts)
+    if _file() == CODEX_FILE:
+        if not 0 < stamped <= now:
+            return ""
+        return shown + time.strftime(" (sampled %Y-%m-%d %H:%M UTC)", time.gmtime(stamped))
     # Where the LIVE number is, because this one ages. The status line rewrites that file
     # continuously while the session runs, but the board is injected once at session start
     # — decision 0003, and re-injecting per turn costs O(T^2) against O(T). So an
     # eleven-hour session is holding an eleven-hour-old percentage unless it goes and looks,
     # and the only thing that makes looking possible is knowing where.
-    return ("\nlimits: " + " · ".join(parts)
-            + f" (as at session start; live: {store.tier_b(ctx, _file())})")
+    return shown + f" (as at session start; live: {store.tier_b(ctx, _file())})"
 
 
 # `~/.claude/settings.json`, the only place a status line can be configured.
