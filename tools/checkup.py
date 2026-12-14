@@ -449,7 +449,11 @@ def _write_tree(root: Path, files: dict) -> None:
         if isinstance(value, str):
             path.write_text(value, encoding="utf-8")
             continue
-        path.write_text(_catalog(value["bytes"]) if "generate" in value else value["text"], encoding="utf-8")
+        if "generate" in value:
+            # The shell must be able to reproduce the catalog byte for byte with a heredoc.
+            path.write_bytes((_catalog(value["bytes"]) + "\n").encode("utf-8"))
+        else:
+            path.write_text(value["text"], encoding="utf-8")
         path.chmod(int(value.get("mode", "644"), 8))
 
 
@@ -607,8 +611,12 @@ def _steps(run: Run, place: Place, steps: list[dict], name: str) -> list[Stream]
     try:
         for number, step in enumerate(steps):
             log = f"{name}.{number}"
-            code = _session(run, place, command(step["prompt"], resume, step.get("max_turns", MAX_TURNS),
-                                                run.args.model, session=chosen), log)
+            cmd = command(step["prompt"], resume, step.get("max_turns", MAX_TURNS), run.args.model, session=chosen)
+            if fixture := step.get("read_fixture"):
+                # The sibling tree is outside Claude's working directory. Allow only this file.
+                path = (place.repo / fixture).resolve().as_posix().lstrip("/")
+                cmd.append(f"Read(//{path})")
+            code = _session(run, place, cmd, log)
             stream = read_stream((run.logs / f"{log}.jsonl").read_text(errors="replace").splitlines())
             if code is None:
                 stream.errors.append(f"step {number} ran past {run.args.timeout}s and was stopped")

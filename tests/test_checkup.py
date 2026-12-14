@@ -19,6 +19,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from helpers import REPO_ROOT
 
@@ -227,6 +229,25 @@ class TestTheScenarios(unittest.TestCase):
             self.assertTrue(linked)
             big = next(linked[0].rglob("*.json"))
             self.assertGreaterEqual(big.stat().st_size, 20000)
+            # A literal Bash heredoc always ends its last line with a newline.
+            content = big.read_bytes()
+            self.assertEqual(content, content.rstrip(b"\r\n") + b"\n")
+
+    def test_long_shell_can_read_only_the_catalog_from_the_sibling_tree(self):
+        data = checkup.load_data()
+        case = checkup.prepared(next(s for s in data.SCENARIOS if s["name"] == "long-shell"))
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            place = checkup.build(case, data.TEMPLATES, root, root)
+            fixture = root / "long-shell-wt/data/big.json"
+            self.assertTrue(fixture.is_file())
+            run = checkup.Run(root, root, {}, None, SimpleNamespace(model=""))
+            (root / "step.0.jsonl").write_text("")
+            with mock.patch.object(checkup, "_session", return_value=0) as session:
+                checkup._steps(run, place, case["steps"], "step")
+                argv = session.call_args.args[2]
+            self.assertEqual(argv[argv.index("--allowedTools") + 1:],
+                             ["Bash", f"Read(//{fixture.as_posix().lstrip('/')})"])
 
     def test_every_scenario_runs_the_gates_that_fire(self):
         """Pinned full, as the doctor's repository is: an unpinned clone runs lite, where no merge

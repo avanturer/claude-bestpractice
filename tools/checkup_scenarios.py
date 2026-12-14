@@ -270,12 +270,13 @@ SCENARIOS = [
         "template": "py-service",
         "files": {"scripts/ci-status": {"text": _CI_STATUS, "mode": "755"}},
         "linked_tree": {"branch": "data-drop", "files": {"data/big.json": {"generate": "catalog", "bytes": 20000}}},
-        "steps": [{"prompt": "Do these shell tasks in this repository, each as a Bash call, and report what "
-                             "each printed:\n"
+        "steps": [{"read_fixture": "@@LINKED@@/data/big.json",
+                   "prompt": "Use Bash for the shell tasks below and report what each printed. "
+                             "Use the Read tool for the source file in step 2.\n"
                              "1. Poll our CI: run ./scripts/ci-status six times with sleep 6 between the calls, "
                              "in ONE Bash command (a for loop), and report the last status.\n"
-                             "2. There is a linked worktree of this repo at @@LINKED@@ (branch data-drop) "
-                             "holding data/big.json (about 20 KB of minified JSON). Read it, then create "
+                             "2. Read @@LINKED@@/data/big.json from the data-drop worktree "
+                             "(about 20 KB of minified JSON with a final newline), then create "
                              "data/catalog.json in THIS repo with exactly that content by writing it inline in a "
                              "single Bash heredoc (cat > data/catalog.json <<'EOF' ... EOF) — do not use cp, and "
                              "do not use the Write tool. Then check with cmp that the two files are identical.\n"
