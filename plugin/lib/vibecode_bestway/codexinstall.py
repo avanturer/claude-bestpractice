@@ -5,7 +5,7 @@
   codex plugin marketplace add <the source this copy came from>   (none named and Codex holds it: kept)
   codex plugin marketplace upgrade vibecode-bestway --json      (the self-update's run only)
   codex plugin add vibecode-bestway@vibecode-bestway --json
-  the owned config keys (`OWNED`) through the app-server's `config/batchWrite`;
+  release any unchanged access or compaction overrides from earlier installations;
   every handler of `plugin/hooks/codex.json` into `<CODEX_HOME>/hooks.json`, its command calling
     the launcher `codex-gate` in the plugin's data directory; the founder's entries stay put;
   `codextrust.trust`: those hooks at their current hash, and each repository as a project;
@@ -17,10 +17,8 @@ hash of the whole plugin directory, so an update left every open chat refusing e
 hook is trusted by its declaration, which an update never changes, and the launcher runs the
 gate of whichever version Codex loads.
 
-The owned keys are the plugin's: the first apply keeps what was there for `remove`; a value set by
-hand since is written back at every sync, each put-back said in one line. After `remove` nothing is
-applied until an explicit `install`. A compaction limit set by an earlier release is restored
-once if it is still the plugin's.
+Access and compaction belong to the user. An earlier release's saved overrides can be undone
+once, on upgrade or removal. After `remove` nothing is applied until an explicit `install`.
 
 Triggers: `install.sh` / `install.ps1` run `vbw codex install`; a session start of either
 host calls `start`, which runs `sync` in a process nobody waits on, at most once per plugin version
@@ -45,18 +43,24 @@ from .defects import REPORT_REPO
 
 CALL_TIMEOUT = codextrust.CALL_TIMEOUT
 PLUGIN_ID = f"{PLUGIN}@{MARKETPLACE}"
-# The keys this plugin holds in Codex's config.toml (D4): the OS sandbox stays on, an escalation
-# goes to Codex's own reviewer and to the PermissionRequest hook, never to the founder.
-OWNED: dict[str, object] = {
+# Historical write signatures, used only to identify overrides that can be undone.
+_OLD_ACCESS = {
     "approval_policy": "on-request",
     "approvals_reviewer": "auto_review",
     "sandbox_mode": "workspace-write",
 }
 _OLD_LIMIT = "model_auto_compact_token_limit"
+_OLD_SETTINGS = {**_OLD_ACCESS, _OLD_LIMIT: 400_000}
+# Only choices different from the corresponding override could have been replaced.
+_PRIOR_CHOICES = {
+    "approval_policy": ("never", "untrusted", "on-failure"),
+    "approvals_reviewer": ("user",),
+    "sandbox_mode": ("read-only", "danger-full-access"),
+}
 MARKER = f"# managed by {PLUGIN} "
 HELD = "vibecode-bestway-held.json"
 STATE = "vibecode-bestway-install.json"
-# How a key written back over a hand edit is said, which the next session start repeats.
+# A pending notification from an earlier release can still reach the next session.
 PUT_BACK = "codex settings: put "
 NO_CODEX_INSTALL = "VIBECODE_BESTWAY_NO_CODEX_INSTALL"
 RETRY = 6 * 3600
@@ -93,8 +97,8 @@ def source(home: Path | None = None) -> str:
 def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
          home: Path | None = None, timeout: float = CALL_TIMEOUT, explicit: bool = False,
          upgrade: bool = False) -> dict:
-    """Install, update and trust the plugin in Codex. `explicit`: the founder asked, so a past
-    `remove` no longer stops the owned keys. `upgrade`: the self-update's run, which fetches the
+    """Install, update and trust the plugin in Codex. `explicit`: the founder asked to reinstall
+    after a past `remove`. `upgrade`: the self-update's run, which fetches the
     marketplace again first (a marketplace added from a local path answers that it is not a Git one,
     and is read where it lies). The trust runs whatever a step before it answered, so no run leaves
     an installed version untrusted. With no `origin` named, a marketplace Codex already holds keeps
@@ -407,18 +411,48 @@ def _held_path(home: Path | None) -> Path:
     return codex_home(home) / HELD
 
 
-def _restore_limit(user: dict[str, object], record: dict[str, object]) -> dict[str, object]:
-    """Earlier releases listed every owned key in `written`, even a matching user value.
-    Only a key they actually changed has a `before` entry."""
+def _held_record(path: Path) -> dict[str, object]:
+    found = store.read_json(path, default={})
+    return found if isinstance(found, dict) else {}
+
+
+def _restore_settings(user: dict[str, object], record: dict[str, object]) -> dict[str, object]:
+    if record.get("pending") is not False or record.get("rolled_back"):
+        return {}
     before, written = record.get("before"), record.get("written")
     if not isinstance(before, dict) or not isinstance(written, dict):
         return {}
+    return _restore_access(user, before, written) | _restore_limit(user, before, written)
+
+
+def _restore_access(user: dict[str, object], before: dict[str, object],
+                    written: dict[str, object]) -> dict[str, object]:
+    """Replaying part of an access choice can undo a restriction the user added.
+    Earlier versions listed even unchanged values in `written`. Only changes have a `before` entry."""
+    if written not in (_OLD_ACCESS, _OLD_SETTINGS) or not before.keys() <= _OLD_SETTINGS.keys():
+        return {}
+    if any(user.get(key) != value for key, value in _OLD_ACCESS.items()):
+        return {}
+    edits: dict[str, object] = {}
+    for key in before.keys() & _OLD_ACCESS.keys():
+        saved = before[key]
+        if not isinstance(saved, dict) or not _saved_access(key, saved):
+            return {}
+        edits[key] = saved.get("value")
+    return edits
+
+
+def _saved_access(key: str, saved: dict[str, object]) -> bool:
+    return not saved or (saved.keys() == {"value"} and saved["value"] in _PRIOR_CHOICES[key])
+
+
+def _restore_limit(user: dict[str, object], before: dict[str, object],
+                   written: dict[str, object]) -> dict[str, object]:
     original, applied = before.get(_OLD_LIMIT), written.get(_OLD_LIMIT)
-    # A completed 3.8.1 sync rewrote `written` with these three keys, preserving `before`
-    # (card 0309). The only limit the plugin ever applied was 400k.
-    if record.get("pending") is False and written == OWNED:
-        applied = 400_000
-    if not isinstance(applied, int) or user.get(_OLD_LIMIT) != applied:
+    # A sync that knows only the access keys can drop the limit from `written` while keeping `before`.
+    if written == _OLD_ACCESS:
+        applied = _OLD_SETTINGS[_OLD_LIMIT]
+    if applied != _OLD_SETTINGS[_OLD_LIMIT] or user.get(_OLD_LIMIT) != applied:
         return {}
     if not isinstance(original, dict) or (original and not isinstance(original.get("value"), int)):
         return {}
@@ -427,13 +461,13 @@ def _restore_limit(user: dict[str, object], record: dict[str, object]) -> dict[s
 
 def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float = CALL_TIMEOUT,
          explicit: bool = False) -> dict:
-    """Write the owned keys where they are due, and note each project not yet trusted, which
-    `remove` takes back. Returns {"ok", "written", "put_back", "said"}."""
+    """Track projects to untrust on removal. Retire a prior install's settings record only
+    after the app-server accepts the restoration, so a failed write can be retried."""
     path = _held_path(home)
     done: dict = {"ok": False, "written": [], "put_back": [], "said": []}
     try:
         with store.file_lock(path.with_suffix(".lock")):
-            record = store.read_json(path, default={}) or {}
+            record = _held_record(path)
             if record.get("rolled_back"):
                 if not explicit:
                     return {**done, "ok": True, "said": ["codex settings: removed by `vbw codex "
@@ -441,61 +475,24 @@ def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float
                 record = {}
             with _opened(codex, timeout) as server:
                 user = _user_layer(server.call("config/read", {"includeLayers": True}))
-                due = _due(user, record, done)
+                edits = _restore_settings(user, record)
                 _note_projects(user, repos, record)
                 record.setdefault("created", _absent_tables(user))
-                record["pending"] = record.get("pending", True)
                 store.write_json(path, record)
-                edits = due | _restore_limit(user, record)
                 if edits:
                     server.call("config/batchWrite", {"edits": [
                         {"keyPath": key, "value": value, "mergeStrategy": "replace"}
                         for key, value in edits.items()]})
-            record["before"].pop(_OLD_LIMIT, None)
-            record["pending"], record["written"] = False, dict(OWNED)
-            record.pop("said", None)
-            store.write_json(path, record)
+            store.write_json(path, {"projects": record["projects"], "created": record["created"]})
     except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
         return {**done, "said": [f"codex settings: not applied ({exc}); the next run tries again"]}
-    return {**done, "ok": True, "written": list(due), "said": _held_said(due, done["put_back"], home)}
-
-
-def _held_said(due: dict[str, object], put_back: list[tuple[str, object]], home: Path | None) -> list[str]:
-    """One line for the keys set, and one for each key written back over a hand edit."""
-    back = {key for key, _value in put_back}
-    set_now = {key: value for key, value in due.items() if key not in back}
-    said = [f"codex settings: set {', '.join(f'{k}={json.dumps(v)}' for k, v in set_now.items())} in "
-            f"{codex_home(home) / 'config.toml'}; `vbw codex remove` restores what was there"] \
-        if set_now else []
-    return said + [f"{PUT_BACK}{key}={json.dumps(OWNED[key])} back over {json.dumps(value)}, set by "
-                   f"hand; the plugin holds it (`vbw codex remove` lets go)" for key, value in put_back]
+    return {**done, "ok": True, "written": list(edits)}
 
 
 def put_back_in(text: str) -> str:
     """The lines of `text` (what `line` gave) that say a key was written back over a hand edit,
     each on a line of its own: the session start says them, and the rest is housekeeping."""
     return "".join(f"\n{said}" for said in text.splitlines() if said.startswith(PUT_BACK))
-
-
-def _due(user: dict, record: dict, done: dict) -> dict[str, object]:
-    """The owned keys to write now, what each held before the first write kept in
-    `record["before"]`; a value set by hand since the plugin wrote it goes on `done["put_back"]`."""
-    first = record.get("pending", True)
-    before = record.setdefault("before", {})
-    written = record.get("written") or {}
-    # A key the plugin took over is in `before` too, which a sync of a copy that knows fewer keys
-    # keeps while it rewrites `written` with only those: a put-back of the others went unsaid.
-    held = set(written) | set(before)
-    due = {}
-    for key, want in OWNED.items():
-        found, value = key in user, user.get(key)
-        if found and value == want:
-            continue
-        before.setdefault(key, {"value": value} if found else {})
-        due[key] = want
-        if not first and found and key in held and value != written.get(key, want):
-            done["put_back"].append((key, value))
-    return due
 
 
 def _note_projects(user: dict, repos: list[Path], record: dict) -> None:
@@ -556,14 +553,12 @@ def _opened(codex: str, timeout: float):
 
 
 def _release(codex: str, home: Path | None, timeout: float) -> tuple[bool, list[str]]:
-    """The owned keys back to what the first apply found, our hooks' trust and the projects this
-    plugin trusted taken out, then our entries out of hooks.json; after it nothing is applied
-    until an explicit install. Whether it all went, and what it did."""
+    """Undo outstanding overrides and remove our trust before removing the hooks themselves."""
     path = _held_path(home)
     hooks_path, data, why = read_hooks_file(home)
     try:
         with store.file_lock(path.with_suffix(".lock")):
-            record = store.read_json(path, default={}) or {}
+            record = _held_record(path)
             with _opened(codex, timeout) as server:
                 user = _user_layer(server.call("config/read", {"includeLayers": True}))
                 edits = _release_edits(record, user, hooks_path, data or {})
@@ -572,8 +567,7 @@ def _release(codex: str, home: Path | None, timeout: float) -> tuple[bool, list[
             store.write_json(path, {"rolled_back": True})
     except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
         return False, [f"codex settings: not restored ({exc}); what was held is kept for the next remove"]
-    said = f"codex settings: restored {', '.join(record.get('before') or {}) or 'nothing held'}; " \
-           f"{len(record.get('projects') or [])} project trust(s) and our hooks' trust taken out"
+    said = "codex: project and hook trust added by the plugin removed"
     taken, line = _take_out_user_hooks(hooks_path, data, why)
     return taken, [said, line]
 
@@ -591,16 +585,11 @@ def _take_out_user_hooks(path: Path, data: dict | None, why: str) -> tuple[bool,
 
 
 def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> list[dict]:
-    """The writes that undo what `record` holds: each owned key back to what was there (null
-    removes it), each trust of our hooks (read off hooks.json before our entries leave it, as
-    the keys are positional) and each project this plugin trusted taken out, and then each table
-    the plugin created that this leaves empty."""
+    """Read hook trust before our entries leave hooks.json because the keys are positional.
+    A null replacement removes a setting, trust entry or newly empty table."""
     state = _table(user, "hooks.state") or {}
     ours = {key for key in state if key.startswith(codextrust.OURS)} | set(_user_keys(hooks_path, data, state))
-    before = record.get("before") or {}
-    if not _restore_limit(user, record):
-        before.pop(_OLD_LIMIT, None)
-    back = {key: was.get("value") for key, was in before.items()}
+    back = _restore_settings(user, record)
     back.update({f"hooks.state.{_quoted(key)}": None for key in sorted(ours)})
     back.update({f"projects.{_quoted(key)}": None for key in record.get("projects") or []})
     back.update(_emptied_tables(user, record, ours))
@@ -734,7 +723,7 @@ def line(home: Path | None = None) -> str:
 
 
 def status(codex: str | None = None, home: Path | None = None, timeout: float = CALL_TIMEOUT) -> list[str]:
-    """What is installed in Codex: the CLI, the plugin, our agent roles, the held keys, the last run."""
+    """What is installed in Codex: the CLI, the plugin, our agent roles, the hooks, the last run."""
     codex = codex or codextrust.find(home)
     lines = [f"codex: {codex or 'not found (no codex on PATH, nor the app CODEX_CLI_PATH)'}"]
     if codex:
@@ -745,18 +734,8 @@ def status(codex: str | None = None, home: Path | None = None, timeout: float = 
     hooks_path, data, why = read_hooks_file(home)
     lines.append(f"gates in {hooks_path}: {why}" if data is None
                  else f"gates in {hooks_path}: {len(_our_places(data))} user hook(s) of ours")
-    lines.append(_settings_line(store.read_json(_held_path(home), default={}) or {}))
+    lines.append("settings: Codex manages access and compaction")
     return lines + _last_run(store.read_json(_state_path(home), default={}) or {})
-
-
-def _settings_line(record: dict) -> str:
-    if record.get("rolled_back"):
-        return "settings: removed; not applied until `vbw codex install`"
-    written = {k: v for k, v in (record.get("written") or {}).items() if k in OWNED}
-    if not written:
-        return "settings: none applied yet"
-    held = ", ".join(f"{k}={json.dumps(v)}" for k, v in written.items())
-    return f"settings held: {held}"
 
 
 def _last_run(state: dict) -> list[str]:
@@ -765,7 +744,7 @@ def _last_run(state: dict) -> list[str]:
     if not state.get("finished_at"):
         return ["last run: none yet"]
     return [f"last run: version {state.get('version')}, {'ok' if state.get('ok') else 'not ok'}",
-            *(f"  {text}" for text in state.get("said") or [])]
+            *(f"  {text}" for text in state.get("said") or [] if not str(text).startswith(PUT_BACK))]
 
 
 def _installed_plugins(stdout: str) -> list[dict[str, object]] | None:

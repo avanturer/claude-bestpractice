@@ -674,47 +674,53 @@ class TestCodexChoosesItsCompactionLimit(CodexHomeCase):
                     self.assertEqual(expected, self.config().get(self.key))
 
 
-class TestAHandEditOfAHeldKeyIsWrittenBack(CodexHomeCase):
-    """The plugin's own settings win over a hand edit, on Codex as on Claude Code, and each time it
-    puts one back it says so in one line."""
+class TestCodexAccessEditsSurviveSync(CodexHomeCase):
+    def test_an_unreadable_record_or_unknown_choice_leaves_current_access_intact(self):
+        current = {"approval_policy": "on-request", "approvals_reviewer": "auto_review",
+                   "sandbox_mode": "workspace-write"}
+        invalid = {"pending": False, "written": current,
+                   "before": {"approval_policy": {"value": "never"}, "sandbox_mode": {"value": "unknown"}}}
+        for record in ([invalid], invalid):
+            with self.subTest(record=record):
+                self.config(current)
+                (self.codex_home / codexinstall.HELD).write_text(json.dumps(record), encoding="utf-8")
+                self.assertTrue(self.sync()["ok"])
+                self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+                self.assertEqual(current, self.config())
 
-    def test_a_held_key_set_by_hand_since_is_written_back_at_the_next_sync(self):
+    def test_an_approval_policy_set_by_hand_survives_the_next_sync(self):
         self.sync()
         self.config({**self.config(), "approval_policy": "untrusted"})
 
         self.sync()
 
-        self.assertEqual(codexinstall.OWNED["approval_policy"], self.config()["approval_policy"])
+        self.assertEqual("untrusted", self.config()["approval_policy"])
 
-    def test_each_put_back_is_said_in_one_line_and_a_sync_that_puts_nothing_back_says_nothing(self):
+    def test_repeated_sync_never_reasserts_a_sandbox_mode(self):
         self.sync()
-        self.config({**self.config(), "sandbox_mode": "danger-full-access"})
-        second = self.sync()
-        third = self.sync()
-        self.config({**self.config(), "sandbox_mode": "danger-full-access"})
-        fourth = self.sync()
+        for mode in ("danger-full-access", "read-only"):
+            self.config({**self.config(), "sandbox_mode": mode})
+            for _ in range(2):
+                done = self.sync()
+                self.assertTrue(done["ok"], done["said"])
+                self.assertEqual(mode, self.config()["sandbox_mode"])
+                self.assertNotIn("sandbox_mode", "\n".join(done["said"]))
 
-        def naming(done: dict) -> list[str]:
-            return [line for line in done["said"] if "sandbox_mode" in line]
-
-        self.assertEqual(1, len(naming(second)), second["said"])
-        self.assertEqual([], naming(third), third["said"])
-        self.assertEqual(1, len(naming(fourth)), f"the same hand edit made again was put back unsaid: {fourth['said']}")
-
-
-    def test_a_key_an_older_version_left_out_of_written_is_still_said_when_put_back(self):
+    def test_a_key_an_older_version_left_out_of_written_stays_as_edited(self):
         key = "approval_policy"
         self.sync()
         held = self.codex_home / codexinstall.HELD
         record = json.loads(held.read_text(encoding="utf-8"))
-        record["written"].pop(key)
+        record.update(pending=False, before={key: {"value": "never"}},
+                      written={"approvals_reviewer": "auto_review", "sandbox_mode": "workspace-write"})
         held.write_text(json.dumps(record), encoding="utf-8")
         self.config({**self.config(), key: "untrusted"})
 
         done = self.sync()
 
-        self.assertEqual(codexinstall.OWNED[key], self.config()[key])
-        self.assertEqual(1, len([line for line in done["said"] if key in line and "back" in line]), done["said"])
+        self.assertTrue(done["ok"], done["said"])
+        self.assertEqual("untrusted", self.config()[key])
+        self.assertNotIn(key, "\n".join(done["said"]))
 
 
 class TestCodexRolesInheritCompaction(unittest.TestCase):
