@@ -459,6 +459,44 @@ class TestCodexSpend(RepoCase):
         self.assertIn("incomplete", report.lower())
         self.assertIn("incomplete", self.report("--thread", "missing").lower())
 
+    def test_windows_drive_and_unc_long_paths_belong_to_their_git_roots(self):
+        import ntpath
+        from pathlib import PureWindowsPath
+
+        from vibecode_bestway import codexinstall, codexspend
+
+        self.rollout("drive", [self.usage("drive", "a")], cwd=r"\\?\C:\Users\Me\Repo\sub")
+        self.rollout("unc", [self.usage("unc", "b")], cwd=r"\\?\UNC\server\share\repo")
+        self.rollout("other", [self.usage("other", "c")], cwd=r"\\?\UNC\server\share\repo2")
+        roots = [PureWindowsPath(r"C:\Users\me\repo"), PureWindowsPath(r"\\server\share\repo")]
+        # Keep the temporary files native while comparing the recorded locations as Windows does.
+        with mock.patch.object(codexspend, "Path", PureWindowsPath), \
+                mock.patch.object(codexinstall, "os", path=ntpath):
+            report = codexspend.report(self.sessions, roots, None, 0, None)
+        self.assertIn("30 tokens", report)
+
+    def test_only_absolute_working_directories_can_select_a_project(self):
+        self.rollout("relative", [self.usage("relative", "a")], cwd="subdir")
+        self.rollout("missing", [self.usage("missing", "b")])
+        path = self.sessions / "missing.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        header = json.loads(lines[0])
+        del header["payload"]["cwd"]
+        path.write_text(json.dumps(header) + "\n" + lines[1], encoding="utf-8")
+        self.assertIn("0 requests", self.report("--days", "0"))
+
+    def test_a_partial_last_record_warns_but_a_missing_final_newline_is_fine(self):
+        self.rollout("mine", [self.usage("mine", "m")])
+        path = self.sessions / "mine.jsonl"
+        path.write_bytes(path.read_bytes().rstrip())
+        self.assertNotIn("incomplete", self.report("--days", "0").lower())
+        with path.open("ab") as stream:
+            stream.write(b'\n{"note":"PRIVATE","type":"token_usag')
+        report = self.report("--days", "0")
+        self.assertIn("15 tokens", report)
+        self.assertIn("incomplete", report.lower())
+        self.assertNotIn("PRIVATE", report)
+
     def test_explicit_interval_is_utc_and_excludes_the_upper_bound(self):
         self.rollout("mine", [self.usage("mine", "m")])
         report = self.report("--between", "2020-01-02T03:04:05", "2020-01-02T03:05:00Z")
