@@ -3,7 +3,9 @@
 ## v4.1.0
 
 - `vbw spend --codex` breaks down requests, cached and uncached input tokens and output tokens by role and model. It counts compactions and agent follow-up turns across the whole report. Select a project, a thread with its agents or all projects, and narrow the time range with `--between`.
-- Follow-up work stays with the agent that owns it. Codex uses `followup_task` to wake an idle owner. The lead verifies the requested user path on the merged revision and checks the evidence before reporting success.
+- Claude Code and Codex keep fixes and local checks with one owner per module. Codex uses `followup_task` to wake an idle owner. The lead runs the integrated check once and verifies the user journey on the merged revision. A fresh reviewer checks behaviour changes.
+- Codex chooses when to compact context unless you set a limit. On upgrade the plugin releases its old override, restores any previous limit and respects later edits. Claude Code's compaction settings, models and effort levels stay unchanged.
+- `vbw-ci run --summary` gives a short report with the same checks and exit codes. Full logs rotate under `vibecode-bestway/checks` in the machine's cache. Other tools' output stays unchanged.
 - On Windows, `vbw-ci` runs heavy checks one at a time across all working directories that share the machine's lock.
 - In the full profile, merging by number after a background `gh pr create` now verifies the PR before applying merge checks. A late PR number could let a destructive migration through without `+migration`.
 - `vbw codex status` reads the plugin list even when the Codex CLI writes warnings to stderr. Codex usage limits retain the sample time so reading an old rollout again cannot make stale usage look current.

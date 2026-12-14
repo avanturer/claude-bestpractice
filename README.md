@@ -57,7 +57,7 @@ Claude Code puts the plugin's `bin/` on the Bash tool's PATH automatically, so o
 marketplace path the commands below work **inside a session** and are `command not found`
 in your shell.
 
-The push gate does not wait for either of them. The first session started in a repository
+In the full profile, the first session started in a repository
 that has no `pre-push` hook installs one, and says so on the board; after that it stays
 quiet. `vbw-ci off` removes it — from your own terminal, or from a session once you
 have said `pre_push off` — and the removal sticks: the next session will not put it back.
@@ -535,7 +535,7 @@ needs `+release`, and a safety-net card is filed where what it guards is in the 
 
 ### Checks run locally, not on someone's meter
 
-Your first session installs a **pre-push hook** that runs your own `make check`, or your
+Your first session in full installs a **pre-push hook** that runs your own `make check`, or your
 project's own test command, before anything leaves the machine. Free, and in time to stop
 the push rather than to email you about it afterwards.
 
@@ -546,6 +546,12 @@ suite at all is a different case and is allowed through, because nothing is bein
 
 That is the default because hosted minutes are metered and this operating mode spends
 them like a small team: three to eight sessions pushing all day, billed to one account.
+
+Run `vbw-ci run` to check a commit before pushing. For a shorter report, use
+`vbw-ci run --summary`. It runs the same checks and preserves their exit codes. The full
+log stays under `vibecode-bestway/checks` in the machine's cache. Later runs rotate the logs,
+so copy any you need to keep. This option affects only that run. Other tools' output is
+unchanged.
 
 The shipped GitHub Actions workflow is **gated behind a repository variable**, so it
 costs nothing until you ask for it:
@@ -650,7 +656,7 @@ The skill packs and `curated`, which brought them to every session, left with 2.
 | `vbw-ingest` | Sanitise production errors into files an agent reads as data (`.claude/signals/`) |
 | `vbw-knowledge` | Validate the decided layer, refresh its index; `decision "<title>"` writes a new record under the next number the clone's counter gives |
 | `vbw-reindex` | Drop and rebuild everything derived |
-| `vbw-ci` | Where the checks run: local pre-push by default, hosted CI opt-in |
+| `vbw-ci` | Run local checks, manage the pre-push hook (automatic in full) or opt in to hosted CI |
 | `vbw-attempt` | The dead-end ledger: what was tried, and why it failed |
 | `vbw-options` | Record a decision as a scored comparison of alternatives |
 | `vbw-ship` | What this branch delivered, for someone who never reads code (`--pr` opens one; `--stack` names the one next step in landing a stack of pull requests) |
@@ -658,11 +664,17 @@ The skill packs and `curated`, which brought them to every session, left with 2.
 
 In a session: `/vibecode-bestway:status` · `/vibecode-bestway:plan` · `/vibecode-bestway:review`
 
-The main session of every project runs the plugin's **Orchestrator** output style
-(`plugin/output-styles/orchestrator.md`, forced, coding instructions kept): it leads and integrates;
-the planner, the implementer, the independent reviewer and the web-researcher do the work
-(decision 0198). It is in every request, held to its own cap of 730 tokens by `make budget`, apart
-from the 400-token one.
+### How agents share work
+
+Claude Code and Codex follow the same [Orchestrator instructions](plugin/output-styles/orchestrator.md)
+in both profiles. For a risky change or a bug with an unknown cause, the planner first writes
+the spec and failing tests. One implementer per module handles reproduction, fixes and local
+checks. Follow-ups go back to that agent. Independent tasks get a fresh agent.
+
+The main session integrates the branches, runs the project check once and verifies the user
+journey on the merged revision. An exit code of zero still needs current, complete evidence.
+For a behaviour change, a fresh independent reviewer checks the merged diff against the
+original request. A blocking finding can trigger one more round.
 
 ### Measuring Codex requests
 
@@ -904,11 +916,12 @@ counterfactual and invisible, which is a trade a founder should get to audit.
 
 One profile a clone, every tree of it, kept in `.git/vibecode-bestway/profile.json`. Since 3.6.0
 a clone runs lite unless that file pins `full` (`vbw profile full`), which is everything above;
-no file, an unreadable one or any other name is lite. **Lite** keeps the orchestration — cards claimed on a write, the
-board, the planner and its frozen tests, the implementer in its own tree, the secret scan — and drops
-what costs time: no checks or demands at the Stop, no merge gate or `protect_trunk`, no worktree for
-the main session, no leases or session-record writes on a call, no pre-push hook, no safety-net
-cards, no auto-mode facts. Switching changes that one file, so the cards, trees and
+no file, an unreadable one or any other name is lite. In **lite** the planner hands over the
+spec in a brief and commits the tests directly. In **full** the spec goes on a card and the
+planner freezes the tests with `vbw freeze`. Both keep the board, the implementer's separate
+worktree and the secret scan. Lite skips Stop checks, merge protection, the main session's
+worktree, leases, per-call session updates, automatic pre-push setup, safety-net cards and
+auto-mode facts. Switching changes that one file, so the cards, trees and
 pull requests are where they were when you switch back.
 
 ```
@@ -933,9 +946,15 @@ and adds the plugin there too, and a Claude Code or Codex session start repeats 
 version, so every update reaches Codex already trusted — no `/hooks` review, no click. That one step
 also writes the gates into `~/.codex/hooks.json` as user hooks and trusts them, copies the agents
 (planner, implementer, independent-reviewer, web-researcher, explorer) to `~/.codex/agents` and
-holds the sandbox, approval and compaction keys it owns (a hand edit of one is written back, and
-said). The gates' entries name one launcher that runs the version Codex loads, so an update never
+holds the sandbox and approval settings. Sync restores and reports hand edits to those settings.
+The gates' entries name one launcher that runs the version Codex loads, so an update never
 leaves an open Codex chat untrusted; `vbw codex remove` takes them out and lets the keys go.
+
+**Context compaction.** Codex uses its own defaults unless you set a limit. The plugin sets
+no `model_auto_compact_token_limit` in the main configuration or in its Codex roles. On upgrade,
+if the old plugin's override is still in place, sync restores your previous limit or removes
+the setting if it was originally absent. It keeps later edits and deletions. Claude Code's
+compaction settings and the models and effort levels for both hosts stay unchanged.
 
 **Binding in Codex as in Claude Code:** the secret scan on `apply_patch` and shell writes, every
 pre-tool rule (protected paths, card before code, leases, other trees, push to trunk, the merge
