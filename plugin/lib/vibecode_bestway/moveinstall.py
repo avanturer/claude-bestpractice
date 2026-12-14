@@ -578,8 +578,20 @@ def move(found: Plan) -> tuple[list[str], list[str]]:
     """Carry out `found`: (what was done, the manual line for each thing that was not)."""
     done: list[str] = []
     manual: list[str] = []
-    if found.registered or found.installs or found.data:
-        _move_claude(found, done, manual)
+    moved = _move_claude(found, done, manual) if found.registered or found.installs or found.data else True
+    if moved:
+        _carry_settings(found, done, manual)
+    else:
+        manual.append("the settings files and the held record are left as they are, so the installed copy "
+                      "keeps running: do the step above, then run this again")
+    if found.codex:
+        _move_codex(found.codex, found.home, done, manual)
+    return done, manual
+
+
+def _carry_settings(found: Plan, done: list[str], manual: list[str]) -> None:
+    """The held record and every captured value under the new names: only once Claude Code has the
+    plugin under them, or the copy still installed would read its switches gone."""
     for old, new in found.held:
         _carry_file(old, new)
         with_lock = old.with_name(formerly.HELD_LOCK)
@@ -588,9 +600,6 @@ def move(found: Plan) -> tuple[list[str], list[str]]:
         done.append(f"held record: {new}")
     for path, before in found.settings.items():
         _write_settings(path, before, found, done, manual)
-    if found.codex:
-        _move_codex(found.codex, found.home, done, manual)
-    return done, manual
 
 
 def _write_settings(path: Path, before: dict, found: Plan, done: list[str], manual: list[str]) -> None:
@@ -606,28 +615,30 @@ def _write_settings(path: Path, before: dict, found: Plan, done: list[str], manu
         done.append(f"settings: {path}: {len(said)} value(s) under the new keys")
 
 
-def _move_claude(found: Plan, done: list[str], manual: list[str]) -> None:
-    """The Claude Code half: the new marketplace, the data, the installs, the old marketplace last."""
+def _move_claude(found: Plan, done: list[str], manual: list[str]) -> bool:
+    """The Claude Code half: the new marketplace, the data, the installs, the old marketplace last.
+    Whether the plugin is installed under the new name at every scope the old one had."""
     claude = shutil.which("claude")
     if not claude:
         manual.append("no `claude` on PATH: nothing moved in Claude Code; run this again where it is")
-        return
+        return False
     if not found.new_registered:
         ok, line = _call([claude, "plugin", "marketplace", "add", _added_from(found.source)])
         done.append(line)
         if not ok:
             manual.append(f"claude plugin marketplace add {_added_from(found.source)}; then run this again")
-            return
+            return False
     for old, new in found.data:
         _carry_tree(old, new)
         done.append(f"data: {old} -> {new}")
     if not _install_all(claude, found, done, manual):
-        return
+        return False
     _keep_auto_update(found, done)
     if found.registered:
         ok, line = _call([claude, "plugin", "marketplace", "remove", formerly.MARKETPLACE])
         done.append(line)
         manual += [] if ok else [f"claude plugin marketplace remove {formerly.MARKETPLACE}"]
+    return True
 
 
 def _install_all(claude: str, found: Plan, done: list[str], manual: list[str]) -> bool:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import contextlib
@@ -11,7 +12,7 @@ import unittest
 
 from helpers import BIN, RepoCase, a_session_created, git, gone_as_it_is_walked
 
-from vibecode_bestway import migrate, plan, store
+from vibecode_bestway import formerly, migrate, plan, store
 
 # When the pull requests these tests file were opened: within the thirty days an obligation
 # lasts, or the log keeps none of them.
@@ -1067,3 +1068,30 @@ class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
         self.assertFalse([line for line in migrate.repair(self.ctx()) if "0018" in line])
         self.assertEqual(before, clean.stat().st_mtime_ns)
 
+
+class TestWhatA3xChatWritesAfterTheMoveIsKept(RepoCase):
+    """A 3.x chat still running after a start moved Tier B writes on under the old folder: the next
+    start keeps the words it appended and the record it rewrote last, beside what is already moved."""
+
+    def test_its_words_are_appended_once_and_its_record_is_the_one_it_wrote_last(self):
+        ctx = self.ctx()
+        moved, left = ctx.common_dir / store.TIER_B_DIRNAME, ctx.common_dir / formerly.STATE_DIRNAME
+        words = moved / "verbatim" / "chat.jsonl"
+        words.parent.mkdir(parents=True, exist_ok=True)
+        words.write_text('{"said": "before the move"}\n', encoding="utf-8")
+        record = moved / "sessions" / "chat.json"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text('{"heartbeat": 1}', encoding="utf-8")
+        os.utime(record, (time.time() - 600, time.time() - 600))
+        (left / "verbatim").mkdir(parents=True)
+        (left / "verbatim" / "chat.jsonl").write_text('{"said": "before the move"}\n{"said": "after it"}\n',
+                                                     encoding="utf-8")
+        (left / "sessions").mkdir()
+        (left / "sessions" / "chat.json").write_text('{"heartbeat": 2}', encoding="utf-8")
+
+        migrate.follow_the_rename(ctx)
+
+        self.assertFalse(left.exists())
+        self.assertEqual(['{"said": "before the move"}', '{"said": "after it"}'],
+                         words.read_text(encoding="utf-8").splitlines())
+        self.assertEqual({"heartbeat": 2}, json.loads(record.read_text(encoding="utf-8")))

@@ -21,8 +21,7 @@ COMMAND = "vbw move-here"
 OLD_TIER_A = f".claude/{formerly.STATE_DIRNAME}"
 SETTINGS = ".claude/settings.json"
 REPOSITORY = "avanturer/vibecode-bestway"
-# The settings keyed by a plugin id, and the fields of a marketplace source that name its repository.
-_BY_PLUGIN_ID = ("enabledPlugins", "pluginConfigs")
+# The fields of a marketplace source that name its repository.
 _SOURCE_FIELDS = ("repo", "url")
 
 
@@ -48,6 +47,16 @@ def _rekeyed(values: dict, rename: Callable[[str], str]) -> dict:
     return out
 
 
+def _switches(values: dict) -> dict:
+    """`enabledPlugins` under the new ids: a plugin switched off under any id that becomes this one
+    stays off, as `config.PLUGIN_KEYS` reads it, over a `true` an install wrote under the new id."""
+    out = _rekeyed(values, new_id)
+    for key, value in values.items():
+        if value is False:
+            out[new_id(key)] = False
+    return out
+
+
 def _new_source(entry: object) -> object:
     """A marketplace entry with its source pointed at the renamed repository; any other value kept."""
     if not isinstance(entry, dict) or not isinstance(entry.get("source"), dict):
@@ -62,9 +71,10 @@ def moved_settings(settings: dict) -> dict:
     """Project settings with every plugin id and the marketplace under the new names, every value
     and every other key kept."""
     out = dict(settings)
-    for field in _BY_PLUGIN_ID:
-        if isinstance(out.get(field), dict):
-            out[field] = _rekeyed(out[field], new_id)
+    if isinstance(out.get("enabledPlugins"), dict):
+        out["enabledPlugins"] = _switches(out["enabledPlugins"])
+    if isinstance(out.get("pluginConfigs"), dict):
+        out["pluginConfigs"] = _rekeyed(out["pluginConfigs"], new_id)
     markets = out.get("extraKnownMarketplaces")
     if isinstance(markets, dict):
         markets = _rekeyed(markets, lambda key: MARKETPLACE if key == formerly.MARKETPLACE else key)

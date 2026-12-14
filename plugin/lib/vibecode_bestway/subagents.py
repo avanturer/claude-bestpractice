@@ -191,6 +191,12 @@ def _plugins_role(kind: str) -> str:
         return ""
 
 
+def a_plugin_role(kind: str) -> bool:
+    """Whether the Codex role `kind` is one of the plugin's: a definition of its own, or the
+    explorer it overrides."""
+    return (kind or "").strip().rsplit(":", 1)[-1] in CODEX_READ_ONLY_BUILTINS or bool(_plugins_role(kind))
+
+
 def works_in_a_tree(kind: str) -> bool:
     """Whether the plugin's role `kind` works in a tree of its own: its definition says
     `isolation: worktree`, which Claude Code acts on and Codex cannot."""

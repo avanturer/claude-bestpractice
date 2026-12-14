@@ -55,6 +55,16 @@ GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your 
 # The plugin's own words every agent starts with, before the fence.
 LEAD = f"{DELEGATION}\n{GIT_PLAIN}"
 
+# The same two lines in Codex's terms: its roles by their own names, its spawn without the
+# chat's history (`pre-tool` refuses one with it), and a compound shell line goes to Codex's approvals
+# reviewer, not to a refusal.
+CODEX_LEAD = ("Delegate only a question you cannot answer by reading: one agent per stream of work, "
+              "never several reading the same files; code is written by an `implementer`, a search is an "
+              "`explorer`'s, each a `spawn_agent` with fork_turns `none`.\n"
+              "Run git as one plain command alone on its line, `git …` in your tree: never joined to "
+              "another by `;`, `&&` or a pipe, inside `$(…)` or a loop, which Codex sends to its "
+              "approvals reviewer.")
+
 # The cards of the spawning session an agent is told of, and how much of each.
 CARDS_TOLD = 2
 CARD_CHARS = 400
@@ -208,7 +218,7 @@ def main() -> None:
     hookio.emit_context("SubagentStart", brief,
                         limit=min(BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000 + len(scope),
                                   hookio.MAX_ADDITIONAL_CONTEXT_CHARS),
-                        lead=LEAD)
+                        lead=CODEX_LEAD if hookio.codex() else LEAD)
 
 
 if __name__ == "__main__":
