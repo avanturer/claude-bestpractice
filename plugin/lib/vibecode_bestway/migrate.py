@@ -182,7 +182,7 @@ def _moved_into(before: Path, now: Path) -> bool:
         return False
     if not hostos.exists(now):
         with contextlib.suppress(OSError):
-            os.rename(before, now)
+            hostos.replace(before, now)
             return True
     whole = True
     for path in list(store.files_under(before)):
