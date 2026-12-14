@@ -62,6 +62,8 @@ HELD = "vibecode-bestway-held.json"
 STATE = "vibecode-bestway-install.json"
 # A pending notification from an earlier release can still reach the next session.
 PUT_BACK = "codex settings: put "
+_SKIPPED_POLICY = ('codex settings: Codex no longer accepts approval_policy="untrusted". '
+                   'The current access settings were left unchanged.')
 NO_CODEX_INSTALL = "VIBECODE_BESTWAY_NO_CODEX_INSTALL"
 RETRY = 6 * 3600
 AGENTS = Path(__file__).resolve().parents[2] / "codex" / "agents"
@@ -422,6 +424,8 @@ def _restore_settings(user: dict[str, object], record: dict[str, object]) -> dic
     before, written = record.get("before"), record.get("written")
     if not isinstance(before, dict) or not isinstance(written, dict):
         return {}
+    if _OLD_LIMIT in written and type(written[_OLD_LIMIT]) is not int:
+        return {}
     return _restore_access(user, before, written) | _restore_limit(user, before, written)
 
 
@@ -452,11 +456,44 @@ def _restore_limit(user: dict[str, object], before: dict[str, object],
     # A sync that knows only the access keys can drop the limit from `written` while keeping `before`.
     if written == _OLD_ACCESS:
         applied = _OLD_SETTINGS[_OLD_LIMIT]
-    if applied != _OLD_SETTINGS[_OLD_LIMIT] or user.get(_OLD_LIMIT) != applied:
+    if applied != _OLD_SETTINGS[_OLD_LIMIT] or type(user.get(_OLD_LIMIT)) is not int or user[_OLD_LIMIT] != applied:
         return {}
-    if not isinstance(original, dict) or (original and not isinstance(original.get("value"), int)):
+    if original == {}:
+        return {_OLD_LIMIT: None}
+    if not isinstance(original, dict) or original.keys() != {"value"}:
         return {}
-    return {_OLD_LIMIT: original.get("value")}
+    limit = original["value"]
+    return {_OLD_LIMIT: limit} if type(limit) is int and limit > 0 else {}
+
+
+def _unsupported_policy(exc: codextrust.NoAnswer) -> bool:
+    try:
+        error = json.loads(str(exc).partition("refused config/batchWrite: ")[2])
+    except ValueError:
+        return False
+    data = error.get("data") if isinstance(error, dict) else None
+    return (isinstance(data, dict) and data.get("config_write_error_code") == "configValidationError"
+            and 'approval_policy = "untrusted" is no longer supported' in str(error.get("message")))
+
+
+def _write_restorations(server: codextrust._Server, edits: dict[str, object]) -> tuple[list[str], list[str]]:
+    """A validation refusal rejects the entire batch. Retry only unrelated keys when Codex
+    has retired the saved policy. Other failures leave the record available to retry."""
+    def write(batch: dict[str, object]) -> None:
+        if batch:
+            server.call("config/batchWrite", {"edits": [
+                {"keyPath": key, "value": value, "mergeStrategy": "replace"}
+                for key, value in batch.items()]})
+
+    try:
+        write(edits)
+    except codextrust.NoAnswer as exc:
+        if edits.get("approval_policy") != "untrusted" or not _unsupported_policy(exc):
+            raise
+        remaining = {key: value for key, value in edits.items() if key not in _OLD_ACCESS}
+        write(remaining)
+        return list(remaining), [_SKIPPED_POLICY]
+    return list(edits), []
 
 
 def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float = CALL_TIMEOUT,
@@ -479,20 +516,16 @@ def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float
                 _note_projects(user, repos, record)
                 record.setdefault("created", _absent_tables(user))
                 store.write_json(path, record)
-                if edits:
-                    server.call("config/batchWrite", {"edits": [
-                        {"keyPath": key, "value": value, "mergeStrategy": "replace"}
-                        for key, value in edits.items()]})
+                written, said = _write_restorations(server, edits)
             store.write_json(path, {"projects": record["projects"], "created": record["created"]})
     except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
         return {**done, "said": [f"codex settings: not applied ({exc}); the next run tries again"]}
-    return {**done, "ok": True, "written": list(edits)}
+    return {**done, "ok": True, "written": written, "said": said}
 
 
 def put_back_in(text: str) -> str:
-    """The lines of `text` (what `line` gave) that say a key was written back over a hand edit,
-    each on a line of its own: the session start says them, and the rest is housekeeping."""
-    return "".join(f"\n{said}" for said in text.splitlines() if said.startswith(PUT_BACK))
+    """Session start surfaces access notices and keeps the remaining installer output private."""
+    return "".join(f"\n{said}" for said in text.splitlines() if said.startswith((PUT_BACK, _SKIPPED_POLICY)))
 
 
 def _note_projects(user: dict, repos: list[Path], record: dict) -> None:
@@ -562,14 +595,13 @@ def _release(codex: str, home: Path | None, timeout: float) -> tuple[bool, list[
             with _opened(codex, timeout) as server:
                 user = _user_layer(server.call("config/read", {"includeLayers": True}))
                 edits = _release_edits(record, user, hooks_path, data or {})
-                if edits:
-                    server.call("config/batchWrite", {"edits": edits})
+                _, notices = _write_restorations(server, edits)
             store.write_json(path, {"rolled_back": True})
     except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
         return False, [f"codex settings: not restored ({exc}); what was held is kept for the next remove"]
     said = "codex: project and hook trust added by the plugin removed"
     taken, line = _take_out_user_hooks(hooks_path, data, why)
-    return taken, [said, line]
+    return taken, [*notices, said, line]
 
 
 def _take_out_user_hooks(path: Path, data: dict | None, why: str) -> tuple[bool, str]:
@@ -584,7 +616,7 @@ def _take_out_user_hooks(path: Path, data: dict | None, why: str) -> tuple[bool,
     return True, "codex hooks.json: our gates taken out, every other entry kept"
 
 
-def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> list[dict]:
+def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> dict[str, object]:
     """Read hook trust before our entries leave hooks.json because the keys are positional.
     A null replacement removes a setting, trust entry or newly empty table."""
     state = _table(user, "hooks.state") or {}
@@ -593,7 +625,7 @@ def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> li
     back.update({f"hooks.state.{_quoted(key)}": None for key in sorted(ours)})
     back.update({f"projects.{_quoted(key)}": None for key in record.get("projects") or []})
     back.update(_emptied_tables(user, record, ours))
-    return [{"keyPath": key, "value": value, "mergeStrategy": "replace"} for key, value in back.items()]
+    return back
 
 
 def remove(codex: str | None = None, home: Path | None = None, timeout: float = CALL_TIMEOUT) -> dict:
@@ -682,7 +714,7 @@ def run(repos: list[Path], home: Path | None = None, origin: str | None = None,
     (`upgrade`) that went through, found every hook already trusted and put no key back brought
     nothing: kept, not told."""
     done = sync(repos, origin=origin, home=home, explicit=explicit, upgrade=upgrade)
-    quiet = upgrade and done["ok"] and not done["hooks"] and not done.get("put_back")
+    quiet = upgrade and done["ok"] and not done["hooks"] and _SKIPPED_POLICY not in done["said"]
     fields: dict = {"version": __version__, "ok": done["ok"], "finished_at": time.time(),
                     "said": done["said"], "told": quiet}
     if explicit:

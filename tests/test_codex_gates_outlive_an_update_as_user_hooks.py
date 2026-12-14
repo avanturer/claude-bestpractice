@@ -655,6 +655,16 @@ class TestCodexChoosesItsCompactionLimit(CodexHomeCase):
         self.assertTrue(self.sync()["ok"])
         self.assertEqual(400000, self.config().get(self.key))
 
+    def test_only_a_complete_positive_integer_limit_can_be_restored(self):
+        for saved, applied in (({"value": True}, 400000), ({"value": 0}, 400000),
+                               ({"value": 600000, "extra": 1}, 400000), ({"value": 600000}, 400000.0)):
+            with self.subTest(saved=saved, applied=applied):
+                self.config({**FOUNDERS_CONFIG, self.key: 400000})
+                record = {"pending": False, "before": {self.key: saved}, "written": {self.key: applied}}
+                (self.codex_home / codexinstall.HELD).write_text(json.dumps(record), encoding="utf-8")
+                self.assertTrue(self.sync()["ok"])
+                self.assertEqual(400000, self.config().get(self.key))
+
     def test_a_sync_that_forgot_the_limit_kept_the_proof_of_what_it_replaced(self):
         # A 3.8.1 sync after 3.8.2 replaced only "written" (card 0309).
         held = self.codex_home / codexinstall.HELD

@@ -210,6 +210,55 @@ class TestTheOwnedKeysAreHeld(CodexInstallCase):
         self.assertIn("projects", self.config())
 
 
+class TestRestoringAnUnsupportedPolicy(CodexInstallCase):
+    current = {"approval_policy": "on-request", "approvals_reviewer": "auto_review",
+               "sandbox_mode": "workspace-write"}
+    prior = {"approval_policy": "untrusted", "approvals_reviewer": "user", "sandbox_mode": "danger-full-access"}
+    limit = "model_auto_compact_token_limit"
+
+    def setUp(self):
+        super().setUp()
+        self.codex_home.mkdir(parents=True)
+        written = {**self.current, self.limit: 400000}
+        self.config(written)
+        before = {k: {"value": v} for k, v in {**self.prior, self.limit: 600000}.items()}
+        (self.codex_home / codexinstall.HELD).write_text(
+            json.dumps({"written": written, "before": before, "pending": False}), encoding="utf-8")
+
+    def refuse(self, message: str) -> None:
+        error = {"code": -32600, "data": {"config_write_error_code": "configValidationError"}, "message": message}
+        refusal = """
+        if method == "config/batchWrite" and any(p["value"] == "untrusted" for p in params["edits"]):
+            print(json.dumps({"id": message["id"], "error": ERROR}), flush=True)
+            continue
+        """.replace("ERROR", repr(error))
+        fake = FAKE_CODEX.replace("{python}", sys.executable)
+        (self.bin / "codex").write_text(fake.replace("result = answer(", refusal + "result = answer("),
+                                        encoding="utf-8")
+
+    def test_a_rejected_policy_keeps_the_whole_access_choice_but_releases_the_limit(self):
+        self.refuse('Invalid configuration: approval_policy = "untrusted" is no longer supported; remove this setting')
+        done = codexinstall.run([], home=self.home, origin="x", upgrade=True)
+        self.assertTrue(done["ok"], done["said"])
+        self.assertIn("untrusted", codexinstall.put_back_in(codexinstall.line(self.home)))
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual({**self.current, self.limit: 600000}, self.config())
+
+    def test_direct_removal_retries_without_the_rejected_access_choice(self):
+        self.refuse('Invalid configuration: approval_policy = "untrusted" is no longer supported; remove this setting')
+        done = codexinstall.remove(home=self.home, timeout=30)
+        self.assertTrue(done["ok"], done["said"])
+        self.assertIn("untrusted", "\n".join(done["said"]))
+        self.assertEqual({**self.current, self.limit: 600000}, self.config())
+
+    def test_an_unrelated_refusal_keeps_the_record_for_a_host_that_accepts_the_policy(self):
+        self.refuse("Invalid configuration: an unrelated setting is no longer supported")
+        self.assertFalse(self.sync()["ok"])
+        (self.bin / "codex").write_text(FAKE_CODEX.replace("{python}", sys.executable), encoding="utf-8")
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual({**self.prior, self.limit: 600000}, self.config())
+
+
 class TestASessionStartRunsItDetachedOncePerVersion(CodexInstallCase):
     def start(self) -> mock.MagicMock:
         with mock.patch.object(codexinstall.upgrade, "installed_copy", return_value=True), \
